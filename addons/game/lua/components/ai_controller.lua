@@ -21,6 +21,7 @@ import("lua/npc_motors/swim.lua")
 import("lua/npc_motors/hop.lua")
 import("lua/npc_motors/wings.lua")
 import("lua/npc_motors/fins.lua")
+import("lua/npc_motors/hover.lua")
 local BUTTON = usercmd.BUTTON
 local NO_ATTACKS = {}
 local MELEE_STAND_SHARE = 0.8
@@ -1406,6 +1407,19 @@ function META:Sense(senses, dt, flat)
 	return ax + sx + ex, ay + sy + ey, az + sz + ez, sx, sz
 end
 
+-- an animal or a physical npc with a leader keeps near it, FollowDistance away (at FollowHeight above its feet)
+function META:IsFollowingLeader()
+	local leader = self.leader
+	return leader and
+		leader:IsValid() and
+		not (
+			leader.health and
+			leader.health:IsDead()
+		)
+		or
+		false
+end
+
 function META:Perceive(definition, dt)
 	local motor = self.motor
 	local flat = motor.Flat
@@ -1446,6 +1460,18 @@ function META:Perceive(definition, dt)
 			ax, ay, az = ax + dx / distance * SEEK_FORCE,
 			ay + dy / distance * SEEK_FORCE,
 			az + dz / distance * SEEK_FORCE
+		end
+	elseif self:IsFollowingLeader() then
+		local position = self.leader.transform:GetPosition()
+		local follow = definition.FollowDistance or FOLLOW_STAND_DISTANCE
+		local dx, dy, dz = position.x - x,
+		flat and 0 or position.y + (definition.FollowHeight or 0) - y,
+		position.z - z
+		local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+
+		if distance > follow then
+			local w = SEEK_FORCE * math.min((distance - follow) / follow, 1) / distance
+			ax, ay, az = ax + dx * w, ay + dy * w, az + dz * w
 		end
 	elseif self.goal then
 		local goal = self.goal
@@ -1555,7 +1581,13 @@ do
 	end
 
 	function META:OnDeath(info)
-		if not self.kinematic or self.motor.Physical then return end
+		if not self.kinematic then return end
+
+		if self.motor.Physical then
+			if self.motor.Release then self.motor.Release(self) end
+
+			return
+		end
 
 		local entity = self.Owner
 		local animator = entity.animator
