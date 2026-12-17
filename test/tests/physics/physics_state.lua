@@ -336,3 +336,46 @@ T.TestPhysics("removing a welded body lets go of the weld at once, before the bo
 	a:Remove()
 	physics.FinishSteps()
 end)
+
+T.TestPhysics("joints removed with their bodies, in any order, let go of them without restoring collision on removed bodies", function()
+	local constraints = import("goluwa/physics/constraints.lua")
+	local objects = import("goluwa/objects/objects.lua")
+
+	local function box(y)
+		return Entity.New{
+			transform = {Position = Vec3(0, y, 0)},
+			rigid_body = {Shape = BoxShape.New(Vec3(1, 1, 1))},
+		}
+	end
+
+	local function step()
+		objects.CheckRemovedObjects()
+		physics.QueueSteps(1 / 60)
+		physics.FinishSteps()
+	end
+
+	for _, order in ipairs{"joints first", "bodies first", "joints a step before"} do
+		local a, b, c = box(10), box(12), box(14)
+		local joints = {
+			constraints.BallSocket(a.rigid_body, b.rigid_body, Vec3(0, 11, 0)),
+			constraints.Hinge(b.rigid_body, c.rigid_body, Vec3(0, 13, 0), Vec3(1, 0, 0)),
+		}
+		step()
+
+		if order ~= "bodies first" then
+			for _, joint in ipairs(joints) do
+				joint:Remove()
+			end
+		end
+
+		if order == "joints a step before" then step() end
+
+		b:Remove()
+		c:Remove()
+		a:Remove()
+
+		for _ = 1, 4 do
+			step()
+		end
+	end
+end)

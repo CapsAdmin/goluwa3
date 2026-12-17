@@ -225,7 +225,15 @@ function META:OnRemove()
 	event.Call("PhysicsConstraintRemoved", self)
 	islands.RemoveConstraint(self)
 
-	if self.Body0 and self.Body1 and not self.CollideConnected then
+	-- a constraint is let go of at the removed object sweep, after bodies removed with it are NULL already; their
+	-- ignore entries are weak keys that go with them
+	if
+		self.Body0 and
+		self.Body1 and
+		self.Body0:IsValid() and
+		self.Body1:IsValid() and
+		not self.CollideConnected
+	then
 		self.Body0:RestoreCollisionWith(self.Body1)
 	end
 end
