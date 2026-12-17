@@ -32,25 +32,7 @@ function wings.Init(agent, definition)
 	agent.power = agent.power or 1
 end
 
-function wings.Sync(agent)
-	local body = agent.Owner.rigid_body
-
-	if not body or not body:IsValid() then return false end
-
-	local position = agent.Owner.transform:GetPosition()
-	local velocity = body:GetVelocity()
-	local speed = velocity:GetLength()
-	agent.body = body
-	agent.x, agent.y, agent.z = position.x, position.y, position.z
-	agent.vx, agent.vy, agent.vz = velocity.x, velocity.y, velocity.z
-	agent.speed = speed
-
-	if speed > 0.05 then
-		agent.hx, agent.hy, agent.hz = velocity.x / speed, velocity.y / speed, velocity.z / speed
-	end
-
-	return true
-end
+wings.Sync = npc_motor.SyncBody
 
 function wings.IsOnGround(agent, dt)
 	agent.ground_time = agent.ground_time - dt

@@ -1,6 +1,6 @@
 local physics = import("goluwa/physics.lua")
 local fluid = import("goluwa/physics/fluid.lua")
-local system = import("goluwa/system.lua")
+local perception = import("lua/npc_perception.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local npc_motor = {}
@@ -53,7 +53,7 @@ function npc_motor.GetWaterLevelAt(x, y, z)
 end
 
 function npc_motor.GetWaterLevel(agent)
-	local now = system.GetElapsedTime()
+	local now = perception.Time
 
 	if now >= agent.next_water then
 		agent.next_water = now + WATER_INTERVAL * math.randomf(0.8, 1.2)
@@ -102,6 +102,27 @@ function npc_motor.SetPose(agent, roll)
 	if roll ~= 0 then rotation = QuatFromAxis(roll, direction) * rotation end
 
 	transform:SetRotation(rotation)
+end
+
+-- for motors that move a dynamic body: the agent's position, velocity, speed and heading from its body
+function npc_motor.SyncBody(agent)
+	local body = agent.Owner.rigid_body
+
+	if not body or not body:IsValid() then return false end
+
+	local position = agent.Owner.transform:GetPosition()
+	local velocity = body:GetVelocity()
+	local speed = velocity:GetLength()
+	agent.body = body
+	agent.x, agent.y, agent.z = position.x, position.y, position.z
+	agent.vx, agent.vy, agent.vz = velocity.x, velocity.y, velocity.z
+	agent.speed = speed
+
+	if speed > 0.05 then
+		agent.hx, agent.hy, agent.hz = velocity.x / speed, velocity.y / speed, velocity.z / speed
+	end
+
+	return true
 end
 
 function npc_motor.Integrate(agent, definition, ax, ay, az, dt, max_turn)

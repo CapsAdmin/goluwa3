@@ -20,6 +20,7 @@ import("lua/npc_motors/fly.lua")
 import("lua/npc_motors/swim.lua")
 import("lua/npc_motors/hop.lua")
 import("lua/npc_motors/wings.lua")
+import("lua/npc_motors/fins.lua")
 local BUTTON = usercmd.BUTTON
 local NO_ATTACKS = {}
 local MELEE_STAND_SHARE = 0.8
@@ -398,6 +399,13 @@ function META:FindFood(definition)
 	end
 
 	return food
+end
+
+-- something frightens it as much as amount, and it runs from source while afraid
+function META:Startle(source, amount)
+	self:SetFear(math.min(self.Fear + amount, self.FearCap))
+
+	if source then self.dread = source end
 end
 
 function META:GetValidCraving()
@@ -1272,6 +1280,13 @@ function META:Sense(senses, dt, flat)
 	for i = 1, noise_count, stride do
 		local victim = noises[i + 5]
 		local attacker = noises[i + 6]
+		local friendly = attacker and
+			attacker ~= owner and
+			attacker:IsValid() and
+			(
+				attacker == leader or
+				self:IsAlly(attacker)
+			)
 
 		if
 			noises[i + 4] > now and
@@ -1279,12 +1294,7 @@ function META:Sense(senses, dt, flat)
 			attacker ~= owner and
 			not (
 				not victim and
-				attacker and
-				attacker:IsValid() and
-				(
-					attacker == leader or
-					self:IsAlly(attacker)
-				)
+				friendly
 			)
 		then
 			local dx, dy, dz = x - noises[i], flat and 0 or y - noises[i + 1], z - noises[i + 2]
@@ -1293,17 +1303,23 @@ function META:Sense(senses, dt, flat)
 
 			if distance2 < radius2 then
 				local closeness = 1 - distance2 / radius2
-				local w = closeness * FLEE_FORCE / (math.sqrt(distance2) + 0.0001)
-				ex, ey, ez = ex + dx * w, ey + dy * w, ez + dz * w
 				local serial = noises[i + 8]
+
+				if not friendly then
+					local w = closeness * FLEE_FORCE / (math.sqrt(distance2) + 0.0001)
+					ex, ey, ez = ex + dx * w, ey + dy * w, ez + dz * w
+				end
 
 				if serial > self.heard then
 					heard = math.max(heard, serial)
-					fear = fear + closeness * courage * (
-							noises[i + 7] and
-							NOISE_FEAR + DEATH_FEAR or
-							NOISE_FEAR
-						)
+
+					if not friendly then
+						fear = fear + closeness * courage * (
+								noises[i + 7] and
+								NOISE_FEAR + DEATH_FEAR or
+								NOISE_FEAR
+							)
+					end
 
 					if
 						victim and
