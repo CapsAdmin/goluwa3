@@ -585,6 +585,58 @@ T.Test3D("Graphics render3d scene store keeps moving instances out of the gi ray
 	cube:Remove()
 end)
 
+T.Test3D("Graphics render3d scene store stills the motion of a body frozen mid throw", function(draw)
+	local function moving(visual)
+		local id = visual.scene_instances[1].id
+		local prev = instances.GetRasterTable():Get()[id].prev
+		local m = visual.Owner.transform:GetWorldMatrix()
+		local now = {
+			m.m00,
+			m.m10,
+			m.m20,
+			m.m30,
+			m.m01,
+			m.m11,
+			m.m21,
+			m.m31,
+			m.m02,
+			m.m12,
+			m.m22,
+			m.m32,
+		}
+		local most = 0
+
+		for i = 1, 12 do
+			most = math.max(most, math.abs(prev[i - 1] - now[i]))
+		end
+
+		return most
+	end
+
+	local thrown = shapes.Box{
+		Name = "scene_store_thrown",
+		Position = Vec3(0, 0, -4),
+		RigidBody = {MotionType = "kinematic"},
+	}
+	draw()
+
+	for i = 1, 4 do
+		thrown.transform:SetPosition(Vec3(i, 0, -4))
+		draw()
+	end
+
+	T(moving(thrown.visual))[">"](0.5)
+	thrown.transform:SetPosition(Vec3(5, 0, -4))
+	thrown.rigid_body:SetMotionType("static")
+
+	for _ = 1, 4 do
+		draw()
+	end
+
+	T(moving(thrown.visual))["<"](0.0001)
+	thrown:Remove()
+end)
+
 T.Test3D("Graphics render3d scene store bends a plant in the ray traced scene the way the wind bends it", function(draw)
 	if not render.GetDevice().ray_query_supported then return end
 

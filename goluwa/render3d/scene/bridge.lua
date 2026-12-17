@@ -323,7 +323,7 @@ local function is_creature(entity)
 	return false
 end
 
-local function set_raster(visual, item, entry, material, mesh, mesh_row, matrix)
+local function set_raster(visual, item, entry, material, mesh, mesh_row, matrix, is_dynamic)
 	local flags = 0
 	local module = import("goluwa/entities/components/visual.lua").Library
 	local shown = not visual.RaysOnly and visual.Visible
@@ -365,12 +365,20 @@ local function set_raster(visual, item, entry, material, mesh, mesh_row, matrix)
 	end
 
 	local transform = entry.transform
+	-- only the dynamic walk rolls a row's previous matrix on, so a visual leaving it (a body frozen mid throw, a
+	-- static entity set somewhere new) keeps whatever is written here: it stands still from now on
+	local previous = matrix
+
+	if is_dynamic and transform then
+		previous = transform:GetPreviousWorldMatrix() or matrix
+	end
+
 	instances.SetRaster(
 		item.id,
 		bridge.GetEntryBox(entry, matrix) or visual:GetWorldAABB(),
 		visual:GetCullDistance(),
 		flags,
-		transform and transform:GetPreviousWorldMatrix() or matrix,
+		previous,
 		entry.source_aabb,
 		translucent and
 			material:GetRefraction() > 0 and
@@ -670,7 +678,16 @@ function bridge.UpdateVisual(visual, is_dynamic)
 			emitter_changed = item_emitter_changed or emitter_changed
 			emissive = item_emissive or emissive
 			set_part(item, mesh_row, material, polygon3d)
-			set_raster(visual, item, entry, material, mesh, mesh_row, entry.transform:GetWorldMatrix())
+			set_raster(
+				visual,
+				item,
+				entry,
+				material,
+				mesh,
+				mesh_row,
+				entry.transform:GetWorldMatrix(),
+				is_dynamic
+			)
 
 			if clustered then
 				cluster_rt.SetInstance(item.id, polygon3d, item.part.trace_row)
