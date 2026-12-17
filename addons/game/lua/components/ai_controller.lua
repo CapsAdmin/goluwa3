@@ -47,6 +47,9 @@ local HURT_FEAR = 0.5
 local FEAR_DRAIN = 0.2
 local HURT_PANIC = 3
 local NOISE_FEAR = 1
+local NOISE_ANGER = 0.5
+-- what a noise does to an npc whose kind does not say: "fear", "anger" at whoever made it, or "ignore"
+local NOISE_REACTIONS = {hurt = "fear", death = "fear", gunshot = "fear", splash = "ignore"}
 local DEATH_FEAR = 0.5
 local ALLY_HURT_ANGER = 0.6
 local LOYALTY_START = 0.5
@@ -355,9 +358,11 @@ local function get_threat(entity)
 		return (entity.player_controller or entity.character_movement) and 1 or 0
 	end
 
-	if agent.kinematic then
-		return agent.definition.Attack and agent:GetStrength() or 0
-	end
+	local definition = agent.Kind ~= "" and agent:GetDefinition()
+
+	if definition and definition.Threat then return definition.Threat end
+
+	if agent.kinematic then return definition.Attack and agent:GetStrength() or 0 end
 
 	return agent:CanFight() and 1 or UNARMED_THREAT
 end
@@ -1273,6 +1278,7 @@ function META:Sense(senses, dt, flat)
 	end
 
 	local noises, noise_count = perception.GetNoises()
+	local reactions = senses.Noises or NOISE_REACTIONS
 	local stride = perception.NoiseStride
 	local now = perception.Time
 	local heard = self.heard
@@ -1303,9 +1309,11 @@ function META:Sense(senses, dt, flat)
 
 			if distance2 < radius2 then
 				local closeness = 1 - distance2 / radius2
+				local kind = noises[i + 7]
+				local reaction = not friendly and reactions[kind] or "ignore"
 				local serial = noises[i + 8]
 
-				if not friendly then
+				if reaction == "fear" then
 					local w = closeness * FLEE_FORCE / (math.sqrt(distance2) + 0.0001)
 					ex, ey, ez = ex + dx * w, ey + dy * w, ez + dz * w
 				end
@@ -1313,12 +1321,22 @@ function META:Sense(senses, dt, flat)
 				if serial > self.heard then
 					heard = math.max(heard, serial)
 
-					if not friendly then
+					if reaction == "fear" then
 						fear = fear + closeness * courage * (
-								noises[i + 7] and
+								kind == "death" and
 								NOISE_FEAR + DEATH_FEAR or
 								NOISE_FEAR
 							)
+					elseif
+						reaction == "anger" and
+						attacker and
+						attacker:IsValid() and
+						attacker.health and
+						self.AngerCap > 0
+					then
+						anger = anger + closeness * NOISE_ANGER * (1 - fear)
+
+						if not grudge then grudge = attacker end
 					end
 
 					if
@@ -1399,7 +1417,11 @@ function META:Perceive(definition, dt)
 	local chase = mood == "hungry" and
 		self:GetValidCraving() or
 		mood == "angry" and
-		definition.Attack and
+		(
+			definition.Attack or
+			definition.Pursues
+		)
+		and
 		self:GetValidGrudge()
 
 	if chase then
@@ -1415,7 +1437,11 @@ function META:Perceive(definition, dt)
 		local reach = (attack and attack.Range or definition.EatRange) + (self.reach or 0)
 
 		if distance < reach then
-			if attack then self:Strike(chase, attack) else self:Eat(chase, definition) end
+			if attack then
+				self:Strike(chase, attack)
+			elseif mood == "hungry" then
+				self:Eat(chase, definition)
+			end
 		elseif distance > 0 then
 			ax, ay, az = ax + dx / distance * SEEK_FORCE,
 			ay + dy / distance * SEEK_FORCE,
