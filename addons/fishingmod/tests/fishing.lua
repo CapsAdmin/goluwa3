@@ -266,6 +266,22 @@ T.TestPhysics("a seagull grabs bait it is close to, and a rowing zombie shoots a
 	ground:Remove()
 end)
 
+T.TestPhysics("a rowing zombie strokes once for every stroke length the boat moves forward, its oars swinging in their oarlocks", function()
+	local zombie = fishing.Create("fishing_rowing_zombie", Vec3(0, 5, 0), {Size = 1})
+	local rower = zombie.fishing_rowing_zombie
+	local forward = zombie.transform:GetRotation():VecMul(zombie.fishing_fish.Forward)
+	local oar = zombie.prefab:GetNode("oar_right").transform
+	zombie.rigid_body:SetVelocity(forward * rower.StrokeLength * 0.25)
+	rower:OnUpdate(1)
+	T(rower.stroke)["~"](0.25)
+	local swept = oar:GetRotation():Copy()
+	zombie.rigid_body:SetVelocity(forward * rower.StrokeLength * 0.25)
+	rower:OnUpdate(1)
+	T(rower.stroke)["~"](0.5)
+	T(math.abs(oar:GetRotation():Dot(swept)))["<"](0.999)
+	zombie:Remove()
+end)
+
 T.TestPhysics("spawning puts a fish of the spot's class where a hook sampled the water", function()
 	local spawning = import("lua/fishing/spawning.lua")
 	local FishingItem = import("lua/components/fishing_item.lua")

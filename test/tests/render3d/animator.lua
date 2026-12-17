@@ -254,6 +254,24 @@ T.Test3D("a sequence is found in another case, as Source looks them up", functio
 	entity:Remove()
 end)
 
+T.Test3D("a node attached to a bone or attachment of its parent's animated model follows the pose", function()
+	local Matrix44 = import("goluwa/structs/matrix44.lua")
+	local skeleton = create_skeleton()
+	skeleton.Attachments = {tip = {bone = "arm", matrix = Matrix44():Identity():SetTranslation(0, 1, 0)}}
+	local entity = create_animated_entity(skeleton)
+	local animator = entity:AddComponent("animator")
+	animator:Bind(skeleton)
+	animator:SetSequence("swing")
+	animator:SetPlaying(false)
+	animator:SetTime(0.5)
+	animator:Animate(0)
+	local on_arm = Entity.New{Parent = entity, transform = {Attachment = "arm"}}
+	local on_tip = Entity.New{Parent = entity, transform = {Attachment = "tip"}}
+	T(on_arm.transform:GetWorldPosition():Distance(Vec3(0, 1, 0)))["<"](0.001)
+	T(on_tip.transform:GetWorldPosition():Distance(Vec3(-math.sqrt(0.5), 1 + math.sqrt(0.5), 0)))["<"](0.001)
+	entity:Remove()
+end)
+
 T.Test3D("source engine player model animations", function()
 	steam.MountSourceGame("gmod")
 

@@ -5,6 +5,7 @@ local system = import("goluwa/system.lua")
 local AABB = import("goluwa/structs/aabb.lua")
 local skinning = import("goluwa/render3d/animation/skinning.lua")
 local Rig = import("goluwa/render3d/animation/rig.lua")
+local Matrix44 = import("goluwa/structs/matrix44.lua")
 local Animator = objects.CreateTemplate("animator")
 Animator.Is3D = true
 local BOUNDS_MARGIN = 0.5
@@ -144,6 +145,23 @@ end
 
 function Animator:GetRig()
 	return self.rig
+end
+
+local ATTACHMENT_BONE = Matrix44()
+
+-- a bone or attachment of the posed model, in the model's space; nil before the model is loaded or for an unknown name
+function Animator:GetBoneMatrix(name, out)
+	local rig = self.rig
+
+	if not rig then return nil end
+
+	if rig.bone_indices[name:lower()] then return rig:GetBone(name, out) end
+
+	local attachment = self.skeleton.Attachments and self.skeleton.Attachments[name:lower()]
+
+	if not attachment then return nil end
+
+	return attachment.matrix:GetMultiplied(rig:GetBone(attachment.bone, ATTACHMENT_BONE), out)
 end
 
 function Animator:Unbind()

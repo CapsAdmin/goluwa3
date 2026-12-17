@@ -48,7 +48,7 @@ end
 
 -- the prefab of a bait or fish: a root with the item's model, body, health, the fishing_fish or fishing_bait component
 -- and any components of its own, and the nodes of its pac3 outfit. options:
--- Name, Kind ("fish" or "bait"), Model, HideModel, Mass, BuoyancyDensity, AttachOffset, Outfit,
+-- Name, Kind ("fish" or "bait"), Model, HideModel, Mass, BuoyancyDensity, AttachOffset, Nodes (child records), Outfit,
 -- Components (more root components, the fish or bait one included), and the info fields Description, Rareness
 -- (the chance a spawn of it is skipped) and MaxSpawned
 function fishing.ItemPrefab(options)
@@ -73,6 +73,10 @@ function fishing.ItemPrefab(options)
 	end
 
 	local entities = {{guid = "root", components = components}}
+
+	for _, record in ipairs(options.Nodes or {}) do
+		entities[#entities + 1] = record
+	end
 
 	if options.Outfit then
 		local records, info = pac_outfit.ToRecords(fishing.LoadOutfit(options.Outfit), {Parent = "root", Prefix = ""})

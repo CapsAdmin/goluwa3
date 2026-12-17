@@ -7,6 +7,7 @@ local packed_mesh = import("goluwa/render3d/model/packed_mesh.lua")
 local Material = import("goluwa/render3d/material/material.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
+local Matrix44 = import("goluwa/structs/matrix44.lua")
 local units = import("goluwa/static_world/units.lua")
 local convex_hull = import("goluwa/physics/convex_hull.lua")
 local render = import("goluwa/render/render.lua")
@@ -232,6 +233,7 @@ do
 	local F32 = ffi.typeof("const float*")
 	local SCALE = import("goluwa/static_world/units.lua").meters
 	local BONE_SIZE = 216
+	local ATTACHMENT_SIZE = 92
 	local ANIMDESC_SIZE = 100
 	local SEQDESC_SIZE = 212
 	local POSEPARAM_SIZE = 20
@@ -905,6 +907,21 @@ do
 			BindLocal = bind_local,
 			InverseBind = inverse_bind,
 		}
+		-- attachments are points on bones (a hand's grip, a muzzle): a bone and a matrix in that bone's space
+		skeleton.Attachments = {}
+
+		for i = 0, hdr.attachment_count - 1 do
+			local attachment = main.data + hdr.attachment_offset + i * ATTACHMENT_SIZE
+			local fields = ffi.cast(I32, attachment)
+			local m = ffi.cast(F32, attachment + 12)
+			local rotation = conjugate{{m[0], m[1], m[2]}, {m[4], m[5], m[6]}, {m[8], m[9], m[10]}}
+			local matrix = Matrix44():Identity()
+			matrix.m00, matrix.m01, matrix.m02 = rotation[1][1], rotation[2][1], rotation[3][1]
+			matrix.m10, matrix.m11, matrix.m12 = rotation[1][2], rotation[2][2], rotation[3][2]
+			matrix.m20, matrix.m21, matrix.m22 = rotation[1][3], rotation[2][3], rotation[3][3]
+			matrix.m30, matrix.m31, matrix.m32 = -m[7] * SCALE, m[11] * SCALE, -m[3] * SCALE
+			skeleton.Attachments[ffi.string(attachment + fields[0]):lower()] = {bone = bone_names[fields[2] + 1], matrix = matrix}
+		end
 
 		if #eyes > 0 then skeleton.Eyes = {} end
 
