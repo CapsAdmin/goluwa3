@@ -217,6 +217,10 @@ T.TestPhysics("an enemy npc cannot be told to follow", function()
 	local leader = Entity.New{ComponentSet = {"transform", "health"}, transform = {}}
 	T(entity.ai_controller:OnUsed(leader))["=="](nil)
 	T(entity.ai_controller:GetLeader())["=="](nil)
+	T(entity.ai_controller:OnCanUse())["=="](false)
+	local friend = create_npc(Vec3(3, 0.05, 0), {Faction = "friend"})
+	friend:AddComponent("health")
+	T(friend.ai_controller:OnCanUse())["=="](true)
 end)
 
 T.TestPhysics("npc turns to face where it walks", function()

@@ -151,7 +151,7 @@ local builtin = {
 	},
 	breen = {
 		Dummy = true,
-		Retaliate = true,
+		FearCap = 0,
 		RefillDelay = 0.25,
 		Biped = true,
 		Player = true,
@@ -230,6 +230,8 @@ local builtin = {
 	},
 	gman = {
 		Dummy = true,
+		FearCap = 0,
+		AngerCap = 0,
 		Biped = true,
 		Player = true,
 		Model = "models/player/gman_high.mdl",
@@ -400,7 +402,10 @@ function npcs.GetPrefabName(name)
 end
 
 local KINEMATIC_DEFAULTS = {
-	Reaction = "flee",
+	FearCap = 1,
+	AngerCap = 0,
+	LoyaltyCap = 0,
+	FearResponse = "flee",
 	IdleClips = {"idle01"},
 	WalkClip = "walk_loop",
 	MaxClipRate = 4,
@@ -463,7 +468,9 @@ function npcs.Register(name, info)
 		Attacks = info.Attacks,
 		Alert = info.Alert,
 		AttackRange = info.AttackRange,
-		Retaliate = info.Retaliate,
+		FearCap = info.FearCap,
+		AngerCap = info.AngerCap,
+		LoyaltyCap = info.LoyaltyCap,
 	}
 	return prefab.Register(
 		npcs.GetPrefabName(name),
@@ -580,7 +587,10 @@ function npcs.SpawnKinematic(name, position, yaw, options)
 			Kind = name,
 			Faction = definition.Faction or "wild",
 			Motor = definition.Motor,
-			Reaction = definition.Reaction,
+			FearCap = options and options.FearCap or definition.FearCap,
+			AngerCap = options and options.AngerCap or definition.AngerCap,
+			LoyaltyCap = options and options.LoyaltyCap or definition.LoyaltyCap,
+			FearResponse = definition.FearResponse,
 			Settings = settings,
 			WanderRadius = options and options.HomeRadius or 10,
 		},
@@ -614,7 +624,15 @@ function npcs.Spawn(name, position, yaw, options)
 		entity.ai_controller:Teleport(position, yaw)
 
 		if options then
-			if options.Faction then entity.ai_controller:SetFaction(options.Faction) end
+			local ai = entity.ai_controller
+
+			if options.Faction then ai:SetFaction(options.Faction) end
+
+			if options.FearCap then ai:SetFearCap(options.FearCap) end
+
+			if options.AngerCap then ai:SetAngerCap(options.AngerCap) end
+
+			if options.LoyaltyCap then ai:SetLoyaltyCap(options.LoyaltyCap) end
 
 			if options.Weapon and entity.weapon_holder then
 				entity.weapon_holder:Give(options.Weapon, options.Roll)

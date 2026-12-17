@@ -26,10 +26,34 @@ local MELEE_BUTTONS = {BUTTON.ATTACK1, BUTTON.ATTACK1, BUTTON.ATTACK2, BUTTON.RE
 local IDLE_MIN = 5
 local IDLE_MAX = 14
 local THINK_INTERVAL = 0.1
-local ALARM_DECAY = 0.95 ^ 30
-local SCARED_ALARM = 0.5
-local PANIC_SPREAD = 0.8
+local FEAR_DECAY = 0.95 ^ 30
+local ANGER_DECAY = 0.85
+local LOYALTY_DECAY = 0.98
+local SCARED = 0.5
+local CALM = 0.1
+local ACT_FEELING = 0.35
+local KEEP_FEELING = 0.25
+local MOOD_MARGIN = 0.1
+local SPREAD = 0.8
 local PANIC_FOLLOW = 1
+local SIGHT_FEAR = 2
+local STRENGTH_COURAGE = 0.7
+local SIGHT_ANGER = 0.75
+local HURT_ANGER = 0.6
+local HURT_RAGE = 2
+local HURT_FEAR = 0.5
+local FEAR_DRAIN = 0.2
+local HURT_PANIC = 3
+local NOISE_FEAR = 1
+local DEATH_FEAR = 0.5
+local ALLY_HURT_ANGER = 0.6
+local LOYALTY_START = 0.5
+local LOYALTY_GROWTH = 0.02
+local LOYALTY_HURT = 0.1
+local LOYALTY_HURT_RAGE = 2
+local LOYALTY_SHARED_FIGHT = 0.1
+local BETRAYAL_MARGIN = 0.1
+local UNARMED_THREAT = 0.3
 local FLEE_FORCE = 10
 local WANDER_FORCE = 1
 local WANDER_TURN = 3
@@ -57,7 +81,6 @@ META:GetSet("StepHeight", 18 * UNIT)
 META:GetSet("MaxDrop", 1.2)
 META:IsSet("Running", false)
 META:IsSet("Wander", true)
-META:IsSet("Retaliate", false)
 META:GetSet("WanderRadius", 30)
 META:GetSet("WanderMinDelay", 1)
 META:GetSet("WanderMaxDelay", 6)
@@ -70,8 +93,26 @@ META:GetSet("Moveset", "")
 META:GetSet("Alert", "")
 META:GetSet("Kind", "")
 META:GetSet("Motor", "character")
-META:GetSet("Reaction", "fight")
+META:GetSet("FearCap", 1)
+META:GetSet("AngerCap", 1)
+META:GetSet("LoyaltyCap", 1)
+META:GetSet("FearResponse", "flee")
 META:EndStorable()
+META:GetSet("Fear", 0)
+META:GetSet("Anger", 0)
+META:GetSet("Loyalty", 0)
+META:GetSet("Mood", "calm")
+META:GetSet("Grudge", NULL)
+META:GetSet("Following", NULL)
+META.Network = {
+	Faction = {"string", 0.5, "reliable"},
+	Fear = {"number", 0.5, "sequenced"},
+	Anger = {"number", 0.5, "sequenced"},
+	Loyalty = {"number", 0.5, "sequenced"},
+	Mood = {"string", 0.1, "reliable"},
+	Grudge = {"entity", 0.1, "reliable"},
+	Following = {"entity", 0.1, "reliable"},
+}
 META:GetSet("Attacks", NO_ATTACKS)
 META:GetSet("Settings", {})
 local WAYPOINT_RADIUS = 0.5
@@ -95,6 +136,8 @@ local TARGET_CHEST = 0.6
 local AIM_TOLERANCE = 0.04
 local PLAYER_FACTION = "friend"
 local FREE_FOR_ALL = "ffa"
+local WILD = "wild"
+local HOSTILE_FACTIONS = {friend = {enemy = true}, enemy = {friend = true}}
 local FOLLOW_START_DISTANCE = 4
 local PURSUE_START_DISTANCE = 2.5
 local FOLLOW_STAND_DISTANCE = 2
@@ -131,8 +174,8 @@ function META:Initialize()
 	self.idle_time = math.randomf(IDLE_MIN, IDLE_MAX)
 	self.next_follow_path = 0
 	self.aim_direction = Vec3()
-	self.alarm = 0
 	self.scared = false
+	self.heard = perception.GetLastNoise()
 	self.think_time = math.randomf(0, THINK_INTERVAL)
 
 	if self.Motor ~= "character" then
@@ -268,47 +311,80 @@ end
 
 function META:SetLeader(leader)
 	self.leader = leader
+	self:SetFollowing(leader or NULL)
+
+	if leader then
+		self:SetLoyalty(math.max(self.Loyalty, self.LoyaltyCap * LOYALTY_START))
+	end
+
 	self.next_follow_path = 0
 	self:Stop()
 
 	if not leader then self:SetRunning(false) end
+end
 
+function META:SetFollowing(entity)
+	self.Following = entity
 	local usable = self.Owner.usable
 
-	if usable then usable:SetPrompt(leader and "stay" or "follow") end
+	if usable then usable:SetPrompt(entity:IsValid() and "stay" or "follow") end
 end
 
 function META:OnCanUse()
-	return not self.Owner.health:IsDead()
+	return self.Faction == PLAYER_FACTION and not self.Owner.health:IsDead()
+end
+
+local function get_threat(entity)
+	local agent = entity.ai_controller
+
+	if not agent then return 1 end
+
+	if agent.kinematic then return 0 end
+
+	return agent:CanFight() and 1 or UNARMED_THREAT
+end
+
+function META:GetStrength()
+	if self.kinematic or not self:CanFight() then return 0 end
+
+	local health = self.Owner.health
+	return health and health:GetFraction() or 1
+end
+
+function META:GetValidGrudge()
+	local grudge = self.Grudge
+
+	if grudge:IsValid() and grudge.health and not grudge.health:IsDead() then
+		return grudge
+	end
 end
 
 function META:OnTakeDamage(info)
+	if not self:HasAuthority() then return end
+
+	local owner = self.Owner
+	local fraction = info.Damage / math.max(owner.health.MaxHealth, 1)
 	local attacker = info.Attacker
+	local known = attacker and attacker ~= owner and attacker:IsValid() and attacker.health
+	local strength = self:GetStrength()
+	local threat = known and get_threat(attacker) or 1
+	local odds = strength / math.max(strength + threat, 0.0001)
+	self:SetFear(math.min(self.Fear + (HURT_FEAR + fraction * HURT_PANIC) * (1 - odds), self.FearCap))
 
-	if
-		not self.Retaliate or
-		not self:HasAuthority()
-		or
-		not attacker or
-		attacker == self.Owner or
-		not attacker.health or
-		not attacker.character_movement
-	then
-		return
+	if not known then return end
+
+	self.dread = attacker
+	local rage = (HURT_ANGER + fraction * HURT_RAGE) * (1 - self.Fear)
+
+	if attacker == self.leader then
+		rage = rage * (1 - self.Loyalty)
+		self:SetLoyalty(math.max(self.Loyalty - LOYALTY_HURT - fraction * LOYALTY_HURT_RAGE, 0))
 	end
 
-	self.provoker = attacker
-end
-
-function META:GetProvoker()
-	local provoker = self.provoker
-
-	if provoker and (not provoker:IsValid() or provoker.health:IsDead()) then
-		self.provoker = nil
-		provoker = nil
+	if self.AngerCap > 0 then
+		self:SetAnger(math.min(self.Anger + rage, self.AngerCap))
+		self:SetGrudge(attacker)
 	end
-
-	return provoker
 end
 
 function META:OnUsed(user)
@@ -442,13 +518,13 @@ end
 
 function META:Think(dt, position)
 	self.time = self.time + dt
-	local provoker = self:GetProvoker()
-	local leader = provoker or self.leader
+	local pursued = self.Mood == "angry" and self:GetValidGrudge()
+	local leader = pursued or self.leader
 
 	if leader then
 		if leader:IsValid() and not leader.health:IsDead() then
 			if
-				not self:FollowLeader(position, leader, provoker and PURSUE_START_DISTANCE or FOLLOW_START_DISTANCE)
+				not self:FollowLeader(position, leader, pursued and PURSUE_START_DISTANCE or FOLLOW_START_DISTANCE)
 			then
 				return
 			end
@@ -658,65 +734,88 @@ function META:OnMoveInterrupted() end
 
 function META:OnMoveCanceled() end
 
-function META:UpdateTarget(position)
+function META:LookForHostiles(position)
+	if self.time < self.next_target then return end
+
+	self.next_target = self.time + TARGET_INTERVAL
+
+	if self.AngerCap <= 0 or not self:CanFight() then return end
+
 	local owner = self.Owner
-	local target = self.target
+	local eye = position + owner.character_movement:GetViewOffset()
+	local nearest = self.AttackRange
+	local seen
+	target_sources[1] = PlayerController.Instances or NO_CONTROLLERS
+	target_sources[2] = META.Instances
 
-	if target and (not target:IsValid() or target.health:IsDead()) then
-		target = nil
-	end
+	for source_index = 1, 2 do
+		for _, controller in ipairs(target_sources[source_index]) do
+			local candidate = controller.Owner
 
-	if self.time >= self.next_target then
-		self.next_target = self.time + TARGET_INTERVAL
-		target = nil
+			if
+				controller ~= self and
+				candidate.health and
+				candidate.character_movement and
+				not controller.far and
+				not candidate.health:IsDead()
+				and
+				self:IsHostileTo(candidate)
+			then
+				local offset = candidate.transform:GetPosition() + Vec3(0, candidate.character_movement:GetHeight() * TARGET_CHEST, 0) - eye
+				local distance = offset:GetLength()
 
-		if self:CanFight() then
-			local eye = position + owner.character_movement:GetViewOffset()
-			local nearest = self.AttackRange
-			local free_for_all = self.Faction == FREE_FOR_ALL
-			target_sources[1] = PlayerController.Instances or NO_CONTROLLERS
-			target_sources[2] = META.Instances
+				if distance < nearest then
+					local hit = damage.Sweep(eye, offset, owner)
 
-			for source_index = 1, 2 do
-				for _, controller in ipairs(target_sources[source_index]) do
-					local candidate = controller.Owner
-
-					if
-						controller ~= self and
-						(
-							free_for_all or
-							(
-								source_index == 1 and
-								PLAYER_FACTION or
-								controller.Faction
-							) ~= self.Faction
-						)
-						and
-						candidate.health and
-						candidate.character_movement and
-						not controller.far and
-						not candidate.health:IsDead()
-					then
-						local offset = candidate.transform:GetPosition() + Vec3(0, candidate.character_movement:GetHeight() * TARGET_CHEST, 0) - eye
-						local distance = offset:GetLength()
-
-						if distance < nearest then
-							local hit = damage.Sweep(eye, offset, owner)
-
-							if not hit or (hit.entity and damage.GetVictim(hit.entity) == candidate) then
-								nearest = distance
-								target = candidate
-							end
-						end
+					if not hit or (hit.entity and damage.GetVictim(hit.entity) == candidate) then
+						nearest = distance
+						seen = candidate
 					end
 				end
 			end
 		end
 	end
 
-	target = target or self:GetProvoker()
-	self.target = target
-	return target
+	if not seen then return end
+
+	self:SetAnger(math.min(self.Anger + SIGHT_ANGER * (1 - self.Fear), self.AngerCap))
+
+	if not self:GetValidGrudge() then self:SetGrudge(seen) end
+end
+
+function META:UpdateMood()
+	local mood = self.Mood
+	local fear, anger = self.Fear, self.Anger
+	local grudge = self:GetValidGrudge()
+	local leader = self.leader
+	local loyalty = leader and self.Loyalty or 0
+
+	if leader and grudge == leader then
+		if anger > loyalty + BETRAYAL_MARGIN then
+			self:SetLeader(nil)
+			loyalty = 0
+		else
+			grudge = nil
+		end
+	end
+
+	local next_mood, best = "calm", ACT_FEELING
+
+	if grudge and anger >= best then next_mood, best = "angry", anger end
+
+	if fear > loyalty and fear > best then next_mood, best = "afraid", fear end
+
+	if next_mood ~= mood then
+		local current = mood == "angry" and grudge and anger or mood == "afraid" and fear or 0
+
+		if current >= KEEP_FEELING and best < current + MOOD_MARGIN then
+			next_mood = mood
+		end
+
+		if next_mood ~= mood then self:SetMood(next_mood) end
+	end
+
+	return next_mood
 end
 
 function META:NextCommand(dt)
@@ -752,6 +851,7 @@ function META:NextCommand(dt)
 	self.hx, self.hy, self.hz = -math.sin(self.yaw), 0, -math.cos(self.yaw)
 	self.speed = math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z)
 	self.think_time = self.think_time - dt
+	perception.Advance(self, dt)
 
 	if self.think_time <= 0 then
 		self.think_time = self.think_time + THINK_INTERVAL
@@ -763,7 +863,12 @@ function META:NextCommand(dt)
 	local far = self.far
 	self.dir_x, self.dir_z = nil, nil
 	self.chasing = false
-	local target = not far and self:UpdateTarget(position)
+
+	if not far then self:LookForHostiles(position) end
+
+	local mood = self:UpdateMood()
+	local target = not far and mood == "angry" and self:GetValidGrudge() or nil
+	self.target = target
 	local pose = owner.character_pose
 	local stunned = pose ~= nil and (pose:IsStunned() or pose:IsFrozen())
 	local runner = owner.move_runner
@@ -810,19 +915,11 @@ function META:NextCommand(dt)
 
 		local flee_x, flee_z = self.flee_x, self.flee_z
 
-		if
-			self.scared and
-			(
-				self.Reaction == "flee" or
-				not self:CanFight()
-			)
-			and
-			not self:GetProvoker()
-		then
+		if mood == "afraid" then
 			local length = math.sqrt(flee_x * flee_x + flee_z * flee_z)
 			self.stuck_position = nil
 
-			if length > 1e-3 then
+			if length > 1e-3 and self.FearResponse == "flee" then
 				self.dir_x, self.dir_z = flee_x / length, flee_z / length
 				self.chasing = true
 			end
@@ -930,27 +1027,69 @@ local function get_faction(entity)
 	if entity.player_controller then return PLAYER_FACTION end
 end
 
-function META:IsThreat(entity)
+function META:IsKin(other)
+	return other.herd == self.herd and other.Faction == self.Faction
+end
+
+function META:IsAlly(entity)
+	local other = entity.ai_controller
+
+	if other and self:IsKin(other) then return true end
+
+	local faction = self.Faction
+	return HOSTILE_FACTIONS[faction] ~= nil and get_faction(entity) == faction
+end
+
+function META:IsHostileTo(entity)
 	if entity == self.leader then return false end
+
+	local faction = self.Faction
+
+	if faction == FREE_FOR_ALL then return true end
 
 	local other = entity.ai_controller
 
-	if other and other.Reaction ~= "fight" then return false end
+	if other and self:IsKin(other) then return false end
 
-	return self.Faction == FREE_FOR_ALL or get_faction(entity) ~= self.Faction
+	if faction == WILD then return true end
+
+	local other_faction = get_faction(entity)
+
+	if other_faction == FREE_FOR_ALL then return true end
+
+	local hostile = HOSTILE_FACTIONS[faction]
+	return hostile ~= nil and hostile[other_faction] == true
 end
 
 function META:Sense(senses, dt, flat)
+	local owner = self.Owner
 	local x, y, z = self.x, self.y, self.z
 	local hx, hy, hz = self.hx, self.hy, self.hz
-	local senses_danger = self.Reaction ~= "ignore"
 	local scare = senses.ScareDistance
 	local scare2 = scare * scare
 	local min2, max2 = senses.AttractMin * senses.AttractMin, senses.AttractMax * senses.AttractMax
 	local cos_fov = math.cos(math.rad(senses.FieldOfView / 2))
 	local separation = senses.Separation
-	local herd = self.herd
-	local alarm = self.alarm * ALARM_DECAY ^ dt
+	local courage = 1 - STRENGTH_COURAGE * self:GetStrength()
+	local fear = self.Fear * FEAR_DECAY ^ dt
+	local anger = self.Anger
+	local grudge = self:GetValidGrudge()
+	local loyalty = self.Loyalty
+	local leader = self.leader
+
+	if grudge then
+		local position = grudge.transform:GetPosition()
+		local dx, dz = position.x - x, position.z - z
+
+		if dx * dx + dz * dz > self.AttackRange * self.AttackRange then
+			anger = anger * ANGER_DECAY ^ dt
+		else
+			anger = anger * FEAR_DRAIN ^ (fear * dt)
+		end
+	else
+		anger = anger * ANGER_DECAY ^ dt
+	end
+
 	local ax, ay, az, sx, sy, sz = 0, 0, 0, 0, 0, 0
 	local alx, aly, alz, cx, cy, cz, px, py, pz = 0, 0, 0, 0, 0, 0, 0, 0, 0
 	local mates, panicked = 0, 0
@@ -959,7 +1098,7 @@ function META:Sense(senses, dt, flat)
 	for i = 1, count, 4 do
 		local entity = list[i]
 
-		if entity ~= self.Owner then
+		if entity ~= owner then
 			local dx, dy, dz = list[i + 1] - x, flat and 0 or list[i + 2] - y, list[i + 3] - z
 			local distance2 = dx * dx + dy * dy + dz * dz
 
@@ -971,7 +1110,7 @@ function META:Sense(senses, dt, flat)
 
 			local other = entity.ai_controller
 
-			if other and other.herd == herd then
+			if other and self:IsKin(other) then
 				if distance2 < max2 and distance2 > 0 then
 					local distance = math.sqrt(distance2)
 
@@ -981,18 +1120,31 @@ function META:Sense(senses, dt, flat)
 						alx, aly, alz = alx + other.hx * speed, aly + other.hy * speed, alz + other.hz * speed
 						cx, cy, cz = cx + dx, cy + dy, cz + dz
 
-						if other.alarm > SCARED_ALARM then
-							alarm = math.max(alarm, other.alarm * PANIC_SPREAD)
+						if other.Fear > SCARED then
+							fear = math.max(fear, other.Fear * SPREAD)
 							panicked = panicked + 1
 							px, py, pz = px + other.hx * speed, py + other.hy * speed, pz + other.hz * speed
 						end
+
+						local fury = other.Anger * SPREAD
+						local target = fury > anger and other:GetValidGrudge()
+
+						if target and target ~= owner and not self:IsAlly(target) then
+							anger = fury
+							grudge = target
+						end
 					end
 				end
-			elseif senses_danger and distance2 < scare2 and self:IsThreat(entity) then
-				local fx, fy, fz = -dx + math.randomf(-2, 2), -dy, -dz + math.randomf(-2, 2)
-				local w = (1 - distance2 / scare2) * FLEE_FORCE / (math.sqrt(fx * fx + fy * fy + fz * fz) + 0.0001)
-				ax, ay, az = ax + fx * w, ay + fy * w, az + fz * w
-				alarm = 1
+			elseif distance2 < scare2 and self:IsHostileTo(entity) then
+				local threat = get_threat(entity)
+
+				if threat > 0 then
+					local closeness = 1 - distance2 / scare2
+					local fx, fy, fz = -dx + math.randomf(-2, 2), -dy, -dz + math.randomf(-2, 2)
+					local w = closeness * FLEE_FORCE / (math.sqrt(fx * fx + fy * fy + fz * fz) + 0.0001)
+					ax, ay, az = ax + fx * w, ay + fy * w, az + fz * w
+					fear = math.max(fear, closeness * threat * courage * SIGHT_FEAR)
+				end
 			end
 		end
 	end
@@ -1003,8 +1155,23 @@ function META:Sense(senses, dt, flat)
 		local center2 = (cx * cx + cy * cy + cz * cz) / (mates * mates)
 
 		if center2 > min2 then
-			local w = math.min((center2 - min2) / math.max(max2 - min2, 0.0001), 1) * senses.Cohesion / (math.sqrt(center2) * mates)
+			local w = math.min((center2 - min2) / math.max(max2 - min2, 0.0001), 1) * senses.Cohesion / (
+					math.sqrt(center2) * mates
+				)
 			ax, ay, az = ax + cx * w, ay + cy * w, az + cz * w
+		end
+	end
+
+	local dread = self.dread
+
+	if dread then
+		if not dread:IsValid() or fear < CALM then
+			self.dread = nil
+		elseif fear > SCARED then
+			local position = dread.transform:GetPosition()
+			local dx, dy, dz = x - position.x, flat and 0 or y - position.y, z - position.z
+			local w = FLEE_FORCE / (math.sqrt(dx * dx + dy * dy + dz * dz) + 0.0001)
+			ax, ay, az = ax + dx * w, ay + dy * w, az + dz * w
 		end
 	end
 
@@ -1013,41 +1180,108 @@ function META:Sense(senses, dt, flat)
 		ax, ay, az = ax + px * w, ay + py * w, az + pz * w
 	end
 
-	if senses_danger then
-		local noises, noise_count = perception.GetNoises()
-		local now = perception.Time
+	local noises, noise_count = perception.GetNoises()
+	local stride = perception.NoiseStride
+	local now = perception.Time
+	local heard = self.heard
 
-		for i = 1, noise_count, 5 do
-			if noises[i + 4] > now then
-				local dx, dy, dz = x - noises[i], flat and 0 or y - noises[i + 1], z - noises[i + 2]
-				local distance2 = dx * dx + dy * dy + dz * dz
-				local radius2 = noises[i + 3] * noises[i + 3]
+	for i = 1, noise_count, stride do
+		local victim = noises[i + 5]
+		local attacker = noises[i + 6]
 
-				if distance2 < radius2 then
-					local w = (1 - distance2 / radius2) * FLEE_FORCE / (math.sqrt(distance2) + 0.0001)
-					ax, ay, az = ax + dx * w, ay + dy * w, az + dz * w
-					alarm = 1
+		if
+			noises[i + 4] > now and
+			victim ~= owner and
+			attacker ~= owner and
+			not (
+				not victim and
+				attacker and
+				attacker:IsValid() and
+				(
+					attacker == leader or
+					self:IsAlly(attacker)
+				)
+			)
+		then
+			local dx, dy, dz = x - noises[i], flat and 0 or y - noises[i + 1], z - noises[i + 2]
+			local distance2 = dx * dx + dy * dy + dz * dz
+			local radius2 = noises[i + 3] * noises[i + 3]
+
+			if distance2 < radius2 then
+				local closeness = 1 - distance2 / radius2
+				local w = closeness * FLEE_FORCE / (math.sqrt(distance2) + 0.0001)
+				ax, ay, az = ax + dx * w, ay + dy * w, az + dz * w
+				local serial = noises[i + 8]
+
+				if serial > self.heard then
+					heard = math.max(heard, serial)
+					fear = fear + closeness * courage * (
+							noises[i + 7] and
+							NOISE_FEAR + DEATH_FEAR or
+							NOISE_FEAR
+						)
+
+					if
+						victim and
+						attacker and
+						attacker ~= victim and
+						attacker:IsValid() and
+						attacker.health
+					then
+						if victim == leader then
+							anger = anger + ALLY_HURT_ANGER * (1 + loyalty)
+							grudge = attacker
+						elseif victim:IsValid() and self:IsAlly(victim) and not self:IsAlly(attacker) then
+							anger = anger + ALLY_HURT_ANGER * closeness
+							grudge = attacker
+						end
+
+						if attacker == leader and victim == grudge then
+							loyalty = loyalty + LOYALTY_SHARED_FIGHT
+						end
+					end
 				end
 			end
 		end
 	end
 
-	local scared = alarm > SCARED_ALARM
+	self.heard = heard
 
-	if scared and not self.scared then self.Owner:CallLocalEvent("OnNPCScared") end
+	if leader then
+		local position = leader.transform:GetPosition()
+		local dx, dz = position.x - x, position.z - z
+
+		if dx * dx + dz * dz < FOLLOW_RUN_DISTANCE * FOLLOW_RUN_DISTANCE then
+			loyalty = loyalty + LOYALTY_GROWTH * dt
+		end
+	else
+		loyalty = loyalty * LOYALTY_DECAY ^ dt
+	end
+
+	fear = math.min(fear, self.FearCap)
+	anger = math.min(anger, self.AngerCap)
+
+	if anger < 0.02 then grudge = nil end
+
+	self:SetFear(fear)
+	self:SetAnger(anger)
+	self:SetLoyalty(math.min(loyalty, self.LoyaltyCap))
+	self:SetGrudge(grudge or NULL)
+	local scared = fear > SCARED
+
+	if scared and not self.scared then owner:CallLocalEvent("OnNPCScared") end
 
 	self.scared = scared
-	self.alarm = alarm
 	return ax + sx, ay + sy, az + sz, sx, sz
 end
 
 function META:Perceive(definition, dt)
 	local motor = self.motor
 	local flat = motor.Flat
-	local was_scared = self.scared
+	local was_scared = self.Mood == "afraid"
 	local ax, ay, az = self:Sense(definition, dt, flat)
 	local x, y, z = self.x, self.y, self.z
-	local scared = self.scared
+	local scared = self:UpdateMood() == "afraid"
 
 	if self.goal then
 		local goal = self.goal
@@ -1057,7 +1291,9 @@ function META:Perceive(definition, dt)
 		if distance < math.max(GOAL_RADIUS, definition.Size.z) then
 			self:Finish("OnNPCArrived")
 		else
-			ax, ay, az = ax + dx / distance * SEEK_FORCE, ay + dy / distance * SEEK_FORCE, az + dz / distance * SEEK_FORCE
+			ax, ay, az = ax + dx / distance * SEEK_FORCE,
+			ay + dy / distance * SEEK_FORCE,
+			az + dz / distance * SEEK_FORCE
 		end
 	elseif self.Wander then
 		self.wander_yaw = self.wander_yaw + math.randomf(-WANDER_TURN, WANDER_TURN) * dt
@@ -1080,12 +1316,14 @@ function META:Perceive(definition, dt)
 		ax, ay, az = ax + dx * w, ay + dy * w, az + dz * w
 	end
 
-	local brake = (self.speed - math.lerp(math.max(motor.CruiseFraction, self.alarm), definition.MinSpeed, definition.MaxSpeed)) * SPEED_GAIN
+	local brake = (
+			self.speed - math.lerp(math.max(motor.CruiseFraction, self.Fear), definition.MinSpeed, definition.MaxSpeed)
+		) * SPEED_GAIN
 	ax, ay, az = ax - self.hx * brake, ay - self.hy * brake, az - self.hz * brake
 
 	if motor.Rests then
 		if scared then
-			self.resting = self.Reaction == "freeze"
+			self.resting = self.FearResponse == "freeze"
 		elseif was_scared or self.goal then
 			self.resting = false
 		elseif self.resting then
@@ -1153,7 +1391,7 @@ end
 function META.UpdateKinematic(dt)
 	if dt <= 0 then return end
 
-	perception.Advance(dt)
+	perception.Advance("frame", dt)
 
 	for _, agent in ipairs(META.Instances) do
 		if agent.kinematic and not agent.Owner.health:IsDead() then

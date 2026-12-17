@@ -1,6 +1,7 @@
 local T = import("test/environment.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local physics = import("goluwa/physics.lua")
+local event = import("goluwa/event.lua")
 local BoxShape = import("goluwa/physics/shapes/box.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local damage = import("lua/damage.lua")
@@ -100,7 +101,7 @@ T.TestPhysics("panic spreads through a herd beyond where the threat can be seen"
 	for _ = 1, 60 do
 		run(nil, 1 / 60)
 
-		if far.alarm > 0.5 and Vec3(far.x, 0, far.z):GetLength() > 5 then
+		if far.Fear > 0.5 and Vec3(far.x, 0, far.z):GetLength() > 5 then
 			spread = true
 		end
 	end
@@ -116,7 +117,7 @@ T.TestPhysics("hurting an animal scares the ones that hear it", function()
 	local scared = 0
 
 	for _, entity in ipairs(animals) do
-		if entity.ai_controller.alarm > 0.5 then scared = scared + 1 end
+		if entity.ai_controller.Fear > 0.5 then scared = scared + 1 end
 	end
 
 	T(scared)["=="](#animals)
@@ -172,6 +173,37 @@ T.TestPhysics("birds fly within their height band around their spawner", functio
 		T(Vec3(ai.x, 0, ai.z):GetLength())["<"](80)
 		T(ai.speed)[">="](2)
 	end
+end)
+
+T.TestPhysics("a gunshot scatters birds", function()
+	create_box(Vec3(0, -0.5, 0), Vec3(200, 1, 200))
+	physics.UpdateFixed(1 / 60)
+	local spawner, birds = spawn("bird", Vec3(0, 0, 0), 10, 10, {Model = ""})
+	run(spawner, 5)
+	local shooter = Entity.New{transform = {Position = Vec3(0, 0, 0)}}
+	local before = 0
+
+	for _, entity in ipairs(birds) do
+		before = before + Vec3(entity.ai_controller.x, entity.ai_controller.y, entity.ai_controller.z):GetLength()
+	end
+
+	event.Call("WeaponFired", NULL, shooter)
+	run(spawner, 0.3)
+	local afraid = 0
+
+	for _, entity in ipairs(birds) do
+		if entity.ai_controller:GetMood() == "afraid" then afraid = afraid + 1 end
+	end
+
+	T(afraid)[">"](#birds / 2)
+	run(spawner, 2)
+	local after = 0
+
+	for _, entity in ipairs(birds) do
+		after = after + Vec3(entity.ai_controller.x, entity.ai_controller.y, entity.ai_controller.z):GetLength()
+	end
+
+	T(after)[">"](before)
 end)
 
 T.TestPhysics("fish stay under the water surface and above the bottom", function()

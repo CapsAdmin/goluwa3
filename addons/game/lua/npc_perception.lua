@@ -6,15 +6,20 @@ local CELL_SIZE = 8
 local CELL_OFFSET = 32768
 local NOISE_TIME = 3
 local NOISE_RADIUS = 10
+local GUNSHOT_RADIUS = 60
 local cells = {}
 local used_cells = {}
 local used_count = 0
 local stamp
 local gathered = {}
 perception.Time = 0
+local clocks = setmetatable({}, {__mode = "k"})
 
-function perception.Advance(dt)
-	perception.Time = perception.Time + dt
+function perception.Advance(clock, dt)
+	local time = (clocks[clock] or perception.Time) + dt
+	clocks[clock] = time
+
+	if time > perception.Time then perception.Time = time end
 end
 
 local function cell_key(ix, iz)
@@ -93,31 +98,43 @@ function perception.Gather(x, z, radius)
 end
 
 do
+	local NOISE_STRIDE = 9
 	local noises = {}
 	local noise_count = 0
+	local serial = 0
+	perception.NoiseStride = NOISE_STRIDE
 
-	function perception.MakeNoise(position, radius)
+	function perception.MakeNoise(position, radius, victim, attacker, killed)
 		local now = perception.Time
 		local i = 1
 
 		while i <= noise_count do
 			if noises[i + 4] < now then
-				for j = 0, 4 do
-					noises[i + j] = noises[noise_count - 4 + j]
+				for j = 0, NOISE_STRIDE - 1 do
+					noises[i + j] = noises[noise_count - NOISE_STRIDE + 1 + j]
 				end
 
-				noise_count = noise_count - 5
+				noise_count = noise_count - NOISE_STRIDE
 			else
-				i = i + 5
+				i = i + NOISE_STRIDE
 			end
 		end
 
+		serial = serial + 1
 		noises[noise_count + 1] = position.x
 		noises[noise_count + 2] = position.y
 		noises[noise_count + 3] = position.z
 		noises[noise_count + 4] = radius or NOISE_RADIUS
 		noises[noise_count + 5] = now + NOISE_TIME
-		noise_count = noise_count + 5
+		noises[noise_count + 6] = victim or false
+		noises[noise_count + 7] = attacker or false
+		noises[noise_count + 8] = killed or false
+		noises[noise_count + 9] = serial
+		noise_count = noise_count + NOISE_STRIDE
+	end
+
+	function perception.GetLastNoise()
+		return serial
 	end
 
 	function perception.GetNoises()
@@ -125,12 +142,16 @@ do
 	end
 end
 
-event.AddListener("HealthDamaged", "npc_perception", function(entity)
-	perception.MakeNoise(entity.transform:GetPosition())
+event.AddListener("WeaponFired", "npc_perception", function(_, shooter)
+	perception.MakeNoise(shooter.transform:GetPosition(), GUNSHOT_RADIUS, nil, shooter)
 end)
 
-event.AddListener("EntityKilled", "npc_perception", function(entity)
-	perception.MakeNoise(entity.transform:GetPosition())
+event.AddListener("HealthDamaged", "npc_perception", function(entity, _, _, info)
+	perception.MakeNoise(entity.transform:GetPosition(), nil, entity, info.Attacker)
+end)
+
+event.AddListener("EntityKilled", "npc_perception", function(entity, info)
+	perception.MakeNoise(entity.transform:GetPosition(), nil, entity, info and info.Attacker, true)
 end)
 
 return perception

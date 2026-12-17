@@ -47,7 +47,10 @@ do
 
 	function boids.CrysisSounds(names, level)
 		local sets = setmetatable({}, meta)
-		names_of[sets] = {names = {Idle = names.Idle, Scared = names.Scared, Death = names.Die}, level = level}
+		names_of[sets] = {
+			names = {Idle = names.Idle, Scared = names.Scared, Death = names.Die},
+			level = level,
+		}
 		return sets
 	end
 
@@ -93,7 +96,7 @@ boids.Register(
 	{
 		Model = "Objects/Characters/animals/turtle/turtle.chr",
 		Motor = "ground",
-		Reaction = "freeze",
+		FearResponse = "freeze",
 		CryClass = "Turtles",
 		Sounds = {
 			Idle = NATURAL .. "turtle_idle",
@@ -177,7 +180,6 @@ boids.Register(
 	"bird",
 	{
 		Motor = "fly",
-		Reaction = "ignore",
 		Model = "Objects/Characters/animals/Birds/tern/tern.chr",
 		CryClass = "Birds",
 		WalkClip = "fly_loop",
@@ -306,7 +308,6 @@ event.AddListener("CryEntity", "boids", function(entity)
 			if options.bActivate == "0" then return end
 
 			boids.ResolveSounds(name)
-
 			return {
 				npc_spawner = {
 					Kind = name,

@@ -432,9 +432,12 @@ local function run(self, dt, cmd, primary, secondary, think, press_primary, pres
 		if delay then self.next_primary = self.time + delay end
 
 		if fired then
-			local pose = self:GetHolder().Owner.character_pose
+			local shooter = self:GetHolder().Owner
+			local pose = shooter.character_pose
 
 			if pose then pose:RegisterShot() end
+
+			if self:UsesAmmo() then event.Call("WeaponFired", self.Owner, shooter) end
 		end
 	end
 

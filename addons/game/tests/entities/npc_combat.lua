@@ -337,7 +337,7 @@ T.TestPhysics("an unarmed npc that retaliates follows whoever hit it, stops two 
 		transform = {Position = Vec3(0, 0.05, 0)},
 		ai_controller = {
 			Wander = false,
-			Retaliate = true,
+			FearCap = 0,
 			WalkSpeed = 3,
 			RunSpeed = 5,
 			Faction = "friend",
@@ -383,4 +383,74 @@ T.Test("the zombie has several attacks and a frenzy that chains several clips wi
 	for _, attack in ipairs(npcs.Definitions.zombie.Attacks) do
 		T(set.Moves[attack.Move] ~= nil)["=="](true)
 	end
+end)
+
+local function watch(seconds, entity, check)
+	for _ = 1, seconds * 60 do
+		physics.UpdateFixed(1 / 60)
+
+		if check(entity.ai_controller) then return true end
+	end
+
+	return false
+end
+
+T.TestPhysics("hurting a neutral npc angers its kin, who turn on the attacker", function()
+	create_ground()
+	local hurt = create_gunman(Vec3(0, 0.05, 0), "neutral")
+	local kin = create_gunman(Vec3(0, 0.05, 3), "neutral")
+	local player = create_target(Vec3(8, 0.05, 0))
+	run(1)
+	T(player.health.Health)["=="](player.health.MaxHealth)
+	damage.Deal(hurt, {Attacker = player, Damage = 10})
+	run(4)
+	T(kin.ai_controller:GetGrudge())["=="](player)
+	T(player.health.Health < player.health.MaxHealth)["=="](true)
+end)
+
+T.TestPhysics("a fighter that is losing badly runs away", function()
+	create_ground()
+	local fighter = create_gunman(Vec3(0, 0.05, 0), "friend")
+	local enemy = create_gunman(Vec3(6, 0.05, 0), "enemy")
+	run(1)
+	T(fighter.ai_controller:GetMood())["=="]("angry")
+	damage.Deal(fighter, {Attacker = enemy, Damage = 900})
+	T(watch(1, fighter, |ai|->ai:GetMood() == "afraid"))["=="](true)
+	run(3)
+	T(fighter.transform:GetPosition():Distance(enemy.transform:GetPosition()))[">"](9)
+end)
+
+T.TestPhysics("a companion defends its leader from someone who is not its enemy", function()
+	create_ground()
+	local player = create_target(Vec3(0, 0.05, 0))
+	local companion = create_gunman(Vec3(2, 0.05, 0), "friend")
+	local stranger = create_gunman(Vec3(0, 0.05, 8), "neutral")
+	companion.ai_controller:SetLeader(player)
+	run(1)
+	T(stranger.health.Health)["=="](stranger.health.MaxHealth)
+	damage.Deal(player, {Attacker = stranger, Damage = 10})
+	run(3)
+	T(companion.ai_controller:GetGrudge())["=="](stranger)
+	T(stranger.health.Health < stranger.health.MaxHealth)["=="](true)
+end)
+
+T.TestPhysics("a companion that its leader keeps shooting turns on them", function()
+	create_ground()
+	local player = create_target(Vec3(0, 0.05, 0))
+	local companion = create_gunman(Vec3(3, 0.05, 0), "friend")
+	companion.ai_controller:SetLeader(player)
+	run(1)
+	damage.Deal(companion, {Attacker = player, Damage = 20})
+	run(0.5)
+	T(companion.ai_controller:GetFollowing())["=="](player)
+
+	for _ = 1, 8 do
+		damage.Deal(companion, {Attacker = player, Damage = 20})
+		run(0.5)
+	end
+
+	T(companion.ai_controller:GetFollowing():IsValid())["=="](false)
+	T(companion.ai_controller:GetGrudge())["=="](player)
+	run(3)
+	T(player.health.Health < player.health.MaxHealth)["=="](true)
 end)

@@ -6,7 +6,6 @@ local MAX_REST_TIME = 7
 local SPAWN_HEIGHT = 5
 local STEP_HEIGHT = 0.5
 local OBSTACLE_RETRIES = 4
-local SCARED_ALARM = 0.5
 local AIM_JITTER = 0.4
 
 local function land(agent, definition)
@@ -57,7 +56,7 @@ local function jump(agent, definition)
 	local up = 0.5 + math.randomf(0, 0.6)
 	length = math.sqrt(hx * hx + up * up + hz * hz)
 	local speed = math.lerp(
-		agent.alarm,
+		agent.Fear,
 		math.randomf(definition.MinSpeed, definition.MaxSpeed),
 		definition.MaxSpeed
 	)
@@ -74,7 +73,7 @@ function hop.Step(agent, definition, dt)
 		agent.hop_wait = agent.hop_wait - dt
 
 		if
-			agent.alarm > SCARED_ALARM or
+			agent.Mood == "afraid" or
 			(
 				agent.hop_wait <= 0 and
 				not agent.resting
