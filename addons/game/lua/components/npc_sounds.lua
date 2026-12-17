@@ -33,7 +33,13 @@ function META:Play(role, position, scale)
 end
 
 function META:Say(role, position)
-	if self.Sounds[role] then META.Broadcast(self.Owner, role, position) end
+	if not self.Sounds[role] then return end
+
+	if self.Owner.network then
+		META.Broadcast(self.Owner, role, position)
+	elseif AUDIO and CLIENT then
+		self:Play(role, position)
+	end
 end
 
 function META:OnTakeDamage()
@@ -51,6 +57,10 @@ end
 
 function META:OnNPCAlert()
 	self:Say("Alert")
+end
+
+function META:OnNPCScared()
+	self:Say("Scared")
 end
 
 function META:OnNPCIdle()

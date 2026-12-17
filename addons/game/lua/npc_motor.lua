@@ -1,0 +1,144 @@
+local physics = import("goluwa/physics.lua")
+local fluid = import("goluwa/physics/fluid.lua")
+local system = import("goluwa/system.lua")
+local Vec3 = import("goluwa/structs/vec3.lua")
+local Quat = import("goluwa/structs/quat.lua")
+local npc_motor = {}
+local DOWN = Vec3(0, -1, 0)
+local GROUND_OPTIONS = {IgnoreRigidBodies = false}
+local WATER_INTERVAL = 1
+npc_motor.MinGroundNormalY = 0.6
+npc_motor.Motors = {}
+
+function npc_motor.Register(name, motor)
+	npc_motor.Motors[name] = motor
+	return motor
+end
+
+function npc_motor.Get(name)
+	return assert(npc_motor.Motors[name], "unknown npc motor " .. name)
+end
+
+local function is_ground(entity)
+	local body = entity.rigid_body
+	return body ~= nil and (body.WorldGeometry or body:IsStatic())
+end
+
+-- world only traces skip props and are much cheaper on levels with many rigid bodies
+function npc_motor.TraceDown(x, y, z, drop, world_only)
+	if world_only then return physics.RayCast(Vec3(x, y, z), DOWN, drop) end
+
+	return physics.RayCast(Vec3(x, y, z), DOWN, drop, nil, is_ground, GROUND_OPTIONS)
+end
+
+function npc_motor.FindGround(x, y, z, drop)
+	local hit = npc_motor.TraceDown(x, y, z, drop)
+
+	if not hit or hit.normal.y < npc_motor.MinGroundNormalY then return end
+
+	return hit.position.y
+end
+
+function npc_motor.TraceAhead(x, y, z, dx, dy, dz, length, world_only)
+	if world_only then
+		return physics.RayCast(Vec3(x, y, z), Vec3(dx, dy, dz), length)
+	end
+
+	return physics.RayCast(Vec3(x, y, z), Vec3(dx, dy, dz), length, nil, is_ground, GROUND_OPTIONS)
+end
+
+function npc_motor.GetWaterLevelAt(x, y, z)
+	local depth = fluid.HasRegions() and fluid.GetDepth(x, y, z)
+	return depth and y + depth or nil
+end
+
+function npc_motor.GetWaterLevel(agent)
+	local now = system.GetElapsedTime()
+
+	if now >= agent.next_water then
+		agent.next_water = now + WATER_INTERVAL * math.randomf(0.8, 1.2)
+		agent.water_level = npc_motor.GetWaterLevelAt(agent.x, agent.y, agent.z)
+	end
+
+	return agent.water_level
+end
+
+function npc_motor.Play(agent, clip, rate, loop)
+	local animator = agent.Owner.animator
+
+	if not animator then return end
+
+	if agent.clip ~= clip then
+		agent.clip = clip
+		animator:SetLoop(loop ~= false)
+		animator:SetSequence(clip)
+	end
+
+	animator:SetSpeed(rate)
+end
+
+function npc_motor.PlayIdle(agent, definition)
+	npc_motor.Play(agent, definition.IdleClips[math.random(#definition.IdleClips)], 1)
+end
+
+function npc_motor.GetClipRate(agent, definition)
+	if definition.ClipSpeed then
+		return math.min(agent.speed / definition.ClipSpeed, definition.MaxClipRate)
+	end
+
+	local range = math.max(definition.MaxSpeed - definition.MinSpeed, 0.0001)
+	return math.min(
+		((agent.speed - definition.MinSpeed) / range * 0.6 + 0.4) * definition.AnimSpeed,
+		definition.MaxClipRate
+	)
+end
+
+function npc_motor.SetPose(agent, roll)
+	local transform = agent.Owner.transform
+	transform:SetPosition(Vec3(agent.x, agent.y, agent.z))
+	local direction = Vec3(agent.hx, agent.hy, agent.hz)
+	local rotation = Quat():SetLookDirection(direction)
+
+	if roll ~= 0 then rotation = QuatFromAxis(roll, direction) * rotation end
+
+	transform:SetRotation(rotation)
+end
+
+function npc_motor.Integrate(agent, definition, ax, ay, az, dt, max_turn)
+	agent.x = agent.x + agent.hx * agent.speed * dt
+	agent.y = agent.y + agent.hy * agent.speed * dt
+	agent.z = agent.z + agent.hz * agent.speed * dt
+	local vx = agent.hx * agent.speed + ax * dt
+	local vy = agent.hy * agent.speed + ay * dt
+	local vz = agent.hz * agent.speed + az * dt
+	local speed = math.sqrt(vx * vx + vy * vy + vz * vz)
+
+	if speed > 0.0001 then
+		local nx, ny, nz = vx / speed, vy / speed, vz / speed
+
+		if max_turn then
+			local angle = math.acos(math.clamp(agent.hx * nx + agent.hy * ny + agent.hz * nz, -1, 1))
+			local step = max_turn * dt
+
+			if angle > step then
+				local t = step / angle
+				nx, ny, nz = agent.hx + (nx - agent.hx) * t,
+				agent.hy + (ny - agent.hy) * t,
+				agent.hz + (nz - agent.hz) * t
+				local length = math.sqrt(nx * nx + ny * ny + nz * nz)
+
+				if length > 0.0001 then
+					nx, ny, nz = nx / length, ny / length, nz / length
+				else
+					nx, ny, nz = -agent.hz, agent.hy, agent.hx
+				end
+			end
+		end
+
+		agent.hx, agent.hy, agent.hz = nx, ny, nz
+	end
+
+	agent.speed = math.clamp(speed, definition.MinSpeed, definition.MaxSpeed)
+end
+
+return npc_motor

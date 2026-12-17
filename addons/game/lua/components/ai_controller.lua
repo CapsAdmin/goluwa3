@@ -10,12 +10,40 @@ local CharacterMovement = import("lua/components/character_movement.lua")
 local PlayerController = import("lua/components/player_controller.lua")
 local simulation_lod = import("lua/simulation_lod.lua")
 local movesets = import("lua/movesets.lua")
+local event = import("goluwa/event.lua")
+local timer = import("goluwa/timer.lua")
+local perception = import("lua/npc_perception.lua")
+local npc_motor = import("lua/npc_motor.lua")
+local definitions = import("lua/npc_definitions.lua")
+import("lua/npc_motors/ground.lua")
+import("lua/npc_motors/fly.lua")
+import("lua/npc_motors/swim.lua")
+import("lua/npc_motors/hop.lua")
 local BUTTON = usercmd.BUTTON
 local NO_ATTACKS = {}
 local MELEE_STAND_SHARE = 0.8
 local MELEE_BUTTONS = {BUTTON.ATTACK1, BUTTON.ATTACK1, BUTTON.ATTACK2, BUTTON.RELOAD}
 local IDLE_MIN = 5
 local IDLE_MAX = 14
+local THINK_INTERVAL = 0.1
+local ALARM_DECAY = 0.95 ^ 30
+local SCARED_ALARM = 0.5
+local PANIC_SPREAD = 0.8
+local PANIC_FOLLOW = 1
+local FLEE_FORCE = 10
+local WANDER_FORCE = 1
+local WANDER_TURN = 3
+local MAX_WANDER_PITCH = 0.5
+local SEEK_FORCE = 4
+local SPEED_GAIN = 0.4
+local MIN_WALK_TIME = 0.5
+local MAX_WALK_TIME = 5
+local MIN_REST_TIME = 2
+local MAX_REST_TIME = 4
+local CORPSE_TIME = 30
+local DEATH_LIFT = 2
+local DEATH_SPIN = 6
+local CORPSE_FRICTION = 0.8
 local META = objects.CreateTemplate("ai_controller")
 META:StartStorable()
 META:GetSet("WalkSpeed", 80 * UNIT)
@@ -38,8 +66,12 @@ META:GetSet("AimError", 0.035)
 META:GetSet("Faction", "friend")
 META:GetSet("Moveset", "")
 META:GetSet("Alert", "")
+META:GetSet("Kind", "")
+META:GetSet("Motor", "character")
+META:GetSet("Reaction", "fight")
 META:EndStorable()
 META:GetSet("Attacks", NO_ATTACKS)
+META:GetSet("Settings", {})
 local WAYPOINT_RADIUS = 0.5
 local GOAL_RADIUS = 0.3
 local TURN_FIRST = math.rad(100)
@@ -97,6 +129,27 @@ function META:Initialize()
 	self.idle_time = math.randomf(IDLE_MIN, IDLE_MAX)
 	self.next_follow_path = 0
 	self.aim_direction = Vec3()
+	self.alarm = 0
+	self.scared = false
+	self.think_time = math.randomf(0, THINK_INTERVAL)
+
+	if self.Motor ~= "character" then
+		self.kinematic = true
+		self.motor = npc_motor.Get(self.Motor)
+		local definition = self:GetDefinition()
+		self.herd = definition.Herd or (definition.Model ~= "" and definition.Model) or self.Kind
+		self.ax, self.ay, self.az = 0, 0, 0
+		self.wander_yaw = self.yaw
+		self.wander_pitch = 0
+		self.resting = false
+		self.energy = math.random()
+		self.stamina = math.randomf(MIN_WALK_TIME, MAX_WALK_TIME)
+		self.rest_need = math.randomf(MIN_REST_TIME, MAX_REST_TIME)
+		self.next_water = 0
+		self:Place(transform:GetPosition(), self.yaw)
+		return
+	end
+
 	self.cmd = usercmd.New()
 	self.cmd.mode = "walk"
 	self.cmd.buttons = BUTTON.ACTIVE
@@ -117,12 +170,49 @@ function META:Initialize()
 end
 
 function META:HasAuthority()
-	return self.Owner.character_movement ~= nil
+	return self.kinematic or self.Owner.character_movement ~= nil
+end
+
+function META:GetDefinition()
+	local definition = self.definition
+
+	if not definition then
+		definition = setmetatable(
+			table.copy(self.Settings),
+			{__index = definitions[self.Kind] or error("unknown npc kind " .. self.Kind)}
+		)
+		self.definition = definition
+	end
+
+	return definition
+end
+
+function META:SetHome(position)
+	self.home_x, self.home_y, self.home_z = position.x, position.y, position.z
+end
+
+function META:GetHome()
+	return Vec3(self.home_x, self.home_y, self.home_z)
+end
+
+function META:Place(position, yaw)
+	self.yaw = yaw
+	self.x, self.y, self.z = position.x, position.y, position.z
+	self.hx, self.hy, self.hz = -math.sin(yaw), 0, -math.cos(yaw)
+	self.speed = self:GetDefinition().MinSpeed
+	self:SetHome(position)
+	self.motor.Init(self, self.definition)
+	npc_motor.SetPose(self, 0)
 end
 
 function META:Teleport(position, yaw)
-	self.Owner.character_movement:TeleportTo(position)
-	self.yaw = yaw or self.yaw
+	if self.kinematic then
+		self:Place(position, yaw or self.yaw)
+	else
+		self.Owner.character_movement:TeleportTo(position)
+		self.yaw = yaw or self.yaw
+	end
+
 	self:Stop()
 end
 
@@ -776,5 +866,251 @@ function META:NextCommand(dt)
 	return cmd
 end
 
+local function get_faction(entity)
+	local agent = entity.ai_controller
+
+	if agent then return agent.Faction end
+
+	if entity.player_controller then return PLAYER_FACTION end
+end
+
+function META:IsThreat(entity)
+	local other = entity.ai_controller
+
+	if other and other.Reaction ~= "fight" then return false end
+
+	return self.Faction == FREE_FOR_ALL or get_faction(entity) ~= self.Faction
+end
+
+function META:Sense(senses, dt, flat)
+	local x, y, z = self.x, self.y, self.z
+	local hx, hy, hz = self.hx, self.hy, self.hz
+	local senses_danger = self.Reaction ~= "ignore"
+	local scare = senses.ScareDistance
+	local scare2 = scare * scare
+	local min2, max2 = senses.AttractMin * senses.AttractMin, senses.AttractMax * senses.AttractMax
+	local cos_fov = math.cos(math.rad(senses.FieldOfView / 2))
+	local separation = senses.Separation
+	local herd = self.herd
+	local alarm = self.alarm * ALARM_DECAY ^ dt
+	local ax, ay, az, sx, sy, sz = 0, 0, 0, 0, 0, 0
+	local alx, aly, alz, cx, cy, cz, px, py, pz = 0, 0, 0, 0, 0, 0, 0, 0, 0
+	local mates, panicked = 0, 0
+	local list, count = perception.Gather(x, z, math.max(scare, senses.AttractMax))
+
+	for i = 1, count, 4 do
+		local entity = list[i]
+
+		if entity ~= self.Owner then
+			local dx, dy, dz = list[i + 1] - x, flat and 0 or list[i + 2] - y, list[i + 3] - z
+			local distance2 = dx * dx + dy * dy + dz * dz
+
+			if distance2 < min2 and distance2 > 0 then
+				local distance = math.sqrt(distance2)
+				local w = (1 - distance2 / min2) * separation / distance
+				sx, sy, sz = sx - dx * w, sy - dy * w, sz - dz * w
+			end
+
+			local other = entity.ai_controller
+
+			if other and other.herd == herd then
+				if distance2 < max2 and distance2 > 0 then
+					local distance = math.sqrt(distance2)
+
+					if (hx * dx + hy * dy + hz * dz) / distance > cos_fov then
+						local speed = other.speed
+						mates = mates + 1
+						alx, aly, alz = alx + other.hx * speed, aly + other.hy * speed, alz + other.hz * speed
+						cx, cy, cz = cx + dx, cy + dy, cz + dz
+
+						if other.alarm > SCARED_ALARM then
+							alarm = math.max(alarm, other.alarm * PANIC_SPREAD)
+							panicked = panicked + 1
+							px, py, pz = px + other.hx * speed, py + other.hy * speed, pz + other.hz * speed
+						end
+					end
+				end
+			elseif senses_danger and distance2 < scare2 and self:IsThreat(entity) then
+				local fx, fy, fz = -dx + math.randomf(-2, 2), -dy, -dz + math.randomf(-2, 2)
+				local w = (1 - distance2 / scare2) * FLEE_FORCE / (math.sqrt(fx * fx + fy * fy + fz * fz) + 0.0001)
+				ax, ay, az = ax + fx * w, ay + fy * w, az + fz * w
+				alarm = 1
+			end
+		end
+	end
+
+	if mates > 0 then
+		local align = senses.Align / mates
+		ax, ay, az = ax + alx * align, ay + aly * align, az + alz * align
+		local center2 = (cx * cx + cy * cy + cz * cz) / (mates * mates)
+
+		if center2 > min2 then
+			local w = math.min((center2 - min2) / math.max(max2 - min2, 0.0001), 1) * senses.Cohesion / (math.sqrt(center2) * mates)
+			ax, ay, az = ax + cx * w, ay + cy * w, az + cz * w
+		end
+	end
+
+	if panicked > 0 then
+		local w = PANIC_FOLLOW / panicked
+		ax, ay, az = ax + px * w, ay + py * w, az + pz * w
+	end
+
+	if senses_danger then
+		local noises, noise_count = perception.GetNoises()
+		local now = perception.Time
+
+		for i = 1, noise_count, 5 do
+			if noises[i + 4] > now then
+				local dx, dy, dz = x - noises[i], flat and 0 or y - noises[i + 1], z - noises[i + 2]
+				local distance2 = dx * dx + dy * dy + dz * dz
+				local radius2 = noises[i + 3] * noises[i + 3]
+
+				if distance2 < radius2 then
+					local w = (1 - distance2 / radius2) * FLEE_FORCE / (math.sqrt(distance2) + 0.0001)
+					ax, ay, az = ax + dx * w, ay + dy * w, az + dz * w
+					alarm = 1
+				end
+			end
+		end
+	end
+
+	local scared = alarm > SCARED_ALARM
+
+	if scared and not self.scared then self.Owner:CallLocalEvent("OnNPCScared") end
+
+	self.scared = scared
+	self.alarm = alarm
+	return ax + sx, ay + sy, az + sz, sx, sz
+end
+
+function META:Perceive(definition, dt)
+	local motor = self.motor
+	local flat = motor.Flat
+	local was_scared = self.scared
+	local ax, ay, az = self:Sense(definition, dt, flat)
+	local x, y, z = self.x, self.y, self.z
+	local scared = self.scared
+
+	if self.goal then
+		local goal = self.goal
+		local dx, dy, dz = goal.x - x, flat and 0 or goal.y - y, goal.z - z
+		local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+
+		if distance < math.max(GOAL_RADIUS, definition.Size.z) then
+			self:Finish("OnNPCArrived")
+		else
+			ax, ay, az = ax + dx / distance * SEEK_FORCE, ay + dy / distance * SEEK_FORCE, az + dz / distance * SEEK_FORCE
+		end
+	elseif self.Wander then
+		self.wander_yaw = self.wander_yaw + math.randomf(-WANDER_TURN, WANDER_TURN) * dt
+		local wy = 0
+
+		if not flat then
+			self.wander_pitch = math.clamp(
+				self.wander_pitch + math.randomf(-WANDER_TURN, WANDER_TURN) * dt,
+				-MAX_WANDER_PITCH,
+				MAX_WANDER_PITCH
+			)
+			wy = math.sin(self.wander_pitch)
+		end
+
+		ax, ay, az = ax - math.sin(self.wander_yaw) * WANDER_FORCE,
+		ay + wy * WANDER_FORCE,
+		az - math.cos(self.wander_yaw) * WANDER_FORCE
+		local dx, dy, dz = self.home_x - x, flat and 0 or self.home_y - y, self.home_z - z
+		local w = definition.OriginFactor * math.sqrt(dx * dx + dy * dy + dz * dz) / math.max(self.WanderRadius, 0.0001)
+		ax, ay, az = ax + dx * w, ay + dy * w, az + dz * w
+	end
+
+	local brake = (self.speed - math.lerp(math.max(motor.CruiseFraction, self.alarm), definition.MinSpeed, definition.MaxSpeed)) * SPEED_GAIN
+	ax, ay, az = ax - self.hx * brake, ay - self.hy * brake, az - self.hz * brake
+
+	if motor.Rests then
+		if scared then
+			self.resting = self.Reaction == "freeze"
+		elseif was_scared or self.goal then
+			self.resting = false
+		elseif self.resting then
+			self.energy = self.energy + dt / self.rest_need
+
+			if self.energy >= 1 then
+				self.resting = false
+				self.stamina = math.randomf(MIN_WALK_TIME, MAX_WALK_TIME)
+			end
+		else
+			self.energy = self.energy - dt / self.stamina
+
+			if self.energy <= 0 then
+				self.energy = 0
+				self.resting = true
+				self.rest_need = math.randomf(MIN_REST_TIME, MAX_REST_TIME)
+			end
+		end
+	end
+
+	self.idle_time = self.idle_time - dt
+
+	if self.idle_time <= 0 then
+		self.idle_time = math.randomf(IDLE_MIN, IDLE_MAX) * (scared and 0.5 or 1)
+		self.Owner:CallLocalEvent("OnNPCIdle")
+	end
+
+	self.ax, self.ay, self.az = ax, ay, az
+end
+
+do
+	local function remove_entity(entity)
+		entity:Remove()
+	end
+
+	function META:OnDeath(info)
+		if not self.kinematic then return end
+
+		local entity = self.Owner
+		local animator = entity.animator
+
+		if animator then animator:SetPlaying(false) end
+
+		local body = entity.rigid_body
+		body:SetMotionType("dynamic")
+		body:SetCollisionMask(-1)
+		body:SetCollideWorldOnly(true)
+		body:SetFriction(CORPSE_FRICTION)
+		body:SetFrictionCombineMode("max")
+		body:SetVelocity(Vec3(self.hx * self.speed, DEATH_LIFT, self.hz * self.speed))
+		body:SetAngularVelocity(
+			Vec3(
+				math.randomf(-DEATH_SPIN, DEATH_SPIN),
+				math.randomf(-DEATH_SPIN, DEATH_SPIN),
+				math.randomf(-DEATH_SPIN, DEATH_SPIN)
+			)
+		)
+
+		if info.Force then body:ApplyImpulse(info.Force, info.Position) end
+
+		timer.Delay(CORPSE_TIME, remove_entity, nil, entity, entity)
+	end
+end
+
+function META.UpdateKinematic(dt)
+	if dt <= 0 then return end
+
+	perception.Advance(dt)
+
+	for _, agent in ipairs(META.Instances) do
+		if agent.kinematic and not agent.Owner.health:IsDead() then
+			agent.think_time = agent.think_time - dt
+
+			if agent.think_time <= 0 then
+				agent.think_time = agent.think_time + THINK_INTERVAL
+				agent:Perceive(agent.definition, THINK_INTERVAL)
+			end
+
+			agent.motor.Step(agent, agent.definition, dt)
+		end
+	end
+end
+
+event.AddListener("Update", "ai_controller_kinematic", META.UpdateKinematic)
 CharacterMovement.RegisterController("ai_controller")
 return META:Register()

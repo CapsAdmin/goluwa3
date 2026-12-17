@@ -13,8 +13,11 @@ local rigs = import("lua/creature_rigs.lua")
 local PlayerController = import("lua/components/player_controller.lua")
 local AIController = import("lua/components/ai_controller.lua")
 local eyes = RENDER_3D and import("goluwa/entities/components/eyes.lua")
+local BoxShape = import("goluwa/physics/shapes/box.lua")
+local npc_motor = import("lua/npc_motor.lua")
 local npcs = {}
-npcs.Definitions = {
+npcs.Definitions = import("lua/npc_definitions.lua")
+local builtin = {
 	citizen = {
 		Biped = true,
 		Player = true,
@@ -396,7 +399,53 @@ function npcs.GetPrefabName(name)
 	return "npc_" .. name
 end
 
+local KINEMATIC_DEFAULTS = {
+	Reaction = "flee",
+	IdleClips = {"idle01"},
+	WalkClip = "walk_loop",
+	MaxClipRate = 4,
+	AnimSpeed = 1,
+	TurnRate = 8,
+	ScareDistance = 5,
+	Health = 5,
+	Mass = 1,
+	Scale = 1,
+	ScaleRandom = 0,
+	AvoidWater = true,
+	ObstacleAvoidance = true,
+	VisibilityDistance = 100,
+	Align = 0,
+	Cohesion = 0,
+	Separation = 1,
+	AttractMin = 5,
+	AttractMax = 20,
+	FieldOfView = 250,
+	OriginFactor = 0.1,
+	KeepHeight = 1,
+	AvoidLand = 10,
+	RandomAccel = 0,
+	HeightMin = 0,
+	HeightMax = 1,
+	Model = "",
+}
+
+function npcs.IsKinematic(name)
+	return npcs.Definitions[name].Motor ~= nil
+end
+
 function npcs.Register(name, info)
+	npcs.Definitions[name] = info
+
+	if info.Motor then
+		info.Name = name
+
+		for key, value in pairs(KINEMATIC_DEFAULTS) do
+			if info[key] == nil then info[key] = value end
+		end
+
+		return info
+	end
+
 	if info.Moveset then
 		local path = "lua/npc_movesets/" .. name .. ".lua"
 		movesets.Register(npcs.GetPrefabName(name), import(path), path)
@@ -506,7 +555,48 @@ if eyes then
 	end)
 end
 
+function npcs.SpawnKinematic(name, position, yaw, options)
+	local settings = options and options.Settings or {}
+	local definition = setmetatable(table.copy(settings), {__index = npcs.Definitions[name]})
+	local scale = definition.Scale + math.random() * definition.ScaleRandom
+	local model = definition.Model
+	local entity = Entity.New{
+		Name = name,
+		transform = {Position = position:Copy(), Scale = Vec3(scale, scale, scale)},
+		visual = model ~= "" and {ModelPath = model} or nil,
+		animator = model ~= "" and not model:lower():ends_with(".cgf") and {} or nil,
+		rigid_body = {
+			Shape = BoxShape.New(definition.Size * scale),
+			CenterOffset = definition.Center * scale,
+			MotionType = "kinematic",
+			CollisionMask = 0,
+			Mass = definition.Mass,
+			AutomaticMass = false,
+		},
+		health = {Health = definition.Health, MaxHealth = definition.Health},
+		npc_sounds = definition.Sounds and {Sounds = definition.Sounds} or nil,
+		ai_controller = {
+			Kind = name,
+			Faction = definition.Faction or "wild",
+			Motor = definition.Motor,
+			Reaction = definition.Reaction,
+			Settings = settings,
+			WanderRadius = options and options.HomeRadius or 10,
+		},
+	}
+	local ai = entity.ai_controller
+	ai:Teleport(position, yaw)
+
+	if options and options.Home then ai:SetHome(options.Home) end
+
+	return entity
+end
+
 function npcs.Spawn(name, position, yaw, options)
+	if npcs.IsKinematic(name) then
+		return npcs.SpawnKinematic(name, position, yaw, options)
+	end
+
 	local entity = Entity.New{
 		Name = name,
 		transform = {Position = position:Copy()},
@@ -545,7 +635,25 @@ function npcs.Spawn(name, position, yaw, options)
 	return entity
 end
 
+function npcs.FindKinematicSpot(name, around, radius, settings)
+	local definition = setmetatable(table.copy(settings or {}), {__index = npcs.Definitions[name]})
+	local x, y, z = npc_motor.Get(definition.Motor).Place(definition, around, radius)
+	return x and Vec3(x, y, z)
+end
+
 function npcs.SpawnNear(name, around, radius)
+	if npcs.IsKinematic(name) then
+		for _ = 1, 30 do
+			local position = npcs.FindKinematicSpot(name, around, radius)
+
+			if position then
+				return npcs.Spawn(name, position, math.randomf(-math.pi, math.pi), {Home = around})
+			end
+		end
+
+		error("no place for a " .. name .. " near that position")
+	end
+
 	local position = assert(
 		GridNav.Get(0.3, 1.4, 0.35, 1.2):GetRandomPoint(around, radius, 30),
 		"no ground to spawn on near that position"
@@ -583,7 +691,7 @@ commands.Add("npc_spawn=string,number|nil", function(name, count)
 	end
 end)
 
-for name, info in pairs(npcs.Definitions) do
+for name, info in pairs(builtin) do
 	npcs.Register(name, info).builtin = true
 end
 

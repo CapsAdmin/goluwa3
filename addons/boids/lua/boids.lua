@@ -5,39 +5,66 @@ local physics = import("goluwa/physics.lua")
 local vfs = import("goluwa/vfs.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local render3d = RENDER_3D and import("goluwa/render3d/render3d.lua")
+local npcs = import("lua/npcs.lua")
+local sounds = import("lua/sounds.lua")
+local fmod_events = import("lua/crysis_loader/fmod_events.lua")
 local boids = {}
-boids.Definitions = {}
+boids.Kinds = {}
+
+do
+	local names_of = table.weak("k")
+
+	local function resolve(sets)
+		local source = names_of[sets]
+		local resolved = false
+
+		for role, name in pairs(source.names) do
+			local fmod_event = rawget(sets, role) == nil and fmod_events.Get(name)
+
+			if fmod_event then
+				rawset(
+					sets,
+					role,
+					{
+						Paths = fmod_event.Paths,
+						Gain = sounds.SPLToVolume(source.level) * fmod_event.Volume,
+						Pitch = 2 ^ fmod_event.Pitch,
+					}
+				)
+				resolved = true
+			end
+		end
+
+		if resolved then setmetatable(sets, nil) end
+	end
+
+	local meta = {
+		__index = function(sets, role)
+			resolve(sets)
+			return rawget(sets, role)
+		end,
+	}
+
+	function boids.CrysisSounds(names, level)
+		local sets = setmetatable({}, meta)
+		names_of[sets] = {names = {Idle = names.Idle, Scared = names.Scared, Death = names.Die}, level = level}
+		return sets
+	end
+
+	function boids.ResolveSounds(name)
+		local sets = npcs.Definitions[name].Sounds
+
+		if sets then resolve(sets) end
+	end
+end
 
 function boids.Register(name, info)
-	info.Name = name
-	info.Behavior = info.Behavior or "ground"
-	info.IdleClips = info.IdleClips or {"idle01"}
-	info.WalkClip = info.WalkClip or "walk_loop"
-	info.MaxClipRate = info.MaxClipRate or 4
-	info.AnimSpeed = info.AnimSpeed or 1
-	info.TurnRate = info.TurnRate or 8
-	info.ScareDistance = info.ScareDistance or 5
-	info.Health = info.Health or 5
-	info.Mass = info.Mass or 1
-	info.Scale = info.Scale or 1
-	info.ScaleRandom = info.ScaleRandom or 0
-	info.AvoidWater = info.AvoidWater ~= false
-	info.ObstacleAvoidance = info.ObstacleAvoidance ~= false
-	info.VisibilityDistance = info.VisibilityDistance or 100
-	info.Align = info.Align or 0
-	info.Cohesion = info.Cohesion or 0
-	info.Separation = info.Separation or 1
-	info.AttractMin = info.AttractMin or 5
-	info.AttractMax = info.AttractMax or 20
-	info.FieldOfView = info.FieldOfView or 250
-	info.OriginFactor = info.OriginFactor or 0.1
-	info.KeepHeight = info.KeepHeight or 1
-	info.AvoidLand = info.AvoidLand or 10
-	info.RandomAccel = info.RandomAccel or 0
-	info.HeightMin = info.HeightMin or 0
-	info.HeightMax = info.HeightMax or 1
-	boids.Definitions[name] = info
-	return info
+	if info.Sounds then
+		info.Sounds = boids.CrysisSounds(info.Sounds, info.SoundLevel)
+	end
+
+	boids.Kinds[name] = true
+	return npcs.Register(name, info)
 end
 
 local NATURAL = "Sounds/environment:random_oneshots_natural:"
@@ -45,6 +72,7 @@ boids.Register(
 	"chicken",
 	{
 		Model = "Objects/Characters/animals/Birds/chicken/chicken.chr",
+		Motor = "ground",
 		CryClass = "Chickens",
 		Sounds = {
 			Idle = NATURAL .. "chicken_cluck",
@@ -64,6 +92,8 @@ boids.Register(
 	"turtle",
 	{
 		Model = "Objects/Characters/animals/turtle/turtle.chr",
+		Motor = "ground",
+		Reaction = "freeze",
 		CryClass = "Turtles",
 		Sounds = {
 			Idle = NATURAL .. "turtle_idle",
@@ -76,7 +106,6 @@ boids.Register(
 		MaxSpeed = 0.15,
 		MaxClipRate = 3,
 		TurnRate = 1,
-		FreezeWhenScared = true,
 		Size = Vec3(0.6, 0.3, 0.8),
 		Center = Vec3(0, 0.15, 0),
 		Health = 20,
@@ -87,6 +116,7 @@ boids.Register(
 	"crab",
 	{
 		Model = "Objects/Characters/animals/crab/crab.chr",
+		Motor = "ground",
 		CryClass = "Crabs",
 		Sounds = {
 			Idle = NATURAL .. "crab_idle",
@@ -107,6 +137,7 @@ boids.Register(
 	"plover",
 	{
 		Model = "Objects/Characters/animals/Birds/plover/Plover.chr",
+		Motor = "ground",
 		CryClass = "Plover",
 		Sounds = {
 			Idle = NATURAL .. "sandpiper_idle",
@@ -124,7 +155,7 @@ boids.Register(
 boids.Register(
 	"frog",
 	{
-		Behavior = "frog",
+		Motor = "hop",
 		Model = "Objects/Characters/animals/frog/frog.chr",
 		CryClass = "Frogs",
 		Sounds = {
@@ -145,7 +176,8 @@ boids.Register(
 boids.Register(
 	"bird",
 	{
-		Behavior = "bird",
+		Motor = "fly",
+		Reaction = "ignore",
 		Model = "Objects/Characters/animals/Birds/tern/tern.chr",
 		CryClass = "Birds",
 		WalkClip = "fly_loop",
@@ -167,7 +199,7 @@ boids.Register(
 boids.Register(
 	"fish",
 	{
-		Behavior = "fish",
+		Motor = "swim",
 		Model = "Objects/Characters/animals/fish/reef_fish01.cgf",
 		CryClass = "Fish",
 		MinSpeed = 1,
@@ -192,7 +224,7 @@ boids.Register(
 function boids.GetNames()
 	local names = {}
 
-	for name in pairs(boids.Definitions) do
+	for name in pairs(boids.Kinds) do
 		names[#names + 1] = name
 	end
 
@@ -202,13 +234,13 @@ end
 
 function boids.Spawn(kind, position, count, radius, settings)
 	assert(
-		boids.Definitions[kind],
+		boids.Kinds[kind],
 		"unknown boid " .. kind .. ", they are " .. table.concat(boids.GetNames(), ", ")
 	)
 	return Entity.New{
 		Name = kind .. " flock",
 		transform = {Position = position},
-		boid_flock = {
+		npc_spawner = {
 			Kind = kind,
 			Count = count or 10,
 			Radius = radius or 10,
@@ -264,15 +296,19 @@ do
 end
 
 event.AddListener("CryEntity", "boids", function(entity)
-	for name, info in pairs(boids.Definitions) do
+	for name in pairs(boids.Kinds) do
+		local info = npcs.Definitions[name]
+
 		if info.CryClass == entity.class then
 			local boid = entity.properties.Boid or {}
 			local options = entity.properties.Options or {}
 
 			if options.bActivate == "0" then return end
 
+			boids.ResolveSounds(name)
+
 			return {
-				boid_flock = {
+				npc_spawner = {
 					Kind = name,
 					Count = tonumber(boid.nCount) or 10,
 					Radius = tonumber(options.Radius) or 10,
