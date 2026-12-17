@@ -119,10 +119,11 @@ T.TestPhysics("a sawray goes for a melon in the water and bites it", function()
 	}
 	local sawray = fishing.Create("fishing_sawray", Vec3(0, -3, 0), {Size = 1})
 	local melon = fishing.Create("fishing_melon", Vec3(4, -2, 0), {Size = 1})
+	sawray.ai_controller:SetHunger(1)
 	tick(2)
 	local start = sawray.fishing_item:GetPosition():Distance(melon.fishing_item:GetPosition())
 	tick(2)
-	T(sawray.fishing_sawray.target)["=="](melon.fishing_item)
+	T(sawray.ai_controller:GetCraving())["=="](melon)
 	local bitten = false
 
 	for _ = 1, 600 do

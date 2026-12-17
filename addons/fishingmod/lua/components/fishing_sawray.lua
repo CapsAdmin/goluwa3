@@ -2,17 +2,14 @@ local objects = import("goluwa/objects/objects.lua")
 local event = import("goluwa/event.lua")
 local network = import("goluwa/network/network.lua")
 local physics = import("goluwa/physics.lua")
-local system = import("goluwa/system.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local sounds = import("lua/sounds.lua")
 local fishing = import("lua/fishing.lua")
-local FishingItem = import("lua/components/fishing_item.lua")
--- a saw blade that glides spinning along the bottom and goes for melons in the water, biting them as fish do.
+-- a saw blade that glides spinning along the bottom. It is an npc (kind "sawray", lua/fishing/prefabs/sawray.lua):
+-- hungry it goes for melons in the water and bites them as fish do, and it runs from what frightens it.
 -- A burn or a hit over KillDamage kills it
 local META = objects.CreateTemplate("fishing_sawray")
 META:StartStorable()
-META:GetSet("Prey", "fishing_melon")
-META:GetSet("HuntRange", fishing.Units(10000))
 META:GetSet("HuntAcceleration", 10)
 META:GetSet("GlideAcceleration", 3)
 META:GetSet("SinkAcceleration", 0.6)
@@ -34,29 +31,10 @@ function META:Initialize()
 	if self.initialized then return end
 
 	self.initialized = true
-	self.next_hunt = 0
-	self:AddGlobalEvent("Update")
 end
 
 function META:GetItem()
 	return self.Owner.fishing_item
-end
-
-function META:FindPrey()
-	local item = self:GetItem()
-
-	for _, bait in ipairs(FishingItem.FindInRadius(item:GetPosition(), self.HuntRange, "bait")) do
-		if bait:GetClass() == self.Prey and bait:IsInWater() then return bait end
-	end
-end
-
-function META:OnUpdate()
-	local now = system.GetElapsedTime()
-
-	if not network.HasAuthority() or now < self.next_hunt then return end
-
-	self.next_hunt = now + 1
-	self.target = self:FindPrey()
 end
 
 function META:Spin(body)
@@ -81,17 +59,19 @@ function META:OnFishMove(body, dt)
 		return false
 	end
 
-	local target = self.target
+	local ai = self.Owner.ai_controller
+	local mood = ai and ai:GetMood()
+	local craving = mood == "hungry" and ai:GetValidCraving()
+	local direction
 
-	if target and target:IsValid() then
-		local offset = target:GetPosition() - item:GetPosition()
-		local distance = offset:GetLength()
-		item:Accelerate(offset / math.max(distance, 0.01) * self.HuntAcceleration, dt)
+	if craving then
+		direction = craving.transform:GetPosition() - item:GetPosition()
+	elseif mood == "afraid" then
+		direction = Vec3(ai.ax, ai.ay, ai.az)
+	end
 
-		if distance < 0.15 * target.Size + 0.15 * item.Size then
-			target.Owner.fishing_bait:TakeBite(self.Owner.fishing_fish)
-			self.target = nil
-		end
+	if direction and direction:GetLength() > 0.0001 then
+		item:Accelerate(direction:GetNormalized() * self.HuntAcceleration, dt)
 	else
 		local forward = body:GetRotation():VecMul(FORWARD)
 		item:Accelerate(forward * self.GlideAcceleration - UP * self.SinkAcceleration, dt)

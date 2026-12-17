@@ -1,5 +1,15 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
 local fishing = import("lua/fishing.lua")
+-- hungry, a sawray goes for melons; it is wary of what is bigger than it but not easily frightened
+fishing.RegisterSwimmer(
+	"sawray",
+	{
+		Prefab = "fishing_sawray",
+		Bait = "fishing_melon",
+		FoodRange = fishing.Units(2000),
+		HungerGrowth = 0.05,
+	}
+)
 return fishing.RegisterItem{
 	Name = "sawray",
 	Kind = "fish",
@@ -25,5 +35,6 @@ return fishing.RegisterItem{
 	Components = {
 		fishing_fish = {Forward = Vec3(), DeadBuoyancyDensity = 500},
 		fishing_sawray = {},
+		ai_controller = {Kind = "sawray", FearCap = 0.5},
 	},
 }

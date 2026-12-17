@@ -1,139 +1,65 @@
 local objects = import("goluwa/objects/objects.lua")
 local network = import("goluwa/network/network.lua")
-local system = import("goluwa/system.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
-local sounds = import("lua/sounds.lua")
-local bullets = import("lua/bullets.lua")
-local fishing = import("lua/fishing.lua")
--- the can on the hook comes with a heavy: a ragdoll that flies to whoever hooked it, else to the nearest player
+-- the can on the hook comes with a heavy (the npc prefab fishing_heavy_npc), and whoever hooks the can is the heavy's
+-- leader from then on. The heavy goes when the can does
 local META = objects.CreateTemplate("fishing_heavy")
 META.Network = {
-	Ragdoll = {"string", 0.5, "reliable"},
+	Heavy = {"string", 0.5, "reliable"},
 }
-META:StartStorable()
-META:GetSet("RagdollModel", "models/player/heavy.mdl")
-META:GetSet("FollowRange", fishing.Units(1000))
--- hovers this far from the player it follows
-META:GetSet("HoverDistance", fishing.Units(200))
-META:GetSet("FlyAcceleration", 6)
-META:EndStorable()
-META:GetSet("Ragdoll", "")
+META:GetSet("Heavy", "")
 
 function META:Initialize()
 	if self.initialized then return end
 
 	self.initialized = true
-	self.quiet_until = 0
-
-	if RENDER_3D then self:AddGlobalEvent("Update") end
+	self:AddGlobalEvent("Update")
 end
 
 function META:GetItem()
 	return self.Owner.fishing_item
 end
 
-function META:GetRagdoll()
-	if self.Ragdoll == "" then return end
+function META:GetHeavy()
+	if self.Heavy == "" then return end
 
-	local ragdoll = objects.GetObjectByGUID(self.Ragdoll)
-	return ragdoll:IsValid() and ragdoll or nil
-end
-
-function META:PlaySound(path)
-	local now = system.GetElapsedTime()
-
-	if self.quiet_until > now then return end
-
-	self.quiet_until = now + 3
-	sounds.Emit(self:GetRagdoll() or self.Owner, path, 100, math.randomf(0.9, 1.1))
+	local heavy = objects.GetObjectByGUID(self.Heavy)
+	return heavy:IsValid() and heavy or nil
 end
 
 function META:OnEntityConstructed()
 	if not network.HasAuthority() then return end
 
-	local ragdoll = Entity.New{
-		Name = "fishing_heavy",
+	local heavy = Entity.New{
+		Name = "heavy",
 		transform = {Position = self:GetItem():GetPosition() + Vec3(0, 1, 0)},
+		prefab = {Path = "fishing_heavy_npc"},
 		network = SERVER and {} or nil,
-		source_ragdoll = {ModelPath = self.RagdollModel},
 	}
-	self:SetRagdoll(ragdoll:GetGUID())
-	self:PlaySound(string.format("vo/heavy_sandwichtaunt%02d.wav", math.random(17)))
+	self:SetHeavy(heavy:GetGUID())
 end
 
-function META:FindTarget()
-	local item = self:GetItem()
-	local hook = item:GetHook()
-	local player = hook and hook:GetPlayer()
-
-	if player then return player end
-
-	local position = item:GetPosition()
-	local best, best_distance = nil, self.FollowRange
-
-	for _, candidate in ipairs(fishing.GetPlayers()) do
-		local distance = candidate.transform:GetPosition():Distance(position)
-
-		if distance < best_distance then best, best_distance = candidate, distance end
-	end
-
-	return best
-end
-
--- the heavy flies on its own; the can on the hook is only what was caught
-function META:OnFishMove(body, dt)
-	local ragdoll = self:GetRagdoll()
-	local bodies = ragdoll and ragdoll.source_ragdoll.bodies
-
-	if not (bodies and bodies[2]) then return false end
-
-	local target = self:FindTarget()
-	local acceleration = Vec3()
-
-	if target then
-		local offset = bullets.GetEye(target) - bodies[1]:GetPosition()
-		local distance = offset:GetLength()
-
-		if distance > self.HoverDistance then
-			acceleration = offset / distance * self.FlyAcceleration
-		end
-
-		if math.random() < dt * 0.06 then
-			self:PlaySound("vo/heavy_positivevocalization0" .. math.random(5) .. ".wav")
-		end
-	end
-
-	for _, part in ipairs(bodies) do
-		if part.GravityScale ~= 0 then part:SetGravityScale(0) end
-
-		local mass = part:GetMass()
-		part:ApplyImpulse(acceleration * (mass * dt) - part:GetVelocity() * (mass * math.min(dt * 2, 1)))
-	end
-
+-- the can lies where it is; the heavy flies on its own
+function META:OnFishMove()
 	return false
 end
 
--- the ragdoll is drawn where it is shown
 function META:OnUpdate()
-	local ragdoll = self:GetRagdoll()
+	if not network.HasAuthority() then return end
 
-	if not ragdoll or self.ragdoll_visual then return end
+	local heavy = self:GetHeavy()
+	local hook = heavy and self:GetItem():GetHook()
+	local player = hook and hook:GetPlayer()
+	local ai = heavy and heavy.ai_controller
 
-	self.ragdoll_visual = Entity.New{
-		Name = "visual",
-		Parent = ragdoll,
-		Transient = true,
-		transform = {},
-		visual = {ModelPath = self.RagdollModel},
-		animator = {Playing = false},
-	}
+	if player and ai and ai:GetLeader() ~= player then ai:SetLeader(player) end
 end
 
 function META:OnRemove()
-	local ragdoll = network.HasAuthority() and self:GetRagdoll()
+	local heavy = network.HasAuthority() and self:GetHeavy()
 
-	if ragdoll then ragdoll:Remove() end
+	if heavy then heavy:Remove() end
 end
 
 return META:Register()
