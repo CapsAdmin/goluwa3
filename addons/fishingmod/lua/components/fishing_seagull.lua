@@ -8,11 +8,9 @@ local system = import("goluwa/system.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local sounds = import("lua/sounds.lua")
-local damage = import("lua/damage.lua")
-local actors = import("lua/actors.lua")
 local fishing = import("lua/fishing.lua")
 local effects = import("lua/fishing/effects.lua")
-local FishingItem = import("lua/components/fishing_item.lua")
+local npcs = import("lua/npcs.lua")
 local META = objects.CreateTemplate("fishing_seagull")
 META.Network = {
 	Size = {"number", 0.5, "reliable"},
@@ -22,15 +20,13 @@ META:GetSet("Size", 1)
 META:EndStorable()
 META.Radius = fishing.Units(5)
 META.Mass = 2
-META.SeeRange = fishing.Units(5000)
-META.FlockRange = fishing.Units(300)
-META.ShyRange = fishing.Units(200)
-META.PeckRange = fishing.Units(30)
-META.GrabRange = fishing.Units(50)
 -- the heaviest catch it goes for, per size
 META.CarryMass = 15
 -- how high over where it grabbed a catch it climbs before circling with it
 META.CarryHeight = 8
+-- sizes from the smallest, which is all fear, to the biggest, which is as brave as an armed man
+META.MinSize = 0.75
+META.MaxSize = 4
 META.Animations = {Fly = "Fly", Run = "Run", Walk = "Walk", Idle = "Idle01"}
 META.Sounds = {
 	Pain = {
@@ -56,18 +52,78 @@ META.Sounds = {
 local UP = Vec3(0, 1, 0)
 local GROUND_TRACE = {IgnoreRigidBodies = false}
 
+-- what a seagull wants: bait or a fish it can carry that no other seagull holds, and nothing while it holds one
+local function eats(agent, entity)
+	local item = entity.fishing_item
+
+	if agent.carrying or not item or item:IsDead() then return false end
+
+	local kind = item:GetKind()
+
+	if kind ~= "bait" and kind ~= "fish" then return false end
+
+	local holder = item.seagull
+
+	if holder and holder:IsValid() and holder:IsHolding() and holder.holding == item then
+		return false
+	end
+
+	local body = item:GetBody()
+	return body ~= nil and
+		body:GetMass() <= META.CarryMass * agent.Owner.fishing_seagull.Size
+end
+
+npcs.Register(
+	"seagull",
+	{
+		Motor = "wings",
+		Prefab = "fishing_seagull",
+		Size = Vec3(1, 1, 1) * META.Radius * 2,
+		FearCap = 1,
+		AngerCap = 1,
+		HungerCap = 1,
+		HungerGrowth = 0.05,
+		Eats = eats,
+		FoodRange = fishing.Units(5000),
+		EatRange = fishing.Units(50),
+		ScareDistance = fishing.Units(200),
+		Attack = {
+			Range = fishing.Units(30) + 0.5,
+			MinDamage = 8,
+			MaxDamage = 13,
+			Interval = 0.25,
+			Force = 2,
+		},
+		MinSpeed = 0,
+		MaxSpeed = 8,
+		Agility = 2,
+		WalkAcceleration = 25,
+		WalkDamping = 13,
+		StopDamping = 46,
+		StopSpeed = 0.1,
+		FlyAcceleration = 8.4,
+		FlyJitter = 8.4,
+		FlyDamping = 0.66,
+		WaterLift = 15,
+		HeightMin = 0,
+		HeightMax = 3,
+		FieldOfView = 360,
+		Align = 0.3,
+		Cohesion = 1,
+		Separation = 1,
+		AttractMin = fishing.Units(30),
+		AttractMax = fishing.Units(300),
+		OriginFactor = 0.05,
+	}
+)
+
 function META:Initialize()
 	if self.initialized then return end
 
 	self.initialized = true
-	self.direction = Vec3()
-	self.next_think = 0
-	self.next_idle = 0
 	self.cycle = 0
 	self.noise = 0
-	self.rand = math.random()
 	self:AddGlobalEvent("Update")
-	self:AddGlobalEvent("PhysicsUpdate")
 end
 
 function META:OnEntityConstructed()
@@ -92,6 +148,25 @@ function META:OnEntityConstructed()
 	self.model = self.Owner.prefab:GetNode("model")
 	self.model.transform:SetPosition(Vec3(0, -self.Radius * self.Size, 0))
 	self.model.transform:SetScale(Vec3(1, 1, 1) * self.Size)
+	local ai = self.Owner.ai_controller
+	local size = self.Size
+	ai.radius = self.Radius * size
+	ai.reach = self.Radius * size
+	ai.power = size
+	ai:SetStrength(math.clamp((size - self.MinSize) / (self.MaxSize - self.MinSize), 0, 1))
+end
+
+function META:OnNPCEat(food)
+	local item = food.fishing_item
+
+	if not item or not item:GetBody() then return false end
+
+	self:Grab(item)
+end
+
+function META:OnNPCAttack()
+	self:PlaySound("Pain")
+	self:PlaySound("Impact")
 end
 
 function META:GetBody()
@@ -143,125 +218,6 @@ function META:IsHolding()
 	return self.holding ~= nil and self.holding:IsValid()
 end
 
-local function get_seagulls()
-	return META.Instances or {}
-end
-
--- decides where to fly a few times a second: back to the flock, away from players (or at them, when big),
--- around the flock with a catch, or at the nearest bait or fish nobody else is after
-function META:Think()
-	local position = self:GetPosition()
-	local center = Vec3()
-	local count = 0
-
-	for _, seagull in ipairs(get_seagulls()) do
-		if seagull:IsValid() and not seagull:IsHolding() and not seagull.target then
-			center = center + seagull:GetPosition()
-			count = count + 1
-		end
-	end
-
-	local flock = count > 0 and center / count or nil
-	local now = system.GetElapsedTime()
-
-	if flock and position:Distance(flock) > self.FlockRange then
-		self.direction = (flock - position):GetNormalized()
-	elseif self.next_idle < now then
-		self.direction = Vec3(math.randomf(-1, 1), 0, math.randomf(-1, 1)) * 0.5
-		self.next_idle = now + math.random() * 3
-	end
-
-	local players_center = Vec3()
-	local players = 0
-
-	for _, player in ipairs(fishing.GetPlayers()) do
-		local player_position = player.transform:GetPosition()
-
-		if actors.IsAlive(player) and player_position:Distance(position) < self.ShyRange then
-			players_center = players_center + player_position
-			players = players + 1
-
-			if self.Size > 3 and player_position:Distance(position) < self.PeckRange + 0.5 then
-				damage.Deal(
-					player,
-					{
-						Damage = math.random(8, 13),
-						Type = "club",
-						Attacker = self.Owner,
-						Inflictor = self.Owner,
-						Position = player_position,
-						Force = (player_position - position):GetNormalized() * 2,
-					}
-				)
-				self:PlaySound("Pain")
-				self:PlaySound("Impact")
-			end
-		end
-	end
-
-	if players > 0 then
-		local away = (position - players_center / players):GetNormalized()
-		self.direction = self.Size > 3 and -away or away
-		return
-	end
-
-	if self:IsHolding() then
-		local t = now + self.rand * 100
-		local wobble = Vec3(math.sin(t), self.rand > 0.5 and math.sin(t) or math.cos(t), math.cos(t))
-		local away = flock and
-			(
-				flock - position
-			):GetNormalized() or
-			Vec3(math.cos(self.rand * math.pi * 2), 0, math.sin(self.rand * math.pi * 2))
-		self.direction = (away + Vec3(wobble.x, wobble.y * 0.2, wobble.z)):GetNormalized()
-		return
-	end
-
-	local target = self.target
-
-	if target and not (target:IsValid() and target.seagull == self) then
-		target = nil
-	end
-
-	if not target then
-		for _, kind in ipairs{"bait", "fish"} do
-			for _, component in ipairs(list.shuffle(FishingItem.FindInRadius(position, self.SeeRange, kind))) do
-				local claim = component.seagull
-				local body = component:GetBody()
-
-				if
-					(
-						not claim or
-						claim == self or
-						not claim:IsValid()
-					)
-					and
-					body and
-					body:GetMass() <= self.CarryMass * self.Size
-				then
-					target = component
-					component.seagull = self
-
-					break
-				end
-			end
-
-			if target then break end
-		end
-	end
-
-	self.target = target
-
-	if not target then return end
-
-	local offset = target:GetPosition() - position
-	self.direction = offset:GetNormalized()
-
-	if offset:GetLength() < self.GrabRange + self.Radius * self.Size then
-		self:Grab(target)
-	end
-end
-
 -- carries off a bait or fish, off the hook it was on
 function META:Grab(component)
 	if component.Hook ~= "" then component:Detach() end
@@ -277,8 +233,9 @@ function META:Grab(component)
 	if component:GetKind() == "fish" then component:Kill() end
 
 	self.holding = component
-	self.grabbed_at = self:GetPosition().y
-	self.target = nil
+	local ai = self.Owner.ai_controller
+	ai.carrying = body
+	ai.hold_height = self:GetPosition().y + self.CarryHeight
 end
 
 function META:Drop()
@@ -290,55 +247,9 @@ function META:Drop()
 	if self.holding then self.holding.seagull = nil end
 
 	self.holding = nil
-end
+	local ai = self.Owner.ai_controller
 
-function META:OnPhysicsUpdate(dt)
-	if not network.HasAuthority() then return end
-
-	local body = self:GetBody()
-
-	if not body then return end
-
-	local size = self.Size
-	local held = self:IsHolding() and self.holding:GetBody()
-	local acceleration
-	local damping
-
-	-- with a catch it takes off from the ground instead of walking
-	if self:IsOnGround() and not held then
-		acceleration = self.direction * (25 * size)
-		damping = body:GetVelocity():GetLength() < 0.1 * size and 46 or 13
-	else
-		local jitter = Vec3(math.randomf(-1, 1), math.randomf(-1, 1), math.randomf(-1, 1))
-		acceleration = (self.direction * size + jitter) * 8.4
-		damping = 0.66
-	end
-
-	if self.target then
-		acceleration = acceleration + Vec3(0, 12, 0)
-	elseif held then
-		-- held up whatever it weighs, settling high enough over where it grabbed it
-		local below = self.grabbed_at + self.CarryHeight - self:GetPosition().y
-		local lift = 1 + math.clamp(below * 0.1, -0.25, 0.25) - body:GetVelocity().y * 0.05
-		acceleration = acceleration - body:GetPhysics().Gravity * lift
-	end
-
-	if fishing.GetWaterDepth(self:GetPosition()) then
-		acceleration = acceleration + Vec3(0, 15, 0)
-	end
-
-	-- what it carries is steered with it
-	local mass = body:GetMass()
-
-	if held then mass = mass + held:GetMass() end
-
-	body:ApplyImpulse(
-		acceleration * (
-				mass * dt
-			) - body:GetVelocity() * (
-				mass * math.min(damping * dt, 1)
-			)
-	)
+	if ai then ai.carrying = nil end
 end
 
 function META:OnTakeDamage(info)
@@ -363,13 +274,8 @@ function META:OnDeath()
 end
 
 function META:OnUpdate(dt)
-	local now = system.GetElapsedTime()
-
 	if network.HasAuthority() then
-		if now >= self.next_think then
-			self.next_think = now + 0.25
-			self:Think()
-		end
+		if self.holding and not self:IsHolding() then self:Drop() end
 	elseif dt > 0 then
 		local position = self:GetPosition()
 

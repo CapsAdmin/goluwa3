@@ -283,9 +283,10 @@ T.TestPhysics("a seagull grabs bait it is close to, and a rowing zombie shoots a
 	}
 	T(seagull.health ~= nil)["=="](true)
 	T(seagull.prefab:GetNode("model").transform:GetPosition().y)["<"](0)
-	local zombie = fishing.Create("fishing_rowing_zombie", Vec3(0, 0.5, 8), {Size = 1})
 	tick(30)
 	T(seagull.fishing_seagull.holding)["=="](bait.fishing_item)
+	local zombie = fishing.Create("fishing_rowing_zombie", Vec3(0, 0.5, 8), {Size = 1})
+	tick(30)
 	T(zombie.fishing_rowing_zombie.Aiming)["=="](true)
 	-- the bait is gone first (eaten, undone), then the seagull that held it
 	bait:Remove()
