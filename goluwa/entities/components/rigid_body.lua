@@ -342,9 +342,10 @@ function META:SetTraceOwner(owner)
 	end
 end
 
--- applied here as well so the mirror moves before the physics state answers; the base angular half is called directly so it is not sent twice
+-- applied here as well so the mirror moves before the physics state answers; the base angular half is called directly so it is not sent twice.
+-- A body removed this frame has no handle and is no longer pushed: code that pushes what it hit after damaging it holds a removed body
 function META:ApplyImpulse(impulse, world_pos)
-	if not self:HasSolverMass() then return self end
+	if not (self.Handle and self:HasSolverMass()) then return self end
 
 	RigidBody.ApplyImpulse(self, impulse)
 	mark_written(self, WRITTEN_VELOCITY)
@@ -371,7 +372,7 @@ function META:ApplyImpulse(impulse, world_pos)
 end
 
 function META:ApplyAngularImpulse(world_impulse)
-	if not self:HasSolverMass() then return self end
+	if not (self.Handle and self:HasSolverMass()) then return self end
 
 	RigidBody.ApplyAngularImpulse(self, world_impulse)
 	mark_written(self, WRITTEN_ANGULAR_VELOCITY)
@@ -384,7 +385,7 @@ function META:ApplyForce(force, world_pos)
 		return self:ApplyForceAt(force.x, force.y, force.z, world_pos.x, world_pos.y, world_pos.z)
 	end
 
-	if not self:HasSolverMass() then return self end
+	if not (self.Handle and self:HasSolverMass()) then return self end
 
 	if not self.Awake then self:Wake() end
 
@@ -393,7 +394,7 @@ function META:ApplyForce(force, world_pos)
 end
 
 function META:ApplyForceAt(fx, fy, fz, px, py, pz)
-	if not self:HasSolverMass() then return self end
+	if not (self.Handle and self:HasSolverMass()) then return self end
 
 	if not self.Awake then self:Wake() end
 
@@ -402,7 +403,7 @@ function META:ApplyForceAt(fx, fy, fz, px, py, pz)
 end
 
 function META:ApplyTorque(torque)
-	if not self:HasSolverMass() then return self end
+	if not (self.Handle and self:HasSolverMass()) then return self end
 
 	if not self.Awake then self:Wake() end
 
