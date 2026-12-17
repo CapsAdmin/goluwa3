@@ -14,6 +14,7 @@ META.Network = {
 	Material = {"string", 0.5, "reliable"},
 	Hook = {"string", 0.1, "reliable"},
 	Catcher = {"string", 0.5, "reliable"},
+	Cooked = {"number", 0.25, "reliable"},
 }
 META:StartStorable()
 META:GetSet("Size", 1, {callback = "OnSizeChanged"})
@@ -32,6 +33,8 @@ META:EndStorable()
 META:GetSet("Hook", "")
 -- the guid of the player whose hook it first bit
 META:GetSet("Catcher", "")
+-- how cooked it is, up to fishing.BurntAt, from a stove
+META:GetSet("Cooked", 0, {callback = "OnCookedChanged"})
 
 function META:Initialize()
 	if self.initialized then return end
@@ -237,6 +240,41 @@ end
 
 function META:OnRemove()
 	if self.Hook ~= "" then self:Detach() end
+end
+
+-- a live catch dies as soon as it starts to cook
+local KILLED_COOKED = 50
+
+function META:Cook(amount)
+	self:SetCooked(math.min(self.Cooked + amount, fishing.BurntAt))
+	local health = self.Owner.health
+
+	if self.Cooked >= KILLED_COOKED and health and not health:IsDead() then
+		import("lua/damage.lua").Deal(
+			self.Owner,
+			{
+				Damage = 1000,
+				Type = "burn",
+				Attributes = {"fire"},
+				Position = self:GetPosition(),
+			}
+		)
+	end
+end
+
+function META:OnCookedChanged()
+	local visual = self.Owner.visual
+
+	if not visual then return end
+
+	local tint = self.Cooked > 0 and fishing.GetCookedTint(self.Cooked) or nil
+	local current = visual:GetTint()
+
+	if tint and current and tint[1] == current[1] and tint[2] == current[2] then
+		return
+	end
+
+	visual:SetTint(tint)
 end
 
 -- every bait and fish within radius of position, of one kind when given

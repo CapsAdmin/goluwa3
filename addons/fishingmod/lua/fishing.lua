@@ -13,6 +13,32 @@ local Quat = import("goluwa/structs/quat.lua")
 local fishing = {}
 fishing.Gravity = Vec3(0, -9.81, 0)
 fishing.WaterDensity = 1000
+-- cooking, as fishingmod 1 had it: a catch is worth up to nine times as much cooked medium, halfway to burnt, and
+-- nothing left once burnt
+fishing.BurntAt = 1000
+
+function fishing.GetCookedMultiplier(cooked)
+	local t = cooked / fishing.BurntAt
+	local multiplier = (1 - math.abs((t - 0.5) * 2)) * 8 + 1
+
+	if t > 0.5 then multiplier = multiplier - t end
+
+	return multiplier
+end
+
+-- in steps, since every tint is a material of its own
+function fishing.GetCookedTint(cooked)
+	local function step(x)
+		return math.floor(math.clamp(x, 0, 1) * 20 + 0.5) / 20
+	end
+
+	return {
+		step(1 - cooked / fishing.BurntAt),
+		step(1 - cooked / (fishing.BurntAt * 0.8)),
+		step(1 - cooked / (fishing.BurntAt * 0.8)),
+	}
+end
+
 fishing.DefaultStats = {
 	rod_length = 1,
 	rod_width = 1,
@@ -329,9 +355,15 @@ do -- stats and inventory: kept by the authority per player, stored through a re
 
 		if not catch then return 0 end
 
-		if catch.CashIn then return math.random(catch.CashIn[1], catch.CashIn[2]) end
+		local value = catch.CashIn and
+			math.random(catch.CashIn[1], catch.CashIn[2]) or
+			math.floor((catch.Value or 0) * item.Size * 1.5)
 
-		return math.floor((catch.Value or 0) * item.Size * 1.5)
+		if item.Cooked > 0 then
+			value = math.max(math.floor(value * fishing.GetCookedMultiplier(item.Cooked)), 1)
+		end
+
+		return value
 	end
 
 	function fishing.RemoveItem(player, class)

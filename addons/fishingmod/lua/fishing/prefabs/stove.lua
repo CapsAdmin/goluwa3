@@ -8,62 +8,8 @@ return fishing.RegisterItem{
 	Mass = 80,
 	BuoyancyDensity = 2000,
 	Scalable = false,
-	Description = "A stove with its pots.\nCatches cook on it.",
-	Components = {fishing_fish = {Forward = Vec3()}},
-	Nodes = {
-		{
-			guid = "front_right_pan",
-			parent = "root",
-			properties = {Name = "front_right_pan"},
-			components = {
-				transform = {
-					Position = fishing.Units(Vec3(11, 21, -6)),
-					Rotation = QuatDeg3(0, 180, 0),
-					Scale = Vec3(0.7, 0.7, 0.7),
-				},
-				visual = {ModelPath = "models/props_c17/metalpot002a.mdl"},
-			},
-		},
-		{
-			guid = "front_left_pan",
-			parent = "root",
-			properties = {Name = "front_left_pan"},
-			components = {
-				transform = {
-					Position = fishing.Units(Vec3(-11, 21, -6)),
-					Rotation = QuatDeg3(0, 180, 0),
-					Scale = Vec3(0.7, 0.7, 0.7),
-				},
-				visual = {ModelPath = "models/props_c17/metalpot002a.mdl"},
-			},
-		},
-		{
-			guid = "back_right_pot",
-			parent = "root",
-			properties = {Name = "back_right_pot"},
-			components = {
-				transform = {
-					Position = fishing.Units(Vec3(11, 24.5, 10)),
-					Rotation = QuatDeg3(0, 90, 0),
-					Scale = Vec3(0.7, 0.7, 0.7),
-				},
-				visual = {ModelPath = "models/props_c17/metalpot001a.mdl"},
-			},
-		},
-		{
-			guid = "back_left_pot",
-			parent = "root",
-			properties = {Name = "back_left_pot"},
-			components = {
-				transform = {
-					Position = fishing.Units(Vec3(-11, 24.5, 10)),
-					Rotation = QuatDeg3(0, 90, 0),
-					Scale = Vec3(0.7, 0.7, 0.7),
-				},
-				visual = {ModelPath = "models/props_c17/metalpot001a.mdl"},
-			},
-		},
-	},
+	Description = "An old stove under a black glass induction top.\nCatches cook on its zones.",
+	Components = {fishing_fish = {Forward = Vec3()}, fishing_stove = {}},
 	Catch = {
 		Bait = {"models/props_c17/metalpot002a.mdl"},
 		MinDepth = fishing.Units(0),
