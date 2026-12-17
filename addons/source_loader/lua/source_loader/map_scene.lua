@@ -510,7 +510,6 @@ function map_scene.Translate(data, map_name, map_path, offset)
 			local position, rotation = get_transform(info)
 
 			if entry.motion_type and physics then
-				local center_of_mass = physics.center_of_mass
 				local surface = surface_properties.Get(physics.surface_property or "default")
 				local mass = physics.mass
 
@@ -523,7 +522,7 @@ function map_scene.Translate(data, map_name, map_path, offset)
 					parent = container,
 					properties = {Name = "prop"},
 					components = {
-						transform = {Position = position + rotation:VecMul(center_of_mass), Rotation = rotation},
+						transform = {Position = position, Rotation = rotation},
 						network = SERVER and {} or nil,
 						rigid_body = {
 							ShapeModelPath = entry.model_path,
@@ -548,7 +547,7 @@ function map_scene.Translate(data, map_name, map_path, offset)
 					parent = guid,
 					properties = {Name = "prop_visual"},
 					components = {
-						transform = {Position = center_of_mass * -1},
+						transform = {},
 						visual = {ModelPath = entry.model_path, Skin = info.skin, ClipBounds = clip_bounds(info)},
 						animator = model.skeleton and {Playing = false} or nil,
 					},

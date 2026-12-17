@@ -5,7 +5,6 @@ local convex_hull = import("goluwa/physics/convex_hull.lua")
 local model_loader = import("goluwa/render3d/model/loader.lua")
 local surface_properties = import("lua/source_loader/surface_properties.lua")
 local prop_data = import("lua/source_loader/prop_data.lua")
-local RigidBody = import("goluwa/physics/rigid_body.lua")
 local props = {}
 prefab.Register(
 		"prop_physics",
@@ -170,8 +169,7 @@ function props.Spawn(model_path, position, rotation, on_spawn, options)
 			end
 
 			if not physics.mass then
-				local children, center = RigidBody.CenterChildren(physics.children)
-				local lowest = get_lowest({children = children}, rotation) + rotation:VecMul(center).y
+				local lowest = get_lowest(physics, rotation)
 				local volume = 0
 
 				for _, child in ipairs(children) do
@@ -183,7 +181,7 @@ function props.Spawn(model_path, position, rotation, on_spawn, options)
 					Transient = false,
 					Name = model_path:match("([^/]+)%.%w+$") or model_path,
 					transform = {
-						Position = position + Vec3(0, exact and 0 or CLEARANCE - lowest, 0) + rotation:VecMul(center),
+						Position = position + Vec3(0, exact and 0 or CLEARANCE - lowest, 0),
 						Rotation = rotation,
 					},
 					network = SERVER and {} or nil,
@@ -199,7 +197,7 @@ function props.Spawn(model_path, position, rotation, on_spawn, options)
 					},
 					fade_out = fade_out,
 					surface_exposure = RENDER_3D and {} or nil,
-					prefab = {Path = "prop_physics", Inputs = {Model = model_path, Offset = center * -1}},
+					prefab = {Path = "prop_physics", Inputs = {Model = model_path}},
 				}
 
 				if on_spawn then on_spawn(entity) end
@@ -247,7 +245,7 @@ function props.Spawn(model_path, position, rotation, on_spawn, options)
 			if data then
 				for _, child in ipairs(physics.children) do
 					for _, vertex in ipairs(child.ConvexHull.vertices) do
-						local point = child.Position + vertex
+						local point = child.Position + vertex + physics.center_of_mass
 						hull_min = Vec3(
 							math.min(hull_min.x, point.x),
 							math.min(hull_min.y, point.y),
@@ -268,8 +266,12 @@ function props.Spawn(model_path, position, rotation, on_spawn, options)
 				transform = {
 					Position = position + (
 							exact and
-							rotation:VecMul(physics.center_of_mass) or
-							Vec3(0, CLEARANCE - get_lowest(physics, rotation), 0)
+							Vec3() or
+							Vec3(
+								0,
+								CLEARANCE - get_lowest(physics, rotation) - rotation:VecMul(physics.center_of_mass).y,
+								0
+							)
 						),
 					Rotation = rotation,
 				},
@@ -295,8 +297,7 @@ function props.Spawn(model_path, position, rotation, on_spawn, options)
 				breakable = data and
 					{
 						Model = model_path,
-						Offset = physics.center_of_mass * -1,
-						Center = (hull_min + hull_max) * 0.5 - physics.center_of_mass,
+						Center = (hull_min + hull_max) * 0.5,
 						Size = hull_max - hull_min,
 					} or
 					nil,
@@ -304,7 +305,7 @@ function props.Spawn(model_path, position, rotation, on_spawn, options)
 				surface_exposure = RENDER_3D and {} or nil,
 				prefab = {
 					Path = "prop_physics",
-					Inputs = {Model = model_path, Offset = physics.center_of_mass * -1},
+					Inputs = {Model = model_path},
 				},
 			}
 

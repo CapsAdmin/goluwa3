@@ -11,7 +11,6 @@ local sounds = import("lua/sounds.lua")
 local META = objects.CreateTemplate("breakable")
 META:StartStorable()
 META:GetSet("Model", "")
-META:GetSet("Offset", Vec3())
 META:GetSet("Center", Vec3())
 META:GetSet("Size", Vec3())
 META:EndStorable()
@@ -52,7 +51,7 @@ function META:OnDeath(info)
 	end
 
 	for _, gib in ipairs(models) do
-		local at = position + rotation:VecMul(self.Offset)
+		local at = position
 		local gib_rotation = rotation
 
 		if scattered then

@@ -196,3 +196,26 @@ T.Test("mdl props unanimated rest in their first sequence, which ragdolls keep o
 	local first = kleiner:NewPose():Sample(kleiner.Clips[1], 0, {}).data
 	T(math.abs(root_of(kleiner.BindLocal):Dot(root_of(first))))["<"](0.9999)
 end)
+
+T.Test("a body built from an mdl keeps its hull where the model draws it, around the model origin", function()
+	if not T.HasGmod() then return T.Unavailable("gmod content not mounted") end
+
+	local Entity = import("goluwa/entities/entity.lua")
+	local Vec3 = import("goluwa/structs/vec3.lua")
+	local entity = Entity.New{
+		transform = {Position = Vec3(1, 2, 3)},
+		rigid_body = {
+			ShapeModelPath = "models/props/cs_assault/moneypalleta.mdl",
+			MotionType = "static",
+		},
+	}
+
+	T.WaitUntil(function()
+		return not entity.rigid_body:IsLoadingShapeModel()
+	end)
+
+	local bounds = entity.rigid_body:GetBroadphaseAABB()
+	T(bounds.min_y)["~"](2, 0.01)
+	T(bounds.max_y)["~"](3.23, 0.01)
+	entity:Remove()
+end)

@@ -51,6 +51,7 @@ The simulation runs in its own LuaJIT `lua_State` (`goluwa/physics/worker.lua`) 
 - `Sky` marks collision that closes a level where the sky is seen (UE2 fake backdrop surfaces): it blocks like any wall, and queries that ask whether a point sees the sky pass a filter that skips it.
 - Mark world bodies with `SetWorldGeometry(true)` so `RigidBody.WorldGeometryBodies` stays correct; `physics.RayCast` only sees world geometry unless `{IncludeRigidBodies = true}`.
 - A `rigid_body` is saved with a scene unless its `Shape`/`Shapes` were set from code (objects a scene cannot store).
+- A body built from a model (`ShapeModelPath`) has its entity at the model origin, like the visual: decoded hulls come around the model's `physics.center_of_mass` and the body takes that as its `CenterOffset`. Nothing offsets the visual or places the entity at the center of mass.
 - Automatic mass is bounding box volume times `Density` (default 1, in kg/m^3), so content that gives no mass has to set `Density` (wood is about 500).
 
 ## Invariants and pitfalls

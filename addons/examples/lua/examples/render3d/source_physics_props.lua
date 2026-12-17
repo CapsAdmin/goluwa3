@@ -43,15 +43,15 @@ for i, path in ipairs(models) do
 			local column = (i - 1) % PER_ROW - (PER_ROW - 1) / 2
 			local physics = data.physics
 			local surface = surface_properties.Get(physics.surface_property)
-			local center_of_mass = physics.center_of_mass
 			local ent = Entity.New({Name = "source_physics_prop_" .. path})
 			ent:AddComponent("transform")
-			ent.transform:SetPosition(ORIGIN + Vec3(column * SPACING, 1.5 + row * 2, row * SPACING) + center_of_mass)
+			ent.transform:SetPosition(ORIGIN + Vec3(column * SPACING, 1.5 + row * 2, row * SPACING))
 			ent.transform:SetRotation(Quat():SetAngles(Deg3(0, i * 37, 0)))
 			ent:AddComponent(
 				"rigid_body",
 				{
 					Shapes = physics.children,
+					CenterOffset = physics.center_of_mass,
 					Mass = physics.mass,
 					Inertia = physics.inertia,
 					AutomaticMass = false,
@@ -68,7 +68,6 @@ for i, path in ipairs(models) do
 			local visual = Entity.New({Name = "source_physics_visual_" .. path})
 			visual.PhysicsNoCollision = true
 			visual:AddComponent("transform")
-			visual.transform:SetPosition(center_of_mass * -1)
 			visual:AddComponent("visual")
 			visual.visual:SetModelPath(path)
 			visual:SetParent(ent)

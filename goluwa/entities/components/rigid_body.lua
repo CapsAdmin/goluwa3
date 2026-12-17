@@ -667,8 +667,18 @@ function META:LoadShapeModel()
 				self["Set" .. key](self, value)
 			end
 
+			-- hulls come around the model's center of mass when it has one; the body keeps them where the model draws
+			local center_of_mass = model.physics.center_of_mass or Vec3(0, 0, 0)
+			local scale = self.Owner.transform and self.Owner.transform.temp_scale
+
+			local function scaled(offset)
+				return scale and
+					Vec3(offset.x * scale.x, offset.y * scale.y, offset.z * scale.z) or
+					offset
+			end
+
 			if self.shape_model_static then
-				self:SetCenterOffset(nil)
+				self:SetCenterOffset(model.physics.center_of_mass and scaled(center_of_mass) or nil)
 			else
 				local center
 				children, center = RigidBody.CenterChildren(model.physics.children)
@@ -683,12 +693,7 @@ function META:LoadShapeModel()
 					return
 				end
 
-				local scale = self.Owner.transform and self.Owner.transform.temp_scale
-				self:SetCenterOffset(
-					scale and
-						Vec3(center.x * scale.x, center.y * scale.y, center.z * scale.z) or
-						center
-				)
+				self:SetCenterOffset(scaled(center + center_of_mass))
 			end
 
 			self:SetShapes(children)
