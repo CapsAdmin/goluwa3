@@ -15,8 +15,9 @@ end
 
 local function create_actor(position)
 	local actor = Entity.New{
-		ComponentSet = {"transform", "character_movement", "health"},
+		ComponentSet = {"transform", "player_controller", "character_movement", "health"},
 		transform = {Position = position},
+		player_controller = {Source = "queue"},
 	}
 	actor.character_movement:TeleportTo(position)
 	return actor

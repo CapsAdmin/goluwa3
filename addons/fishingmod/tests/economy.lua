@@ -95,16 +95,18 @@ T.TestPhysics("the merchant buys a caught catch set on his red tarp and pays its
 	local catches = component:GetCatches()
 	T(#catches)["=="](1)
 	T(catches[1])["=="](caught)
+	-- the entities, not their items: a removed entity's components lose their Owner
+	local sold, kept, kept_beside = caught.Owner, uncaught.Owner, beside.Owner
 
 	T.WaitUntil(function()
-		return not caught.Owner:IsValid()
+		return not sold:IsValid()
 	end)
 
 	T(fishing.GetStats(player).money)["=="](700 * 1.5)
-	T(uncaught.Owner:IsValid())["=="](true)
-	T(beside.Owner:IsValid())["=="](true)
-	uncaught.Owner:Remove()
-	beside.Owner:Remove()
+	T(kept:IsValid())["=="](true)
+	T(kept_beside:IsValid())["=="](true)
+	kept:Remove()
+	kept_beside:Remove()
 	merchant:Remove()
 	ground:Remove()
 	player:Remove()
