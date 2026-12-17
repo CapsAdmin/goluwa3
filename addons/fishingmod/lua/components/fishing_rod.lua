@@ -101,7 +101,7 @@ function META:OnWeaponEquip()
 	if not network.HasAuthority() then return end
 
 	local player = self:GetPlayer()
-	self:SetStats(table.copy(fishing.GetStats(player)))
+	self:SetStats(fishing.GetStats(player))
 	self:SetSnapped(false)
 	self:SetTension(0)
 	self:SetLength(self.MinLength)

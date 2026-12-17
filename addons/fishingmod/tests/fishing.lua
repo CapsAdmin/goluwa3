@@ -8,7 +8,7 @@ import("addons/fishingmod/lua/autorun/fishing.lua")
 
 local function use_memory_storage()
 	local saved = {}
-	fishing.SetStorage{
+	import("lua/player_stats.lua").SetStorage{
 		Load = function(key)
 			return saved[key]
 		end,
@@ -74,7 +74,7 @@ T.Test("the inventory counts items and drops the ones that run out", function()
 	local sorted = fishing.GetInventorySorted{melon = 2, chinese = 1}
 	T(sorted[1].class)["=="]("chinese")
 	T(sorted[2].count)["=="](2)
-	T(saved["local"].inventory.melon)["=="](2)
+	T(saved["local"]["fishing.inventory"].melon)["=="](2)
 	player:Remove()
 end)
 

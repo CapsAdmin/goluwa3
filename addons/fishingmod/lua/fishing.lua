@@ -1,14 +1,11 @@
 local event = import("goluwa/event.lua")
 local network = import("goluwa/network/network.lua")
 local new_event = import("goluwa/network/replicated_event.lua")
-local message = import("goluwa/network/message.lua")
 local players = import("goluwa/network/players.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local prefab = import("goluwa/entities/prefab.lua")
 local fluid = import("goluwa/physics/fluid.lua")
 local units = import("goluwa/static_world/units.lua")
-local vfs = import("goluwa/vfs.lua")
-local luadata = import("goluwa/codecs/luadata.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local fishing = {}
@@ -279,76 +276,31 @@ do
 	end)
 end
 
-do -- stats and inventory: kept by the authority per player, stored through a replaceable backend
-	local cache = {}
+do -- stats and inventory: the game's player stats under "fishing.", with fishingmod's defaults
+	local player_stats = import("lua/player_stats.lua")
 
-	local function get_key(player)
-		local client = players.GetClient(player)
-		return client and client:GetUniqueID() or "local"
-	end
-
-	fishing.Storage = {
-		Load = function(key)
-			local str = vfs.Read("data/fishing/" .. key .. ".lua")
-			return str and luadata.Decode(str) or nil
-		end,
-		Save = function(key, stats)
-			vfs.Write("data/fishing/" .. key .. ".lua", luadata.Encode(stats, true))
-		end,
-	}
-
-	function fishing.SetStorage(storage)
-		fishing.Storage = storage
-		cache = {}
-	end
-
+	-- a fresh table of every stat; changes go through SetStat
 	function fishing.GetStats(player)
-		local key = get_key(player)
-		local stats = cache[key]
+		local stats = {}
 
-		if not stats then
-			stats = table.merge(table.copy(fishing.DefaultStats), fishing.Storage.Load(key) or {})
-			cache[key] = stats
+		for key, default in pairs(fishing.DefaultStats) do
+			stats[key] = player_stats.Get(player, "fishing." .. key, default)
+
+			if type(stats[key]) == "table" then stats[key] = table.copy(stats[key]) end
 		end
 
 		return stats
 	end
 
+	function fishing.GetLocalStats()
+		return fishing.GetStats(players.GetLocal())
+	end
+
 	function fishing.SetStat(player, key, value)
-		local stats = fishing.GetStats(player)
-		stats[key] = value
-		fishing.Storage.Save(get_key(player), stats)
+		player_stats.Set(player, "fishing." .. key, value)
 		local rod = fishing.GetRod(player)
 
-		if rod then rod:SetStats(table.copy(stats)) end
-
-		fishing.SendStats(player)
-	end
-
-	-- a player's own stats reach their client, for what shows them away from the rod (the merchant's upgrades)
-	local received
-
-	if CLIENT and not SERVER then
-		message.AddListener("fishing_stats", function(stats)
-			received = stats
-			event.Call("FishingStatsChanged")
-		end)
-	end
-
-	function fishing.SendStats(player)
-		local client = players.GetClient(player)
-
-		if SERVER and network.IsStarted() and client and not players.IsLocal(player) then
-			message.Send("fishing_stats", client, fishing.GetStats(player))
-		elseif players.IsLocal(player) then
-			event.Call("FishingStatsChanged")
-		end
-	end
-
-	function fishing.GetLocalStats()
-		if network.HasAuthority() then return fishing.GetStats(players.GetLocal()) end
-
-		return received or fishing.DefaultStats
+		if rod then rod:SetStats(fishing.GetStats(player)) end
 	end
 
 	function fishing.GetInventory(player)
@@ -389,10 +341,10 @@ do -- stats and inventory: kept by the authority per player, stored through a re
 	end
 
 	function fishing.AddExperience(player, amount)
-		local stats = fishing.GetStats(player)
-		local level = fishing.GetLevel(stats.experience)
-		fishing.SetStat(player, "experience", stats.experience + amount)
-		local new_level = fishing.GetLevel(stats.experience)
+		local experience = fishing.GetStats(player).experience
+		local level = fishing.GetLevel(experience)
+		fishing.SetStat(player, "experience", experience + amount)
+		local new_level = fishing.GetLevel(experience + amount)
 
 		if new_level > level then fishing.Event("LevelUp", player, new_level) end
 	end

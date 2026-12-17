@@ -160,7 +160,7 @@ local UpgradeMenu = react.Component(function()
 		end)
 	end
 
-	react.UseEvent("FishingStatsChanged", refresh)
+	react.UseEvent("PlayerStatChanged", refresh)
 	react.UseEvent("FishingUpgradeBought", refresh)
 
 	react.UseLayoutEffect(function()

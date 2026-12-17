@@ -8,7 +8,7 @@ import("addons/fishingmod/lua/autorun/fishing.lua")
 
 local function new_player()
 	local saved = {}
-	fishing.SetStorage{
+	import("lua/player_stats.lua").SetStorage{
 		Load = function(key)
 			return saved[key]
 		end,
