@@ -39,6 +39,12 @@ if AUDIO then
 			sounds.Emit(player, "ambient/levels/canals/windchime2.wav", 70, 1)
 		end
 	end)
+
+	event.AddListener("FishingUpgradeBought", "fishing_upgrade_bought", function(player)
+		if player:IsValid() then
+			sounds.Emit(player, "ambient/levels/labs/coinslot1.wav", 70, 1.2)
+		end
+	end)
 end
 
 -- gives the rod and a few of every bait, like the original's fishing_test

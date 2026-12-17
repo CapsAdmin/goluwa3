@@ -1625,12 +1625,15 @@ function BaseTheme:DrawReticle(x, y, size, state)
 	render2d.DrawCircle(x, y, size / 2 - 6, 1.5, 40)
 end
 
-function BaseTheme:DrawSidePanel(size)
-	self.side_panel_fade = self.side_panel_fade or
+-- a panel along the left edge of the screen fading out to its right, or along the right edge with side "right"
+function BaseTheme:DrawSidePanel(size, side)
+	self.side_panel_fades = self.side_panel_fades or {}
+	side = side or "left"
+	self.side_panel_fades[side] = self.side_panel_fades[side] or
 		render2d.CreateGradient{
 			width = 1024,
 			height = 1,
-			angle = 90,
+			angle = side == "right" and 270 or 90,
 			stops = {
 				{pos = 0, color = Color(1, 1, 1, 0.94)},
 				{pos = 0.75, color = Color(1, 1, 1, 0.82)},
@@ -1638,7 +1641,7 @@ function BaseTheme:DrawSidePanel(size)
 			},
 		}
 	local color = self:GetColor("surface")
-	render2d.SetTexture(self.side_panel_fade)
+	render2d.SetTexture(self.side_panel_fades[side])
 	render2d.SetColor(color.r, color.g, color.b, 1)
 	render2d.DrawRect(0, 0, size.x, size.y)
 end

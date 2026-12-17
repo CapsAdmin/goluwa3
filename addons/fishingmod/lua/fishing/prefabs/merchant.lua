@@ -28,7 +28,7 @@ local TARP = "materials/models/debug/debugwhite.vmt"
 		{
 			info = {
 				Label = "merchant",
-				Description = "The fishing merchant: buys catches set on his red tarp and sells bait off his blue one.",
+				Description = "The fishing merchant: buys catches set on his red tarp, sells bait off his blue one and upgrades rods.",
 				Category = "fishing",
 				Spawnable = true,
 			},
@@ -47,7 +47,11 @@ local TARP = "materials/models/debug/debugwhite.vmt"
 					nil,
 					nil,
 					{ModelPath = "models/monk.mdl"},
-					{animator = {Playing = true, Sequence = "silo_sit"}}
+					{
+						animator = {Playing = true, Sequence = "silo_sit"},
+						usable = {Prompt = "rod upgrades"},
+						fishing_merchant_talk = {},
+					}
 				),
 				node(
 					"wares_tarp",

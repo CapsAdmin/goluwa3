@@ -1,6 +1,7 @@
 local event = import("goluwa/event.lua")
 local network = import("goluwa/network/network.lua")
 local new_event = import("goluwa/network/replicated_event.lua")
+local message = import("goluwa/network/message.lua")
 local players = import("goluwa/network/players.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local prefab = import("goluwa/entities/prefab.lua")
@@ -59,10 +60,26 @@ function fishing.GetCookedTint(cooked)
 	}
 end
 
+-- the rod length upgrade stretches the drawn pole and moves its tip, where the line leaves, out to the new end. false
+-- while the rod's nodes are not there yet
+fishing.RodPoleLength = 2.0955
+
+function fishing.StretchRod(prefab, length)
+	local pole = prefab:GetNode("rod_signpole001_model")
+	local tip = prefab:GetNode("rod_reel_tip")
+
+	if not (pole and tip) then return false end
+
+	pole.transform:SetScale(Vec3(1, length, 1))
+	tip.transform:SetPosition(Vec3(0, fishing.RodPoleLength * length, 0))
+	return true
+end
+
 fishing.DefaultStats = {
 	rod_length = 1,
 	rod_width = 1,
 	string_length = 95,
+	reel_speed = 1,
 	line_strength = 250,
 	inventory = {},
 	experience = 0,
@@ -304,6 +321,34 @@ do -- stats and inventory: kept by the authority per player, stored through a re
 		local rod = fishing.GetRod(player)
 
 		if rod then rod:SetStats(table.copy(stats)) end
+
+		fishing.SendStats(player)
+	end
+
+	-- a player's own stats reach their client, for what shows them away from the rod (the merchant's upgrades)
+	local received
+
+	if CLIENT and not SERVER then
+		message.AddListener("fishing_stats", function(stats)
+			received = stats
+			event.Call("FishingStatsChanged")
+		end)
+	end
+
+	function fishing.SendStats(player)
+		local client = players.GetClient(player)
+
+		if SERVER and network.IsStarted() and client and not players.IsLocal(player) then
+			message.Send("fishing_stats", client, fishing.GetStats(player))
+		elseif players.IsLocal(player) then
+			event.Call("FishingStatsChanged")
+		end
+	end
+
+	function fishing.GetLocalStats()
+		if network.HasAuthority() then return fishing.GetStats(players.GetLocal()) end
+
+		return received or fishing.DefaultStats
 	end
 
 	function fishing.GetInventory(player)

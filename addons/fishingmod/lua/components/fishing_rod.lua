@@ -291,7 +291,7 @@ function META:OnWeaponThink(dt, cmd)
 	local tip = self:GetTipPosition(cmd.aim)
 	local hook_position = body:GetPosition()
 	local max_length = self:GetStat("string_length")
-	local speed = self.ReelSpeed
+	local speed = self.ReelSpeed * self:GetStat("reel_speed")
 
 	if usercmd.HasButton(cmd, BUTTON.SPRINT) then speed = speed * 2 end
 
@@ -378,8 +378,19 @@ function META:UpdateScrollInput()
 	self.Owner.weapon:SetScrollInput(not self.Snapped)
 end
 
+function META:UpdateRodLength()
+	local length = self:GetStat("rod_length")
+
+	if length == self.shown_rod_length then return end
+
+	if fishing.StretchRod(self.Owner.prefab, length) then
+		self.shown_rod_length = length
+	end
+end
+
 function META:OnUpdate(dt)
 	self:UpdateScrollInput()
+	self:UpdateRodLength()
 	self:UpdateEffects(dt)
 end
 
