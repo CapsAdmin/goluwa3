@@ -1018,6 +1018,9 @@ end
 function Visual:MakeError()
 	self:RemovePrimitives()
 	self:SetLoading(false)
+
+	if not render.CanCreateResources() then return end
+
 	local poly = Polygon3D.New()
 	shapes.BuildCube(poly, 0.5, 1.0)
 	poly:BuildBoundingBox()
