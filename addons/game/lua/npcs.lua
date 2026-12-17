@@ -405,7 +405,10 @@ local KINEMATIC_DEFAULTS = {
 	FearCap = 1,
 	AngerCap = 0,
 	LoyaltyCap = 0,
+	HungerCap = 0,
 	FearResponse = "flee",
+	FoodRange = 10,
+	EatRange = 0.5,
 	IdleClips = {"idle01"},
 	WalkClip = "walk_loop",
 	MaxClipRate = 4,
@@ -564,6 +567,17 @@ if eyes then
 end
 
 function npcs.SpawnKinematic(name, position, yaw, options)
+	local path = npcs.Definitions[name].Prefab
+
+	if path then
+		return Entity.New{
+			Name = name,
+			transform = {Position = position:Copy()},
+			prefab = {Path = path},
+			network = SERVER and {} or nil,
+		}
+	end
+
 	local settings = options and options.Settings or {}
 	local definition = setmetatable(table.copy(settings), {__index = npcs.Definitions[name]})
 	local scale = definition.Scale + math.random() * definition.ScaleRandom
@@ -590,6 +604,7 @@ function npcs.SpawnKinematic(name, position, yaw, options)
 			FearCap = options and options.FearCap or definition.FearCap,
 			AngerCap = options and options.AngerCap or definition.AngerCap,
 			LoyaltyCap = options and options.LoyaltyCap or definition.LoyaltyCap,
+			HungerCap = definition.HungerCap,
 			FearResponse = definition.FearResponse,
 			Settings = settings,
 			WanderRadius = options and options.HomeRadius or 10,

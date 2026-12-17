@@ -32,6 +32,15 @@ local function create_box(position, size)
 	}
 end
 
+local function create_actor(position)
+	local actor = Entity.New{
+		ComponentSet = {"transform", "character_movement", "health"},
+		transform = {Position = position},
+	}
+	actor.character_movement:TeleportTo(position)
+	return actor
+end
+
 local function run(spawner, seconds)
 	for _ = 1, seconds * 60 do
 		physics.UpdateFixed(1 / 60)
@@ -79,7 +88,7 @@ end)
 T.TestPhysics("animals run from a nearby actor", function()
 	local spawner, animals = spawn_on_ground(8, 2)
 	local before = average_distance(animals)
-	Entity.New{transform = {Position = Vec3(0, 0, 0)}, health = {}}
+	create_actor(Vec3(0, 0, 0))
 	run(spawner, 2)
 	T(average_distance(animals))[">"](before + 1)
 end)
@@ -95,7 +104,7 @@ T.TestPhysics("panic spreads through a herd beyond where the threat can be seen"
 	end
 
 	local far = herd[6].ai_controller
-	Entity.New{transform = {Position = Vec3(0, 0, 0)}, health = {}}
+	create_actor(Vec3(0, 0, 0))
 	local spread = false
 
 	for _ = 1, 60 do
@@ -126,7 +135,7 @@ end)
 T.TestPhysics("animals do not walk through walls", function()
 	local spawner, animals = spawn_on_ground(8, 1.5)
 	create_box(Vec3(2, 0.5, 0), Vec3(0.3, 1, 30))
-	Entity.New{transform = {Position = Vec3(-3, 0, 0)}, health = {}}
+	create_actor(Vec3(-3, 0, 0))
 	run(spawner, 5)
 
 	for _, entity in ipairs(animals) do
@@ -231,7 +240,7 @@ T.TestPhysics("frogs hop and land on the ground", function()
 		start[i] = Vec3(entity.ai_controller.x, 0, entity.ai_controller.z)
 	end
 
-	Entity.New{transform = {Position = Vec3(0, 0, 0)}, health = {}}
+	create_actor(Vec3(0, 0, 0))
 	run(spawner, 3)
 	local moved = 0
 

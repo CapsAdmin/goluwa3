@@ -19,6 +19,7 @@ import("lua/npc_motors/ground.lua")
 import("lua/npc_motors/fly.lua")
 import("lua/npc_motors/swim.lua")
 import("lua/npc_motors/hop.lua")
+import("lua/npc_motors/wings.lua")
 local BUTTON = usercmd.BUTTON
 local NO_ATTACKS = {}
 local MELEE_STAND_SHARE = 0.8
@@ -54,6 +55,9 @@ local LOYALTY_HURT_RAGE = 2
 local LOYALTY_SHARED_FIGHT = 0.1
 local BETRAYAL_MARGIN = 0.1
 local UNARMED_THREAT = 0.3
+local SIGHT_RAGE = 3
+local HUNGER_START_MIN = 0.4
+local FOOD_APPETITE = 0.5
 local FLEE_FORCE = 10
 local WANDER_FORCE = 1
 local WANDER_TURN = 3
@@ -97,6 +101,8 @@ META:GetSet("FearCap", 1)
 META:GetSet("AngerCap", 1)
 META:GetSet("LoyaltyCap", 1)
 META:GetSet("FearResponse", "flee")
+META:GetSet("HungerCap", 0)
+META:GetSet("Strength", 0)
 META:EndStorable()
 META:GetSet("Fear", 0)
 META:GetSet("Anger", 0)
@@ -104,6 +110,8 @@ META:GetSet("Loyalty", 0)
 META:GetSet("Mood", "calm")
 META:GetSet("Grudge", NULL)
 META:GetSet("Following", NULL)
+META:GetSet("Hunger", 0)
+META:GetSet("Craving", NULL)
 META.Network = {
 	Faction = {"string", 0.5, "reliable"},
 	Fear = {"number", 0.5, "sequenced"},
@@ -112,6 +120,8 @@ META.Network = {
 	Mood = {"string", 0.1, "reliable"},
 	Grudge = {"entity", 0.1, "reliable"},
 	Following = {"entity", 0.1, "reliable"},
+	Hunger = {"number", 0.5, "sequenced"},
+	Craving = {"entity", 0.1, "reliable"},
 }
 META:GetSet("Attacks", NO_ATTACKS)
 META:GetSet("Settings", {})
@@ -191,6 +201,8 @@ function META:Initialize()
 		self.stamina = math.randomf(MIN_WALK_TIME, MAX_WALK_TIME)
 		self.rest_need = math.randomf(MIN_REST_TIME, MAX_REST_TIME)
 		self.next_water = 0
+		self.next_attack = 0
+		self.Hunger = self.HungerCap * math.randomf(HUNGER_START_MIN, 1)
 		self:Place(transform:GetPosition(), self.yaw)
 		return
 	end
@@ -263,7 +275,8 @@ function META:Place(position, yaw)
 	self.speed = self:GetDefinition().MinSpeed
 	self:SetHome(position)
 	self.motor.Init(self, self.definition)
-	npc_motor.SetPose(self, 0)
+
+	if not self.motor.Physical then npc_motor.SetPose(self, 0) end
 end
 
 function META:Teleport(position, yaw)
@@ -337,18 +350,62 @@ end
 local function get_threat(entity)
 	local agent = entity.ai_controller
 
-	if not agent then return 1 end
+	if not agent then
+		return (entity.player_controller or entity.character_movement) and 1 or 0
+	end
 
-	if agent.kinematic then return 0 end
+	if agent.kinematic then
+		return agent.definition.Attack and agent:GetStrength() or 0
+	end
 
 	return agent:CanFight() and 1 or UNARMED_THREAT
 end
 
 function META:GetStrength()
-	if self.kinematic or not self:CanFight() then return 0 end
-
 	local health = self.Owner.health
-	return health and health:GetFraction() or 1
+	local fraction = health and health:GetFraction() or 1
+
+	if self.kinematic then return self.Strength * fraction end
+
+	if not self:CanFight() then return 0 end
+
+	return fraction
+end
+
+function META:FindFood(definition)
+	local eats = definition.Eats
+
+	if not eats then return end
+
+	local owner = self.Owner
+	local x, y, z = self.x, self.y, self.z
+	local list, count = perception.Gather(x, z, definition.FoodRange)
+	local range2 = definition.FoodRange * definition.FoodRange
+	local nearest, food = range2
+
+	for i = 1, count, 4 do
+		local entity = list[i]
+
+		if entity ~= owner then
+			local dx, dy, dz = list[i + 1] - x, list[i + 2] - y, list[i + 3] - z
+			local distance2 = dx * dx + dy * dy + dz * dz
+
+			if distance2 < nearest and eats(self, entity) then
+				nearest = distance2
+				food = entity
+			end
+		end
+	end
+
+	return food
+end
+
+function META:GetValidCraving()
+	local craving = self.Craving
+
+	if craving:IsValid() and craving.health and not craving.health:IsDead() then
+		return craving
+	end
 end
 
 function META:GetValidGrudge()
@@ -367,7 +424,7 @@ function META:OnTakeDamage(info)
 	local attacker = info.Attacker
 	local known = attacker and attacker ~= owner and attacker:IsValid() and attacker.health
 	local strength = self:GetStrength()
-	local threat = known and get_threat(attacker) or 1
+	local threat = known and math.max(get_threat(attacker), UNARMED_THREAT) or 1
 	local odds = strength / math.max(strength + threat, 0.0001)
 	self:SetFear(math.min(self.Fear + (HURT_FEAR + fraction * HURT_PANIC) * (1 - odds), self.FearCap))
 
@@ -805,8 +862,22 @@ function META:UpdateMood()
 
 	if fear > loyalty and fear > best then next_mood, best = "afraid", fear end
 
+	local hunger = self.Hunger
+
+	if hunger > best and self:GetValidCraving() then
+		next_mood, best = "hungry", hunger
+	end
+
 	if next_mood ~= mood then
-		local current = mood == "angry" and grudge and anger or mood == "afraid" and fear or 0
+		local current = mood == "angry" and
+			grudge and
+			anger or
+			mood == "afraid" and
+			fear or
+			mood == "hungry" and
+			self:GetValidCraving() and
+			hunger or
+			0
 
 		if current >= KEEP_FEELING and best < current + MOOD_MARGIN then
 			next_mood = mood
@@ -1091,6 +1162,13 @@ function META:Sense(senses, dt, flat)
 	end
 
 	local ax, ay, az, sx, sy, sz = 0, 0, 0, 0, 0, 0
+	local ex, ey, ez = 0, 0, 0
+	local strength = self:GetStrength()
+	local rage = self.kinematic and
+		self.definition.Attack and
+		self.AngerCap > 0 and
+		strength * SIGHT_RAGE * dt or
+		0
 	local alx, aly, alz, cx, cy, cz, px, py, pz = 0, 0, 0, 0, 0, 0, 0, 0, 0
 	local mates, panicked = 0, 0
 	local list, count = perception.Gather(x, z, math.max(scare, senses.AttractMax))
@@ -1142,8 +1220,14 @@ function META:Sense(senses, dt, flat)
 					local closeness = 1 - distance2 / scare2
 					local fx, fy, fz = -dx + math.randomf(-2, 2), -dy, -dz + math.randomf(-2, 2)
 					local w = closeness * FLEE_FORCE / (math.sqrt(fx * fx + fy * fy + fz * fz) + 0.0001)
-					ax, ay, az = ax + fx * w, ay + fy * w, az + fz * w
+					ex, ey, ez = ex + fx * w, ey + fy * w, ez + fz * w
 					fear = math.max(fear, closeness * threat * courage * SIGHT_FEAR)
+
+					if rage > 0 then
+						anger = anger + rage * closeness * (1 - fear)
+
+						if not grudge then grudge = entity end
+					end
 				end
 			end
 		end
@@ -1171,7 +1255,7 @@ function META:Sense(senses, dt, flat)
 			local position = dread.transform:GetPosition()
 			local dx, dy, dz = x - position.x, flat and 0 or y - position.y, z - position.z
 			local w = FLEE_FORCE / (math.sqrt(dx * dx + dy * dy + dz * dz) + 0.0001)
-			ax, ay, az = ax + dx * w, ay + dy * w, az + dz * w
+			ex, ey, ez = ex + dx * w, ey + dy * w, ez + dz * w
 		end
 	end
 
@@ -1210,7 +1294,7 @@ function META:Sense(senses, dt, flat)
 			if distance2 < radius2 then
 				local closeness = 1 - distance2 / radius2
 				local w = closeness * FLEE_FORCE / (math.sqrt(distance2) + 0.0001)
-				ax, ay, az = ax + dx * w, ay + dy * w, az + dz * w
+				ex, ey, ez = ex + dx * w, ey + dy * w, ez + dz * w
 				local serial = noises[i + 8]
 
 				if serial > self.heard then
@@ -1258,6 +1342,18 @@ function META:Sense(senses, dt, flat)
 		loyalty = loyalty * LOYALTY_DECAY ^ dt
 	end
 
+	local hunger_cap = self.HungerCap
+
+	if hunger_cap > 0 then
+		local craving = self:FindFood(senses)
+		local hunger = self.Hunger + (senses.HungerGrowth or 0) * dt
+
+		if craving then hunger = hunger + FOOD_APPETITE * dt end
+
+		self:SetHunger(math.min(hunger, hunger_cap))
+		self:SetCraving(craving or NULL)
+	end
+
 	fear = math.min(fear, self.FearCap)
 	anger = math.min(anger, self.AngerCap)
 
@@ -1272,7 +1368,8 @@ function META:Sense(senses, dt, flat)
 	if scared and not self.scared then owner:CallLocalEvent("OnNPCScared") end
 
 	self.scared = scared
-	return ax + sx, ay + sy, az + sz, sx, sz
+	self.flee_ax, self.flee_ay, self.flee_az = ex, ey, ez
+	return ax + sx + ex, ay + sy + ey, az + sz + ez, sx, sz
 end
 
 function META:Perceive(definition, dt)
@@ -1281,9 +1378,34 @@ function META:Perceive(definition, dt)
 	local was_scared = self.Mood == "afraid"
 	local ax, ay, az = self:Sense(definition, dt, flat)
 	local x, y, z = self.x, self.y, self.z
-	local scared = self:UpdateMood() == "afraid"
+	local mood = self:UpdateMood()
+	local scared = mood == "afraid"
+	local chase = mood == "hungry" and
+		self:GetValidCraving() or
+		mood == "angry" and
+		definition.Attack and
+		self:GetValidGrudge()
 
-	if self.goal then
+	if chase then
+		local attack = mood == "angry" and definition.Attack
+
+		if attack then
+			ax, ay, az = ax - self.flee_ax, ay - self.flee_ay, az - self.flee_az
+		end
+
+		local position = chase.transform:GetPosition()
+		local dx, dy, dz = position.x - x, flat and 0 or position.y - y, position.z - z
+		local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+		local reach = (attack and attack.Range or definition.EatRange) + (self.reach or 0)
+
+		if distance < reach then
+			if attack then self:Strike(chase, attack) else self:Eat(chase, definition) end
+		elseif distance > 0 then
+			ax, ay, az = ax + dx / distance * SEEK_FORCE,
+			ay + dy / distance * SEEK_FORCE,
+			az + dz / distance * SEEK_FORCE
+		end
+	elseif self.goal then
 		local goal = self.goal
 		local dx, dy, dz = goal.x - x, flat and 0 or goal.y - y, goal.z - z
 		local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
@@ -1354,13 +1476,44 @@ function META:Perceive(definition, dt)
 	self.ax, self.ay, self.az = ax, ay, az
 end
 
+function META:Eat(food, definition)
+	if self.Owner:CallLocalEvent("OnNPCEat", food) == false then return end
+
+	self:SetHunger(math.max(self.Hunger - (definition.Satiety or 1), 0))
+	self:SetCraving(NULL)
+end
+
+function META:Strike(target, attack)
+	local now = perception.Time
+
+	if now < self.next_attack then return end
+
+	self.next_attack = now + attack.Interval
+	local owner = self.Owner
+	local position = target.transform:GetPosition()
+	local direction = position - owner.transform:GetPosition()
+	direction:Normalize()
+	damage.Deal(
+		target,
+		{
+			Damage = math.randomf(attack.MinDamage, attack.MaxDamage),
+			Type = attack.Type or "club",
+			Attacker = owner,
+			Inflictor = owner,
+			Position = position,
+			Force = direction * (attack.Force or 0),
+		}
+	)
+	owner:CallLocalEvent("OnNPCAttack", target)
+end
+
 do
 	local function remove_entity(entity)
 		entity:Remove()
 	end
 
 	function META:OnDeath(info)
-		if not self.kinematic then return end
+		if not self.kinematic or self.motor.Physical then return end
 
 		local entity = self.Owner
 		local animator = entity.animator
@@ -1394,7 +1547,7 @@ function META.UpdateKinematic(dt)
 	perception.Advance("frame", dt)
 
 	for _, agent in ipairs(META.Instances) do
-		if agent.kinematic and not agent.Owner.health:IsDead() then
+		if agent.kinematic and not agent.motor.Physical and not agent.Owner.health:IsDead() then
 			agent.think_time = agent.think_time - dt
 
 			if agent.think_time <= 0 then
@@ -1407,6 +1560,33 @@ function META.UpdateKinematic(dt)
 	end
 end
 
+function META.UpdateBodies(dt)
+	if not network.HasAuthority() then return end
+
+	for _, agent in ipairs(META.Instances) do
+		local motor = agent.motor
+
+		if
+			agent.kinematic and
+			motor.Physical and
+			not agent.Owner.health:IsDead()
+			and
+			motor.Sync(agent, agent.definition)
+		then
+			perception.Advance(agent, dt)
+			agent.think_time = agent.think_time - dt
+
+			if agent.think_time <= 0 then
+				agent.think_time = agent.think_time + THINK_INTERVAL
+				agent:Perceive(agent.definition, THINK_INTERVAL)
+			end
+
+			motor.Step(agent, agent.definition, dt)
+		end
+	end
+end
+
 event.AddListener("Update", "ai_controller_kinematic", META.UpdateKinematic)
+event.AddListener("PhysicsUpdate", "ai_controller_bodies", META.UpdateBodies)
 CharacterMovement.RegisterController("ai_controller")
 return META:Register()
