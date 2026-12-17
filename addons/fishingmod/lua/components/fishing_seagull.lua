@@ -27,6 +27,10 @@ META.FlockRange = fishing.Units(300)
 META.ShyRange = fishing.Units(200)
 META.PeckRange = fishing.Units(30)
 META.GrabRange = fishing.Units(50)
+-- the heaviest catch it goes for, per size
+META.CarryMass = 15
+-- how high over where it grabbed a catch it climbs before circling with it
+META.CarryHeight = 8
 META.Animations = {Fly = "Fly", Run = "Run", Walk = "Walk", Idle = "Idle01"}
 META.Sounds = {
 	Pain = {
@@ -121,12 +125,15 @@ function META:IsOnGround()
 
 	self.ground_checked = now + 0.1
 	local bottom = self:GetPosition() - Vec3(0, self.Radius * self.Size, 0)
+	local held = self:IsHolding() and self.holding.Owner
 	self.on_ground = physics.RayCast(
 			bottom + UP * 0.02,
 			Vec3(0, -1, 0),
 			fishing.Units(10),
 			self.Owner,
-			nil,
+			held and function(entity)
+				return entity ~= held
+			end,
 			GROUND_TRACE
 		) ~= nil
 	return self.on_ground
@@ -199,12 +206,14 @@ function META:Think()
 	end
 
 	if self:IsHolding() then
-		if flock then
-			local t = now + self.rand * 100
-			local wobble = Vec3(math.sin(t), self.rand > 0.5 and math.sin(t) or math.cos(t), math.cos(t))
-			self.direction = ((flock - position):GetNormalized() + wobble):GetNormalized() * 10
-		end
-
+		local t = now + self.rand * 100
+		local wobble = Vec3(math.sin(t), self.rand > 0.5 and math.sin(t) or math.cos(t), math.cos(t))
+		local away = flock and
+			(
+				flock - position
+			):GetNormalized() or
+			Vec3(math.cos(self.rand * math.pi * 2), 0, math.sin(self.rand * math.pi * 2))
+		self.direction = (away + Vec3(wobble.x, wobble.y * 0.2, wobble.z)):GetNormalized()
 		return
 	end
 
@@ -218,8 +227,18 @@ function META:Think()
 		for _, kind in ipairs{"bait", "fish"} do
 			for _, component in ipairs(list.shuffle(FishingItem.FindInRadius(position, self.SeeRange, kind))) do
 				local claim = component.seagull
+				local body = component:GetBody()
 
-				if not claim or claim == self or not claim:IsValid() then
+				if
+					(
+						not claim or
+						claim == self or
+						not claim:IsValid()
+					)
+					and
+					body and
+					body:GetMass() <= self.CarryMass * self.Size
+				then
 					target = component
 					component.seagull = self
 
@@ -258,6 +277,7 @@ function META:Grab(component)
 	if component:GetKind() == "fish" then component:Kill() end
 
 	self.holding = component
+	self.grabbed_at = self:GetPosition().y
 	self.target = nil
 end
 
@@ -280,10 +300,12 @@ function META:OnPhysicsUpdate(dt)
 	if not body then return end
 
 	local size = self.Size
+	local held = self:IsHolding() and self.holding:GetBody()
 	local acceleration
 	local damping
 
-	if self:IsOnGround() then
+	-- with a catch it takes off from the ground instead of walking
+	if self:IsOnGround() and not held then
 		acceleration = self.direction * (25 * size)
 		damping = body:GetVelocity():GetLength() < 0.1 * size and 46 or 13
 	else
@@ -292,13 +314,24 @@ function META:OnPhysicsUpdate(dt)
 		damping = 0.66
 	end
 
-	if self.target then acceleration = acceleration + Vec3(0, 12, 0) end
+	if self.target then
+		acceleration = acceleration + Vec3(0, 12, 0)
+	elseif held then
+		-- held up whatever it weighs, settling high enough over where it grabbed it
+		local below = self.grabbed_at + self.CarryHeight - self:GetPosition().y
+		local lift = 1 + math.clamp(below * 0.1, -0.25, 0.25) - body:GetVelocity().y * 0.05
+		acceleration = acceleration - body:GetPhysics().Gravity * lift
+	end
 
 	if fishing.GetWaterDepth(self:GetPosition()) then
 		acceleration = acceleration + Vec3(0, 15, 0)
 	end
 
+	-- what it carries is steered with it
 	local mass = body:GetMass()
+
+	if held then mass = mass + held:GetMass() end
+
 	body:ApplyImpulse(
 		acceleration * (
 				mass * dt

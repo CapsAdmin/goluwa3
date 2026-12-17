@@ -296,6 +296,34 @@ T.TestPhysics("a seagull grabs bait it is close to, and a rowing zombie shoots a
 	ground:Remove()
 end)
 
+T.TestPhysics("a seagull that grabs a fish on the ground flies off with it", function()
+	local ground = Entity.New{
+		transform = {Position = Vec3(0, -0.5, 0)},
+		rigid_body = {
+			Shape = import("goluwa/physics/shapes/box.lua").New(Vec3(40, 1, 40)),
+			MotionType = "static",
+		},
+	}
+	local fish = fishing.Create("fishing_dumb_fish", Vec3(3, 0.3, 0), {Size = 1})
+	local seagull = Entity.New{
+		transform = {Position = Vec3(3, 1, 0)},
+		prefab = {Inputs = {Size = 1}, Path = "fishing_seagull"},
+	}
+	local gull = seagull.fishing_seagull
+	local highest = 0
+
+	for _ = 1, 20 do
+		tick(30)
+		highest = math.max(highest, seagull.transform:GetPosition().y)
+	end
+
+	T(gull.holding)["=="](fish.fishing_item)
+	T(highest)[">"](3)
+	fish:Remove()
+	seagull:Remove()
+	ground:Remove()
+end)
+
 T.TestPhysics("a rowing zombie strokes once for every stroke length the boat moves forward, its oars swinging in their oarlocks", function()
 	local zombie = fishing.Create("fishing_rowing_zombie", Vec3(0, 5, 0), {Size = 1})
 	local rower = zombie.fishing_rowing_zombie
