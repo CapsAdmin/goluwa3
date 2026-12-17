@@ -1,6 +1,7 @@
 -- Drops torn off the thrown edge of the simulated breakers (render3d/water/breaker_lip.lua), and drops flung up where
 -- the simulated water strikes a rock (render3d/water/nearshore.lua). They are born on the gpu from the same shape the
--- water pass draws and the same water, with the speed it has there
+-- water pass draws and the same water, with the speed it has there. Bodies slamming into the water throw a crown of
+-- the same drops, and a jet as the hole they leave closes (render3d/water/impacts.lua)
 local event = import("goluwa/event.lua")
 local vfx = import("goluwa/render3d/vfx/vfx.lua")
 local shaders = import("goluwa/render3d/vfx/particle_shaders.lua")
@@ -9,6 +10,7 @@ local water = import("goluwa/render3d/water/water.lua")
 local breaker_lip = import("goluwa/render3d/water/breaker_lip.lua")
 local nearshore_world = import("goluwa/render3d/water/nearshore_world.lua")
 local nearshore = import("goluwa/render3d/water/nearshore.lua")
+local water_impacts = import("goluwa/render3d/water/impacts.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local wind_field = import("goluwa/render3d/sky/wind_field.lua")
 local Color = import("goluwa/structs/color.lua")
@@ -212,12 +214,105 @@ void spawn(emitters_t e, uint index, uint generation, inout Particle p) {
 ]] .. DROP_GLSL,
 	}
 )
+shaders.Register(
+	"water_splash_drops",
+	{
+		Sprite = "Sprite",
+		Params = {
+			{Name = "Sprite", Type = "texture", Default = "surf_drop"},
+			-- the buffer's address in four 16 bit pieces, low first
+			{Name = "impact_address", Type = "color", Default = {0, 0, 0, 0}},
+			-- the impacts' clock now, the newest slot, how many of the newest can still throw drops, the water's time
+			{Name = "impact_info", Type = "color", Default = {0, 0, 0, 0}},
+			{Name = "spray_wind", Type = "vec2", Default = {0, 0}},
+			{Name = "spray_eye", Type = "vec3", Default = {0, 0, 0}},
+		},
+		Source = wind_field.GetGLSL() .. [[
+struct SplashImpacts_t { float4 c[]; }; typealias SplashImpacts = Ptr<SplashImpacts_t>;
+// the drops only read the water's time from it
+#define spray_info float4(0.0, 0.0, 0.0, impact_info.w)
+
+// how long after a body strikes the water its crown and its jet are thrown, seconds
+static const float CROWN_TIME = 0.2;
+static const float JET_START = 0.2;
+static const float JET_END = 0.45;
+
+void spawn(emitters_t e, uint index, uint generation, inout Particle p) {
+	float3 a = pcg3d_unorm(uint3(index, generation, 1213u));
+	float3 b = pcg3d_unorm(uint3(index, generation, 50417u));
+	float3 c = pcg3d_unorm(uint3(index, generation, 77003u));
+	float age = p.age;
+	p.life = 0.0;
+	int count = int(impact_info.z);
+
+	if (count <= 0) return;
+
+	uint64_t address = uint64_t(impact_address.x) | (uint64_t(impact_address.y) << 16) | (uint64_t(impact_address.z) << 32) | (uint64_t(impact_address.w) << 48);
+	// the newest few, which are still throwing water
+	int slot = (int(impact_info.y) - min(int(a.x * float(count)), count - 1) + ]] .. water_impacts.MAX .. [[) % ]] .. water_impacts.MAX .. [[;
+	float4 c0 = SplashImpacts(address).c[slot * 3];
+	float4 c1 = SplashImpacts(address).c[slot * 3 + 1];
+	float4 c2 = SplashImpacts(address).c[slot * 3 + 2];
+	float t = impact_info.x - c0.w;
+	float spray = c2.w;
+
+	if (spray <= 0.0 || t < 0.0 || t > JET_END) return;
+	if (distance(c0.xyz, spray_eye) > 120.0) return;
+
+	float radius = c1.y;
+	float3 body = c2.xyz;
+	float down = max(-body.y, 0.0);
+	float2 drift = body.xz;
+	bool jet = t > JET_START;
+
+	// the jet only rises from a slam hard enough to leave a cavity behind
+	if (jet && (spray < 0.6 || down < 2.5)) return;
+
+	// a bigger slam throws more
+	if (b.x > min(spray * (jet ? 0.2 : 0.5), 1.0)) return;
+
+	float angle = a.y * 6.28318530718;
+	float2 out_dir = float2(cos(angle), sin(angle));
+	float2 place;
+
+	if (jet) {
+		// up out of the middle as the cavity closes, about as high as it was deep
+		float rise = sqrt(2.0 * 9.81 * radius * lerp(0.6, 2.2, c.y * c.y)) + down * 0.25;
+		place = c0.xz + out_dir * radius * 0.25 * sqrt(a.z);
+		p.velocity = float3(out_dir.x * rise * 0.12 * b.y + drift.x * 0.2, rise * lerp(0.7, 1.0, b.z), out_dir.y * rise * 0.12 * b.y + drift.y * 0.2);
+	} else {
+		// a sheet thrown up and out from around the body's waterline, fastest at first
+		float early = 1.0 - t / CROWN_TIME;
+		float speed = (down + length(drift) * 0.5) * lerp(0.25, 0.85, c.y) * lerp(0.6, 1.0, early) + 0.6;
+		float elevation = lerp(0.75, 1.25, b.y);
+		// a body moving along the surface throws most of it ahead and to the sides
+		float2 heading = length(drift) > 0.5 ? normalize(drift) : float2(0.0);
+		float bias = 1.0 + dot(out_dir, heading) * 0.6;
+		place = c0.xz + out_dir * radius * lerp(0.9, 1.3, a.z);
+		float2 flat = out_dir * speed * cos(elevation) * bias + drift * 0.3;
+		p.velocity = float3(flat.x, speed * sin(elevation) * bias, flat.y);
+	}
+
+	p.position = float3(place.x, c0.y + 0.02, place.y) + p.velocity * age;
+	// a sheet torn apart comes down as coarse drops and clumps, the bigger the slam the coarser
+	float big = c.z;
+	p.width = (0.005 + 0.012 * big + 0.045 * big * big * big * big * big * big) * clamp(sqrt(radius / 0.3), 0.6, 1.6);
+	p.sprite.w = p.width;
+	// the water it falls back into
+	p.sprite.z = c0.y - 0.03;
+	p.life = lerp(1.2, 2.5, c.x);
+}
+]] .. DROP_GLSL,
+	}
+)
 
 if RENDER_3D and import("goluwa/render/render.lua").IsInitialized() then
 	import("goluwa/render3d/vfx/particles.lua").Recompile()
 end
 
 local emitters = {}
+-- a splash is over in a fraction of a second and throws thousands of drops in it
+local RATES = {water_splash_drops = 60000}
 
 local function create(name)
 	return vfx.CreateEmitter(
@@ -225,7 +320,7 @@ local function create(name)
 		{
 			Shader = name,
 			ShaderParams = {},
-			Rate = RATE,
+			Rate = RATES[name] or RATE,
 			MaxParticles = MAX_PARTICLES,
 			Size = {Keys = {{0, 1}, {1, 1}}},
 			-- white water sends back more light than one drop of it would
@@ -289,6 +384,19 @@ event.AddListener("Update", "surf_spray", function()
 				lip_address = address_pieces(lips.buffer),
 				lip_patch = {lips.min_x, lips.min_z, math.atan2(lips.axis_z, lips.axis_x)},
 				spray_info = {lips.extent, render3d.GetOceanLevel(), lips.strips, time},
+				spray_wind = {wind.x, wind.z},
+				spray_eye = {eye.x, eye.y, eye.z},
+			}
+	)
+	local impact_buffer = water_impacts.GetBuffer()
+	local live = impact_buffer and water_impacts.GetSprayCount(0.5) or 0
+	local impact_clock, newest = water_impacts.GetClock()
+	drive(
+		"water_splash_drops",
+		live > 0 and
+			{
+				impact_address = address_pieces(impact_buffer),
+				impact_info = {impact_clock, newest, live, time},
 				spray_wind = {wind.x, wind.z},
 				spray_eye = {eye.x, eye.y, eye.z},
 			}
