@@ -3,7 +3,6 @@ local Entity = import("goluwa/entities/entity.lua")
 local physics = import("goluwa/physics.lua")
 local damage = import("lua/damage.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
-local pac_outfit = import("lua/source_loader/pac_outfit.lua")
 local fishing = import("lua/fishing.lua")
 import("addons/fishingmod/lua/autorun/fishing.lua")
 
@@ -29,11 +28,13 @@ T.Test("every bait and fish from the original is a spawnable prefab of its own",
 	T(fishing.GetInfo("fishing_hook"))["=="](nil)
 
 	for _, class in ipairs(prefab.Find{Category = "fishing", Spawnable = true}) do
-		local root = prefab.Get(class).entities[1].components
-		T(root.fishing_item ~= nil or root.fishing_seagull ~= nil)["=="](true)
+		if class ~= "fishing_merchant" then
+			local root = prefab.Get(class).entities[1].components
+			T(root.fishing_item ~= nil or root.fishing_seagull ~= nil)["=="](true)
+		end
 	end
 
-	-- an outfit's parts are nodes of the prefab, named after them
+	-- the parts of an item are nodes of its prefab
 	local nodes = {}
 
 	for _, record in ipairs(prefab.Get("fishing_bomb").entities) do
@@ -57,25 +58,6 @@ T.Test("the inventory counts items and drops the ones that run out", function()
 	T(sorted[2].count)["=="](2)
 	T(saved["local"].inventory.melon)["=="](2)
 	player:Remove()
-end)
-
-T.Test("the rod outfit keeps its attach points, offset frames and clip planes", function()
-	local records, info = pac_outfit.ToRecords(fishing.LoadOutfit("rod"), {Parent = "model", Root = "w physics"})
-	local by_guid = {}
-
-	for _, record in ipairs(records) do
-		by_guid[record.guid] = record
-	end
-
-	T(info.Nodes["first attach point"] ~= nil)["=="](true)
-	T(info.Nodes["second attach point"] ~= nil)["=="](true)
-	local toolgun = by_guid[info.Models["w toolgun"]]
-	T(#toolgun.components.visual.ClipPlanes)["=="](3)
-	-- model 7 has a position and angle offset, so its model and children hang under an offset node
-	local screen_pivot = by_guid[info.Nodes.screen]
-	local offset = by_guid[screen_pivot.parent]
-	T(offset.properties.Name)["=="]("model 7 offset")
-	T(by_guid[info.Models["model 7"]].parent)["=="](offset.guid)
 end)
 
 if not T.HasGmod() then

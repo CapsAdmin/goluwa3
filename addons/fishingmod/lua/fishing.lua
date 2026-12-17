@@ -10,7 +10,6 @@ local vfs = import("goluwa/vfs.lua")
 local luadata = import("goluwa/codecs/luadata.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
-local pac_outfit = import("lua/source_loader/pac_outfit.lua")
 local fishing = {}
 fishing.Gravity = Vec3(0, -9.81, 0)
 fishing.WaterDensity = 1000
@@ -47,8 +46,8 @@ function fishing.GetWaterDepth(position)
 end
 
 -- the prefab of a bait or fish: a root with the item's model, body, health, the fishing_fish or fishing_bait component
--- and any components of its own, and the nodes of its pac3 outfit. options:
--- Name, Kind ("fish" or "bait"), Model, HideModel, Mass, BuoyancyDensity, AttachOffset, Nodes (child records), Outfit,
+-- and any components of its own, and the nodes below it. options:
+-- Name, Kind ("fish" or "bait"), Model, HideModel, Mass, BuoyancyDensity, AttachOffset, Nodes (child records),
 -- Components (more root components, the fish or bait one included), and the info fields Description, Rareness
 -- (the chance a spawn of it is skipped) and MaxSpawned
 function fishing.ItemPrefab(options)
@@ -76,16 +75,6 @@ function fishing.ItemPrefab(options)
 
 	for _, record in ipairs(options.Nodes or {}) do
 		entities[#entities + 1] = record
-	end
-
-	if options.Outfit then
-		local records, info = pac_outfit.ToRecords(fishing.LoadOutfit(options.Outfit), {Parent = "root", Prefix = ""})
-
-		if info.HideOwner then components.model = nil end
-
-		for _, record in ipairs(records) do
-			entities[#entities + 1] = record
-		end
 	end
 
 	return {
@@ -283,11 +272,6 @@ do -- stats and inventory: kept by the authority per player, stored through a re
 		fishing.SetItemCount(player, class, count - 1)
 		return true
 	end
-end
-
--- pac3 part trees from the original addon, as scene records for prefabs
-function fishing.LoadOutfit(name)
-	return pac_outfit.Load("lua/fishing/outfits/" .. name .. ".lua")
 end
 
 return fishing

@@ -73,7 +73,7 @@ function META:GetHook()
 	return hook:IsValid() and hook.fishing_hook or nil
 end
 
--- a part of the rod's outfit, its pivot or its model
+-- a part of the rod, its pivot or its model
 function META:GetNode(name)
 	return self.Owner.prefab:GetNode("rod_" .. name)
 end
@@ -85,7 +85,7 @@ end
 -- where the line leaves the rod; the drawn rod has a node there, without one it is estimated from the aim
 function META:GetTipPosition(aim)
 	if RENDER_3D then
-		local node = self:GetNode("second attach point")
+		local node = self:GetNode("second_attach_point")
 
 		if node then return node.transform:GetWorldPosition() end
 	end
@@ -459,7 +459,7 @@ do -- drawn on clients: the line, the glow of a reeled in hook, the reel sounds 
 
 		if self.rod_length == length then return end
 
-		local tip = self:GetNode("reel tip")
+		local tip = self:GetNode("reel_tip")
 		local pole = self:GetModelNode("signpole001")
 
 		if not (tip and pole) then return end
@@ -472,8 +472,8 @@ do -- drawn on clients: the line, the glow of a reeled in hook, the reel sounds 
 	end
 
 	function META:UpdateLine(hook)
-		local first = self:GetNode("first attach point")
-		local second = self:GetNode("second attach point")
+		local first = self:GetNode("first_attach_point")
+		local second = self:GetNode("second_attach_point")
 
 		if not (first and second) then return end
 
