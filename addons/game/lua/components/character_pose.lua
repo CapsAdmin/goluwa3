@@ -118,6 +118,7 @@ function META:Initialize()
 	self.leg_block = 0
 	self.viewing = false
 	self.airborne = false
+	self.swimming = false
 	self.fall_speed = 0
 	self.hold_wanted = false
 	self.ready_time = 0
@@ -414,6 +415,12 @@ function META:EnableState(name, arg, weight)
 end
 
 function META:UpdateAirborne()
+	if self.swimming then
+		self.airborne = false
+		self.fall_speed = 0
+		return
+	end
+
 	local air = not self.grounded and
 		(
 			self.airborne or
@@ -835,6 +842,14 @@ function META:OnUpdate(dt)
 		or
 		body ~= nil and
 		body:GetGrounded()
+	self.swimming = seat == nil and
+		preview_motion == nil and
+		movement ~= nil and
+		movement:IsSwimming()
+
+	-- a swimmer touching the bottom is not standing on it: no foot planting or ground lean
+	if self.swimming then self.grounded = false end
+
 	self:UpdateAirborne()
 	local dead = movement and movement.dead
 	local speed = math.sqrt(self.forward_speed ^ 2 + self.right_speed ^ 2)

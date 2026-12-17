@@ -67,6 +67,7 @@ local GAIT_SPEED = {
 	walk = PLAYER_WALK_SPEED,
 	run = PLAYER_RUN_SPEED,
 	sprint = PLAYER_RUN_SPEED * 2,
+	swim = PLAYER_WALK_SPEED * 1.4,
 }
 local FORWARD_PARAMETERS = {move_x = 1, move_y = 0}
 local DONOR_MALE = "models/humans/male_shared"
@@ -185,6 +186,14 @@ local function find_ancestor(entity, component)
 
 		node = node:GetParent()
 	end
+end
+
+local function swim_sequence(prefix, suffix, clips)
+	local name = prefix .. suffix
+
+	if clips[name] then return name end
+
+	return prefix .. "all"
 end
 
 function META:GetOverride(pose, suffix, clips)
@@ -423,7 +432,24 @@ function META:UpdatePlayer(animator, pose, dt)
 		end
 	end
 
-	local air_crouch = crouching and pose.airborne and override and override.def.Kind == "state"
+	local swim_speed
+
+	if pose.swimming then
+		local vertical_speed = pose.vertical_speed or 0
+		swim_speed = math.sqrt(speed * speed + vertical_speed * vertical_speed)
+		crouching = false
+
+		-- one-shot actions (flinch, reload...) still play over the swim; looping states like air do not
+		if override and override.def.Kind ~= "action" then
+			override, redirect = nil, nil
+		end
+	end
+
+	local air_crouch = not swim_speed and
+		crouching and
+		pose.airborne and
+		override and
+		override.def.Kind == "state"
 	local sprinting = not crouching and not pose.airborne and speed > PLAYER_RUN_SPEED * SPRINT_START
 	self.sprinting = sprinting
 	local gait = crouching and
@@ -442,6 +468,8 @@ function META:UpdatePlayer(animator, pose, dt)
 	if air_crouch then
 		sequence = suffix == "all" and "cidle_all" or "cidle_" .. suffix
 		override = nil
+	elseif swim_speed and not override then
+		sequence = swim_sequence(swim_speed >= 0.15 and "swimming_" or "swim_idle_", suffix, clips)
 	elseif override then
 
 	elseif speed < 0.15 then
@@ -460,7 +488,9 @@ function META:UpdatePlayer(animator, pose, dt)
 		sequence = "walk_" .. suffix
 	end
 
-	if not override and not air_crouch and speed >= 0.15 then
+	if swim_speed then gait = "swim" end
+
+	if not swim_speed and not override and not air_crouch and speed >= 0.15 then
 		gait_context.Forward = forward_speed / speed
 		sequence, redirect = clip_redirect.Resolve(gait, sequence, clips, gait_context)
 	end
@@ -503,7 +533,9 @@ function META:UpdatePlayer(animator, pose, dt)
 		self:ReleaseClip(animator)
 	end
 
-	if speed >= 0.15 and not override and not air_crouch then
+	if swim_speed and not override then
+		rate = swim_speed >= 0.15 and math.clamp(swim_speed / reference, 0.5, 1.6) or 1
+	elseif speed >= 0.15 and not override and not air_crouch then
 		rate = math.clamp(
 			speed * pose_variation.GetStrideScale(forward_speed, right_speed, crouching) / reference,
 			0.4,
@@ -520,7 +552,7 @@ function META:UpdatePlayer(animator, pose, dt)
 	)
 
 	if clip and clip.Duration > 0 and not override and pose:GetTimeScale() == 1 then
-		if speed < 0.15 then
+		if (swim_speed or speed) < 0.15 then
 			animator:SyncCycle(
 				pose_variation.GetClockCycle(pose.seed, pose.rate_scale, system.GetGameTime(), clip.Duration),
 				dt

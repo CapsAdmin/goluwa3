@@ -710,3 +710,96 @@ T.Test3D("landing from a sprint jump does not raise the weapon arms for a moment
 	player:Remove()
 	pvars.SetSession("cl_outfit", "player_outfit")
 end)
+
+T.Test3D("a swimming player plays the swim clips of its stance instead of falling, faster as it swims faster", function()
+	steam.MountSourceGame("gmod")
+
+	if not vfs.IsFile(outfit_source.Model) then
+		return T.Unavailable("gmod content not mounted")
+	end
+
+	pvars.SetSession("cl_outfit", outfit_source.Name)
+	local player = Entity.New{
+		transform = {Position = Vec3(0, 0, 0)},
+		player_avatar = {},
+		character_pose = {},
+		weapon_holder = {},
+	}
+	local model
+
+	T.WaitUntil(
+		function()
+			local outfit = player.player_avatar.outfit
+			model = outfit and outfit:GetChildren()[1]
+			return model and
+				model.animator and
+				model.animator:GetRig() and
+				model.source_pose and
+				player.player_avatar.armature
+		end,
+		30
+	)
+
+	local pose = player.character_pose
+	local animator = model.animator
+
+	local function step(seconds, swimming, forward, vertical)
+		for _ = 1, seconds * 60 do
+			pose.swimming = swimming
+			pose.grounded = false
+			pose.forward_speed = forward
+			pose.right_speed = 0
+			pose.vertical_speed = vertical
+
+			-- what character_movement's odometer adds while swimming
+			if swimming then
+				pose.Distance = pose.Distance + math.sqrt(forward * forward + vertical * vertical) / 60
+			end
+
+			pose:UpdateAirborne()
+			pose:UpdateAnimations(1 / 60)
+			model.source_pose:OnUpdate(1 / 60)
+			animator:Animate(1 / 60)
+		end
+	end
+
+	local function cycles(seconds, forward, vertical)
+		local travelled, last = 0, animator.time
+
+		for _ = 1, seconds * 60 do
+			step(1 / 60, true, forward, vertical)
+			local duration = animator.clip.Duration
+			travelled = travelled + (animator.time - last + duration * 0.5) % duration - duration * 0.5
+			last = animator.time
+		end
+
+		return travelled / animator.clip.Duration
+	end
+
+	-- sinking into the water at falling speed neither glides nor lands
+	step(0.5, false, 0, -6)
+	T(pose.airborne)["=="](true)
+	step(1, true, 0, 0)
+	T(pose.airborne)["=="](false)
+	T(pose:GetWeight("land"))["=="](0)
+	T(animator:GetSequence())["=="]("swim_idle_all")
+	step(1, true, 1.5, 0)
+	T(animator:GetSequence())["=="]("swimming_all")
+	-- the stroke cycle follows the odometer, faster as the player swims faster
+	local slow = cycles(2, 1.5, 0)
+	T(slow)[">"](0.5)
+	local fast = cycles(2, 4, 0)
+	T(fast > slow * 1.5)["=="](true)
+	-- swimming straight up is still swimming
+	step(1, true, 0, 2)
+	T(animator:GetSequence())["=="]("swimming_all")
+	T(cycles(2, 0, 2))[">"](0.5)
+	pose.ready_time = 1e9
+	player.weapon_holder:Give("weapon_pistol")
+	step(1, true, 0, 0)
+	T(animator:GetSequence())["=="]("swim_idle_pistol")
+	step(1, true, 2, 0)
+	T(animator:GetSequence())["=="]("swimming_pistol")
+	player:Remove()
+	pvars.SetSession("cl_outfit", "player_outfit")
+end)

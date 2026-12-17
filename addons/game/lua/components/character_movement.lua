@@ -1051,6 +1051,9 @@ do
 			local along = velocity.x * forward.x + velocity.z * forward.z
 			local across = velocity.x * right.x + velocity.z * right.z
 			self.distance = self.distance + math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z) * dt * pose_variation.GetStrideScale(along, across, self:IsCrouching())
+		elseif self.Swimming then
+			-- strokes count every direction, so swimming straight up still cycles the swim clip
+			self.distance = self.distance + body:GetVelocity():GetLength() * dt
 		end
 
 		if health and health:IsDead() then
