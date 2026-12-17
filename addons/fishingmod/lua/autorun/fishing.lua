@@ -65,3 +65,31 @@ commands.Add("fishing_test", function()
 		message.Send("fishing_test")
 	end
 end)
+
+-- fishing_bite [name]: whatever would bite your hook next bites it now, or the named catch (dumb_fish,
+-- fishing_dumb_fish) whatever the rules say
+local function force_bite(player, name)
+	if name and not name:find("^fishing_") then name = "fishing_" .. name end
+
+	local entity, reason = spawning.ForceCatch(player, name)
+
+	if entity then
+		logn("fishing_bite: ", entity.prefab.Path)
+	else
+		logn("fishing_bite: ", reason)
+	end
+end
+
+if SERVER then
+	message.AddListener("fishing_bite", function(client, name)
+		force_bite(players.Get(client), name)
+	end)
+end
+
+commands.Add("fishing_bite=string|nil", function(name)
+	if network.HasAuthority() then
+		force_bite(players.GetLocal(), name)
+	else
+		message.Send("fishing_bite", name)
+	end
+end)

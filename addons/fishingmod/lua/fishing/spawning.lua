@@ -101,41 +101,96 @@ function spawning.IsApproaching(hook)
 end
 
 -- rolls the catches the hook can take, in random order, and brings the first that comes up: a fish that swims shows up
--- near the bait and goes for it, anything else is on the hook at once
-function spawning.SpawnCatch(rod, hook)
+-- the catches the hook can take now: its bait, the depth and the angler's level allow them and there are not too many
+function spawning.GetCatchable(rod, hook)
 	local level = fishing.GetLevel(fishing.GetStats(rod:GetPlayer()).experience)
 	local bait = hook:GetAttached("bait")
 	local bait_model = bait and bait.ShapeModel
 	local depth = spawning.GetDepth(hook)
+	local out = {}
 
-	for _, class in table.random_pairs(fishing.GetClasses("fish")) do
-		local info = fishing.GetInfo(class)
-
+	for _, class in ipairs(fishing.GetClasses("fish")) do
 		if
 			spawning.CanCatch(class, bait_model, depth, level) and
-			#FishingItem.FindByClass(class) < info.MaxSpawned and
-			math.random() < spawning.GetCatchChance(class, hook)
+			#FishingItem.FindByClass(class) < fishing.GetInfo(class).MaxSpawned
 		then
-			local options = {Rareness = spawning.GetSizeRareness(depth)}
-
-			if not info.Swims then
-				local entity = fishing.Create(class, hook:GetPosition():Copy(), options)
-				rod:Attach(entity.fishing_item)
-				return entity
-			end
-
-			local entity = fishing.Create(class, spawning.FindApproachPosition(hook), options)
-			local fish = entity.fishing_fish
-			fish.move = "Bite"
-			fish.bait = bait
-			entity.fishing_item:DelayRemove(100)
-			spawning.Approaching[hook] = {
-				fish = entity.fishing_item,
-				until_time = system.GetElapsedTime() + spawning.ApproachTime,
-			}
-			return entity
+			out[#out + 1] = class
 		end
 	end
+
+	return out
+end
+
+-- a fish that swims shows up near the bait and goes for it, anything else (or anything on a hook without bait) is on
+-- the hook at once
+function spawning.BringCatch(rod, hook, class)
+	local bait = hook:GetAttached("bait")
+	local options = {Rareness = spawning.GetSizeRareness(spawning.GetDepth(hook))}
+
+	if not fishing.GetInfo(class).Swims or not bait then
+		local entity = fishing.Create(class, hook:GetPosition():Copy(), options)
+		rod:Attach(entity.fishing_item)
+		return entity
+	end
+
+	local entity = fishing.Create(class, spawning.FindApproachPosition(hook), options)
+	local fish = entity.fishing_fish
+	fish.move = "Bite"
+	fish.bait = bait
+	entity.fishing_item:DelayRemove(100)
+	spawning.Approaching[hook] = {
+		fish = entity.fishing_item,
+		until_time = system.GetElapsedTime() + spawning.ApproachTime,
+	}
+	return entity
+end
+
+-- rolls the catches the hook can take, in random order, and brings the first that comes up
+function spawning.SpawnCatch(rod, hook)
+	for _, class in table.random_pairs(spawning.GetCatchable(rod, hook)) do
+		if math.random() < spawning.GetCatchChance(class, hook) then
+			return spawning.BringCatch(rod, hook, class)
+		end
+	end
+end
+
+-- a cheat to skip the wait: what would bite the player's hook next bites it now, or the named fish class whatever
+-- the rules say. Returns the entity, or nil and why not
+function spawning.ForceCatch(player, class)
+	for _, rod in ipairs(fishing.GetRods()) do
+		if rod:GetPlayer() == player then
+			local hook = rod:GetHook()
+
+			if not (hook and hook:IsInWater()) then
+				return nil, "the hook is not in the water"
+			end
+
+			if hook:GetAttached("fish") then
+				return nil, "something is already on the hook"
+			end
+
+			if class then
+				if not fishing.GetInfo(class) then return nil, "no such catch: " .. class end
+			else
+				local catchable = spawning.GetCatchable(rod, hook)
+				class = catchable[math.random(math.max(#catchable, 1))]
+
+				if not class then
+					return nil,
+					string.format(
+						"nothing bites here: level %d, %.1f m deep, bait %s",
+						fishing.GetLevel(fishing.GetStats(player).experience),
+						spawning.GetDepth(hook),
+						hook:GetAttached("bait") and hook:GetAttached("bait"):GetClass() or "none"
+					)
+				end
+			end
+
+			return spawning.BringCatch(rod, hook, class)
+		end
+	end
+
+	return nil, "no fishing rod out"
 end
 
 -- once a second: every hook in the water with nothing on it yet and nothing on its way may get a catch
