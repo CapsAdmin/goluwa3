@@ -145,3 +145,44 @@ T.TestPhysics("an angry baby spawned as an npc is one, with the caps it was spaw
 	step(3)
 	T(baby.transform:GetPosition():Distance(start))[">"](0.3)
 end)
+
+T.TestPhysics("idle rowing zombies row about the surface together", function()
+	Entity.New{
+		transform = {Position = Vec3(0, 0, 0)},
+		water_volume = {Size = Vec3(150, 10, 150)},
+	}
+	local boats = {}
+
+	for i = 1, 3 do
+		boats[i] = fishing.Create("fishing_rowing_zombie", Vec3(i * 6 - 12, 0.5, 0), {Size = 1})
+	end
+
+	local rowed = {}
+	local last = {}
+
+	for i, boat in ipairs(boats) do
+		rowed[i] = 0
+		last[i] = boat.transform:GetPosition():Copy()
+	end
+
+	for _ = 1, 15 do
+		step(1)
+
+		for i, boat in ipairs(boats) do
+			local position = boat.transform:GetPosition():Copy()
+			rowed[i] = rowed[i] + Vec3(position.x - last[i].x, 0, position.z - last[i].z):GetLength()
+			last[i] = position
+		end
+	end
+
+	for i, boat in ipairs(boats) do
+		local position = boat.transform:GetPosition()
+		T(boat.ai_controller:GetMood())["=="]("calm")
+		T(rowed[i])[">"](4)
+		T(math.abs(position.y))["<"](1)
+
+		for j = i + 1, #boats do
+			T(position:Distance(boats[j].transform:GetPosition()))["<"](25)
+		end
+	end
+end)

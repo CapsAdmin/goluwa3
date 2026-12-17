@@ -1,6 +1,5 @@
 local objects = import("goluwa/objects/objects.lua")
 local network = import("goluwa/network/network.lua")
-local system = import("goluwa/system.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
@@ -11,9 +10,9 @@ local LOCAL_INVERSE = Matrix44()
 local sounds = import("lua/sounds.lua")
 local bullets = import("lua/bullets.lua")
 local fishing = import("lua/fishing.lua")
-local FishingSeagull = import("lua/components/fishing_seagull.lua")
 local UP = Vec3(0, 1, 0)
--- a zombie rowing a boat with a turret that keeps the seagulls away.
+-- a zombie rowing a boat with a turret. It is an npc (kind "rowing_zombie", motor "boat",
+-- lua/fishing/prefabs/rowing_zombie.lua) that hates seagulls: the turret aims at and shoots what it is angry at.
 -- The rower sits facing the stern and rows as fast as the boat moves: the oars swing in their oarlocks and the
 -- arms reach for their handles. The turret (a ceiling turret stood on its head) follows what it shoots at
 local META = objects.CreateTemplate("fishing_rowing_zombie")
@@ -22,8 +21,6 @@ META.Network = {
 	Aiming = {"boolean", 0.1, "reliable"},
 }
 META:StartStorable()
-META:GetSet("TurretRange", fishing.Units(2000))
-META:GetSet("FireRate", 10)
 META:GetSet("BulletDamage", 3)
 -- meters the boat moves forward per stroke
 META:GetSet("StrokeLength", 1.5)
@@ -35,7 +32,6 @@ function META:Initialize()
 	if self.initialized then return end
 
 	self.initialized = true
-	self.next_shot = 0
 	self.stroke = 0
 
 	if RENDER_3D then self:AddGlobalEvent("Update") end
@@ -43,16 +39,6 @@ end
 
 function META:GetItem()
 	return self.Owner.fishing_item
-end
-
-function META:FindSeagull()
-	local position = self:GetItem():GetPosition()
-
-	for _, seagull in ipairs(FishingSeagull.Instances or {}) do
-		if seagull:IsValid() and seagull:GetPosition():Distance(position) < self.TurretRange then
-			return seagull
-		end
-	end
 end
 
 -- bullets leave the turret's muzzle, its "eyes" attachment
@@ -67,26 +53,39 @@ function META:GetShootPosition()
 	return self:GetItem():GetPosition() + Vec3(0, 0.6, 0)
 end
 
-function META:OnFishMove(body, dt)
-	local seagull = self:FindSeagull()
-	self:SetAiming(seagull ~= nil)
+-- what it is angry at and can shoot, if anything
+function META:GetTarget()
+	local ai = self.Owner.ai_controller
 
-	if not seagull then return end
+	if not ai or ai:GetMood() ~= "angry" then return end
 
-	self:SetAim(seagull:GetPosition())
-	local now = system.GetElapsedTime()
+	local target = ai:GetValidGrudge()
+	local range = ai:GetDefinition().Attack.Range
 
-	if self.next_shot > now then return end
+	if
+		target and
+		target.transform:GetPosition():Distance(self:GetItem():GetPosition()) < range
+	then
+		return target
+	end
+end
 
-	self.next_shot = now + 1 / self.FireRate
+function META:OnFishMove()
+	local target = self:GetTarget()
+	self:SetAiming(target ~= nil)
+
+	if target then self:SetAim(target.transform:GetPosition()) end
+end
+
+function META:OnNPCAttack(target)
 	local origin = self:GetShootPosition()
 	bullets.Fire{
 		Attacker = self.Owner,
 		Origin = origin,
-		Direction = (seagull:GetPosition() - origin):GetNormalized(),
+		Direction = (target.transform:GetPosition() - origin):GetNormalized(),
 		Spread = 0.05,
 		Damage = self.BulletDamage,
-		Range = self.TurretRange,
+		Range = self.Owner.ai_controller:GetDefinition().Attack.Range,
 		Impulse = 1,
 	}
 	sounds.Emit(
@@ -125,8 +124,20 @@ local DIPPED, LIFTED = math.rad(14), math.rad(3)
 -- facing the stern, the rower's right hand holds the oar on the boat's -x side; oar is the side of the boat its oarlock
 -- is on, elbow the side of the rower's model its elbow points to
 local ARMS = {
-	right = {oar = -1, elbow = 1, upper = "ValveBiped.Bip01_R_UpperArm", lower = "ValveBiped.Bip01_R_Forearm", hand = "ValveBiped.Bip01_R_Hand"},
-	left = {oar = 1, elbow = -1, upper = "ValveBiped.Bip01_L_UpperArm", lower = "ValveBiped.Bip01_L_Forearm", hand = "ValveBiped.Bip01_L_Hand"},
+	right = {
+		oar = -1,
+		elbow = 1,
+		upper = "ValveBiped.Bip01_R_UpperArm",
+		lower = "ValveBiped.Bip01_R_Forearm",
+		hand = "ValveBiped.Bip01_R_Hand",
+	},
+	left = {
+		oar = 1,
+		elbow = -1,
+		upper = "ValveBiped.Bip01_L_UpperArm",
+		lower = "ValveBiped.Bip01_L_Forearm",
+		hand = "ValveBiped.Bip01_L_Hand",
+	},
 }
 
 function META:BendBones(node, bends)
@@ -137,7 +148,11 @@ function META:BendBones(node, bends)
 	node.bent_rig = rig
 
 	for bone, angles in pairs(bends) do
-		rig:SetBone(bone, Matrix44():SetRotation(units.AnglesToEngine(angles[1], angles[2], angles[3])), "local")
+		rig:SetBone(
+			bone,
+			Matrix44():SetRotation(units.AnglesToEngine(angles[1], angles[2], angles[3])),
+			"local"
+		)
 	end
 end
 
@@ -147,7 +162,11 @@ local function get_oar_direction(side, stroke)
 	local t = drive and stroke * 2 or 2 - stroke * 2
 	local sweep = CATCH + (FINISH - CATCH) * (1 - math.cos(math.pi * t)) / 2
 	local dip = LIFTED + (drive and (DIPPED - LIFTED) * math.sin(math.pi * t) or 0)
-	return Vec3(side * math.cos(sweep) * math.cos(dip), -math.sin(dip), math.sin(sweep) * math.cos(dip))
+	return Vec3(
+		side * math.cos(sweep) * math.cos(dip),
+		-math.sin(dip),
+		math.sin(sweep) * math.cos(dip)
+	)
 end
 
 -- the rotation taking direction a onto direction b
@@ -164,7 +183,11 @@ local function turn_bone(rig, name, from, to)
 	local bone = rig:GetBone(name, BONE)
 	local position = Vec3(bone:GetTranslation())
 	local rotation = rotation_between(from:GetNormalized(), to:GetNormalized()) * bone:GetRotation()
-	rig:SetBone(name, Matrix44():SetRotation(rotation):SetTranslation(position.x, position.y, position.z), "model")
+	rig:SetBone(
+		name,
+		Matrix44():SetRotation(rotation):SetTranslation(position.x, position.y, position.z),
+		"model"
+	)
 end
 
 local function bone_position(rig, name)
@@ -188,7 +211,12 @@ local function reach(rig, arm, target)
 	pole = (pole - direction * pole:Dot(direction)):GetNormalized()
 	local new_elbow = shoulder + direction * along + pole * math.sqrt(math.max(upper * upper - along * along, 0))
 	turn_bone(rig, arm.upper, elbow - shoulder, new_elbow - shoulder)
-	turn_bone(rig, arm.lower, bone_position(rig, arm.hand) - new_elbow, shoulder + direction * distance - new_elbow)
+	turn_bone(
+		rig,
+		arm.lower,
+		bone_position(rig, arm.hand) - new_elbow,
+		shoulder + direction * distance - new_elbow
+	)
 end
 
 function META:Row()
@@ -205,7 +233,9 @@ function META:Row()
 		oar.transform:SetRotation(Quat():SetLookDirection(direction, UP))
 		prefab:GetNode("oar_" .. name .. "_model").transform:SetPosition(Vec3(0, 0, -(OAR_LENGTH / 2 - INBOARD)))
 
-		if rig then reach(rig, arm, to_rower:TransformVector(oarlock - direction * INBOARD)) end
+		if rig then
+			reach(rig, arm, to_rower:TransformVector(oarlock - direction * INBOARD))
+		end
 	end
 end
 
@@ -220,7 +250,6 @@ function META:OnUpdate(dt)
 	local forward = self.Owner.transform:GetRotation():VecMul(self.Owner.fishing_fish.Forward)
 	self.stroke = (self.stroke + item:GetVelocity():Dot(forward) * dt / self.StrokeLength) % 1
 	self:Row()
-
 	local turret = prefab:GetNode("turret")
 
 	if self.Aiming then

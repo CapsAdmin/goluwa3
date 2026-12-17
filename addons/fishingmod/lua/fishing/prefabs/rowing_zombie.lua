@@ -19,6 +19,33 @@ local function oar(side)
 	}
 end
 
+-- rowing zombies row about the surface in flotillas, hate seagulls on sight and shoot whatever angers them with the
+-- turret, and kin join in; hooked, they fight the line like fish
+fishing.RegisterSwimmer(
+	"rowing_zombie",
+	{
+		Motor = "boat",
+		Prefab = "fishing_rowing_zombie",
+		Size = Vec3(1.5, 1, 3),
+		Draft = 0.5,
+		RowAcceleration = 2,
+		RowDamping = 0.66,
+		MinSpeed = 0,
+		MaxSpeed = 2,
+		Hates = function(_, entity)
+			return entity.fishing_seagull ~= nil
+		end,
+		HateRange = fishing.Units(2000),
+		Attack = {Range = fishing.Units(2000), Interval = 0.1, Ranged = true},
+		ScareDistance = 4,
+		Align = 1,
+		Cohesion = 1,
+		Separation = 2,
+		AttractMin = 4,
+		AttractMax = 30,
+		OriginFactor = 0.02,
+	}
+)
 local oar_left, oar_left_model = oar("left")
 local oar_right, oar_right_model = oar("right")
 -- the boat's bow is -z and its stern +z; the rower sits on the middle seat facing the stern, as rowers do,
@@ -49,6 +76,7 @@ return fishing.RegisterItem{
 			DeadBuoyancyDensity = 300,
 		},
 		fishing_rowing_zombie = {},
+		ai_controller = {Kind = "rowing_zombie", Motor = "boat", AngerCap = 1, HungerCap = 0},
 	},
 	Nodes = {
 		{
