@@ -97,3 +97,34 @@ T.TestPhysics("Unilateral distance constraint behaves like a rope", function()
 	T(math.abs(relaxed_distance - 1))["<"](0.02)
 	T(math.abs(stretched_distance - 2))["<"](0.02)
 end)
+
+T.TestPhysics("A springy rope stops pulling once it goes slack", function()
+	physics.RemoveAllConstraints()
+	local anchor = Vec3(0, 0, 0)
+	local ent, body = create_dynamic_sphere(
+		"constraint_soft_rope_body",
+		Vec3(0, -2.05, 0),
+		{GravityScale = 1, LinearDamping = 1, SleepDelay = math.huge}
+	)
+	local constraint = constraints.Rope(
+		nil,
+		body,
+		anchor,
+		ent.transform:GetPosition(),
+		{Length = 2, Stiffness = 400, Damping = 40}
+	)
+	test_helpers.Simulate(120, 1 / 60)
+	local hanging_force = constraint.Force
+	ent.transform:SetPosition(Vec3(0, -1, 0))
+	body:SynchronizeFromTransform()
+	body:SetVelocity(Vec3(0, 0, 0))
+	test_helpers.Simulate(10, 1 / 60)
+	local slack_y = ent.transform:GetPosition().y
+	local slack_force = constraint.Force
+	constraint:Remove()
+	ent:Remove()
+	physics.RemoveAllConstraints()
+	T(hanging_force)[">"](0.1)
+	T(slack_y)["<"](-1.1)
+	T(slack_force)["<"](0.001)
+end)

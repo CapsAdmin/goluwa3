@@ -86,7 +86,13 @@ function META:WarmStart()
 	if not self:Prepare() then return end
 
 	local s0, s1 = self.State0, self.State1
-	local nx, ny, nz = self:GetDirection(s0, s1)
+	local nx, ny, nz, length = self:GetDirection(s0, s1)
+
+	-- a slack soft rope is skipped by Solve, so the impulse it held while taut must not be carried on
+	if self.Unilateral and self.Stiffness > 0 and length <= self.Length then
+		self.Impulse = 0
+	end
+
 	local impulse = self.Impulse
 	rows.Apply(s1, 1, nx * impulse, ny * impulse, nz * impulse, 0, 0, 0)
 	rows.Apply(s0, -1, nx * impulse, ny * impulse, nz * impulse, 0, 0, 0)
