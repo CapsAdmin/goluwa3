@@ -23,6 +23,8 @@ META:GetSet("ModuleColumns", 32, {callback = "Invalidate"})
 META:GetSet("ModuleRows", 16, {callback = "Invalidate"})
 META:GetSet("CaseDepth", 0.06, {callback = "Invalidate"})
 META:GetSet("Bezel", 0.025, {callback = "Invalidate"})
+-- a static body for the case; screens carried on something that moves have none
+META:GetSet("Collision", true, {callback = "Invalidate"})
 META:GetSet("ColorMode", "full")
 META:GetSet("ColorDepth", 8)
 META:GetSet("MonoColor", Color(1, 0.12, 0.04, 1))
@@ -292,6 +294,7 @@ function META:Build()
 			Size = Vec3(width + self.Bezel * 2, height + self.Bezel * 2, self.CaseDepth),
 			Material = {Color = Color(0.05, 0.05, 0.055, 1), Roughness = 0.5, Metallic = 0.6},
 			RigidBody = {MotionType = "static", Friction = 0.8, Restitution = 0},
+			Collision = self.Collision,
 		}
 	end
 end
