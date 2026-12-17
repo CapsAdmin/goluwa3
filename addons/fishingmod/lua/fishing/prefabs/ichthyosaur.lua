@@ -1,5 +1,28 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
 local fishing = import("lua/fishing.lua")
+local actors = import("lua/actors.lua")
+-- an ichthyosaur is hungry for gib bait and hates anything with a body that swims where it can see it; it chases both
+-- (fishing_ichthyosaur swims it there) and eats what comes in front of its mouth. Nothing frightens it
+fishing.RegisterSwimmer(
+	"ichthyosaur",
+	{
+		Prefab = "fishing_ichthyosaur",
+		Size = Vec3(2, 2, 6),
+		Bait = "fishing_gibs",
+		FoodRange = fishing.Units(1024),
+		EatRange = fishing.Units(180),
+		HungerGrowth = 0.02,
+		Hates = function(_, entity)
+			return entity.character_movement ~= nil and
+				actors.IsAlive(entity) and
+				fishing.GetWaterDepth(actors.GetCenter(entity)) ~= nil
+		end,
+		HateRange = fishing.Units(1024),
+		Pursues = true,
+		Threat = 1,
+		Noises = {},
+	}
+)
 return fishing.RegisterItem{
 	Name = "ichthyosaur",
 	Kind = "fish",
@@ -12,6 +35,7 @@ return fishing.RegisterItem{
 	Components = {
 		fishing_fish = {Forward = Vec3(0, 0, -1), DeadBuoyancyDensity = 700},
 		fishing_ichthyosaur = {},
+		ai_controller = {Kind = "ichthyosaur", FearCap = 0, AngerCap = 1},
 		health = {Health = 500, MaxHealth = 500},
 	},
 	Nodes = {

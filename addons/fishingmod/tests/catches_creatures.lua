@@ -153,3 +153,65 @@ T.TestPhysics("a corpse hangs by its head from the catch and goes with it", func
 	tick(2)
 	T(ragdoll:IsValid())["=="](false)
 end)
+
+local function create_swimmer(position)
+	local player = Entity.New{
+		ComponentSet = {
+			"transform",
+			"player_controller",
+			"character_movement",
+			"character_pose",
+			"health",
+		},
+		transform = {Position = position},
+		player_controller = {Source = "queue"},
+		health = {Health = 100, MaxHealth = 100},
+	}
+	player.character_movement:TeleportTo(position)
+	return player
+end
+
+T.TestPhysics("an ichthyosaur grows angry at a swimmer it sees, goes after them and eats them", function()
+	local water = Entity.New{
+		transform = {Position = Vec3(0, 0, 0)},
+		water_volume = {Size = Vec3(60, 20, 60)},
+	}
+	local ichthyosaur = fishing.Create("fishing_ichthyosaur", Vec3(0, -8, 0), {Size = 1})
+	ichthyosaur.ai_controller:SetHunger(0)
+	local swimmer = create_swimmer(Vec3(12, -6, 4))
+	local grudge
+	local eaten = tick_until(
+		function()
+			grudge = grudge or ichthyosaur.ai_controller:GetGrudge() == swimmer
+			return swimmer.health:IsDead()
+		end,
+		60 * 20
+	)
+	T(grudge)["=="](true)
+	T(eaten)["=="](true)
+	swimmer:Remove()
+	ichthyosaur:Remove()
+	water:Remove()
+end)
+
+T.TestPhysics("a hungry ichthyosaur goes for gib bait and bites it", function()
+	local water = Entity.New{
+		transform = {Position = Vec3(0, 0, 0)},
+		water_volume = {Size = Vec3(60, 20, 60)},
+	}
+	local ichthyosaur = fishing.Create("fishing_ichthyosaur", Vec3(0, -8, 0), {Size = 1})
+	ichthyosaur.ai_controller:SetHunger(1)
+	local gibs = fishing.Create("fishing_gibs", Vec3(10, -3, -6), {Size = 1})
+	local bitten = tick_until(
+		function()
+			return not gibs:IsValid() or gibs.health:GetHealth() < 100
+		end,
+		60 * 20
+	)
+	T(bitten)["=="](true)
+	ichthyosaur:Remove()
+
+	if gibs:IsValid() then gibs:Remove() end
+
+	water:Remove()
+end)

@@ -7,18 +7,17 @@ local sounds = import("lua/sounds.lua")
 local actors = import("lua/actors.lua")
 local damage = import("lua/damage.lua")
 local fishing = import("lua/fishing.lua")
-local FishingItem = import("lua/components/fishing_item.lua")
 local GROWLS = {
 	"npc/ichthyosaur/attack_growl1.wav",
 	"npc/ichthyosaur/attack_growl2.wav",
 	"npc/ichthyosaur/attack_growl3.wav",
 }
--- cruises the water turning away from walls, hunts players under water and gib bait, and eats any player in front of
--- its mouth; out of the water it thrashes and growls. The drawn ichthyosaur is the "body" node, ahead of the hidden
+-- cruises the water turning away from walls and eats anything with a body in front of its mouth; out of the water it
+-- thrashes and growls. What it goes after is its npc's (kind "ichthyosaur", lua/fishing/prefabs/ichthyosaur.lua): gib
+-- bait when hungry, a swimmer it saw when angry. The drawn ichthyosaur is the "body" node, ahead of the hidden
 -- body that collides
 local META = objects.CreateTemplate("fishing_ichthyosaur")
 META:StartStorable()
-META:GetSet("SightRange", fishing.Units(1024))
 META:GetSet("CruiseSpeed", fishing.Units(250))
 META:GetSet("SteerRate", 1.5)
 META:GetSet("ChaseAcceleration", 10)
@@ -35,7 +34,6 @@ function META:Initialize()
 	if self.initialized then return end
 
 	self.initialized = true
-	self.next_think = 0
 	self.next_growl = 0
 	self:AddGlobalEvent("Update")
 end
@@ -52,49 +50,30 @@ function META:GetForward()
 	return self.Owner.transform:GetRotation():VecMul(self.Owner.fishing_fish.Forward)
 end
 
+-- from the physics root and where the body node sits on it: the node's own world position is kept per drawn frame
 function META:GetMouth()
-	return self:GetBody().transform:GetWorldPosition() + self:GetForward() * (
-			self.MouthOffset * self:GetItem().Size
-		)
+	local transform = self.Owner.transform
+	local body = transform:GetPosition() + transform:GetRotation():VecMul(self:GetBody().transform:GetPosition())
+	return body + self:GetForward() * (self.MouthOffset * self:GetItem().Size)
 end
 
+-- anything alive with a body in front of its mouth
 function META:FindPrey()
 	local mouth = self:GetMouth()
 
-	for _, player in ipairs(fishing.GetPlayers()) do
-		if
-			actors.IsAlive(player) and
-			(
-				actors.GetCenter(player) - mouth
-			):GetLength() < self.MouthRange * self:GetItem().Size
-		then
-			return player
-		end
+	for _, entity in ipairs(actors.Find(mouth, self.MouthRange * self:GetItem().Size, self.Owner)) do
+		if entity.character_movement then return entity end
 	end
 end
 
-function META:FindTarget()
-	local position = self:GetItem():GetPosition()
+-- what its npc is going after: the bait it craves when hungry, the swimmer it is angry at when angry
+function META:GetTarget()
+	local ai = self.Owner.ai_controller
+	local mood = ai and ai:GetMood()
 
-	for _, player in ipairs(fishing.GetPlayers()) do
-		local center = actors.GetCenter(player)
+	if mood == "hungry" then return ai:GetValidCraving() end
 
-		if
-			actors.IsAlive(player) and
-			fishing.GetWaterDepth(center) and
-			(
-				center - position
-			):GetLength() < self.SightRange
-		then
-			return player
-		end
-	end
-
-	for _, bait in ipairs(FishingItem.FindInRadius(position, self.SightRange, "bait")) do
-		if bait.ShapeModel:find("gib", 1, true) and bait:IsInWater() then
-			return bait.Owner
-		end
-	end
+	if mood == "angry" then return ai:GetValidGrudge() end
 end
 
 function META:OnUpdate(dt)
@@ -110,8 +89,6 @@ function META:OnUpdate(dt)
 
 	if not network.HasAuthority() or dead then return end
 
-	local now = system.GetElapsedTime()
-
 	if prey then
 		self:Growl(2)
 		damage.Deal(
@@ -125,16 +102,7 @@ function META:OnUpdate(dt)
 		)
 	end
 
-	if not in_water then
-		self.target = nil
-		self:Growl(math.randomf(2, 8))
-		return
-	end
-
-	if now < self.next_think then return end
-
-	self.next_think = now + 0.5
-	self.target = self:FindTarget()
+	if not in_water then self:Growl(math.randomf(2, 8)) end
 end
 
 function META:Growl(interval)
@@ -209,9 +177,9 @@ function META:OnFishMove(body, dt)
 		return false
 	end
 
-	local target = self.target
+	local target = self:GetTarget()
 
-	if target and target:IsValid() then
+	if target then
 		local offset = actors.GetCenter(target) - self:GetMouth()
 		item:Accelerate(offset:GetNormalized() * self.ChaseAcceleration, dt)
 		item:Damp(1, dt)
