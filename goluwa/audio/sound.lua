@@ -90,6 +90,7 @@ function module.Attach(audio)
 		state.pitch = sound:GetPitch()
 		state.looping = sound:IsLooping()
 		state.paused = sound:IsPaused()
+		state.underwater_filter = state.spatial or sound:IsWorldSound()
 	end
 
 	local function clear_sound_slot(sound, reset_position, hard)
@@ -222,6 +223,9 @@ function module.Attach(audio)
 	Sound:GetSet("BandGains", Vec3(1, 1, 1))
 	Sound:IsSet("Spatial", true)
 	Sound:IsSet("Traced", true)
+	-- a non-spatial sound that belongs to the world (an ambience bed) rather than the interface: heard through the listener's medium,
+	-- so it is muffled underwater like spatial sounds are; UI and music are not
+	Sound:IsSet("WorldSound", false)
 	Sound:IsSet("Normalized", false)
 	Sound.LoudnessGain = 1
 
@@ -349,6 +353,7 @@ function module.Attach(audio)
 		state.looping = self:IsLooping()
 		state.paused = self:IsPaused()
 		state.spatial = self:IsSpatial()
+		state.underwater_filter = self:IsSpatial() or self:IsWorldSound()
 		state.draining = false
 		state.start_serial = state.start_serial + 1
 	end

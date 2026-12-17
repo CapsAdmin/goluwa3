@@ -21,6 +21,80 @@ local VELOCITY_STEP = 0.05
 spatial.TRAJECTORY_MIN_DELAY = 0.5
 spatial.TRAJECTORY_BLEND = 0.5
 local TELEPORT_SPEED = 1000
+-- a listener under water hears sources in the air through the surface. Water's impedance is ~3600 times air's, so the pressure
+-- just below the surface is twice the incident pressure (2 Z_water / (Z_water + Z_air)). Sound slows to a quarter going up into
+-- the air, so only rays within the critical angle asin(c_air / c_water) (~13 degrees from vertical, the Snell window) refract
+-- down; outside it the surface is totally reflecting and the field below is evanescent, decaying with depth at
+-- k = 2 pi f sqrt(sin(i)^2 / c_air^2 - 1 / c_water^2): only bass from a low source reaches a swimmer just below the surface
+spatial.WATER_SPEED_OF_SOUND = 1482
+spatial.SURFACE_PRESSURE_TRANSMISSION = 2
+-- the way up is muffled rather than physical: linear transmission (the density ratio, -52 dB, and the evanescent cut away from
+-- vertical) would silence everything below the surface, while what is heard from loud sounds under water is the surface
+-- itself moving. A sound under water is heard from the air quieter by gain_db and through a first order low pass whose
+-- cutoff falls with depth (cutoff / (1 + depth / depth_scale)), faded in over the top `blend` meters so a source bobbing
+-- across the surface does not flicker
+spatial.SURFACE_UP = {gain_db = -12, cutoff = 400, depth_scale = 1, blend = 0.25}
+
+function spatial.SurfaceUpGain(frequency, depth)
+	local up = spatial.SURFACE_UP
+	local amount = math.smoothstep(0, up.blend, depth)
+	local cutoff = up.cutoff / (1 + depth / up.depth_scale)
+	local muffled = 10 ^ (up.gain_db / 20) / math.sqrt(1 + (frequency / cutoff) ^ 2)
+	return 1 + (muffled - 1) * amount
+end
+
+-- the share of the pressure at the surface that reaches depth: 1 inside the Snell window, evanescent outside it
+function spatial.SurfaceDecay(frequency, sin_incidence, depth, air_speed)
+	local decay = sin_incidence * sin_incidence / (
+			air_speed * air_speed
+		) - 1 / (
+			spatial.WATER_SPEED_OF_SOUND * spatial.WATER_SPEED_OF_SOUND
+		)
+
+	if decay <= 0 or depth <= 0 then return 1 end
+
+	return math.exp(-2 * math.pi * frequency * math.sqrt(decay) * depth)
+end
+
+function spatial.SurfaceTransmission(frequency, sin_incidence, depth, air_speed)
+	return spatial.SURFACE_PRESSURE_TRANSMISSION * spatial.SurfaceDecay(frequency, sin_incidence, depth, air_speed)
+end
+
+-- how a submerged ear hears: water couples to the head through soft tissue and bone instead of the eardrum. Thresholds in
+-- pressure rise from ~18 dB above the air thresholds at 125 Hz to ~56 dB at 8 kHz (Brandt and Hollien 1967; Sorensen et al.
+-- 2022 find 40 to 62 dB): -18 dB and a first order low pass at 120 Hz follow that. Both ears hear the skull, and sound is 4.3
+-- times faster in water, so time and level differences between the ears mostly vanish (crossfeed is the side signal kept)
+spatial.UNDERWATER_HEARING = {gain_db = -18, cutoff = 120, crossfeed = 0.25}
+
+-- per band pressure gain from a source to a listener across the water surface, or nil when both are in the same medium.
+-- Paths are still straight and timed in air
+function spatial.GetSurfaceTransmission(audio, source, listener, out)
+	local listener_depth = audio.listener_depth or 0
+	local source_depth = audio.GetWaterDepth(source) or 0
+	out = out or {}
+
+	if listener_depth > 0 then
+		if source_depth > 0 then return nil end
+
+		local dx, dy, dz = source.x - listener.x, source.y - listener.y, source.z - listener.z
+		local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+		local sin_incidence = distance > 0.0001 and math.sqrt(dx * dx + dz * dz) / distance or 0
+
+		for band = 1, 3 do
+			out[band] = spatial.SurfaceTransmission(dsp.BAND_CENTERS[band], sin_incidence, listener_depth, audio.speed_of_sound)
+		end
+
+		return out
+	end
+
+	if source_depth <= 0 then return nil end
+
+	for band = 1, 3 do
+		out[band] = spatial.SurfaceUpGain(dsp.BAND_CENTERS[band], source_depth)
+	end
+
+	return out
+end
 
 function spatial.ComputeDistanceAttenuation(model, distance, reference_distance, max_distance, rolloff, ids)
 	reference_distance = math.max(reference_distance, 0.0001)
@@ -719,6 +793,9 @@ function spatial.ComputePaths(audio, sound, out)
 	local occlusion = sound.audio_occlusion
 	local refraction = sound.audio_refraction
 	local tone = sound:GetBandGains()
+	local surface = spatial.GetSurfaceTransmission(audio, source, listener, out.surface)
+	out.surface = surface or out.surface
+	out.through_surface = surface ~= nil
 	local mu2 = spatial.GetTurbulence(audio)
 	out.scintillation_depth[1] = spatial.ScintillationDepth(mu2, spatial.SCINTILLATION_FREQUENCIES[2], distance, speed)
 	out.scintillation_depth[2] = spatial.ScintillationDepth(mu2, spatial.SCINTILLATION_FREQUENCIES[3], distance, speed)
@@ -777,6 +854,10 @@ function spatial.ComputePaths(audio, sound, out)
 					band == 2 and
 					tone.y or
 					tone.z
+				) * (
+					surface and
+					surface[band] or
+					1
 				)
 		end
 
@@ -881,15 +962,24 @@ function spatial.WriteSlot(slot, paths, sound, time)
 	)
 	slot.ground_tap = ground_tap
 	local tone = sound:GetBandGains()
+	local low, mid, high = tone.x, tone.y, tone.z
+	-- reflections and the reverb in the air reach a listener under water through the surface as the direct sound does
+	local surface = paths.through_surface and paths.surface
+	local send_gain = 1
+
+	if surface then
+		low, mid, high = low * surface[1], mid * surface[2], high * surface[3]
+		send_gain = surface[2]
+	end
 
 	if env then
-		slot.tap_band[0], slot.tap_band[1], slot.tap_band[2] = dsp.WarpBandGains(env.tap_band[1] * tone.x, env.tap_band[2] * tone.y, env.tap_band[3] * tone.z)
+		slot.tap_band[0], slot.tap_band[1], slot.tap_band[2] = dsp.WarpBandGains(env.tap_band[1] * low, env.tap_band[2] * mid, env.tap_band[3] * high)
 	else
-		slot.tap_band[0], slot.tap_band[1], slot.tap_band[2] = dsp.WarpBandGains(tone.x, tone.y, tone.z)
+		slot.tap_band[0], slot.tap_band[1], slot.tap_band[2] = dsp.WarpBandGains(low, mid, high)
 	end
 
 	for bus = 0, 1 do
-		slot.send[bus] = env and env.send[bus + 1] or 0
+		slot.send[bus] = env and env.send[bus + 1] * send_gain or 0
 	end
 
 	slot.param_time = time

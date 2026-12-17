@@ -2,6 +2,7 @@ local event = import("goluwa/event.lua")
 local clock = import("goluwa/audio/clock.lua")
 local spatial_air = import("goluwa/audio/spatial.lua")
 local acoustics = import("goluwa/audio/acoustics.lua")
+local fluid = import("goluwa/physics/fluid.lua")
 local ffi = require("ffi")
 local fs = import("goluwa/filesystem/fs.lua")
 local module = {}
@@ -441,8 +442,32 @@ function module.Attach(audio)
 		return audio.reference_spl + 20 * math.log10(volume)
 	end
 
+	-- depth below the water surface at a point (positive under water), nil where there is no water
+	function audio.GetWaterDepth(position)
+		if not fluid.HasRegions() then return nil end
+
+		return fluid.GetDepth(position.x, position.y, position.z)
+	end
+
+	function audio.IsListenerSubmerged()
+		return (audio.listener_depth or 0) > 0
+	end
+
+	local function update_submersion()
+		local position = audio.listener_position
+		local depth = position and audio.GetWaterDepth(position) or nil
+		audio.listener_depth = depth and depth > 0 and depth or 0
+		local state = audio.state
+		local hearing = spatial_air.UNDERWATER_HEARING
+		state.underwater = audio.listener_depth > 0 and 1 or 0
+		state.underwater_gain = 10 ^ (hearing.gain_db / 20)
+		state.underwater_cutoff = hearing.cutoff
+		state.underwater_crossfeed = hearing.crossfeed
+	end
+
 	function audio.Update()
 		local time = audio.clock()
+		update_submersion()
 		audio.UpdateListenerMotion(time)
 		audio.UpdateCueGroups()
 		local profile = audio.acoustics and audio.acoustics.profile

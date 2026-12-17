@@ -159,6 +159,7 @@ function META:UpdateLoops(fade)
 			if not loop then
 				local sound = audio.CreateSource(entry.Paths[math.random(#entry.Paths)])
 				sound:SetSpatial(false)
+				sound:SetWorldSound(true)
 				sound:SetLooping(true)
 				sound:SetNormalized(true)
 				sound:SetPitch(2 ^ event.Pitch)

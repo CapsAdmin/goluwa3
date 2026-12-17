@@ -190,7 +190,8 @@ event.AddListener("Update", "ear_wind", function(dt)
 	local forward, up = audio.GetListenerOrientation()
 	local left, right = ears[1], ears[2]
 
-	if not position or not forward or dt <= 0 then
+	-- no air moves past ears under water
+	if not position or not forward or dt <= 0 or audio.IsListenerSubmerged() then
 		left.target_amplitude, right.target_amplitude = 0, 0
 		return
 	end

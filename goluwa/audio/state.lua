@@ -54,6 +54,7 @@ local slot_t = ffi.typeof(
 		bool paused;
 		bool spatial;
 		bool draining;
+		bool underwater_filter;
 		uint32_t start_serial;
 		uint32_t param_serial;
 		double param_time;
@@ -135,6 +136,10 @@ audio.mixer_state_t = ffi.typeof(
 		float debug_raw_rms;
 		float ear_threshold;
 		float debug_mix_seconds;
+		float underwater;
+		float underwater_gain;
+		float underwater_cutoff;
+		float underwater_crossfeed;
 		bool shutdown;
 	}
 ]],
@@ -156,6 +161,10 @@ function audio.CreateMixerState()
 	state.debug_limiter_gain = 1
 	state.ear_threshold = audio.reference_loudness - 4
 	state.sample_rate = 44100
+	state.underwater = 0
+	state.underwater_gain = 1
+	state.underwater_cutoff = 20000
+	state.underwater_crossfeed = 1
 
 	for i = 0, audio.CUE_GROUPS * 3 - 1 do
 		state.cue_frequency[i] = 1000

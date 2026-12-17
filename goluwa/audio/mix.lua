@@ -94,6 +94,10 @@ function mix.CreateMixer(state, sample_rate, max_frames)
 		bus_input = {},
 		send_scratch = scratch_t(max_frames),
 		bus_before = ffi.new("float[?]", max_frames * 2),
+		-- sounds that are not heard through the listener's medium (UI, music), added after the underwater hearing stage
+		flat_out = ffi.new("float[?]", max_frames * 2),
+		underwater = 0,
+		underwater_low = ffi.new("double[2]"),
 		scintillation_mid = scratch_t(max_frames),
 		scintillation_high = scratch_t(max_frames),
 		tap_left = scratch_t(max_frames),
@@ -1047,6 +1051,45 @@ local function mix_flat(mixer, slot, voice, out, frames)
 	slot.played = played
 end
 
+-- the listener's ear under water (spatial.UNDERWATER_HEARING): a level drop, a first order low pass and the ears' difference
+-- mostly gone, faded in and out over UNDERWATER_FADE as the head crosses the surface
+local UNDERWATER_FADE = 0.04
+
+local function hear_underwater(mixer, out, frames)
+	local state = mixer.state
+	local target = state.underwater
+	local amount = mixer.underwater
+	local low = mixer.underwater_low
+
+	if amount == 0 and target == 0 then return end
+
+	local step = 1 / (UNDERWATER_FADE * mixer.sample_rate)
+	local k = dsp.OnePoleCoefficient(state.underwater_cutoff, mixer.sample_rate)
+	local gain = state.underwater_gain
+	local crossfeed = state.underwater_crossfeed
+	local left_low, right_low = low[0], low[1]
+
+	for i = 0, frames - 1 do
+		if amount < target then
+			amount = math.min(amount + step, target)
+		elseif amount > target then
+			amount = math.max(amount - step, target)
+		end
+
+		local left, right = out[i * 2], out[i * 2 + 1]
+		local mid, side = (left + right) * 0.5, (left - right) * 0.5 * crossfeed
+		left_low = left_low + (mid + side - left_low) * k
+		right_low = right_low + (mid - side - right_low) * k
+		out[i * 2] = left + (left_low * gain - left) * amount
+		out[i * 2 + 1] = right + (right_low * gain - right) * amount
+	end
+
+	if amount == 0 then left_low, right_low = 0, 0 end
+
+	low[0], low[1] = left_low, right_low
+	mixer.underwater = amount
+end
+
 local function mix_block(mixer, out, frames)
 	local state = mixer.state
 	local sample_rate = mixer.sample_rate
@@ -1061,9 +1104,11 @@ local function mix_block(mixer, out, frames)
 
 	state.clock_offset = mixer.clock_offset
 	local block_end_time = mixer.clock_offset + (mixer.frames_done + frames) / sample_rate
+	local flat_out = mixer.flat_out
 
 	for i = 0, frames * 2 - 1 do
 		out[i] = 0
+		flat_out[i] = 0
 	end
 
 	for b = 0, BUS_COUNT - 1 do
@@ -1089,7 +1134,7 @@ local function mix_block(mixer, out, frames)
 
 		if slot.active or slot.draining then
 			if not slot.spatial then
-				mix_flat(mixer, slot, voice, out, frames)
+				mix_flat(mixer, slot, voice, slot.underwater_filter and out or flat_out, frames)
 				slot.draining = false
 			else
 				local was_idle = voice.idle
@@ -1148,7 +1193,8 @@ local function mix_block(mixer, out, frames)
 	local dry_energy = 0
 
 	for i = 0, frames * 2 - 1 do
-		dry_energy = dry_energy + out[i] * out[i]
+		local x = out[i] + flat_out[i]
+		dry_energy = dry_energy + x * x
 	end
 
 	state.debug_dry_rms = math.sqrt(dry_energy / (frames * 2)) * master_volume
@@ -1157,7 +1203,7 @@ local function mix_block(mixer, out, frames)
 
 	if capturing then
 		for i = 0, frames * 2 - 1 do
-			state.capture_dry[capture_at + i] = out[i] * master_volume
+			state.capture_dry[capture_at + i] = (out[i] + flat_out[i]) * master_volume
 			state.capture_rev[capture_at + i] = 0
 		end
 	end
@@ -1218,10 +1264,11 @@ local function mix_block(mixer, out, frames)
 		end
 	end
 
+	hear_underwater(mixer, out, frames)
 	local raw_energy = 0
 
 	for i = 0, frames * 2 - 1 do
-		out[i] = out[i] * master_volume
+		out[i] = (out[i] + flat_out[i]) * master_volume
 		raw_energy = raw_energy + out[i] * out[i]
 	end
 
