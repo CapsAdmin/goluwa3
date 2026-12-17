@@ -106,22 +106,6 @@ function input.ReleaseAll(name, callback)
 	end
 end
 
-function input.IsShiftDown()
-	return input.IsKeyDown("left_shift") or
-		input.IsKeyDown("right_shift") or
-		input.IsKeyDown("shift")
-end
-
-function input.IsControlDown()
-	return input.IsKeyDown("left_control") or
-		input.IsKeyDown("right_control") or
-		input.IsKeyDown("control")
-end
-
-function input.IsAltDown()
-	return input.IsKeyDown("left_alt") or input.IsKeyDown("right_alt")
-end
-
 function input.HijackKeyInput(cb)
 	input.key_hijack = cb
 end
@@ -224,7 +208,7 @@ do
 						local ok = true
 
 						for _, v in ipairs(data.modifiers) do
-							if not input.IsKeyDown(v) then
+							if not input.IsRawKeyDown(v) then
 								ok = false
 
 								break
@@ -254,5 +238,47 @@ do
 end
 
 input.TriggerKey = input.SetupInputEvent("Key")
+
+do
+	-- a key pressed into a focused text field is captured: the field owns it until it is released,
+	-- so code polling the keyboard sees it as up. the modifier helpers read the raw state, since the
+	-- ui itself asks them while typing (shift+enter, ctrl+click)
+	local captured = {}
+	local is_raw_down = input.IsKeyDown
+
+	function input.CaptureKey(key)
+		captured[key] = input.Key_down_time[key]
+	end
+
+	function input.IsKeyCaptured(key)
+		local down = input.Key_down_time[key]
+		return down ~= nil and captured[key] == down
+	end
+
+	function input.IsKeyDown(key)
+		if input.IsKeyCaptured(key) then return nil end
+
+		return is_raw_down(key)
+	end
+
+	function input.IsRawKeyDown(key)
+		return is_raw_down(key)
+	end
+
+	function input.IsShiftDown()
+		return is_raw_down("left_shift") or is_raw_down("right_shift") or is_raw_down("shift")
+	end
+
+	function input.IsControlDown()
+		return is_raw_down("left_control") or
+			is_raw_down("right_control") or
+			is_raw_down("control")
+	end
+
+	function input.IsAltDown()
+		return is_raw_down("left_alt") or is_raw_down("right_alt")
+	end
+end
+
 input.TriggerMouse = input.SetupInputEvent("Mouse")
 return input

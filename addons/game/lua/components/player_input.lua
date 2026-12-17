@@ -240,18 +240,7 @@ function META:BuildCommand(cmd)
 
 	if self.sprint_down then buttons = bit.bor(buttons, BUTTON.SPRINT) end
 
-	local focused = objects.GetFocusedObject()
-	local typing = focused and focused:IsValid() and focused.text and focused.text:GetEditable()
-
-	if
-		active or
-		(
-			self.KeyboardMovement and
-			self:IsReceivingInput() and
-			not typing and
-			not menu
-		)
-	then
+	if active or (self.KeyboardMovement and self:IsReceivingInput() and not menu) then
 		buttons = bit.bor(buttons, BUTTON.ACTIVE)
 		cmd.forward = self.move_local.z
 		cmd.side = self.move_local.x

@@ -434,12 +434,6 @@ do
 		function(key, press)
 			if not engaged then return end
 
-			local focused = objects.GetFocusedObject()
-
-			if focused and focused:IsValid() and focused.text and focused.text:GetEditable() then
-				return
-			end
-
 			if key == "escape" then
 				if press then engaged:Release() end
 

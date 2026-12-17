@@ -61,3 +61,48 @@ T.Test2D("chatbox mounts when shown, floats its suggestion list and unmounts aft
 	T(#submitted)["=="](1)
 	event.RemoveListener("ChatBoxInput", "chatbox_test")
 end)
+
+T.Test2D("an open chatbox owns the keyboard: keys typed into it reach nothing behind it and do not read as held", function()
+	local input = import("goluwa/input.lua")
+	-- what the window does with a key from the os: record its state, then dispatch it
+	local window = {
+		OnKeyInput = function(_, key, press)
+			input.TriggerKey(key, press)
+			event.Call("KeyInput", key, press)
+		end,
+		OnCharInput = function(_, char)
+			event.Call("CharInput", char)
+		end,
+	}
+	chatbox.history = InputHistory.New()
+	local seen = {}
+
+	event.AddListener("KeyInput", "chatbox_behind", function(key, press)
+		seen[#seen + 1] = key .. (press and "+" or "-")
+	end)
+
+	-- a key held before the chat opens stays the game's until it is released
+	window:OnKeyInput("w", true)
+	chatbox.Show()
+	react.Flush()
+	window:OnKeyInput("left_shift", true)
+	window:OnKeyInput("1", true)
+	window:OnCharInput("!")
+	T(chatbox.GetInputText())["=="]("!")
+	T(input.IsKeyDown("1") ~= nil)["=="](false)
+	T(input.IsKeyDown("left_shift") ~= nil)["=="](false)
+	T(input.IsShiftDown() ~= nil)["=="](true)
+	T(input.IsKeyDown("w") ~= nil)["=="](true)
+	window:OnKeyInput("1", false)
+	window:OnKeyInput("left_shift", false)
+	window:OnKeyInput("w", false)
+	T(table.concat(seen, " "))["=="]("w+ w-")
+	-- closing the chat hands the keyboard back
+	T(chatbox.text_edit.OnKeyInput(chatbox.text_edit, "escape", true))["=="](true)
+	react.Flush()
+	window:OnKeyInput("1", true)
+	T(input.IsKeyDown("1") ~= nil)["=="](true)
+	window:OnKeyInput("1", false)
+	T(table.concat(seen, " "))["=="]("w+ w- 1+ 1-")
+	event.RemoveListener("KeyInput", "chatbox_behind")
+end)

@@ -811,7 +811,7 @@ function META:handle_wheel_scroll(target, button)
 	local next_scroll = scroll:Copy()
 	local pixels = system.GetWindow():GetMouseScrollPixels().y
 	local delta = button == "mwheel_up" and -pixels or pixels
-	local is_shift = input.IsKeyDown("left_shift") or input.IsKeyDown("right_shift")
+	local is_shift = input.IsShiftDown()
 
 	if (self.ScrollX and not self.ScrollY) or (self.ScrollX and is_shift) then
 		local max_scroll = math.max(0, content_size.x - effective_view_size.x)
