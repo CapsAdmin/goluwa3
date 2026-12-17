@@ -35,25 +35,47 @@ function bullets.Fire(info)
 	local range = info.Range or 100
 	local impulse = info.Impulse or 4
 	local authority = network.HasAuthority()
-	weapon_effects.MuzzleFlash(weapon, info.Direction, info.Muzzle)
+	local damage_scale = weapon and weapon.weapon:GetDamageScale() or 1
+
+	if weapon then
+		weapon_effects.MuzzleFlash(weapon, info.Direction, info.Muzzle)
+	end
 
 	for _ = 1, info.Count or 1 do
 		local direction = bullets.Spread(info.Direction, info.Spread or 0)
 		local hit = damage.Sweep(origin, direction * range, attacker)
 
 		if not hit then
-			weapon_effects.Tracer(weapon, origin + direction * range)
+			if weapon then
+				weapon_effects.Tracer(weapon, origin + direction * range)
+			else
+				weapon_effects.TracerFrom(origin, origin + direction * range)
+			end
 		else
 			local force = direction * impulse
-			weapon_effects.Bullet(
-				weapon,
-				hit.point,
-				hit.normal,
-				force,
-				hit.entity or NULL,
-				weapon_effects.GetSurface(hit),
-				info.HoleSize or 1
-			)
+			local surface = weapon_effects.GetSurface(hit)
+
+			if weapon then
+				weapon_effects.Bullet(
+					weapon,
+					hit.point,
+					hit.normal,
+					force,
+					hit.entity or NULL,
+					surface,
+					info.HoleSize or 1
+				)
+			else
+				weapon_effects.Shot(
+					origin,
+					hit.point,
+					hit.normal,
+					force,
+					hit.entity or NULL,
+					surface,
+					info.HoleSize or 1
+				)
+			end
 
 			if authority then
 				local victim, multiplier
@@ -65,10 +87,10 @@ function bullets.Fire(info)
 						victim,
 						{
 							Attacker = attacker,
-							Inflictor = weapon,
-							Damage = info.Damage * multiplier * weapon.weapon:GetDamageScale(),
+							Inflictor = weapon or attacker,
+							Damage = info.Damage * multiplier * damage_scale,
 							Type = info.Type or "generic",
-							Attributes = weapon.weapon.Attributes,
+							Attributes = weapon and weapon.weapon.Attributes or nil,
 							Position = hit.point,
 							Normal = hit.normal,
 							Force = force,

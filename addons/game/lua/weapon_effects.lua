@@ -277,9 +277,9 @@ weapon_effects.Hit = new_event(
 	get_owner_client
 )
 
-local function bullet(weapon, position, normal, force, target, surface, size)
+local function shot(origin, position, normal, force, target, surface, size)
 	init()
-	add_tracer(weapon.weapon:GetMuzzle().transform:GetWorldPosition(), position)
+	add_tracer(origin, position)
 	local length = force:GetLength()
 	clips.Play(
 		"weapon_hit",
@@ -311,7 +311,16 @@ local function bullet(weapon, position, normal, force, target, surface, size)
 	end
 end
 
-weapon_effects.Bullet = new_event("weapon_bullet", bullet, enabled, get_owner_client)
+weapon_effects.Bullet = new_event(
+	"weapon_bullet",
+	function(weapon, ...)
+		shot(weapon.weapon:GetMuzzle().transform:GetWorldPosition(), ...)
+	end,
+	enabled,
+	get_owner_client
+)
+-- a bullet from a world position, for shooters that are not held weapons (turrets, props)
+weapon_effects.Shot = new_event("weapon_shot", shot, enabled)
 weapon_effects.Tracer = new_event(
 	"weapon_tracer",
 	function(weapon, position)
@@ -320,6 +329,14 @@ weapon_effects.Tracer = new_event(
 	end,
 	enabled,
 	get_owner_client
+)
+weapon_effects.TracerFrom = new_event(
+	"weapon_tracer_from",
+	function(origin, position)
+		init()
+		add_tracer(origin, position)
+	end,
+	enabled
 )
 
 function weapon_effects.CountHoles()

@@ -28,7 +28,7 @@ The holder thinks every equipped weapon on the authority with the buttons `holde
 
 ## Bullets and effects
 
-- `bullets.Fire{...}` (`lua/bullets.lua`) traces pellets, deals damage and pushes bodies on the authority and plays effects wherever it runs, so a predicting client calls it from `OnWeaponPredictPrimary` too.
+- `bullets.Fire{...}` (`lua/bullets.lua`) traces pellets, deals damage and pushes bodies on the authority and plays effects wherever it runs, so a predicting client calls it from `OnWeaponPredictPrimary` too. Without `Weapon` (turrets, creatures) it fires from `Origin` with no muzzle flash, damage unscaled, and the effects go out as the replicated `weapon_effects.Shot`.
 - `weapon_effects` holds muzzle flashes (`RegisterMuzzle`, `MuzzleFlash`), tracers, impacts and bullet holes; impact sounds come from the sound profiles (see [audio.md](audio.md)).
 - Explosions: `explosions.Blast{...}` for damage and impulse, `grenade_effects.Explode`/`ExplodeSmall` for the look.
 
