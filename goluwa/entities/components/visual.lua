@@ -814,6 +814,9 @@ do
 end
 
 function Visual:LoadMaterialOverride()
+	-- without a renderer (headless tests) there is nothing to draw it with
+	if not render.IsInitialized() then return end
+
 	if self.MaterialOverridePath == "" then
 		self:SetMaterialOverride(nil)
 		self:SetMaterialSlotOverrides(nil)
