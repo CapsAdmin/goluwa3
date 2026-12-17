@@ -1071,3 +1071,15 @@ T.Test2D("a headerless window has no title bar and moves by dragging its content
 	T(normal._content.draggable)["=="](nil)
 	normal:Remove()
 end)
+
+T.Test2D("progress bar draws the color it has now, set later or re-resolved by a theme", function()
+	local ProgressBar = import("goluwa/render2d/ui/elements/progress_bar.lua")
+	local theme = import("goluwa/render2d/ui/theme.lua")
+	local bar = ProgressBar{Color = "positive"}
+	T(bar:GetState("color"))["=="](theme.active:GetColor("positive"))
+	bar:SetColor(Color(1, 0, 0, 1))
+	T(bar:GetState("color"))["=="](bar:GetColor())
+	bar:SetGhostColor(Color(0, 1, 0, 1))
+	T(bar:GetState("ghost_color"))["=="](bar:GetGhostColor())
+	bar:Remove()
+end)

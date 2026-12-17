@@ -34,10 +34,21 @@ META.CMP.layout = {}
 META.CMP.visual = {}
 META:StartStorable()
 META:GetSet("Value", 0)
-META:GetSet("Color", nil)
+
+META:GetSet("Color", nil, function(self, val)
+	self:SetState("color", val)
+end)
+
 META:GetSet("Trail", false)
-META:GetSet("GhostColor", nil)
-META:GetSet("Segments", nil)
+
+META:GetSet("GhostColor", nil, function(self, val)
+	self:SetState("ghost_color", val)
+end)
+
+META:GetSet("Segments", nil, function(self, val)
+	self:SetState("segments", val)
+end)
+
 META:EndStorable()
 
 function META:SetValue(val)
