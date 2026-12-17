@@ -2073,7 +2073,7 @@ function BaseTheme:OnEntitySetProperty(obj, key, val)
 	elseif
 		(
 			key == "Size" and
-			obj.Is2D ~= false
+			obj.Is2D
 		)
 		or
 		key == "IconSize" or
