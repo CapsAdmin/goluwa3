@@ -14,6 +14,8 @@ npcs.Register(
 		FollowDistance = fishing.Units(200),
 		FollowHeight = 1.6,
 		FlyAcceleration = 6,
+		-- dragged along by its head and hands, the rest of it trailing, as the original
+		PullParts = {"head", "hand"},
 		FlyDamping = 2,
 		HeightMin = 1,
 		HeightMax = 2,
