@@ -186,3 +186,35 @@ T.TestPhysics("idle rowing zombies row about the surface together", function()
 		end
 	end
 end)
+
+T.TestPhysics("tribal figurines far apart swim together", function()
+	Entity.New{
+		transform = {Position = Vec3(0, 0, 0)},
+		water_volume = {Size = Vec3(80, 10, 80)},
+	}
+	local figurines = {}
+
+	for i = 1, 4 do
+		local angle = i * math.pi / 2
+		figurines[i] = fishing.Create(
+			"fishing_tribal_figurines",
+			Vec3(math.cos(angle) * 12, -1, math.sin(angle) * 12),
+			{Size = 1}
+		)
+		figurines[i].ai_controller:SetHunger(0)
+	end
+
+	local function spread()
+		local center = Vec3()
+
+		for _, figurine in ipairs(figurines) do
+			center = center + figurine.transform:GetPosition()
+		end
+
+		return average_distance(figurines, center / #figurines)
+	end
+
+	local before = spread()
+	step(20)
+	T(spread())["<"](before * 0.75)
+end)

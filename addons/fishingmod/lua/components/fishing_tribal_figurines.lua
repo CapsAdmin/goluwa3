@@ -1,9 +1,6 @@
 local objects = import("goluwa/objects/objects.lua")
 local network = import("goluwa/network/network.lua")
-local Vec3 = import("goluwa/structs/vec3.lua")
 local sounds = import("lua/sounds.lua")
-local fishing = import("lua/fishing.lua")
-local FishingItem = import("lua/components/fishing_item.lua")
 local MATERIALS = {
 	"models/humans/male/group01/joe_facemap",
 	"models/humans/male/group01/van_facemap",
@@ -32,14 +29,10 @@ local GREETINGS = {
 	"vo/npc/male01/hi01.wav",
 	"vo/npc/male01/hi02.wav",
 }
--- wears the face of a random player model, greets now and then and swims toward the middle of the others nearby
+-- wears the face of a random player model and greets when its npc idles (kind "tribal_figurines", which keeps it
+-- together with the others: lua/fishing/prefabs/tribal_figurines.lua). The original greeted on one tick in ten, the
+-- npc idles every five to fourteen seconds
 local META = objects.CreateTemplate("fishing_tribal_figurines")
-META:StartStorable()
-META:GetSet("FlockRange", fishing.Units(2000))
-META:GetSet("FlockAcceleration", 1)
--- the original greeted on one tick in ten, here about once every ten seconds per figurine
-META:GetSet("GreetInterval", 10)
-META:EndStorable()
 
 function META:GetItem()
 	return self.Owner.fishing_item
@@ -53,30 +46,8 @@ function META:OnEntityConstructed()
 	end
 end
 
-function META:OnFishMove(body, dt)
-	local item = self:GetItem()
-
-	if math.random() < dt / self.GreetInterval then
-		sounds.Emit(self.Owner, GREETINGS[math.random(#GREETINGS)], 70, math.randomf(2, 2.5))
-	end
-
-	local position = item:GetPosition()
-	local center = Vec3()
-	local count = 0
-
-	for _, other in ipairs(FishingItem.FindInRadius(position, self.FlockRange, "fish")) do
-		if other:GetClass() == item:GetClass() then
-			center = center + other:GetPosition()
-			count = count + 1
-		end
-	end
-
-	if count > 1 and item:IsInWater() then
-		local offset = center / count - position
-		local jitter = Vec3(math.randomf(-1, 1), math.randomf(-1, 1), math.randomf(-1, 1)) * 2
-		item:Accelerate(offset * self.FlockAcceleration + jitter, dt)
-		item:Damp(3, dt)
-	end
+function META:OnNPCIdle()
+	sounds.Emit(self.Owner, GREETINGS[math.random(#GREETINGS)], 70, math.randomf(2, 2.5))
 end
 
 return META:Register()
