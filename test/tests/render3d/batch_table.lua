@@ -336,6 +336,46 @@ T.Test3D("Graphics render3d batch table only copies the records a frame's buffer
 	if not ok then error(err, 0) end
 end)
 
+T.Test3D("Graphics render3d batch table gives every frame's buffer the animated records once the animation changed", function()
+	local get_current_frame = render.GetCurrentFrame
+	local frame = 1
+	render.GetCurrentFrame = function()
+		return frame
+	end
+	local ok, err = pcall(function()
+		local batch_table = BatchTable.New{
+			label = "test batches",
+			record_type = Record,
+			write_record = write_record,
+			animation_version = get_animation_version,
+			per_frame = true,
+			write_animated = function(context, pipeline, record, batch)
+				record.value = batch.value + 0.5
+			end,
+		}
+		local batches = create_batches(4)
+		batches[4].material = create_material()
+		batches[4].material:SetAnimated(true)
+		local context = {writes = 0}
+		batch_table:Update(pipeline, batches, 1, context)
+		frame = 2
+		batch_table:Update(pipeline, batches, 1, context)
+		-- the wind changes: the animated record is rewritten while frame 1's buffer is current
+		batches[4].value = 40
+		animation_version = animation_version + 1
+		frame = 1
+		batch_table:Update(pipeline, batches, 1, context)
+		T(read_record(batch_table.buffers[1], 4).value)["=="](40.5)
+		frame = 2
+		batch_table:Update(pipeline, batches, 1, context)
+		T(read_record(batch_table.buffers[2], 4).value)["=="](40.5)
+		batch_table:Remove()
+	end)
+	render.GetCurrentFrame = get_current_frame
+
+	if not ok then error(err, 0) end
+end)
+
 T.Test3D("Graphics render3d batch table follows every material when the log was outrun", function()
 	local batch_table = create_table()
 	local batches = create_batches(20)

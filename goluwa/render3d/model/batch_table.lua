@@ -364,6 +364,8 @@ function BatchTable:Update(pipeline, batches, batch_serial, context)
 				end
 
 				self.written[i] = serial
+				-- or a per frame table's other buffers count as synced and keep drawing the old wind, every other frame
+				self.latest_written = serial
 			end
 		end
 
