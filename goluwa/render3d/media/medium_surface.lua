@@ -231,6 +231,28 @@ MediumRipples medium_surface_scaled_ripples(float4 low, float4 high, float speed
 	return r;
 }
 
+// the ripples of r that light a floor s below the surface (s the depth times 1 - 1 / ior) in a pattern: an octave of
+// wavenumber k and slope sigma folds its light about 1 / (k sigma) under the surface (s k sigma is 1), and past that
+// crosses into a web of folds much finer than it is, with several points of the surface lighting each point of the
+// floor: solving for one of them lands on a different one from pixel to pixel, which is grain, or holds on to one
+// across a cusp, which draws glassy loops. That light is spread about evenly, so the octave is left out, faded from
+// half way to its fold to one and a half times as far, the same everywhere: deciding it pixel by pixel from the
+// curvature there left flat blobs beside detail. What is left is the soft network of the longer ripples
+static const float2 CAUSTIC_FOCUS_FADE = float2(0.5, 1.5);
+MediumRipples medium_ripples_for_caustic(MediumRipples r, float s) {
+	for (int o = 0; o < MEDIUM_RIPPLE_OCTAVES; o++) {
+		float variance = medium_ripple_octave(r, o);
+		if (variance <= 0.0) continue;
+		float k = 6.2831853 / (MEDIUM_RIPPLE_LONGEST * exp2(-float(o)) * 0.70711);
+		float focus = s * k * sqrt(variance);
+		float keep = smoothstep(CAUSTIC_FOCUS_FADE.y, CAUSTIC_FOCUS_FADE.x, focus);
+		medium_ripple_set_octave(r, o, variance * keep * keep);
+	}
+
+	r.finer = 0.0;
+	return r;
+}
+
 // draws the ripples r holds at p: their height, slope and, with want_hess, second derivatives. Each texture is read
 // turned to the wind twice, the second turned a little further and shifted, and the two are blended by a slow noise
 // keeping their variance, so that no tile repeats. Returns the slope variance of the octaves finer than the footprint
@@ -369,7 +391,7 @@ function medium_surface.GetCausticGLSL(block_name, options)
 	float filter_size = max(footprint, depth * 0.012);
 	float2 grad;
 	float3 hess;
-	int refiltered = 0;
+	bool refiltered = false;
 
 	for (int i = 0; i < newton_steps + 1; i++) {
 		grad = float2(0.0);
@@ -378,13 +400,12 @@ function medium_surface.GetCausticGLSL(block_name, options)
 
 		float focus = max(abs(s.g * hess.x), abs(s.g * hess.y));
 
-		// waves that come to a focus well above the floor have crossed over into a web of folds much finer than they are,
-		// with many points of the surface lighting each point of the floor: Newton lands on a different one of them from
-		// pixel to pixel, which is grain. Their light is spread out about evenly, so they are filtered away like waves
-		// shorter than the pixel, until what is left focuses at about the floor
-		if (i == 0 && refiltered < 3 && focus > 1.0) {
-			refiltered++;
-			filter_size *= min(focus * 1.5, 8.0);
+		// past a focus the pattern is too fine for the footprint: refiltered by how far past, decided per pixel, unless the
+		// gradient left the octaves that focus too far up out already (REFILTER false), which the same everywhere has no
+		// seams between pixels that refilter and those that do not
+		if (REFILTER && i == 0 && !refiltered && focus > 1.0) {
+			refiltered = true;
+			filter_size *= min(focus, 8.0);
 			i--;
 			continue;
 		}
@@ -406,7 +427,7 @@ function medium_surface.GetCausticGLSL(block_name, options)
 	float3 intensity = 1.0 / sqrt(jacobian * jacobian + 0.0144);
 	return lerp(float3(1.0), lerp(intensity, float3(1.0), blur), clamp(caustics, 0.0, 1.0));
 }]=]
-	):gsub("%$B", block_name):gsub("NAME", options.name):gsub("PARAMS", options.params):gsub("GRADIENT", options.gradient)
+	):gsub("%$B", block_name):gsub("NAME", options.name):gsub("PARAMS", options.params):gsub("GRADIENT", options.gradient):gsub("REFILTER", options.refilter or "true")
 end
 
 return medium_surface

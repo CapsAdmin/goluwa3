@@ -1817,6 +1817,16 @@ list.insert(
 				return lost;
 			}
 
+			// the ripples that light the floor s (the depth times 1 - 1 / ior) below in a pattern, see medium_ripples_for_caustic
+			void get_volume_caustic_ripples(int i, float2 world_xz, float footprint, float s, out float2 grad, inout float3 hess) {
+				float height;
+				medium_ripple_field(medium_ripples_for_caustic(get_volume_ripple_set(i, world_xz), s), world_xz, footprint, true, height, grad, hess);
+				float2 ring_slope;
+				float crest;
+				water_impacts(world_xz, false, water_volume_shape(i).w, float2(footprint, 0.0), ring_slope, crest);
+				grad += ring_slope;
+			}
+
 			static const int VOLUME_SURFACE_STEPS = 12;
 			static const int VOLUME_SURFACE_REFINE = 5;
 
@@ -2254,9 +2264,10 @@ list.insert(
 				{
 					name = "water_caustic",
 					params = "Water w",
+					refilter = "(w.volume < 0)",
 					gradient = [=[
 if (w.volume >= 0) {
-			get_volume_ripples(w.volume, xz, filter_size, true, grad, hess);
+			get_volume_caustic_ripples(w.volume, xz, filter_size, s.g, grad, hess);
 		} else {
 			float e = filter_size;
 			float variance;
