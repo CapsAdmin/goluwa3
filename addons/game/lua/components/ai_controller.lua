@@ -7,12 +7,12 @@ local GridNav = import("goluwa/navigation/grid_nav.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local UNIT = import("goluwa/static_world/units.lua").meters
 local CharacterMovement = import("lua/components/character_movement.lua")
-local PlayerController = import("lua/components/player_controller.lua")
 local simulation_lod = import("lua/simulation_lod.lua")
 local movesets = import("lua/movesets.lua")
 local event = import("goluwa/event.lua")
 local timer = import("goluwa/timer.lua")
 local perception = import("lua/npc_perception.lua")
+local spatial = import("goluwa/entities/spatial.lua")
 local npc_motor = import("lua/npc_motor.lua")
 local definitions = import("lua/npc_definitions.lua")
 import("lua/npc_motors/ground.lua")
@@ -162,8 +162,6 @@ local FOLLOW_STAND_DISTANCE = 2
 local FOLLOW_RUN_DISTANCE = 9
 local FOLLOW_REPATH_DISTANCE = 3.5
 local FOLLOW_PATH_INTERVAL = 0.5
-local NO_CONTROLLERS = {}
-local target_sources = {}
 META.FreeForAll = FREE_FOR_ALL
 
 function GridNav.IsObstacle(body)
@@ -819,32 +817,31 @@ function META:LookForHostiles(position)
 	local eye = position + owner.character_movement:GetViewOffset()
 	local nearest = self.AttackRange
 	local seen
-	target_sources[1] = PlayerController.Instances or NO_CONTROLLERS
-	target_sources[2] = META.Instances
+	-- a chest is straight above its feet, so everything within reach of the eye stands within this column
+	local healths, count = spatial.Gather("health", eye.x, eye.z, nearest)
 
-	for source_index = 1, 2 do
-		for _, controller in ipairs(target_sources[source_index]) do
-			local candidate = controller.Owner
+	for i = 1, count, 4 do
+		local candidate = healths[i].Owner
+		local controller = candidate.player_controller or candidate.ai_controller
 
-			if
-				controller ~= self and
-				candidate.health and
-				candidate.character_movement and
-				not controller.far and
-				not candidate.health:IsDead()
-				and
-				self:IsHostileTo(candidate)
-			then
-				local offset = candidate.transform:GetPosition() + Vec3(0, candidate.character_movement:GetHeight() * TARGET_CHEST, 0) - eye
-				local distance = offset:GetLength()
+		if
+			controller and
+			controller ~= self and
+			candidate.character_movement and
+			not controller.far and
+			not candidate.health:IsDead()
+			and
+			self:IsHostileTo(candidate)
+		then
+			local offset = candidate.transform:GetPosition() + Vec3(0, candidate.character_movement:GetHeight() * TARGET_CHEST, 0) - eye
+			local distance = offset:GetLength()
 
-				if distance < nearest then
-					local hit = damage.Sweep(eye, offset, owner)
+			if distance < nearest then
+				local hit = damage.Sweep(eye, offset, owner)
 
-					if not hit or (hit.entity and damage.GetVictim(hit.entity) == candidate) then
-						nearest = distance
-						seen = candidate
-					end
+				if not hit or (hit.entity and damage.GetVictim(hit.entity) == candidate) then
+					nearest = distance
+					seen = candidate
 				end
 			end
 		end

@@ -2,6 +2,8 @@ local objects = import("goluwa/objects/objects.lua")
 local event = import("goluwa/event.lua")
 local timer = import("goluwa/timer.lua")
 local META = objects.CreateTemplate("health")
+-- found by where it is through goluwa/entities/spatial.lua
+META.SpatialIndexed = true
 META.Network = {
 	Health = {"number", 0.1, "reliable", to_owner = true},
 	MaxHealth = {"number", 0.5, "reliable", to_owner = true},

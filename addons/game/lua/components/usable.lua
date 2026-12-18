@@ -5,7 +5,10 @@ local event = import("goluwa/event.lua")
 local use = import("goluwa/entities/use.lua")
 local usercmd = import("goluwa/network/usercmd.lua")
 local character_scale = import("lua/character_scale.lua")
+local spatial = import("goluwa/entities/spatial.lua")
 local META = objects.CreateTemplate("usable")
+-- found by where it is through goluwa/entities/spatial.lua
+META.SpatialIndexed = true
 META:StartStorable()
 META:GetSet("Prompt", "use")
 META:IsSet("Enabled", true)
@@ -50,13 +53,14 @@ do
 
 		local max_distance = use.GetMaxDistance(user) * FALLBACK_DISTANCE_MULT
 		local best, best_score, best_distance, best_x, best_y, best_z
+		local usables, count = spatial.Gather("usable", origin.x, origin.z, max_distance)
 
-		for _, usable in ipairs(META.Instances) do
+		for i = 1, count, 4 do
+			local usable = usables[i]
 			local owner = usable.Owner
 
 			if is_usable(usable) and owner ~= user and not owner:ContainsParent(user) then
-				local x, y, z = owner.transform:GetWorldMatrix():GetTranslation()
-				x, y, z = x - origin.x, y - origin.y, z - origin.z
+				local x, y, z = usables[i + 1] - origin.x, usables[i + 2] - origin.y, usables[i + 3] - origin.z
 				local distance = math.sqrt(x * x + y * y + z * z)
 
 				if distance > 0 and distance <= max_distance then

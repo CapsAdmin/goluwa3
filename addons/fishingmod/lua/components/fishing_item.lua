@@ -6,9 +6,12 @@ local system = import("goluwa/system.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local fishing = import("lua/fishing.lua")
+local spatial = import("goluwa/entities/spatial.lua")
 -- a bait or fish: a body of its model that goes on and off the hook, sized per instance.
 -- What it does lives in the fishing_fish or fishing_bait component next to it, and in components of its own
 local META = objects.CreateTemplate("fishing_item")
+-- found by where it is through goluwa/entities/spatial.lua
+META.SpatialIndexed = true
 META.Network = {
 	Size = {"number", 0.5, "reliable"},
 	Material = {"string", 0.5, "reliable"},
@@ -280,17 +283,14 @@ end
 -- every bait and fish within radius of position, of one kind when given
 function META.FindInRadius(position, radius, kind)
 	local out = {}
+	local items, count = spatial.Gather("fishing_item", position.x, position.z, radius)
+	local radius2 = radius * radius
 
-	for _, item in ipairs(META.Instances or {}) do
-		if
-			item:IsValid() and
-			(
-				not kind or
-				item:GetKind() == kind
-			)
-			and
-			item:GetPosition():Distance(position) < radius
-		then
+	for i = 1, count, 4 do
+		local item = items[i]
+		local dx, dy, dz = items[i + 1] - position.x, items[i + 2] - position.y, items[i + 3] - position.z
+
+		if (not kind or item:GetKind() == kind) and dx * dx + dy * dy + dz * dz < radius2 then
 			out[#out + 1] = item
 		end
 	end

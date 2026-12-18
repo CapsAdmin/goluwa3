@@ -7,7 +7,7 @@ Pathfinding probed out of the physics world, and NPC prefabs that walk a map wit
 - `goluwa/navigation/grid_nav.lua`: pathfinding on a grid probed out of the physics world, no baked data. `GridNav.Get(radius, height, step, drop)` returns a shared instance per agent size (sharing is what makes the probe cache useful). `BeginSearch` + `Step(search, seconds)` for time sliced searches, or `FindPath(...)` in one go.
 - `addons/game/lua/components/ai_controller.lua`: the npc brain, a command source for `character_movement` like `player_controller`.
 - `addons/game/lua/npcs.lua`: npc definitions (`npcs.Definitions`, shared with `ai_controller` through `lua/npc_definitions.lua`), `Register`, `Spawn`, `SpawnNear`. Console `npc_spawn <name>[,count]`.
-- `addons/game/lua/npc_perception.lua`: what npcs sense: a grid of living `health` owners rebuilt once per physics step (`Gather`), and recent noises (damage and deaths) that expire in simulated time.
+- `addons/game/lua/npc_perception.lua`: what npcs sense: living `health` owners near a point, from the entity spatial index (`Gather`, see [prefabs-and-scripts.md](prefabs-and-scripts.md)), and recent noises (damage and deaths) that expire in simulated time.
 - `addons/game/lua/npc_motor.lua` and `lua/npc_motors/` (`ground`, `fly`, `swim`, `hop`, and `wings`, `fins`, `hover` and `boat`, which drive a dynamic body): how kinematic npcs move over traced terrain.
 - `addons/game/lua/components/npc_spawner.lua`: spawns `Count` kinematic npcs of a `Kind` around itself while the camera is within the kind's `VisibilityDistance`, removes them beyond it, and never replaces dead ones.
 - `addons/game/lua/components/source_pose.lua`: animation from movement (see [characters.md](characters.md)).

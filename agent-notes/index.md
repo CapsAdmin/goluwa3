@@ -160,7 +160,7 @@ System specific notes live in `agent-notes/`. Read the relevant file before work
 - [agent-notes/examples.md](agent-notes/examples.md): example galleries made of segments (small local space scenes), stations, `GALLERY_SEGMENT`, anchored saved views
 - [agent-notes/addons.md](agent-notes/addons.md): how addons mount, depend on each other and autorun; the `game` base and the `sandbox` and `jrpg` gamemode addons
 - [agent-notes/hot-reload.md](agent-notes/hot-reload.md): how `--hot-reload` reloads modules, the import graph, state that survives, pipeline rebuilds, limits
-- [agent-notes/prefabs-and-scripts.md](agent-notes/prefabs-and-scripts.md): prefabs, the script component, the use system
+- [agent-notes/prefabs-and-scripts.md](agent-notes/prefabs-and-scripts.md): prefabs, the script component, the use system, finding entities by where they are (`spatial.lua`)
 - [agent-notes/ui.md](agent-notes/ui.md): render2d/ui widgets, entity construction, input history, autocomplete, undo, icons, asset browser
 - [agent-notes/wrappers.md](agent-notes/wrappers.md): macos notes, Love2D and Garrysmod wrappers
 - [agent-notes/android.md](agent-notes/android.md): the NativeActivity shim, building and deploying the APK, the emulator, bionic and platform layer differences

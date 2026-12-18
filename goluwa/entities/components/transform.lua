@@ -8,6 +8,7 @@ local Quat = import("goluwa/structs/quat.lua")
 local AABB = import("goluwa/structs/aabb.lua")
 local system = import("goluwa/system.lua")
 local memcmp = import("goluwa/bindings/memory.lua").memcmp
+local spatial = import("goluwa/entities/spatial.lua")
 local physics
 local MATRIX_SIZE = ffi.sizeof(Matrix44)
 local attachment_matrix = Matrix44()
@@ -191,9 +192,12 @@ function META:InvalidateMatrices()
 		return
 	end
 
-	local body = self.Owner and self.Owner.rigid_body
+	local owner = self.Owner
+	local body = owner and owner.rigid_body
 
 	if body then body:MarkTransformDirty() end
+
+	if owner and owner.spatial_indexed then spatial.NoteMoved(owner) end
 
 	-- a world matrix still dirty has had everything under it marked dirty and woken since it was last computed,
 	-- as anything under it computing its own computes this one first
@@ -271,6 +275,8 @@ function META:InvalidateChildWorldMatrices()
 			if child.visual then child.visual.Library.NoteMoved(child.visual) end
 
 			if child.rigid_body then child.rigid_body:MarkTransformDirty() end
+
+			if child.spatial_indexed then spatial.NoteMoved(child) end
 		end
 	end
 end
@@ -280,6 +286,9 @@ function META:OnReparented()
 	if self.WorldMatrixDirty then return end
 
 	self.WorldMatrixDirty = true
+
+	if self.Owner.spatial_indexed then spatial.NoteMoved(self.Owner) end
+
 	self:InvalidateChildWorldMatrices()
 end
 

@@ -12,6 +12,8 @@ local remote = import("goluwa/physics/remote.lua")
 local constraints = import("goluwa/physics/constraints.lua")
 local wire = import("goluwa/physics/wire.lua")
 local META = objects.CreateTemplate("rigid_body")
+-- found by where it is through goluwa/entities/spatial.lua
+META.SpatialIndexed = true
 META.Base = RigidBody
 
 local function client_motion_type(motion_type)

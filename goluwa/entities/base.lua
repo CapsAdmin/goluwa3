@@ -1,5 +1,6 @@
 local event = import("goluwa/event.lua")
 local objects = import("goluwa/objects/objects.lua")
+local spatial = import("goluwa/entities/spatial.lua")
 local Visibility = import("goluwa/entities/components/visibility.lua")
 local BaseEntity = objects.CreateTemplate("base_entity")
 
@@ -408,6 +409,8 @@ local function initialize_components(constructed)
 		if component.Initialize then component:Initialize() end
 
 		if component.OnAdd then component:OnAdd() end
+
+		if component.SpatialIndexed then spatial.Add(component.Owner) end
 	end
 end
 
@@ -643,6 +646,8 @@ function BaseEntity:SetChildren(children)
 end
 
 function BaseEntity:OnRemove()
+	if self.spatial_indexed then spatial.Remove(self) end
+
 	local parent = self:GetParent()
 	self:UnParent()
 
@@ -678,7 +683,11 @@ function BaseEntity:AddComponent(name, tbl, skip_init)
 	self.component_list = self.component_list or {}
 	list.insert(self.component_list, component)
 
-	if not skip_init and component.OnAdd then component:OnAdd() end
+	if not skip_init then
+		if component.OnAdd then component:OnAdd() end
+
+		if component.SpatialIndexed then spatial.Add(component.Owner) end
+	end
 
 	self:NotifyWorldEvent("OnEntityComponentChanged", "added", name, component)
 	return component
@@ -699,6 +708,16 @@ function BaseEntity:RemoveComponent(name)
 
 			break
 		end
+	end
+
+	if self.spatial_indexed and component.SpatialIndexed then
+		local indexed = false
+
+		for _, other in ipairs(self.component_list) do
+			if other.SpatialIndexed then indexed = true end
+		end
+
+		if not indexed then spatial.Remove(self) end
 	end
 
 	self:NotifyWorldEvent("OnEntityComponentChanged", "removed", name, component)

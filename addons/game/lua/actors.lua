@@ -1,5 +1,5 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
-local Health = import("lua/components/health.lua")
+local spatial = import("goluwa/entities/spatial.lua")
 local actors = {}
 
 function actors.IsAlive(entity)
@@ -26,15 +26,16 @@ end
 
 function actors.Find(position, radius, ignore)
 	local found = {}
+	local healths, count = spatial.Gather("health", position.x, position.z, radius)
 
-	for _, health in ipairs(Health.Instances) do
+	for i = 1, count, 4 do
+		local health = healths[i]
 		local entity = health.Owner
 
 		if
 			entity ~= ignore and
 			not health:IsDead()
 			and
-			entity.transform and
 			(
 				actors.GetCenter(entity) - position
 			):GetLength() < radius

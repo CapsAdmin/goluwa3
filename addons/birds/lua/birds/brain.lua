@@ -2,9 +2,9 @@ local physics = import("goluwa/physics.lua")
 local usercmd = import("goluwa/network/usercmd.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local perception = import("lua/npc_perception.lua")
+local spatial = import("goluwa/entities/spatial.lua")
 local npc_motor = import("lua/npc_motor.lua")
 local Entity = import("goluwa/entities/entity.lua")
-local Nest = import("lua/components/bird_nest.lua")
 local render = RENDER_3D and import("goluwa/render/render.lua")
 local brain = {}
 local sqrt, max, min, random = math.sqrt, math.max, math.min, math.random
@@ -474,12 +474,15 @@ local function scan_food(bird, agent)
 	local best, best_score, guardian
 	local toy, toy_distance = nil, math.huge
 	bird.food_visible = false
+	local bodies, count = spatial.Gather("rigid_body", agent.x, agent.z, FOOD_RANGE)
+	local range2 = FOOD_RANGE * FOOD_RANGE
 
-	for _, rigid_body in ipairs(physics.QueryBodiesInRadius(Vec3(agent.x, agent.y, agent.z), FOOD_RANGE, bird.bodies)) do
+	for i = 1, count, 4 do
+		local rigid_body = bodies[i]
 		local entity = rigid_body.Owner
 
 		if
-			entity:IsValid() and
+			distance2(bodies[i + 1], bodies[i + 2], bodies[i + 3], agent.x, agent.y, agent.z) <= range2 and
 			rigid_body:IsDynamic() and
 			not entity.bird and
 			(
@@ -2455,14 +2458,10 @@ local function nest_site(bird, agent)
 
 		if site and perch.y - bird.ground_y > 1.2 and not perch_taken(bird, perch) then
 			local free = true
+			local nests, count = spatial.Gather("bird_nest", site.x, site.z, bird.species.NestSpacing)
 
-			for _, nest in ipairs(Nest.Instances) do
-				local p = nest:GetPosition()
-
-				if
-					flat_distance(p.x, p.z, site.x, site.z) < bird.species.NestSpacing and
-					math.abs(p.y - site.y) < 1
-				then
+			for i = 1, count, 4 do
+				if math.abs(nests[i + 2] - site.y) < 1 then
 					free = false
 
 					break
@@ -3449,7 +3448,7 @@ function brain.Init(bird, agent)
 	local traits = bird:GetTraits()
 	local position = bird:GetPosition()
 	bird.brain_ready = true
-	bird.kin, bird.humans, bird.bodies = {}, {}, {}
+	bird.kin, bird.humans = {}, {}
 	bird.perches = {}
 	bird.chicks = {}
 	bird.thirst = randomf(0, 0.4)
@@ -3513,9 +3512,13 @@ function brain.Init(bird, agent)
 		bird.flightless = true
 		bird.clumsy = 0.35 - 0.2 * traits.age / bird.species.body.ChickAge
 		local best, nearest = nil, 30
+		local nests, count = spatial.Gather("bird_nest", position.x, position.z, nearest)
 
-		for _, nest in ipairs(Nest.Instances) do
-			local distance = nest:GetPosition():Distance(position)
+		for i = 1, count, 4 do
+			local nest = nests[i]
+			local distance = sqrt(
+				distance2(nests[i + 1], nests[i + 2], nests[i + 3], position.x, position.y, position.z)
+			)
 
 			if nest.Mother:IsValid() and distance < nearest then
 				best, nearest = nest, distance

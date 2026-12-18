@@ -5,6 +5,8 @@ local Entity = import("goluwa/entities/entity.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local render = RENDER_3D and import("goluwa/render/render.lua")
 local META = objects.CreateTemplate("bird_nest")
+-- found by where it is through goluwa/entities/spatial.lua
+META.SpatialIndexed = true
 META.Network = {
 	Progress = {"number", 0.2, "reliable"},
 	Eggs = {"number", 0.2, "reliable"},
