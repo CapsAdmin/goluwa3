@@ -33,7 +33,7 @@ local bend_triangles = pvars.Setup2{
 	key = "r_rt_deform_triangles",
 	default = 262144,
 	integer = true,
-	help = "triangles of deformed copies each mesh the wind moves may have in the ray traced scene (a small mesh gets more copies than a large one), given to its instances within r_rt_deform_distance in no particular order. instances past the copies are traced at rest. copies are made as instances ask for them, and as many as asked are deformed and refit every frame",
+	help = "triangles of deformed copies each mesh the wind moves may have in the ray traced scene (a small mesh gets more copies than a large one), given to its nearest instances within r_rt_deform_distance: when more ask than it has, its reach shrinks until no more do, and farther instances are traced at rest. copies are made as instances ask for them, and as many as asked are deformed and refit every frame",
 }
 pvars.EndGroup()
 local MAX_JOBS = 4096
@@ -62,6 +62,7 @@ local Pool = ffi.typeof(
 	uint32_t first_slot;
 	uint32_t used;
 	float motion;
+	float reach;
 	uint32_t vertex_count;
 	uint32_t source[2];
 	uint32_t remap[2];
@@ -96,6 +97,7 @@ local BEND_POOL_GLSL = [[
 		uint first_slot;
 		uint used;
 		float motion;
+		float reach;
 		uint vertex_count;
 		uint2 source;
 		uint2 remap;
@@ -310,6 +312,14 @@ end
 
 local BufferCopy = ffi.typeof("$[1]", vulkan.vk.VkBufferCopy)
 local READBACK_RING = 4
+-- a pool asked for more copies than it has gives them to its nearest instances: its reach shrinks until no more ask
+-- than it has, the rest are traced at rest. Copies given in the gpu's order instead go to other instances every
+-- frame, which flickers between bent and resting in shadows and reflections. It grows back slowly once few ask, and
+-- changes at most once a readback round trip, since the counts it acts on are that late
+local REACH_SHRINK = 0.9
+local REACH_GROW = 1.05
+local REACH_SPARE = 0.6
+local NO_REACH = 1e9
 local counters_buffer, readback_buffer, readback
 local readback_copy = BufferCopy()
 local active = {}
@@ -382,7 +392,7 @@ function deformed_copies.GetAssignGLSL(pools_binding, slots_binding, counters_bi
 			bend_pool_animation a = bend_pools[pool].animation;
 			bool moves = a.MainBending > 0.0 || (a.DetailBending != 0 && a.BendSpeed > 0.0) || (a.PushBending > 0.0 && pushing) || a.SnowSag > 0.0;
 
-			float range = moves ? min(max_range, bend_pools[pool].motion * pixel_scale) : 0.0;
+			float range = moves ? min(min(max_range, bend_pools[pool].motion * pixel_scale), bend_pools[pool].reach) : 0.0;
 
 			if (range <= 0.0 || distance_to_camera > range) return 0ul;
 
@@ -439,6 +449,9 @@ function deformed_copies.GetPool(mesh_row, material, polygon, max_copies)
 	local row = pools:Get()[pool.id]
 	row.first_slot = pool.first
 	row.used = 0
+	row.reach = NO_REACH
+	pool.reach = NO_REACH
+	pool.reach_frame = 0
 	row.vertex_count = mesh.vertex_count
 	pools:Touch(pool.id)
 	pool_keys[mesh_row] = by_material or {}
@@ -451,6 +464,17 @@ function deformed_copies.GetPool(mesh_row, material, polygon, max_copies)
 	if deformed_clusters.IsEnabled() then unclustered[#unclustered + 1] = pool end
 
 	return pool
+end
+
+-- the live pools, with what the gpu asked of each (wanted), how many copies it has (used of copies) and its reach
+function deformed_copies.DebugPools()
+	local out = {}
+
+	for pool in pairs(active) do
+		out[#out + 1] = pool
+	end
+
+	return out
 end
 
 function deformed_copies.RefPool(pool)
@@ -556,12 +580,30 @@ function deformed_copies.Prepare(cmd)
 	for id = 1, pools.count - 1 do
 		local pool = pools_by_id[id]
 
-		if pool and (asked[id] > 0 or pool.used > 0) then
+		if pool and (asked[id] > 0 or pool.used > 0 or pool.reach < NO_REACH) then
 			local wanted = asked[id]
+			pool.wanted = wanted
 			-- the asked count arrives frames late, so a pool keeps spare copies for instances coming into range, never more than it has instances
 			local limit = pool.part.produced_refs > 0 and
 				pool.copies or
 				math.min(pool.copies, pool.part.refs)
+			local frame = system.GetFrameNumber()
+
+			if frame - pool.reach_frame > READBACK_RING then
+				if wanted > limit then
+					-- instances stand about evenly over the ground, so their count goes with the reach squared
+					local pixel_scale, distance = deformed_copies.GetAssignConstants()
+					local reach = math.min(pool.reach, distance, pool_rows[id].motion * pixel_scale)
+					pool.reach = reach * math.sqrt(limit / wanted) * REACH_SHRINK
+					pool.reach_frame = frame
+				elseif pool.reach < NO_REACH and wanted < limit * REACH_SPARE then
+					pool.reach = pool.reach * REACH_GROW
+					pool.reach_frame = frame
+
+					if pool.reach >= max_distance:Get() then pool.reach = NO_REACH end
+				end
+			end
+
 			local variant = pool.trace_row ~= pool.row and meshes.GetRecord(pool.trace_row)
 			local omm = variant and variant.omm.micromap and variant.omm or nil
 			local records = pool.records
@@ -638,6 +680,7 @@ function deformed_copies.Prepare(cmd)
 			end
 
 			row.used = pool.used
+			row.reach = pool.reach
 			ffi.cast(uint64_ptr, row.source)[0] = mesh_rows[pool.row].vertex_address
 			pools:Touch(id)
 
