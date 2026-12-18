@@ -32,13 +32,15 @@ end
 medium_surface.block.Write = medium_surface.WriteBlock
 
 local function number(n)
-	return string.format("%.9g", n):find("[%.e]") and string.format("%.9g", n) or string.format("%.1f", n)
+	return string.format("%.9g", n):find("[%.e]") and
+		string.format("%.9g", n) or
+		string.format("%.1f", n)
 end
 
 function medium_surface.GetGLSL(block_name)
 	return wind_field.GetGLSL() .. (
-		(
-			"static const float MEDIUM_SURFACE_GRAVITY = " .. water.GRAVITY .. ";\nstatic const int MEDIUM_SURFACE_OCTAVES = " .. medium_surface.OCTAVES .. [=[;
+			(
+				"static const float MEDIUM_SURFACE_GRAVITY = " .. water.GRAVITY .. ";\nstatic const int MEDIUM_SURFACE_OCTAVES = " .. medium_surface.OCTAVES .. [=[;
 static const float MEDIUM_SURFACE_LIFETIME = 10.0;
 static const float MEDIUM_SURFACE_UPWIND_SHARE = 0.5;
 // of the ripples the wind raises, the share running against it
@@ -114,6 +116,19 @@ float medium_surface_octave_variance(float speed) {
 	return onset * (0.003 + 0.00512 * speed) / octaves;
 }
 
+// water.GetRipplePeakVariance
+float medium_surface_peak_variance(float speed, float wavelength, float saturated) {
+	if (saturated <= 0.0) return 0.0;
+
+	float g = MEDIUM_SURFACE_GRAVITY;
+	float onset = smoothstep(]=] .. number(water.RIPPLE_ONSET[1]) .. ", " .. number(water.RIPPLE_ONSET[2]) .. [=[, speed);
+	float peak = sqrt(g / (6.28318530718 * wavelength)) * speed / g;
+	float fetch = pow(peak / ]=] .. number(water.FETCH_PEAK[1]) .. [=[, ]=] .. number(1 / water.FETCH_PEAK[2]) .. [=[);
+	float energy = min(]=] .. number(water.FETCH_ENERGY) .. [=[ * fetch, ]=] .. number(water.FULLY_DEVELOPED_ENERGY) .. [=[) * pow(speed, 4.0) / (g * g) * onset;
+	float k = 6.28318530718 / wavelength;
+	return max(energy * k * k / ]=] .. number(water.OCTAVE_SQUARE_SHARE) .. [=[ - saturated * ]=] .. number(0.25 + 0.0625 + 0.015625) .. [=[, saturated);
+}
+
 // the ripples the world's wind raises on a water volume, wavelength the longest of them (from the volume's fetch) and
 // scale how much of them it takes. They follow the wind here, its gusts and swirls: the short ones build up and die
 // down within moments of it, the long ones take the wind over a longer while, so they follow its mean more. In light
@@ -133,14 +148,18 @@ float medium_surface_wind_ripples(float scale, float wavelength, float2 flow, fl
 		variance[o] = medium_surface_octave_variance(lerp(speed, local_speed, RESPONSE[o])) * scale;
 	}
 
+	// the longest are the fetch limited peak, steeper than the saturated slope
+	float peak_speed = lerp(speed, local_speed, RESPONSE[0]);
+	variance[0] = medium_surface_peak_variance(peak_speed, wavelength, medium_surface_octave_variance(peak_speed)) * scale;
+
 	float lost = medium_surface_ripples(world_xz, footprint, mean.xz / speed, flow, variance, wavelength, MEDIUM_SURFACE_WIND_UPWIND_SHARE, MEDIUM_SURFACE_LIFETIME, grad, hess);
 	// the octaves finer than the drawn ones, down to the capillary ripples, are roughness
 	float finer = max(log2(wavelength * exp2(-float(MEDIUM_SURFACE_OCTAVES)) / ]=] .. number(water.RIPPLE_SHORTEST) .. [=[), 0.0);
 	return lost + variance[MEDIUM_SURFACE_OCTAVES - 1] * finer;
 }
 ]=]
-		):gsub("%$B", block_name)
-	)
+			):gsub("%$B", block_name)
+		)
 end
 
 function medium_surface.GetCausticGLSL(block_name, options)

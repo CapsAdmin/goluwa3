@@ -475,11 +475,22 @@ end
 -- The waves the wind raises on a water volume. Its ripples are as rough as the open sea's in the same wind (Cox and
 -- Munk's mean square slope), shared evenly over the octaves the sea would have between its peak and capillary
 -- ripples, since the short waves are saturated and do not depend on fetch. Below about a metre a second the wind raises
--- no ripples at all, so the water is still in a calm. How long the longest of them are does depend on how far the wind
--- has blown over the water (JONSWAP's fetch limited peak), up to the sea's peak once it is fully developed.
+-- no ripples at all, so the water is still in a calm. How long the longest of them are and how much they hold does
+-- depend on how far the wind has blown over the water, up to the sea's once it is fully developed: the peak follows
+-- Kahma and Calkoen's growth law, fitted down to short fetches (JONSWAP's, fitted to kilometres, gives a pond waves
+-- of half the length), and the longest octave holds at least the energy of JONSWAP's growth law at it, as young waves
+-- are steeper than the saturated slope. All of it is for the wind 10 m above the water
 water.RIPPLE_ONSET = {0.7, 2.0}
 water.RIPPLE_SHORTEST = 0.01
 water.RIPPLE_LONGEST_MIN = 0.03
+-- f_p U / g = FETCH_PEAK[1] * (g F / U^2) ^ FETCH_PEAK[2], Kahma and Calkoen (1992)
+water.FETCH_PEAK = {2.18, -0.27}
+-- g^2 variance / U^4 = FETCH_ENERGY * g F / U^2 (JONSWAP), up to the fully developed sea's (Pierson-Moskowitz,
+-- significant height 0.21 U^2 / g)
+water.FETCH_ENERGY = 1.6e-7
+water.FULLY_DEVELOPED_ENERGY = (0.21 / 4) ^ 2
+-- the mean of (length / longest)^2 over the waves of an octave, drawn evenly in log length
+water.OCTAVE_SQUARE_SHARE = 0.75 / (2 * math.log(2))
 
 -- slope variance of each octave of ripples in wind of this speed
 function water.GetRippleOctaveVariance(speed)
@@ -496,8 +507,39 @@ function water.GetFetchWavelength(speed, fetch)
 	if speed <= 0 or fetch <= 0 then return water.RIPPLE_LONGEST_MIN end
 
 	local g = water.GRAVITY
-	local frequency = math.max(3.5 * g / speed * (g * fetch / (speed * speed)) ^ -0.33, 0.136 * g / speed)
+	local frequency = math.max(
+		water.FETCH_PEAK[1] * g / speed * (
+				g * fetch / (
+					speed * speed
+				)
+			) ^ water.FETCH_PEAK[2],
+		0.136 * g / speed
+	)
 	return math.max(g / (2 * math.pi * frequency * frequency), water.RIPPLE_LONGEST_MIN)
+end
+
+-- slope variance of the longest octave of ripples, whose wavelength the fetch set: the energy of waves that long in
+-- wind of this speed, less what the shorter octaves hold, and no less than the saturated slope
+function water.GetRipplePeakVariance(speed, wavelength)
+	local saturated = water.GetRippleOctaveVariance(speed)
+
+	if saturated <= 0 then return 0 end
+
+	local g = water.GRAVITY
+	local onset = math.smoothstep(water.RIPPLE_ONSET[1], water.RIPPLE_ONSET[2], speed)
+	local peak = math.sqrt(g / (2 * math.pi * wavelength)) * speed / g
+	local fetch = (peak / water.FETCH_PEAK[1]) ^ (1 / water.FETCH_PEAK[2])
+	local energy = math.min(water.FETCH_ENERGY * fetch, water.FULLY_DEVELOPED_ENERGY) * speed ^ 4 / (
+			g * g
+		) * onset
+	local k = 2 * math.pi / wavelength
+	local shorter = 0
+
+	for octave = 1, water.DETAIL_OCTAVES - 1 do
+		shorter = shorter + 0.25 ^ octave
+	end
+
+	return math.max(energy * k * k / water.OCTAVE_SQUARE_SHARE - saturated * shorter, saturated)
 end
 
 -- how far wind blowing along (dir_x, dir_z) in a box's own frame crosses it, the box half extents half_x, half_z
@@ -510,9 +552,13 @@ end
 -- a bound on how far the ripples raise or lower the surface, for wind of this mean speed: gusts reach about twice it
 function water.GetRippleHeightBound(speed, wavelength, scale)
 	local variance = water.GetRippleOctaveVariance(speed * 2) * scale
-	local height = 0
+	local height = water.GetRipplePeakVariance(speed * 2, wavelength) * scale * (
+			wavelength / (
+				2 * math.pi
+			)
+		) ^ 2
 
-	for octave = 0, water.DETAIL_OCTAVES - 1 do
+	for octave = 1, water.DETAIL_OCTAVES - 1 do
 		local length = wavelength * 0.5 ^ octave
 		height = height + variance * (length / (2 * math.pi)) ^ 2
 	end
