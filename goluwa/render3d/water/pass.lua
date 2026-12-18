@@ -1338,7 +1338,10 @@ list.insert(
 
 			]] .. nearshore_world.GetGLSL("water_data") .. breaker_lip.GetGLSL("water_data") .. surf_mist.GetGLSL("water_data") .. [[
 
-			float4 get_wave_data(float2 world_xz, float footprint, out float resolved_variance) {
+			// rings: whether the surface simulation near the shore gets the rings of bodies in the water, which the wave textures
+			// carry and the simulation does not. They cost a walk of every live source, so only the surface's own shading asks
+			// for them: the light under it (shafts, caustics, the sun's way down) and the march for the surface go without
+			float4 get_wave_data(float2 world_xz, float footprint, bool rings, out float resolved_variance) {
 				float4 data = float4(0.0);
 				resolved_variance = 0.0;
 				if (!water_feature(WATER_WAVES)) return data;
@@ -1373,8 +1376,7 @@ list.insert(
 					data = lerp(data, float4(surface.x, surface.y, surface.z, 0.0), near);
 					resolved_variance *= 1.0 - near;
 
-					// the rings of bodies in the water, which the wave textures carry and the simulation does not
-					if (water_data.impacts != 0) {
+					if (rings && water_data.impacts != 0) {
 						float2 ring_slope;
 						float crest;
 						float ring = water_impacts(world_xz, true, 0.0, float2(]] .. NEAR_TEXEL_SIZE .. [[, 0.0), ring_slope, crest);
@@ -1387,7 +1389,7 @@ list.insert(
 
 			float get_water_surface_height(float2 world_xz) {
 				float variance;
-				return water_data.ocean_level - planet_drop(world_xz) + get_wave_data(world_xz, 0.0, variance).r;
+				return water_data.ocean_level - planet_drop(world_xz) + get_wave_data(world_xz, 0.0, false, variance).r;
 			}
 
 			float sea_noise(float2 p, float seed) {
@@ -2100,7 +2102,7 @@ list.insert(
 						lost = get_volume_ripples(w.volume, target, filter_size, false, grad, hess);
 					} else {
 						float resolved;
-						grad = get_wave_data(target, filter_size, resolved).gb;
+						grad = get_wave_data(target, filter_size, false, resolved).gb;
 						lost = max(water_data.ocean_wave_info.z - resolved, 0.0);
 					}
 
@@ -2271,8 +2273,8 @@ if (w.volume >= 0) {
 		} else {
 			float e = filter_size;
 			float variance;
-			float2 gx = get_wave_data(xz + float2(e, 0.0), filter_size, variance).gb - get_wave_data(xz - float2(e, 0.0), filter_size, variance).gb;
-			float2 gz = get_wave_data(xz + float2(0.0, e), filter_size, variance).gb - get_wave_data(xz - float2(0.0, e), filter_size, variance).gb;
+			float2 gx = get_wave_data(xz + float2(e, 0.0), filter_size, false, variance).gb - get_wave_data(xz - float2(e, 0.0), filter_size, false, variance).gb;
+			float2 gz = get_wave_data(xz + float2(0.0, e), filter_size, false, variance).gb - get_wave_data(xz - float2(0.0, e), filter_size, false, variance).gb;
 			hess = float3(gx.x, gz.y, 0.5 * (gx.y + gz.x)) / (2.0 * e);
 			if (detail) add_detail_ripples(xz, filter_size, water_data.sea_info.x, 0.0, nearshore_weight(xz), true, grad, hess);
 		}]=],
@@ -2562,7 +2564,7 @@ if (w.volume >= 0) {
 						// gets out and what the eye sees is the water's own colour, so the path is left as it was
 						float3 exit_xz = surface_pos + normalize(bent) * exit_t;
 						float variance;
-						float2 exit_slope = get_wave_data(exit_xz.xz, 0.0, variance).gb;
+						float2 exit_slope = get_wave_data(exit_xz.xz, 0.0, false, variance).gb;
 						float3 exit_up = normalize(float3(-exit_slope.x, 1.0, -exit_slope.y));
 						float3 out_dir = refract(normalize(bent), -exit_up, w.ior);
 
@@ -2936,7 +2938,7 @@ if (w.volume >= 0) {
 			void get_ocean_surface(float2 xz, float footprint, out float3 normal, out float alpha, out float fold) {
 				float3 unused_hess = float3(0.0);
 				float resolved_variance;
-				float4 wd = get_wave_data(xz, footprint, resolved_variance);
+				float4 wd = get_wave_data(xz, footprint, true, resolved_variance);
 				float2 grad = wd.gb;
 				float local_speed;
 				sea_state = get_sea_detail(xz, local_speed);
@@ -3298,7 +3300,7 @@ if (w.volume >= 0) {
 							float3 p = camera_origin + ocean_local_pos;
 							float footprint = get_pixel_footprint(surface_t, ray_dir.y);
 							float variance;
-							float4 wd = get_wave_data(p.xz, footprint, variance);
+							float4 wd = get_wave_data(p.xz, footprint, true, variance);
 							float2 grad = wd.gb;
 							add_detail_ripples(p.xz, footprint, water_data.sea_info.x, 0.0, nearshore_weight(p.xz), false, grad, unused_hess);
 							normal_up = planet_to_world(normalize(float3(-grad.x, 1.0, -grad.y)), planet_up(p));
