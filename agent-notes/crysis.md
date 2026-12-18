@@ -55,7 +55,7 @@ Warhead's ice shaders map to the engine's `medium` feature (the `ice` preset, se
 
 - Leaf back lighting follows `Vegetation.cfx`/`shadeLib.cfi`: the loader turns `BackDiffuse * BackDiffuseMultiplier / Diffuse` and the opacity map into `DiffuseTransmission`, its tint and `TransmissionTexture`.
 - Vertex colours (CGF stream 3) are R edge flutter, G branch phase, B stiffness (1 rigid), A ambient occlusion. A cgf without a colour stream is given "held still" values, since zeros read as fully flexible. `BendHeight` is shared by all submeshes of a cgf so trunk and leaves bend together.
-- Bending (`deformation.lua`) is based on CE2's `_DetailBending` with deliberate differences; see [foliage.md](foliage.md) for the shared wind rules. Tune `BEND_PER_HEIGHT` before touching the shader.
+- Bending (`deformation.lua`) is based on CE2's `_DetailBending` with deliberate differences; see [foliage.md](foliage.md) for the shared wind rules. Tune `BEND_PER_HEIGHT` before touching the shader. The levels' per prototype `Bending` is not used as authored (the same model has 0, 0.2 or 1 on different levels, tuned to CryEngine's wind): `crysis_loader/bending.lua` keeps a 0 (what should not sway) and otherwise gives grass and ground plants 3 and the rest 1, the flexibility the procedural foliage uses; `GRASS` materials get 3 too.
 - Painted vegetation is drawn by scatter as placed instances, one `scatter_placements` entity per prototype, never one entity per instance (see [scatter.md](scatter.md)). "Fit to Terrain" is scatter `conform`. Procedural scatter is off on Cry terrain layers.
 
 ## Characters

@@ -1,6 +1,7 @@
 local codec = import("goluwa/codec.lua")
 local vfs = import("goluwa/vfs.lua")
 local xml = import("goluwa/codecs/xml.lua")
+local level_bending = import("lua/crysis_loader/bending.lua")
 local file_path = import("goluwa/filesystem/path.lua")
 local Texture = import("goluwa/render/texture.lua")
 local Color = import("goluwa/structs/color.lua")
@@ -380,7 +381,8 @@ local function apply_cry_material_node(self, material_node, material_path)
 	end
 
 	if shader == "Vegetation" then
-		self:SetBending(1)
+		-- how flexible the plant is (deformation.lua): grass like the procedural small plants, the rest like a tree
+		self:SetBending(has_gen("GRASS") and level_bending.GRASS or level_bending.WOODY)
 
 		if has_gen("DETAIL_BENDING") then
 			if has_gen("GRASS") then

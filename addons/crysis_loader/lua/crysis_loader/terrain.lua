@@ -1,4 +1,5 @@
 local mtl_material = import("lua/crysis_loader/mtl_material.lua")
+local cry_bending = import("lua/crysis_loader/bending.lua")
 local Color = import("goluwa/structs/color.lua")
 local Texture = import("goluwa/render/texture.lua")
 local pvars = import("goluwa/cli/pvars.lua")
@@ -314,7 +315,7 @@ function terrain.ApplyVegetationMaterialState(level_data)
 	for _, prototype in ipairs(prototypes.list) do
 		for _, material_path in ipairs(prototype.material_paths) do
 			for _, material in ipairs(mtl_material.FromCryMTLList(material_path)) do
-				material:SetBending(prototype.bending)
+				material:SetBending(cry_bending.FromLevel(prototype))
 			end
 		end
 	end

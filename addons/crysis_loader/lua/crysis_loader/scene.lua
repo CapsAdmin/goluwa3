@@ -1,4 +1,5 @@
 local ffi = require("ffi")
+local cry_bending = import("lua/crysis_loader/bending.lua")
 local level = import("lua/crysis_loader/level.lua")
 local ambience = import("lua/crysis_loader/ambience.lua")
 local units = import("lua/crysis_loader/units.lua")
@@ -73,7 +74,6 @@ local function build_atmosphere_record(data)
 
 	if has_ocean and editor_level and editor_level.ocean then
 		local ocean = editor_level.ocean
-
 		local medium = cry_water.GetOceanMedium(ocean.fog_color, ocean.fog_color_multiplier, ocean.fog_density)
 		local wind = units.ToEngine(Vec3(-math.cos(ocean.wind_direction), -math.sin(ocean.wind_direction), 0))
 		local wind_direction = math.deg(math.atan2(wind.z, wind.x))
@@ -401,7 +401,7 @@ function cry_scene.Translate(data, level_name, level_path, options)
 					scatter_placements = {
 						Model = prototype.model_path,
 						MaterialOverride = prototype.material_path or "",
-						Bending = prototype.bending or 0,
+						Bending = cry_bending.FromLevel(prototype),
 						Billboard = prototype.use_sprites == true,
 						Conform = prototype.fit_to_terrain == true,
 						Records = ffi.string(records, ffi.sizeof(Record) * #group.entries),

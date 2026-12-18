@@ -97,6 +97,9 @@ do
 	local DETAIL_SPEED = 0.3
 	local BEND_PER_HEIGHT = 0.25
 	local MAX_BENDING = 7
+	-- the wind where the lean of a plant of Bending 1 (a tree) is half way to its most; a material's Bending is how
+	-- flexible it is: it divides this speed and multiplies how far the plant can lean, so grass and herbs (about 3)
+	-- lean well over in a breeze that hardly moves a tree
 	local BENDING_SPEED = 22
 	local LEAN_EXPONENT = 1.6
 	-- a plant feels the wind at about two thirds of its height; one without a height (leaf cards) at this height
@@ -180,15 +183,16 @@ do
 		local detail_speed = DETAIL_SPEED * wind_length * MAX_DETAIL_BENDING / (
 				MAX_DETAIL_BENDING + wind_length
 			)
+		local flex = material:GetBending()
 		local lean = (
-				math.sqrt(mean_x * mean_x + mean_y * mean_y + mean_z * mean_z) / BENDING_SPEED
+				math.sqrt(mean_x * mean_x + mean_y * mean_y + mean_z * mean_z) * flex / BENDING_SPEED
 			) ^ LEAN_EXPONENT
 		local bending = MAX_BENDING * lean / (1 + lean)
 		block.Time = atmosphere.GetWindTime()
 		block.PrevTime = atmosphere.GetPreviousWindTime()
 		block.DetailTime = atmosphere.GetWindDetailTime()
 		block.PrevDetailTime = atmosphere.GetPreviousWindDetailTime()
-		block.MainBending = height > 0 and bending * material:GetBending() * height * BEND_PER_HEIGHT or 0
+		block.MainBending = height > 0 and bending * flex * height * BEND_PER_HEIGHT or 0
 		block.BendHeight = height
 		block.BendSpeed = detail_speed
 		block.BendDirection[0] = wind_length > 0 and wind_x / wind_length or 1
