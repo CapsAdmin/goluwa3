@@ -1,5 +1,5 @@
 local npc_motor = import("lua/npc_motor.lua")
-local swim = {Aquatic = true, CruiseFraction = 0.5}
+local swim = {Aquatic = true, Medium = "water", CruiseFraction = 0.5}
 local LOOK_AHEAD = 1
 local PROBE_DISTANCE = 2
 local OBSTACLE_WEIGHT = 10

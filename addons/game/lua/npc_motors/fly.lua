@@ -1,5 +1,5 @@
 local npc_motor = import("lua/npc_motor.lua")
-local fly = {CruiseFraction = 0.5}
+local fly = {Medium = "air", CruiseFraction = 0.5}
 local PROBE_INTERVAL = 0.2
 local PROBE_DISTANCE = 10
 local GROUND_INTERVAL = 0.5

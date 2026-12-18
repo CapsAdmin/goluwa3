@@ -4,7 +4,7 @@ local npc_motor = import("lua/npc_motor.lua")
 -- by FlyDamping. A ragdoll is pulled only by the parts whose bone names match a pattern in PullParts (as if dragged
 -- by its head and hands), with the force that moves all of it, and its joints bring the rest; with no PullParts, or
 -- none that match, every part is pushed. Once the npc dies it falls
-local hover = {Physical = true, CruiseFraction = 0}
+local hover = {Physical = true, Medium = "air", CruiseFraction = 0}
 local impulse = Vec3()
 
 function hover.Place(definition, origin, radius)
