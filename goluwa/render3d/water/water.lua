@@ -8,7 +8,6 @@ local media = import("goluwa/render3d/media/media.lua")
 local ocean = import("goluwa/physics/ocean.lua")
 local water = {}
 water.GRAVITY = 9.81
-water.DETAIL_OCTAVES = 4
 water.MAX_VOLUMES = 64
 water.WAVE_TEXELS_PER_WAVELENGTH = 3
 water.NEAR_TEXEL_SIZE = 64 * 2 / 512
@@ -16,12 +15,10 @@ water.WAVE_PERIOD = ocean.WAVE_PERIOD
 water.ocean = {
 	WindSpeed = 7,
 	WindDirection = 30,
-	WindFromClimate = false,
+	WindFromClimate = true,
 	WindOffset = 0,
 	Choppiness = 1.1,
-	RippleStrength = 0.5,
-	RippleScale = 10,
-	RippleLifetime = 5,
+	RippleStrength = 1,
 	Development = 1,
 	SwellHeight = 0.35,
 	SwellWavelength = 140,
@@ -49,14 +46,29 @@ local function apply_ocean_params(params)
 	end
 end
 
+-- the sea follows the world's wind unless told otherwise: setting its wind without saying whether it follows sets it
+-- apart from the world's
+local function override_wind(params)
+	if
+		params.WindFromClimate == nil and
+		(
+			params.WindSpeed ~= nil or
+			params.WindDirection ~= nil
+		)
+	then
+		water.ocean.WindFromClimate = false
+	end
+end
+
 function water.SetOcean(params)
+	override_wind(params)
 	apply_ocean_params(params)
 	building_thread = nil
 	water.ocean_waves = nil
 	event.Call("OceanChanged")
 end
 
-function water.SetOceanGradually(params)
+local function set_ocean_gradually(params)
 	apply_ocean_params(params)
 	event.Call("OceanChanged")
 
@@ -65,6 +77,11 @@ function water.SetOceanGradually(params)
 	building_thread = coroutine.create(function()
 		water.BuildOceanWaves()
 	end)
+end
+
+function water.SetOceanGradually(params)
+	override_wind(params)
+	set_ocean_gradually(params)
 end
 
 function water.GetOcean()
@@ -139,8 +156,26 @@ water.FFT_BAND_WAVELENGTHS = {
 	water.NEAR_TEXEL_SIZE * water.WAVE_TEXELS_PER_WAVELENGTH,
 }
 water.PHYSICS_WAVES = 128
-water.RIPPLE_WAVELENGTH = 0.06
 water.spectrum_version = 0
+-- The ripples, the wind waves from RIPPLE_LONGEST down to the capillary ripples of about a centimetre, are the same for
+-- all water: eight octaves in four textures of two octaves each, made once with the saturated spectrum (equal slope in each octave) and a unit
+-- slope variance in each octave, along +x. Each body draws them turned to its wind, each octave scaled by its own
+-- gain: the sea from its spectrum, a water volume from its fetch, both by the wind and surface film where they are.
+-- The sizes are no multiples of each other, so that the textures do not repeat together
+water.RIPPLE_LONGEST = water.FFT_BAND_WAVELENGTHS[2]
+water.RIPPLE_OCTAVES = 8
+water.RIPPLE_CASCADES = {{size = 41.3}, {size = 9.71}, {size = 2.37}, {size = 0.587}}
+-- the sea's own textures hold the waves down to its third band, the ripple octaves from this one on are drawn over them
+water.OCEAN_RIPPLE_OCTAVE = math.floor(math.log(water.RIPPLE_LONGEST / water.FFT_BAND_WAVELENGTHS[3], 2) + 0.5)
+assert(
+	water.RIPPLE_LONGEST * 0.5 ^ water.OCEAN_RIPPLE_OCTAVE == water.FFT_BAND_WAVELENGTHS[3]
+)
+assert(#water.RIPPLE_CASCADES * 2 == water.RIPPLE_OCTAVES)
+
+-- the longest wavelength of a ripple octave, counted from 0
+function water.GetRippleOctaveWavelength(octave)
+	return water.RIPPLE_LONGEST * 0.5 ^ octave
+end
 
 do
 	local PI = math.pi
@@ -245,6 +280,93 @@ do
 		return variance
 	end
 
+	local RIPPLE_SEED = 7331
+	local SURFACE_TENSION = 0.074e-3
+
+	-- the unit ripple textures' spectra (see RIPPLE_CASCADES): the modes of a texture's first octave have a positive
+	-- omega index, those of its second a negative one, as the two are drawn as the real and imaginary parts of one field
+	function water.GetRippleWaves()
+		if water.ripple_waves then return water.ripple_waves end
+
+		local g = water.GRAVITY
+		local cascades = {}
+		local octave_of = ffi.new("int8_t[?]", N * N)
+		-- its own, as the sea's may be half built in its coroutine
+		local ripple_re = ffi.new("double[?]", N * N)
+		local ripple_im = ffi.new("double[?]", N * N)
+
+		for cascade_index, cascade in ipairs(water.RIPPLE_CASCADES) do
+			local dk = 2 * PI / cascade.size
+			local longest = water.GetRippleOctaveWavelength((cascade_index - 1) * 2)
+			local k_edges = {2 * PI / longest, 4 * PI / longest, 8 * PI / longest}
+			assert(k_edges[3] < PI * N / cascade.size * 0.5, "ripple cascade too coarse for its octaves")
+			local h0 = ffi.new("float[?]", N * N * 4)
+			local omega_index = ffi.new("float[?]", N * N)
+			local sums = {0, 0}
+
+			for r = 0, N - 1 do
+				local m = r < N / 2 and r or r - N
+
+				for u = 0, N - 1 do
+					local n = u < N / 2 and u or u - N
+					local kx, kz = n * dk, m * dk
+					local k = math.sqrt(kx * kx + kz * kz)
+					local index = r * N + u
+					local octave = k > k_edges[1] and
+						k <= k_edges[2] and
+						1 or
+						k > k_edges[2] and
+						k <= k_edges[3] and
+						2 or
+						0
+					octave_of[index] = octave
+					ripple_re[index] = 0
+					ripple_im[index] = 0
+
+					if octave > 0 then
+						-- short waves spread wider around the wind than long ones, a few run against it
+						local global_octave = (cascade_index - 1) * 2 + octave - 1
+						local spread = 4 - 3 * global_octave / (water.RIPPLE_OCTAVES - 1)
+						local angle = math.atan2(kz, kx)
+						local directional = math.abs(math.cos(angle / 2)) ^ (2 * spread) + 0.04
+						local deviation = math.sqrt(k ^ -4 * directional) * dk
+						local re, im = gaussians(RIPPLE_SEED, cascade_index, u, r)
+						re, im = re * deviation / math.sqrt(2), im * deviation / math.sqrt(2)
+						ripple_re[index] = re
+						ripple_im[index] = im
+						local omega = math.sqrt(g * k + SURFACE_TENSION * k * k * k)
+						local j = math.max(math.round(omega / BASE_OMEGA), 1)
+						omega_index[index] = octave == 1 and j or -j
+						sums[octave] = sums[octave] + 2 * (re * re + im * im) * k * k
+					end
+				end
+			end
+
+			local scale = {1 / math.sqrt(sums[1]), 1 / math.sqrt(sums[2])}
+
+			for r = 0, N - 1 do
+				for u = 0, N - 1 do
+					local index = r * N + u
+					local octave = octave_of[index]
+
+					if octave > 0 then
+						local partner = ((N - r) % N) * N + (N - u) % N
+						local s = scale[octave]
+						h0[index * 4] = ripple_re[index] * s
+						h0[index * 4 + 1] = ripple_im[index] * s
+						h0[index * 4 + 2] = ripple_re[partner] * s
+						h0[index * 4 + 3] = ripple_im[partner] * s
+					end
+				end
+			end
+
+			cascades[cascade_index] = {h0 = h0, omega_index = omega_index}
+		end
+
+		water.ripple_waves = {cascades = cascades}
+		return water.ripple_waves
+	end
+
 	function water.BuildOceanWaves()
 		local params = water.ocean
 		local g = water.GRAVITY
@@ -256,7 +378,7 @@ do
 		local omega_from = peak_omega * 0.6
 		local energy = development * wind_sea
 		local wind_angle = math.rad(params.WindDirection)
-		local waves = {wind_angle = wind_angle, detail_wavelength = water.FFT_BAND_WAVELENGTHS[3]}
+		local waves = {wind_angle = wind_angle}
 
 		function waves.wind_spectrum(k)
 			local omega = math.sqrt(g * k)
@@ -454,7 +576,15 @@ do
 		local swell_dominates = swell_sigma > 0.21 * wind * wind / g / 4 * math.sqrt(energy)
 		waves.dominant_angle = swell_dominates and swell_angle or wind_angle
 		waves.dominant_wavelength = swell_dominates and 2 * PI / swell_k or 2 * PI * g / (peak_omega * peak_omega)
-		waves.detail_slope_variance = slope_variance_between(waves, band_edges[3], 2 * PI / water.RIPPLE_WAVELENGTH)
+		-- the slope variance of each ripple octave, from the sea's own spectrum
+		waves.ripple_variance = {}
+
+		-- (the octaves the sea's textures hold as well are drawn where the surf simulation stands in for them)
+		for octave = 0, water.RIPPLE_OCTAVES - 1 do
+			local longest = water.GetRippleOctaveWavelength(octave)
+			waves.ripple_variance[octave] = slope_variance_between(waves, 2 * PI / longest, 4 * PI / longest)
+		end
+
 		water.spectrum_version = water.spectrum_version + 1
 		water.ocean_waves = waves
 		return waves
@@ -491,10 +621,29 @@ water.FETCH_ENERGY = 1.6e-7
 water.FULLY_DEVELOPED_ENERGY = (0.21 / 4) ^ 2
 -- the mean of (length / longest)^2 over the waves of an octave, drawn evenly in log length
 water.OCTAVE_SQUARE_SHARE = 0.75 / (2 * math.log(2))
+-- A surface film (oil, pollen, the slicks of calm water) damps the shortest ripples most, and holds them down until the
+-- wind is stronger, by RIPPLE_FILM_ONSET_SHIFT m/s where it is thickest. The weights are how much each octave feels it
+water.RIPPLE_FILM_ONSET_SHIFT = 2.5
+water.RIPPLE_FILM_DAMPING = 0.6
+water.RIPPLE_FILM_WEIGHT = {0.3, 0.45, 0.6, 0.8, 1, 1, 1, 1}
+-- how far each octave follows the wind where it is rather than its mean: the short ones build up and die down within
+-- moments of a gust, the long ones take it in over a longer while
+water.RIPPLE_RESPONSE = {0.25, 0.35, 0.5, 0.7, 0.9, 1, 1, 1}
+assert(
+	#water.RIPPLE_FILM_WEIGHT == water.RIPPLE_OCTAVES and
+		#water.RIPPLE_RESPONSE == water.RIPPLE_OCTAVES
+)
 
--- slope variance of each octave of ripples in wind of this speed
-function water.GetRippleOctaveVariance(speed)
-	local onset = math.smoothstep(water.RIPPLE_ONSET[1], water.RIPPLE_ONSET[2], speed)
+local function ripple_onset(speed, film)
+	local shift = film * water.RIPPLE_FILM_ONSET_SHIFT
+	return math.smoothstep(water.RIPPLE_ONSET[1] + shift, water.RIPPLE_ONSET[2] + shift, speed) * (
+			1 - water.RIPPLE_FILM_DAMPING * film
+		)
+end
+
+-- slope variance of each octave of ripples in wind of this speed, under a film this thick (0 to 1)
+function water.GetRippleOctaveVariance(speed, film)
+	local onset = ripple_onset(speed, film or 0)
 
 	if onset <= 0 then return 0 end
 
@@ -518,28 +667,53 @@ function water.GetFetchWavelength(speed, fetch)
 	return math.max(g / (2 * math.pi * frequency * frequency), water.RIPPLE_LONGEST_MIN)
 end
 
+-- what the octaves shorter than the peak take of its energy, in its octave's (length / 2 pi)^2
+water.RIPPLE_PEAK_SHORTER = 0.25 + 0.0625 + 0.015625
+
 -- slope variance of the longest octave of ripples, whose wavelength the fetch set: the energy of waves that long in
 -- wind of this speed, less what the shorter octaves hold, and no less than the saturated slope
-function water.GetRipplePeakVariance(speed, wavelength)
-	local saturated = water.GetRippleOctaveVariance(speed)
+function water.GetRipplePeakVariance(speed, wavelength, film)
+	film = film or 0
+	local saturated = water.GetRippleOctaveVariance(speed, film)
 
 	if saturated <= 0 then return 0 end
 
 	local g = water.GRAVITY
-	local onset = math.smoothstep(water.RIPPLE_ONSET[1], water.RIPPLE_ONSET[2], speed)
 	local peak = math.sqrt(g / (2 * math.pi * wavelength)) * speed / g
 	local fetch = (peak / water.FETCH_PEAK[1]) ^ (1 / water.FETCH_PEAK[2])
 	local energy = math.min(water.FETCH_ENERGY * fetch, water.FULLY_DEVELOPED_ENERGY) * speed ^ 4 / (
 			g * g
-		) * onset
+		) * ripple_onset(speed, film)
 	local k = 2 * math.pi / wavelength
-	local shorter = 0
+	return math.max(
+		energy * k * k / water.OCTAVE_SQUARE_SHARE - saturated * water.RIPPLE_PEAK_SHORTER,
+		saturated
+	)
+end
 
-	for octave = 1, water.DETAIL_OCTAVES - 1 do
-		shorter = shorter + 0.25 ^ octave
+local function overlap(a0, a1, b0, b1)
+	return math.max(math.min(a1, b1) - math.max(a0, b0), 0)
+end
+
+-- the slope variance of each ripple octave (out[0] the longest) on water whose longest waves are peak_wavelength long:
+-- the octave below the peak holds GetRipplePeakVariance, the shorter ones the saturated slope and the longer ones
+-- none, shared out over the fixed octaves by how much of each they cover in log wavelength. Waves longer than the
+-- ripples are drawn as the longest of them. Also returns the variance of the ripples finer than the octaves
+function water.GetRippleOctaveVariances(speed, peak_wavelength, scale, film, out)
+	out = out or {}
+	peak_wavelength = math.min(peak_wavelength, water.RIPPLE_LONGEST)
+	local top = math.log(peak_wavelength, 2)
+	local saturated = water.GetRippleOctaveVariance(speed, film) * scale
+	local peak = water.GetRipplePeakVariance(speed, peak_wavelength, film) * scale
+
+	for octave = 0, water.RIPPLE_OCTAVES - 1 do
+		local high = math.log(water.GetRippleOctaveWavelength(octave), 2)
+		out[octave] = peak * overlap(high - 1, high, top - 1, top) + saturated * overlap(high - 1, high, -math.huge, top - 1)
 	end
 
-	return math.max(energy * k * k / water.OCTAVE_SQUARE_SHARE - saturated * shorter, saturated)
+	local finest = math.log(water.GetRippleOctaveWavelength(water.RIPPLE_OCTAVES - 1), 2) - 1
+	return out,
+	saturated * overlap(math.log(water.RIPPLE_SHORTEST, 2), finest, -math.huge, top - 1)
 end
 
 -- how far wind blowing along (dir_x, dir_z) in a box's own frame crosses it, the box half extents half_x, half_z
@@ -550,20 +724,23 @@ function water.GetBoxFetch(dir_x, dir_z, half_x, half_z)
 end
 
 -- a bound on how far the ripples raise or lower the surface, for wind of this mean speed: gusts reach about twice it
-function water.GetRippleHeightBound(speed, wavelength, scale)
-	local variance = water.GetRippleOctaveVariance(speed * 2) * scale
-	local height = water.GetRipplePeakVariance(speed * 2, wavelength) * scale * (
-			wavelength / (
-				2 * math.pi
-			)
-		) ^ 2
+do
+	local variances = {}
 
-	for octave = 1, water.DETAIL_OCTAVES - 1 do
-		local length = wavelength * 0.5 ^ octave
-		height = height + variance * (length / (2 * math.pi)) ^ 2
+	function water.GetRippleHeightBound(speed, wavelength, scale)
+		water.GetRippleOctaveVariances(speed * 2, wavelength, scale, 0, variances)
+		local height = 0
+
+		for octave = 0, water.RIPPLE_OCTAVES - 1 do
+			height = height + variances[octave] * water.OCTAVE_SQUARE_SHARE * (
+					water.GetRippleOctaveWavelength(octave) / (
+						2 * math.pi
+					)
+				) ^ 2
+		end
+
+		return 3 * math.sqrt(height)
 	end
-
-	return 3 * math.sqrt(height)
 end
 
 do
@@ -601,7 +778,7 @@ do
 		end
 
 		followed_at = now
-		water.SetOceanGradually{WindSpeed = speed, WindDirection = direction}
+		set_ocean_gradually{WindSpeed = speed, WindDirection = direction}
 	end
 
 	local resumed_frame = -1

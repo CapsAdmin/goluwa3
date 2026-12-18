@@ -62,6 +62,44 @@ function ocean_fft.Update()
 	return t
 end
 
+-- the unit ripple textures (water.RIPPLE_CASCADES), made once: per cascade its first octave's height, its second's,
+-- then the first's slope (out[1]), the second's slope and the first's second derivatives xx, zz (out[2]), the first's
+-- xz and the second's xx, zz, xz (out[3])
+ocean_fft.ripple_textures = {}
+
+function ocean_fft.UpdateRipples()
+	local t = ocean_fft.ripple_textures
+
+	if t[1] then return t end
+
+	local waves = water.GetRippleWaves()
+
+	for i, spectrum in ipairs(waves.cascades) do
+		local name = "ripple " .. i
+		t[i] = {
+			h0 = create_texture("r32g32b32a32_sfloat", name .. " h0", spectrum.h0),
+			omega = create_texture("r32_sfloat", name .. " omega", spectrum.omega_index),
+			temp = {
+				create_texture("r32g32b32a32_sfloat", name .. " temp0"),
+				create_texture("r32g32b32a32_sfloat", name .. " temp1"),
+				create_texture("r32g32b32a32_sfloat", name .. " temp2"),
+			},
+			out = {
+				create_texture("r16g16b16a16_sfloat", name .. " heights"),
+				create_texture("r16g16b16a16_sfloat", name .. " slopes"),
+				create_texture("r16g16b16a16_sfloat", name .. " curvature"),
+			},
+		}
+	end
+
+	return t
+end
+
+-- whether the ripple textures have been drawn, so that passes that run without water find none
+function ocean_fft.HaveRipples()
+	return ocean_fft.ripples_drawn == true
+end
+
 function ocean_fft.GetGLSL(block, count)
 	local lines = {}
 

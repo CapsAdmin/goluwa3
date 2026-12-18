@@ -420,6 +420,213 @@ for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 	)
 end
 
+-- the unit ripple textures (water.RIPPLE_CASCADES): each holds two octaves as the real and imaginary parts of one
+-- inverse transform, so six fields give both octaves' heights, slopes and second derivatives
+for cascade_index, ripple_cascade in ipairs(water.RIPPLE_CASCADES) do
+	local function textures()
+		return ocean_fft.UpdateRipples()[cascade_index]
+	end
+
+	local function temp_images(access, prefix)
+		local images = {}
+
+		for i = 1, 3 do
+			images[i] = {
+				Name = prefix .. (i - 1),
+				Format = "rgba32f",
+				Access = access,
+				DstStage = "compute",
+				GetTexture = function()
+					return textures().temp[i]
+				end,
+			}
+		end
+
+		return images
+	end
+
+	local row_images = {
+		{
+			Name = "in_h0",
+			Format = "rgba32f",
+			Access = "readonly",
+			DstStage = "compute",
+			GetTexture = function()
+				return textures().h0
+			end,
+		},
+		{
+			Name = "in_omega",
+			Format = "r32f",
+			Access = "readonly",
+			DstStage = "compute",
+			GetTexture = function()
+				return textures().omega
+			end,
+		},
+	}
+	list.extend(row_images, temp_images("writeonly", "out_temp"))
+	list.insert(
+		passes,
+		{
+			Name = "ripple_fft_rows_" .. cascade_index,
+			ComputePass = true,
+			LocalSize = {x = 128, y = 1, z = 1},
+			StorageImages = row_images,
+			UniformBuffers = {
+				{
+					Name = "fft_data",
+					Block = {{"time_fraction", "float"}},
+					Write = function(self, block)
+						block.time_fraction = water.GetWaveTime() / water.WAVE_PERIOD
+						return block
+					end,
+				},
+			},
+			OnDraw = function(self, cmd, fb, frame, desc)
+				self:UploadConstants()
+				self.pipeline:DispatchForSize(cmd, 128 * water.FFT_SIZE, 1, 1, desc, self.dynamic_offsets)
+			end,
+			CustomDeclarations = [[
+																			]] .. FFT_COMMON_GLSL,
+			Shader = [[
+				static const float TILE_SIZE = ]] .. ripple_cascade.size .. [[;
+
+				float2 times_i(float2 a) {
+					return float2(-a.y, a.x);
+				}
+
+				void get_spectra(uint u, uint row, out float2 c[6]) {
+					for (int f = 0; f < 6; f++) c[f] = float2(0.0);
+					int2 id = int2(int(u), int(row));
+					float omega_index = in_omega[id].x;
+
+					if (omega_index == 0.0) return;
+
+					// the second octave's modes have a negative index
+					bool second = omega_index < 0.0;
+					float4 h0 = in_h0[id];
+					int n = int(u) - (u >= 128u ? 256 : 0);
+					int m = int(row) - (row >= 128u ? 256 : 0);
+					float2 kv = float2(float(n), float(m)) * (6.28318530718 / TILE_SIZE);
+					float phase = 6.28318530718 * frac(abs(omega_index) * fft_data.time_fraction);
+					float2 e = float2(cos(phase), sin(phase));
+					float2 h = fft_mul(h0.xy, float2(e.x, -e.y)) + fft_mul(float2(h0.z, -h0.w), e);
+					float2 ih = times_i(h);
+					float2 slope = ih * kv.x + times_i(ih * kv.y);
+					float2 xx = h * (-kv.x * kv.x);
+					float2 zz = h * (-kv.y * kv.y);
+					float2 xz = h * (-kv.x * kv.y);
+
+					if (second) {
+						c[0] = times_i(h);
+						c[2] = slope;
+						c[4] = times_i(xx);
+						c[5] = zz + times_i(xz);
+					} else {
+						c[0] = h;
+						c[1] = slope;
+						c[3] = xx + times_i(zz);
+						c[4] = xz;
+					}
+				}
+
+				void main() {
+					uint tid = workgroup_thread_id.x;
+					uint row = workgroup_id.x;
+					float2 a[6];
+					float2 b[6];
+					get_spectra(tid, row, a);
+					get_spectra(tid + 128u, row, b);
+					float2 low[6];
+					float2 high[6];
+
+					for (int f = 0; f < 6; f++) {
+						fft_buf[0][tid] = a[f];
+						fft_buf[0][tid + 128u] = b[f];
+						GroupMemoryBarrierWithGroupSync();
+						uint result = fft_inverse(tid);
+						low[f] = fft_buf[result][tid];
+						high[f] = fft_buf[result][tid + 128u];
+						GroupMemoryBarrierWithGroupSync();
+					}
+
+					int2 low_id = int2(int(tid), int(row));
+					int2 high_id = int2(int(tid + 128u), int(row));
+					out_temp0[low_id] = float4(low[0], low[1]);
+					out_temp1[low_id] = float4(low[2], low[3]);
+					out_temp2[low_id] = float4(low[4], low[5]);
+					out_temp0[high_id] = float4(high[0], high[1]);
+					out_temp1[high_id] = float4(high[2], high[3]);
+					out_temp2[high_id] = float4(high[4], high[5]);
+				}
+			]],
+		}
+	)
+	local column_images = temp_images("readonly", "in_temp")
+
+	for i = 1, 3 do
+		column_images[#column_images + 1] = {
+			Name = "out_field" .. (i - 1),
+			Format = "rgba16f",
+			Access = "writeonly",
+			DstStage = {"compute", "fragment"},
+			GetTexture = function()
+				return textures().out[i]
+			end,
+		}
+	end
+
+	list.insert(
+		passes,
+		{
+			Name = "ripple_fft_columns_" .. cascade_index,
+			ComputePass = true,
+			LocalSize = {x = 128, y = 1, z = 1},
+			StorageImages = column_images,
+			OnDraw = function(self, cmd, fb, frame, desc)
+				self:UploadConstants()
+				self.pipeline:DispatchForSize(cmd, 128 * water.FFT_SIZE, 1, 1, desc, self.dynamic_offsets)
+
+				if cascade_index == #water.RIPPLE_CASCADES then
+					ocean_fft.ripples_drawn = true
+				end
+			end,
+			CustomDeclarations = [[
+																			]] .. FFT_COMMON_GLSL,
+			Shader = [[
+				void main() {
+					uint tid = workgroup_thread_id.x;
+					uint column = workgroup_id.x;
+					int2 low_id = int2(int(column), int(tid));
+					int2 high_id = int2(int(column), int(tid + 128u));
+					float4 t_low[3] = float4[3](in_temp0[low_id], in_temp1[low_id], in_temp2[low_id]);
+					float4 t_high[3] = float4[3](in_temp0[high_id], in_temp1[high_id], in_temp2[high_id]);
+					float2 out_low[6];
+					float2 out_high[6];
+
+					for (int f = 0; f < 6; f++) {
+						fft_buf[0][tid] = (f % 2 == 0) ? t_low[f / 2].xy : t_low[f / 2].zw;
+						fft_buf[0][tid + 128u] = (f % 2 == 0) ? t_high[f / 2].xy : t_high[f / 2].zw;
+						GroupMemoryBarrierWithGroupSync();
+						uint result = fft_inverse(tid);
+						out_low[f] = fft_buf[result][tid];
+						out_high[f] = fft_buf[result][tid + 128u];
+						GroupMemoryBarrierWithGroupSync();
+					}
+
+					out_field0[low_id] = float4(out_low[0], out_low[1]);
+					out_field1[low_id] = float4(out_low[2], out_low[3]);
+					out_field2[low_id] = float4(out_low[4], out_low[5]);
+					out_field0[high_id] = float4(out_high[0], out_high[1]);
+					out_field1[high_id] = float4(out_high[2], out_high[3]);
+					out_field2[high_id] = float4(out_high[4], out_high[5]);
+				}
+			]],
+		}
+	)
+end
+
 for _, cascade in ipairs(WAVE_CASCADES) do
 	local function write_wave_block(self, block)
 		block.time = water.GetWaveTime()
@@ -725,11 +932,29 @@ local function write_ocean(self, block)
 	block.wave_step = math.sqrt(water.GRAVITY * waves.dominant_wavelength / (2 * math.pi)) * water.GetStepTime()
 	block.detail_info[0] = math.cos(waves.wind_angle)
 	block.detail_info[1] = math.sin(waves.wind_angle)
-	block.detail_info[2] = waves.detail_wavelength
-	block.detail_info[3] = waves.detail_slope_variance / water.DETAIL_OCTAVES
-	block.ripple_info[0] = params.RippleStrength
-	block.ripple_info[1] = params.RippleScale
-	block.ripple_info[2] = params.RippleLifetime
+	-- what the ripple octaves draw over the sea's textures, and what those under the sea's own textures draw where the
+	-- surf simulation stands in for them
+	local drawn = 0
+	local under_textures = 0
+
+	for octave = 0, water.RIPPLE_OCTAVES - 1 do
+		local variance = (waves.ripple_variance[octave] or 0) * params.RippleStrength
+
+		if octave < water.OCEAN_RIPPLE_OCTAVE then
+			under_textures = under_textures + variance
+		else
+			drawn = drawn + variance
+		end
+
+		if octave < 4 then
+			block.ocean_ripples_low[octave] = variance
+		else
+			block.ocean_ripples_high[octave - 4] = variance
+		end
+	end
+
+	block.detail_info[2] = drawn
+	block.detail_info[3] = under_textures
 	block.sea_info[0] = params.WindSpeed
 	block.sea_info[1] = params.GustAmount
 	block.sea_info[2] = params.SlickAmount
@@ -856,7 +1081,8 @@ list.insert(
 					{"far_variance", "float"},
 					{"wave_step", "float"},
 					{"detail_info", "vec4"},
-					{"ripple_info", "vec4"},
+					{"ocean_ripples_low", "vec4"},
+					{"ocean_ripples_high", "vec4"},
 					{"sea_info", "vec4"},
 					{"sea_offset", "vec4"},
 					{"field_debug", "int"},
@@ -1164,38 +1390,55 @@ list.insert(
 				return water_data.ocean_level - planet_drop(world_xz) + get_wave_data(world_xz, 0.0, variance).r;
 			}
 
-			static const float OCEAN_RIPPLE_UPWIND_SHARE = 0.1;
-
 			float sea_noise(float2 p, float seed) {
 				return value_noise2(p + float2(seed * 31.7, seed * 17.3));
 			}
 
-			float4 get_sea_detail(float2 xz) {
+			// how much larger the sea's surface films are than a pond's
+			static const float OCEAN_FILM_SIZE = 8.0;
+
+			// the sea here: x how much rougher its finest ripples are than in the mean wind, y the gust (0.5 the mean),
+			// z the surface film and w the streaks. The gusts are the world's wind field, so they run over the water as
+			// they run through the trees, and local_speed is the sea's wind here
+			float4 get_sea_detail(float2 xz, out float local_speed) {
 				float4 info = water_data.sea_info;
+				float world_speed = length(water_data.ripple_wind.xz);
+				float ratio = world_speed > 0.1 ? medium_local_wind_speed(xz) / world_speed : 1.0;
+				ratio = max(lerp(1.0, ratio, info.y), 0.0);
+				local_speed = info.x * ratio;
+				float gust = clamp(0.5 + (ratio - 1.0) * 1.5, 0.0, 1.0);
+				float film = medium_ripple_film(xz, OCEAN_FILM_SIZE, info.x);
 				float2 wind = water_data.detail_info.xy;
 				float2 p = xz - water_data.sea_offset.xy;
-				float g1 = sea_noise(p / 620.0, 1.0);
-				float g2 = sea_noise(p / 230.0 + float2(water_data.sea_offset.z * 0.0009, 0.37), 2.0);
-				float gust = clamp((g1 * 0.62 + g2 * 0.38 - 0.5) * 3.0 * info.y + 0.5, 0.0, 1.0);
 				float along = dot(p, wind);
-				float across = dot(p, float2(-wind.y, wind.x)) + (g2 - 0.5) * 26.0;
-				float calm_wind = smoothstep(13.0, 4.0, info.x);
-				float slick = smoothstep(0.6, 0.72, sea_noise(float2(along / 1100.0, across / 70.0), 3.0)) * (1.0 - gust * 0.8) * calm_wind * info.z;
+				float across = dot(p, float2(-wind.y, wind.x)) + (sea_noise(p / 230.0, 2.0) - 0.5) * 26.0;
 				float fresh_wind = smoothstep(6.0, 12.0, info.x);
 				float streak = smoothstep(0.66, 0.8, sea_noise(float2(along / 380.0, across / 11.0) + float2(0.13, 0.71), 4.0)) * smoothstep(0.4, 0.62, sea_noise(float2(along / 140.0, across / 40.0) + float2(0.51, 0.29), 5.0)) * fresh_wind * info.w;
-				float rough = lerp(0.5, 1.5, gust) * (1.0 - slick * 0.8) * (1.0 - streak / max(info.w, 1e-3) * 0.45);
-				return float4(rough, gust, slick, streak);
+				float mean = medium_surface_octave_variance(info.x, 0.0);
+				float rough = mean > 0.0 ? sqrt(medium_surface_octave_variance(local_speed, film) / mean) : 1.0;
+				rough *= 1.0 - streak / max(info.w, 1e-3) * 0.45;
+				return float4(rough, gust, film, streak);
 			}
 
 			static float4 sea_state = float4(1.0, 0.5, 0.0, 0.0);
 
-			float add_detail_ripples(float2 p, float footprint, float rough, inout float2 grad, inout float3 hess) {
-				float4 info = water_data.detail_info;
-				float4 ripple = water_data.ripple_info;
-				if (!water_feature(WATER_RIPPLES) || !water_feature(WATER_WAVES)) return info.w * float(MEDIUM_SURFACE_OCTAVES);
-				float drawn = info.w * ripple.x * rough * rough;
+			static const int OCEAN_RIPPLE_OCTAVE = ]] .. water.OCEAN_RIPPLE_OCTAVE .. [[;
 
-				return medium_surface_ripples(p, footprint, info.xy, float2(0.0), float4(drawn), info.z * ripple.y, OCEAN_RIPPLE_UPWIND_SHARE, ripple.z, grad, hess) + (info.w - drawn) * float(MEDIUM_SURFACE_OCTAVES);
+			// the ripple octaves finer than the sea's textures, from its spectrum, in the wind and under the film here,
+			// and as much as near says those the textures hold as well, where the surf simulation stands in for them.
+			// Returns the slope variance of those the footprint does not resolve
+			float add_detail_ripples(float2 p, float footprint, float local_speed, float film, float near, bool want_hess, inout float2 grad, inout float3 hess) {
+				if (!water_feature(WATER_RIPPLES) || !water_feature(WATER_WAVES)) return water_data.detail_info.z + water_data.detail_info.w * near;
+				float4 low = water_data.ocean_ripples_low;
+
+				for (int o = 0; o < OCEAN_RIPPLE_OCTAVE; o++) low[o] *= near;
+
+				MediumRipples r = medium_surface_scaled_ripples(low, water_data.ocean_ripples_high, water_data.sea_info.x, local_speed, film, water_data.detail_info.xy);
+				float height;
+				float2 ripple_grad;
+				float lost = medium_ripple_field(r, p, footprint, want_hess, height, ripple_grad, hess);
+				grad += ripple_grad;
+				return lost;
 			}
 
 			// the surface height where the simulation is all of it, which needs no waves
@@ -1554,8 +1797,19 @@ list.insert(
 				return all((abs(local.xz) <= shape.xz + VOLUME_SLACK)) && local.y <= 0.0 && local.y >= -shape.y - VOLUME_SLACK;
 			}
 
-			float get_volume_ripples(int i, float2 world_xz, float footprint, out float2 grad, inout float3 hess) {
-				float lost = medium_surface_wind_ripples(water_volume_waves(i).z, water_volume_waves(i).y, water_volume_flow(i).xy, world_xz, footprint, grad, hess);
+			MediumRipples get_volume_ripple_set(int i, float2 world_xz) {
+				return medium_surface_volume_ripples(water_volume_waves(i).z, water_volume_waves(i).y, water_volume_flow(i).xy, world_xz);
+			}
+
+			// the slope variance of all the ripples a volume draws, before any are left to the roughness
+			float get_volume_ripple_variance(int i, float2 world_xz) {
+				MediumRipples r = get_volume_ripple_set(i, world_xz);
+				return dot(r.low, float4(1.0)) + dot(r.high, float4(1.0)) + r.finer;
+			}
+
+			float get_volume_ripples(int i, float2 world_xz, float footprint, bool want_hess, out float2 grad, inout float3 hess) {
+				float height;
+				float lost = medium_ripple_field(get_volume_ripple_set(i, world_xz), world_xz, footprint, want_hess, height, grad, hess);
 				float2 ring_slope;
 				float crest;
 				water_impacts(world_xz, false, water_volume_shape(i).w, float2(footprint, 0.0), ring_slope, crest);
@@ -1563,6 +1817,43 @@ list.insert(
 				return lost;
 			}
 
+			static const int VOLUME_SURFACE_STEPS = 12;
+			static const int VOLUME_SURFACE_REFINE = 5;
+
+			// where a ray from above meets a volume's surface as its ripples move it: searched for through the slab they
+			// can reach, from above it down to t_end. t_still is where the ray crosses the still surface, which stands
+			// in where the ray finds no surface before t_end
+			float find_volume_surface(int i, float3 origin, float3 dir, float t_still, float t_end, float footprint) {
+				float bound = water_volume_waves(i).x;
+				if (bound <= 1e-4 || dir.y > -1e-4 || !water_feature(WATER_WAVES)) return t_still;
+
+				float surface_y = water_volume_shape(i).w;
+				MediumRipples r = get_volume_ripple_set(i, (origin + dir * t_still).xz);
+				float t0 = max((surface_y + bound - origin.y) / dir.y, 0.0);
+				float t1 = min((surface_y - bound - origin.y) / dir.y, t_end);
+				float3 p = origin + dir * t0;
+				if (p.y - surface_y - medium_ripple_height(r, p.xz, footprint) <= 0.0) return t0;
+				float before = t0;
+
+				for (int s = 1; s <= VOLUME_SURFACE_STEPS; s++) {
+					float t = lerp(t0, t1, float(s) / float(VOLUME_SURFACE_STEPS));
+					p = origin + dir * t;
+
+					if (p.y - surface_y - medium_ripple_height(r, p.xz, footprint) <= 0.0) {
+						for (int b = 0; b < VOLUME_SURFACE_REFINE; b++) {
+							float mid = 0.5 * (before + t);
+							float3 q = origin + dir * mid;
+							if (q.y - surface_y - medium_ripple_height(r, q.xz, footprint) > 0.0) before = mid; else t = mid;
+						}
+
+						return t;
+					}
+
+					before = t;
+				}
+
+				return t_still;
+			}
 
 			struct Water {
 				int volume;
@@ -1796,7 +2087,7 @@ list.insert(
 					float lost = 0.0;
 
 					if (w.volume >= 0) {
-						lost = get_volume_ripples(w.volume, target, filter_size, grad, hess);
+						lost = get_volume_ripples(w.volume, target, filter_size, false, grad, hess);
 					} else {
 						float resolved;
 						grad = get_wave_data(target, filter_size, resolved).gb;
@@ -1965,14 +2256,14 @@ list.insert(
 					params = "Water w",
 					gradient = [=[
 if (w.volume >= 0) {
-			get_volume_ripples(w.volume, xz, filter_size, grad, hess);
+			get_volume_ripples(w.volume, xz, filter_size, true, grad, hess);
 		} else {
 			float e = filter_size;
 			float variance;
 			float2 gx = get_wave_data(xz + float2(e, 0.0), filter_size, variance).gb - get_wave_data(xz - float2(e, 0.0), filter_size, variance).gb;
 			float2 gz = get_wave_data(xz + float2(0.0, e), filter_size, variance).gb - get_wave_data(xz - float2(0.0, e), filter_size, variance).gb;
 			hess = float3(gx.x, gz.y, 0.5 * (gx.y + gz.x)) / (2.0 * e);
-			if (detail) add_detail_ripples(xz, filter_size, 1.0, grad, hess);
+			if (detail) add_detail_ripples(xz, filter_size, water_data.sea_info.x, 0.0, nearshore_weight(xz), true, grad, hess);
 		}]=],
 				}
 			) .. [[
@@ -2242,7 +2533,8 @@ if (w.volume >= 0) {
 				above_floor_pos = surface_pos;
 				above_has_floor = false;
 
-				if (water_feature(WATER_REFRACTION)) above_behind = get_refracted_scene(w, surface_pos, ray_dir, normal, scene_distance, above_path_len, above_floor_pos, floor_uv, above_has_floor);
+				if (above_refraction_footprint <= 0.0) above_refraction_normal = normal;
+				if (water_feature(WATER_REFRACTION)) above_behind = get_refracted_scene(w, surface_pos, ray_dir, above_refraction_normal, scene_distance, above_path_len, above_floor_pos, floor_uv, above_has_floor);
 				above_refracted_dir = above_has_floor && above_path_len > 1e-3 ? normalize(above_floor_pos - surface_pos) : normalize(refract(ray_dir, float3(0.0, 1.0, 0.0), 1.0 / w.ior));
 				above_refracted_dir.y = min(above_refracted_dir.y, -0.02);
 				above_refracted_dir = normalize(above_refracted_dir);
@@ -2272,13 +2564,26 @@ if (w.volume >= 0) {
 					}
 				}
 
-				if (above_has_floor) above_behind = relight_submerged(w, floor_uv, above_behind, above_floor_pos, get_caustic(w, above_floor_pos, above_footprint, w.volume >= 0 ? 3 : 2, 1.0, true));
+				if (above_has_floor) {
+					// the caustics are seen on the floor, further away and more on edge than the surface: a pixel there is wider
+					float floor_footprint = max(above_footprint, get_pixel_footprint(t + above_path_len, above_refracted_dir.y));
+					if (above_refraction_footprint > 0.0) floor_footprint *= 2.0;
+					above_behind = relight_submerged(w, floor_uv, above_behind, above_floor_pos, get_caustic(w, above_floor_pos, floor_footprint, w.volume >= 0 ? 3 : 2, 1.0, true));
+				}
 
 				return rays;
 			}
 
 
 			static float above_unfiltered = 0.0;
+
+			// the surface the floor is seen through. A ripple bends the way down by its slope and moves the point of the floor
+			// seen by its slope times the way through the water, so short ripples over a long way move it from one pixel to the
+			// next by more than they are long: the floor and its caustics come out as grain, where what the eye sees is them
+			// blurred. Those ripples are left out of the refraction, like ripples shorter than a pixel are left out of the
+			// surface. What is left moves the floor seen by up to about a pixel a pixel, so the caustics are filtered over two
+			static float3 above_refraction_normal = float3(0.0, 1.0, 0.0);
+			static float above_refraction_footprint = 0.0;
 
 			]] .. surf_foam.GetShadeGLSL("water_data") .. [[
 
@@ -2622,8 +2927,10 @@ if (w.volume >= 0) {
 				float resolved_variance;
 				float4 wd = get_wave_data(xz, footprint, resolved_variance);
 				float2 grad = wd.gb;
-				sea_state = get_sea_detail(xz);
-				float detail_lost = add_detail_ripples(xz, footprint, sea_state.x, grad, unused_hess);
+				float local_speed;
+				sea_state = get_sea_detail(xz, local_speed);
+				float near = water_data.ocean_enabled != 0 ? nearshore_weight(xz) : 0.0;
+				float detail_lost = add_detail_ripples(xz, footprint, local_speed, sea_state.z, near, false, grad, unused_hess);
 				{
 					// the rings of bodies in the water finer than the near wave texture holds
 					float2 ring_slope;
@@ -2631,9 +2938,10 @@ if (w.volume >= 0) {
 					water_impacts(xz, true, 0.0, float2(footprint, ]] .. NEAR_TEXEL_SIZE .. [[), ring_slope, crest);
 					grad += ring_slope;
 				}
-				float detail_total = water_data.detail_info.w * float(MEDIUM_SURFACE_OCTAVES);
 
-				float unresolved = max(water_data.ocean_wave_info.z - (water_feature(WATER_UNIFORM_ROUGHNESS) ? water_data.wave_origin[0].w : resolved_variance) - (detail_total - detail_lost), 0.0) * sea_state.x * sea_state.x;
+				// what neither the textures nor the ripple octaves draw goes as roughly as the finest ripples, and what of
+				// the octaves the footprint does not resolve as it is
+				float unresolved = max(water_data.ocean_wave_info.z - (water_feature(WATER_UNIFORM_ROUGHNESS) ? water_data.wave_origin[0].w : resolved_variance) - water_data.detail_info.z - water_data.detail_info.w * near, 0.0) * sea_state.x * sea_state.x + detail_lost;
 				if (!water_feature(WATER_WAVES)) unresolved = 0.0;
 				alpha = water_feature(WATER_WAVES) && water_feature(WATER_ROUGHNESS) ? sqrt(max(unresolved, 4e-4)) : 0.001;
 				normal = normalize(float3(-grad.x, 1.0, -grad.y));
@@ -2890,7 +3198,7 @@ if (w.volume >= 0) {
 						if (surface_t > 0.0) {
 							float3 p = camera_origin + ray_dir * surface_t;
 							float2 grad;
-							get_volume_ripples(volume, p.xz, get_pixel_footprint(surface_t, ray_dir.y), grad, unused_hess);
+							get_volume_ripples(volume, p.xz, get_pixel_footprint(surface_t, ray_dir.y), false, grad, unused_hess);
 							normal_up = normalize(float3(-grad.x, 1.0, -grad.y));
 						}
 
@@ -2903,12 +3211,28 @@ if (w.volume >= 0) {
 						side_entry = true;
 						shade_mode = 1;
 					} else {
-						surface_pos = camera_origin + ray_dir * volume_entry;
 						float footprint = get_pixel_footprint(volume_entry, ray_dir.y);
+						float surface_entry = find_volume_surface(volume, camera_origin, ray_dir, volume_entry, min(volume_exit, scene_t), footprint);
+						surface_pos = camera_origin + ray_dir * surface_entry;
 						float2 grad;
-						float lost_variance = get_volume_ripples(volume, surface_pos.xz, footprint, grad, unused_hess);
+						float lost_variance = get_volume_ripples(volume, surface_pos.xz, footprint, false, grad, unused_hess);
 						normal = normalize(float3(-grad.x, 1.0, -grad.y));
 						alpha = sqrt(w.roughness * w.roughness + lost_variance);
+
+						if (scene_t < 1e29 && water_feature(WATER_REFRACTION)) {
+							// a ripple of slope sigma and wavelength L moves the floor by 2 pi sigma (1 - 1 / ior) path / L for every
+							// metre of surface: it is kept while that is under about one, which with medium_surface_resolve's
+							// fade from 4 down to 2 footprints is a footprint of about pi sigma (1 - 1 / ior) path / 2
+							float path = max(scene_t - surface_entry, 0.0) * (1.0 - 1.0 / w.ior);
+							float refraction_footprint = 1.5 * sqrt(get_volume_ripple_variance(volume, surface_pos.xz)) * path;
+
+							if (refraction_footprint > footprint) {
+								float2 refraction_grad;
+								get_volume_ripples(volume, surface_pos.xz, refraction_footprint, false, refraction_grad, unused_hess);
+								above_refraction_normal = normalize(float3(-refraction_grad.x, 1.0, -refraction_grad.y));
+								above_refraction_footprint = refraction_footprint;
+							}
+						}
 
 						if (volume_in_sea) {
 							float3 local = (mul(float4(surface_pos, 1.0), water_volume_to_local(volume))).xyz;
@@ -2928,7 +3252,7 @@ if (w.volume >= 0) {
 							}
 						}
 
-						entry_t = volume_entry;
+						entry_t = surface_entry;
 						shade_mode = 2;
 					}
 				} else {
@@ -2965,7 +3289,7 @@ if (w.volume >= 0) {
 							float variance;
 							float4 wd = get_wave_data(p.xz, footprint, variance);
 							float2 grad = wd.gb;
-							add_detail_ripples(p.xz, footprint, 1.0, grad, unused_hess);
+							add_detail_ripples(p.xz, footprint, water_data.sea_info.x, 0.0, nearshore_weight(p.xz), false, grad, unused_hess);
 							normal_up = planet_to_world(normalize(float3(-grad.x, 1.0, -grad.y)), planet_up(p));
 						}
 
@@ -3176,7 +3500,9 @@ list.insert(
 			static const int OCEAN_FILTER_TAPS = 16;
 
 			float4 get_filtered_water(float4 center, float center_distance, float roughness) {
-				float radius = water_resolve_data.filter_radius * 2.0 * smoothstep(0.02, 0.15, roughness);
+				// only a glossy lobe needs it: below about alpha 0.05 the rays' spread is a fraction of the waves' own
+				// shading, and smoothing the whole colour (the waves, what is seen through them) blurs the crests away
+				float radius = water_resolve_data.filter_radius * 2.0 * smoothstep(0.22, 0.45, roughness);
 
 				if (radius < 0.5) return center;
 

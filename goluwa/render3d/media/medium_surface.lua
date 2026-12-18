@@ -1,31 +1,46 @@
-local pvars = import("goluwa/cli/pvars.lua")
 local water = import("goluwa/render3d/water/water.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local wind_field = import("goluwa/render3d/sky/wind_field.lua")
+local ocean_fft = import("goluwa/render3d/water/ocean_fft.lua")
+local system = import("goluwa/system.lua")
 local medium_surface = {}
-pvars.StartGroup("Water", "Surface ripples", {store = false})
-local ripple_pairs = pvars.Setup2{
-	key = "r_water_ripple_pairs",
-	default = 6,
-	min = 1,
-	max = 6,
-	integer = true,
-	help = "pairs of ripple waves per octave in the small ripples on top of the wave textures, fewer is a more regular ripple pattern",
-}
-pvars.EndGroup()
-medium_surface.OCTAVES = water.DETAIL_OCTAVES
--- the ripples hand their octaves around in a float4
-assert(medium_surface.OCTAVES == 4)
+local RIPPLE_TEXTURES = #water.RIPPLE_CASCADES * 3
+-- MediumRipples holds the octaves in two float4s
+assert(water.RIPPLE_OCTAVES <= 8)
+-- how fast a surface film drifts with the wind, the share of the wind's speed (the surface drift current)
+local FILM_DRIFT = 0.03
 medium_surface.block = {
-	{"ripple_pairs", "int"},
+	{"ripple_tex", "int", RIPPLE_TEXTURES},
+	-- the world's mean wind, and its time
 	{"ripple_wind", "vec4"},
+	-- how far the surface films have drifted, and how much of them there is
+	{"ripple_film", "vec4"},
 }
+local film_drift = {x = 0, z = 0, frame = -1}
 
 function medium_surface.WriteBlock(self, block)
 	local wind = atmosphere.GetWind()
-	block.ripple_pairs = ripple_pairs:Get()
 	block.ripple_wind[0], block.ripple_wind[1], block.ripple_wind[2] = wind.x, wind.y, wind.z
 	block.ripple_wind[3] = atmosphere.GetWindTime()
+	local frame = system.GetFrameNumber()
+
+	if frame ~= film_drift.frame then
+		local step = water.GetStepTime() * FILM_DRIFT
+		film_drift.x = film_drift.x + wind.x * step
+		film_drift.z = film_drift.z + wind.z * step
+		film_drift.frame = frame
+	end
+
+	block.ripple_film[0], block.ripple_film[1] = film_drift.x, film_drift.z
+	block.ripple_film[2] = water.GetOcean().SlickAmount
+	local textures = ocean_fft.HaveRipples() and ocean_fft.UpdateRipples()
+
+	for i = 1, #water.RIPPLE_CASCADES do
+		for j = 1, 3 do
+			block.ripple_tex[(i - 1) * 3 + j - 1] = textures and self:GetTextureIndex(textures[i].out[j]) or -1
+		end
+	end
+
 	return block
 end
 
@@ -37,14 +52,36 @@ local function number(n)
 		string.format("%.1f", n)
 end
 
+local function array(values)
+	local out = {}
+
+	for i, value in ipairs(values) do
+		out[i] = number(value)
+	end
+
+	return "float[" .. #values .. "](" .. table.concat(out, ", ") .. ")"
+end
+
 function medium_surface.GetGLSL(block_name)
+	local tiles = {}
+
+	for i, cascade in ipairs(water.RIPPLE_CASCADES) do
+		tiles[i] = cascade.size
+	end
+
 	return wind_field.GetGLSL() .. (
 			(
-				"static const float MEDIUM_SURFACE_GRAVITY = " .. water.GRAVITY .. ";\nstatic const int MEDIUM_SURFACE_OCTAVES = " .. medium_surface.OCTAVES .. [=[;
-static const float MEDIUM_SURFACE_LIFETIME = 10.0;
-static const float MEDIUM_SURFACE_UPWIND_SHARE = 0.5;
-// of the ripples the wind raises, the share running against it
-static const float MEDIUM_SURFACE_WIND_UPWIND_SHARE = 0.1;
+				[=[
+#ifndef MEDIUM_SURFACE_GLSL
+#define MEDIUM_SURFACE_GLSL
+static const float MEDIUM_SURFACE_GRAVITY = ]=] .. number(water.GRAVITY) .. [=[;
+static const int MEDIUM_RIPPLE_OCTAVES = ]=] .. water.RIPPLE_OCTAVES .. [=[;
+static const int MEDIUM_RIPPLE_CASCADES = ]=] .. #water.RIPPLE_CASCADES .. [=[;
+static const float MEDIUM_RIPPLE_LONGEST = ]=] .. number(water.RIPPLE_LONGEST) .. [=[;
+static const float MEDIUM_RIPPLE_TILE[]=] .. #tiles .. "] = " .. array(tiles) .. [=[;
+static const float MEDIUM_RIPPLE_RESPONSE[]=] .. water.RIPPLE_OCTAVES .. "] = " .. array(water.RIPPLE_RESPONSE) .. [=[;
+static const float MEDIUM_RIPPLE_FILM_WEIGHT[]=] .. water.RIPPLE_OCTAVES .. "] = " .. array(water.RIPPLE_FILM_WEIGHT) .. [=[;
+static const float MEDIUM_RIPPLE_HALF_TEXEL = ]=] .. number(0.5 / water.FFT_SIZE) .. [=[;
 
 float medium_hash(float2 p) {
 	float3 p3 = frac(float3(p.xyx) * 0.1031);
@@ -52,111 +89,263 @@ float medium_hash(float2 p) {
 	return frac((p3.x + p3.y) * p3.z);
 }
 
+float medium_noise(float2 p) {
+	float2 i = floor(p);
+	float2 f = p - i;
+	f = f * f * (3.0 - 2.0 * f);
+	return lerp(lerp(medium_hash(i), medium_hash(i + float2(1.0, 0.0)), f.x), lerp(medium_hash(i + float2(0.0, 1.0)), medium_hash(i + float2(1.0, 1.0)), f.x), f.y);
+}
+
 float medium_surface_resolve(float wavelength, float footprint) {
 	float x = clamp(wavelength / max(footprint, 1e-6) * 0.5 - 1.0, 0.0, 1.0);
 	return x * x * (3.0 - 2.0 * x);
 }
 
-float medium_surface_ripples(float2 p, float footprint, float2 wind, float2 flow, float4 octave_variance, float wavelength, float upwind_share, float lifetime, inout float2 grad, inout float3 hess) {
-	float lost_variance = 0.0;
-	float time = $B.time;
-	float wind_angle = atan2(wind.y, wind.x);
-	int PAIRS = $B.ripple_pairs;
-	p -= flow * time;
-
-	for (int o = 0; o < MEDIUM_SURFACE_OCTAVES; o++) {
-		float slope_variance = octave_variance[o];
-
-		for (int i = 0; i < PAIRS; i++) {
-			float pair_seed = float(o * PAIRS + i);
-			float length = wavelength * exp2(-(float(i) + medium_hash(float2(pair_seed, 1.7))) / float(PAIRS));
-			float k = 6.28318530718 / length;
-			float resolve = medium_surface_resolve(length, footprint);
-			lost_variance += slope_variance / float(PAIRS) * (1.0 - resolve);
-
-			if (resolve <= 0.0) continue;
-
-			float amplitude = sqrt(2.0 * slope_variance / float(PAIRS)) / k * resolve;
-			float omega = sqrt(MEDIUM_SURFACE_GRAVITY * k + 0.074e-3 * k * k * k);
-			float life = lifetime * 6.28318530718 / omega;
-			float age = time / life + medium_hash(float2(pair_seed, 3.1));
-
-			for (int half_life = 0; half_life < 2; half_life++) {
-				float u = age + float(half_life) * 0.5;
-				float generation = floor(u);
-				float seed = pair_seed * 2.0 + float(half_life) + generation * 97.0;
-				float angle = wind_angle + (medium_hash(float2(seed, 5.3)) + medium_hash(float2(seed, 9.1)) - 1.0) * 2.0;
-				if (medium_hash(float2(seed, 7.7)) < upwind_share) angle += 3.14159265359;
-				float2 kv = float2(cos(angle), sin(angle)) * k;
-				float phase = dot(kv, p) - omega * time + medium_hash(float2(seed, 13.9)) * 6.28318530718;
-				float a = amplitude * sin(3.14159265359 * (u - generation));
-				grad += kv * (a * cos(phase));
-				hess -= float3(kv.x * kv.x, kv.y * kv.y, kv.x * kv.y) * (a * sin(phase));
-			}
-		}
-
-		wavelength *= 0.5;
-	}
-
-	return lost_variance;
-}
-
-float medium_surface_gradient(float4 waves, float2 flow, float2 world_xz, float footprint, out float2 grad, inout float3 hess) {
-	grad = float2(0.0);
-	if (waves.x <= 0.0) return 0.0;
-	float slope = waves.x * 0.25 / waves.y;
-
-	return medium_surface_ripples(world_xz, footprint, float2(cos(waves.z), sin(waves.z)), flow, float4(2.72 * slope * slope), waves.y, MEDIUM_SURFACE_UPWIND_SHARE, MEDIUM_SURFACE_LIFETIME, grad, hess);
+// water.lua's ripple_onset
+float medium_ripple_onset(float speed, float film) {
+	float shift = film * ]=] .. number(water.RIPPLE_FILM_ONSET_SHIFT) .. [=[;
+	return smoothstep(]=] .. number(water.RIPPLE_ONSET[1]) .. [=[ + shift, ]=] .. number(water.RIPPLE_ONSET[2]) .. [=[ + shift, speed) * (1.0 - ]=] .. number(water.RIPPLE_FILM_DAMPING) .. [=[ * film);
 }
 
 // water.GetRippleOctaveVariance
-float medium_surface_octave_variance(float speed) {
-	float onset = smoothstep(]=] .. number(water.RIPPLE_ONSET[1]) .. ", " .. number(water.RIPPLE_ONSET[2]) .. [=[, speed);
+float medium_surface_octave_variance(float speed, float film) {
+	float onset = medium_ripple_onset(speed, film);
+	if (onset <= 0.0) return 0.0;
 	float octaves = log2(max(0.876 * speed * speed, ]=] .. number(4 * water.RIPPLE_SHORTEST) .. [=[) / ]=] .. number(water.RIPPLE_SHORTEST) .. [=[);
 	return onset * (0.003 + 0.00512 * speed) / octaves;
 }
 
 // water.GetRipplePeakVariance
-float medium_surface_peak_variance(float speed, float wavelength, float saturated) {
+float medium_surface_peak_variance(float speed, float wavelength, float film) {
+	float saturated = medium_surface_octave_variance(speed, film);
 	if (saturated <= 0.0) return 0.0;
 
 	float g = MEDIUM_SURFACE_GRAVITY;
-	float onset = smoothstep(]=] .. number(water.RIPPLE_ONSET[1]) .. ", " .. number(water.RIPPLE_ONSET[2]) .. [=[, speed);
 	float peak = sqrt(g / (6.28318530718 * wavelength)) * speed / g;
 	float fetch = pow(peak / ]=] .. number(water.FETCH_PEAK[1]) .. [=[, ]=] .. number(1 / water.FETCH_PEAK[2]) .. [=[);
-	float energy = min(]=] .. number(water.FETCH_ENERGY) .. [=[ * fetch, ]=] .. number(water.FULLY_DEVELOPED_ENERGY) .. [=[) * pow(speed, 4.0) / (g * g) * onset;
+	float energy = min(]=] .. number(water.FETCH_ENERGY) .. [=[ * fetch, ]=] .. number(water.FULLY_DEVELOPED_ENERGY) .. [=[) * pow(speed, 4.0) / (g * g) * medium_ripple_onset(speed, film);
 	float k = 6.28318530718 / wavelength;
-	return max(energy * k * k / ]=] .. number(water.OCTAVE_SQUARE_SHARE) .. [=[ - saturated * ]=] .. number(0.25 + 0.0625 + 0.015625) .. [=[, saturated);
+	return max(energy * k * k / ]=] .. number(water.OCTAVE_SQUARE_SHARE) .. [=[ - saturated * ]=] .. number(water.RIPPLE_PEAK_SHORTER) .. [=[, saturated);
 }
 
-// the ripples the world's wind raises on a water volume, wavelength the longest of them (from the volume's fetch) and
-// scale how much of them it takes. They follow the wind here, its gusts and swirls: the short ones build up and die
-// down within moments of it, the long ones take the wind over a longer while, so they follow its mean more. In light
-// wind the gusts alone lift the water past the onset of ripples, in patches that drift downwind over still water
-float medium_surface_wind_ripples(float scale, float wavelength, float2 flow, float2 world_xz, float footprint, out float2 grad, inout float3 hess) {
-	grad = float2(0.0);
-	float3 mean = $B.ripple_wind.xyz;
-	float speed = length(mean.xz);
+float medium_overlap(float a0, float a1, float b0, float b1) {
+	return max(min(a1, b1) - max(a0, b0), 0.0);
+}
 
-	if (scale <= 0.0 || speed <= 0.0) return 0.0;
+// what of the ripple octaves a surface draws: the slope variance of each (low the four longest, high the four shortest),
+// that of those finer than all of them, the way the wind blows and how fast the water flows
+struct MediumRipples {
+	float4 low;
+	float4 high;
+	float finer;
+	float2 wind;
+	float2 flow;
+};
 
-	float local_speed = length(wind_at(float3(world_xz.x, 0.0, world_xz.y), mean, $B.ripple_wind.w).xz);
-	const float4 RESPONSE = float4(0.35, 0.6, 0.85, 1.0);
-	float4 variance;
+MediumRipples medium_ripples_none(float2 wind, float2 flow) {
+	MediumRipples r;
+	r.low = float4(0.0);
+	r.high = float4(0.0);
+	r.finer = 0.0;
+	r.wind = wind;
+	r.flow = flow;
+	return r;
+}
 
-	for (int o = 0; o < MEDIUM_SURFACE_OCTAVES; o++) {
-		variance[o] = medium_surface_octave_variance(lerp(speed, local_speed, RESPONSE[o])) * scale;
+float medium_ripple_octave(MediumRipples r, int o) {
+	return o < 4 ? r.low[o] : r.high[o - 4];
+}
+
+void medium_ripple_set_octave(inout MediumRipples r, int o, float variance) {
+	if (o < 4) r.low[o] = variance; else r.high[o - 4] = variance;
+}
+
+float2 medium_mean_wind_dir() {
+	float speed = length($B.ripple_wind.xz);
+	return speed > 1e-4 ? $B.ripple_wind.xz / speed : float2(1.0, 0.0);
+}
+
+// the wind where it is, at 10 m as the mean is
+float medium_local_wind_speed(float2 xz) {
+	return length(wind_at(float3(xz.x, 0.0, xz.y), $B.ripple_wind.xyz, $B.ripple_wind.w).xz);
+}
+
+// how thick the surface film is here (0 to 1): slicks drifting with the wind, drawn out along it, size times as large
+// as on a pond. Wind of more than a few metres a second tears them up
+float medium_ripple_film(float2 xz, float size, float speed) {
+	float amount = $B.ripple_film.z * smoothstep(9.0, 4.0, speed);
+	if (amount <= 0.0) return 0.0;
+	float2 wind = medium_mean_wind_dir();
+	float2 p = (xz - $B.ripple_film.xy) / size;
+	float along = dot(p, wind);
+	float across = dot(p, float2(-wind.y, wind.x));
+	float n = medium_noise(float2(along / 45.0, across / 14.0 + 0.37)) * 0.65 + medium_noise(float2(along / 13.0, across / 5.0) + 7.1) * 0.35;
+	return smoothstep(0.56, 0.72, n) * amount;
+}
+
+// water.GetRippleOctaveVariances, each octave in the wind where it is as much as it follows it: the octaves a water
+// volume draws, whose longest waves the fetch makes wavelength long, scale how much of the wind's waves it takes
+MediumRipples medium_surface_volume_ripples(float scale, float wavelength, float2 flow, float2 xz) {
+	float speed = length($B.ripple_wind.xz);
+	MediumRipples r = medium_ripples_none(medium_mean_wind_dir(), flow);
+	if (scale <= 0.0 || speed <= 0.0) return r;
+
+	float local_speed = medium_local_wind_speed(xz);
+	float film = medium_ripple_film(xz, 1.0, speed);
+	wavelength = min(wavelength, MEDIUM_RIPPLE_LONGEST);
+	float top = log2(wavelength);
+
+	for (int o = 0; o < MEDIUM_RIPPLE_OCTAVES; o++) {
+		float s = lerp(speed, local_speed, MEDIUM_RIPPLE_RESPONSE[o]);
+		float f = film * MEDIUM_RIPPLE_FILM_WEIGHT[o];
+		float high = log2(MEDIUM_RIPPLE_LONGEST) - float(o);
+		float at_peak = medium_overlap(high - 1.0, high, top - 1.0, top);
+		float below_peak = medium_overlap(high - 1.0, high, -1e9, top - 1.0);
+		if (at_peak + below_peak <= 0.0) continue;
+		float saturated = medium_surface_octave_variance(s, f);
+		float peak = at_peak > 0.0 ? medium_surface_peak_variance(s, wavelength, f) : 0.0;
+		medium_ripple_set_octave(r, o, (peak * at_peak + saturated * below_peak) * scale);
+
+		if (o == MEDIUM_RIPPLE_OCTAVES - 1) {
+			r.finer = saturated * scale * medium_overlap(log2(]=] .. number(water.RIPPLE_SHORTEST) .. [=[), high - 1.0, -1e9, top - 1.0);
+		}
 	}
 
-	// the longest are the fetch limited peak, steeper than the saturated slope
-	float peak_speed = lerp(speed, local_speed, RESPONSE[0]);
-	variance[0] = medium_surface_peak_variance(peak_speed, wavelength, medium_surface_octave_variance(peak_speed)) * scale;
-
-	float lost = medium_surface_ripples(world_xz, footprint, mean.xz / speed, flow, variance, wavelength, MEDIUM_SURFACE_WIND_UPWIND_SHARE, MEDIUM_SURFACE_LIFETIME, grad, hess);
-	// the octaves finer than the drawn ones, down to the capillary ripples, are roughness
-	float finer = max(log2(wavelength * exp2(-float(MEDIUM_SURFACE_OCTAVES)) / ]=] .. number(water.RIPPLE_SHORTEST) .. [=[), 0.0);
-	return lost + variance[MEDIUM_SURFACE_OCTAVES - 1] * finer;
+	return r;
 }
+
+// octaves of a spectrum given for the mean wind (the sea's), each scaled by how the wind and the film here change its
+// saturated slope
+MediumRipples medium_surface_scaled_ripples(float4 low, float4 high, float speed, float local_speed, float film, float2 wind) {
+	MediumRipples r = medium_ripples_none(wind, float2(0.0));
+	float mean = medium_surface_octave_variance(speed, 0.0);
+	if (mean <= 0.0) return r;
+
+	for (int o = 0; o < MEDIUM_RIPPLE_OCTAVES; o++) {
+		float base = o < 4 ? low[o] : high[o - 4];
+		if (base <= 0.0) continue;
+		float s = lerp(speed, local_speed, MEDIUM_RIPPLE_RESPONSE[o]);
+		medium_ripple_set_octave(r, o, base * medium_surface_octave_variance(s, film * MEDIUM_RIPPLE_FILM_WEIGHT[o]) / mean);
+	}
+
+	return r;
+}
+
+// draws the ripples r holds at p: their height, slope and, with want_hess, second derivatives. Each texture is read
+// turned to the wind twice, the second turned a little further and shifted, and the two are blended by a slow noise
+// keeping their variance, so that no tile repeats. Returns the slope variance of the octaves finer than the footprint
+// resolves and of those finer than all of them
+float medium_ripple_field(MediumRipples r, float2 p, float footprint, bool want_hess, out float height, out float2 grad, inout float3 hess) {
+	height = 0.0;
+	grad = float2(0.0);
+	float lost = r.finer;
+
+	if ($B.ripple_tex[0] < 0) {
+		return lost + dot(r.low, float4(1.0)) + dot(r.high, float4(1.0));
+	}
+
+	p -= r.flow * $B.time;
+	float2 axes[2];
+	axes[0] = r.wind;
+	axes[1] = float2(r.wind.x * 0.9 - r.wind.y * 0.43589, r.wind.y * 0.9 + r.wind.x * 0.43589);
+
+	for (int c = 0; c < MEDIUM_RIPPLE_CASCADES; c++) {
+		float longest = MEDIUM_RIPPLE_LONGEST * exp2(-2.0 * float(c));
+		float va = medium_ripple_octave(r, c * 2);
+		float vb = medium_ripple_octave(r, c * 2 + 1);
+		float ra = medium_surface_resolve(longest * 0.70711, footprint);
+		float rb = medium_surface_resolve(longest * 0.35355, footprint);
+		lost += va * (1.0 - ra * ra) + vb * (1.0 - rb * rb);
+		float wa = sqrt(va) * ra;
+		float wb = sqrt(vb) * rb;
+		if (wa + wb <= 0.0) continue;
+		float tile = MEDIUM_RIPPLE_TILE[c];
+		float blend = medium_noise(p / (tile * 1.9) + float2(float(c) * 5.3, float(c) * 1.7)) * 1.5707963;
+
+		for (int s = 0; s < 2; s++) {
+			float weight = s == 0 ? cos(blend) : sin(blend);
+			if (weight < 1e-3) continue;
+			float2 axis = axes[s];
+			float2 local = float2(dot(p, axis), dot(p, float2(-axis.y, axis.x)));
+			float2 uv = local / tile + (s == 0 ? float2(0.0) : float2(0.37, 0.71)) + MEDIUM_RIPPLE_HALF_TEXEL;
+			float4 t0 = TEXTURE($B.ripple_tex[c * 3]).SampleLevel(uv, 0.0);
+			float4 t1 = TEXTURE($B.ripple_tex[c * 3 + 1]).SampleLevel(uv, 0.0);
+			height += weight * (wa * t0.x + wb * t0.y);
+			float2 slope = (wa * t0.zw + wb * t1.xy) * weight;
+			grad += float2(axis.x * slope.x - axis.y * slope.y, axis.y * slope.x + axis.x * slope.y);
+
+			if (want_hess) {
+				float4 t2 = TEXTURE($B.ripple_tex[c * 3 + 2]).SampleLevel(uv, 0.0);
+				float xx = (wa * t1.z + wb * t2.y) * weight;
+				float zz = (wa * t1.w + wb * t2.z) * weight;
+				float xz = (wa * t2.x + wb * t2.w) * weight;
+				float cs = axis.x;
+				float sn = axis.y;
+				hess += float3(cs * cs * xx - 2.0 * cs * sn * xz + sn * sn * zz, sn * sn * xx + 2.0 * cs * sn * xz + cs * cs * zz, cs * sn * (xx - zz) + (cs * cs - sn * sn) * xz);
+			}
+		}
+	}
+
+	return lost;
+}
+
+// the height of the ripples alone, as medium_ripple_field draws it, for finding the surface: only the heights' texture
+float medium_ripple_height(MediumRipples r, float2 p, float footprint) {
+	if ($B.ripple_tex[0] < 0) return 0.0;
+
+	float height = 0.0;
+	p -= r.flow * $B.time;
+	float2 axes[2];
+	axes[0] = r.wind;
+	axes[1] = float2(r.wind.x * 0.9 - r.wind.y * 0.43589, r.wind.y * 0.9 + r.wind.x * 0.43589);
+
+	for (int c = 0; c < MEDIUM_RIPPLE_CASCADES; c++) {
+		float longest = MEDIUM_RIPPLE_LONGEST * exp2(-2.0 * float(c));
+		float wa = sqrt(medium_ripple_octave(r, c * 2)) * medium_surface_resolve(longest * 0.70711, footprint);
+		float wb = sqrt(medium_ripple_octave(r, c * 2 + 1)) * medium_surface_resolve(longest * 0.35355, footprint);
+		if (wa + wb <= 0.0) continue;
+		float tile = MEDIUM_RIPPLE_TILE[c];
+		float blend = medium_noise(p / (tile * 1.9) + float2(float(c) * 5.3, float(c) * 1.7)) * 1.5707963;
+
+		for (int s = 0; s < 2; s++) {
+			float weight = s == 0 ? cos(blend) : sin(blend);
+			if (weight < 1e-3) continue;
+			float2 axis = axes[s];
+			float2 local = float2(dot(p, axis), dot(p, float2(-axis.y, axis.x)));
+			float2 uv = local / tile + (s == 0 ? float2(0.0) : float2(0.37, 0.71)) + MEDIUM_RIPPLE_HALF_TEXEL;
+			float4 t0 = TEXTURE($B.ripple_tex[c * 3]).SampleLevel(uv, 0.0);
+			height += weight * (wa * t0.x + wb * t0.y);
+		}
+	}
+
+	return height;
+}
+
+// the waves of a medium body's surface (a material's): waves.x high and waves.y long, four octaves of them down from
+// there at the same steepness, along the wind
+float medium_surface_gradient(float4 waves, float2 flow, float2 world_xz, float footprint, out float2 grad, inout float3 hess) {
+	grad = float2(0.0);
+	if (waves.x <= 0.0) return 0.0;
+	float slope = waves.x * 0.25 / waves.y;
+	float variance = 2.72 * slope * slope;
+	float top = log2(min(waves.y, MEDIUM_RIPPLE_LONGEST));
+	MediumRipples r = medium_ripples_none(medium_mean_wind_dir(), flow);
+
+	for (int o = 0; o < MEDIUM_RIPPLE_OCTAVES; o++) {
+		float high = log2(MEDIUM_RIPPLE_LONGEST) - float(o);
+		medium_ripple_set_octave(r, o, variance * medium_overlap(high - 1.0, high, top - 4.0, top));
+	}
+
+	float height;
+	return medium_ripple_field(r, world_xz, footprint, true, height, grad, hess);
+}
+
+// the ripples the world's wind raises on a water volume (see medium_surface_volume_ripples)
+float medium_surface_wind_ripples(float scale, float wavelength, float2 flow, float2 world_xz, float footprint, out float2 grad, inout float3 hess) {
+	float height;
+	return medium_ripple_field(medium_surface_volume_ripples(scale, wavelength, flow, world_xz), world_xz, footprint, true, height, grad, hess);
+}
+#endif
 ]=]
 			):gsub("%$B", block_name)
 		)
@@ -180,7 +369,7 @@ function medium_surface.GetCausticGLSL(block_name, options)
 	float filter_size = max(footprint, depth * 0.012);
 	float2 grad;
 	float3 hess;
-	bool refiltered = false;
+	int refiltered = 0;
 
 	for (int i = 0; i < newton_steps + 1; i++) {
 		grad = float2(0.0);
@@ -189,9 +378,13 @@ function medium_surface.GetCausticGLSL(block_name, options)
 
 		float focus = max(abs(s.g * hess.x), abs(s.g * hess.y));
 
-		if (i == 0 && !refiltered && focus > 1.0) {
-			refiltered = true;
-			filter_size *= min(focus, 8.0);
+		// waves that come to a focus well above the floor have crossed over into a web of folds much finer than they are,
+		// with many points of the surface lighting each point of the floor: Newton lands on a different one of them from
+		// pixel to pixel, which is grain. Their light is spread out about evenly, so they are filtered away like waves
+		// shorter than the pixel, until what is left focuses at about the floor
+		if (i == 0 && refiltered < 3 && focus > 1.0) {
+			refiltered++;
+			filter_size *= min(focus * 1.5, 8.0);
 			i--;
 			continue;
 		}
