@@ -151,8 +151,6 @@ local STUCK_DISTANCE = 0.2
 local STUCK_LIMIT = 3
 local STUCK_PROBE = 0.6
 local BLOCK_TIME = 10
-local SEARCH_SLICE = 0.001
-local SEARCH_STEP_BUDGET = 0.004
 local PARTIAL_LIMIT = 4
 -- friction takes a fixed share of the stop speed every tick, a slow walker has to be able to out accelerate it
 local STOP_SPEED_SHARE = 0.5
@@ -173,6 +171,7 @@ local FOLLOW_REPATH_DISTANCE = 3.5
 local FOLLOW_PATH_INTERVAL = 0.5
 local SEEK_REACH = 1
 local SEEK_MOVED = 0.5
+local GOAL_OPTIONS = {radius = 0}
 META.FreeForAll = FREE_FOR_ALL
 
 function GridNav.IsObstacle(body)
@@ -214,6 +213,7 @@ function META:Initialize()
 		self.motor = npc_motor.Get(self.Motor)
 		local definition = self:GetDefinition()
 		drives.Setup(self, definition)
+		npc_motor.InitSteering(self)
 
 		if not definition.Behave and definition.Activities ~= false then
 			self.mind = {}
@@ -637,23 +637,8 @@ function META:GetNav()
 	)
 end
 
-do
-	local budget_step, budget_left = -1, 0
-
-	function META:StepSearch()
-		local step = physics.instance.StepIndex
-
-		if step ~= budget_step then
-			budget_step, budget_left = step, SEARCH_STEP_BUDGET
-		end
-
-		if budget_left <= 0 then return false end
-
-		local started = os.clock()
-		local done = self:GetNav():Step(self.search, math.min(SEARCH_SLICE, budget_left))
-		budget_left = budget_left - (os.clock() - started)
-		return done
-	end
+function META:StepSearch()
+	return self:GetNav():StepWithinBudget(self.search)
 end
 
 function META:BeginSearch(position)
@@ -1629,16 +1614,16 @@ function META:Perceive(definition, dt)
 		end
 	elseif self.goal then
 		local goal = self.goal
-		local dx, dy, dz = goal.x - x, flat and 0 or goal.y - y, goal.z - z
-		local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
-		self.feel_reach = distance
+		GOAL_OPTIONS.radius = math.max(GOAL_RADIUS, definition.Size.z)
+		local sx, sy, sz, arrived = self:Seek(goal.x, goal.y, goal.z, GOAL_OPTIONS)
 
-		if distance < math.max(GOAL_RADIUS, definition.Size.z) then
+		if arrived then
 			self:Finish("OnNPCArrived")
+		elseif self.give_up then
+			self.give_up = false
+			self:Finish("OnNPCPathFailed")
 		else
-			ax, ay, az = ax + dx / distance * SEEK_FORCE,
-			ay + dy / distance * SEEK_FORCE,
-			az + dz / distance * SEEK_FORCE
+			ax, ay, az = ax + sx, ay + sy, az + sz
 		end
 	elseif self.Wander then
 		if self.mind and mood == "calm" then

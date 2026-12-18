@@ -1,5 +1,6 @@
 local physics = import("goluwa/physics.lua")
 local fluid = import("goluwa/physics/fluid.lua")
+local GridNav = import("goluwa/navigation/grid_nav.lua")
 local perception = import("lua/npc_perception.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
@@ -9,19 +10,234 @@ local GROUND_OPTIONS = {IgnoreRigidBodies = false}
 local WATER_INTERVAL = 1
 local SEEK_FORCE = 4
 local SEEK_REACH = 1
+local PROGRESS_TIME = 2
+local PROGRESS_DISTANCE = 0.4
+local ESCAPE_TIME = 1.2
+local STUCK_LIMIT = 3
+local MAX_GIVEN_UP = 8
+-- nearer than this it goes straight without looking
+local DIRECT_DISTANCE = 4
+local WAYPOINT_REACH = 0.6
+-- how far the spot it makes for may move before it finds a new route
+local REROUTE_DISTANCE = 1
+local ROUTE_PARTIALS = 3
+-- a kinematic npc steps its search once a think, not once a physics step like a character
+local ROUTE_SLICE = 0.004
 npc_motor.MinGroundNormalY = 0.6
 npc_motor.Motors = {}
 
--- a kinematic motor makes for a spot by steering at it, flat when the motor is, and is there within options.radius
+-- getting somewhere, for every kinematic motor (wings has its own Seek, which flies and lands, and shares the rest):
+-- it watches that the npc gets nearer what it makes for, backs off for a moment when it does not, and after
+-- STUCK_LIMIT tries gives the spot up. A motor that Paths walks round what is in the way on a GridNav route when the
+-- straight line is blocked or it got stuck, the grid made for its size and its motor's StepHeight and DropHeight
+function npc_motor.InitSteering(agent)
+	agent.goal_x = nil
+	agent.stuck, agent.progress_time, agent.escape_until, agent.escape_heading = 0, 0, 0, 0
+	agent.given_up = {}
+	agent.route, agent.route_search, agent.route_x = nil, nil, nil
+	agent.route_partials = 0
+end
+
+function npc_motor.GiveUp(agent, x, y, z)
+	local given_up = agent.given_up
+	table.insert(given_up, 1, {x = x, y = y, z = z})
+	given_up[MAX_GIVEN_UP + 1] = nil
+	agent.give_up = true
+end
+
+function npc_motor.IsGivenUp(agent, x, y, z)
+	for _, spot in ipairs(agent.given_up) do
+		local dx, dz = spot.x - x, spot.z - z
+
+		if dx * dx + dz * dz < 1 and math.abs(spot.y - y) < 1 then return true end
+	end
+
+	return false
+end
+
+-- distance is how far it still has to go. excused: slow progress is no sign of being stuck now (resting, pausing
+-- between hops, circling in). Returns "stuck" when it just got stuck
+function npc_motor.WatchProgress(agent, tx, ty, tz, distance, excused)
+	local now = perception.Time
+	local gx, gz = agent.goal_x, agent.goal_z
+
+	if
+		gx and
+		(
+			gx - tx
+		) * (
+			gx - tx
+		) + (
+			gz - tz
+		) * (
+			gz - tz
+		) < 0.25 and
+		math.abs(agent.goal_y - ty) < 0.5
+	then
+		if now <= agent.progress_time then return end
+
+		local stuck = agent.goal_distance - distance < PROGRESS_DISTANCE and not excused
+
+		if stuck then
+			agent.stuck = agent.stuck + 1
+			agent.escape_until = now + ESCAPE_TIME
+			agent.escape_heading = math.atan2(agent.x - tx, agent.z - tz) + math.randomf(-0.8, 0.8)
+
+			if agent.stuck >= STUCK_LIMIT then npc_motor.GiveUp(agent, tx, ty, tz) end
+		else
+			agent.stuck = 0
+		end
+
+		agent.goal_distance, agent.progress_time = distance, now + PROGRESS_TIME
+		return stuck and "stuck" or nil
+	end
+
+	agent.goal_x, agent.goal_y, agent.goal_z = tx, ty, tz
+	agent.goal_distance, agent.progress_time = distance, now + PROGRESS_TIME
+	agent.stuck = 0
+end
+
+local function get_nav(agent, definition)
+	local motor = agent.motor
+	local size = definition.Size
+	return GridNav.Get(math.max(size.x, size.z) * 0.5, size.y, motor.StepHeight, motor.DropHeight)
+end
+
+local function begin_route(agent, definition, tx, ty, tz)
+	agent.route = nil
+	agent.route_search = get_nav(agent, definition):BeginSearch(Vec3(agent.x, agent.y, agent.z), Vec3(tx, ty, tz), agent.Owner)
+end
+
+-- the point on its route it makes for and how far it is along the route to the end, or nothing to go straight
+local function follow_route(agent, definition, tx, ty, tz, distance)
+	if
+		not agent.route_x or
+		(
+			agent.route_x - tx
+		) ^ 2 + (
+			agent.route_z - tz
+		) ^ 2 > REROUTE_DISTANCE * REROUTE_DISTANCE
+	then
+		agent.route_x, agent.route_z = tx, tz
+		agent.route, agent.route_search, agent.route_partials = nil, nil, 0
+		local nav = get_nav(agent, definition)
+
+		if
+			distance > DIRECT_DISTANCE and
+			not nav:WorldEdgeClear(agent.x, agent.y, agent.z, tx, ty, tz)
+		then
+			begin_route(agent, definition, tx, ty, tz)
+		end
+	end
+
+	local search = agent.route_search
+
+	if search then
+		if not get_nav(agent, definition):StepWithinBudget(search, ROUTE_SLICE) then
+			return
+		end
+
+		agent.route_search = nil
+		local path = search.path
+
+		if not path.complete and (#path.points < 2 or path.exhausted) then
+			npc_motor.GiveUp(agent, tx, ty, tz)
+			return
+		end
+
+		agent.route, agent.route_index = path, 2
+		-- the way round is longer than the straight line it was measured against
+		agent.goal_distance = math.huge
+	end
+
+	local route = agent.route
+
+	if not route then return end
+
+	local points = route.points
+	local count = #points
+
+	while agent.route_index <= count do
+		local index = agent.route_index
+		local point = points[index]
+		local dx, dz = point.x - agent.x, point.z - agent.z
+		local reach = math.sqrt(dx * dx + dz * dz)
+		local after = points[index + 1]
+		-- past it, along the way on: kept off it by what it walks round
+		local passed = after and (after.x - point.x) * dx + (after.z - point.z) * dz < 0
+
+		if reach > WAYPOINT_REACH and not passed then
+			for i = agent.route_index + 1, count do
+				local from, to = points[i - 1], points[i]
+				local sx, sz = to.x - from.x, to.z - from.z
+				reach = reach + math.sqrt(sx * sx + sz * sz)
+			end
+
+			return point.x, point.y, point.z, reach
+		end
+
+		agent.route_index = agent.route_index + 1
+	end
+
+	agent.route = nil
+
+	if route.complete then return end
+
+	agent.route_partials = agent.route_partials + 1
+
+	if agent.route_partials > ROUTE_PARTIALS then
+		npc_motor.GiveUp(agent, tx, ty, tz)
+	else
+		begin_route(agent, definition, tx, ty, tz)
+	end
+end
+
+-- makes for a spot, flat when the motor is, and is there within options.radius
 function npc_motor.Seek(agent, definition, tx, ty, tz, options)
-	local dx, dy, dz = tx - agent.x, agent.motor.Flat and 0 or ty - agent.y, tz - agent.z
+	local flat = agent.motor.Flat
+	local dx, dy, dz = tx - agent.x, flat and 0 or ty - agent.y, tz - agent.z
 	local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
 
 	if distance < (options and options.radius or SEEK_REACH) then
+		agent.route, agent.route_search, agent.route_x = nil, nil, nil
 		return 0, 0, 0, true
 	end
 
-	agent.feel_reach = distance
+	local paths = agent.motor.Paths
+	local remaining = distance
+
+	if paths then
+		local wx, wy, wz, along = follow_route(agent, definition, tx, ty, tz, distance)
+
+		if wx then
+			dx, dy, dz = wx - agent.x, flat and 0 or wy - agent.y, wz - agent.z
+			distance, remaining = math.sqrt(dx * dx + dy * dy + dz * dz), along
+		end
+	end
+
+	agent.feel_reach = remaining
+
+	if
+		npc_motor.WatchProgress(agent, tx, ty, tz, remaining, agent.resting or agent.pausing) == "stuck" and
+		paths and
+		not agent.route and
+		not agent.route_search
+	then
+		-- the straight way is blocked after all: walks round rather than backing off
+		agent.escape_until = 0
+		begin_route(agent, definition, tx, ty, tz)
+	end
+
+	if perception.Time < agent.escape_until then
+		local heading = agent.escape_heading
+		return math.sin(heading) * SEEK_FORCE,
+		flat and 0 or SEEK_FORCE * 0.5,
+		math.cos(heading) * SEEK_FORCE,
+		false
+	end
+
+	if distance < 0.0001 then return 0, 0, 0, false end
+
 	return dx / distance * SEEK_FORCE,
 	dy / distance * SEEK_FORCE,
 	dz / distance * SEEK_FORCE,
@@ -36,7 +252,8 @@ function npc_motor.Hold(agent, definition)
 end
 
 -- what a motor can do: Flat (moves on the ground plane), Holds (can stand still), Aquatic (lives in water, never
--- thirsty), Rests (pauses between walks), Physical (moves a dynamic body made by something else)
+-- thirsty), Rests (pauses between walks), Physical (moves a dynamic body made by something else), Paths (walks
+-- routes, up StepHeight and down DropHeight)
 function npc_motor.Register(name, motor)
 	motor.Seek = motor.Seek or npc_motor.Seek
 	motor.Hold = motor.Hold or npc_motor.Hold

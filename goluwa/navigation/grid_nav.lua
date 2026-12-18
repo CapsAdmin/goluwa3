@@ -19,6 +19,10 @@ local sweep_from, sweep_delta = Vec3(), Vec3()
 local ground_from = Vec3()
 local body_bounds = AABB(0, 0, 0, 0, 0, 0)
 local shared = {}
+-- what every search together may spend on one physics step, in slices so many searches share it
+grid_nav.StepBudget = 0.004
+grid_nav.SearchSlice = 0.001
+local budget_step, budget_left = -1, 0
 
 function grid_nav.New(radius, height, step, drop)
 	return setmetatable(
@@ -501,6 +505,23 @@ function grid_nav:Step(search, seconds)
 	path.seconds = search.seconds
 	search.path = path
 	return true
+end
+
+-- steps a search within what is left of this physics step's budget, at most slice seconds (SearchSlice by default,
+-- more for one stepped less often): true once it is done
+function grid_nav:StepWithinBudget(search, slice)
+	local step = physics.instance.StepIndex
+
+	if step ~= budget_step then
+		budget_step, budget_left = step, grid_nav.StepBudget
+	end
+
+	if budget_left <= 0 then return false end
+
+	local started = os.clock()
+	local done = self:Step(search, math.min(slice or grid_nav.SearchSlice, budget_left))
+	budget_left = budget_left - (os.clock() - started)
+	return done
 end
 
 function grid_nav:FindPath(from, to, ignore_entity, blocked)

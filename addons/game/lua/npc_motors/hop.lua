@@ -5,6 +5,7 @@ local MIN_REST_TIME = 2
 local MAX_REST_TIME = 7
 local SPAWN_HEIGHT = 5
 local STEP_HEIGHT = 0.5
+hop.Paths, hop.StepHeight, hop.DropHeight = true, STEP_HEIGHT, 1.5
 local OBSTACLE_RETRIES = 4
 local AIM_JITTER = 0.4
 
@@ -71,6 +72,7 @@ end
 function hop.Step(agent, definition, dt)
 	if agent.on_ground then
 		agent.hop_wait = agent.hop_wait - dt
+		agent.pausing = agent.hop_wait > 0
 
 		if
 			agent.Mood == "afraid" or

@@ -8,6 +8,7 @@ local STEP_INTERVAL = 0.1
 local STEP_HEIGHT = 0.4
 local DROP_HEIGHT = 1.5
 local SPAWN_HEIGHT = 5
+ground.Paths, ground.StepHeight, ground.DropHeight = true, STEP_HEIGHT, DROP_HEIGHT
 
 function ground.Place(definition, origin, radius)
 	local angle = math.randomf(0, math.pi * 2)

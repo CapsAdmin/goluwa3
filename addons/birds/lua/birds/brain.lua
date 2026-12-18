@@ -419,7 +419,7 @@ local function probe_perch(bird, agent)
 
 		local p = hit.position
 
-		if wings.IsBlocked(agent, p.x, p.y, p.z) then return end
+		if npc_motor.IsGivenUp(agent, p.x, p.y, p.z) then return end
 
 		probe.p = p:Copy()
 		-- room to stand and to come down onto it: nothing overhead
@@ -563,7 +563,7 @@ local function choose_perch(bird)
 				flat_distance(perch.x, perch.z, p.x, p.z) > 0.5 and
 				not perch_taken(bird, perch)
 				and
-				not wings.IsBlocked(agent, perch.x, perch.y, perch.z)
+				not npc_motor.IsGivenUp(agent, perch.x, perch.y, perch.z)
 			then
 				return perch
 			end
@@ -573,7 +573,7 @@ local function choose_perch(bird)
 	for _, perch in ipairs(bird.perches) do
 		if
 			not perch_taken(bird, perch) and
-			not wings.IsBlocked(agent, perch.x, perch.y, perch.z)
+			not npc_motor.IsGivenUp(agent, perch.x, perch.y, perch.z)
 			and
 			random() < 0.8
 		then

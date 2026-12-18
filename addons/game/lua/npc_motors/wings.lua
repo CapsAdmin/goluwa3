@@ -402,21 +402,12 @@ end
 -- surface, walking when it is near and level and flying otherwise. It reads from the agent flightless, cruise_height
 -- and ground_y, and from the definition WalkSpeed, RunSpeed, CruiseSpeed, WalkDamping, FlyDamping and IsFood(entity)
 local sqrt, max, min = math.sqrt, math.max, math.min
-local randomf = math.randomf
-
-local function flat_distance(ax, az, bx, bz)
-	local dx, dz = ax - bx, az - bz
-	return sqrt(dx * dx + dz * dz)
-end
-
 wings.WalkGain = 6
 wings.FlyGain = 3
 local WALK_TRACE = {IgnoreRigidBodies = false}
 
 function wings.InitSteering(agent)
-	agent.goal_x = nil
-	agent.stuck, agent.progress_time, agent.escape_until, agent.escape_heading = 0, 0, 0, 0
-	agent.blocked = {}
+	npc_motor.InitSteering(agent)
 	agent.hover_time = 0
 	agent.walk_check = 0
 	agent.walk_blocked = false
@@ -491,55 +482,6 @@ function wings.Steer(agent, definition, vx, vy, vz, precise, reach)
 		wings.FlyGain,
 		definition.FlyDamping
 	)
-end
-
--- makes progress toward a fixed spot or is stuck: after a few tries it backs off and climbs, and in the end
--- gives the spot up for good
-local function watch_progress(agent, tx, ty, tz, distance)
-	local now = perception.Time
-
-	if
-		agent.goal_x and
-		flat_distance(agent.goal_x, agent.goal_z, tx, tz) < 0.5 and
-		math.abs(agent.goal_y - ty) < 0.5
-	then
-		if now > agent.progress_time then
-			-- slow and getting nowhere: held by something, not just circling in
-			if
-				agent.goal_distance - distance < 0.4 and
-				sqrt(agent.vx * agent.vx + agent.vz * agent.vz) < 2
-			then
-				agent.stuck = agent.stuck + 1
-				agent.escape_until = now + 1.2
-				agent.escape_heading = math.atan2(agent.x - tx, agent.z - tz) + randomf(-0.8, 0.8)
-
-				if agent.stuck >= 3 then
-					local blocked = agent.blocked
-					table.insert(blocked, 1, {x = tx, y = ty, z = tz})
-					blocked[9] = nil
-					agent.give_up = true
-				end
-			else
-				agent.stuck = 0
-			end
-
-			agent.goal_distance, agent.progress_time = distance, now + 2
-		end
-	else
-		agent.goal_x, agent.goal_y, agent.goal_z = tx, ty, tz
-		agent.goal_distance, agent.progress_time = distance, now + 2
-		agent.stuck = 0
-	end
-end
-
-function wings.IsBlocked(agent, x, y, z)
-	for _, spot in ipairs(agent.blocked) do
-		if flat_distance(spot.x, spot.z, x, z) < 1 and math.abs(spot.y - y) < 1 then
-			return true
-		end
-	end
-
-	return false
 end
 
 -- goes to a spot on a surface: walks when it is near and level, flies otherwise, and lands on it unless
@@ -633,7 +575,8 @@ function wings.Seek(agent, definition, tx, ty, tz, options)
 	if dh > 0.01 then vx, vz = dx / dh * speed, dz / dh * speed end
 
 	local distance = sqrt(dh * dh + dy * dy)
-	watch_progress(agent, tx, ty, tz, distance)
+	-- fast and not getting nearer is circling in, not being held
+	npc_motor.WatchProgress(agent, tx, ty, tz, distance, sqrt(agent.vx * agent.vx + agent.vz * agent.vz) >= 2)
 	local ax, ay, az
 
 	if perception.Time < agent.escape_until then
