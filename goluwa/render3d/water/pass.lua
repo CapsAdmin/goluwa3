@@ -1763,45 +1763,75 @@ list.insert(
 
 			// whether the sun reaches p under the water along the way it really comes: bent down where it crosses the surface
 			// and wobbled by the waves there, so the shadow of what stands over the water lands nearer than along the straight
-			// line and its edge moves with the waves. sun_dir is the bent direction the light travels in
-			float get_bent_sun_visibility(Water w, float3 p, float3 normal, float3 sun_dir, float depth) {
-				float2 target = p.xz - sun_dir.xz * (depth / max(-sun_dir.y, 0.05));
-				float2 xz = target;
+			// line and its edge moves with the waves. sun_dir is the bent direction the light travels in.
+			// A few rays a pixel, stratified and turned each frame for the antialiasing to average: each leaves from a point of
+			// the sun's disc, and where it crosses the surface is spread by the ripples finer than the slope read here and the
+			// surface's roughness, which bend each ray their own way
+			static const int BENT_SUN_RAYS = 4;
 
-				// the inverse of the caustic's mapping: light through xz lands at xz + s * slope, one fixed point step back
+			float get_bent_sun_visibility(Water w, float3 p, float3 normal, float3 sun_dir, float depth) {
+				float under = depth / max(-sun_dir.y, 0.05);
+				float2 target = p.xz - sun_dir.xz * under;
+				float2 center = target;
+				float slope_spread = 0.0;
+
 				if (depth > 0.0) {
 					float filter_size = max(get_pixel_footprint(distance(p, water_data.camera_position.xyz), 1.0), depth * 0.012);
 					float2 grad = float2(0.0);
 					float3 hess = float3(0.0);
+					float lost = 0.0;
 
 					if (w.volume >= 0) {
-						get_volume_ripples(w.volume, target, filter_size, grad, hess);
+						lost = get_volume_ripples(w.volume, target, filter_size, grad, hess);
 					} else {
-						float variance;
-						grad = get_wave_data(target, filter_size, variance).gb;
+						float resolved;
+						grad = get_wave_data(target, filter_size, resolved).gb;
+						lost = max(water_data.ocean_wave_info.z - resolved, 0.0);
 					}
 
-					xz = target - depth * (1.0 - 1.0 / w.ior) * grad;
+					// the inverse of the caustic's mapping: light through xz lands at xz + s * slope, one fixed point step back
+					float s = depth * (1.0 - 1.0 / w.ior);
+					center = target - s * grad;
+					// about two deviations of the slopes it does not resolve
+					slope_spread = 2.0 * s * sqrt(w.roughness * w.roughness + lost);
 				}
 
-				float3 surface = float3(xz.x, w.surface_y, xz.y);
-				float3 sun = normalize(water_data.sun_direction);
+				float3 sun_center = normalize(water_data.sun_direction);
+				float3 sun_t = normalize(cross(sun_center, abs(sun_center.y) < 0.99 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
+				float3 sun_b = cross(sun_center, sun_t);
+				float2 noise = get_blue_noise2(0);
+				float visible = 0.0;
 
-				#ifdef SCENE_HITS
-				if (scene_hits_ready() && water_feature(WATER_SUN_SHADOWS)) {
-					float3 origin = p + normal * 0.02;
-					float3 to_surface = surface - origin;
-					float under = length(to_surface);
+				for (int k = 0; k < BENT_SUN_RAYS; k++) {
+					float stratum = (float(k) + noise.x) / float(BENT_SUN_RAYS);
+					float angle = 6.28318530718 * (noise.y + float(k) * 0.38196601125);
+					float2 disc = sqrt(stratum) * float2(cos(angle), sin(angle));
+					float3 tilt = (sun_t * disc.x + sun_b * disc.y) * SUN_ANGULAR_RADIUS;
+					float3 sun = normalize(sun_center + tilt);
+					float spread_angle = 6.28318530718 * frac(noise.x + float(k) * 0.61803398875);
+					float2 spread = sqrt(frac(noise.y + float(k) / float(BENT_SUN_RAYS))) * float2(cos(spread_angle), sin(spread_angle));
+					// a ray from a point of the disc beside the sun's centre comes down beside the centre's under the water too
+					float2 xz = center + tilt.xz * (under / w.ior) + spread * slope_spread;
+					float3 surface = float3(xz.x, w.surface_y, xz.y);
 
-					if (under > 0.06 && !scene_hit_visible(origin, to_surface / under, under - 0.05)) return 0.0;
+					#ifdef SCENE_HITS
+					if (scene_hits_ready() && water_feature(WATER_SUN_SHADOWS)) {
+						float3 origin = p + normal * 0.02;
+						float3 to_surface = surface - origin;
+						float length_under = length(to_surface);
 
-					return scene_hit_visible(surface + float3(0.0, 0.01, 0.0), sun, SCENE_HIT_MAX_DISTANCE) ? 1.0 : 0.0;
+						if ((length_under <= 0.06 || scene_hit_visible(origin, to_surface / length_under, length_under - 0.05)) && scene_hit_visible(surface + float3(0.0, 0.01, 0.0), sun, SCENE_HIT_MAX_DISTANCE)) visible += 1.0;
+
+						continue;
+					}
+					#endif
+
+					// without rays only the shadow map is left, which sees nothing under the water from the surface: the straight
+					// line keeps what stands in the water casting its shadow
+					return get_water_sun_visibility(surface, sun_center) * get_water_sun_visibility(p + normal * 0.1, sun_center);
 				}
-				#endif
 
-				// without rays only the shadow map is left, which sees nothing under the water from the surface: the straight
-				// line keeps what stands in the water casting its shadow
-				return get_water_sun_visibility(surface, sun) * get_water_sun_visibility(p + normal * 0.1, sun);
+				return visible / float(BENT_SUN_RAYS);
 			}
 
 			float3 relight_submerged(Water w, float2 uv, float3 scene_color, float3 world_pos, float3 caustic) {
