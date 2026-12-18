@@ -1195,11 +1195,6 @@ list.insert(
 				if (!water_feature(WATER_RIPPLES) || !water_feature(WATER_WAVES)) return info.w * float(MEDIUM_SURFACE_OCTAVES);
 				float drawn = info.w * ripple.x * rough * rough;
 
-				if (water_data.bump_tex != -1) {
-					float lost = medium_surface_bump(p, footprint, 1.0, info.xy, 1.0, grad, hess);
-					return max(info.w * float(MEDIUM_SURFACE_OCTAVES) - water_data.bump_info.x * 0.0225 * 10.0 + lost, 0.0);
-				}
-
 				return medium_surface_ripples(p, footprint, info.xy, float2(0.0), drawn, info.z * ripple.y, OCEAN_RIPPLE_UPWIND_SHARE, ripple.z, grad, hess) + (info.w - drawn) * float(MEDIUM_SURFACE_OCTAVES);
 			}
 

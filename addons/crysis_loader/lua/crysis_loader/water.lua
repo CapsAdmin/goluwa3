@@ -4,27 +4,7 @@ local units = import("lua/crysis_loader/units.lua")
 local water = import("goluwa/render3d/water/water.lua")
 local media = import("goluwa/render3d/media/media.lua")
 local game = import("lua/crysis_loader/game.lua")
-local Texture = import("goluwa/render/texture.lua")
 local cry_water = {}
-local WAVE_BUMP_SLOPE_VARIANCE = 0.0455
-local wave_texture
-
-function cry_water.EnableCrysisWaves()
-	wave_texture = wave_texture or
-		Texture.New{
-			path = game.ResolveModelPath(nil, "Textures/Defaults/oceanwaves_ddn.dds"),
-			srgb = false,
-			sampler = {
-				min_filter = "linear",
-				mag_filter = "linear",
-				mipmap_mode = "linear",
-				wrap_s = "repeat",
-				wrap_t = "repeat",
-			},
-		}
-	water.SetWaveBump(wave_texture, WAVE_BUMP_SLOPE_VARIANCE)
-end
-
 local WATER_ALBEDO_SCALE = 4
 local OCEAN_ALBEDO_SCALE = 12.25
 local OCEAN_MAX_ALBEDO = 0.9

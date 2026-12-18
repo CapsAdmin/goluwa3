@@ -38,12 +38,6 @@ water.ocean = {
 	Seed = 1,
 }
 water.volumes = {}
-water.wave_bump = nil
-
-function water.SetWaveBump(texture, slope_variance)
-	water.wave_bump = texture and {texture = texture, slope_variance = slope_variance} or nil
-end
-
 local building_thread
 local BUILD_ROWS_PER_STEP = 32
 

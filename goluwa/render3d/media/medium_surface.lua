@@ -14,14 +14,10 @@ pvars.EndGroup()
 medium_surface.OCTAVES = water.DETAIL_OCTAVES
 medium_surface.block = {
 	{"ripple_pairs", "int"},
-	{"bump_tex", "int"},
-	{"bump_info", "vec4"},
 }
 
 function medium_surface.WriteBlock(self, block)
 	block.ripple_pairs = ripple_pairs:Get()
-	block.bump_tex = water.wave_bump and self:GetTextureIndex(water.wave_bump.texture) or -1
-	block.bump_info[0] = water.wave_bump and water.wave_bump.slope_variance or 0
 	return block
 end
 
@@ -87,44 +83,10 @@ float medium_surface_ripples(float2 p, float footprint, float2 wind, float2 flow
 	return lost_variance;
 }
 
-float medium_surface_bump(float2 p, float footprint, float scale, float2 wind, float strength, inout float2 grad, inout float3 hess) {
-	const float4 FREQUENCIES = float4(0.02, 0.01, 0.04, 0.02);
-	const float4 WEIGHTS = float4(2.0, 2.0, 1.0, 1.0);
-	float lost_variance = 0.0;
-
-	for (int layer = 0; layer < 4; layer++) {
-		float frequency = FREQUENCIES[layer] * scale;
-		float texel = 1.0 / (frequency * 256.0);
-		float speed = sqrt(MEDIUM_SURFACE_GRAVITY * 4.0 * texel / 6.28318530718);
-		bool transposed = (layer & 1) == 1;
-		float2 direction = transposed ? wind.yx : wind;
-		float2 q = (transposed ? p.yx : p) - direction * (speed * $B.time);
-		float lod = max(log2(footprint / texel), 0.0);
-		float step_size = max(texel * 0.5, footprint * 0.5);
-		float2 step_uv = float2(step_size * frequency, 0.0);
-		float weight = WEIGHTS[layer] * 0.15 * strength;
-		float2 here = (TEXTURE($B.bump_tex).SampleLevel(q * frequency, lod).rg - 0.5) * weight;
-		float2 along_x = (TEXTURE($B.bump_tex).SampleLevel(q * frequency + (transposed ? step_uv.yx : step_uv), lod).rg - 0.5) * weight;
-		float2 along_z = (TEXTURE($B.bump_tex).SampleLevel(q * frequency + (transposed ? step_uv : step_uv.yx), lod).rg - 0.5) * weight;
-		float2 d_dx = (along_x - here) / step_size;
-		float2 d_dz = (along_z - here) / step_size;
-		grad += here;
-		hess += float3(d_dx.x, d_dz.y, 0.5 * (d_dx.y + d_dz.x));
-		float retained = 1.0 / max(footprint / texel, 1.0);
-		lost_variance += weight * weight * $B.bump_info.x * (1.0 - retained * retained);
-	}
-
-	return lost_variance;
-}
-
 float medium_surface_gradient(float4 waves, float2 flow, float2 world_xz, float footprint, out float2 grad, inout float3 hess) {
 	grad = float2(0.0);
 	if (waves.x <= 0.0) return 0.0;
 	float slope = waves.x * 0.25 / waves.y;
-
-	if ($B.bump_tex != -1) {
-		return medium_surface_bump(world_xz, footprint, 6.0 / waves.y, float2(cos(waves.z), sin(waves.z)) + flow, clamp(waves.x / waves.y * 6.0, 0.0, 1.0), grad, hess);
-	}
 
 	return medium_surface_ripples(world_xz, footprint, float2(cos(waves.z), sin(waves.z)), flow, 2.72 * slope * slope, waves.y, MEDIUM_SURFACE_UPWIND_SHARE, MEDIUM_SURFACE_LIFETIME, grad, hess);
 }
