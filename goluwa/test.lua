@@ -587,6 +587,13 @@ end
 
 function test.FindTests(path_pattern)
 	local current_directory = fs.get_current_directory()
+
+	-- a file named by its path runs wherever it is, so a one-off scenario can live outside a tests folder
+	if path_pattern and path_pattern:ends_with(".lua") and fs.is_file(path_pattern) then
+		local relative_path = path_pattern:replace(current_directory .. "/", "")
+		return {{path = relative_path, name = relative_path}}
+	end
+
 	local roots = {
 		{
 			full = current_directory .. "/test/tests/",
