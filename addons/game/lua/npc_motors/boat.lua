@@ -2,7 +2,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local npc_motor = import("lua/npc_motor.lua")
 -- rows a floating dynamic body along the water surface: flat, only while afloat (no more than Draft above the water),
 -- up to RowAcceleration times agent.power and held by RowDamping. Turning it to face where it goes is the body's own
-local boat = {Physical = true, Flat = true, CruiseFraction = 0.4}
+local boat = {Physical = true, Flat = true, Aquatic = true, CruiseFraction = 0.4}
 local impulse = Vec3()
 
 function boat.Place(definition, origin, radius)

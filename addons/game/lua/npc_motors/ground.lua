@@ -1,6 +1,6 @@
 local fluid = import("goluwa/physics/fluid.lua")
 local npc_motor = import("lua/npc_motor.lua")
-local ground = {Flat = true, Rests = true, CruiseFraction = 0}
+local ground = {Flat = true, Rests = true, Holds = true, CruiseFraction = 0}
 local OBSTACLE_FORCE = 100
 local AVOID_DECAY = 10
 local PROBE_INTERVAL = 0.1

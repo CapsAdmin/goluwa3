@@ -19,6 +19,7 @@ local runoff = import("goluwa/render3d/weather/runoff.lua")
 import("goluwa/render3d/weather/wind_debug.lua")
 local clouds = import("goluwa/render3d/sky/clouds.lua")
 local quality = import("goluwa/render3d/core/quality.lua")
+local conditions = import("goluwa/conditions.lua")
 local weather = {}
 local SHADOW_CUTOFF_TRANSMITTANCE = 1e-5
 local EARTH_RADIUS_KM = 6371
@@ -372,6 +373,7 @@ function weather.GetWindTimeScale()
 end
 
 function weather.SetTemperature(celsius)
+	conditions.Temperature = celsius
 	atmosphere.SetTemperature(celsius)
 	atmosphere.SetPrecipitationExtinction(precipitation.GetExtinction())
 end
@@ -381,6 +383,7 @@ function weather.GetTemperature()
 end
 
 function weather.SetRain(mm_per_hour)
+	conditions.Rain = mm_per_hour
 	precipitation.SetRain(mm_per_hour)
 	atmosphere.SetRainRate(mm_per_hour)
 	surface_weather.rain_rate = mm_per_hour
@@ -394,6 +397,7 @@ function weather.GetRain()
 end
 
 function weather.SetSnow(mm_per_hour)
+	conditions.Snow = mm_per_hour
 	precipitation.SetSnow(mm_per_hour)
 	atmosphere.SetPrecipitationExtinction(precipitation.GetExtinction())
 end
@@ -403,6 +407,7 @@ function weather.GetSnow()
 end
 
 function weather.SetWetness(wetness)
+	conditions.Wetness = wetness
 	surface_weather.wetness = wetness
 	runoff.SetWetness(wetness)
 end
@@ -495,6 +500,7 @@ end
 
 function weather.UpdateSky()
 	local sun_dir = weather.GetSunDirection()
+	conditions.SunDirection = sun_dir:Copy()
 	local sun_illuminance = weather.GetSunIlluminanceAt(weather.time)
 	atmosphere.SetSunIlluminance(sun_illuminance)
 	local moon_dir, moon_distance, moon_illuminance = weather.GetMoonAt(weather.time, weather.latitude, weather.longitude)

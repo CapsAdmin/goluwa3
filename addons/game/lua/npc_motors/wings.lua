@@ -2,7 +2,8 @@ local physics = import("goluwa/physics.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local usercmd = import("goluwa/network/usercmd.lua")
 local npc_motor = import("lua/npc_motor.lua")
-local wings = {Physical = true, CruiseFraction = 0.5}
+local perception = import("lua/npc_perception.lua")
+local wings = {Physical = true, Holds = true, CruiseFraction = 0.5}
 local GROUND_INTERVAL = 0.1
 local GROUND_PROBE = 0.2
 -- birds and what is held or carried are in the held group: never ground or anything to fly round
@@ -394,6 +395,311 @@ function wings.Step(agent, definition, dt)
 	impulse.y = ay * mass * dt - agent.vy * drag
 	impulse.z = az * mass * dt - agent.vz * drag
 	body:ApplyImpulse(impulse)
+end
+
+------------------------------------------------------------------------------------------------------------------------
+-- steering for a brain: a desired velocity turned into the acceleration the motor follows. Seek goes to a spot on a
+-- surface, walking when it is near and level and flying otherwise. It reads from the agent flightless, cruise_height
+-- and ground_y, and from the definition WalkSpeed, RunSpeed, CruiseSpeed, WalkDamping, FlyDamping and IsFood(entity)
+local sqrt, max, min = math.sqrt, math.max, math.min
+local randomf = math.randomf
+
+local function flat_distance(ax, az, bx, bz)
+	local dx, dz = ax - bx, az - bz
+	return sqrt(dx * dx + dz * dz)
+end
+
+wings.WalkGain = 6
+wings.FlyGain = 3
+local WALK_TRACE = {IgnoreRigidBodies = false}
+
+function wings.InitSteering(agent)
+	agent.goal_x = nil
+	agent.stuck, agent.progress_time, agent.escape_until, agent.escape_heading = 0, 0, 0, 0
+	agent.blocked = {}
+	agent.hover_time = 0
+	agent.walk_check = 0
+	agent.walk_blocked = false
+end
+
+function wings.Accel(agent, vx, vy, vz, gain, damping)
+	return (vx - agent.vx) * gain + agent.vx * damping,
+	(vy - agent.vy) * gain + agent.vy * damping,
+	(vz - agent.vz) * gain + agent.vz * damping
+end
+
+function wings.Hold(agent, definition)
+	if agent.flying then
+		return wings.Accel(agent, 0, 0, 0, wings.FlyGain, definition.FlyDamping)
+	end
+
+	return 0, 0, 0
+end
+
+-- what it can walk into: not animals, people or its food, which move or get out of the way
+local walking
+
+local function walk_filter(entity)
+	return not entity.ai_controller and
+		not entity.character_movement and
+		not walking.IsFood(entity)
+end
+
+local function feel_walk(agent, definition, x, y, z, dx, dy, dz, length)
+	walking = definition
+	local hit = physics.RayCast(Vec3(x, y, z), Vec3(dx, dy, dz), length, agent.Owner, walk_filter, WALK_TRACE)
+	return hit and hit.distance or length, hit
+end
+
+local function wrap_angle(angle)
+	return (angle + math.pi) % (2 * math.pi) - math.pi
+end
+
+-- flies toward a velocity, drifting a little when cruising; the wings motor turns it in arcs and round what is
+-- ahead. reach is how far off the spot it is making for is: it slows so its turning circle fits the spot, and the
+-- motor does not shy from what the spot is on
+function wings.Steer(agent, definition, vx, vy, vz, precise, reach)
+	local now = perception.Time
+	local speed = sqrt(vx * vx + vz * vz)
+	local want = math.atan2(vx, vz)
+
+	if not precise and speed > 3 then
+		local seed = agent.seed
+		want = want + 0.3 * math.sin(now * 0.45 + seed) + 0.15 * math.sin(now * 1.3 + seed * 2)
+		vy = vy + 0.5 * math.sin(now * 0.6 + seed * 3)
+		speed = speed * (1 + 0.12 * math.sin(now * 0.8 + seed * 4))
+	end
+
+	agent.feel_reach = reach
+	local actual = sqrt(agent.vx * agent.vx + agent.vz * agent.vz)
+
+	-- a spot off to the side: slows until its turning circle fits, rather than circling it
+	if reach and actual > 1.5 then
+		local miss = math.abs(wrap_angle(want - math.atan2(agent.vx, agent.vz)))
+
+		if miss > 0.3 then
+			local circle = reach / max(2 * math.sin(math.min(miss, math.pi / 2)), 0.3)
+			speed = math.min(speed, max(sqrt(9 * circle), 1))
+		end
+	end
+
+	return wings.Accel(
+		agent,
+		math.sin(want) * speed,
+		vy,
+		math.cos(want) * speed,
+		wings.FlyGain,
+		definition.FlyDamping
+	)
+end
+
+-- makes progress toward a fixed spot or is stuck: after a few tries it backs off and climbs, and in the end
+-- gives the spot up for good
+local function watch_progress(agent, tx, ty, tz, distance)
+	local now = perception.Time
+
+	if
+		agent.goal_x and
+		flat_distance(agent.goal_x, agent.goal_z, tx, tz) < 0.5 and
+		math.abs(agent.goal_y - ty) < 0.5
+	then
+		if now > agent.progress_time then
+			-- slow and getting nowhere: held by something, not just circling in
+			if
+				agent.goal_distance - distance < 0.4 and
+				sqrt(agent.vx * agent.vx + agent.vz * agent.vz) < 2
+			then
+				agent.stuck = agent.stuck + 1
+				agent.escape_until = now + 1.2
+				agent.escape_heading = math.atan2(agent.x - tx, agent.z - tz) + randomf(-0.8, 0.8)
+
+				if agent.stuck >= 3 then
+					local blocked = agent.blocked
+					table.insert(blocked, 1, {x = tx, y = ty, z = tz})
+					blocked[9] = nil
+					agent.give_up = true
+				end
+			else
+				agent.stuck = 0
+			end
+
+			agent.goal_distance, agent.progress_time = distance, now + 2
+		end
+	else
+		agent.goal_x, agent.goal_y, agent.goal_z = tx, ty, tz
+		agent.goal_distance, agent.progress_time = distance, now + 2
+		agent.stuck = 0
+	end
+end
+
+function wings.IsBlocked(agent, x, y, z)
+	for _, spot in ipairs(agent.blocked) do
+		if flat_distance(spot.x, spot.z, x, z) < 1 and math.abs(spot.y - y) < 1 then
+			return true
+		end
+	end
+
+	return false
+end
+
+-- goes to a spot on a surface: walks when it is near and level, flies otherwise, and lands on it unless
+-- options.land is false. returns the acceleration and whether it is there
+function wings.Seek(agent, definition, tx, ty, tz, options)
+	local radius = agent.radius
+	local dx, dz = tx - agent.x, tz - agent.z
+	local dh = sqrt(dx * dx + dz * dz)
+	local feet = agent.y - radius
+	local dy = ty - feet
+	local arrive = options and options.radius or 0.15
+
+	if not agent.flying and not agent.flightless then
+		if
+			dh > (
+				options and
+				options.walk or
+				5
+			)
+			or
+			dy > 0.3 or
+			dy < -1 or
+			(
+				options and
+				options.fly
+			)
+		then
+			if dh > arrive or dy > 0.3 or dy < -0.3 then agent.flying = true end
+		end
+	end
+
+	if not agent.flying then
+		if dh < arrive then return 0, 0, 0, agent.on_ground end
+
+		local ux, uz = dx / dh, dz / dh
+
+		-- something in the way at its feet: hops up and over it, or a chick stops
+		if agent.on_ground and perception.Time > agent.walk_check then
+			agent.walk_check = perception.Time + 0.3
+			local blocked = feel_walk(
+					agent,
+					definition,
+					agent.x,
+					agent.y - radius * 0.3,
+					agent.z,
+					ux,
+					0,
+					uz,
+					radius + 0.25
+				) < radius + 0.25
+			agent.walk_blocked = blocked and min(dh, 5) > radius + 0.25
+
+			if agent.walk_blocked and not agent.flightless then agent.flying = true end
+		end
+
+		if agent.walk_blocked and agent.flightless then return 0, 0, 0, false end
+
+		local speed = min(
+			(options and options.run) and definition.RunSpeed or definition.WalkSpeed,
+			dh * 2 + 0.1
+		)
+		local ax, ay, az = wings.Accel(agent, ux * speed, 0, uz * speed, wings.WalkGain, definition.WalkDamping)
+		return ax, ay, az, false
+	end
+
+	local land = not (options and options.land == false)
+	local hover = ty + radius + (land and 0.3 or 0.05)
+	local vy, speed
+
+	if dh > 5 then
+		-- a short hop goes up and over in a low arc, a long flight at its cruising height
+		local arc = math.min(agent.cruise_height, 1 + dh * 0.35)
+		local cruise = max(
+			ty + radius + 1.5,
+			agent.ground_y + arc,
+			min(agent.y - 0.5, agent.ground_y + agent.cruise_height)
+		)
+		vy = math.clamp((cruise - agent.y) * 1.2, -2, 3)
+		speed = min(definition.CruiseSpeed, dh * 0.8 + 1.5)
+	else
+		vy = math.clamp((hover - agent.y) * 1.8, -2.5, 2.5)
+		speed = min(definition.CruiseSpeed, dh * 1.4 + (land and 0 or 3))
+		-- a spot above it is reached by climbing first and coming in over it, not by flying at its underside
+		local below = ty + radius - agent.y
+
+		if below > -0.1 then speed = speed * math.clamp(0.6 - below, 0.15, 1) end
+	end
+
+	local vx, vz = 0, 0
+
+	if dh > 0.01 then vx, vz = dx / dh * speed, dz / dh * speed end
+
+	local distance = sqrt(dh * dh + dy * dy)
+	watch_progress(agent, tx, ty, tz, distance)
+	local ax, ay, az
+
+	if perception.Time < agent.escape_until then
+		-- stuck: away and up for a moment before trying again
+		ax, ay, az = wings.Steer(
+			agent,
+			definition,
+			math.sin(agent.escape_heading) * 3,
+			2.5,
+			math.cos(agent.escape_heading) * 3,
+			true,
+			3
+		)
+	else
+		ax, ay, az = wings.Steer(agent, definition, vx, vy, vz, dh < 4, distance - radius - 0.1)
+	end
+
+	-- hovering over the spot a while without settling onto it: comes down anyway
+	if land and dh < 0.5 and math.abs(dy) < 1 then
+		agent.hover_time = agent.hover_time + agent.think_dt
+	else
+		agent.hover_time = 0
+	end
+
+	if
+		land and
+		(
+			(
+				dh < min(0.3, arrive + 0.05) and
+				dy > -0.65 and
+				dy < 0.08
+			)
+			or
+			agent.hover_time > 3
+		)
+	then
+		agent.flying = false
+		agent.hover_time = 0
+		return ax * 0.3, 0, az * 0.3, false
+	end
+
+	return ax, ay, az, not land and dh < arrive and math.abs(dy) < 0.6
+end
+
+-- flies along with no spot to land on: in a direction, at a height over the ground. reach, when given, is how far
+-- off a point it is making for, to slow and turn in onto it
+function wings.FlyToward(agent, definition, dx, dz, height, speed, reach)
+	if agent.flightless then
+		local length = max(sqrt(dx * dx + dz * dz), 0.001)
+		return wings.Accel(
+			agent,
+			dx / length * definition.WalkSpeed,
+			0,
+			dz / length * definition.WalkSpeed,
+			wings.WalkGain,
+			definition.WalkDamping
+		)
+	end
+
+	agent.flying = true
+	local length = sqrt(dx * dx + dz * dz)
+
+	if length > 0.001 then dx, dz = dx / length * speed, dz / length * speed end
+
+	local vy = math.clamp((agent.ground_y + height - agent.y) * 1.2, -2, 3)
+	return wings.Steer(agent, definition, dx, vy, dz, reach ~= nil, reach)
 end
 
 return npc_motor.Register("wings", wings)

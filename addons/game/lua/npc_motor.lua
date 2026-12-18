@@ -7,10 +7,39 @@ local npc_motor = {}
 local DOWN = Vec3(0, -1, 0)
 local GROUND_OPTIONS = {IgnoreRigidBodies = false}
 local WATER_INTERVAL = 1
+local SEEK_FORCE = 4
+local SEEK_REACH = 1
 npc_motor.MinGroundNormalY = 0.6
 npc_motor.Motors = {}
 
+-- a kinematic motor makes for a spot by steering at it, flat when the motor is, and is there within options.radius
+function npc_motor.Seek(agent, definition, tx, ty, tz, options)
+	local dx, dy, dz = tx - agent.x, agent.motor.Flat and 0 or ty - agent.y, tz - agent.z
+	local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+
+	if distance < (options and options.radius or SEEK_REACH) then
+		return 0, 0, 0, true
+	end
+
+	agent.feel_reach = distance
+	return dx / distance * SEEK_FORCE,
+	dy / distance * SEEK_FORCE,
+	dz / distance * SEEK_FORCE,
+	false
+end
+
+-- a motor that Holds stands still while resting; the others keep moving
+function npc_motor.Hold(agent, definition)
+	agent.held = true
+	agent.resting = true
+	return 0, 0, 0
+end
+
+-- what a motor can do: Flat (moves on the ground plane), Holds (can stand still), Aquatic (lives in water, never
+-- thirsty), Rests (pauses between walks), Physical (moves a dynamic body made by something else)
 function npc_motor.Register(name, motor)
+	motor.Seek = motor.Seek or npc_motor.Seek
+	motor.Hold = motor.Hold or npc_motor.Hold
 	npc_motor.Motors[name] = motor
 	return motor
 end

@@ -4,8 +4,10 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local perception = import("lua/npc_perception.lua")
 local spatial = import("goluwa/entities/spatial.lua")
 local npc_motor = import("lua/npc_motor.lua")
+local wings = import("lua/npc_motors/wings.lua")
+local activities = import("lua/npc_activities.lua")
 local Entity = import("goluwa/entities/entity.lua")
-local render = RENDER_3D and import("goluwa/render/render.lua")
+local conditions = import("goluwa/conditions.lua")
 local brain = {}
 local sqrt, max, min, random = math.sqrt, math.max, math.min, math.random
 local randomf = math.randomf
@@ -15,8 +17,8 @@ local FOOD_SCAN = 1
 local GUARD_DISTANCE = 2.2
 local PERCH_SCAN = 0.5
 local PERCH_MEMORY = 8
-local WALK_GAIN = 6
-local FLY_GAIN = 3
+local WALK_GAIN = wings.WalkGain
+local FLY_GAIN = wings.FlyGain
 local PECK_INTERVAL = 0.7
 local PECK_HUNGER = 0.04
 local GULP_HUNGER = 0.35
@@ -91,30 +93,6 @@ function brain.IsFood(species, entity)
 	return food
 end
 
--- the weather where the birds are: read from the sky when this machine renders one, otherwise what was set here
-brain.Conditions = {Temperature = 15, SunX = 0.3, SunY = 0.6, SunZ = 0.3, Rain = 0, Wetness = 0}
-local conditions_time = -math.huge
-
-local function read_conditions()
-	local now = perception.Time
-
-	if now - conditions_time < 5 then return brain.Conditions end
-
-	conditions_time = now
-
-	if RENDER_3D and render.IsInitialized() then
-		local weather = import("goluwa/render3d/weather/weather.lua")
-		local c = brain.Conditions
-		local sun = weather.GetSunDirection()
-		c.Temperature = weather.GetTemperature()
-		c.SunX, c.SunY, c.SunZ = sun.x, sun.y, sun.z
-		c.Rain = weather.GetRain()
-		c.Wetness = weather.GetWetness()
-	end
-
-	return brain.Conditions
-end
-
 local function distance2(ax, ay, az, bx, by, bz)
 	local dx, dy, dz = ax - bx, ay - by, az - bz
 	return dx * dx + dy * dy + dz * dz
@@ -143,277 +121,7 @@ end
 
 ------------------------------------------------------------------------------------------------------------------------
 -- movement: desired velocities turned into the acceleration the wings motor follows
-local function accel_to(agent, vx, vy, vz, gain, damping)
-	return (vx - agent.vx) * gain + agent.vx * damping,
-	(vy - agent.vy) * gain + agent.vy * damping,
-	(vz - agent.vz) * gain + agent.vz * damping
-end
-
-local function hold(bird, agent, definition)
-	if agent.flying then
-		return accel_to(agent, 0, 0, 0, FLY_GAIN, definition.FlyDamping)
-	end
-
-	return 0, 0, 0
-end
-
--- the species of the bird tracing, for the filters, which are called with only the entity
-local tracing
-
--- what it can walk into: not other birds, people or its food, which move or get out of the way
-local function solid_filter(entity)
-	return not entity.bird and
-		not entity.character_movement and
-		not brain.IsFood(tracing, entity)
-end
-
-local function feel(agent, x, y, z, dx, dy, dz, length)
-	tracing = agent.Owner.bird.species
-	local hit = physics.RayCast(Vec3(x, y, z), Vec3(dx, dy, dz), length, agent.Owner, solid_filter, PERCH_TRACE)
-	return hit and hit.distance or length, hit
-end
-
-local function wrap_angle(angle)
-	return (angle + math.pi) % (2 * math.pi) - math.pi
-end
-
--- flies toward a velocity, drifting a little when cruising; the wings motor turns it in arcs and round what is
--- ahead. reach is how far off the spot it is making for is: it slows so its turning circle fits the spot, and the
--- motor does not shy from what the spot is on
-local function fly_steer(bird, agent, definition, vx, vy, vz, precise, reach)
-	local now = perception.Time
-	local speed = sqrt(vx * vx + vz * vz)
-	local want = math.atan2(vx, vz)
-
-	if not precise and speed > 3 then
-		local seed = bird:GetTraits().seed
-		want = want + 0.3 * math.sin(now * 0.45 + seed) + 0.15 * math.sin(now * 1.3 + seed * 2)
-		vy = vy + 0.5 * math.sin(now * 0.6 + seed * 3)
-		speed = speed * (1 + 0.12 * math.sin(now * 0.8 + seed * 4))
-	end
-
-	agent.feel_reach = reach
-	local actual = sqrt(agent.vx * agent.vx + agent.vz * agent.vz)
-
-	-- a spot off to the side: slows until its turning circle fits, rather than circling it
-	if reach and actual > 1.5 then
-		local miss = math.abs(wrap_angle(want - math.atan2(agent.vx, agent.vz)))
-
-		if miss > 0.3 then
-			local circle = reach / max(2 * math.sin(math.min(miss, math.pi / 2)), 0.3)
-			speed = math.min(speed, max(sqrt(9 * circle), 1))
-		end
-	end
-
-	return accel_to(
-		agent,
-		math.sin(want) * speed,
-		vy,
-		math.cos(want) * speed,
-		FLY_GAIN,
-		definition.FlyDamping
-	)
-end
-
--- makes progress toward a fixed spot or is stuck: after a few tries it backs off and climbs, and in the end
--- gives the spot up for good
-local function watch_progress(bird, agent, tx, ty, tz, distance)
-	local now = perception.Time
-
-	if
-		bird.goal_x and
-		flat_distance(bird.goal_x, bird.goal_z, tx, tz) < 0.5 and
-		math.abs(bird.goal_y - ty) < 0.5
-	then
-		if now > bird.progress_time then
-			-- slow and getting nowhere: held by something, not just circling in
-			if
-				bird.goal_distance - distance < 0.4 and
-				sqrt(agent.vx * agent.vx + agent.vz * agent.vz) < 2
-			then
-				bird.stuck = bird.stuck + 1
-				bird.escape_until = now + 1.2
-				bird.escape_heading = math.atan2(agent.x - tx, agent.z - tz) + randomf(-0.8, 0.8)
-
-				if bird.stuck >= 3 then
-					local blocked = bird.blocked
-					table.insert(blocked, 1, {x = tx, y = ty, z = tz})
-					blocked[9] = nil
-					bird.give_up = true
-				end
-			else
-				bird.stuck = 0
-			end
-
-			bird.goal_distance, bird.progress_time = distance, now + 2
-		end
-	else
-		bird.goal_x, bird.goal_y, bird.goal_z = tx, ty, tz
-		bird.goal_distance, bird.progress_time = distance, now + 2
-		bird.stuck = 0
-	end
-end
-
-local function is_blocked(bird, x, y, z)
-	for _, spot in ipairs(bird.blocked) do
-		if flat_distance(spot.x, spot.z, x, z) < 1 and math.abs(spot.y - y) < 1 then
-			return true
-		end
-	end
-
-	return false
-end
-
--- goes to a spot on a surface: walks when it is near and level, flies otherwise, and lands on it unless
--- options.land is false. returns the acceleration and whether it is there
-local function go_to(bird, agent, definition, tx, ty, tz, options)
-	local radius = agent.radius
-	local dx, dz = tx - agent.x, tz - agent.z
-	local dh = sqrt(dx * dx + dz * dz)
-	local feet = agent.y - radius
-	local dy = ty - feet
-	local arrive = options and options.radius or 0.15
-
-	if not agent.flying and not bird.flightless then
-		if
-			dh > (
-				options and
-				options.walk or
-				5
-			)
-			or
-			dy > 0.3 or
-			dy < -1 or
-			(
-				options and
-				options.fly
-			)
-		then
-			if dh > arrive or dy > 0.3 or dy < -0.3 then agent.flying = true end
-		end
-	end
-
-	if not agent.flying then
-		if dh < arrive then return 0, 0, 0, agent.on_ground end
-
-		local ux, uz = dx / dh, dz / dh
-
-		-- something in the way at its feet: hops up and over it, or a chick stops
-		if agent.on_ground and perception.Time > bird.walk_check then
-			bird.walk_check = perception.Time + 0.3
-			local blocked = feel(agent, agent.x, agent.y - radius * 0.3, agent.z, ux, 0, uz, radius + 0.25) < radius + 0.25
-			bird.walk_blocked = blocked and min(dh, 5) > radius + 0.25
-
-			if bird.walk_blocked and not bird.flightless then agent.flying = true end
-		end
-
-		if bird.walk_blocked and bird.flightless then return 0, 0, 0, false end
-
-		local speed = min(
-			(options and options.run) and bird.species.RunSpeed or bird.species.WalkSpeed,
-			dh * 2 + 0.1
-		)
-		local ax, ay, az = accel_to(agent, ux * speed, 0, uz * speed, WALK_GAIN, definition.WalkDamping)
-		return ax, ay, az, false
-	end
-
-	local land = not (options and options.land == false)
-	local hover = ty + radius + (land and 0.3 or 0.05)
-	local vy, speed
-
-	if dh > 5 then
-		-- a short hop goes up and over in a low arc, a long flight at its cruising height
-		local arc = math.min(bird.cruise_height, 1 + dh * 0.35)
-		local cruise = max(
-			ty + radius + 1.5,
-			bird.ground_y + arc,
-			min(agent.y - 0.5, bird.ground_y + bird.cruise_height)
-		)
-		vy = math.clamp((cruise - agent.y) * 1.2, -2, 3)
-		speed = min(bird.species.CruiseSpeed, dh * 0.8 + 1.5)
-	else
-		vy = math.clamp((hover - agent.y) * 1.8, -2.5, 2.5)
-		speed = min(bird.species.CruiseSpeed, dh * 1.4 + (land and 0 or 3))
-		-- a spot above it is reached by climbing first and coming in over it, not by flying at its underside
-		local below = ty + radius - agent.y
-
-		if below > -0.1 then speed = speed * math.clamp(0.6 - below, 0.15, 1) end
-	end
-
-	local vx, vz = 0, 0
-
-	if dh > 0.01 then vx, vz = dx / dh * speed, dz / dh * speed end
-
-	local distance = sqrt(dh * dh + dy * dy)
-	watch_progress(bird, agent, tx, ty, tz, distance)
-	local ax, ay, az
-
-	if perception.Time < bird.escape_until then
-		-- stuck: away and up for a moment before trying again
-		ax, ay, az = fly_steer(
-			bird,
-			agent,
-			definition,
-			math.sin(bird.escape_heading) * 3,
-			2.5,
-			math.cos(bird.escape_heading) * 3,
-			true,
-			3
-		)
-	else
-		ax, ay, az = fly_steer(bird, agent, definition, vx, vy, vz, dh < 4, distance - radius - 0.1)
-	end
-
-	-- hovering over the spot a while without settling onto it: comes down anyway
-	if land and dh < 0.5 and math.abs(dy) < 1 then
-		bird.hover_time = bird.hover_time + bird.think_dt
-	else
-		bird.hover_time = 0
-	end
-
-	if
-		land and
-		(
-			(
-				dh < min(0.3, arrive + 0.05) and
-				dy > -0.65 and
-				dy < 0.08
-			)
-			or
-			bird.hover_time > 3
-		)
-	then
-		agent.flying = false
-		bird.hover_time = 0
-		return ax * 0.3, 0, az * 0.3, false
-	end
-
-	return ax, ay, az, not land and dh < arrive and math.abs(dy) < 0.6
-end
-
--- flies along with no spot to land on: in a direction, at a height over the ground. reach, when given, is how far
--- off a point it is making for, to slow and turn in onto it
-local function fly_toward(bird, agent, definition, dx, dz, height, speed, reach)
-	if bird.flightless then
-		local length = max(sqrt(dx * dx + dz * dz), 0.001)
-		return accel_to(
-			agent,
-			dx / length * bird.species.WalkSpeed,
-			0,
-			dz / length * bird.species.WalkSpeed,
-			WALK_GAIN,
-			definition.WalkDamping
-		)
-	end
-
-	agent.flying = true
-	local length = sqrt(dx * dx + dz * dz)
-
-	if length > 0.001 then dx, dz = dx / length * speed, dz / length * speed end
-
-	local vy = math.clamp((bird.ground_y + height - agent.y) * 1.2, -2, 3)
-	return fly_steer(bird, agent, definition, dx, vy, dz, reach ~= nil, reach)
-end
+local accel_to = wings.Accel
 
 ------------------------------------------------------------------------------------------------------------------------
 -- senses of its own: kin and people around, food and perches
@@ -526,6 +234,9 @@ local function scan_food(bird, agent)
 	bird.guardian = guardian
 	bird.toy = toy
 end
+
+-- the species of the bird tracing, for the filters, which are called with only the entity
+local tracing
 
 -- a surface high up is a perch, better with a drop next to it to look out over
 local function perch_filter(entity)
@@ -681,7 +392,7 @@ local function probe_perch(bird, agent)
 			agent,
 			DROP,
 			probe.x,
-			max(agent.y, bird.ground_y) + 15,
+			max(agent.y, agent.ground_y) + 15,
 			probe.z,
 			0,
 			-1,
@@ -697,7 +408,7 @@ local function probe_perch(bird, agent)
 		probe.stage = nil
 		local hit = rays[DROP].result
 		local cx, cz = probe.x, probe.z
-		local level = npc_motor.GetWaterLevelAt(cx, hit and hit.position.y or bird.ground_y, cz)
+		local level = npc_motor.GetWaterLevelAt(cx, hit and hit.position.y or agent.ground_y, cz)
 
 		if level and (not hit or level > hit.position.y + 0.01) then
 			remember_water(bird, cx, level, cz, hit and level - hit.position.y or 10)
@@ -708,7 +419,7 @@ local function probe_perch(bird, agent)
 
 		local p = hit.position
 
-		if is_blocked(bird, p.x, p.y, p.z) then return end
+		if wings.IsBlocked(agent, p.x, p.y, p.z) then return end
 
 		probe.p = p:Copy()
 		-- room to stand and to come down onto it: nothing overhead
@@ -741,7 +452,7 @@ local function probe_perch(bird, agent)
 
 		if rays[HEADROOM].result then return end
 
-		if p.y < bird.ground_y then bird.ground_y = p.y end
+		if p.y < agent.ground_y then agent.ground_y = p.y end
 
 		for i = 0, 3 do
 			local found = rays[ROUND + i].result
@@ -773,7 +484,7 @@ local function probe_perch(bird, agent)
 			end
 		end
 
-		add_perch(bird, p, p.y - bird.ground_y)
+		add_perch(bird, p, p.y - agent.ground_y)
 		return
 	end
 
@@ -794,20 +505,20 @@ local function probe_perch(bird, agent)
 
 	if not back or math.abs(back.position.y - p.y) > 0.05 then return end
 
-	add_perch(bird, back.position, p.y - bird.ground_y, probe.edge_x, probe.edge_z)
+	add_perch(bird, back.position, p.y - agent.ground_y, probe.edge_x, probe.edge_z)
 end
 
 -- somewhere on the ground below a point, to come down on when there is no perch in mind
 local function ground_spot(bird, agent, x, z)
 	local hit = physics.RayCast(
-		Vec3(x, max(agent.y, bird.ground_y) + 2, z),
+		Vec3(x, max(agent.y, agent.ground_y) + 2, z),
 		DOWN,
 		60,
 		agent.Owner,
 		nil,
 		PERCH_TRACE
 	)
-	local y = hit and hit.position.y or bird.ground_y
+	local y = hit and hit.position.y or agent.ground_y
 	return {x = x, y = y, z = z, yaw = randomf(-math.pi, math.pi), score = 0}
 end
 
@@ -839,6 +550,7 @@ local function perch_taken(bird, perch)
 end
 
 local function choose_perch(bird)
+	local agent = bird.Owner.ai_controller
 	local nest = bird.nest
 
 	-- a nesting bird keeps near its nest
@@ -851,7 +563,7 @@ local function choose_perch(bird)
 				flat_distance(perch.x, perch.z, p.x, p.z) > 0.5 and
 				not perch_taken(bird, perch)
 				and
-				not is_blocked(bird, perch.x, perch.y, perch.z)
+				not wings.IsBlocked(agent, perch.x, perch.y, perch.z)
 			then
 				return perch
 			end
@@ -861,7 +573,7 @@ local function choose_perch(bird)
 	for _, perch in ipairs(bird.perches) do
 		if
 			not perch_taken(bird, perch) and
-			not is_blocked(bird, perch.x, perch.y, perch.z)
+			not wings.IsBlocked(agent, perch.x, perch.y, perch.z)
 			and
 			random() < 0.8
 		then
@@ -941,7 +653,7 @@ end
 
 local function finish_food(bird, entity, amount)
 	local agent = bird.Owner.ai_controller
-	bird.thirst = min(bird.thirst + 0.1, 1)
+	agent.drives.Thirst = min(agent.drives.Thirst + 0.1, 1)
 	agent:SetHunger(max(agent.Hunger - amount, 0))
 
 	if bird.Carried == entity then
@@ -961,8 +673,8 @@ local function bite(bird, entity)
 	end
 
 	entity.bird_bites = entity.bird_bites - 1
-	bird.thirst = min(bird.thirst + 0.01, 1)
 	local agent = bird.Owner.ai_controller
+	agent.drives.Thirst = min(agent.drives.Thirst + 0.01, 1)
 	agent:SetHunger(max(agent.Hunger - PECK_HUNGER, 0))
 
 	if entity.bird_bites <= 0 then entity:Remove() end
@@ -1000,26 +712,17 @@ local ON_WATER = {
 	sunbathe = "float",
 	pant = "float",
 }
-
-local function start(bird, agent, name, ...)
-	local activity = ACTIVITIES[name]
-	local nest = bird.nest
-
-	if nest and nest:IsValid() and nest.bird_nest.sitter == bird then
-		nest.bird_nest.sitter = nil
-	end
-
-	bird.activity = name
-	bird.activity_time = 0
-	bird.priority = activity.priority
-	bird.phase = nil
-	bird.target = nil
-	bird.Attention = NULL
-	bird.perched = false
-
-	if activity.start then activity.start(bird, agent, ...) end
-end
-
+-- what a pose is to the drives
+local POSTURES = {
+	sleep = "sleep",
+	one_leg = "sit",
+	sit = "sit",
+	float = "sit",
+	sunbathe = "bask",
+	preen = "groom",
+	bathe = "bathe",
+}
+local start = activities.Start
 -- staying put: idle gestures by what it needs, facing out from where it stands
 ACTIVITIES.loaf = {
 	priority = 0,
@@ -1039,19 +742,19 @@ ACTIVITIES.loaf = {
 
 		if bird.gesture_time <= 0 then
 			local list
-			local sunny = read_conditions().SunY > 0.15
+			local sunny = conditions.SunDirection.y > 0.15
 
 			if bird.gestures then
 				list = bird.gestures
 			elseif bird.on_water then
 				list = GESTURES_WATER
-			elseif bird.heat > HOT then
+			elseif agent.drives.Heat > HOT then
 				list = GESTURES_HOT
-			elseif sunny and bird.wet > 0.3 then
+			elseif sunny and agent.drives.Wet > 0.3 then
 				list = GESTURES_SUN
-			elseif bird.energy < 0.35 then
+			elseif agent.drives.Energy < 0.35 then
 				list = GESTURES_REST
-			elseif bird.upkeep > 0.6 then
+			elseif agent.drives.Upkeep > 0.6 then
 				list = GESTURES_UPKEEP
 			else
 				list = GESTURES_IDLE
@@ -1059,7 +762,7 @@ ACTIVITIES.loaf = {
 
 			local gesture = list[random(#list)]
 
-			if gesture == "sleep" and bird.energy > 0.25 then gesture = "one_leg" end
+			if gesture == "sleep" and agent.drives.Energy > 0.25 then gesture = "one_leg" end
 
 			if gesture == "sunbathe" and not sunny then gesture = "preen" end
 
@@ -1069,11 +772,11 @@ ACTIVITIES.loaf = {
 			bird.gesture_time = (gesture == "shake" or gesture == "yawn") and 1.2 or randomf(2.5, 7)
 		end
 
-		local c = brain.Conditions
-		local sun_yaw = math.atan2(-c.SunX, -c.SunZ)
+		local sun = conditions.SunDirection
+		local sun_yaw = math.atan2(-sun.x, -sun.z)
 
 		-- a hot bird faces the sun to show it the least of itself, a sunbathing one turns its back to it
-		if bird.Pose == "pant" and c.SunY > 0 then
+		if bird.Pose == "pant" and sun.y > 0 then
 			bird.Yaw = sun_yaw
 		elseif bird.Pose == "sunbathe" then
 			bird.Yaw = sun_yaw + math.pi
@@ -1123,7 +826,7 @@ ACTIVITIES.settle = {
 			return 0, 0, 0
 		end
 
-		local ax, ay, az, arrived = go_to(bird, agent, definition, perch.x, perch.y, perch.z, {walk = 3})
+		local ax, ay, az, arrived = agent:Seek(perch.x, perch.y, perch.z, {walk = 3})
 		bird:SetPose("stand")
 
 		if arrived and not agent.flying then
@@ -1178,10 +881,10 @@ ACTIVITIES.bathe = {
 		if bird.phase == "travel" then
 			if bird.activity_time > 30 then return end
 
-			local ax, ay, az, arrived = go_to(bird, agent, definition, water.x, water.y, water.z, {walk = 4, radius = 0.3})
+			local ax, ay, az, arrived = agent:Seek(water.x, water.y, water.z, {walk = 4, radius = 0.3})
 			bird:SetPose("stand")
 
-			if bird.in_water and not agent.flying then
+			if agent.in_water and not agent.flying then
 				bird.phase, bird.phase_time = "bathe", 0
 			end
 
@@ -1190,11 +893,11 @@ ACTIVITIES.bathe = {
 
 		bird.phase_time = bird.phase_time + dt
 		bird:SetPose("bathe")
-		bird.wet = 1
+		agent.drives.Wet = 1
 
 		if bird.phase_time > bird.until_time then
-			bird.upkeep = min(bird.upkeep + 0.4, 1)
-			local gestures = read_conditions().SunY > 0.15 and
+			agent.drives.Upkeep = min(agent.drives.Upkeep + 0.4, 1)
+			local gestures = conditions.SunDirection.y > 0.15 and
 				random() < 0.5 and
 				GESTURES_SUN or
 				GESTURES_UPKEEP
@@ -1227,7 +930,7 @@ ACTIVITIES.paddle = {
 		if bird.activity_time > bird.until_time or agent.flying then return end
 
 		local spot = bird.spot
-		local ax, ay, az, arrived = go_to(bird, agent, definition, spot.x, spot.y, spot.z, {walk = 4})
+		local ax, ay, az, arrived = agent:Seek(spot.x, spot.y, spot.z, {walk = 4})
 
 		if not arrived then
 			bird:SetPose("stand")
@@ -1246,8 +949,7 @@ ACTIVITIES.paddle = {
 
 		if bird.find_timer <= 0 then
 			bird.find_timer = randomf(1.5, 3)
-			local c = brain.Conditions
-			local damp = max(c.Wetness, min(c.Rain / 3, 1))
+			local damp = max(conditions.Wetness, min(conditions.Rain / 3, 1))
 
 			if random() < 0.12 + 0.45 * damp then
 				agent:SetHunger(max(agent.Hunger - 0.05, 0))
@@ -1283,13 +985,12 @@ ACTIVITIES.drop_shell = {
 			local dx, dz = spot.x - agent.x, spot.z - agent.z
 			local distance = sqrt(dx * dx + dz * dz)
 			bird:SetPose("carry")
-			local ax, ay, az = fly_toward(
-				bird,
+			local ax, ay, az = wings.FlyToward(
 				agent,
 				definition,
 				dx,
 				dz,
-				release - bird.ground_y,
+				release - agent.ground_y,
 				min(4, distance * 1.5),
 				distance
 			)
@@ -1333,7 +1034,7 @@ ACTIVITIES.drop_shell = {
 			return 0, 0, 0
 		end
 
-		return go_to(bird, agent, definition, p.x, p.y, p.z, {land = false, radius = 0.5})
+		return agent:Seek(p.x, p.y, p.z, {land = false, radius = 0.5})
 	end,
 }
 ACTIVITIES.preen = {
@@ -1374,7 +1075,7 @@ ACTIVITIES.wander = {
 		end
 
 		local spot = bird.spot
-		local ax, ay, az, arrived = go_to(bird, agent, definition, spot.x, spot.y, spot.z, {walk = 4})
+		local ax, ay, az, arrived = agent:Seek(spot.x, spot.y, spot.z, {walk = 4})
 
 		if arrived then
 			bird:SetPose("peck")
@@ -1409,7 +1110,7 @@ ACTIVITIES.soar = {
 		local tx = home.x + math.sin(bird.orbit) * bird.orbit_radius
 		local tz = home.z + math.cos(bird.orbit) * bird.orbit_radius
 		bird:SetPose("stand")
-		return fly_toward(bird, agent, definition, tx - agent.x, tz - agent.z, bird.orbit_height, 6)
+		return wings.FlyToward(agent, definition, tx - agent.x, tz - agent.z, bird.orbit_height, 6)
 	end,
 }
 -- throws the head back and laughs; others nearby may join in
@@ -1480,10 +1181,7 @@ ACTIVITIES.eat = {
 		local stand = half + 0.14 * size
 		local within = length < stand + 0.12 * size and
 			math.abs(floor - (agent.y - agent.radius)) < 0.25
-		local ax, ay, az, arrived = go_to(
-			bird,
-			agent,
-			definition,
+		local ax, ay, az, arrived = agent:Seek(
 			p.x + dx / length * stand,
 			floor,
 			p.z + dz / length * stand,
@@ -1547,7 +1245,7 @@ ACTIVITIES.carry_off = {
 			local near, far = bird.species.CarryDistance[1], bird.species.CarryDistance[2]
 			perch = {
 				x = agent.x + math.sin(angle) * randomf(near, far),
-				y = bird.ground_y,
+				y = agent.ground_y,
 				z = agent.z + math.cos(angle) * randomf(near, far),
 				yaw = randomf(-math.pi, math.pi),
 			}
@@ -1570,7 +1268,7 @@ ACTIVITIES.carry_off = {
 		if bird.phase == "travel" then
 			bird:SetPose("carry")
 			local spot = bird.spot
-			local ax, ay, az, arrived = go_to(bird, agent, definition, spot.x, spot.y, spot.z, {walk = 2})
+			local ax, ay, az, arrived = agent:Seek(spot.x, spot.y, spot.z, {walk = 2})
 
 			if (arrived and not agent.flying) or bird.activity_time > 20 then
 				bird.phase = "swallow"
@@ -1592,7 +1290,7 @@ ACTIVITIES.carry_off = {
 			return
 		end
 
-		return hold(bird, agent, definition)
+		return agent:Hold()
 	end,
 }
 -- watches food someone guards from a few metres, edging closer
@@ -1628,12 +1326,9 @@ ACTIVITIES.watch = {
 		bird.keep = max(bird.keep - dt * 0.05, agent.definition.ScareDistance + 0.3)
 		local dx, dz = agent.x - p.x, agent.z - p.z
 		local length = max(sqrt(dx * dx + dz * dz), 0.001)
-		local ax, ay, az, arrived = go_to(
-			bird,
-			agent,
-			definition,
+		local ax, ay, az, arrived = agent:Seek(
 			p.x + dx / length * bird.keep,
-			bird.ground_y,
+			agent.ground_y,
 			p.z + dz / length * bird.keep,
 			{radius = 0.5, walk = 8}
 		)
@@ -1680,7 +1375,7 @@ ACTIVITIES.snatch = {
 			-- circle to the side the guard turns its back on
 			local forward = guardian.character_movement:GetCommand().view:GetForward()
 			local tx, tz = g.x - forward.x * 3, g.z - forward.z * 3
-			local ax, ay, az, arrived = go_to(bird, agent, definition, tx, bird.ground_y, tz, {radius = 0.8, walk = 6})
+			local ax, ay, az, arrived = agent:Seek(tx, agent.ground_y, tz, {radius = 0.8, walk = 6})
 			bird:SetPose("stand")
 
 			if watched < 0.8 and bird.phase_time > 1.5 and (arrived or distance < 4) then
@@ -1699,7 +1394,7 @@ ACTIVITIES.snatch = {
 		end
 
 		bird:SetPose("carry")
-		local ax, ay, az = go_to(bird, agent, definition, p.x, p.y, p.z, {land = false, fly = true, radius = 0.25})
+		local ax, ay, az = agent:Seek(p.x, p.y, p.z, {land = false, fly = true, radius = 0.25})
 
 		if
 			sqrt(distance2(p.x, p.y, p.z, agent.x, agent.y, agent.z)) < 0.35 * bird:GetTraits().size + 0.2
@@ -1744,10 +1439,7 @@ ACTIVITIES.steal = {
 		local v = victim:GetPosition()
 		bird.Attention = victim.Owner
 		local victim_flying = victim.Owner.ai_controller.flying
-		local ax, ay, az = go_to(
-			bird,
-			agent,
-			definition,
+		local ax, ay, az = agent:Seek(
 			v.x,
 			v.y - agent.radius,
 			v.z,
@@ -1827,10 +1519,7 @@ ACTIVITIES.beg = {
 			return 0, 0, 0
 		end
 
-		local ax, ay, az, arrived = go_to(
-			bird,
-			agent,
-			definition,
+		local ax, ay, az, arrived = agent:Seek(
 			a.x + dx / length * 0.3,
 			a.y - adult.Owner.ai_controller.radius,
 			a.z + dz / length * 0.3,
@@ -1873,7 +1562,7 @@ ACTIVITIES.retreat = {
 		if bird.activity_time > bird.until_time then return end
 
 		local spot = bird.spot
-		local ax, ay, az, arrived = go_to(bird, agent, definition, spot.x, spot.y, spot.z, {run = true, radius = 0.2})
+		local ax, ay, az, arrived = agent:Seek(spot.x, spot.y, spot.z, {run = true, radius = 0.2})
 		bird:SetPose("stand")
 
 		if arrived then return end
@@ -1902,10 +1591,7 @@ ACTIVITIES.answer_young = {
 		if not bird.reached then
 			local dx, dz = agent.x - y.x, agent.z - y.z
 			local length = max(sqrt(dx * dx + dz * dz), 0.001)
-			local ax, ay, az, arrived = go_to(
-				bird,
-				agent,
-				definition,
+			local ax, ay, az, arrived = agent:Seek(
 				y.x + dx / length * 0.3,
 				y.y - young.Owner.ai_controller.radius,
 				y.z + dz / length * 0.3,
@@ -1930,7 +1616,7 @@ ACTIVITIES.answer_young = {
 			if bird.feeds then
 				local their = young.Owner.ai_controller
 				their:SetHunger(max(their.Hunger - GULP_HUNGER, 0))
-				young.thirst = max(young.thirst - 0.4, 0)
+				their.drives.Thirst = max(their.drives.Thirst - 0.4, 0)
 				young.fed_time = perception.Time + 2
 			else
 				young.rebuffed = true
@@ -1974,10 +1660,7 @@ ACTIVITIES.pair = {
 		bird.Attention = other.Owner
 		local dx, dz = agent.x - o.x, agent.z - o.z
 		local length = max(sqrt(dx * dx + dz * dz), 0.001)
-		local ax, ay, az, arrived = go_to(
-			bird,
-			agent,
-			definition,
+		local ax, ay, az, arrived = agent:Seek(
 			o.x + dx / length * 0.5,
 			o.y - other.Owner.ai_controller.radius,
 			o.z + dz / length * 0.5,
@@ -2056,10 +1739,7 @@ ACTIVITIES.court = {
 
 		local dx, dz = agent.x - m.x, agent.z - m.z
 		local length = max(sqrt(dx * dx + dz * dz), 0.001)
-		local ax, ay, az, arrived = go_to(
-			bird,
-			agent,
-			definition,
+		local ax, ay, az, arrived = agent:Seek(
 			m.x + dx / length * 0.32,
 			m.y - mate.Owner.ai_controller.radius,
 			m.z + dz / length * 0.32,
@@ -2153,10 +1833,7 @@ ACTIVITIES.answer_mate = {
 		end
 
 		if bird.phase == "dismount" then
-			local ax, ay, az, arrived = go_to(
-				bird,
-				agent,
-				definition,
+			local ax, ay, az, arrived = agent:Seek(
 				f.x + 0.4,
 				f.y - female.Owner.ai_controller.radius,
 				f.z,
@@ -2220,15 +1897,7 @@ ACTIVITIES.threat = {
 
 		if bird.phase_time < 0.15 then bird:Say("attack") end
 
-		local ax, ay, az, arrived = go_to(
-			bird,
-			agent,
-			definition,
-			i.x,
-			i.y - agent.radius,
-			i.z,
-			{run = true, radius = 0.25, walk = 3}
-		)
+		local ax, ay, az, arrived = agent:Seek(i.x, i.y - agent.radius, i.z, {run = true, radius = 0.25, walk = 3})
 
 		if arrived or distance < 0.3 then
 			intruder.pushed_by = bird
@@ -2281,7 +1950,7 @@ ACTIVITIES.flee = {
 		end
 
 		bird:SetPose("stand")
-		return fly_toward(bird, agent, definition, fx, fz, randomf(5, 9), 8)
+		return wings.FlyToward(agent, definition, fx, fz, randomf(5, 9), 8)
 	end,
 }
 -- angry: dives at whoever hurt it or its kin, again and again
@@ -2303,13 +1972,12 @@ ACTIVITIES.mob = {
 
 		if bird.phase == "climb" then
 			local dx, dz = agent.x - g.x, agent.z - g.z
-			local ax, ay, az = fly_toward(
-				bird,
+			local ax, ay, az = wings.FlyToward(
 				agent,
 				definition,
 				dx + randomf(-1, 1),
 				dz + randomf(-1, 1),
-				g.y - bird.ground_y + 4,
+				g.y - agent.ground_y + 4,
 				6
 			)
 
@@ -2364,7 +2032,7 @@ ACTIVITIES.play = {
 			end
 
 			local p = toy.transform:GetPosition()
-			local ax, ay, az, arrived = go_to(bird, agent, definition, p.x, p.y, p.z, {radius = 0.15, walk = 6})
+			local ax, ay, az, arrived = agent:Seek(p.x, p.y, p.z, {radius = 0.15, walk = 6})
 
 			if arrived then brain.Grab(bird, toy) end
 
@@ -2372,8 +2040,7 @@ ACTIVITIES.play = {
 		end
 
 		bird:SetPose("carry")
-		local ax, ay, az = fly_toward(
-			bird,
+		local ax, ay, az = wings.FlyToward(
 			agent,
 			definition,
 			math.sin(bird.phase_time),
@@ -2456,7 +2123,7 @@ local function nest_site(bird, agent)
 				nil
 		end
 
-		if site and perch.y - bird.ground_y > 1.2 and not perch_taken(bird, perch) then
+		if site and perch.y - agent.ground_y > 1.2 and not perch_taken(bird, perch) then
 			local free = true
 			local nests, count = spatial.Gather("bird_nest", site.x, site.z, bird.species.NestSpacing)
 
@@ -2518,7 +2185,7 @@ ACTIVITIES.build_nest = {
 			end
 
 			local spot = bird.spot
-			local ax, ay, az, arrived = go_to(bird, agent, definition, spot.x, spot.y, spot.z, {walk = 3})
+			local ax, ay, az, arrived = agent:Seek(spot.x, spot.y, spot.z, {walk = 3})
 			bird:SetPose("stand")
 
 			if arrived and not agent.flying then bird.phase, bird.phase_time = "pull", 0 end
@@ -2537,7 +2204,7 @@ ACTIVITIES.build_nest = {
 		end
 
 		if bird.phase == "bring" then
-			local ax, ay, az, arrived = go_to(bird, agent, definition, p.x, p.y, p.z, {walk = 3, radius = 0.12})
+			local ax, ay, az, arrived = agent:Seek(p.x, p.y, p.z, {walk = 3, radius = 0.12})
 			bird:SetPose("carry")
 
 			if arrived and not agent.flying then bird.phase, bird.phase_time = "shape", 0 end
@@ -2579,7 +2246,7 @@ ACTIVITIES.incubate = {
 
 			if sitter and sitter ~= bird and sitter:IsValid() and sitter.phase == "sit" then
 				-- waits beside the nest, calling to its mate, until it gets off
-				local ax, ay, az, arrived = go_to(bird, agent, definition, p.x + 0.45, p.y, p.z, {walk = 3, radius = 0.15})
+				local ax, ay, az, arrived = agent:Seek(p.x + 0.45, p.y, p.z, {walk = 3, radius = 0.15})
 
 				if arrived and not agent.flying then
 					bird:Face(p.x, p.z)
@@ -2594,7 +2261,7 @@ ACTIVITIES.incubate = {
 				return ax, ay, az
 			end
 
-			local ax, ay, az, arrived = go_to(bird, agent, definition, p.x, p.y, p.z, {walk = 3, radius = 0.08})
+			local ax, ay, az, arrived = agent:Seek(p.x, p.y, p.z, {walk = 3, radius = 0.08})
 			bird:SetPose("stand")
 
 			if arrived and not agent.flying then
@@ -2692,7 +2359,7 @@ ACTIVITIES.defend = {
 			end
 
 			local tx, tz = gx + math.sin(bird.orbit) * 3, gz + math.cos(bird.orbit) * 3
-			return fly_toward(bird, agent, definition, tx - agent.x, tz - agent.z, head + 3 - bird.ground_y, 5)
+			return wings.FlyToward(agent, definition, tx - agent.x, tz - agent.z, head + 3 - agent.ground_y, 5)
 		end
 
 		if bird.phase == "climb" then
@@ -2700,13 +2367,12 @@ ACTIVITIES.defend = {
 			local forward = human.character_movement:GetCommand().view:GetForward()
 			local length = max(sqrt(forward.x * forward.x + forward.z * forward.z), 0.001)
 			local bx, bz = h.x - forward.x / length * 6, h.z - forward.z / length * 6
-			local ax, ay, az = fly_toward(
-				bird,
+			local ax, ay, az = wings.FlyToward(
 				agent,
 				definition,
 				bx - agent.x,
 				bz - agent.z,
-				head + 3.5 - bird.ground_y,
+				head + 3.5 - agent.ground_y,
 				7
 			)
 
@@ -2757,7 +2423,7 @@ ACTIVITIES.defend = {
 		-- carries on over the head and away before turning back
 		if bird.phase_time > 1.6 then bird.phase, bird.phase_time = "climb", 0 end
 
-		return fly_toward(bird, agent, definition, bird.pass_x, bird.pass_z, head + 3 - bird.ground_y, 8)
+		return wings.FlyToward(agent, definition, bird.pass_x, bird.pass_z, head + 3 - agent.ground_y, 8)
 	end,
 }
 -- stays by a chick that is away from the nest, where it fell or wandered, watching over it
@@ -2775,10 +2441,7 @@ ACTIVITIES.tend = {
 
 		local c = chick:GetPosition()
 		local tx, tz = c.x + math.sin(bird.side) * 0.8, c.z + math.cos(bird.side) * 0.8
-		local ax, ay, az, arrived = go_to(
-			bird,
-			agent,
-			definition,
+		local ax, ay, az, arrived = agent:Seek(
 			tx,
 			c.y - chick.Owner.ai_controller.radius,
 			tz,
@@ -2809,10 +2472,10 @@ ACTIVITIES.drink = {
 		if bird.phase == "travel" then
 			if bird.activity_time > 30 then return end
 
-			local ax, ay, az, arrived = go_to(bird, agent, definition, water.x, water.y, water.z, {walk = 4, radius = 0.4})
+			local ax, ay, az, arrived = agent:Seek(water.x, water.y, water.z, {walk = 4, radius = 0.4})
 			bird:SetPose("stand")
 
-			if (bird.in_water or arrived) and not agent.flying then
+			if (agent.in_water or arrived) and not agent.flying then
 				bird.phase, bird.phase_time = "drink", 0
 			end
 
@@ -2821,9 +2484,9 @@ ACTIVITIES.drink = {
 
 		bird.phase_time = bird.phase_time + dt
 		bird:SetPose("drink")
-		bird.thirst = max(bird.thirst - dt * 0.12, 0)
+		agent.drives.Thirst = max(agent.drives.Thirst - dt * 0.12, 0)
 
-		if bird.thirst <= 0.02 or bird.phase_time > 12 then return end
+		if agent.drives.Thirst <= 0.02 or bird.phase_time > 12 then return end
 
 		return 0, 0, 0
 	end,
@@ -2863,7 +2526,7 @@ ACTIVITIES.toddle = {
 		end
 
 		local spot = bird.spot
-		local ax, ay, az, arrived = go_to(bird, agent, definition, spot.x, spot.y, spot.z, {radius = 0.08})
+		local ax, ay, az, arrived = agent:Seek(spot.x, spot.y, spot.z, {radius = 0.08})
 
 		if arrived then
 			bird:SetPose("peck")
@@ -2960,7 +2623,7 @@ ACTIVITIES.wary = {
 			end
 
 			bird:SetPose("stand")
-			return fly_toward(bird, agent, definition, agent.x - h.x, agent.z - h.z, randomf(3, 6), 6)
+			return wings.FlyToward(agent, definition, agent.x - h.x, agent.z - h.z, randomf(3, 6), 6)
 		end
 
 		bird.stare_time = stared and bird.stare_time + dt or max(bird.stare_time - dt * 2, 0)
@@ -3035,19 +2698,20 @@ local function choose(bird, agent)
 		if score > best_score then best, best_score, best_args = name, score, {...} end
 	end
 
-	if bird.Carried:IsValid() then return "carry_off", {} end
+	if bird.Carried:IsValid() then return "carry_off", {}, math.huge end
 
 	local water = bird.waters[1]
+	local drives = agent.drives
 
-	if water and bird.thirst > 0.2 then
-		consider("drink", bird.thirst ^ 1.5 * 1.8, water)
+	if water and drives.Thirst > 0.2 then
+		consider("drink", drives.Thirst ^ 1.5 * 1.8, water)
 	end
 
 	-- a chick stays about home, begs from its parents and sleeps a lot
 	if bird.flightless then
 		best, best_args = "loaf", {randomf(5, 15), GESTURES_CHICK}
 		consider("toddle", 0.3 * (0.5 + traits.curiosity))
-		local need = hunger + bird.thirst
+		local need = hunger + drives.Thirst
 
 		for _, parent in ipairs{bird.mother, bird.father} do
 			if parent and parent:IsValid() and need > 0.3 then
@@ -3059,7 +2723,7 @@ local function choose(bird, agent)
 			end
 		end
 
-		return best, best_args
+		return best, best_args, best_score
 	end
 
 	local nest = bird.nest
@@ -3182,34 +2846,38 @@ local function choose(bird, agent)
 		end
 	end
 
-	if bird.energy < 0.5 then consider("rest", (1 - bird.energy) ^ 1.5 * 1.4) end
+	if drives.Energy < 0.5 then consider("rest", (1 - drives.Energy) ^ 1.5 * 1.4) end
 
-	if bird.upkeep > 0.4 then consider("preen", bird.upkeep * 0.9) end
+	if drives.Upkeep > 0.4 then consider("preen", drives.Upkeep * 0.9) end
 
-	local c = brain.Conditions
+	local c = conditions
 	local water = bird.waters[1]
 
-	if water and not bird.in_water and bird.wet < 0.5 then
+	if water and not agent.in_water and drives.Wet < 0.5 then
 		if random() < 0.4 then water = bird.waters[random(#bird.waters)] end
 
 		consider(
 			"bathe",
-			0.12 + bird.upkeep * 0.4 + bird.heat * 0.5 + (c.Temperature > 20 and 0.08 or 0),
+			0.12 + drives.Upkeep * 0.4 + drives.Heat * 0.5 + (
+					c.Temperature > 20 and
+					0.08 or
+					0
+				),
 			water
 		)
 	end
 
-	if c.SunY > 0.15 and bird.heat < HOT then
-		consider("sunbathe", bird.wet * 0.9 + (c.Temperature < 20 and 0.25 or 0))
+	if c.SunDirection.y > 0.15 and drives.Heat < HOT then
+		consider("sunbathe", drives.Wet * 0.9 + (c.Temperature < 20 and 0.25 or 0))
 	end
 
-	if not bird.in_water and agent.y - agent.radius - bird.ground_y < 0.3 then
+	if not agent.in_water and agent.y - agent.radius - agent.ground_y < 0.3 then
 		local damp = max(c.Wetness, min(c.Rain / 3, 1))
 		consider("paddle", 0.1 + hunger * 0.8 * (0.3 + damp))
 	end
 
 	consider("wander", 0.25 * (0.5 + traits.curiosity))
-	consider("soar", 0.18 * bird.energy * (juvenile and 1.3 or 1))
+	consider("soar", 0.18 * drives.Energy * (juvenile and 1.3 or 1))
 
 	if not bird.perched and #bird.perches > 0 then consider("settle", 0.35) end
 
@@ -3221,11 +2889,28 @@ local function choose(bird, agent)
 		consider("play", 0.15 + 0.2 * traits.curiosity, bird.toy)
 	end
 
-	return best, best_args
+	return best, best_args, best_score
 end
 
 -- what others do to it, noticed between activities
 local function react(bird, agent)
+	local mood = agent.Mood
+
+	if mood == "afraid" and bird.activity ~= "flee" and not bird.daring then
+		start(bird, agent, "flee")
+		return
+	end
+
+	if
+		mood == "angry" and
+		bird.activity ~= "mob" and
+		agent:GetValidGrudge() and
+		bird.priority < 4
+	then
+		start(bird, agent, "mob")
+		return
+	end
+
 	local priority = bird.priority
 	local now = perception.Time
 	local traits = bird:GetTraits()
@@ -3451,21 +3136,16 @@ function brain.Init(bird, agent)
 	bird.kin, bird.humans = {}, {}
 	bird.perches = {}
 	bird.chicks = {}
-	bird.thirst = randomf(0, 0.4)
 	bird.clutch = random(2, 3)
 	bird.next_lay = 0
 	bird.next_tend = 0
 	bird.next_wary = 0
 	bird.ease = 0
 	bird.waters = {}
-	bird.heat = 0
-	bird.wet = 0
-	bird.in_water = false
 	bird.on_water = false
 	bird.heard = setmetatable({}, {__mode = "k"})
 	bird.rejected = setmetatable({}, {__mode = "k"})
-	bird.energy = randomf(0.4, 1)
-	bird.upkeep = randomf(0, 0.6)
+	agent.drive_rates.Energy = traits.age > 15 and 1.3 or 1
 	bird.breeding = is_adult(bird) and randomf(0.2, 0.8) or 0
 	bird.call_cooldown = randomf(3, 40)
 	bird.thief = traits.boldness > 0.6
@@ -3487,17 +3167,14 @@ function brain.Init(bird, agent)
 			1
 		)
 	bird.home = position:Copy()
-	bird.cruise_height = randomf(3, 7)
+	agent.cruise_height = randomf(3, 7)
 	bird.food_scan = randomf(0, FOOD_SCAN)
 	bird.perch_scan = randomf(0, PERCH_SCAN)
-	bird.stuck, bird.progress_time, bird.escape_until, bird.escape_heading = 0, 0, 0, 0
-	bird.blocked = {}
-	bird.hover_time = 0
-	bird.walk_check = 0
-	bird.think_dt = 0.1
+	wings.InitSteering(agent)
+	agent.seed = traits.seed
 	bird.avoid_x, bird.avoid_y, bird.avoid_z = 0, 0, 0
 	local ground = physics.RayCast(position, DOWN, 50, agent.Owner, nil, PERCH_TRACE)
-	bird.ground_y = ground and ground.position.y or position.y - 1
+	agent.ground_y = ground and ground.position.y or position.y - 1
 	local definition = agent:GetDefinition()
 	-- bold birds let people come closer before they mind them
 	local scare = bird.species.ScareDistance
@@ -3510,6 +3187,7 @@ function brain.Init(bird, agent)
 	-- a chick belongs to the nearest nest, or else to the nearest adult female
 	if traits.chick then
 		bird.flightless = true
+		agent.flightless = true
 		bird.clumsy = 0.35 - 0.2 * traits.age / bird.species.body.ChickAge
 		local best, nearest = nil, 30
 		local nests, count = spatial.Gather("bird_nest", position.x, position.z, nearest)
@@ -3569,12 +3247,14 @@ function brain.Init(bird, agent)
 		if random() < 0.7 then bird.parent = best end
 	end
 
+	activities.Attach(bird, {"bird"})
 	start(bird, agent, "loaf", randomf(1, 4))
 end
 
 function brain.OnHurt(bird, info)
 	bird.daring = false
-	bird.upkeep = min(bird.upkeep + 0.2, 1)
+	local agent = bird.Owner.ai_controller
+	agent.drives.Upkeep = min(agent.drives.Upkeep + 0.2, 1)
 end
 
 -- the senses and feelings of the shared npc brain come in, its own acceleration goes out
@@ -3583,55 +3263,13 @@ function brain.Behave(agent, definition, dt, ax, ay, az)
 
 	if not bird or not bird.brain_ready then return ax, ay, az end
 
-	local traits = bird:GetTraits()
-	bird.think_dt = dt
+	agent.think_dt = dt
 	agent.feel_reach = nil
-	bird.activity_time = bird.activity_time + dt
 	sense(bird, agent)
 	scan_food(bird, agent)
 	probe_perch(bird, agent)
-	local flying = agent.flying
-	bird.energy = math.clamp(
-		bird.energy + dt * (
-				(
-					bird.Pose == "sleep" and
-					1 / 25
-				)
-				or
-				(
-					(
-						bird.Pose == "one_leg" or
-						bird.Pose == "sit" or
-						bird.Pose == "float" or
-						bird.Pose == "sunbathe"
-					)
-					and
-					1 / 40
-				)
-				or
-				(
-					flying and
-					-1 / 300
-				)
-				or
-				-1 / 200
-			) * (
-				traits.age > 15 and
-				1.3 or
-				1
-			),
-		0,
-		1
-	)
-	bird.upkeep = math.clamp(bird.upkeep + dt * (bird.Pose == "preen" and -1 / 12 or 1 / 150), 0, 1)
 
 	if is_adult(bird) then bird.breeding = min(bird.breeding + dt / 400, 1) end
-
-	bird.thirst = min(bird.thirst + dt / 600 * (1 + bird.heat * 2 + (flying and 0.5 or 0)), 1)
-
-	if brain.Conditions.Rain > 0.5 then
-		bird.thirst = max(bird.thirst - dt / 120, 0)
-	end
 
 	-- a chick that has come down from where it lived lives where it landed now
 	if bird.flightless and agent.on_ground and agent.y - agent.radius < bird.home.y - 1 then
@@ -3639,42 +3277,8 @@ function brain.Behave(agent, definition, dt, ax, ay, az)
 		bird.home = Vec3(agent.x, agent.y - agent.radius, agent.z)
 	end
 
-	-- in water when it is above its feet, afloat when there is nothing under them to stand on
-	local c = read_conditions()
-	local level = npc_motor.GetWaterLevel(agent)
-	bird.in_water = level ~= nil and level > agent.y - agent.radius - 0.02
-	bird.on_water = bird.in_water and not agent.on_ground
-	local heat = math.clamp((c.Temperature - 24) / 10, 0, 1) + (
-			c.Temperature > 18 and
-			max(c.SunY, 0) * 0.3 or
-			0
-		) + (
-			flying and
-			0.1 or
-			0
-		)
-
-	if bird.in_water then heat = 0 end
-
-	bird.heat = bird.heat + (heat - bird.heat) * min(dt / (bird.in_water and 5 or 30), 1)
-
-	if bird.in_water and bird.Pose == "bathe" then
-		bird.wet = 1
-	elseif c.Rain > 0.5 then
-		bird.wet = max(bird.wet, min(c.Rain / 5, 1))
-	else
-		bird.wet = max(
-			bird.wet - dt / 240 * (
-					1 + max(c.SunY, 0) + bird.heat + (
-						bird.Pose == "sunbathe" and
-						2 or
-						0
-					)
-				),
-			0
-		)
-	end
-
+	-- afloat when there is nothing under its feet to stand on
+	bird.on_water = agent.in_water and not agent.on_ground
 	bird.call_cooldown = bird.call_cooldown - dt
 
 	if bird.food_visible then
@@ -3684,48 +3288,14 @@ function brain.Behave(agent, definition, dt, ax, ay, az)
 	-- a bird that dares to snatch keeps its nerve, and so does not look scared to the flock around it
 	if bird.daring then agent:SetFear(min(agent.Fear, 0.3)) end
 
-	local mood = agent.Mood
-
-	if mood == "afraid" and bird.activity ~= "flee" and not bird.daring then
-		start(bird, agent, "flee")
-	elseif
-		mood == "angry" and
-		bird.activity ~= "mob" and
-		agent:GetValidGrudge() and
-		bird.priority < 4
-	then
-		start(bird, agent, "mob")
-	else
-		react(bird, agent)
-	end
-
-	local activity = ACTIVITIES[bird.activity]
-	local rx, ry, rz = activity.think(bird, agent, definition, dt)
-
-	-- could not get where it was going: somewhere else, unless it is fleeing or fighting
-	if bird.give_up then
-		bird.give_up = nil
-		bird.goal_x = nil
-
-		if bird.priority < 3 then
-			start(bird, agent, "settle")
-			rx, ry, rz = ACTIVITIES[bird.activity].think(bird, agent, definition, dt)
-		end
-	end
-
-	if not rx then
-		bird.daring = false
-		local name, args = choose(bird, agent)
-		start(bird, agent, name, unpack(args))
-		rx, ry, rz = ACTIVITIES[bird.activity].think(bird, agent, definition, dt)
-		rx, ry, rz = rx or 0, ry or 0, rz or 0
-	end
+	local rx, ry, rz = activities.Think(bird, agent, definition, dt, ax, ay, az)
 
 	-- out of the air when it has nothing to fly for
 	if (agent.flying and bird.priority == 0 and bird.activity == "loaf") or bird.flightless then
 		agent.flying = false
 	end
 
+	agent.posture = POSTURES[bird.Pose]
 	return rx, ry, rz
 end
 
@@ -3746,4 +3316,31 @@ function brain.Update(bird, dt)
 	rigid_body:SetVelocity(bird:GetVelocity())
 end
 
+activities.RegisterSet(
+	"bird",
+	{
+		Activities = ACTIVITIES,
+		Choose = choose,
+		React = react,
+		OnStart = function(bird, agent)
+			local nest = bird.nest
+
+			if nest and nest:IsValid() and nest.bird_nest.sitter == bird then
+				nest.bird_nest.sitter = nil
+			end
+
+			bird.Attention = NULL
+			bird.perched = false
+		end,
+		OnDone = function(bird, agent)
+			bird.daring = false
+		end,
+		-- could not get where it was going: somewhere else, unless it is fleeing or fighting
+		GiveUp = function(bird, agent)
+			agent.goal_x = nil
+
+			if bird.priority < 3 then return "settle" end
+		end,
+	}
+)
 return brain

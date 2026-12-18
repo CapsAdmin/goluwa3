@@ -1,5 +1,5 @@
 local npc_motor = import("lua/npc_motor.lua")
-local hop = {Flat = true, CruiseFraction = 0}
+local hop = {Flat = true, Holds = true, CruiseFraction = 0}
 local GRAVITY = 10
 local MIN_REST_TIME = 2
 local MAX_REST_TIME = 7

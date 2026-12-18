@@ -8,6 +8,8 @@ npcs.Register(
 	"heavy",
 	{
 		Motor = "hover",
+		Drives = false,
+		Activities = false,
 		Prefab = "fishing_heavy_npc",
 		Size = Vec3(0.8, 1.8, 0.8),
 		Threat = 1,

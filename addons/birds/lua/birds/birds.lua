@@ -50,6 +50,8 @@ local function queue_calls(calls)
 	event.AddListener("Update", "birds_synthesize", synthesize)
 end
 
+local BIRD_DRIVES = {Energy = true, Upkeep = true, Thirst = true, Heat = true, Wet = true}
+
 -- a species is a table of what makes it that kind of bird: its body and voice (species.body, species.calls), how
 -- big and heavy it is, how its traits and ages are rolled, what it eats, the numbers its brain goes by and its npc
 -- definition for the wings motor. it becomes a spawnable prefab and an npc of its name
@@ -97,6 +99,11 @@ function birds.Register(species)
 			}
 		).builtin = true
 	npc.Motor = "wings"
+	npc.WalkSpeed, npc.RunSpeed, npc.CruiseSpeed = species.WalkSpeed, species.RunSpeed, species.CruiseSpeed
+	npc.IsFood = function(entity)
+		return brain.IsFood(species, entity)
+	end
+	npc.Drives = npc.Drives or BIRD_DRIVES
 	npc.Prefab = species.Prefab
 	npc.Behave = brain.Behave
 	npcs.Register(name, npc)

@@ -132,6 +132,8 @@ end
 -- the npc definition of a fish that swims; others are made from it with fishing.RegisterSwimmer
 local SWIMMER = {
 	Motor = "fins",
+	Drives = false,
+	Activities = false,
 	Size = Vec3(1, 1, 1) * 0.3,
 	FearCap = 1,
 	AngerCap = 0,

@@ -10,6 +10,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 local GridNav = import("goluwa/navigation/grid_nav.lua")
 local AIController = import("lua/components/ai_controller.lua")
+local drives = import("lua/npc_drives.lua")
 local nav_overlay = {}
 nav_overlay.Enabled = false
 nav_overlay.MaxCells = 60000
@@ -62,16 +63,30 @@ local function draw_feelings(ai)
 	local position = owner.transform:GetPosition()
 	local head = position + UP * (ai.Motor == "character" and ai:GetHeight() or KINEMATIC_HEAD)
 	local mood = ai:GetMood()
+	local lines = {
+		mood .. " (" .. ai:GetFaction() .. ")",
+		bar("fear", ai:GetFear(), ai:GetFearCap()),
+		bar("anger", ai:GetAnger(), ai:GetAngerCap()),
+		bar("loyalty", ai:GetLoyalty(), ai:GetLoyaltyCap()),
+		bar("hunger", ai:GetHunger(), ai:GetHungerCap()),
+	}
+
+	for _, name in ipairs(drives.Order) do
+		local value = ai.drives[name]
+
+		if value then list.insert(lines, bar(name:lower(), value, 1)) end
+	end
+
+	local mind = ai.mind
+
+	if mind and mind.activity then
+		list.insert(lines, 2, mind.activity .. (mind.phase and " (" .. mind.phase .. ")" or ""))
+	end
+
 	debug_draw.DrawText{
 		id = "npc_feelings_" .. id,
 		position = head,
-		lines = {
-			mood .. " (" .. ai:GetFaction() .. ")",
-			bar("fear", ai:GetFear(), ai:GetFearCap()),
-			bar("anger", ai:GetAnger(), ai:GetAngerCap()),
-			bar("loyalty", ai:GetLoyalty(), ai:GetLoyaltyCap()),
-			bar("hunger", ai:GetHunger(), ai:GetHungerCap()),
-		},
+		lines = lines,
 		title_color = mood_colors[mood],
 		text_color = mood_colors.calm,
 		time = 0.1,

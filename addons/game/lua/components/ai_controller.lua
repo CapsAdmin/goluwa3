@@ -15,6 +15,10 @@ local perception = import("lua/npc_perception.lua")
 local spatial = import("goluwa/entities/spatial.lua")
 local npc_motor = import("lua/npc_motor.lua")
 local definitions = import("lua/npc_definitions.lua")
+local drives = import("lua/npc_drives.lua")
+local activities = import("lua/npc_activities.lua")
+local memory = import("lua/npc_memory.lua")
+import("lua/npc_ambient.lua")
 import("lua/npc_motors/ground.lua")
 import("lua/npc_motors/fly.lua")
 import("lua/npc_motors/swim.lua")
@@ -25,6 +29,9 @@ import("lua/npc_motors/hover.lua")
 import("lua/npc_motors/boat.lua")
 local BUTTON = usercmd.BUTTON
 local NO_ATTACKS = {}
+local NO_DEFINITION = {}
+local NO_DRIVES = {}
+local AMBIENT = {"ambient"}
 local MELEE_STAND_SHARE = 0.8
 local MELEE_BUTTONS = {BUTTON.ATTACK1, BUTTON.ATTACK1, BUTTON.ATTACK2, BUTTON.RELOAD}
 local IDLE_MIN = 5
@@ -130,8 +137,10 @@ META.Network = {
 	Following = {"entity", 0.1, "reliable"},
 	Hunger = {"number", 0.5, "sequenced"},
 	Craving = {"entity", 0.1, "reliable"},
+	PackedDrives = {"string", 0.5, "sequenced"},
 }
 META:GetSet("Attacks", NO_ATTACKS)
+META.active_drives = NO_DRIVES
 META:GetSet("Settings", {})
 local WAYPOINT_RADIUS = 0.5
 local GOAL_RADIUS = 0.3
@@ -162,6 +171,8 @@ local FOLLOW_STAND_DISTANCE = 2
 local FOLLOW_RUN_DISTANCE = 9
 local FOLLOW_REPATH_DISTANCE = 3.5
 local FOLLOW_PATH_INTERVAL = 0.5
+local SEEK_REACH = 1
+local SEEK_MOVED = 0.5
 META.FreeForAll = FREE_FOR_ALL
 
 function GridNav.IsObstacle(body)
@@ -193,11 +204,22 @@ function META:Initialize()
 	self.scared = false
 	self.heard = perception.GetLastNoise()
 	self.think_time = math.randomf(0, THINK_INTERVAL)
+	self.radius = 0
+	self.next_water = 0
+	self.seeking = false
+	memory.Setup(self)
 
 	if self.Motor ~= "character" then
 		self.kinematic = true
 		self.motor = npc_motor.Get(self.Motor)
 		local definition = self:GetDefinition()
+		drives.Setup(self, definition)
+
+		if not definition.Behave and definition.Activities ~= false then
+			self.mind = {}
+			activities.Attach(self.mind, definition.Activities or AMBIENT)
+		end
+
 		self.herd = definition.Herd or (definition.Model ~= "" and definition.Model) or self.Kind
 		self.ax, self.ay, self.az = 0, 0, 0
 		self.wander_yaw = self.yaw
@@ -206,7 +228,6 @@ function META:Initialize()
 		self.energy = math.random()
 		self.stamina = math.randomf(MIN_WALK_TIME, MAX_WALK_TIME)
 		self.rest_need = math.randomf(MIN_REST_TIME, MAX_REST_TIME)
-		self.next_water = 0
 		self.next_attack = 0
 		self.Hunger = self.HungerCap * math.randomf(HUNGER_START_MIN, 1)
 		self:Place(transform:GetPosition(), self.yaw)
@@ -214,6 +235,14 @@ function META:Initialize()
 	end
 
 	self.herd = self.Kind
+	local definition = definitions[self.Kind] or NO_DEFINITION
+	drives.Setup(self, definition)
+
+	if definition.Activities ~= false then
+		self.mind = {}
+		activities.Attach(self.mind, definition.Activities or AMBIENT)
+	end
+
 	local position = transform:GetPosition()
 	self.x, self.y, self.z = position.x, position.y, position.z
 	self.hx, self.hy, self.hz = -math.sin(self.yaw), 0, -math.cos(self.yaw)
@@ -250,6 +279,97 @@ end
 
 function META:HasAuthority()
 	return self.kinematic or self.Owner.character_movement ~= nil
+end
+
+function META:GetPackedDrives()
+	return drives.Pack(self)
+end
+
+function META:SetPackedDrives(str)
+	drives.Unpack(self, str)
+end
+
+-- goes to a spot, the way its motor or its paths go: returns the acceleration it wants and whether it is there
+function META:Seek(x, y, z, options)
+	if self.kinematic then
+		return self.motor.Seek(self, self.definition, x, y, z, options)
+	end
+
+	local reach = options and options.radius or SEEK_REACH
+	local dx, dz = x - self.x, z - self.z
+
+	if dx * dx + dz * dz < reach * reach then
+		if self.seeking then self:Stop() end
+
+		return 0, 0, 0, true
+	end
+
+	if self.give_up then return 0, 0, 0, false end
+
+	local goal = self.goal
+
+	if
+		not self.seeking or
+		not goal or
+		(
+			goal.x - x
+		) ^ 2 + (
+			goal.z - z
+		) ^ 2 > SEEK_MOVED * SEEK_MOVED
+	then
+		self:MoveTo(Vec3(x, y, z), options and options.run)
+		self.seeking = true
+	end
+
+	return 0, 0, 0, false
+end
+
+-- stays where it is
+function META:Hold()
+	if self.kinematic then return self.motor.Hold(self, self.definition) end
+
+	if self.seeking then self:Stop() end
+
+	return 0, 0, 0
+end
+
+-- what it does with its time when nothing else is going on: a kinematic npc wanders about its home, a character walks
+-- to somewhere it can reach now and then
+function META:Roam(definition, dt, ax, ay, az)
+	if self.kinematic then
+		local flat = self.motor.Flat
+		self.wander_yaw = self.wander_yaw + math.randomf(-WANDER_TURN, WANDER_TURN) * dt
+		local wy = 0
+
+		if not flat then
+			self.wander_pitch = math.clamp(
+				self.wander_pitch + math.randomf(-WANDER_TURN, WANDER_TURN) * dt,
+				-MAX_WANDER_PITCH,
+				MAX_WANDER_PITCH
+			)
+			wy = math.sin(self.wander_pitch)
+		end
+
+		ax, ay, az = ax - math.sin(self.wander_yaw) * WANDER_FORCE,
+		ay + wy * WANDER_FORCE,
+		az - math.cos(self.wander_yaw) * WANDER_FORCE
+		local dx, dy, dz = self.home_x - self.x, flat and 0 or self.home_y - self.y, self.home_z - self.z
+		local w = definition.OriginFactor * math.sqrt(dx * dx + dy * dy + dz * dz) / math.max(self.WanderRadius, 0.0001)
+		ax, ay, az = ax + dx * w, ay + dy * w, az + dz * w
+		return ax, ay, az
+	end
+
+	if not self.goal and self.time >= self.wander_time then
+		self.wander_time = self.time + 1
+		local position = Vec3(self.x, self.y, self.z)
+		local point = self:GetNav():GetRandomPoint(position, self.WanderRadius, WANDER_TRIES)
+
+		if point and point:Distance(position) >= WANDER_MIN_DISTANCE then
+			self:MoveTo(point)
+		end
+	end
+
+	return 0, 0, 0
 end
 
 function META:GetDefinition()
@@ -309,6 +429,7 @@ function META:IsMoving()
 end
 
 function META:MoveTo(position, running)
+	self.seeking = false
 	self.goal = position:Copy()
 	self.path = nil
 	self.search = nil
@@ -319,6 +440,7 @@ function META:MoveTo(position, running)
 end
 
 function META:Stop()
+	self.seeking = false
 	self.goal = nil
 	self.path = nil
 	self.search = nil
@@ -495,6 +617,9 @@ function META:FollowLeader(position, leader, start_distance)
 end
 
 function META:Finish(event_name)
+	if self.seeking and event_name == "OnNPCPathFailed" then self.give_up = true end
+
+	self.seeking = false
 	self.goal = nil
 	self.path = nil
 	self.search = nil
@@ -605,17 +730,17 @@ function META:Think(dt, position)
 		end
 	end
 
-	if not self.goal then
-		if self.Wander and not self.leader and self.time >= self.wander_time then
-			self.wander_time = self.time + 1
-			local point = self:GetNav():GetRandomPoint(position, self.WanderRadius, WANDER_TRIES)
-
-			if point and point:Distance(position) >= WANDER_MIN_DISTANCE then
-				self:MoveTo(point)
+	if not self.goal or self.seeking then
+		if self.Wander and not self.leader then
+			if not self.mind then
+				self:Roam(NO_DEFINITION, dt, 0, 0, 0)
+			elseif self.think_now then
+				self.think_now = false
+				activities.Think(self.mind, self, definitions[self.Kind] or NO_DEFINITION, THINK_INTERVAL, 0, 0, 0)
 			end
 		end
 
-		return
+		if not self.goal then return end
 	end
 
 	if not self.path then
@@ -941,6 +1066,9 @@ function META:NextCommand(dt)
 	if self.think_time <= 0 then
 		self.think_time = self.think_time + THINK_INTERVAL
 		self.flee_x, _, self.flee_z, self.space_x, self.space_z = self:Sense(self.senses, THINK_INTERVAL, true)
+		drives.Update(self, THINK_INTERVAL)
+		self.posture = nil
+		self.think_now = true
 	end
 
 	local previous_buttons = cmd.buttons
@@ -1436,6 +1564,16 @@ end
 function META:Perceive(definition, dt)
 	local motor = self.motor
 	local flat = motor.Flat
+
+	if self.mind then
+		if self.held then
+			self.held = false
+			self.resting = false
+		end
+
+		self.posture = nil
+	end
+
 	local was_scared = self.Mood == "afraid"
 	local ax, ay, az = self:Sense(definition, dt, flat)
 	local x, y, z = self.x, self.y, self.z
@@ -1503,24 +1641,11 @@ function META:Perceive(definition, dt)
 			az + dz / distance * SEEK_FORCE
 		end
 	elseif self.Wander then
-		self.wander_yaw = self.wander_yaw + math.randomf(-WANDER_TURN, WANDER_TURN) * dt
-		local wy = 0
-
-		if not flat then
-			self.wander_pitch = math.clamp(
-				self.wander_pitch + math.randomf(-WANDER_TURN, WANDER_TURN) * dt,
-				-MAX_WANDER_PITCH,
-				MAX_WANDER_PITCH
-			)
-			wy = math.sin(self.wander_pitch)
+		if self.mind and mood == "calm" then
+			ax, ay, az = activities.Think(self.mind, self, definition, dt, ax, ay, az)
+		else
+			ax, ay, az = self:Roam(definition, dt, ax, ay, az)
 		end
-
-		ax, ay, az = ax - math.sin(self.wander_yaw) * WANDER_FORCE,
-		ay + wy * WANDER_FORCE,
-		az - math.cos(self.wander_yaw) * WANDER_FORCE
-		local dx, dy, dz = self.home_x - x, flat and 0 or self.home_y - y, self.home_z - z
-		local w = definition.OriginFactor * math.sqrt(dx * dx + dy * dy + dz * dz) / math.max(self.WanderRadius, 0.0001)
-		ax, ay, az = ax + dx * w, ay + dy * w, az + dz * w
 	end
 
 	local brake = (
@@ -1528,7 +1653,7 @@ function META:Perceive(definition, dt)
 		) * SPEED_GAIN
 	ax, ay, az = ax - self.hx * brake, ay - self.hy * brake, az - self.hz * brake
 
-	if motor.Rests then
+	if motor.Rests and not self.held then
 		if scared then
 			self.resting = self.FearResponse == "freeze"
 		elseif was_scared or self.goal then
@@ -1557,6 +1682,8 @@ function META:Perceive(definition, dt)
 		self.idle_time = math.randomf(IDLE_MIN, IDLE_MAX) * (scared and 0.5 or 1)
 		self.Owner:CallLocalEvent("OnNPCIdle")
 	end
+
+	drives.Update(self, dt)
 
 	-- a kind with behaviour of its own steers from the shared senses and feelings
 	if definition.Behave then

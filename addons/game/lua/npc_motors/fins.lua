@@ -1,6 +1,6 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
 local npc_motor = import("lua/npc_motor.lua")
-local fins = {Physical = true, CruiseFraction = 0.3}
+local fins = {Physical = true, Aquatic = true, CruiseFraction = 0.3}
 local SURFACE_MARGIN = 0.3
 local SURFACE_PUSH = 4
 local force = Vec3()
