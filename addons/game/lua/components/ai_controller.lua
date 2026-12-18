@@ -1557,6 +1557,11 @@ function META:Perceive(definition, dt)
 		self.Owner:CallLocalEvent("OnNPCIdle")
 	end
 
+	-- a kind with behaviour of its own steers from the shared senses and feelings
+	if definition.Behave then
+		ax, ay, az = definition.Behave(self, definition, dt, ax, ay, az)
+	end
+
 	self.ax, self.ay, self.az = ax, ay, az
 end
 
