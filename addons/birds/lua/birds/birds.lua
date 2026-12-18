@@ -1,0 +1,87 @@
+local event = import("goluwa/event.lua")
+local prefab = import("goluwa/entities/prefab.lua")
+local npcs = import("lua/npcs.lua")
+local brain = import("lua/birds/brain.lua")
+local species_list = import("lua/birds/species.lua")
+local sounds = import("lua/sounds.lua")
+local birds = {Species = species_list}
+local pending = {}
+
+-- one buffer a frame, so the calls are ready a second or so after load without a hitch
+local function synthesize()
+	local job = list.remove(pending)
+
+	if not job then return event.destroy_tag end
+
+	local calls, kind, variant = job[1], job[2], job[3]
+	local key = calls.GetKey(kind, variant)
+	local data, frames = calls.Synthesize(kind, variant)
+	sounds.Register(key, data, frames, calls.SampleRate)
+	calls.Ready[key] = true
+end
+
+local function queue_calls(calls)
+	for _, kinds in ipairs{calls.Kinds, calls.Effects} do
+		for kind, info in pairs(kinds) do
+			for variant = 1, info.variants do
+				pending[#pending + 1] = {calls, kind, variant}
+			end
+		end
+	end
+
+	event.AddListener("Update", "birds_synthesize", synthesize)
+end
+
+-- a species is a table of what makes it that kind of bird: its body and voice (species.body, species.calls), how
+-- big and heavy it is, how its traits and ages are rolled, what it eats, the numbers its brain goes by and its npc
+-- definition for the wings motor. it becomes a spawnable prefab and an npc of its name
+function birds.Register(species)
+	local name = species.Name
+	species.food_cache = setmetatable({}, {__mode = "k"})
+	species.hard_cache = setmetatable({}, {__mode = "k"})
+	species_list[name] = species
+	local npc = species.Npc
+	prefab.Register(
+			species.Prefab,
+			{
+				info = {Category = "npcs", Label = name, Spawnable = false},
+				-- an age in years (under the species' chick age is a chick that cannot fly yet), or below zero to roll one
+				inputs = {
+					{
+						Name = "Age",
+						Type = "number",
+						Default = -1,
+						Targets = {{Node = "root", Component = "bird", Property = "Age"}},
+					},
+				},
+				entities = {
+					{
+						guid = "root",
+						components = {
+							bird = {Species = name},
+							health = {Health = species.Health, MaxHealth = species.Health},
+							ai_controller = {
+								Kind = name,
+								Motor = "wings",
+								Faction = "wild",
+								FearCap = npc.FearCap,
+								AngerCap = npc.AngerCap,
+								HungerCap = npc.HungerCap,
+								LoyaltyCap = 0,
+							},
+						},
+					},
+				},
+			}
+		).builtin = true
+	npc.Motor = "wings"
+	npc.Prefab = species.Prefab
+	npc.Behave = brain.Behave
+	npcs.Register(name, npc)
+
+	if CLIENT and AUDIO then queue_calls(species.calls) end
+
+	return species
+end
+
+return birds

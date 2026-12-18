@@ -7,15 +7,15 @@ local system = import("goluwa/system.lua")
 local timer = import("goluwa/timer.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local sounds = import("lua/sounds.lua")
-local calls = import("lua/seagull_calls.lua")
-local body = import("lua/seagull_body.lua")
-local poses = import("lua/seagull_poses.lua")
-local brain = import("lua/seagull_brain.lua")
+local poses = import("lua/birds/poses.lua")
+local brain = import("lua/birds/brain.lua")
+local species_list = import("lua/birds/species.lua")
 local npc_motor = import("lua/npc_motor.lua")
 local render = RENDER_3D and import("goluwa/render/render.lua")
 local render3d = RENDER_3D and import("goluwa/render3d/render3d.lua")
-local META = objects.CreateTemplate("seagull_real")
+local META = objects.CreateTemplate("bird")
 META.Network = {
+	Species = {"string", 0.5, "reliable"},
 	Sex = {"string", 0.5, "reliable"},
 	Age = {"number", 0.5, "reliable"},
 	Seed = {"number", 0.5, "reliable"},
@@ -26,6 +26,7 @@ META.Network = {
 	Carried = {"entity", 0.1, "reliable"},
 }
 META:StartStorable()
+META:GetSet("Species", "")
 -- unset traits (an empty sex, a negative age) are rolled when the bird is made
 META:GetSet("Sex", "")
 META:GetSet("Age", -1)
@@ -36,8 +37,6 @@ META:GetSet("Call", "")
 META:GetSet("Yaw", 0)
 META:GetSet("Attention", NULL)
 META:GetSet("Carried", NULL)
-META.Radius = 0.11
-META.Mass = 1
 local UP = Vec3(0, 1, 0)
 local CORPSE_TIME = 30
 local GROUND_TRACE = {IgnoreRigidBodies = false}
@@ -52,7 +51,19 @@ function META:Initialize()
 	self:AddGlobalEvent("Update")
 end
 
--- traits every machine works out the same from the seed, sex and age
+-- what kind of bird it is: its body, voice, diet and the numbers its brain goes by
+function META:GetSpecies()
+	local species = self.species
+
+	if not species then
+		species = assert(species_list[self.Species], "unknown bird species " .. self.Species)
+		self.species = species
+	end
+
+	return species
+end
+
+-- traits every machine works out the same from the species, seed, sex and age
 function META:GetTraits()
 	if self.traits then return self.traits end
 
@@ -63,77 +74,14 @@ function META:GetTraits()
 		return a + (b - a) * (state - 1) / 2147483646
 	end
 
-	local male = self.Sex == "male"
-	local age = self.Age
-	local size = (male and 1.06 or 0.93) * (age < 1 and 0.96 or 1) * r(0.96, 1.04)
-	self.traits = {
-		age = age,
-		male = male,
-		size = size,
-		stage = body.GetStage(age),
-		streaked = r(0, 1) < 0.6,
-		bill_length = (male and 1.06 or 0.95) * r(0.93, 1.07),
-		bill_depth = (male and 1.08 or 0.94) * r(0.95, 1.05),
-		head = (male and 1.04 or 0.97) * r(0.97, 1.03),
-		leg = r(0.92, 1.08),
-		wing = r(0.95, 1.05),
-		neck = r(0.9, 1.1),
-		girth = r(0.94, 1.08),
-		side = r(0, 1) < 0.5 and "r" or "l",
-		voice = (
-				male and
-				0.94 or
-				1.06
-			) * (
-				age < 1 and
-				1.25 or
-				age < 3.5 and
-				1.1 or
-				1
-			) / math.sqrt(size) * r(0.95, 1.05),
-		boldness = r(0, 1) ^ 1.5,
-		curiosity = r(0, 1),
-		seed = r(0, 10),
-	}
-	local traits = self.traits
-
-	-- a chick: small and round, a big head on a short neck, a stubby bill and wings that are only down
-	if age < body.ChickAge then
-		local grown = age / body.ChickAge
-		traits.size = (0.35 + 0.45 * grown) * (male and 1.03 or 0.97)
-		traits.bill_length = 0.5 + 0.25 * grown
-		traits.bill_depth = 0.85
-		traits.head = 1.35 - 0.2 * grown
-		traits.leg = 1.05
-		traits.wing = 0.18 + 0.22 * grown
-		traits.neck = 0.55
-		traits.girth = 1.18
-		traits.length = 0.68 + 0.15 * grown
-		traits.voice = 1.7 / math.sqrt(traits.size) * r(0.95, 1.05)
-		traits.chick = true
-	end
-
-	return traits
+	self.traits = self:GetSpecies().Traits(self, r)
+	return self.traits
 end
 
 function META:RollTraits()
 	if self.Sex == "" then self.Sex = math.random() < 0.5 and "male" or "female" end
 
-	if self.Age < 0 then
-		local roll = math.random()
-
-		if roll < 0.1 then
-			self.Age = math.randomf(0.02, body.ChickAge * 0.95)
-		elseif roll < 0.3 then
-			self.Age = math.randomf(0.3, 0.95)
-		elseif roll < 0.45 then
-			self.Age = math.randomf(1, 2)
-		elseif roll < 0.6 then
-			self.Age = math.randomf(2, 3.4)
-		else
-			self.Age = math.randomf(3.5, 25)
-		end
-	end
+	if self.Age < 0 then self.Age = self:GetSpecies().RollAge() end
 
 	if self.Seed == 0 then self.Seed = math.random(1, 2 ^ 30) end
 end
@@ -142,14 +90,15 @@ function META:OnEntityConstructed()
 	if not network.HasAuthority() then return end
 
 	self:RollTraits()
+	local species = self:GetSpecies()
 	local traits = self:GetTraits()
 	local size = traits.size
 	self.Owner:AddComponent(
 		"rigid_body",
 		{
-			Shape = SphereShape.New(self.Radius * size),
+			Shape = SphereShape.New(species.Radius * size),
 			MotionType = "dynamic",
-			Mass = self.Mass * size ^ 3,
+			Mass = species.Mass * size ^ 3,
 			AutomaticMass = false,
 			LockRotation = true,
 			Friction = 0.6,
@@ -159,8 +108,8 @@ function META:OnEntityConstructed()
 		}
 	)
 	local ai = self.Owner.ai_controller
-	ai.radius = self.Radius * size
-	ai.reach = self.Radius * size
+	ai.radius = species.Radius * size
+	ai.reach = species.Radius * size
 	ai.power = size
 	brain.Init(self, ai)
 end
@@ -195,7 +144,7 @@ end
 
 -- calls replicate as "kind:variant:serial" so every client hears it and opens the bill with it
 function META:Say(kind)
-	local variant = math.random(calls.GetVariants(kind))
+	local variant = math.random(self:GetSpecies().calls.GetVariants(kind))
 	self.call_serial = ((self.call_serial or 0) + 1) % 1000
 	self:SetCall(kind .. ":" .. variant .. ":" .. self.call_serial)
 end
@@ -207,6 +156,7 @@ function META:SetCall(value)
 	if not kind then return end
 
 	variant = tonumber(variant)
+	local calls = self:GetSpecies().calls
 	self.call_kind = kind
 	self.call_notes = calls.GetNotes(kind, variant)
 	self.call_time = 0
@@ -234,6 +184,7 @@ end
 function META:PlayEffect(kind, level)
 	if not CLIENT or not AUDIO then return end
 
+	local calls = self.species.calls
 	local key = calls.GetKey(kind, math.random(calls.GetVariants(kind)))
 
 	if not calls.Ready[key] then return end
@@ -293,7 +244,7 @@ end
 local ground_ignored
 
 local function ground_filter(entity)
-	return entity ~= ground_ignored and not entity.seagull_real
+	return entity ~= ground_ignored and not entity.bird
 end
 
 -- standing on something or sitting on water, and how far above either it is
@@ -313,7 +264,7 @@ function META:IsOnGround()
 	end
 
 	self.ground_checked = now + 0.15
-	local radius = self.Radius * self:GetTraits().size
+	local radius = self.species.Radius * self:GetTraits().size
 	local middle = self:GetPosition()
 	local bottom = middle - Vec3(0, radius, 0)
 	ground_ignored = self.Carried:IsValid() and self.Carried or nil
@@ -359,8 +310,10 @@ local function wrap(angle)
 end
 
 function META:Animate(dt)
-	if self.Age < 0 or self.Sex == "" then return end
+	if self.Age < 0 or self.Sex == "" or self.Species == "" then return end
 
+	local species = self:GetSpecies()
+	local body = species.body
 	local traits = self:GetTraits()
 
 	if not self.rig then
@@ -400,6 +353,7 @@ function META:Animate(dt)
 	s.vy = velocity.y
 	s.height_above = height_above
 	s.turn = wrap(self.yaw - previous) / dt
+	s.calls = species.calls
 	s.call_notes = self.call_notes and self:IsCalling() and self.call_notes or nil
 	s.call_time = self.call_time * traits.voice
 	s.look_yaw = nil
@@ -419,7 +373,7 @@ function META:Animate(dt)
 	body.Pose(self.rig, params)
 	local rig = self.rig.entity.transform
 	local size = traits.size
-	rig:SetPosition(Vec3(0, -self.Radius * size, 0))
+	rig:SetPosition(Vec3(0, -species.Radius * size, 0))
 	rig:SetRotation(self.Owner.transform:GetRotation():GetConjugated() * body.AxisAngle(self.yaw, 0, 1, 0))
 	rig:SetScale(Vec3(size, size, size))
 
@@ -441,7 +395,8 @@ function META:GetBillTip()
 	local size = traits.size
 
 	if self.rig then
-		return position + Vec3(0, -self.Radius * size, 0) + body.AxisAngle(self.yaw, 0, 1, 0):VecMul(body.GetBillTip(self.rig) * size)
+		local body = self.species.body
+		return position + Vec3(0, -self.species.Radius * size, 0) + body.AxisAngle(self.yaw, 0, 1, 0):VecMul(body.GetBillTip(self.rig) * size)
 	end
 
 	local yaw = self.Yaw

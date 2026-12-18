@@ -1,4 +1,3 @@
-local calls = import("lua/seagull_calls.lua")
 local poses = {}
 local sin, cos, pi, max, min = math.sin, math.cos, math.pi, math.max, math.min
 local DEFAULT = {
@@ -537,7 +536,7 @@ function poses.Update(state, s, dt)
 	end
 
 	if s.call_notes then
-		t.gape = max(t.gape, calls.GetGape(s.call_notes, s.call_time))
+		t.gape = max(t.gape, s.calls.GetGape(s.call_notes, s.call_time))
 	end
 
 	local p = state.params
