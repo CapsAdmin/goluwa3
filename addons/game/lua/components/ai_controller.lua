@@ -1453,6 +1453,8 @@ function META:Perceive(definition, dt)
 		)
 		and
 		self:GetValidGrudge()
+	-- how far off what it makes for is, so a motor that feels for obstacles does not shy from what it is next to
+	self.feel_reach = nil
 
 	if chase then
 		local attack = mood == "angry" and definition.Attack
@@ -1465,6 +1467,7 @@ function META:Perceive(definition, dt)
 		local dx, dy, dz = position.x - x, flat and 0 or position.y - y, position.z - z
 		local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
 		local reach = (attack and attack.Range or definition.EatRange) + (self.reach or 0)
+		self.feel_reach = distance
 
 		if distance < reach then
 			if attack then
@@ -1493,6 +1496,7 @@ function META:Perceive(definition, dt)
 		local goal = self.goal
 		local dx, dy, dz = goal.x - x, flat and 0 or goal.y - y, goal.z - z
 		local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+		self.feel_reach = distance
 
 		if distance < math.max(GOAL_RADIUS, definition.Size.z) then
 			self:Finish("OnNPCArrived")

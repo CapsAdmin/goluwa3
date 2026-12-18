@@ -11,6 +11,17 @@ local FLEE_LIFT = 1
 local CARRY_LIFT_GAIN = 0.1
 local CARRY_LIFT_LIMIT = 0.25
 local CARRY_VERTICAL_DAMPING = 0.05
+local FEEL_INTERVAL = 0.15
+local FEEL_SPREAD = 0.7
+local FEEL_CEILING = 1.2
+local FEEL_OVER = 1.8
+local LIGHT_MASS = 20
+local VEER_ANGLE = 1.5
+local VEER_HOLD = 1.5
+local UNDER_TIME = 1.2
+local TURN_MIN_SPEED = 1.5
+-- what a brain asks for is read as the change in velocity it wants over this long
+local RESPONSE = 1 / 3
 local impulse = Vec3()
 local probe = Vec3()
 local ignored
@@ -32,6 +43,151 @@ local function ground_below(agent, x, z, reach)
 	return physics.RayCast(probe, DOWN, reach, agent.Owner, ignored and not_ignored, GROUND_TRACE)
 end
 
+-- what a bird would fly into: not animals or people, which move, nor light things it would knock aside
+local function solid(entity)
+	if entity == ignored or entity.ai_controller or entity.character_movement then
+		return false
+	end
+
+	local rigid_body = entity.rigid_body
+	return not rigid_body or not rigid_body:IsDynamic() or rigid_body:GetMass() > LIGHT_MASS
+end
+
+local direction = Vec3()
+
+local function feel(agent, x, y, z, dx, dy, dz, length)
+	probe.x, probe.y, probe.z = x, y, z
+	direction.x, direction.y, direction.z = dx, dy, dz
+	local hit = physics.RayCast(probe, direction, length, agent.Owner, solid, GROUND_TRACE)
+	return hit and hit.distance or length, hit
+end
+
+-- looks along where it is about to go, a little to each side, below and overhead: how far to veer and to which
+-- side, how much to climb and slow, and a push off anything it is about to touch. agent.feel_reach, when the brain
+-- sets it, is how far off the spot it is making for is, so it does not shy from what it lands on
+local function sense(agent, hx, hz, speed)
+	agent.veer, agent.climb, agent.slow, agent.push_x, agent.push_z = 0, 0, 0, 0, 0
+	local carrying = agent.carrying
+	ignored = carrying and carrying.Owner
+	local x, y, z = agent.x, agent.y, agent.z
+	local length = math.clamp(speed * 0.9 + 1, 1.5, 6)
+
+	if agent.feel_reach then length = math.min(length, agent.feel_reach) end
+
+	if length > 0.3 then
+		local ahead, hit = feel(agent, x, y, z, hx, 0, hz, length)
+
+		if hit then
+			local w = 1 - ahead / length
+			local c, s = math.cos(FEEL_SPREAD), math.sin(FEEL_SPREAD)
+			local left = feel(agent, x, y, z, hx * c + hz * s, 0, hz * c - hx * s, length)
+			local right = feel(agent, x, y, z, hx * c - hz * s, 0, hz * c + hx * s, length)
+
+			-- keeps to the side it chose for a moment, so it does not dither between two walls
+			if agent.veer_time <= 0 or agent.veer_side == 0 then
+				agent.veer_side = left > right and 1 or left < right and -1 or (math.random() < 0.5 and 1 or -1)
+				agent.veer_time = VEER_HOLD
+			end
+
+			-- low enough to clear by climbing
+			local over = feel(agent, x, y + FEEL_OVER, z, hx, 0, hz, ahead + 0.6)
+
+			if over > ahead + 0.5 then agent.climb = w * 15 end
+
+			agent.veer = agent.veer_side * w
+			agent.slow = 0.6 * w
+
+			if ahead < 0.6 then
+				agent.push_x, agent.push_z = hit.normal.x * 4, hit.normal.z * 4
+			end
+		end
+
+		-- the face of something low just ahead, not the ground it flies over
+		local low_length = length * 0.8
+		local low, low_hit = feel(agent, x, y, z, hx * 0.8, -0.6, hz * 0.8, low_length)
+
+		if low_hit and low_hit.normal.y < 0.7 then
+			agent.climb = math.max(agent.climb, (1 - low / low_length) * 12)
+		end
+	end
+
+	agent.ceiling = feel(agent, x, y, z, 0, 1, 0, FEEL_CEILING) < FEEL_CEILING
+	ignored = nil
+end
+
+local function wrap_angle(angle)
+	return (angle + math.pi) % (2 * math.pi) - math.pi
+end
+
+-- flies as a bird does: reads what it is asked for as the way it wants to be going in a moment, turns its heading
+-- toward that at the rate its wings allow, so it flies arcs and banks round instead of stopping to turn, and
+-- veers, slows and climbs for what its feelers find
+local function steer(agent, definition, dt, ax, ay, az)
+	local vx, vz = agent.vx, agent.vz
+	local actual = math.sqrt(vx * vx + vz * vz)
+	local wx, wz = vx + ax * RESPONSE, vz + az * RESPONSE
+	local speed = math.sqrt(wx * wx + wz * wz)
+	local want = speed > 0.05 and math.atan2(wx, wz) or agent.heading or math.atan2(vx, vz)
+
+	if definition.ObstacleAvoidance then
+		agent.veer_time = agent.veer_time - dt
+		agent.under_time = agent.under_time - dt
+		agent.feel_time = agent.feel_time - dt
+
+		if agent.feel_time <= 0 then
+			agent.feel_time = FEEL_INTERVAL
+			sense(agent, math.sin(want), math.cos(want), math.max(speed, actual))
+		end
+
+		want = want + agent.veer * VEER_ANGLE
+		speed = speed * (1 - agent.slow)
+		ay = ay + agent.climb
+
+		-- under a roof or an overhang and wanting up: backs out the way it came rather than climbing into it
+		if agent.ceiling and ay > 1 then agent.under_time = UNDER_TIME end
+
+		if agent.under_time > 0 then
+			want = want + math.pi
+			speed = math.max(speed, 1.5)
+			ay = math.min(ay, 0)
+		end
+	end
+
+	local heading = agent.heading
+
+	-- nearly still it turns on the spot, and knocked off its line it picks up from where it is going
+	if
+		not heading or
+		actual < 0.5 or
+		(
+			actual > TURN_MIN_SPEED and
+			math.abs(wrap_angle(math.atan2(vx, vz) - heading)) > 1.6
+		)
+	then
+		heading = actual < 0.5 and want or math.atan2(vx, vz)
+	end
+
+	local turning = definition.TurnAcceleration
+
+	if turning then
+		-- the turning circle tightens as it slows
+		local rate = math.clamp(turning * agent.power / math.max(speed, actual, 0.1), 1.5, 7) * dt
+		heading = wrap_angle(heading + math.clamp(wrap_angle(want - heading), -rate, rate))
+	else
+		heading = want
+	end
+
+	agent.heading = heading
+	ax = (math.sin(heading) * speed - vx) / RESPONSE
+	az = (math.cos(heading) * speed - vz) / RESPONSE
+
+	if definition.ObstacleAvoidance then
+		ax, az = ax + agent.push_x, az + agent.push_z
+	end
+
+	return ax, ay, az
+end
+
 function wings.Place(definition, origin, radius)
 	return origin.x + math.randomf(-radius, radius),
 	origin.y + math.randomf(definition.HeightMin, definition.HeightMax),
@@ -42,6 +198,10 @@ function wings.Init(agent, definition)
 	agent.on_ground = false
 	agent.ground_time = 0
 	agent.support_x, agent.support_z = 0, 0
+	agent.feel_time, agent.veer_time, agent.under_time = 0, 0, 0
+	agent.veer, agent.veer_side, agent.climb, agent.slow = 0, 0, 0, 0
+	agent.push_x, agent.push_z = 0, 0
+	agent.ceiling = false
 	agent.radius = agent.radius or 0
 	agent.power = agent.power or 1
 end
@@ -112,6 +272,10 @@ function wings.Step(agent, definition, dt)
 			definition.StopDamping or
 			definition.WalkDamping
 	else
+		if definition.ObstacleAvoidance or definition.TurnAcceleration then
+			ax, ay, az = steer(agent, definition, dt, ax, ay, az)
+		end
+
 		local length = math.sqrt(ax * ax + ay * ay + az * az)
 		local limit = definition.FlyAcceleration * power
 

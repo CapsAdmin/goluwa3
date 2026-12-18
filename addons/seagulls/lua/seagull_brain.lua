@@ -251,16 +251,11 @@ local function hold(gull, agent, definition)
 	return 0, 0, 0
 end
 
--- something in the way of flight: climb over it and turn from it
--- what it can fly into: not other gulls, people or food, which move or get out of the way
+-- what it can walk into: not other gulls, people or food, which move or get out of the way
 local function solid_filter(entity)
 	return not entity.seagull_real and
 		not entity.character_movement and
 		not brain.IsFood(entity)
-end
-
-local function wrap_angle(angle)
-	return (angle + math.pi) % (2 * math.pi) - math.pi
 end
 
 local function feel(agent, x, y, z, dx, dy, dz, length)
@@ -268,79 +263,17 @@ local function feel(agent, x, y, z, dx, dy, dz, length)
 	return hit and hit.distance or length, hit
 end
 
--- looks ahead along where it means to go, a little to each side and overhead, now and then: how far it should
--- veer and to which side, how much to climb, how much to slow, and a push off anything it is about to touch
-local function sense_obstacles(gull, agent, heading, speed, reach)
-	local now = perception.Time
-
-	if now < gull.feel_time then return end
-
-	gull.feel_time = now + 0.15
-	gull.veer, gull.climb, gull.slow, gull.push_x, gull.push_z = 0, 0, 1, 0, 0
-	gull.ceiling = false
-	local x, y, z = agent.x, agent.y, agent.z
-	local length = math.min(math.clamp(speed * 0.9 + 1, 1.5, 6), reach)
-
-	if length > 0.3 then
-		local hx, hz = math.sin(heading), math.cos(heading)
-		local ahead, hit = feel(agent, x, y, z, hx, 0, hz, length)
-
-		if hit then
-			local w = 1 - ahead / length
-			local left = feel(agent, x, y, z, math.sin(heading + 0.7), 0, math.cos(heading + 0.7), length)
-			local right = feel(agent, x, y, z, math.sin(heading - 0.7), 0, math.cos(heading - 0.7), length)
-
-			-- keeps to the side it chose for a moment, so it does not dither between two walls
-			if now > gull.veer_until or gull.veer_side == 0 then
-				gull.veer_side = left > right and 1 or left < right and -1 or (random() < 0.5 and 1 or -1)
-				gull.veer_until = now + 1.5
-			end
-
-			-- low enough to clear by climbing
-			local over = feel(agent, x, y + 1.8, z, hx, 0, hz, ahead + 0.6)
-
-			if over > ahead + 0.5 then gull.climb = w * 5 end
-
-			gull.veer = gull.veer_side * w * 1.5
-			gull.slow = 1 - 0.6 * w
-
-			if ahead < 0.6 then
-				gull.push_x, gull.push_z = hit.normal.x * 4, hit.normal.z * 4
-			end
-		end
-
-		-- something just below and ahead: up
-		local low = feel(agent, x, y, z, hx * 0.8, -0.6, hz * 0.8, length * 0.8)
-
-		if low < length * 0.8 then
-			gull.climb = math.max(gull.climb, (1 - low / (length * 0.8)) * 4)
-		end
-	end
-
-	-- a roof or an overhang above
-	gull.ceiling = feel(agent, x, y, z, 0, 1, 0, 1.2) < 1.2
+local function wrap_angle(angle)
+	return (angle + math.pi) % (2 * math.pi) - math.pi
 end
 
--- flies toward a velocity as a bird does: turning at a limited rate and banking into it, drifting a little when
--- cruising, and steering round what is ahead. reach is how far ahead obstacles matter (the target's distance)
+-- flies toward a velocity, drifting a little when cruising; the wings motor turns it in arcs and round what is
+-- ahead. reach is how far off the spot it is making for is: it slows so its turning circle fits the spot, and the
+-- motor does not shy from what the spot is on
 local function fly_steer(gull, agent, definition, vx, vy, vz, precise, reach)
 	local now = perception.Time
 	local speed = sqrt(vx * vx + vz * vz)
-	local heading = gull.heading
-	local actual = sqrt(agent.vx * agent.vx + agent.vz * agent.vz)
-
-	-- knocked off its line: picks up from where it is actually going
-	if
-		not heading or
-		(
-			actual > 1.5 and
-			math.abs(wrap_angle(math.atan2(agent.vx, agent.vz) - heading)) > 1.6
-		)
-	then
-		heading = actual > 0.3 and math.atan2(agent.vx, agent.vz) or math.atan2(vx, vz)
-	end
-
-	local want = speed > 0.05 and math.atan2(vx, vz) or heading
+	local want = math.atan2(vx, vz)
 
 	if not precise and speed > 3 then
 		local seed = gull:GetTraits().seed
@@ -349,42 +282,27 @@ local function fly_steer(gull, agent, definition, vx, vy, vz, precise, reach)
 		speed = speed * (1 + 0.12 * math.sin(now * 0.8 + seed * 4))
 	end
 
-	sense_obstacles(gull, agent, want, max(speed, actual), reach or 6)
-	want = want + gull.veer
-	speed = speed * gull.slow
-	vy = vy + gull.climb
-
-	-- under something: back out the way it came rather than climb into it
-	if gull.ceiling and vy > 0.2 then gull.under_until = now + 1.2 end
-
-	if now < gull.under_until then
-		want = want + math.pi
-		speed = max(speed, 1.5)
-		vy = math.min(vy, 0)
-	end
+	agent.feel_reach = reach
+	local actual = sqrt(agent.vx * agent.vx + agent.vz * agent.vz)
 
 	-- a spot off to the side: slows until its turning circle fits, rather than circling it
-	local miss = math.abs(wrap_angle(want - heading))
+	if reach and actual > 1.5 then
+		local miss = math.abs(wrap_angle(want - math.atan2(agent.vx, agent.vz)))
 
-	if reach and miss > 0.3 then
-		local circle = reach / max(2 * math.sin(math.min(miss, math.pi / 2)), 0.3)
-		speed = math.min(speed, max(sqrt(9 * circle), 1))
+		if miss > 0.3 then
+			local circle = reach / max(2 * math.sin(math.min(miss, math.pi / 2)), 0.3)
+			speed = math.min(speed, max(sqrt(9 * circle), 1))
+		end
 	end
 
-	-- a turning circle that tightens as it slows: wide arcs at speed, a tight turn when hovering in
-	local turn = math.clamp(9 / max(max(speed, actual), 0.1), 1.5, 7)
-	local dt = gull.think_dt
-	heading = wrap_angle(heading + math.clamp(wrap_angle(want - heading), -turn * dt, turn * dt))
-	gull.heading = heading
-	local ax, ay, az = accel_to(
+	return accel_to(
 		agent,
-		math.sin(heading) * speed,
+		math.sin(want) * speed,
 		vy,
-		math.cos(heading) * speed,
+		math.cos(want) * speed,
 		FLY_GAIN,
 		definition.FlyDamping
 	)
-	return ax + gull.push_x, ay, az + gull.push_z
 end
 
 -- makes progress toward a fixed spot or is stuck: after a few tries it backs off and climbs, and in the end
@@ -405,7 +323,7 @@ local function watch_progress(gull, agent, tx, ty, tz, distance)
 			then
 				gull.stuck = gull.stuck + 1
 				gull.escape_until = now + 1.2
-				gull.escape_heading = (gull.heading or 0) + math.pi + randomf(-0.8, 0.8)
+				gull.escape_heading = math.atan2(agent.x - tx, agent.z - tz) + randomf(-0.8, 0.8)
 
 				if gull.stuck >= 3 then
 					local blocked = gull.blocked
@@ -3515,10 +3433,6 @@ function brain.Init(gull, agent)
 	gull.cruise_height = randomf(3, 7)
 	gull.food_scan = randomf(0, FOOD_SCAN)
 	gull.perch_scan = randomf(0, PERCH_SCAN)
-	gull.feel_time = 0
-	gull.veer, gull.climb, gull.slow, gull.push_x, gull.push_z = 0, 0, 1, 0, 0
-	gull.veer_side, gull.veer_until = 0, 0
-	gull.ceiling, gull.under_until = false, 0
 	gull.stuck, gull.progress_time, gull.escape_until, gull.escape_heading = 0, 0, 0, 0
 	gull.blocked = {}
 	gull.hover_time = 0
@@ -3606,6 +3520,7 @@ function brain.Behave(agent, definition, dt, ax, ay, az)
 
 	local traits = gull:GetTraits()
 	gull.think_dt = dt
+	agent.feel_reach = nil
 	gull.activity_time = gull.activity_time + dt
 	sense(gull, agent)
 	scan_food(gull, agent)

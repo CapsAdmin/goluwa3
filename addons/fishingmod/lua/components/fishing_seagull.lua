@@ -102,6 +102,8 @@ npcs.Register(
 		StopDamping = 46,
 		StopSpeed = 0.1,
 		FlyAcceleration = 8.4,
+		TurnAcceleration = 10,
+		ObstacleAvoidance = true,
 		FlyJitter = 8.4,
 		FlyDamping = 0.66,
 		WaterLift = 15,
