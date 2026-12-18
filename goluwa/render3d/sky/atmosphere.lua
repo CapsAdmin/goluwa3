@@ -126,7 +126,10 @@ atmosphere.precipitation_extinction = 0
 atmosphere.rain_map = nil
 atmosphere.rain_rate = 0
 atmosphere.ground_map = nil
-atmosphere.wind = Vec3(0, 0, 0)
+-- the wind of a day called still: light air (Beaufort 1, about 1 m/s near the ground). Air is hardly ever quite calm,
+-- and in this much wind its gusts alone ruffle water in patches that drift over glassy water
+atmosphere.DEFAULT_WIND = Vec3(1, 0, 0.35):GetNormalized() * 1
+atmosphere.wind = atmosphere.DEFAULT_WIND:Copy()
 atmosphere.wind_version = 0
 atmosphere.temperature = 15
 atmosphere.cloud_sky_texture = nil
