@@ -1761,6 +1761,49 @@ list.insert(
 
 			static const float WET_DARKENING = 0.38;
 
+			// whether the sun reaches p under the water along the way it really comes: bent down where it crosses the surface
+			// and wobbled by the waves there, so the shadow of what stands over the water lands nearer than along the straight
+			// line and its edge moves with the waves. sun_dir is the bent direction the light travels in
+			float get_bent_sun_visibility(Water w, float3 p, float3 normal, float3 sun_dir, float depth) {
+				float2 target = p.xz - sun_dir.xz * (depth / max(-sun_dir.y, 0.05));
+				float2 xz = target;
+
+				// the inverse of the caustic's mapping: light through xz lands at xz + s * slope, one fixed point step back
+				if (depth > 0.0) {
+					float filter_size = max(get_pixel_footprint(distance(p, water_data.camera_position.xyz), 1.0), depth * 0.012);
+					float2 grad = float2(0.0);
+					float3 hess = float3(0.0);
+
+					if (w.volume >= 0) {
+						get_volume_ripples(w.volume, target, filter_size, grad, hess);
+					} else {
+						float variance;
+						grad = get_wave_data(target, filter_size, variance).gb;
+					}
+
+					xz = target - depth * (1.0 - 1.0 / w.ior) * grad;
+				}
+
+				float3 surface = float3(xz.x, w.surface_y, xz.y);
+				float3 sun = normalize(water_data.sun_direction);
+
+				#ifdef SCENE_HITS
+				if (scene_hits_ready() && water_feature(WATER_SUN_SHADOWS)) {
+					float3 origin = p + normal * 0.02;
+					float3 to_surface = surface - origin;
+					float under = length(to_surface);
+
+					if (under > 0.06 && !scene_hit_visible(origin, to_surface / under, under - 0.05)) return 0.0;
+
+					return scene_hit_visible(surface + float3(0.0, 0.01, 0.0), sun, SCENE_HIT_MAX_DISTANCE) ? 1.0 : 0.0;
+				}
+				#endif
+
+				// without rays only the shadow map is left, which sees nothing under the water from the surface: the straight
+				// line keeps what stands in the water casting its shadow
+				return get_water_sun_visibility(surface, sun) * get_water_sun_visibility(p + normal * 0.1, sun);
+			}
+
 			float3 relight_submerged(Water w, float2 uv, float3 scene_color, float3 world_pos, float3 caustic) {
 				float depth = w.surface_y - world_pos.y;
 				float soaked = depth > 0.0 ? 1.0 : 0.0;
@@ -1787,7 +1830,9 @@ list.insert(
 				float3 sun_path = exp(-sigma * (depth / max(-sun_dir.y, 0.05)));
 				float3 sky_path = exp(-sigma * (depth / 0.75));
 				float3 sun_in_scene = water_data.sun_tinted != 0 ? sun_path : float3(1.0);
-				float3 direct = min(albedo / PI * get_sun_illuminance() * (no_l * shadow) * sun_in_scene, scene_color);
+				float3 sun_diffuse = albedo / PI * get_sun_illuminance() * sun_in_scene;
+				// the sun the lighting pass put in the pixel, along the straight line and through its own shadow
+				float3 direct = min(sun_diffuse * (no_l * shadow), scene_color);
 
 				// the scene was lit with the lighting pass's own sun shadow, sharper than the one above and not pushed off the
 				// surface: where it took the sun away and the one above did not, what is left of the pixel is ambient light,
@@ -1796,8 +1841,13 @@ list.insert(
 					int2 size = texture_size(TEXTURE(water_data.direct_diffuse_tex), 0);
 					direct = min(direct, fetch_texel(TEXTURE(water_data.direct_diffuse_tex), clamp(int2(uv * float2(size)), int2(0), size - 1), 0).rgb / get_pre_exposure());
 				}
+
 				float3 rest = scene_color - direct;
-				return (direct * (water_data.sun_tinted != 0 ? float3(1.0) : sun_path) * (sun_transmission * caustic) + rest * (water_data.gi_tinted != 0 ? float3(1.0) : sky_path)) * lerp(1.0, WET_DARKENING, porous * soaked * (1.0 - near));
+				// and the sun that is there, bent at the surface: the light crossing a unit of surface spreads over the floor
+				// the same as above it, and a wall takes it at the angle of the bent ray
+				float bent_no_l = max(dot(normal, -sun_dir), 0.0) * max(normalize(water_data.sun_direction).y, 0.0) / max(-sun_dir.y, 0.05);
+				float3 bent = sun_diffuse * bent_no_l * (bent_no_l > 0.0 ? get_bent_sun_visibility(w, world_pos, normal, sun_dir, depth) : 0.0);
+				return (bent * (water_data.sun_tinted != 0 ? float3(1.0) : sun_path) * (sun_transmission * caustic) + rest * (water_data.gi_tinted != 0 ? float3(1.0) : sky_path)) * lerp(1.0, WET_DARKENING, porous * soaked * (1.0 - near));
 			}
 
 			static const float WET_REACH = 0.6;
