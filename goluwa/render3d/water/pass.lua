@@ -820,6 +820,7 @@ list.insert(
 					{"trace_steps", "int"},
 					{"rough_rays", "int"},
 					{"last_frame_tex", "int"},
+					{"direct_diffuse_tex", "int"},
 					{"prev_view", "mat4"},
 					{"prev_projection", "mat4"},
 					{"reflection_roughness_cutoff", "float"},
@@ -872,8 +873,10 @@ list.insert(
 
 					if not render3d.IsPassEnabled("lighting") then
 						block.scene_tex = -1
+						block.direct_diffuse_tex = -1
 					else
 						block.scene_tex = self:GetTextureIndex(render3d.pipelines.lighting:GetFramebuffer(current_idx):GetAttachment("color"))
+						block.direct_diffuse_tex = self:GetTextureIndex(render3d.pipelines.lighting_direct:GetFramebuffer(1):GetAttachment("direct_diffuse"))
 					end
 
 					block.env_tex = self:GetTextureIndex(render3d.GetEnvironmentTexture())
@@ -1785,6 +1788,14 @@ list.insert(
 				float3 sky_path = exp(-sigma * (depth / 0.75));
 				float3 sun_in_scene = water_data.sun_tinted != 0 ? sun_path : float3(1.0);
 				float3 direct = min(albedo / PI * get_sun_illuminance() * (no_l * shadow) * sun_in_scene, scene_color);
+
+				// the scene was lit with the lighting pass's own sun shadow, sharper than the one above and not pushed off the
+				// surface: where it took the sun away and the one above did not, what is left of the pixel is ambient light,
+				// which must not be dimmed along the sun's path and patterned with its caustics
+				if (water_data.direct_diffuse_tex >= 0) {
+					int2 size = texture_size(TEXTURE(water_data.direct_diffuse_tex), 0);
+					direct = min(direct, fetch_texel(TEXTURE(water_data.direct_diffuse_tex), clamp(int2(uv * float2(size)), int2(0), size - 1), 0).rgb / get_pre_exposure());
+				}
 				float3 rest = scene_color - direct;
 				return (direct * (water_data.sun_tinted != 0 ? float3(1.0) : sun_path) * (sun_transmission * caustic) + rest * (water_data.gi_tinted != 0 ? float3(1.0) : sky_path)) * lerp(1.0, WET_DARKENING, porous * soaked * (1.0 - near));
 			}
