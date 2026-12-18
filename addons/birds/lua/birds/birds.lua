@@ -7,26 +7,42 @@ local sounds = import("lua/sounds.lua")
 import("lua/components/bird.lua")
 import("lua/components/bird_nest.lua")
 local birds = {Species = species_list}
+local generated = import("goluwa/audio/generated.lua")
 local pending = {}
 
--- one buffer a frame, so the calls are ready a second or so after load without a hitch
+-- one buffer a frame is made, or read back from the disk cache, so the calls are ready a second or so after load
+-- without a hitch
 local function synthesize()
 	local job = list.remove(pending)
 
 	if not job then return event.destroy_tag end
 
-	local calls, kind, variant = job[1], job[2], job[3]
-	local key = calls.GetKey(kind, variant)
-	local data, frames = calls.Synthesize(kind, variant)
-	sounds.Register(key, data, frames, calls.SampleRate)
+	local calls, key = job[1], job[2]
+	sounds.Preload(key)
 	calls.Ready[key] = true
 end
 
 local function queue_calls(calls)
+	if calls.queued then return end
+
+	calls.queued = true
+	local sources = {generated.SourceOf(calls.Synthesize)}
+
 	for _, kinds in ipairs{calls.Kinds, calls.Effects} do
 		for kind, info in pairs(kinds) do
 			for variant = 1, info.variants do
-				pending[#pending + 1] = {calls, kind, variant}
+				local key = calls.GetKey(kind, variant)
+				generated.Register(
+					key,
+					{
+						sample_rate = calls.SampleRate,
+						sources = sources,
+						make = function()
+							return calls.Synthesize(kind, variant)
+						end,
+					}
+				)
+				pending[#pending + 1] = {calls, key}
 			end
 		end
 	end
@@ -46,7 +62,11 @@ function birds.Register(species)
 	prefab.Register(
 			species.Prefab,
 			{
-				info = {Category = species.Category or "npcs", Label = name, Spawnable = species.Spawnable or false},
+				info = {
+					Category = species.Category or "npcs",
+					Label = name,
+					Spawnable = species.Spawnable or false,
+				},
 				-- an age in years (under the species' chick age is a chick that cannot fly yet), or below zero to roll one
 				inputs = {
 					{

@@ -288,8 +288,9 @@ function calls.GetNotes(kind, variant)
 	return notes
 end
 
+-- the sound path of a variant, a generated sound (goluwa/audio/generated.lua)
 function calls.GetKey(kind, variant)
-	return "seagull_real_" .. kind .. "_" .. variant
+	return "generated/seagulls/" .. kind .. "_" .. variant .. ".lua"
 end
 
 -- how far the bill is open at time t into a call

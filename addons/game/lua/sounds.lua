@@ -2,6 +2,7 @@ local event = import("goluwa/event.lua")
 local new_event = import("goluwa/network/replicated_event.lua")
 local vfs = import("goluwa/filesystem/vfs.lua")
 local resource = import("goluwa/resource.lua")
+local assets = import("goluwa/assets.lua")
 local audio = AUDIO and import("goluwa/audio.lua")
 local render3d = RENDER_3D and import("goluwa/render3d/render3d.lua")
 local sounds = {}
@@ -27,7 +28,7 @@ function sounds.CreateSource(path)
 		path or
 		"sound/" .. path
 
-	if not vfs.IsFile(full_path) then
+	if not (assets.virtual_assets[full_path] or vfs.IsFile(full_path)) then
 		missing[path] = true
 		return
 	end
@@ -38,18 +39,6 @@ function sounds.CreateSource(path)
 	source:SetNormalized(true)
 	source:SetReferenceDistance(REFERENCE_DISTANCE)
 	return source
-end
-
-function sounds.Register(name, data, frames, sample_rate)
-	local entry = {next = 1}
-
-	for i = 1, VOICES do
-		entry[i] = audio.CreateSource{data = data, samples = frames, channels = 1, sample_rate = sample_rate}
-		entry[i]:SetNormalized(true)
-		entry[i]:SetReferenceDistance(REFERENCE_DISTANCE)
-	end
-
-	voices[name] = entry
 end
 
 function sounds.SPLToVolume(spl_at_1m)
@@ -64,7 +53,7 @@ function sounds.IsAudible(position, volume)
 	return sounds.GetLevel(position, volume) >= AUDIBLE
 end
 
-local function get_voice(path)
+local function get_voices(path)
 	local entry = voices[path]
 
 	if not entry then
@@ -80,6 +69,25 @@ local function get_voice(path)
 
 		voices[path] = entry
 	end
+
+	return entry
+end
+
+-- loads a sound's voices ahead of its first play
+function sounds.Preload(path)
+	return get_voices(path) ~= nil
+end
+
+event.AddListener("GeneratedSoundChanged", "sounds_voices", function(path)
+	local value = path:sub(#"sound/" + 1)
+	voices[value] = nil
+	missing[value] = nil
+end)
+
+local function get_voice(path)
+	local entry = get_voices(path)
+
+	if not entry then return end
 
 	local voice = entry[entry.next]
 	entry.next = entry.next % VOICES + 1

@@ -1,5 +1,6 @@
 local vfs = import("goluwa/vfs.lua")
 local resource = import("goluwa/resource.lua")
+local assets = import("goluwa/assets.lua")
 local audio = AUDIO and import("goluwa/audio.lua")
 local preview = {}
 local current
@@ -11,7 +12,9 @@ function preview.Play(path)
 	preview.Stop()
 	local full_path = "sound/" .. path
 
-	if not vfs.IsFile(full_path) then return false end
+	if not (assets.virtual_assets[full_path] or vfs.IsFile(full_path)) then
+		return false
+	end
 
 	resource.skip_providers = true
 	current = audio.CreateSource(full_path)

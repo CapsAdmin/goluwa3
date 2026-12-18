@@ -165,7 +165,9 @@ function META:Hold(item, zone, at)
 end
 
 function META:Beep(kind)
-	if kind then sounds.Emit(self.Owner, "fishing/hob_" .. kind, 62, 1) end
+	if kind then
+		sounds.Emit(self.Owner, "generated/fishing/hob_" .. kind .. ".lua", 62, 1)
+	end
 end
 
 function META:Press(user, button, zone)
@@ -280,33 +282,42 @@ end
 
 if AUDIO and CLIENT then
 	local ffi = require("ffi")
+	local generated = import("goluwa/audio/generated.lua")
 	local SAMPLE_RATE = 48000
 
 	-- the hob's piezo: a square wave with soft edges, as beeps separated by silences
 	local function piezo(name, frequency, beeps)
-		local total = 0
+		generated.Register(
+			"generated/fishing/hob_" .. name .. ".lua",
+			{
+				sample_rate = SAMPLE_RATE,
+				make = function()
+					local total = 0
 
-		for _, beep in ipairs(beeps) do
-			total = total + beep[1] + beep[2]
-		end
+					for _, beep in ipairs(beeps) do
+						total = total + beep[1] + beep[2]
+					end
 
-		local frames = math.floor(total * SAMPLE_RATE)
-		local data = ffi.new("float[?]", frames)
-		local i = 0
+					local frames = math.floor(total * SAMPLE_RATE)
+					local data = ffi.new("float[?]", frames)
+					local i = 0
 
-		for _, beep in ipairs(beeps) do
-			local on = math.floor(beep[1] * SAMPLE_RATE)
+					for _, beep in ipairs(beeps) do
+						local on = math.floor(beep[1] * SAMPLE_RATE)
 
-			for j = 0, on - 1 do
-				local edge = math.min(j / 96, (on - j) / 96, 1)
-				local phase = (j * frequency / SAMPLE_RATE) % 1
-				data[i + j] = (phase < 0.5 and 0.6 or -0.6) * edge
-			end
+						for j = 0, on - 1 do
+							local edge = math.min(j / 96, (on - j) / 96, 1)
+							local phase = (j * frequency / SAMPLE_RATE) % 1
+							data[i + j] = (phase < 0.5 and 0.6 or -0.6) * edge
+						end
 
-			i = i + on + math.floor(beep[2] * SAMPLE_RATE)
-		end
+						i = i + on + math.floor(beep[2] * SAMPLE_RATE)
+					end
 
-		sounds.Register("fishing/hob_" .. name, data, frames, SAMPLE_RATE)
+					return data, frames
+				end,
+			}
+		)
 	end
 
 	piezo("beep", 3100, {{0.08, 0.02}})

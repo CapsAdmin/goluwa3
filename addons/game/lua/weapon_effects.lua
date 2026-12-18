@@ -406,27 +406,36 @@ do
 		boom = {build = "Boom", gain = 10 ^ (6 / 20)},
 	}
 	local SAMPLE_RATE = 48000
-	local signals
 
 	local function audio_enabled()
 		return AUDIO and CLIENT
+	end
+
+	if audio_enabled() then
+		local generated = import("goluwa/audio/generated.lua")
+		local signals = import("goluwa/audio/signals.lua")
+
+		for kind, signal in pairs(SIGNALS) do
+			signal.path = generated.Register(
+				"generated/signals/" .. kind .. ".lua",
+				{
+					sample_rate = SAMPLE_RATE,
+					sources = {generated.SourceOf(signals[signal.build])},
+					make = function()
+						return signals[signal.build](SAMPLE_RATE)
+					end,
+				}
+			):sub(#"sound/" + 1)
+		end
 	end
 
 	weapon_effects.TestSound = new_event(
 		"weapon_test_sound",
 		function(weapon, kind)
 			local signal = SIGNALS[kind]
-
-			if not signal.registered then
-				sounds = sounds or import("lua/sounds.lua")
-				signals = signals or import("goluwa/audio/signals.lua")
-				local data, frames = signals[signal.build](SAMPLE_RATE)
-				sounds.Register("signal/" .. kind, data, frames, SAMPLE_RATE)
-				signal.registered = true
-			end
-
+			sounds = sounds or import("lua/sounds.lua")
 			sounds.Play(
-				"signal/" .. kind,
+				signal.path,
 				weapon.weapon:GetMuzzle().transform:GetWorldPosition(),
 				signal.gain
 			)

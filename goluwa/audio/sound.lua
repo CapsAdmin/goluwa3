@@ -631,8 +631,20 @@ function module.Attach(audio)
 
 		if type(var) == "string" then
 			sound:SetName(var)
-			sound:LoadPath(var)
-			return sound
+			local assets = import("goluwa/assets.lua")
+
+			-- a sound made by a script (audio/generated.lua) is loaded through its virtual asset, at once
+			if assets.virtual_assets[var] then
+				var = assets.Load(var, {category = "sounds"})
+
+				if not var then
+					sound:MakeReady()
+					return sound
+				end
+			else
+				sound:LoadPath(var)
+				return sound
+			end
 		end
 
 		local config = extract_sound_config(var)

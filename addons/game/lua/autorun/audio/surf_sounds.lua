@@ -5,6 +5,7 @@ local event = import("goluwa/event.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local system = import("goluwa/system.lua")
 local sounds = import("lua/sounds.lua")
+local generated = import("goluwa/audio/generated.lua")
 local SAMPLE_RATE = 32000
 local MAX_PER_SECOND = 4
 local QUIETEST = 10 ^ (-30 / 20)
@@ -132,18 +133,31 @@ for name, kind in pairs(KINDS) do
 	ready[name] = {}
 
 	for variant = 1, kind.variants do
-		pending[#pending + 1] = {name = name, variant = variant, kind = kind}
+		local seed = #name * 1000 + variant
+		pending[#pending + 1] = {
+			name = name,
+			path = generated.Register(
+				("generated/surf/%s_%d.lua"):format(name, variant),
+				{
+					seed = seed,
+					sample_rate = SAMPLE_RATE,
+					make = function(seed)
+						return synthesize(kind, seed)
+					end,
+				}
+			),
+		}
 	end
 end
 
+-- one variant a frame is made (or read back from the cache) and its voices loaded
 event.AddListener("Update", "surf_sounds_synthesize", function()
 	local job = list.remove(pending)
 
 	if not job then return event.destroy_tag end
 
-	local key = "surf_" .. job.name .. "_" .. job.variant
-	local data, frames = synthesize(job.kind, #job.name * 1000 + job.variant)
-	sounds.Register(key, data, frames, SAMPLE_RATE)
+	local key = job.path:sub(#"sound/" + 1)
+	sounds.Preload(key)
 	list.insert(ready[job.name], key)
 	last_played[key] = -math.huge
 end)

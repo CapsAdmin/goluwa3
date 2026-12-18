@@ -13,6 +13,7 @@ local event = import("goluwa/event.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local system = import("goluwa/system.lua")
 local sounds = import("lua/sounds.lua")
+local generated = import("goluwa/audio/generated.lua")
 local water_impacts = import("goluwa/render3d/water/impacts.lua")
 local SAMPLE_RATE = 32000
 local VARIANTS = 4
@@ -259,7 +260,16 @@ local function queue(name, make)
 	ready[name] = {}
 
 	for variant = 1, VARIANTS do
-		list.insert(pending, {name = name, variant = variant, make = make})
+		list.insert(
+			pending,
+			{
+				name = name,
+				path = generated.Register(
+					("generated/splash/%s_%d.lua"):format(name, variant),
+					{seed = #name * 7919 + variant * 104729, sample_rate = SAMPLE_RATE, make = make}
+				),
+			}
+		)
 	end
 end
 
@@ -281,9 +291,22 @@ queue("wake", synthesize_wake)
 queue("leave", synthesize_leave)
 local running
 
+local function mark_ready(job)
+	local key = job.path:sub(#"sound/" + 1)
+	sounds.Preload(key)
+	list.insert(ready[job.name], key)
+	last_played[key] = -math.huge
+end
+
+-- variants in the disk cache are read back at once; the rest are made a few milliseconds a frame
 event.AddListener("Update", "splash_sounds_synthesize", function()
 	if not running then
 		local job = list.remove(pending, 1)
+
+		while job and generated.IsCached(job.path) do
+			mark_ready(job)
+			job = list.remove(pending, 1)
+		end
 
 		if not job then
 			event.Call("SplashSoundsReady")
@@ -293,28 +316,25 @@ event.AddListener("Update", "splash_sounds_synthesize", function()
 		running = {
 			job = job,
 			co = coroutine.create(function()
-				return job.make(#job.name * 7919 + job.variant * 104729)
+				generated.Build(job.path)
 			end),
 		}
 	end
 
 	deadline = system.GetTime() + FRAME_BUDGET
-	local ok, data, frames = coroutine.resume(running.co)
+	local ok, err = coroutine.resume(running.co)
 	deadline = math.huge
 
 	if not ok then
 		running = nil
-		error(data, 0)
+		error(err, 0)
 	end
 
 	if coroutine.status(running.co) ~= "dead" then return end
 
 	local job = running.job
 	running = nil
-	local key = "splash_" .. job.name .. "_" .. job.variant
-	sounds.Register(key, data, frames, SAMPLE_RATE)
-	list.insert(ready[job.name], key)
-	last_played[key] = -math.huge
+	mark_ready(job)
 end)
 
 local function least_recent(name)
