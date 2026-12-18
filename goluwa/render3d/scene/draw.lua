@@ -2600,6 +2600,10 @@ function draw.Cull(
 	frame_state.translucent_range = 0
 	frame_state.group_counts[0] = 0
 	frame_state.group_counts[1] = 0
+	-- a kind with no rows this frame waits for no variant, so a translucent row gone while its variant compiled
+	-- does not leave the scene unsettled for good
+	frame_state.unsettled[0] = false
+	frame_state.unsettled[1] = false
 
 	for variant = 0, VARIANTS - 1 do
 		frame_state.drawn[0][variant] = false

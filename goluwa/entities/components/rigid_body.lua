@@ -563,6 +563,7 @@ do
 		local transform_position = transform:GetPosition()
 		local transform_rotation = transform:GetRotation()
 		self.WritingTransform = true
+		transform:BeginChanges()
 
 		if
 			transform_position.x ~= x or
@@ -581,6 +582,7 @@ do
 			transform:SetRotation(rotation:Copy())
 		end
 
+		transform:EndChanges()
 		self.WritingTransform = false
 	end
 end

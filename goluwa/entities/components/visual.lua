@@ -156,6 +156,8 @@ local function mark_shadow_change(component)
 end
 
 local function is_visual_dynamic(component)
+	if component.keeps_moving then return true end
+
 	local owner = component and component.Owner
 	local body = owner and owner.rigid_body
 
@@ -179,6 +181,48 @@ end
 
 visual.IsVisualDynamic = is_visual_dynamic
 visual.WakeDynamic = scene_bridge.WakeDynamic
+-- a visual that keeps moving (by a script, with no body under it: moved on MOVING_STREAK frames, each at most two after
+-- the one before) is followed per frame like one on a moving body, and goes back to being static once it has stood
+-- still for MOVING_FRAMES. one that is only put somewhere now and then stays static, so the gi hears of it at once
+local MOVING_STREAK = 3
+local MOVING_FRAMES = 30
+visual.moving_components = visual.moving_components or setmetatable({}, {__mode = "k"})
+
+local function note_motion(component)
+	local frame = system.GetFrameNumber()
+	local last = component.moved_frame
+
+	if last == frame then return end
+
+	component.moved_frame = frame
+	local streak = last and frame - last <= 2 and (component.move_streak or 1) + 1 or 1
+	component.move_streak = streak
+
+	if streak >= MOVING_STREAK and not component.keeps_moving then
+		component.keeps_moving = true
+		visual.moving_components[component] = true
+		mark_scene_component_dirty(component)
+	end
+end
+
+local function settle_moving_components()
+	local frame = system.GetFrameNumber()
+
+	for component in pairs(visual.moving_components) do
+		if frame - component.moved_frame >= MOVING_FRAMES then
+			component.keeps_moving = nil
+			visual.moving_components[component] = nil
+			mark_scene_component_dirty(component)
+		end
+	end
+end
+
+-- moved by something above it: followed per frame if dynamic, and its bounds looked at again
+function visual.NoteMoved(component)
+	note_motion(component)
+	scene_bridge.WakeDynamic(component)
+	visual.aabb_scan_candidates[component] = true
+end
 
 local function add_scene_acceleration_item(items, component, bounds)
 	if not bounds or bounds.min_x > bounds.max_x then return nil end
@@ -568,6 +612,8 @@ local function patch_scene_acceleration(acceleration)
 end
 
 local function ensure_scene_acceleration()
+	if next(visual.moving_components) then settle_moving_components() end
+
 	visual.ScanWorldAABBs()
 	local acceleration = visual.scene_acceleration
 
@@ -981,6 +1027,28 @@ function Visual:InvalidateHierarchyState()
 	self:SetAABB(create_empty_aabb())
 end
 
+-- a primitive moved under it: the same render entries, placed and bounded again when next asked for
+function Visual:InvalidatePrimitivePlacement()
+	note_motion(self)
+	self.PrimitivePlacementDirty = true
+	self.WorldAABBCache = nil
+	self.WorldAABBCacheVersion = nil
+	self.WorldAABBCacheSource = nil
+	self.raycast_primitive_acceleration = nil
+	mark_shadow_change(self)
+
+	-- a dynamic visual's rows follow their transforms every frame, a static one's are written when it is synced
+	if
+		self.scene_dynamic_index and
+		self.scene_acceleration_owner == visual.scene_acceleration
+	then
+		visual.NoteMoved(self)
+	else
+		visual.aabb_scan_candidates[self] = true
+		mark_scene_component_dirty(self)
+	end
+end
+
 function Visual:CreatePrimitiveEntity(polygon3d, material, name, local_matrix)
 	local primitive_entity = Entity.New{
 		Name = name or ((self.Owner and self.Owner.Name) or "visual") .. "_primitive",
@@ -1237,6 +1305,71 @@ function Visual:SetModelConfig(config)
 	if self.ModelPath ~= "" then self:SetModelPath(self.ModelPath) end
 end
 
+local scratch_placement = Matrix44()
+
+-- where a primitive is relative to the visual, through any entities between them
+local function get_primitive_placement(entry, owner)
+	local matrix = entry.transform:GetLocalMatrix()
+	local parent = entry.entity:GetParent()
+
+	if parent == owner then return matrix end
+
+	local out = entry.placement_matrix
+
+	if not out then
+		out = Matrix44()
+		entry.placement_matrix = out
+	end
+
+	ffi.copy(out, matrix, ffi.sizeof(Matrix44))
+
+	while parent ~= owner and parent.transform do
+		out:GetMultiplied(parent.transform:GetLocalMatrix(), scratch_placement)
+		ffi.copy(out, scratch_placement, ffi.sizeof(Matrix44))
+		parent = parent:GetParent()
+	end
+
+	return out
+end
+
+local function place_primitives(self)
+	self.PrimitivePlacementDirty = false
+	local owner = self.Owner
+
+	for _, entry in ipairs(self.LODRenderEntries) do
+		if entry.transform then
+			local matrix = get_primitive_placement(entry, owner)
+			entry.local_matrix = matrix
+			entry.local_matrix_inverse = matrix:GetInverse(entry.local_matrix_inverse or Matrix44())
+			local aabb = entry.placed_aabb or create_empty_aabb()
+			entry.placed_aabb = aabb
+
+			if entry.source_aabb then
+				aabb.min_x, aabb.min_y, aabb.min_z = math.huge, math.huge, math.huge
+				aabb.max_x, aabb.max_y, aabb.max_z = -math.huge, -math.huge, -math.huge
+				expand_aabb_with_transformed(entry.source_aabb, matrix, aabb)
+				entry.aabb = aabb
+			end
+		end
+	end
+
+	local bounds = create_empty_aabb()
+
+	for _, entry in ipairs(self.RenderEntries) do
+		if entry.aabb then bounds:Expand(entry.aabb) end
+	end
+
+	self.AABB = bounds
+end
+
+function Visual:GetAABB()
+	if self.PrimitivePlacementDirty and not self.RenderEntriesDirty then
+		place_primitives(self)
+	end
+
+	return self.AABB
+end
+
 function Visual:RebuildRenderEntries()
 	local entries = {}
 	local lod_entries = {}
@@ -1266,7 +1399,8 @@ function Visual:RebuildRenderEntries()
 					material = self.MaterialSlotOverrides[polygon3d:GetMaterialSlot()] or material
 				end
 
-				local local_matrix = transform and transform:GetLocalMatrix() or nil
+				local entry_placement = transform and {transform = transform, entity = child}
+				local local_matrix = transform and get_primitive_placement(entry_placement, self.Owner) or nil
 				local local_matrix_inverse = local_matrix and local_matrix:GetInverse() or nil
 				local local_aabb = build_transformed_aabb(source_aabb, local_matrix)
 				local entry = {
@@ -1277,6 +1411,7 @@ function Visual:RebuildRenderEntries()
 					transform = transform,
 					local_matrix = local_matrix,
 					local_matrix_inverse = local_matrix_inverse,
+					placement_matrix = entry_placement and entry_placement.placement_matrix,
 					material = material,
 					aabb = local_aabb,
 					source_aabb = source_aabb,
@@ -1391,6 +1526,7 @@ function Visual:RebuildRenderEntries()
 
 	self.RenderEntries = entries
 	self.RenderEntriesDirty = false
+	self.PrimitivePlacementDirty = false
 	self.HasIgnoreZRenderEntries = has_ignore_z_entries
 	self.HasOpaqueRenderEntries = has_opaque_entries
 	self.HasTranslucentRenderEntries = has_translucent_entries
@@ -1675,21 +1811,11 @@ do
 		end
 	end)
 
+	-- the visuals under it are noted by the transform as it marks them dirty
 	event.AddListener("OnTransformChanged", "visual_aabb_scan", function(transform)
-		local owner = transform.Owner
+		local owner_visual = transform.Owner.visual
 
-		if owner.visual then visual.aabb_scan_candidates[owner.visual] = true end
-
-		if owner:HasChildren() then
-			local candidates = visual.aabb_scan_candidates
-			local descendants = owner:GetChildrenList()
-
-			for i = 1, #descendants do
-				local child_visual = descendants[i].visual
-
-				if child_visual then candidates[child_visual] = true end
-			end
-		end
+		if owner_visual then visual.aabb_scan_candidates[owner_visual] = true end
 	end)
 
 	visual.shadow_prime_versions = setmetatable({}, {__mode = "k"})
@@ -2096,8 +2222,18 @@ do
 			visual.AABB_CHANGED_ALL = true
 		end
 
+		local acceleration = visual.scene_acceleration
+
+		-- a dynamic visual is followed per frame and its scene items do not depend on its bounds
 		for _, component in ipairs(components) do
-			mark_scene_component_dirty(component)
+			if
+				component.scene_dynamic_index and
+				component.scene_acceleration_owner == acceleration
+			then
+				visual.shadow_changed_components[component] = true
+			else
+				mark_scene_component_dirty(component)
+			end
 		end
 
 		return changed
@@ -2319,6 +2455,8 @@ do
 
 	function visual.InvalidateSceneAcceleration(component)
 		if component then
+			note_motion(component)
+
 			-- a visual without static scene items (dynamic, or outside the scene) is followed by the per frame dynamic walk
 			if component.scene_acceleration_item or component.scene_shadow_acceleration_item then
 				mark_scene_component_dirty(component)
@@ -2753,6 +2891,7 @@ function Visual:OnRemove()
 	registry_remove(visual.forward_overlay_components, "forward_overlay_registry_index", self)
 	registry_remove(visual.translucent_components, "translucent_registry_index", self)
 	self.scene_removed = true
+	visual.moving_components[self] = nil
 	scene_bridge.RemoveVisual(self)
 	self.RenderEntries = {}
 	self:InvalidateRenderEntries()
@@ -3115,5 +3254,9 @@ Visual.FieldLayout = {
 	"planar_card_pending",
 	"planar_card_entity",
 	"texture_streams",
+	"PrimitivePlacementDirty",
+	"moved_frame",
+	"move_streak",
+	"keeps_moving",
 }
 return Visual:Register()

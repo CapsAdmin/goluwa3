@@ -767,7 +767,7 @@ function body.GetStage(age)
 	return 5
 end
 
-do -- the rig: one entity per rigid part, posed by setting their transforms
+do -- the rig: one visual, with an entity per rigid part posed by setting their transforms
 	local PARTS = {
 		{"body", "body"},
 		{"neck", "neck"},
@@ -791,23 +791,21 @@ do -- the rig: one entity per rigid part, posed by setting their transforms
 		local material = body.GetPlumage(body.Stages[body.GetStage(traits.age)], traits.streaked)
 		local rig = Entity.New{Name = "seagull_rig", Parent = parent, Transient = true}
 		rig:AddComponent("transform")
+		local visual = rig:AddComponent("visual")
+		visual:SetCullDistance(200)
 		local parts = {entity = rig, traits = traits}
 
 		for _, info in ipairs(PARTS) do
 			local name, mesh, under = info[1], info[2], info[3]
 			local part = Entity.New{Name = name, Parent = under and parts[under] or rig, Transient = true}
 			part:AddComponent("transform")
-			local visual = part:AddComponent("visual")
-			visual:SetCullDistance(200)
-			local primitive = Entity.New{Name = name .. "_mesh", Parent = part, Transient = true}
-			primitive:AddComponent("transform")
-			local visual_primitive = primitive:AddComponent("visual_primitive")
+			local visual_primitive = part:AddComponent("visual_primitive")
 			visual_primitive:SetPolygon3D(meshes[mesh])
 			visual_primitive:SetMaterial(material)
-			visual:BuildAABB()
 			parts[name] = part
 		end
 
+		visual:BuildAABB()
 		parts.bill_upper.transform:SetPosition(Vec3(0, -0.005, body.BillBase))
 		parts.bill_upper.transform:SetScale(Vec3(traits.bill_depth, traits.bill_depth, traits.bill_length))
 		parts.bill_lower.transform:SetScale(Vec3(traits.bill_depth, traits.bill_depth, traits.bill_length))
@@ -865,13 +863,11 @@ do -- forward kinematics from pose parameters
 	body.FrameX = frame_x
 	body.AxisAngle = axis_angle
 
-	local function place(part, x, y, z, rotation, mirror)
+	local function place(part, x, y, z, rotation, mirror, scale)
 		if mirror then
-			part.transform:SetPosition(Vec3(-x, y, z))
-			part.transform:SetRotation(Quat(rotation.x, -rotation.y, -rotation.z, rotation.w))
+			part.transform:SetPlacement(Vec3(-x, y, z), Quat(rotation.x, -rotation.y, -rotation.z, rotation.w), scale)
 		else
-			part.transform:SetPosition(Vec3(x, y, z))
-			part.transform:SetRotation(rotation)
+			part.transform:SetPlacement(Vec3(x, y, z), rotation, scale)
 		end
 	end
 
@@ -920,18 +916,18 @@ do -- forward kinematics from pose parameters
 			inner_position.y,
 			inner_position.z,
 			inner_rotation,
-			mirror
+			mirror,
+			Vec3(span * (0.4 + 0.6 * fold), 0.6 + 0.4 * fold, 0.3 + 0.7 * fold)
 		)
-		inner.transform:SetScale(Vec3(span * (0.4 + 0.6 * fold), 0.6 + 0.4 * fold, 0.3 + 0.7 * fold))
 		place(
 			outer,
 			outer_position.x,
 			outer_position.y,
 			outer_position.z,
 			outer_rotation,
-			mirror
+			mirror,
+			Vec3(span * (0.88 + 0.12 * fold), 1, span * (0.32 + 0.68 * fold))
 		)
-		outer.transform:SetScale(Vec3(span * (0.88 + 0.12 * fold), 1, span * (0.32 + 0.68 * fold)))
 	end
 
 	local function leg(parts, side, p, body_position, body_rotation, traits)
@@ -972,15 +968,21 @@ do -- forward kinematics from pose parameters
 		local px, py, pz = mirror and -hip.x or hip.x, hip.y, hip.z
 		local qx, qy, qz = mirror and -jx or jx, jy, jz
 		local rx, ry, rz = mirror and -fx or fx, fy, fz
-		tibia.transform:SetPosition(Vec3(px, py, pz))
-		tibia.transform:SetRotation(frame_y(px - qx, py - qy, pz - qz, 1, 0, 0))
-		tibia.transform:SetScale(Vec3(traits.leg, l1, traits.leg))
-		tarsus.transform:SetPosition(Vec3(qx, qy, qz))
-		tarsus.transform:SetRotation(frame_y(qx - rx, qy - ry, qz - rz, 1, 0, 0))
-		tarsus.transform:SetScale(Vec3(traits.leg, l2, traits.leg))
-		foot.transform:SetPosition(Vec3(rx, ry, rz))
-		foot.transform:SetRotation(axis_angle(p["toe_" .. side], 1, 0, 0))
-		foot.transform:SetScale(Vec3(traits.leg, traits.leg, traits.leg))
+		tibia.transform:SetPlacement(
+			Vec3(px, py, pz),
+			frame_y(px - qx, py - qy, pz - qz, 1, 0, 0),
+			Vec3(traits.leg, l1, traits.leg)
+		)
+		tarsus.transform:SetPlacement(
+			Vec3(qx, qy, qz),
+			frame_y(qx - rx, qy - ry, qz - rz, 1, 0, 0),
+			Vec3(traits.leg, l2, traits.leg)
+		)
+		foot.transform:SetPlacement(
+			Vec3(rx, ry, rz),
+			axis_angle(p["toe_" .. side], 1, 0, 0),
+			Vec3(traits.leg, traits.leg, traits.leg)
+		)
 	end
 
 	-- p holds the pose in the rig's frame: the rig stands on the ground facing -z
@@ -993,9 +995,11 @@ do -- forward kinematics from pose parameters
 			p.shift
 		)
 		local part = parts.body
-		part.transform:SetPosition(body_position)
-		part.transform:SetRotation(body_rotation)
-		part.transform:SetScale(Vec3(p.fluff * traits.girth, p.fluff * traits.girth, traits.length or 1))
+		part.transform:SetPlacement(
+			body_position,
+			body_rotation,
+			Vec3(p.fluff * traits.girth, p.fluff * traits.girth, traits.length or 1)
+		)
 		local neck_base = body_position + body_rotation:VecMul(
 				Vec3(body.NeckBase[1], body.NeckBase[2] * traits.girth, body.NeckBase[3] * (traits.length or 1))
 			)
@@ -1004,17 +1008,18 @@ do -- forward kinematics from pose parameters
 		local dx, dy, dz = -s * sin(neck_yaw), cos(p.neck_pitch), -s * cos(neck_yaw)
 		local length = p.neck_length * traits.neck
 		local neck = parts.neck
-		neck.transform:SetPosition(neck_base)
-		neck.transform:SetRotation(frame_y(dx, dy, dz, cos(neck_yaw), 0, -sin(neck_yaw)))
-		neck.transform:SetScale(Vec3(p.fluff, length, p.fluff))
+		neck.transform:SetPlacement(
+			neck_base,
+			frame_y(dx, dy, dz, cos(neck_yaw), 0, -sin(neck_yaw)),
+			Vec3(p.fluff, length, p.fluff)
+		)
 		local head = parts.head
-		head.transform:SetPosition(neck_base + Vec3(dx, dy, dz) * length)
-		head.transform:SetRotation(
+		head.transform:SetPlacement(
+			neck_base + Vec3(dx, dy, dz) * length,
 			axis_angle(p.head_yaw, 0, 1, 0) * axis_angle(-p.head_pitch, 1, 0, 0) * axis_angle(p.head_roll, 0, 0, 1)
 		)
 		local lower = parts.bill_lower
-		lower.transform:SetPosition(Vec3(0, -0.01, body.BillBase + 0.005))
-		lower.transform:SetRotation(axis_angle(-p.gape, 1, 0, 0))
+		lower.transform:SetPlacement(Vec3(0, -0.01, body.BillBase + 0.005), axis_angle(-p.gape, 1, 0, 0))
 		wing(parts, "r", p, body_position, body_rotation, traits)
 		wing(parts, "l", p, body_position, body_rotation, traits)
 		leg(parts, "r", p, body_position, body_rotation, traits)

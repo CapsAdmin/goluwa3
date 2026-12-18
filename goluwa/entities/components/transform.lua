@@ -186,10 +186,18 @@ function META:SetSize(num)
 end
 
 function META:InvalidateMatrices()
+	if self.DeferInvalidation then
+		self.InvalidationDeferred = true
+		return
+	end
+
 	local body = self.Owner and self.Owner.rigid_body
 
 	if body then body:MarkTransformDirty() end
 
+	-- a world matrix still dirty has had everything under it marked dirty and woken since it was last computed,
+	-- as anything under it computing its own computes this one first
+	local walked = self.WorldMatrixDirty
 	self.LocalMatrixDirty = true
 	self.WorldMatrixDirty = true
 	self.ShouldUseInterpolatedPhysicsTransformFrame = nil
@@ -216,37 +224,63 @@ function META:InvalidateMatrices()
 	if self.Owner and self.Owner.visual_primitive then
 		local visual = find_ancestor_visual(self.Owner)
 
-		if visual then
-			visual:InvalidateHierarchyState()
-			local visual_library = visual.Library
-
-			if visual_library and visual_library.InvalidateSceneAcceleration then
-				visual_library.InvalidateSceneAcceleration(visual)
-			end
-
-			if visual_library and visual_library.TouchShadowChange then
-				visual_library.TouchShadowChange(visual)
-			end
-		end
+		if visual then visual:InvalidatePrimitivePlacement() end
 	end
 
-	self:InvalidateChildWorldMatrices()
+	if not walked then self:InvalidateChildWorldMatrices() end
+end
+
+-- changes made in between invalidate the matrices once, at the end
+function META:BeginChanges()
+	self.DeferInvalidation = true
+end
+
+function META:EndChanges()
+	self.DeferInvalidation = false
+
+	if self.InvalidationDeferred then
+		self.InvalidationDeferred = false
+		self:InvalidateMatrices()
+	end
+end
+
+function META:SetPlacement(position, rotation, scale)
+	self.DeferInvalidation = true
+	self:SetPosition(position)
+	self:SetRotation(rotation)
+
+	if scale then self:SetScale(scale) end
+
+	self:EndChanges()
 end
 
 function META:InvalidateChildWorldMatrices()
-	if not self.Owner then return end
+	local owner = self.Owner
 
-	for _, child in ipairs(self.Owner:GetChildrenList()) do
-		if child.transform then
-			child.transform.WorldMatrixDirty = true
+	if not owner or not owner.Children[1] then return end
 
-			if child.visual then child.visual.Library.WakeDynamic(child.visual) end
+	local descendants = owner:GetChildrenList()
+
+	for i = 1, #descendants do
+		local child = descendants[i]
+		local transform = child.transform
+
+		if transform then
+			transform.WorldMatrixDirty = true
+
+			if child.visual then child.visual.Library.NoteMoved(child.visual) end
 
 			if child.rigid_body then child.rigid_body:MarkTransformDirty() end
-
-			child.transform:InvalidateChildWorldMatrices()
 		end
 	end
+end
+
+-- a new parent moves it without any of its own properties changing
+function META:OnReparented()
+	if self.WorldMatrixDirty then return end
+
+	self.WorldMatrixDirty = true
+	self:InvalidateChildWorldMatrices()
 end
 
 function META:ShouldUseInterpolatedPhysicsTransform()
@@ -643,5 +677,7 @@ META.FieldLayout = {
 	"RenderWorldMatrixFrame",
 	"SpareRenderWorldMatrix",
 	"PreviousRenderWorldMatrix",
+	"DeferInvalidation",
+	"InvalidationDeferred",
 }
 return META:Register()

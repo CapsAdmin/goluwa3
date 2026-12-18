@@ -268,11 +268,25 @@ end
 do
 	local box = {}
 	local huge = math.huge
+	local abs = math.abs
 
 	function bridge.GetEntryBox(entry, matrix)
 		local aabb = entry.source_aabb
 
 		if not aabb or aabb.min_x > aabb.max_x then return nil end
+
+		-- an affine matrix moves the box's centre and grows its half extents by the matrix's absolute values
+		if matrix.m03 == 0 and matrix.m13 == 0 and matrix.m23 == 0 and matrix.m33 == 1 then
+			local hx, hy, hz = (aabb.max_x - aabb.min_x) * 0.5,
+			(aabb.max_y - aabb.min_y) * 0.5,
+			(aabb.max_z - aabb.min_z) * 0.5
+			local x, y, z = matrix:TransformVectorUnpacked(aabb.min_x + hx, aabb.min_y + hy, aabb.min_z + hz)
+			local ex = abs(matrix.m00) * hx + abs(matrix.m10) * hy + abs(matrix.m20) * hz
+			local ey = abs(matrix.m01) * hx + abs(matrix.m11) * hy + abs(matrix.m21) * hz
+			local ez = abs(matrix.m02) * hx + abs(matrix.m12) * hy + abs(matrix.m22) * hz
+			box.min_x, box.min_y, box.min_z, box.max_x, box.max_y, box.max_z = x - ex, y - ey, z - ez, x + ex, y + ey, z + ez
+			return box
+		end
 
 		local min_x, min_y, min_z, max_x, max_y, max_z = huge, huge, huge, -huge, -huge, -huge
 

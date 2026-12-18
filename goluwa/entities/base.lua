@@ -258,11 +258,15 @@ function BaseEntity:NotifyWorldEvent(event_name, a, b, c, d, e, f, g)
 end
 
 local function notify_parented(self, parent)
+	if self.transform and self.transform.Is3D then self.transform:OnReparented() end
+
 	Visibility.Refresh(self)
 	self:NotifyWorldEvent("OnEntityHierarchyChanged", "parented", parent)
 end
 
 local function notify_unparented(self, old_parent)
+	if self.transform and self.transform.Is3D then self.transform:OnReparented() end
+
 	Visibility.Refresh(self)
 	self:NotifyWorldEvent("OnEntityHierarchyChanged", "unparented", old_parent)
 end
