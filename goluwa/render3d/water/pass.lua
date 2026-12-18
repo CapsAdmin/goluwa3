@@ -758,6 +758,7 @@ list.insert(
 		ColorFormat = {
 			{"r16g16b16a16_sfloat", {"color", "rgba"}},
 			{"r32g32b32a32_sfloat", {"water_distance", "rgba"}},
+			{"r16g16b16a16_sfloat", {"inscatter", "rgba"}},
 		},
 		FramebufferCount = 2,
 		RayGeneration = RAY_QUERY and scene_hits.GetRayGeneration(reorder_pvar:Get()) or nil,
@@ -774,6 +775,13 @@ list.insert(
 				Format = "rgba32f",
 				Access = "writeonly",
 				Attachment = "water_distance",
+				DstStage = {"compute", "fragment"},
+			},
+			{
+				Name = "out_inscatter",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "inscatter",
 				DstStage = {"compute", "fragment"},
 			},
 		},
@@ -1013,15 +1021,24 @@ list.insert(
 
 			static float waterline = 0.0;
 
+			// the light the water scatters towards the eye inside the colour, which water_resolve smooths on its own: it is
+			// sampled at one jittered point a pixel and is smooth but for shadows, the scene seen through it is sharp
+			static float3 view_inscatter_part = float3(0.0);
+
 			void set_scene_color(float3 color, float alpha) {
+				float3 part = view_inscatter_part;
+
 				if (lip_distance_t > 0.0) {
 					color = lerp(color, lip_radiance, lip_alpha);
+					part *= 1.0 - lip_alpha;
 					alpha = max(alpha, lip_alpha > 0.5 ? 1.0 : alpha);
 				}
 
 				color = color * mist_left + mist_radiance;
 				color *= 1.0 + waterline * 2.5;
+				part *= mist_left * (1.0 + waterline * 2.5);
 				set_color(float4(min(color * get_pre_exposure(), float3(65504.0)), alpha));
+				out_inscatter[water_pixel] = float4(min(part * get_pre_exposure(), float3(65504.0)), 1.0);
 			}
 
 			#define WATER_NEAR_PLANE (0.1 * water_data.view_scale)
@@ -3051,6 +3068,7 @@ if (w.volume >= 0) {
 				if (shade_mode == 1) {
 					if (below_surface) under_behind = finish_below(w, jitter, below_transmittance, below_inscatter);
 
+					view_inscatter_part = view_inscatter;
 					set_scene_color(under_behind * view_transmittance + view_inscatter, 1.0);
 					set_water_distance(side_entry ? float4(volume_entry, 0.0, volume_entry, 1e30) : float4(distance, 0.0, 0.0, 1e30));
 					return;
@@ -3067,6 +3085,7 @@ if (w.volume >= 0) {
 				if (any((water_pixel >= size))) return;
 
 				in_uv = (float2(water_pixel) + 0.5) / float2(size);
+				out_inscatter[water_pixel] = float4(0.0);
 				shade_water_pixel();
 			}
 		]],
@@ -3090,6 +3109,7 @@ list.insert(
 					{"history_water_tex", "int"},
 					{"history_blend", "float"},
 					{"current_water_distance_tex", "int"},
+					{"current_inscatter_tex", "int"},
 					{"filter_radius", "float"},
 					{"prev_view", "mat4"},
 					{"prev_projection", "mat4"},
@@ -3099,11 +3119,13 @@ list.insert(
 					if not render3d.pipelines.water.framebuffers then
 						block.current_water_tex = -1
 						block.current_water_distance_tex = -1
+						block.current_inscatter_tex = -1
 					else
 						local current_idx = system.GetFrameNumber() % 2 + 1
 						local framebuffer = render3d.pipelines.water:GetFramebuffer(current_idx)
 						block.current_water_tex = self:GetTextureIndex(framebuffer:GetAttachment("color"))
 						block.current_water_distance_tex = self:GetTextureIndex(framebuffer:GetAttachment("water_distance"))
+						block.current_inscatter_tex = self:GetTextureIndex(framebuffer:GetAttachment("inscatter"))
 					end
 
 					block.history_blend = render3d.IsTemporalAntiAliasingEnabled() and 0.7 or 0.9
@@ -3183,6 +3205,39 @@ list.insert(
 				return float4(sum / total, center.a);
 			}
 
+			static const int INSCATTER_FILTER_TAPS = 12;
+			static const float INSCATTER_FILTER_RADIUS = 6.0;
+
+			// the in-scatter of one jittered sample a pixel over a disc of pixels whose view rays end about as far away
+			float3 get_filtered_inscatter(float center_distance) {
+				int2 size = texture_size(TEXTURE(water_resolve_data.current_inscatter_tex), 0);
+				int2 center_pixel = clamp(int2(in_uv * float2(size)), int2(0), size - 1);
+				float3 center = fetch_texel(TEXTURE(water_resolve_data.current_inscatter_tex), center_pixel, 0).rgb;
+
+				if (center_distance < 0.0) center_distance = 1e4;
+
+				float spin = frac(sin(dot(pass_coord, float2(12.9898, 78.233))) * 43758.5453) * 6.28318530718;
+				float3 sum = center;
+				float total = 1.0;
+
+				for (int i = 0; i < INSCATTER_FILTER_TAPS; i++) {
+					float angle = spin + float(i) * 2.39996323;
+					int2 tap = center_pixel + int2(round(float2(cos(angle), sin(angle)) * (INSCATTER_FILTER_RADIUS * sqrt((float(i) + 0.5) / float(INSCATTER_FILTER_TAPS)))));
+
+					if (any((tap < int2(0))) || any((tap >= size))) continue;
+
+					float tap_distance = fetch_texel(TEXTURE(water_resolve_data.current_water_distance_tex), tap, 0).r;
+
+					if (tap_distance < 0.0) tap_distance = 1e4;
+
+					float weight = exp(-abs(tap_distance - center_distance) / max(min(tap_distance, center_distance) * 0.05, 0.05));
+					sum += fetch_texel(TEXTURE(water_resolve_data.current_inscatter_tex), tap, 0).rgb * weight;
+					total += weight;
+				}
+
+				return sum / total - center;
+			}
+
 			]] .. post_source.GetPreExposureGLSL("water_resolve_data") .. [[
 
 			float4 get_history_water(float2 uv) {
@@ -3200,6 +3255,8 @@ list.insert(
 				float current_distance = get_current_water_distance(in_uv);
 
 				if (current.a >= 0.0 && current_distance >= 0.0) current = get_filtered_water(current, current_distance, get_current_water_roughness(in_uv));
+
+				if (current.a >= 0.0 && water_resolve_data.current_inscatter_tex != -1) current.rgb = max(current.rgb + get_filtered_inscatter(current_distance), float3(0.0));
 
 				if (current.a < 0.0 || current_distance < 0.0 || water_resolve_data.history_water_tex == -1) {
 					set_color(current);
