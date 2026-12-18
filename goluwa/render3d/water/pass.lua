@@ -1680,13 +1680,12 @@ list.insert(
 			#endif
 
 
-			float water_shaft_sample(Water w, float3 sun_dir, float shaft_focus, float3 p) {
-				float3 surface = p - sun_dir * ((p.y - w.surface_y) / sun_dir.y);
-				float shaft = get_water_sun_visibility(surface, water_data.sun_direction);
+			float get_bent_sun_visibility(Water w, float3 p, float3 normal, float3 sun_dir, float depth, int rays, bool straight_fallback);
 
-				#ifdef SCENE_HITS
-				if (shaft > 0.0 && scene_hits_ready() && water_feature(WATER_SUN_SHADOWS) && !scene_hit_visible(p, -sun_dir, distance(p, surface) - 0.05)) shaft = 0.0;
-				#endif
+			float water_shaft_sample(Water w, float3 sun_dir, float shaft_focus, float3 p) {
+				// the same way down as the sun on the floor, so the shafts' shadows line up with the floor's: one ray a sample,
+				// the shaft's samples and frames average them
+				float shaft = get_bent_sun_visibility(w, p, float3(0.0), sun_dir, max(w.surface_y - p.y, 0.0), 1, false);
 
 				if (shaft_focus > 0.0 && shaft > 0.0) {
 					shaft *= lerp(1.0, get_caustic(w, p, get_pixel_footprint(distance(p, water_data.camera_position.xyz), 1.0), 0, 3.0, false).g, shaft_focus);
@@ -1769,7 +1768,7 @@ list.insert(
 			// surface's roughness, which bend each ray their own way
 			static const int BENT_SUN_RAYS = 4;
 
-			float get_bent_sun_visibility(Water w, float3 p, float3 normal, float3 sun_dir, float depth) {
+			float get_bent_sun_visibility(Water w, float3 p, float3 normal, float3 sun_dir, float depth, int rays, bool straight_fallback) {
 				float under = depth / max(-sun_dir.y, 0.05);
 				float2 target = p.xz - sun_dir.xz * under;
 				float2 center = target;
@@ -1802,14 +1801,14 @@ list.insert(
 				float2 noise = get_blue_noise2(0);
 				float visible = 0.0;
 
-				for (int k = 0; k < BENT_SUN_RAYS; k++) {
-					float stratum = (float(k) + noise.x) / float(BENT_SUN_RAYS);
+				for (int k = 0; k < rays; k++) {
+					float stratum = (float(k) + noise.x) / float(rays);
 					float angle = 6.28318530718 * (noise.y + float(k) * 0.38196601125);
 					float2 disc = sqrt(stratum) * float2(cos(angle), sin(angle));
 					float3 tilt = (sun_t * disc.x + sun_b * disc.y) * SUN_ANGULAR_RADIUS;
 					float3 sun = normalize(sun_center + tilt);
 					float spread_angle = 6.28318530718 * frac(noise.x + float(k) * 0.61803398875);
-					float2 spread = sqrt(frac(noise.y + float(k) / float(BENT_SUN_RAYS))) * float2(cos(spread_angle), sin(spread_angle));
+					float2 spread = sqrt(frac(noise.y + float(k) / float(rays))) * float2(cos(spread_angle), sin(spread_angle));
 					// a ray from a point of the disc beside the sun's centre comes down beside the centre's under the water too
 					float2 xz = center + tilt.xz * (under / w.ior) + spread * slope_spread;
 					float3 surface = float3(xz.x, w.surface_y, xz.y);
@@ -1827,11 +1826,11 @@ list.insert(
 					#endif
 
 					// without rays only the shadow map is left, which sees nothing under the water from the surface: the straight
-					// line keeps what stands in the water casting its shadow
-					return get_water_sun_visibility(surface, sun_center) * get_water_sun_visibility(p + normal * 0.1, sun_center);
+					// line keeps what stands in the water casting its shadow where asked
+					return get_water_sun_visibility(surface, sun_center) * (straight_fallback ? get_water_sun_visibility(p + normal * 0.1, sun_center) : 1.0);
 				}
 
-				return visible / float(BENT_SUN_RAYS);
+				return visible / float(rays);
 			}
 
 			float3 relight_submerged(Water w, float2 uv, float3 scene_color, float3 world_pos, float3 caustic) {
@@ -1876,7 +1875,7 @@ list.insert(
 				// and the sun that is there, bent at the surface: the light crossing a unit of surface spreads over the floor
 				// the same as above it, and a wall takes it at the angle of the bent ray
 				float bent_no_l = max(dot(normal, -sun_dir), 0.0) * max(normalize(water_data.sun_direction).y, 0.0) / max(-sun_dir.y, 0.05);
-				float3 bent = sun_diffuse * bent_no_l * (bent_no_l > 0.0 ? get_bent_sun_visibility(w, world_pos, normal, sun_dir, depth) : 0.0);
+				float3 bent = sun_diffuse * bent_no_l * (bent_no_l > 0.0 ? get_bent_sun_visibility(w, world_pos, normal, sun_dir, depth, BENT_SUN_RAYS, true) : 0.0);
 				return (bent * (water_data.sun_tinted != 0 ? float3(1.0) : sun_path) * (sun_transmission * caustic) + rest * (water_data.gi_tinted != 0 ? float3(1.0) : sky_path)) * lerp(1.0, WET_DARKENING, porous * soaked * (1.0 - near));
 			}
 
