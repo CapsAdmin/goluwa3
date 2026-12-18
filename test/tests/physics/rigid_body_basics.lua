@@ -212,3 +212,36 @@ T.TestPhysics("Rigid body Inertia replaces the tensor built from its shapes", fu
 	T(body.InertiaTensor.m00)["~"](computed)
 	ent:Remove()
 end)
+
+T.TestPhysics("a collider removed leaves its body's remove callbacks, listeners and events alone", function()
+	local Collider = import("goluwa/physics/collider.lua")
+	local body_ent = Entity.New({Name = "rigid_body_collider_removal"})
+	body_ent:AddComponent("transform")
+	local body = body_ent:AddComponent("rigid_body", {Shape = BoxShape.New(Vec3(1, 1, 1))})
+	local removed, heard = 0, 0
+
+	body:CallOnRemove(function()
+		removed = removed + 1
+	end, "collider_removal_test")
+
+	body:AddLocalListener(
+		"ColliderRemovalTest",
+		function()
+			heard = heard + 1
+		end,
+		"collider_removal_test"
+	)
+
+	-- a rebuild drops the old colliders, which are removed when collected
+	local old = body:GetColliders()[1]
+	body:RebuildColliders()
+	old:Remove()
+	T(removed)["=="](0)
+	T(body:IsValid())["=="](true)
+	T(old:IsValid())["=="](false)
+	T(table.has_value(Collider.Instances, old))["=="](false)
+	body:CallLocalEvent("ColliderRemovalTest")
+	T(heard)["=="](1)
+	body_ent:Remove()
+	T(removed)["=="](1)
+end)

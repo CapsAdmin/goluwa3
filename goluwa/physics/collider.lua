@@ -209,10 +209,27 @@ function META.New(body, data, index)
 	return self
 end
 
+-- what the objects system keeps on every object is the collider's own: read from its body, removing a collider would
+-- run the body's remove callbacks, drop its events and listeners, and leave the collider in Instances
+local OWN_FIELDS = {
+	call_on_remove = true,
+	added_events = true,
+	local_events = true,
+	local_event_removers = true,
+	property_change_listeners = true,
+	property_version = true,
+	sub_objects = true,
+	__removed = true,
+	__removed_from_instances = true,
+	__instance_index = true,
+}
+
 function META:__index2(key)
 	local method = META[key]
 
 	if method ~= nil then return method end
+
+	if OWN_FIELDS[key] then return nil end
 
 	if key == "Position" then return self:GetPosition() end
 
