@@ -4,6 +4,8 @@ local npcs = import("lua/npcs.lua")
 local brain = import("lua/birds/brain.lua")
 local species_list = import("lua/birds/species.lua")
 local sounds = import("lua/sounds.lua")
+import("lua/components/bird.lua")
+import("lua/components/bird_nest.lua")
 local birds = {Species = species_list}
 local pending = {}
 
@@ -44,7 +46,7 @@ function birds.Register(species)
 	prefab.Register(
 			species.Prefab,
 			{
-				info = {Category = "npcs", Label = name, Spawnable = false},
+				info = {Category = species.Category or "npcs", Label = name, Spawnable = species.Spawnable or false},
 				-- an age in years (under the species' chick age is a chick that cannot fly yet), or below zero to roll one
 				inputs = {
 					{
@@ -80,6 +82,37 @@ function birds.Register(species)
 	npcs.Register(name, npc)
 
 	if CLIENT and AUDIO then queue_calls(species.calls) end
+
+	return species
+end
+
+-- a species made from another with some of its fields changed; a table of named fields (the npc definition, the
+-- diet) is merged into the base's, while a list or anything else replaces it
+function birds.Derive(base, changes)
+	local species = {}
+
+	for key, value in pairs(base) do
+		species[key] = value
+	end
+
+	-- its own npc definition, which registering fills in
+	species.Npc = table.copy(base.Npc)
+
+	for key, value in pairs(changes) do
+		local old = species[key]
+
+		if type(value) == "table" and type(old) == "table" and value[1] == nil then
+			local merged = table.shallow_copy(old)
+
+			for k, v in pairs(value) do
+				merged[k] = v
+			end
+
+			species[key] = merged
+		else
+			species[key] = value
+		end
+	end
 
 	return species
 end

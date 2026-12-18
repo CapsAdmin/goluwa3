@@ -1,2 +1,1 @@
-import("lua/components/bird.lua")
-import("lua/components/bird_nest.lua")
+import("lua/birds/birds.lua")

@@ -48,7 +48,7 @@ T.Test("every bait and fish from the original is a spawnable prefab of its own",
 	for _, class in ipairs(prefab.Find{Category = "fishing", Spawnable = true}) do
 		if class ~= "fishing_merchant" then
 			local root = prefab.Get(class).entities[1].components
-			T(root.fishing_item ~= nil or root.fishing_seagull ~= nil)["=="](true)
+			T(root.fishing_item ~= nil or root.bird ~= nil)["=="](true)
 		end
 	end
 
@@ -298,12 +298,17 @@ T.TestPhysics("a seagull grabs bait it is close to, and a rowing zombie shoots a
 	local bait = fishing.Create("fishing_chinese", Vec3(3, 0.3, 0), {Size = 1})
 	local seagull = Entity.New{
 		transform = {Position = Vec3(3, 1, 0)},
-		prefab = {Inputs = {Size = 1}, Path = "fishing_seagull"},
+		prefab = {Path = "fishing_seagull"},
 	}
 	T(seagull.health ~= nil)["=="](true)
-	T(seagull.prefab:GetNode("model").transform:GetPosition().y)["<"](0)
-	tick(30)
-	T(seagull.fishing_seagull.holding)["=="](bait.fishing_item)
+
+	for _ = 1, 20 do
+		if seagull.bird.Carried == bait then break end
+
+		tick(15)
+	end
+
+	T(seagull.bird.Carried)["=="](bait)
 	local zombie = fishing.Create("fishing_rowing_zombie", Vec3(0, 0.5, 8), {Size = 1})
 	tick(30)
 	T(zombie.fishing_rowing_zombie.Aiming)["=="](true)
@@ -327,17 +332,18 @@ T.TestPhysics("a seagull that grabs a fish on the ground flies off with it", fun
 	local fish = fishing.Create("fishing_dumb_fish", Vec3(3, 0.3, 0), {Size = 1})
 	local seagull = Entity.New{
 		transform = {Position = Vec3(3, 1, 0)},
-		prefab = {Inputs = {Size = 1}, Path = "fishing_seagull"},
+		prefab = {Path = "fishing_seagull"},
 	}
-	local gull = seagull.fishing_seagull
 	local highest = 0
 
-	for _ = 1, 20 do
-		tick(30)
-		highest = math.max(highest, seagull.transform:GetPosition().y)
+	for _ = 1, 40 do
+		tick(15)
+
+		if seagull.bird.Carried == fish then
+			highest = math.max(highest, seagull.transform:GetPosition().y)
+		end
 	end
 
-	T(gull.holding)["=="](fish.fishing_item)
 	T(highest)[">"](3)
 	fish:Remove()
 	seagull:Remove()

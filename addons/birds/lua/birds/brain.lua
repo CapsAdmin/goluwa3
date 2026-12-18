@@ -66,16 +66,26 @@ local function is_closed(species, entity)
 		) < species.MaxDrops
 end
 
--- a rigid body the species eats, going by the words in its model's name
+-- a species' own rule for what is food, which settles it either way for what it knows (a caught fish is food, a
+-- hook is not, living or not, whatever their names say) and leaves the rest to the words in their names
+local function accepted(species, entity)
+	local accepts = species.Diet.Accepts
+
+	if accepts then return accepts(entity) end
+end
+
+-- a rigid body the species eats, going by its own rule or else by the words in its model's name
 function brain.IsFood(species, entity)
 	local cache = species.food_cache
 	local cached = cache[entity]
 
 	if cached ~= nil then return cached end
 
-	local food = not entity.bird and
-		not entity.character_movement and
-		name_has(model_name(entity), species.Diet.Food)
+	local food = accepted(species, entity)
+
+	if food == nil then food = name_has(model_name(entity), species.Diet.Food) end
+
+	food = food and not entity.bird and not entity.character_movement
 	cache[entity] = food
 	return food
 end
@@ -448,6 +458,12 @@ local function nearest_human(bird, x, y, z)
 	return best, best_distance
 end
 
+-- deeper than a bird dipping its head from the surface reaches
+local function under_water(position)
+	local level = npc_motor.GetWaterLevelAt(position.x, position.y, position.z)
+	return level ~= nil and position.y < level - 0.5
+end
+
 local function scan_food(bird, agent)
 	local now = perception.Time
 
@@ -465,7 +481,10 @@ local function scan_food(bird, agent)
 			entity:IsValid() and
 			rigid_body:IsDynamic() and
 			not entity.bird and
-			not entity.health and
+			(
+				not entity.health or
+				accepted(bird.species, entity) == true
+			) and
 			not (
 				entity.bird_carrier and
 				entity.bird_carrier:IsValid() and
@@ -477,7 +496,8 @@ local function scan_food(bird, agent)
 
 			if
 				brain.IsFood(bird.species, entity) and
-				rigid_body:GetMass() <= bird.species.MaxFoodMass
+				rigid_body:GetMass() <= bird.species.MaxFoodMass and
+				not under_water(position)
 			then
 				bird.food_visible = true
 				local human, human_distance = nearest_human(bird, position.x, position.y, position.z)
@@ -767,6 +787,11 @@ function brain.Grab(bird, entity)
 	local rigid_body = entity.rigid_body
 
 	if not rigid_body then return end
+
+	-- what being taken does to it, such as coming off a hook
+	local grab = bird.species.OnGrab
+
+	if grab then grab(bird, entity) end
 
 	entity.bird_carrier = bird
 	bird.carry_mask = rigid_body:GetCollisionMask()
@@ -1327,16 +1352,22 @@ ACTIVITIES.eat = {
 		bird.Attention = food
 		local dx, dz = agent.x - p.x, agent.z - p.z
 		local length = max(sqrt(dx * dx + dz * dz), 0.001)
+		-- what floats is taken from the surface it floats at
+		local floor = bounds.min_y
+		local level = npc_motor.GetWaterLevelAt(p.x, p.y, p.z)
+
+		if level and floor < level then floor = level end
+
 		-- it stands beside the food with the bill over it, never walking into it
 		local stand = half + 0.14 * size
 		local within = length < stand + 0.12 * size and
-			math.abs(bounds.min_y - (agent.y - agent.radius)) < 0.25
+			math.abs(floor - (agent.y - agent.radius)) < 0.25
 		local ax, ay, az, arrived = go_to(
 			bird,
 			agent,
 			definition,
 			p.x + dx / length * stand,
-			bounds.min_y,
+			floor,
 			p.z + dz / length * stand,
 			{radius = 0.08, run = true, walk = 6}
 		)
@@ -1395,10 +1426,11 @@ ACTIVITIES.carry_off = {
 
 		if not perch or random() < 0.3 then
 			local angle = randomf(0, 2 * math.pi)
+			local near, far = bird.species.CarryDistance[1], bird.species.CarryDistance[2]
 			perch = {
-				x = agent.x + math.sin(angle) * randomf(4, 10),
+				x = agent.x + math.sin(angle) * randomf(near, far),
 				y = bird.ground_y,
-				z = agent.z + math.cos(angle) * randomf(4, 10),
+				z = agent.z + math.cos(angle) * randomf(near, far),
 				yaw = randomf(-math.pi, math.pi),
 			}
 		end
@@ -3354,7 +3386,11 @@ function brain.Init(bird, agent)
 	bird.ground_y = ground and ground.position.y or position.y - 1
 	local definition = agent:GetDefinition()
 	-- bold birds let people come closer before they mind them
-	agent.definition = setmetatable({ScareDistance = math.lerp(traits.boldness, 4, 1.2)}, {__index = definition})
+	local scare = bird.species.ScareDistance
+	agent.definition = setmetatable(
+		{ScareDistance = math.lerp(traits.boldness, scare[1], scare[2])},
+		{__index = definition}
+	)
 	agent.flying = false
 
 	-- a chick belongs to the nearest nest, or else to the nearest adult female

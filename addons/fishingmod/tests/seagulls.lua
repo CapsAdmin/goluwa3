@@ -8,6 +8,7 @@ local BoxShape = import("goluwa/physics/shapes/box.lua")
 import("lua/components/character_movement.lua")
 import("addons/game/lua/autorun/characters.lua")
 import("addons/fishingmod/lua/autorun/fishing.lua")
+local fishing = import("lua/fishing.lua")
 
 local function tick(seconds)
 	for _ = 1, seconds * 60 do
@@ -24,10 +25,10 @@ local function create_ground()
 	}
 end
 
-local function create_seagull(position, size)
+local function create_seagull(position)
 	return Entity.New{
 		transform = {Position = position},
-		prefab = {Inputs = {Size = size}, Path = "fishing_seagull"},
+		prefab = {Path = "fishing_seagull"},
 	}
 end
 
@@ -55,23 +56,23 @@ local function flat_distance(a, b)
 	return offset:GetLength()
 end
 
-T.TestPhysics("a small seagull keeps away from a player who comes close", function()
+T.TestPhysics("a seagull takes bait from beside a player's feet and flies off with it", function()
 	create_ground()
-	local seagull = create_seagull(Vec3(0, 0.3, 0), 0.75)
-	tick(1)
-	local player = create_player(seagull.transform:GetPosition() + Vec3(1.5, 0, 0))
-	tick(2)
-	T(flat_distance(seagull, player))[">"](3)
-	T(player.health.Health)["=="](player.health.MaxHealth)
-end)
+	local player = create_player(Vec3(0, 0, 0))
+	local bait = fishing.Create("fishing_chinese", Vec3(0.6, 0.3, 0), {Size = 1})
+	local seagull = create_seagull(Vec3(6, 3, 0))
+	local taken
 
-T.TestPhysics("a big seagull goes for a player who comes close and pecks them", function()
-	create_ground()
-	local seagull = create_seagull(Vec3(0, 0.5, 0), 4)
-	tick(1)
-	local player = create_player(seagull.transform:GetPosition() + Vec3(2, 0, 0))
-	tick(3)
-	T(player.health.Health < player.health.MaxHealth)["=="](true)
+	for _ = 1, 30 do
+		tick(0.5)
+
+		if seagull.bird.Carried == bait then taken = true end
+
+		if taken and flat_distance(seagull, player) > 8 then break end
+	end
+
+	T(taken)["=="](true)
+	T(flat_distance(seagull, player))[">"](8)
 end)
 
 T.TestPhysics("a gunshot sends seagulls on the ground up into the air", function()
@@ -79,7 +80,7 @@ T.TestPhysics("a gunshot sends seagulls on the ground up into the air", function
 	local seagulls = {}
 
 	for i = 1, 3 do
-		seagulls[i] = create_seagull(Vec3(i, 0.3, 0), 1)
+		seagulls[i] = create_seagull(Vec3(i, 0.3, 0))
 	end
 
 	tick(3)

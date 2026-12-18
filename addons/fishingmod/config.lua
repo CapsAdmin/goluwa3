@@ -1,1 +1,1 @@
-return {dependencies = {"game", "led_screen"}}
+return {dependencies = {"game", "led_screen", "birds", "seagulls"}}

@@ -4,7 +4,7 @@ local Entity = import("goluwa/entities/entity.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local bullets = import("lua/bullets.lua")
 local fishing = import("lua/fishing.lua")
-local FishingSeagull = import("lua/components/fishing_seagull.lua")
+local Bird = import("lua/components/bird.lua")
 local FishingItem = import("lua/components/fishing_item.lua")
 local spawning = {}
 -- the deepest water, where sizes are rarest
@@ -24,7 +24,7 @@ local function is_ground(entity)
 		(
 			entity.fishing_item or
 			entity.fishing_hook or
-			entity.fishing_seagull
+			entity.bird
 		)
 	)
 end
@@ -219,7 +219,11 @@ function spawning.SpawnSeagull()
 		return
 	end
 
-	local seagulls = FishingSeagull.Instances or {}
+	local seagulls = {}
+
+	for _, bird in ipairs(Bird.Instances or {}) do
+		if bird.Species == "seagull" then seagulls[#seagulls + 1] = bird end
+	end
 
 	if #seagulls >= spawning.MaxSeagulls then return end
 
@@ -235,7 +239,7 @@ function spawning.SpawnSeagull()
 	return Entity.New{
 		Name = "fishing_seagull",
 		transform = {Position = position},
-		prefab = {Inputs = {Size = math.randomf(0.75, 4)}, Path = "fishing_seagull"},
+		prefab = {Path = "fishing_seagull"},
 		network = SERVER and {} or nil,
 	}
 end

@@ -33,7 +33,8 @@ fishing.RegisterSwimmer(
 		MinSpeed = 0,
 		MaxSpeed = 2,
 		Hates = function(_, entity)
-			return entity.fishing_seagull ~= nil
+			local bird = entity.bird
+			return bird ~= nil and bird:GetSpecies().Family == "gull"
 		end,
 		HateRange = fishing.Units(2000),
 		Attack = {Range = fishing.Units(2000), Interval = 0.1, Ranged = true},
