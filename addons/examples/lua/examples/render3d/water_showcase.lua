@@ -297,9 +297,6 @@ volume(
 		"lake",
 		{
 			Size = Vec3(LAKE.radius * 2 + 10, LAKE.depth + 4, LAKE.radius * 2 + 10),
-			WaveHeight = 0.06,
-			WaveLength = 2.5,
-			WindDirection = 70,
 			Foam = 0.3,
 		}
 	)
@@ -337,7 +334,7 @@ volume(
 		"pond",
 		{
 			Size = Vec3(POND.radius * 2 + 4, POND.depth + 2, POND.radius * 2 + 4),
-			WaveHeight = 0,
+			Waves = 0,
 			Roughness = 0.03,
 			Foam = 0.2,
 		}
@@ -367,7 +364,7 @@ volume(
 		"swamp",
 		{
 			Size = Vec3(SWAMP.radius * 2 + 16, SWAMP.depth + 3, SWAMP.radius * 2 + 16),
-			WaveHeight = 0,
+			Waves = 0,
 			Roughness = 0.05,
 			Foam = 0.15,
 			Caustics = 0.3,
@@ -410,9 +407,6 @@ volume(
 		"glacial",
 		{
 			Size = Vec3(200, RIVER.depth + 2, 50),
-			WaveHeight = 0.05,
-			WaveLength = 0.8,
-			WindDirection = 0,
 			Flow = Vec2(1.4, 0),
 			Roughness = 0.03,
 			Foam = 0.35,
@@ -560,8 +554,6 @@ do
 			"pool",
 			{
 				Size = Vec3(w, depth + 0.1, l),
-				WaveHeight = 0.03,
-				WaveLength = 0.6,
 				Roughness = 0.008,
 				Foam = 0,
 				Caustics = 1,
@@ -639,8 +631,6 @@ do
 			"tropical",
 			{
 				Size = Vec3(size.x, size.y - 0.3, size.z),
-				WaveHeight = 0.003,
-				WaveLength = 0.3,
 				Roughness = 0.01,
 				Foam = 0,
 			}

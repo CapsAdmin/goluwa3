@@ -104,7 +104,7 @@ local OPTICAL_VOLUME_STRUCT_GLSL = [[
 			float roughness;
 			float closed;
 			float wave_length;
-			float wind_direction;
+			float wave_scale;
 			float2 flow;
 			float3 bounds_min;
 			float3 bounds_max;
@@ -840,7 +840,7 @@ local OpticalHeader = ffi.typeof(
 )
 local OpticalHeaderPointer = ffi.typeof("$*", OpticalHeader)
 local OpticalVolume = ffi.typeof(
-	"struct {float to_local[16]; float shape[3]; float kind; float absorption[3]; float ior; float scattering[3]; float g; float extinction[3]; float molecular[3]; float wave; float surface_y; float falloff; float softness; float core_falloff; float core_sphere; float sun_scattering; float abbe; float foam; float caustics; float roughness; float closed; float wave_length; float wind_direction; float flow[2]; float bounds_min[3]; float bounds_max[3]; float density_tex; float density_row;}"
+	"struct {float to_local[16]; float shape[3]; float kind; float absorption[3]; float ior; float scattering[3]; float g; float extinction[3]; float molecular[3]; float wave; float surface_y; float falloff; float softness; float core_falloff; float core_sphere; float sun_scattering; float abbe; float foam; float caustics; float roughness; float closed; float wave_length; float wave_scale; float flow[2]; float bounds_min[3]; float bounds_max[3]; float density_tex; float density_row;}"
 )
 local OpticalVolumePointer = ffi.typeof("$*", OpticalVolume)
 local OPTICAL_HEADER_SIZE = ffi.sizeof(OpticalHeader)
@@ -923,14 +923,15 @@ local function write_water_record(volume, water_volume)
 	volume.g = medium.PhaseG
 	volume.ior = medium.IOR
 	volume.abbe = medium.AbbeNumber
-	volume.wave = water_volume:GetWaveHeight()
+	local wave_length, wave_bound = water_volume:GetWindWaves(atmosphere.GetWind())
+	volume.wave = wave_bound
 	volume.surface_y = transform:GetWorldPosition().y
 	volume.foam = water_volume:GetFoam()
 	volume.caustics = water_volume:GetCaustics()
 	volume.roughness = water_volume:GetRoughness()
 	volume.closed = water_volume:GetOpen() and 0 or 1
-	volume.wave_length = math.max(water_volume:GetWaveLength(), 0.01)
-	volume.wind_direction = math.rad(water_volume:GetWindDirection())
+	volume.wave_length = wave_length
+	volume.wave_scale = water_volume:GetWaves()
 	volume.flow[0], volume.flow[1] = flow.x, flow.y
 end
 

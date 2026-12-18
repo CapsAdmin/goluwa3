@@ -472,6 +472,54 @@ do
 	end
 end
 
+-- The waves the wind raises on a water volume. Its ripples are as rough as the open sea's in the same wind (Cox and
+-- Munk's mean square slope), shared evenly over the octaves the sea would have between its peak and capillary
+-- ripples, since the short waves are saturated and do not depend on fetch. Below about a metre a second the wind raises
+-- no ripples at all, so the water is still in a calm. How long the longest of them are does depend on how far the wind
+-- has blown over the water (JONSWAP's fetch limited peak), up to the sea's peak once it is fully developed.
+water.RIPPLE_ONSET = {0.7, 2.0}
+water.RIPPLE_SHORTEST = 0.01
+water.RIPPLE_LONGEST_MIN = 0.03
+
+-- slope variance of each octave of ripples in wind of this speed
+function water.GetRippleOctaveVariance(speed)
+	local onset = math.smoothstep(water.RIPPLE_ONSET[1], water.RIPPLE_ONSET[2], speed)
+
+	if onset <= 0 then return 0 end
+
+	local octaves = math.log(math.max(0.876 * speed * speed, 4 * water.RIPPLE_SHORTEST) / water.RIPPLE_SHORTEST, 2)
+	return onset * (0.003 + 0.00512 * speed) / octaves
+end
+
+-- peak wavelength of the waves wind of this speed raises over this fetch, metres
+function water.GetFetchWavelength(speed, fetch)
+	if speed <= 0 or fetch <= 0 then return water.RIPPLE_LONGEST_MIN end
+
+	local g = water.GRAVITY
+	local frequency = math.max(3.5 * g / speed * (g * fetch / (speed * speed)) ^ -0.33, 0.136 * g / speed)
+	return math.max(g / (2 * math.pi * frequency * frequency), water.RIPPLE_LONGEST_MIN)
+end
+
+-- how far wind blowing along (dir_x, dir_z) in a box's own frame crosses it, the box half extents half_x, half_z
+function water.GetBoxFetch(dir_x, dir_z, half_x, half_z)
+	local across_x = math.abs(dir_x) > 1e-6 and 2 * half_x / math.abs(dir_x) or math.huge
+	local across_z = math.abs(dir_z) > 1e-6 and 2 * half_z / math.abs(dir_z) or math.huge
+	return math.min(across_x, across_z)
+end
+
+-- a bound on how far the ripples raise or lower the surface, for wind of this mean speed: gusts reach about twice it
+function water.GetRippleHeightBound(speed, wavelength, scale)
+	local variance = water.GetRippleOctaveVariance(speed * 2) * scale
+	local height = 0
+
+	for octave = 0, water.DETAIL_OCTAVES - 1 do
+		local length = wavelength * 0.5 ^ octave
+		height = height + variance * (length / (2 * math.pi)) ^ 2
+	end
+
+	return 3 * math.sqrt(height)
+end
+
 do
 	local FOLLOW_SPEED_STEP = 0.5
 	local FOLLOW_ANGLE_STEP = 5

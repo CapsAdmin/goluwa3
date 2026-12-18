@@ -1088,8 +1088,6 @@ return {
 				water_volume = {
 					Size = Vec3(TANK_SIZE, TANK_DEPTH, TANK_SIZE),
 					Medium = medium_name,
-					WaveHeight = 0.02,
-					WaveLength = 0.6,
 					Foam = 0,
 				},
 			}

@@ -1,5 +1,7 @@
 local pvars = import("goluwa/cli/pvars.lua")
 local water = import("goluwa/render3d/water/water.lua")
+local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
+local wind_field = import("goluwa/render3d/sky/wind_field.lua")
 local medium_surface = {}
 pvars.StartGroup("Water", "Surface ripples", {store = false})
 local ripple_pairs = pvars.Setup2{
@@ -12,23 +14,35 @@ local ripple_pairs = pvars.Setup2{
 }
 pvars.EndGroup()
 medium_surface.OCTAVES = water.DETAIL_OCTAVES
+-- the ripples hand their octaves around in a float4
+assert(medium_surface.OCTAVES == 4)
 medium_surface.block = {
 	{"ripple_pairs", "int"},
+	{"ripple_wind", "vec4"},
 }
 
 function medium_surface.WriteBlock(self, block)
+	local wind = atmosphere.GetWind()
 	block.ripple_pairs = ripple_pairs:Get()
+	block.ripple_wind[0], block.ripple_wind[1], block.ripple_wind[2] = wind.x, wind.y, wind.z
+	block.ripple_wind[3] = atmosphere.GetWindTime()
 	return block
 end
 
 medium_surface.block.Write = medium_surface.WriteBlock
 
+local function number(n)
+	return string.format("%.9g", n):find("[%.e]") and string.format("%.9g", n) or string.format("%.1f", n)
+end
+
 function medium_surface.GetGLSL(block_name)
-	return (
+	return wind_field.GetGLSL() .. (
 		(
 			"static const float MEDIUM_SURFACE_GRAVITY = " .. water.GRAVITY .. ";\nstatic const int MEDIUM_SURFACE_OCTAVES = " .. medium_surface.OCTAVES .. [=[;
 static const float MEDIUM_SURFACE_LIFETIME = 10.0;
 static const float MEDIUM_SURFACE_UPWIND_SHARE = 0.5;
+// of the ripples the wind raises, the share running against it
+static const float MEDIUM_SURFACE_WIND_UPWIND_SHARE = 0.1;
 
 float medium_hash(float2 p) {
 	float3 p3 = frac(float3(p.xyx) * 0.1031);
@@ -41,7 +55,7 @@ float medium_surface_resolve(float wavelength, float footprint) {
 	return x * x * (3.0 - 2.0 * x);
 }
 
-float medium_surface_ripples(float2 p, float footprint, float2 wind, float2 flow, float slope_variance, float wavelength, float upwind_share, float lifetime, inout float2 grad, inout float3 hess) {
+float medium_surface_ripples(float2 p, float footprint, float2 wind, float2 flow, float4 octave_variance, float wavelength, float upwind_share, float lifetime, inout float2 grad, inout float3 hess) {
 	float lost_variance = 0.0;
 	float time = $B.time;
 	float wind_angle = atan2(wind.y, wind.x);
@@ -49,6 +63,8 @@ float medium_surface_ripples(float2 p, float footprint, float2 wind, float2 flow
 	p -= flow * time;
 
 	for (int o = 0; o < MEDIUM_SURFACE_OCTAVES; o++) {
+		float slope_variance = octave_variance[o];
+
 		for (int i = 0; i < PAIRS; i++) {
 			float pair_seed = float(o * PAIRS + i);
 			float length = wavelength * exp2(-(float(i) + medium_hash(float2(pair_seed, 1.7))) / float(PAIRS));
@@ -88,7 +104,39 @@ float medium_surface_gradient(float4 waves, float2 flow, float2 world_xz, float 
 	if (waves.x <= 0.0) return 0.0;
 	float slope = waves.x * 0.25 / waves.y;
 
-	return medium_surface_ripples(world_xz, footprint, float2(cos(waves.z), sin(waves.z)), flow, 2.72 * slope * slope, waves.y, MEDIUM_SURFACE_UPWIND_SHARE, MEDIUM_SURFACE_LIFETIME, grad, hess);
+	return medium_surface_ripples(world_xz, footprint, float2(cos(waves.z), sin(waves.z)), flow, float4(2.72 * slope * slope), waves.y, MEDIUM_SURFACE_UPWIND_SHARE, MEDIUM_SURFACE_LIFETIME, grad, hess);
+}
+
+// water.GetRippleOctaveVariance
+float medium_surface_octave_variance(float speed) {
+	float onset = smoothstep(]=] .. number(water.RIPPLE_ONSET[1]) .. ", " .. number(water.RIPPLE_ONSET[2]) .. [=[, speed);
+	float octaves = log2(max(0.876 * speed * speed, ]=] .. number(4 * water.RIPPLE_SHORTEST) .. [=[) / ]=] .. number(water.RIPPLE_SHORTEST) .. [=[);
+	return onset * (0.003 + 0.00512 * speed) / octaves;
+}
+
+// the ripples the world's wind raises on a water volume, wavelength the longest of them (from the volume's fetch) and
+// scale how much of them it takes. They follow the wind here, its gusts and swirls: the short ones build up and die
+// down within moments of it, the long ones take the wind over a longer while, so they follow its mean more. In light
+// wind the gusts alone lift the water past the onset of ripples, in patches that drift downwind over still water
+float medium_surface_wind_ripples(float scale, float wavelength, float2 flow, float2 world_xz, float footprint, out float2 grad, inout float3 hess) {
+	grad = float2(0.0);
+	float3 mean = $B.ripple_wind.xyz;
+	float speed = length(mean.xz);
+
+	if (scale <= 0.0 || speed <= 0.0) return 0.0;
+
+	float local_speed = length(wind_at(float3(world_xz.x, 0.0, world_xz.y), mean, $B.ripple_wind.w).xz);
+	const float4 RESPONSE = float4(0.35, 0.6, 0.85, 1.0);
+	float4 variance;
+
+	for (int o = 0; o < MEDIUM_SURFACE_OCTAVES; o++) {
+		variance[o] = medium_surface_octave_variance(lerp(speed, local_speed, RESPONSE[o])) * scale;
+	}
+
+	float lost = medium_surface_ripples(world_xz, footprint, mean.xz / speed, flow, variance, wavelength, MEDIUM_SURFACE_WIND_UPWIND_SHARE, MEDIUM_SURFACE_LIFETIME, grad, hess);
+	// the octaves finer than the drawn ones, down to the capillary ripples, are roughness
+	float finer = max(log2(wavelength * exp2(-float(MEDIUM_SURFACE_OCTAVES)) / ]=] .. number(water.RIPPLE_SHORTEST) .. [=[), 0.0);
+	return lost + variance[MEDIUM_SURFACE_OCTAVES - 1] * finer;
 }
 ]=]
 		):gsub("%$B", block_name)

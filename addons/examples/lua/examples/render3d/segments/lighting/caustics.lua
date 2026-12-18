@@ -53,8 +53,6 @@ local function pool(seg, name, center, size_x, size_z, depth, tiles, stone)
 		water_volume = {
 			Size = Vec3(size_x, depth, size_z),
 			Medium = "pool",
-			WaveHeight = 0.08,
-			WaveLength = 0.8,
 			Foam = 0,
 		},
 	}

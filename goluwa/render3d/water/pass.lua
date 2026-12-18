@@ -1195,7 +1195,7 @@ list.insert(
 				if (!water_feature(WATER_RIPPLES) || !water_feature(WATER_WAVES)) return info.w * float(MEDIUM_SURFACE_OCTAVES);
 				float drawn = info.w * ripple.x * rough * rough;
 
-				return medium_surface_ripples(p, footprint, info.xy, float2(0.0), drawn, info.z * ripple.y, OCEAN_RIPPLE_UPWIND_SHARE, ripple.z, grad, hess) + (info.w - drawn) * float(MEDIUM_SURFACE_OCTAVES);
+				return medium_surface_ripples(p, footprint, info.xy, float2(0.0), float4(drawn), info.z * ripple.y, OCEAN_RIPPLE_UPWIND_SHARE, ripple.z, grad, hess) + (info.w - drawn) * float(MEDIUM_SURFACE_OCTAVES);
 			}
 
 			// the surface height where the simulation is all of it, which needs no waves
@@ -1519,8 +1519,9 @@ list.insert(
 				return float4(water_record(i).scattering, water_record(i).roughness);
 			}
 
+			// how far the waves move the surface at most, the longest of them, how much of the wind's waves the volume takes, foam
 			float4 water_volume_waves(int i) {
-				return float4(water_record(i).wave, water_record(i).wave_length, water_record(i).wind_direction, water_record(i).foam);
+				return float4(water_record(i).wave, water_record(i).wave_length, water_record(i).wave_scale, water_record(i).foam);
 			}
 
 			float4 water_volume_flow(int i) {
@@ -1554,7 +1555,7 @@ list.insert(
 			}
 
 			float get_volume_ripples(int i, float2 world_xz, float footprint, out float2 grad, inout float3 hess) {
-				float lost = medium_surface_gradient(water_volume_waves(i), water_volume_flow(i).xy, world_xz, footprint, grad, hess);
+				float lost = medium_surface_wind_ripples(water_volume_waves(i).z, water_volume_waves(i).y, water_volume_flow(i).xy, world_xz, footprint, grad, hess);
 				float2 ring_slope;
 				float crest;
 				water_impacts(world_xz, false, water_volume_shape(i).w, float2(footprint, 0.0), ring_slope, crest);

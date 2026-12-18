@@ -251,8 +251,6 @@ else
 			water_volume = {
 				Size = Vec3(TANK_SIZE, TANK_DEPTH, TANK_SIZE),
 				Medium = medium_name,
-				WaveHeight = 0.03,
-				WaveLength = 0.6,
 				Foam = 0,
 			},
 		}
@@ -335,7 +333,7 @@ else
 		Name = "water",
 		Parent = deep,
 		transform = {Position = Vec3(18, 3, 8)},
-		water_volume = {Size = Vec3(7, 3, 7), Medium = "lake", WaveHeight = 0.25, WaveLength = 2.4},
+		water_volume = {Size = Vec3(7, 3, 7), Medium = "lake"},
 	}
 	box("floor", Vec3(18, 0.05, 8), Vec3(7, 0.1, 7), concrete, deep)
 	sphere("sunk", Vec3(18, 1, 8), 0.8, red, deep)

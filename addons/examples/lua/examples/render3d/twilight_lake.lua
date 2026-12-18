@@ -1108,8 +1108,6 @@ do
 		water_volume = {
 			Size = Vec3(size.x, 0.2, size.z),
 			Medium = "pool",
-			WaveHeight = 0.012,
-			WaveLength = 0.6,
 			Foam = 0,
 		},
 	}

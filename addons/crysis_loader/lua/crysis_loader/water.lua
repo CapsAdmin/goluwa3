@@ -125,8 +125,6 @@ function cry_water.BuildVolumes(object)
 				Size = Vec3(length, object.depth, width),
 				Medium = medium,
 				Flow = Vec2(axis.x, axis.z) * flow_speed,
-				WaveHeight = flow_speed ~= 0 and 0.05 or 0.03,
-				WaveLength = 1.2,
 				Roughness = 0.02,
 				Foam = 0.3,
 			},

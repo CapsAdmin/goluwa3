@@ -102,7 +102,7 @@ return {
 			water_volume = {
 				Size = Vec3(PLATE, 4, PLATE),
 				Medium = "lake",
-				WaveHeight = 0,
+				Waves = 0,
 				Foam = 0,
 			},
 		}

@@ -100,7 +100,7 @@ T.Test3DRayTracing("Graphics render3d renders the ocean and a water volume under
 		entities[#entities + 1] = Entity.New{
 			Name = "media_volumes_tank",
 			transform = {Position = Vec3(0, 3, 0)},
-			water_volume = {Size = Vec3(6, 3, 6), Medium = "pool", WaveHeight = 0.1},
+			water_volume = {Size = Vec3(6, 3, 6), Medium = "pool"},
 		}
 		entities[#entities + 1] = Entity.New{
 			Name = "media_volumes_steam",

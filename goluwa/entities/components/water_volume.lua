@@ -7,9 +7,8 @@ local WaterVolume = objects.CreateTemplate("water_volume")
 WaterVolume:StartStorable()
 WaterVolume:GetSet("Size", Vec3(10, 3, 10))
 WaterVolume:GetSet("Medium", "lake")
-WaterVolume:GetSet("WaveHeight", 0.02, {validate = "number"})
-WaterVolume:GetSet("WaveLength", 1.2, {validate = "number"})
-WaterVolume:GetSet("WindDirection", 30, {validate = "number"})
+-- how much of the waves the world's wind would raise it takes: 1 is open water, 0 is still (slime, a covered pool)
+WaterVolume:GetSet("Waves", 1, {validate = "number"})
 WaterVolume:GetSet("Density", 1000, {validate = "number"})
 WaterVolume:GetSet("Flow", Vec2(0, 0))
 WaterVolume:GetSet("Roughness", 0.015, {validate = "number"})
@@ -27,6 +26,27 @@ function WaterVolume:RefreshRegistration()
 	self.registered = active
 
 	if active then water.AddVolume(self) else water.RemoveVolume(self) end
+end
+
+-- the waves the world's wind raises on it: their longest wavelength, from how far the wind crosses it, and a bound on
+-- how far they move the surface (see water.lua)
+function WaterVolume:GetWindWaves(wind)
+	local speed = math.sqrt(wind.x * wind.x + wind.z * wind.z)
+
+	if self.Waves <= 0 or speed <= 0 then return water.RIPPLE_LONGEST_MIN, 0 end
+
+	local inverse = self.Owner.transform:GetWorldMatrixInverse()
+	local ox, _, oz = inverse:TransformVectorUnpacked(0, 0, 0)
+	local dx, _, dz = inverse:TransformVectorUnpacked(wind.x / speed, 0, wind.z / speed)
+	dx, dz = dx - ox, dz - oz
+	local length = math.sqrt(dx * dx + dz * dz)
+
+	if length <= 1e-6 then return water.RIPPLE_LONGEST_MIN, 0 end
+
+	local fetch = water.GetBoxFetch(dx / length, dz / length, self.Size.x / 2, self.Size.z / 2)
+	-- a point on it has on average half the crossing upwind of it
+	local wavelength = water.GetFetchWavelength(speed, fetch / 2)
+	return wavelength, water.GetRippleHeightBound(speed, wavelength, self.Waves)
 end
 
 function WaterVolume:OnCreate()

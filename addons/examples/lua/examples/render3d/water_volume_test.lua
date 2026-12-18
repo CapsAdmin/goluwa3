@@ -65,7 +65,5 @@ Entity.New{
 			media.presets.lake.Absorption,
 			media.presets.lake.Scattering * tonumber(os.getenv("SCAT") or "1")
 		),
-		WaveHeight = 0.08,
-		WaveLength = 2,
 	},
 }

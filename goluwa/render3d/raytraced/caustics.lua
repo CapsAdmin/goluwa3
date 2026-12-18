@@ -4,6 +4,7 @@ local render = import("goluwa/render/render.lua")
 local system = import("goluwa/system.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local water = import("goluwa/render3d/water/water.lua")
+local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local directional_shadows = import("goluwa/render3d/shadows/directional_shadows.lua")
 local optical_rays = import("goluwa/render3d/raytraced/optical_rays.lua")
 local medium_surface = import("goluwa/render3d/media/medium_surface.lua")
@@ -148,7 +149,7 @@ local function add_caster(count, x, y, z, radius, camera, volume, key)
 	local dx, dy, dz = x - camera.x, y - camera.y, z - camera.z
 	c.x, c.y, c.z, c.radius, c.volume, c.key = x, y, z, radius, volume, key
 	c.importance = 1 / math.max(dx * dx + dy * dy + dz * dz - radius * radius, radius * radius, 0.25)
-	c.animated = volume and volume:GetWaveHeight() > 0
+	c.animated = volume and select(2, volume:GetWindWaves(atmosphere.GetWind())) > 0
 	return count + 1
 end
 
@@ -865,7 +866,7 @@ function caustics.GetGLSL(block_name)
 
 					float2 grad;
 					float3 hess = float3(0.0);
-					medium_surface_gradient(float4(volume.wave, volume.wave_length, volume.wind_direction, volume.foam), volume.flow, P.xz, footprint, grad, hess);
+					medium_surface_wind_ripples(volume.wave_scale, volume.wave_length, volume.flow, P.xz, footprint, grad, hess);
 					float3 up = normalize(float3(-grad.x, 1.0, -grad.y));
 					bool entering = dir.y < 0.0;
 					float ior = caustic_ior(volume.ior, volume.abbe, wavelength);

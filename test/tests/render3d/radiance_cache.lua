@@ -477,7 +477,7 @@ T.Test3DRayTracing("Graphics render3d radiance_cache material buffer carries med
 	local volume = Entity.New{
 		Name = "radiance_cache_water_volume",
 		transform = {Position = Vec3(0, 1, 0)},
-		water_volume = {Size = Vec3(4, 2, 6), Medium = "lake", WaveHeight = 0.1},
+		water_volume = {Size = Vec3(4, 2, 6), Medium = "lake"},
 	}
 	local fog = Entity.New{
 		Name = "radiance_cache_fog_volume",
@@ -519,7 +519,9 @@ T.Test3DRayTracing("Graphics render3d radiance_cache material buffer carries med
 		T(volumes[header.water_first].shape[0])["=="](2)
 		T(volumes[header.water_first].shape[1])["=="](2)
 		T(volumes[header.water_first].shape[2])["=="](3)
-		T(volumes[header.water_first].wave)["~"](0.1, 1e-6)
+		local wave_length, wave_bound = volume.water_volume:GetWindWaves(atmosphere.GetWind())
+		T(volumes[header.water_first].wave)["~"](wave_bound, 1e-6)
+		T(volumes[header.water_first].wave_length)["~"](wave_length, 1e-6)
 		T(volumes[header.water_first].ior)["~"](1.333, 1e-6)
 		T(volumes[header.water_first].extinction[0])["~"](0.5 + 0.00114 + 0.025, 1e-5)
 		T(volumes[header.water_first].kind)["=="](0)
