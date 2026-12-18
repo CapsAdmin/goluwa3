@@ -1021,8 +1021,10 @@ list.insert(
 
 			static float waterline = 0.0;
 
-			// the light the water scatters towards the eye inside the colour, which water_resolve smooths on its own: it is
-			// sampled at one jittered point a pixel and is smooth but for shadows, the scene seen through it is sharp
+			// the part of the colour water_resolve smooths on its own over pixels about as far away: the light the water
+			// scatters towards the eye, sampled at one jittered point a pixel and smooth but for shadows, while the scene seen
+			// through it stays sharp. Seen from below the whole surface is, whose reflections of the caustics alias at grazing
+			// angles and whose traced rays are a sample or two a pixel
 			static float3 view_inscatter_part = float3(0.0);
 
 			void set_scene_color(float3 color, float alpha) {
@@ -3068,7 +3070,7 @@ if (w.volume >= 0) {
 				if (shade_mode == 1) {
 					if (below_surface) under_behind = finish_below(w, jitter, below_transmittance, below_inscatter);
 
-					view_inscatter_part = view_inscatter;
+					view_inscatter_part = below_surface ? under_behind * view_transmittance + view_inscatter : view_inscatter;
 					set_scene_color(under_behind * view_transmittance + view_inscatter, 1.0);
 					set_water_distance(side_entry ? float4(volume_entry, 0.0, volume_entry, 1e30) : float4(distance, 0.0, 0.0, 1e30));
 					return;
