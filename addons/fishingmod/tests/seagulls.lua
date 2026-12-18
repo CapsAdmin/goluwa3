@@ -83,24 +83,26 @@ T.TestPhysics("a gunshot sends seagulls on the ground up into the air", function
 		seagulls[i] = create_seagull(Vec3(i, 0.3, 0))
 	end
 
-	tick(3)
-	local before = 0
+	tick(1)
+	-- each from wherever it is when the shot goes off, since a gull may already be off somewhere of its own accord
+	local before, highest = {}, {}
 
-	for _, seagull in ipairs(seagulls) do
-		before = math.max(before, seagull.transform:GetPosition().y)
+	for i, seagull in ipairs(seagulls) do
+		before[i] = seagull.transform:GetPosition().y
+		highest[i] = before[i]
 	end
 
-	T(before)["<"](1)
 	event.Call("WeaponFired", NULL, Entity.New{transform = {Position = Vec3(2, 0, 6)}})
-	local highest = 0
 
 	for _ = 1, 4 do
 		tick(0.5)
 
-		for _, seagull in ipairs(seagulls) do
-			highest = math.max(highest, seagull.transform:GetPosition().y)
+		for i, seagull in ipairs(seagulls) do
+			highest[i] = math.max(highest[i], seagull.transform:GetPosition().y)
 		end
 	end
 
-	T(highest)[">"](before + 1.5)
+	for i = 1, #seagulls do
+		T(highest[i])[">"](before[i] + 1.5)
+	end
 end)

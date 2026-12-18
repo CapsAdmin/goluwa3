@@ -292,6 +292,7 @@ do
 					queue_async(record)
 				else
 					record.result = hit
+					record.done = true
 				end
 			end
 		end
@@ -742,6 +743,49 @@ do
 			filter_fn,
 			options
 		)
+	end
+end
+
+-- a ray traced with the next job instead of now, for a caller that can act on an answer a frame or so old and must
+-- never wait: query is the caller's own table, kept from call to call. query.result is the hit of the last ray answered
+-- (nil for none) and query.done whether the ray queued last has been answered. The first ray of a query is answered
+-- at once when the physics thread is idle, so a caller starts from a real answer. The filter runs when the answer comes,
+-- so it must not depend on anything set around the call; options are packed once per table, so keep them unchanged
+do
+	local packed_options = setmetatable({}, {__mode = "k"})
+
+	function physics.QueueRayCast(query, origin, direction, max_distance, ignore_entity, filter_fn, options)
+		if not query.asked and remote.IsIdle() then
+			query.result = filtered_query(send_raycast, filter_fn, origin, direction, max_distance, ignore_entity, options)
+			query.asked, query.done = true, true
+			return
+		end
+
+		if not query.a then
+			query.send, query.a, query.b = send_raycast, Vec3(), Vec3()
+		end
+
+		local packed = nil
+
+		if options then
+			packed = packed_options[options]
+
+			if not packed then
+				packed = pack_options(options)
+				packed_options[options] = packed
+			end
+		end
+
+		query.a:CopyFrom(origin)
+		query.b:CopyFrom(direction)
+		query.c = max_distance
+		query.ignore_id = remote.FindOwnerId(ignore_entity)
+		query.options = packed
+		query.filter_fn = filter_fn
+		query.ignored = nil
+		query.done = false
+		query.asked = true
+		queue_async(query)
 	end
 end
 

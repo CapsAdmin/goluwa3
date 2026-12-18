@@ -34,6 +34,13 @@ local function should_skip_rigid_body(body, ignore_entity, filter_fn, options)
 		return true
 	end
 
+	-- a query that only hits some collision groups, decided here so it needs no filter from the main state
+	local groups = options and options.GroupMask
+
+	if groups and bit.band(groups, body.CollisionGroup or 1) == 0 then
+		return true
+	end
+
 	if filter_fn and not filter_fn(owner, body) then return true end
 
 	return false

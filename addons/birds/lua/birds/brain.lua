@@ -1,4 +1,5 @@
 local physics = import("goluwa/physics.lua")
+local usercmd = import("goluwa/network/usercmd.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local perception = import("lua/npc_perception.lua")
 local npc_motor = import("lua/npc_motor.lua")
@@ -484,7 +485,8 @@ local function scan_food(bird, agent)
 			(
 				not entity.health or
 				accepted(bird.species, entity) == true
-			) and
+			)
+			and
 			not (
 				entity.bird_carrier and
 				entity.bird_carrier:IsValid() and
@@ -555,96 +557,60 @@ local function remember_water(bird, x, y, z, depth)
 	if #waters > WATER_MEMORY then waters[#waters] = nil end
 end
 
-local function probe_perch(bird, agent)
-	local now = perception.Time
+-- the probe's rays: the drop onto the spot, headroom over it, the four ways round it, and steps along an edge
+local DROP, HEADROOM, ROUND, ALONG = 1, 2, 3, 7
+-- steps out from the spot toward an edge, from a little behind it to past the lip
+local STEP, STEPS_BACK, STEPS_OUT = 0.04, 3, 9
+-- perch probes need no answer at once: birds and what they carry are skipped by the physics state, the rest by a
+-- filter of the species, which runs when the answer comes
+local PERCH_LATER = {IgnoreRigidBodies = false, GroupMask = bit.bnot(usercmd.HELD_COLLISION_GROUP)}
+local perch_filters = setmetatable({}, {__mode = "k"})
 
-	if now < bird.perch_scan then return end
+local function perch_filter_of(species)
+	local filter = perch_filters[species]
 
-	bird.perch_scan = now + PERCH_SCAN * randomf(0.8, 1.2)
-	local angle = randomf(0, 2 * math.pi)
-	local distance = randomf(2, 25)
-	local home = bird.home
-	local cx, cz = home.x + math.sin(angle) * distance, home.z + math.cos(angle) * distance
-	local top = max(agent.y, bird.ground_y) + 15
-	local owner = agent.Owner
-	local filter = perch_filter
-	tracing = bird.species
-	local hit = physics.RayCast(Vec3(cx, top, cz), DOWN, 40, owner, filter, PERCH_TRACE)
-	local level = npc_motor.GetWaterLevelAt(cx, hit and hit.position.y or bird.ground_y, cz)
-
-	if level and (not hit or level > hit.position.y + 0.01) then
-		remember_water(bird, cx, level, cz, hit and level - hit.position.y or 10)
-		return
-	end
-
-	if not hit or hit.normal.y < 0.85 then return end
-
-	local p = hit.position
-
-	-- room to stand and to come down onto it: nothing overhead
-	if
-		physics.RayCast(Vec3(p.x, p.y + 0.05, p.z), Vec3(0, 1, 0), 1.5, owner, filter, PERCH_TRACE) or
-		is_blocked(bird, p.x, p.y, p.z)
-	then
-		return
-	end
-
-	if p.y < bird.ground_y then bird.ground_y = p.y end
-
-	local height = p.y - bird.ground_y
-	local edge_x, edge_z
-
-	for i = 0, 3 do
-		local a = i * math.pi / 2 + angle
-		local ex, ez = math.sin(a), math.cos(a)
-		local probe = physics.RayCast(
-			Vec3(p.x + ex * 0.35, p.y + 0.2, p.z + ez * 0.35),
-			DOWN,
-			1.2,
-			owner,
-			filter,
-			PERCH_TRACE
-		)
-
-		if not probe or probe.position.y < p.y - 0.8 then
-			edge_x, edge_z = ex, ez
-
-			break
+	if not filter then
+		filter = function(entity)
+			return not entity.character_movement and not brain.IsFood(species, entity)
 		end
+		perch_filters[species] = filter
 	end
 
-	-- on an edge it stands with its toes at the lip and its body over the surface: finds the lip and steps back
-	-- from it
-	if edge_x then
-		local inside, outside = 0, 0.35
+	return filter
+end
 
-		for _ = 1, 4 do
-			local middle = (inside + outside) / 2
-			local probe = physics.RayCast(
-				Vec3(p.x + edge_x * middle, p.y + 0.2, p.z + edge_z * middle),
-				DOWN,
-				1.2,
-				owner,
-				filter,
-				PERCH_TRACE
-			)
+local function probe_ray(bird, agent, index, x, y, z, dx, dy, dz, length)
+	local probe = bird.perch_probe
+	local rays = probe.rays
+	local query = rays[index]
 
-			if probe and probe.position.y > p.y - 0.1 then
-				inside = middle
-			else
-				outside = middle
-			end
-		end
-
-		local back = inside - 0.12
-		local x, z = p.x + edge_x * back, p.z + edge_z * back
-		local probe = physics.RayCast(Vec3(x, p.y + 0.2, z), DOWN, 0.5, owner, filter, PERCH_TRACE)
-
-		if not probe or math.abs(probe.position.y - p.y) > 0.05 then return end
-
-		p = probe.position
+	if not query then
+		query = {}
+		rays[index] = query
 	end
 
+	physics.QueueRayCast(
+		query,
+		Vec3(x, y, z),
+		Vec3(dx, dy, dz),
+		length,
+		agent.Owner,
+		probe.filter,
+		PERCH_LATER
+	)
+	probe.waiting[#probe.waiting + 1] = query
+end
+
+local function probe_answered(probe)
+	for i = 1, #probe.waiting do
+		if not probe.waiting[i].done then return false end
+	end
+
+	table.clear(probe.waiting)
+	return true
+end
+
+local function add_perch(bird, p, height, edge_x, edge_z)
 	local score = min(height, 6) * 0.6 + (edge_x and 2 or 0) + randomf(0, 0.5)
 
 	if height < 0.5 and not edge_x then score = score - 1 end
@@ -681,6 +647,151 @@ local function probe_perch(bird, agent)
 	end)
 
 	if #perches > PERCH_MEMORY then perches[#perches] = nil end
+end
+
+-- looks for somewhere to perch round its home, a spot at a time, over a few thinks: drops a ray onto a random spot,
+-- then looks for headroom over it and an edge round it, then for the lip of the edge. Each step's rays ride one
+-- physics job and are read once answered
+local function probe_perch(bird, agent)
+	local probe = bird.perch_probe
+
+	if not probe then
+		probe = {rays = {}, waiting = {}, filter = perch_filter_of(bird.species)}
+		bird.perch_probe = probe
+	end
+
+	local rays = probe.rays
+
+	if not probe.stage then
+		local now = perception.Time
+
+		if now < bird.perch_scan then return end
+
+		bird.perch_scan = now + PERCH_SCAN * randomf(0.8, 1.2)
+		local angle = randomf(0, 2 * math.pi)
+		local distance = randomf(2, 25)
+		local home = bird.home
+		probe.angle = angle
+		probe.x, probe.z = home.x + math.sin(angle) * distance, home.z + math.cos(angle) * distance
+		probe_ray(
+			bird,
+			agent,
+			DROP,
+			probe.x,
+			max(agent.y, bird.ground_y) + 15,
+			probe.z,
+			0,
+			-1,
+			0,
+			40
+		)
+		probe.stage = "drop"
+	end
+
+	if not probe_answered(probe) then return end
+
+	if probe.stage == "drop" then
+		probe.stage = nil
+		local hit = rays[DROP].result
+		local cx, cz = probe.x, probe.z
+		local level = npc_motor.GetWaterLevelAt(cx, hit and hit.position.y or bird.ground_y, cz)
+
+		if level and (not hit or level > hit.position.y + 0.01) then
+			remember_water(bird, cx, level, cz, hit and level - hit.position.y or 10)
+			return
+		end
+
+		if not hit or hit.normal.y < 0.85 then return end
+
+		local p = hit.position
+
+		if is_blocked(bird, p.x, p.y, p.z) then return end
+
+		probe.p = p:Copy()
+		-- room to stand and to come down onto it: nothing overhead
+		probe_ray(bird, agent, HEADROOM, p.x, p.y + 0.05, p.z, 0, 1, 0, 1.5)
+
+		for i = 0, 3 do
+			local a = i * math.pi / 2 + probe.angle
+			probe_ray(
+				bird,
+				agent,
+				ROUND + i,
+				p.x + math.sin(a) * 0.35,
+				p.y + 0.2,
+				p.z + math.cos(a) * 0.35,
+				0,
+				-1,
+				0,
+				1.2
+			)
+		end
+
+		probe.stage = "look"
+		return
+	end
+
+	local p = probe.p
+
+	if probe.stage == "look" then
+		probe.stage = nil
+
+		if rays[HEADROOM].result then return end
+
+		if p.y < bird.ground_y then bird.ground_y = p.y end
+
+		for i = 0, 3 do
+			local found = rays[ROUND + i].result
+
+			if not found or found.position.y < p.y - 0.8 then
+				local a = i * math.pi / 2 + probe.angle
+				probe.edge_x, probe.edge_z = math.sin(a), math.cos(a)
+
+				-- on an edge it stands with its toes at the lip and its body over the surface: finds the lip in steps
+				-- toward it and stands a little back from it
+				for step = -STEPS_BACK, STEPS_OUT do
+					local out = step * STEP
+					probe_ray(
+						bird,
+						agent,
+						ALONG + STEPS_BACK + step,
+						p.x + probe.edge_x * out,
+						p.y + 0.2,
+						p.z + probe.edge_z * out,
+						0,
+						-1,
+						0,
+						1.2
+					)
+				end
+
+				probe.stage = "edge"
+				return
+			end
+		end
+
+		add_perch(bird, p, p.y - bird.ground_y)
+		return
+	end
+
+	probe.stage = nil
+	-- the last step out still on the surface
+	local inside = 0
+
+	for step = 1, STEPS_OUT do
+		local found = rays[ALONG + STEPS_BACK + step].result
+
+		if not found or found.position.y <= p.y - 0.1 then break end
+
+		inside = step
+	end
+
+	-- three steps back from the lip, which must be level with the spot
+	local back = rays[ALONG + STEPS_BACK + inside - 3].result
+
+	if not back or math.abs(back.position.y - p.y) > 0.05 then return end
+
+	add_perch(bird, back.position, p.y - bird.ground_y, probe.edge_x, probe.edge_z)
 end
 
 -- somewhere on the ground below a point, to come down on when there is no perch in mind
@@ -795,8 +906,11 @@ function brain.Grab(bird, entity)
 
 	entity.bird_carrier = bird
 	bird.carry_mask = rigid_body:GetCollisionMask()
+	bird.carry_group = rigid_body:GetCollisionGroup()
 	bird.carry_gravity = rigid_body:GetGravityScale()
 	rigid_body:SetCollisionMask(0)
+	-- held, so rays looking for ground or walls pass it
+	rigid_body:SetCollisionGroup(usercmd.HELD_COLLISION_GROUP)
 	rigid_body:SetGravityScale(0)
 	bird.Carried = entity
 end
@@ -813,6 +927,7 @@ function brain.Drop(bird)
 
 	if rigid_body and rigid_body:IsValid() then
 		rigid_body:SetCollisionMask(bird.carry_mask or -1)
+		rigid_body:SetCollisionGroup(bird.carry_group or 1)
 		rigid_body:SetGravityScale(bird.carry_gravity or 1)
 		rigid_body:SetVelocity(bird:GetVelocity())
 	end

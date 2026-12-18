@@ -39,7 +39,8 @@ META:GetSet("Attention", NULL)
 META:GetSet("Carried", NULL)
 local UP = Vec3(0, 1, 0)
 local CORPSE_TIME = 30
-local GROUND_TRACE = {IgnoreRigidBodies = false}
+-- other birds and what they carry are in the held group, never ground
+local GROUND_TRACE = {IgnoreRigidBodies = false, GroupMask = bit.bnot(usercmd.HELD_COLLISION_GROUP)}
 
 function META:Initialize()
 	if self.initialized then return end
@@ -241,12 +242,6 @@ function META:OnUpdate(dt)
 	if RENDER_3D and render.IsInitialized() then self:Animate(dt) end
 end
 
-local ground_ignored
-
-local function ground_filter(entity)
-	return entity ~= ground_ignored and not entity.bird
-end
-
 -- standing on something or sitting on water, and how far above either it is
 local DOWN = Vec3(0, -1, 0)
 local RING = {}
@@ -267,32 +262,53 @@ function META:IsOnGround()
 	local radius = self.species.Radius * self:GetTraits().size
 	local middle = self:GetPosition()
 	local bottom = middle - Vec3(0, radius, 0)
-	ground_ignored = self.Carried:IsValid() and self.Carried or nil
-	-- from the middle, so a body sunk a little into the ground still finds it
-	local hit = physics.RayCast(middle, DOWN, radius + 3, self.Owner, ground_filter, GROUND_TRACE)
-	self.height_above = hit and math.max(hit.distance - radius, 0) or 3
+	local agent = self.Owner.ai_controller
+	local motor_rays = agent and agent.ground_rays
 
-	-- resting on an edge with its middle over the drop: something under its side holds it
-	if self.height_above > 0.06 then
-		for i = 1, #RING do
-			local side = physics.RayCast(
-				middle + Vec3(RING[i][1] * radius * 0.7, 0, RING[i][2] * radius * 0.7),
-				DOWN,
-				radius + 0.08,
-				self.Owner,
-				ground_filter,
-				GROUND_TRACE
-			)
+	-- the motor already knows it stands, on an edge too; its rays from the middle say how high
+	if motor_rays and agent.on_ground then
+		local hit = motor_rays[1].result
+		self.height_above = hit and math.max(hit.distance - radius, 0) or 0
+	else
+		-- rays a frame or so old are close enough to pose by
+		local rays = self.ground_rays
 
-			if side then
-				self.height_above = math.max(side.distance - radius, 0)
+		if not rays then
+			rays = {}
 
-				break
+			for i = 1, 1 + #RING do
+				rays[i] = {}
+			end
+
+			self.ground_rays = rays
+		end
+
+		-- from the middle, so a body sunk a little into the ground still finds it
+		physics.QueueRayCast(rays[1], middle, DOWN, radius + 3, self.Owner, nil, GROUND_TRACE)
+		local hit = rays[1].result
+		self.height_above = hit and math.max(hit.distance - radius, 0) or 3
+
+		-- resting on an edge with its middle over the drop, where no motor said so: something under its side holds it
+		if not motor_rays and self.height_above > 0.06 then
+			for i = 1, #RING do
+				physics.QueueRayCast(
+					rays[i + 1],
+					middle + Vec3(RING[i][1] * radius * 0.7, 0, RING[i][2] * radius * 0.7),
+					DOWN,
+					radius + 0.08,
+					self.Owner,
+					nil,
+					GROUND_TRACE
+				)
+				local side = rays[i + 1].result
+
+				if side and side.distance < radius + 0.08 then
+					self.height_above = math.min(self.height_above, math.max(side.distance - radius, 0))
+				end
 			end
 		end
 	end
 
-	ground_ignored = nil
 	local level = npc_motor.GetWaterLevelAt(bottom.x, bottom.y, bottom.z)
 	self.on_water = false
 
