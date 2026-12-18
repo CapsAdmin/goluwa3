@@ -18,7 +18,13 @@ local NU, NS, NY = 160, 192, 20
 -- the lowest voxels, under sea level
 local FLOOR = -0.6
 local BYTES = NU * NS * NY * 4
-local advect, lighting
+-- the most of the density in each block of COARSE voxels a side, grown by one voxel so a sample between voxel centres
+-- never reads more: the water pass's march steps over blocks with nothing in them in one go
+local COARSE = 4
+local CU, CS, CY = NU / COARSE, NS / COARSE, NY / COARSE
+local advect, lighting, coarsen
+-- the blocks' most, see COARSE
+local coarse
 local density, light
 -- how much of the sky each voxel sees
 local sky
@@ -37,6 +43,14 @@ local drift_u, drift_s = 0, 0
 local enabled = true
 local TYPES = [[
 	#define MIST_NU ]] .. NU .. [[
+
+	#define MIST_COARSE ]] .. COARSE .. [[
+
+	#define MIST_CU ]] .. CU .. [[
+
+	#define MIST_CS ]] .. CS .. [[
+
+	#define MIST_CY ]] .. CY .. [[
 
 	#define MIST_NS ]] .. NS .. [[
 
@@ -83,6 +97,12 @@ local function create()
 	density = {buffer("surf mist a"), buffer("surf mist b")}
 	motion = {buffer("surf mist motion a"), buffer("surf mist motion b")}
 	light = buffer("surf mist light")
+	coarse = render.CreateBuffer{
+		byte_size = CU * CS * CY * 4,
+		buffer_usage = {"storage_buffer", "shader_device_address", "transfer_dst"},
+		memory_property = {"device_local"},
+		label = "surf mist coarse",
+	}
 	sky = buffer("surf mist sky")
 	advect = EasyPipelineCompute.New{
 		Name = "surf_mist_advect",
@@ -362,6 +382,36 @@ local function create()
 			}
 		]],
 	}
+	coarsen = EasyPipelineCompute.New{
+		Name = "surf_mist_coarse",
+		LocalSize = {x = 8, y = 8, z = 1},
+		Block = {
+			{"source", "uint64_t"},
+			{"target", "uint64_t"},
+			Write = function(self, block)
+				block.source = density[current]:GetDeviceAddress()
+				block.target = coarse:GetDeviceAddress()
+			end,
+		},
+		Shader = TYPES .. [[
+			void main() {
+				int3 cell = int3(thread_id);
+				int3 low = max(cell * MIST_COARSE - 1, int3(0));
+				int3 high = min(cell * MIST_COARSE + MIST_COARSE, int3(MIST_NU - 1, MIST_NS - 1, MIST_NY - 1));
+				float most = 0.0;
+
+				for (int z = low.z; z <= high.z; z++) {
+					for (int y = low.y; y <= high.y; y++) {
+						for (int x = low.x; x <= high.x; x++) {
+							most = max(most, MistValues(compute.source).f[(z * MIST_NS + y) * MIST_NU + x]);
+						}
+					}
+				}
+
+				MistValues(compute.target).f[(cell.z * MIST_CS + cell.y) * MIST_CU + cell.x] = most;
+			}
+		]],
+	}
 	lighting = EasyPipelineCompute.New{
 		Name = "surf_mist_light",
 		LocalSize = {x = 8, y = 8, z = 1},
@@ -499,6 +549,7 @@ function surf_mist.Update(cmd, sim, camera_x, camera_z, forward_x, forward_z, su
 	gpu_timing.BeginScope(cmd, "surf mist")
 	advect:Dispatch(cmd, NU / 8, NS / 8, NY, slot)
 	barrier(cmd)
+	coarsen:Dispatch(cmd, CU / 8, CS / 8, CY, slot)
 	lighting:Dispatch(cmd, NU / 8, NS / 8, NY, slot)
 	barrier(cmd)
 	gpu_timing.EndScope(cmd, "surf mist")
@@ -510,6 +561,7 @@ function surf_mist.GetFields()
 		{"mist_density", "uint64_t"},
 		{"mist_light", "uint64_t"},
 		{"mist_sky", "uint64_t"},
+		{"mist_coarse", "uint64_t"},
 		-- the box's corner in the patch (along the shore, towards it) and whether there is one
 		{"mist_box", "vec4"},
 		{"mist_drift", "vec4"},
@@ -525,6 +577,7 @@ function surf_mist.WriteBlock(self, block)
 	block.mist_density = density[current]:GetDeviceAddress()
 	block.mist_light = light:GetDeviceAddress()
 	block.mist_sky = sky:GetDeviceAddress()
+	block.mist_coarse = coarse:GetDeviceAddress()
 	block.mist_box[0], block.mist_box[1] = last_box.u * VOXEL, last_box.s * VOXEL
 	block.mist_box[2], block.mist_box[3] = 1, 0
 	block.mist_drift[0], block.mist_drift[1] = drift_u, drift_s
@@ -619,10 +672,28 @@ function surf_mist.GetGLSL(block_name)
 			float sunlit = 1.0;
 			float sunlit_at = -1e9;
 
+			MistValues coarse = MistValues($B.mist_coarse);
+
 			for (int i = 0; i < 160 && t < end && left > 0.03; i++) {
 				float step = 0.2 + t * 0.004;
 				float3 p = from + speed * t;
 				float3 g = (p - low) / MIST_VOXEL;
+				int3 cell = clamp(int3(floor(g / float(MIST_COARSE))), int3(0), int3(MIST_CU - 1, MIST_CS - 1, MIST_CY - 1));
+
+				// nothing in this block: on to where the ray leaves it, a little past, without a step taken
+				if (coarse.f[(cell.z * MIST_CS + cell.y) * MIST_CU + cell.x] <= 0.004) {
+					float leave = end;
+
+					for (int axis = 0; axis < 3; axis++) {
+						if (abs(speed[axis]) < 1e-5) continue;
+						float side = (float(cell[axis] + (speed[axis] > 0.0 ? 1 : 0)) * float(MIST_COARSE)) * MIST_VOXEL + low[axis];
+						leave = min(leave, (side - from[axis]) / speed[axis]);
+					}
+
+					t = max(leave, t) + 0.01;
+					continue;
+				}
+
 				float value = mist_sample(values, g);
 
 				if (value > 0.004) {

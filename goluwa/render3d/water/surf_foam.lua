@@ -170,14 +170,22 @@ function foam.GetGLSL(block_name)
 				float2 warp = float2(value_noise2(p * 0.9 + float2(time * 0.05, 3.0)), value_noise2(p * 0.9 + float2(11.0, -time * 0.04))) - 0.5;
 				float2 bend = float2(value_noise2(p * 3.3 + 5.0), value_noise2(p * 3.3 + 23.0)) - 0.5;
 				float2 q = p + warp * 0.25 + bend * 0.05;
-				float3 here = foam_surface(q, density, footprint, time, along);
+				float3 here = float3(0.0);
 				float2 slope = float2(0.0);
+				float step_size = clamp(footprint * 0.6, 0.0025, 0.06);
 
-				if (want_slope && here.x > 0.01) {
-					float step_size = clamp(footprint * 0.6, 0.0025, 0.06);
-					slope.x = foam_surface(q + float2(step_size, 0.0), density, footprint, time, along).z - here.z;
-					slope.y = foam_surface(q + float2(0.0, step_size), density, footprint, time, along).z - here.z;
-					slope /= step_size;
+				// the point and, for the slope, a step along each axis: one call site, foam_surface is large and everything
+				// is inlined
+				[loop]
+				for (int k = 0; k < 3; k++) {
+					float3 tap = foam_surface(q + (k == 1 ? float2(step_size, 0.0) : (k == 2 ? float2(0.0, step_size) : float2(0.0))), density, footprint, time, along);
+
+					if (k == 0) {
+						here = tap;
+						if (!want_slope || here.x <= 0.01) break;
+					} else {
+						slope[k - 1] = (tap.z - here.z) / step_size;
+					}
 				}
 
 				return float4(here.x * smoothstep(0.0, 0.1, density), here.y, slope);
@@ -261,12 +269,17 @@ function foam.GetShadeGLSL(block_name)
 				float churned = nearshore_churned(surface_pos.xz);
 				float4 sheet = float4(0.0, 1.0, 0.0, 0.0);
 
-				if (share >= 1.0) {
-					sheet = foam_sheet(first, churned, max(tumbling.w, smoothstep(0.0, 0.3, lying)), above_footprint);
-				} else if (share <= 0.0) {
-					sheet = foam_sheet(second, churned, max(tumbling.w, smoothstep(0.0, 0.3, lying)), above_footprint);
-				} else {
-					sheet = lerp(foam_sheet(second, churned, max(tumbling.w, smoothstep(0.0, 0.3, lying)), above_footprint), foam_sheet(first, churned, max(tumbling.w, smoothstep(0.0, 0.3, lying)), above_footprint), share);
+				float landed = max(tumbling.w, smoothstep(0.0, 0.3, lying));
+
+				// the two layers blended by share, through one call site
+				if (share > 0.0 && share < 1.0) sheet = float4(0.0);
+
+				[loop]
+				for (int layer = 0; layer < 2; layer++) {
+					float weight = layer == 0 ? share : 1.0 - share;
+					if (weight <= 0.0) continue;
+					float4 layer_sheet = foam_sheet(layer == 0 ? first : second, churned, landed, above_footprint);
+					sheet = weight >= 1.0 ? layer_sheet : sheet + layer_sheet * weight;
 				}
 
 				float shade = 1.0;

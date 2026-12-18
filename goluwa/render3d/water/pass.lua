@@ -2521,6 +2521,24 @@ if (w.volume >= 0) {
 			static float above_fresnel;
 			static float above_sky_visibility;
 			static float3 above_behind;
+
+			// the floor a pixel sees, lit by the sun through the waves (caustics, the sun's way down), is asked for in one of
+			// three places a pixel goes through only one of (from above, from below up at the surface, from below at the floor),
+			// and done once after them in shade_water_pixel: everything is inlined, and the caustic and the sun's way down are
+			// large. relight_target says which result it is: 1 above_behind, 2 below_behind, 3 under_behind
+			static int relight_target = 0;
+			static float2 relight_uv;
+			static float3 relight_color;
+			static float3 relight_pos;
+			static float relight_footprint;
+
+			void request_relight(int target, float2 uv, float3 color, float3 pos, float footprint) {
+				relight_target = target;
+				relight_uv = uv;
+				relight_color = color;
+				relight_pos = pos;
+				relight_footprint = footprint;
+			}
 			static float above_path_len;
 			static float3 above_floor_pos;
 			static bool above_has_floor;
@@ -2581,7 +2599,7 @@ if (w.volume >= 0) {
 					// the caustics are seen on the floor, further away and more on edge than the surface: a pixel there is wider
 					float floor_footprint = max(above_footprint, get_pixel_footprint(t + above_path_len, above_refracted_dir.y));
 					if (above_refraction_footprint > 0.0) floor_footprint *= 2.0;
-					above_behind = relight_submerged(w, floor_uv, above_behind, above_floor_pos, get_caustic(w, above_floor_pos, floor_footprint, w.volume >= 0 ? 3 : 2, 1.0, true));
+					request_relight(1, floor_uv, above_behind, above_floor_pos, floor_footprint);
 				}
 
 				return rays;
@@ -2848,7 +2866,7 @@ if (w.volume >= 0) {
 				if (trace_water_reflection(below_origin, below_reflect_dir, jitter, hit_uv, hit_t, below_weight) && hit_t < below_len) {
 					float3 scene_pos = get_world_pos(hit_uv, scene_depth_at(hit_uv));
 					float footprint = get_pixel_footprint(length(scene_pos - water_data.camera_position.xyz), 1.0);
-					below_behind = relight_submerged(w, hit_uv, get_scene_color(hit_uv), scene_pos, get_caustic(w, scene_pos, footprint, w.volume >= 0 ? 3 : 2, 1.0, true));
+					request_relight(2, hit_uv, get_scene_color(hit_uv), scene_pos, footprint);
 					below_len = hit_t;
 				} else {
 					below_weight = 0.0;
@@ -2923,8 +2941,7 @@ if (w.volume >= 0) {
 				if (scene_t < exit_t || (w.volume >= 0 && is_inside_volume(w.volume, scene_pos))) {
 					under_len = scene_t;
 					float footprint = get_pixel_footprint(footprint_t, 1.0);
-					float3 caustic = get_caustic(w, scene_pos, footprint, w.volume >= 0 ? 3 : 2, 1.0, true);
-					under_behind = relight_submerged(w, in_uv, scene_color, scene_pos, caustic);
+					request_relight(3, in_uv, scene_color, scene_pos, footprint);
 					distance = scene_t;
 					return 0;
 				}
@@ -3321,9 +3338,17 @@ if (w.volume >= 0) {
 				}
 
 				float distance = 0.0;
+				relight_target = 0;
 				int trace_count = shade_mode == 1 ?
 					prepare_underwater(w, under_camera, ray_dir, surface_t, normal_up, exit_t, under_scene_t, scene_t, scene_color, scene_pos, jitter, distance) :
 					prepare_above(w, surface_pos, normal, alpha, ray_dir, entry_t, scene_t < 1e29 ? max(scene_t - entry_t, 0.0) : 1e30, jitter);
+
+				if (relight_target != 0) {
+					float3 relit = relight_submerged(w, relight_uv, relight_color, relight_pos, get_caustic(w, relight_pos, relight_footprint, w.volume >= 0 ? 3 : 2, 1.0, true));
+					if (relight_target == 1) above_behind = relit;
+					else if (relight_target == 2) below_behind = relit;
+					else under_behind = relit;
+				}
 
 				// every call site inlines the whole hit shading, gi lookup and inscatter, so all rays share one trace call and all segments one inscatter call
 				#ifdef SCENE_HITS
