@@ -1526,10 +1526,14 @@ list.insert(
 				return t_exit;
 			}
 
+			// how far past its sides and bottom a volume still counts a surface as its own: floors and walls are often built
+			// flush with it, and a test without slack flips from pixel to pixel and frame to frame along them
+			static const float VOLUME_SLACK = 0.05;
+
 			bool is_inside_volume(int i, float3 p) {
 				float4 shape = water_volume_shape(i);
 				float3 local = (mul(float4(p, 1.0), water_volume_to_local(i))).xyz;
-				return all((abs(local.xz) <= shape.xz + 0.05)) && local.y <= 0.0 && local.y >= -shape.y - 0.05;
+				return all((abs(local.xz) <= shape.xz + VOLUME_SLACK)) && local.y <= 0.0 && local.y >= -shape.y - VOLUME_SLACK;
 			}
 
 			float get_volume_ripples(int i, float2 world_xz, float footprint, out float2 grad, inout float3 hess) {
@@ -1795,7 +1799,7 @@ list.insert(
 					float3 local = (mul(float4(world_pos, 1.0), water_volume_to_local(i))).xyz;
 					float4 shape = water_volume_shape(i);
 
-					if (abs(local.x) < shape.x && abs(local.z) < shape.z && world_pos.y > shape.w - 1.0 && world_pos.y - shape.w < above.x) {
+					if (abs(local.x) <= shape.x + VOLUME_SLACK && abs(local.z) <= shape.z + VOLUME_SLACK && world_pos.y > shape.w - 1.0 && world_pos.y - shape.w < above.x) {
 						above = float2(world_pos.y - shape.w, water_record(i).wave);
 					}
 				}
@@ -2491,7 +2495,9 @@ if (w.volume >= 0) {
 					return prepare_below(w, camera + ray_dir * surface_t, surface_normal, ray_dir, jitter);
 				}
 
-				if (scene_t < exit_t) {
+				// a floor or wall built flush with the volume's bottom or sides is as far as the way out of it, and which of the
+				// two is nearer flips with depth precision and jitter: what is within the volume's slack is under the water
+				if (scene_t < exit_t || (w.volume >= 0 && is_inside_volume(w.volume, scene_pos))) {
 					under_len = scene_t;
 					float footprint = get_pixel_footprint(footprint_t, 1.0);
 					float3 caustic = get_caustic(w, scene_pos, footprint, w.volume >= 0 ? 3 : 2, 1.0, true);
