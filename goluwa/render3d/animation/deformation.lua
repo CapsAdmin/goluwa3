@@ -65,6 +65,7 @@ do
 		{"BendSpeed", "float", "float BendSpeed;"},
 		{"BendDirection", "vec3", "float BendDirection[3];"},
 		{"Wind", "vec3", "float Wind[3];"},
+		{"GustResponse", "float", "float GustResponse;"},
 		{"DetailBending", "int", "int DetailBending;"},
 		{"DetailFrequency", "float", "float DetailFrequency;"},
 		{"DetailLeafAmplitude", "float", "float DetailLeafAmplitude;"},
@@ -97,6 +98,10 @@ do
 	local BEND_PER_HEIGHT = 0.25
 	local MAX_BENDING = 7
 	local BENDING_SPEED = 22
+	local LEAN_EXPONENT = 1.6
+	-- a plant feels the wind at about two thirds of its height; one without a height (leaf cards) at this height
+	local PLANT_WIND_SHARE = 2 / 3
+	local UNSIZED_PLANT_HEIGHT = 1
 
 	function deformation.GetBlockDecl()
 		local fields = {}
@@ -164,16 +169,21 @@ do
 	function deformation.Fill(block, material, polygon)
 		material = material or get_material()
 		polygon = polygon or render3d.GetCurrentPolygon3D()
+		local height = polygon and polygon:GetBendHeight() or 0
+		-- the 10 m wind slowed to where the plant feels it
 		local wind = atmosphere.GetWind()
-		local wind_x = wind.x * BEND_RESPONSE
-		local wind_z = wind.z * BEND_RESPONSE
+		local factor = wind_field.GetHeightFactor(height > 0 and height * PLANT_WIND_SHARE or UNSIZED_PLANT_HEIGHT)
+		local mean_x, mean_y, mean_z = wind.x * factor, wind.y * factor, wind.z * factor
+		local wind_x = mean_x * BEND_RESPONSE
+		local wind_z = mean_z * BEND_RESPONSE
 		local wind_length = math.sqrt(wind_x * wind_x + wind_z * wind_z)
 		local detail_speed = DETAIL_SPEED * wind_length * MAX_DETAIL_BENDING / (
 				MAX_DETAIL_BENDING + wind_length
 			)
-		local lean = (wind:GetLength() / BENDING_SPEED) ^ 1.6
+		local lean = (
+				math.sqrt(mean_x * mean_x + mean_y * mean_y + mean_z * mean_z) / BENDING_SPEED
+			) ^ LEAN_EXPONENT
 		local bending = MAX_BENDING * lean / (1 + lean)
-		local height = polygon and polygon:GetBendHeight() or 0
 		block.Time = atmosphere.GetWindTime()
 		block.PrevTime = atmosphere.GetPreviousWindTime()
 		block.DetailTime = atmosphere.GetWindDetailTime()
@@ -184,7 +194,9 @@ do
 		block.BendDirection[0] = wind_length > 0 and wind_x / wind_length or 1
 		block.BendDirection[1] = 0
 		block.BendDirection[2] = wind_length > 0 and wind_z / wind_length or 0
-		block.Wind[0], block.Wind[1], block.Wind[2] = wind.x, wind.y, wind.z
+		block.Wind[0], block.Wind[1], block.Wind[2] = mean_x, mean_y, mean_z
+		-- how much the bending changes with the gusts' share of the mean speed: the same law as the lean, d ln bending / d ln speed
+		block.GustResponse = LEAN_EXPONENT / (1 + lean)
 		block.DetailBending = DETAIL_BENDING_MODES[material:GetDetailBending()]
 		block.DetailFrequency = material:GetBendDetailFrequency()
 		block.DetailLeafAmplitude = material:GetBendDetailLeafAmplitude()
@@ -528,9 +540,11 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 					float turn = dot(local_wind, float2(-world_dir.y, world_dir.x)) / ]] .. wind_field.GUST .. [[;
 					float sway_time = anim_time * 6.2832 * 1.2 / sqrt(max(vertex_animation.BendHeight, 0.5)) + instance_phase * 6.2832;
 					float strength = 0.6 + 0.4 * gust;
-					float along = 0.25 * gust + 0.15 * strength * sin(sway_time);
+					// gust is the local speed's change over the mean in units of GUST, turn the sideways share likewise; the plant
+					// bends by the lean's law with the speed and turns with the wind
+					float along = vertex_animation.GustResponse * ]] .. wind_field.GUST .. [[ * gust + 0.15 * strength * sin(sway_time);
 					float across = 0.12 * strength * sin(sway_time * 1.13 + 1.3);
-					across += 0.12 * turn;
+					across += ]] .. wind_field.GUST .. [[ * turn;
 					bend += (bend_dir * along + float2(-bend_dir.y, bend_dir.x) * across) * vertex_animation.MainBending;
 					bend *= 0.015;
 

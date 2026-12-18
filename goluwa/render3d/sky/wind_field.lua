@@ -7,6 +7,21 @@ wind_field.VERTICAL = 0.3
 wind_field.OCTAVES = {{scale = 30, weight = 1}, {scale = 9, weight = 0.5}}
 -- eddies turn over in about their size over the mean speed; this is how far the noise moves in its time axis per turn
 wind_field.EVOLUTION = 0.2
+-- The mean wind is the wind 10 m above the ground, as weather stations, forecasts and the Beaufort scale give it.
+-- Nearer the ground the air is slowed by it: the neutral log profile over open grass (roughness length 0.03 m) gives
+-- 0.40 of it at 0.3 m, 0.60 at 1 m, 0.72 at 2 m and 0.88 at 5 m. Consumers close to the ground (cloth, plants, the
+-- listener) scale the wind by this at their height; water waves and the clouds take the 10 m wind as it is
+wind_field.REFERENCE_HEIGHT = 10
+wind_field.ROUGHNESS_LENGTH = 0.03
+-- below this the profile is taken as at this height, so a point on the ground still feels a little wind
+wind_field.MIN_HEIGHT = 0.1
+
+-- the share of the 10 m wind blowing this high above the ground
+function wind_field.GetHeightFactor(height)
+	local z0 = wind_field.ROUGHNESS_LENGTH
+	return math.log(math.max(height, wind_field.MIN_HEIGHT) / z0) / math.log(wind_field.REFERENCE_HEIGHT / z0)
+end
+
 -- the rms of the value noise's gradient over a unit cell, measured, so TURBULENCE is the rms swirl speed
 wind_field.GRADIENT_RMS = 0.54
 wind_field.VALUE_RMS = 0.2
@@ -188,6 +203,11 @@ function wind_field.GetGLSL()
 				du.x * (k1 + k4 * u.y + k6 * u.z + k7 * u.y * u.z),
 				du.y * (k2 + k5 * u.z + k4 * u.x + k7 * u.z * u.x)
 			);
+		}
+
+		// the share of the 10 m wind blowing this high above the ground (wind_field.GetHeightFactor)
+		float wind_height_factor(float height) {
+			return log(max(height, ]] .. glsl_number(wind_field.MIN_HEIGHT) .. [[) / ]] .. glsl_number(wind_field.ROUGHNESS_LENGTH) .. [[) / ]] .. glsl_number(math.log(wind_field.REFERENCE_HEIGHT / wind_field.ROUGHNESS_LENGTH)) .. [[;
 		}
 
 		// the gust fronts, about -1..1, travelling with the mean wind

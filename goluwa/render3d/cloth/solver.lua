@@ -46,6 +46,7 @@ local Job = ffi.typeof([[struct {
 	float gravity[3];
 	float wind[3];
 	float wind_time;
+	float ground_y;
 	float turbulence;
 	float substep;
 	float damping;
@@ -204,6 +205,7 @@ local pipeline_entry = pipeline_registry.Register{
 				float3 gravity;
 				float3 wind;
 				float wind_time;
+				float ground_y;
 				float turbulence;
 				float substep;
 				float damping;
@@ -293,7 +295,8 @@ local pipeline_entry = pipeline_registry.Register{
 					sin(q.z * 1.3 + time * 1.9) + sin(q.x * 2.3 + time * 2.7),
 					sin(q.x * 1.9 - time * 2.1) + sin(q.y * 2.7 + time * 3.3)
 				) * float3(0.5, 0.15, 0.5);
-				float3 w = wind_at(world_position, wind, time) + turbulence * (speed * job.turbulence);
+				// the 10 m wind slowed to this height over the ground under the cloth
+				float3 w = (wind_at(world_position, wind, time) + turbulence * (speed * job.turbulence)) * wind_height_factor(world_position.y - job.ground_y);
 				return float3(
 					job.to_model[0] * w.x + job.to_model[1] * w.y + job.to_model[2] * w.z,
 					job.to_model[3] * w.x + job.to_model[4] * w.y + job.to_model[5] * w.z,
@@ -1265,6 +1268,8 @@ function solver.Dispatch(cmd, updated)
 			job.gravity[0], job.gravity[1], job.gravity[2] = instance.down[0], instance.down[1], instance.down[2]
 			job.wind[0], job.wind[1], job.wind[2] = wind.x, wind.y, wind.z
 			job.wind_time = wind_time
+			-- the ground under the cloth, or else its owner's origin
+			job.ground_y = instance.ground_y or current[7]
 			job.turbulence = description.turbulence
 			job.substep = description.substep
 			job.damping = description.damping

@@ -12,6 +12,8 @@ ambience.RAIN_LEVEL = -12
 ambience.RAIN_REFERENCE_RATE = 10
 ambience.WIND_LEVEL = -20
 ambience.WIND_REFERENCE_SPEED = 10
+-- the listener hears the wind at about ear height, where it blows this share of the 10 m wind
+ambience.EAR_HEIGHT = 1.7
 ambience.DRY_HUMIDITY = 0.6
 ambience.RAIN_HUMIDITY = 0.9
 ambience.PRESSURE = 101325
@@ -159,7 +161,8 @@ end
 
 event.AddListener("Update", "ambience", function()
 	local rain = weather.GetRain()
-	local wind = weather.GetWind()
+	local ear = wind_field.GetHeightFactor(ambience.EAR_HEIGHT)
+	local wind = weather.GetWind() * ear
 	local wind_speed = wind:GetLength()
 	local temperature = weather.GetTemperature()
 	local humidity = (
@@ -171,7 +174,9 @@ event.AddListener("Update", "ambience", function()
 		ambience.DRY_HUMIDITY
 	audio.SetSnowDepth(weather.GetSnowDepth())
 	local listener = audio.GetListenerPosition()
-	audio.SetWind(Vec3(wind_field.Sample(listener.x, listener.y, listener.z, weather.GetWindTime(), wind)))
+	audio.SetWind(
+		Vec3(wind_field.Sample(listener.x, listener.y, listener.z, weather.GetWindTime(), wind))
+	)
 
 	if temperature ~= ambience.temperature or humidity ~= ambience.humidity then
 		ambience.temperature, ambience.humidity = temperature, humidity

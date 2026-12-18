@@ -4,6 +4,13 @@ local AABB = import("goluwa/structs/aabb.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local solver = import("goluwa/render3d/cloth/solver.lua")
 local mesh_cloth = import("goluwa/render3d/cloth/mesh_cloth.lua")
+local physics = import("goluwa/physics.lua")
+local Vec3 = import("goluwa/structs/vec3.lua")
+local GROUND_PROBE_MOVE = 1
+local GROUND_PROBE_DISTANCE = 200
+local DOWN = Vec3(0, -1, 0)
+local DOWN_FROM = Vec3()
+local GROUND_PROBE_OPTIONS = {IncludeRigidBodies = true}
 local Cloth = objects.CreateTemplate("cloth")
 Cloth.Is3D = true
 Cloth.MAX_DISTANCE = 150
@@ -100,6 +107,26 @@ function Cloth:Step(dt)
 	bounds.min_x, bounds.min_y, bounds.min_z = wx - reach, wy - reach, wz - reach
 	bounds.max_x, bounds.max_y, bounds.max_z = wx + reach, wy + reach, wz + reach
 	instance:SetColliderCount(solver.CollectBodies(instance, 0, bounds, self.Owner))
+	-- the ground under the cloth, for how much the wind is slowed at its height: probed again once it has moved
+	local probe = self.ground_probe
+
+	if
+		not probe or
+		(
+			wx - probe.x
+		) ^ 2 + (
+			wz - probe.z
+		) ^ 2 > GROUND_PROBE_MOVE ^ 2 or
+		math.abs(wy - probe.y) > GROUND_PROBE_MOVE
+	then
+		probe = probe or {}
+		probe.x, probe.y, probe.z = wx, wy, wz
+		self.ground_probe = probe
+		DOWN_FROM.x, DOWN_FROM.y, DOWN_FROM.z = wx, wy, wz
+		local hit = physics.RayCast(DOWN_FROM, DOWN, GROUND_PROBE_DISTANCE, self.Owner, nil, GROUND_PROBE_OPTIONS)
+		instance.ground_y = hit and wy - hit.distance or nil
+	end
+
 	solver.Queue(instance)
 	self.Owner.visual:NotifyGeometryChanged()
 end
