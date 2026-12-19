@@ -490,7 +490,12 @@ local function pass_update()
 				bool forget = false;
 
 				// the sun changed: what the cell holds from before it is of another lighting, and what it reads until the cells around it have settled is in part
-				if (change_frame < uint(max(gi_data.light_change_frame + GI_LIGHT_CHANGE_SETTLE, 0))) {
+				if (change_frame < uint(max(gi_data.light_jump_frame, 0))) {
+					// a cut: even a third of the day's light kept is a thousand times the night's, and the fog hands it round for minutes
+					direct_kept = 0.0;
+					indirect_kept = 0.0;
+					change_frame = frame;
+				} else if (change_frame < uint(max(gi_data.light_change_frame + GI_LIGHT_CHANGE_SETTLE, 0))) {
 					direct_kept = min(direct_kept, 1.0);
 					indirect_kept = min(indirect_kept, 1.0);
 					change_frame = frame;
@@ -740,7 +745,10 @@ local function pass_air()
 				}
 
 				// the sun changed: the cell keeps nothing from before it, light a thousand times brighter than the night's stays visible through any average. the surfaces take a while to settle, so it follows them until they have
-				if (change_frame < float(gi_data.light_change_frame + GI_LIGHT_CHANGE_SETTLE)) {
+				if (change_frame < float(gi_data.light_jump_frame)) {
+					kept = 0.0;
+					change_frame = float(frame);
+				} else if (change_frame < float(gi_data.light_change_frame + GI_LIGHT_CHANGE_SETTLE)) {
 					kept = min(kept, 1.0);
 					change_frame = float(frame);
 				}
