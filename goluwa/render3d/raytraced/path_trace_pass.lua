@@ -129,7 +129,188 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				float transmission_scattering;
 				float transmission_chance;
 				float3 medium_extinction;
+				// a point in the air where the path scattered: no surface, the phase functions of the fog droplets, the haze and the air in place of a bsdf
+				bool fog;
+				float3 fog_s;
+				float3 mie_s;
+				float3 rayleigh_s;
 			};
+
+			// how far a ray that hits nothing is followed through the fog
+			static const float PT_FOG_FAR = 50000.0;
+
+			// the air and the ground fog as the froxel fog has them, per meter
+			void pt_fog_medium(float3 x, out float3 extinction, out float3 fog_s, out float3 mie_s, out float3 rayleigh_s) {
+				float3 point = get_atmosphere_camera_origin(x);
+				float per_meter = CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER;
+				float density_m = mie_density(point);
+				float density_r = rayleigh_density(point);
+				fog_s = get_ground_fog_lit_scatter(point, float3(per_meter));
+				mie_s = MIE_BETA * density_m * per_meter;
+				rayleigh_s = RAYLEIGH_BETA * density_r * per_meter;
+				extinction = ground_fog_extinction(point) * per_meter * GROUND_FOG_TINT + (MIE_BETA_EXT * density_m + RAYLEIGH_BETA * density_r) * per_meter;
+			}
+
+			// bounds on the extinction for the collision sampling: x under the fog's top and in the rain, y in the air above. the air only thins with height, so the ground's bounds it
+			float2 pt_fog_majorants(float3 camera) {
+				float per_meter = CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER;
+				float3 ground = get_atmosphere_camera_origin(float3(camera.x, min(camera.y, 0.0) - 50.0, camera.z));
+				float3 tint = GROUND_FOG_TINT;
+				float fog = (ATMOSPHERE_GROUND_FOG_EXTINCTION * (1.0 + GROUND_FOG_NOISE_DENSITY) + ATMOSPHERE_PRECIPITATION_EXTINCTION) * per_meter * max(max(tint.r, tint.g), tint.b);
+				float3 air_rgb = (MIE_BETA_EXT * mie_density(ground) + RAYLEIGH_BETA * rayleigh_density(ground)) * per_meter;
+				float air = 1.05 * max(max(air_rgb.r, air_rgb.g), air_rgb.b) + 1e-9;
+				return float2(1.05 * fog + air, air);
+			}
+
+			// where along the ray the fog's bound gives way to the air's or back: the fog layer ends at its top (its noise lifts it by up to GROUND_FOG_NOISE_HEIGHT scale heights), rain has no top here. the height is taken to rise evenly along the ray, which is under the real one over a curved ground, so the fog's bound is kept for longer than needed and never shorter
+			float pt_fog_boundary(float3 origin, float3 dir, float t, out bool inside) {
+				inside = true;
+
+				if (ATMOSPHERE_PRECIPITATION_EXTINCTION > 0.0 || GROUND_FOG_ENABLED < 0.5) {
+					inside = GROUND_FOG_ENABLED >= 0.5 || ATMOSPHERE_PRECIPITATION_EXTINCTION > 0.0;
+					return 1e30;
+				}
+
+				float per_meter = CAMERA_METERS_TO_KM * CAMERA_TEST_MULTIPLIER;
+				float top = GROUND_FOG_TOP_HEIGHT + GROUND_FOG_NOISE_HEIGHT * GROUND_FOG_SCALE_HEIGHT;
+				float altitude = length(get_atmosphere_camera_origin(origin)) - PLANET_RADIUS + dir.y * t * per_meter;
+				inside = altitude < top;
+				float rise = dir.y * per_meter;
+
+				if (inside ? rise <= 0.0 : rise >= 0.0) return 1e30;
+
+				return t + max((top - altitude) / rise, 1e-3);
+			}
+
+			// the distance to where the path scatters in the air before reach, by delta tracking: steps drawn against the bound, each a real collision by the share the real extinction has of it. the colours are carried in the throughput. a ray on its way to the sky stops once it is over the fog for good: the sky it then takes already has the air's light in it
+			bool pt_fog_collide(float3 origin, float3 dir, float reach, bool to_sky, inout float3 throughput, out float t, out float3 fog_s, out float3 mie_s, out float3 rayleigh_s) {
+				float2 majorants = pt_fog_majorants(origin);
+				t = 0.0;
+				fog_s = float3(0.0);
+				mie_s = float3(0.0);
+				rayleigh_s = float3(0.0);
+				bool inside;
+				float boundary = pt_fog_boundary(origin, dir, 0.0, inside);
+
+				for (int i = 0; i < 4096; i++) {
+					if (to_sky && !inside && boundary >= 1e30) return false;
+
+					float majorant = inside ? majorants.x : majorants.y;
+					float step = -log(1.0 - pt_random()) / majorant;
+
+					if (t + step >= boundary && boundary < reach) {
+						t = boundary;
+						boundary = pt_fog_boundary(origin, dir, t, inside);
+						continue;
+					}
+
+					t += step;
+
+					if (t >= reach) return false;
+
+					float3 extinction;
+					pt_fog_medium(origin + dir * t, extinction, fog_s, mie_s, rayleigh_s);
+					float real = clamp(max(max(extinction.r, extinction.g), extinction.b) / majorant, 0.0, 1.0);
+
+					if (pt_random() < real) {
+						throughput /= majorant * real;
+						return true;
+					}
+
+					throughput *= max(float3(majorant) - extinction, float3(0.0)) / (majorant * (1.0 - real));
+				}
+
+				return false;
+			}
+
+			// how much of a light's ray the air lets through, by ratio tracking against the same bounds
+			float3 pt_fog_transmittance(float3 origin, float3 dir, float dist) {
+				float2 majorants = pt_fog_majorants(origin);
+				float3 transmittance = float3(1.0);
+				float t = 0.0;
+				bool inside;
+				float boundary = pt_fog_boundary(origin, dir, 0.0, inside);
+
+				for (int i = 0; i < 4096; i++) {
+					float majorant = inside ? majorants.x : majorants.y;
+					float step = -log(1.0 - pt_random()) / majorant;
+
+					if (t + step >= boundary && boundary < dist) {
+						t = boundary;
+						boundary = pt_fog_boundary(origin, dir, t, inside);
+						continue;
+					}
+
+					t += step;
+
+					if (t >= dist) break;
+
+					float3 extinction;
+					float3 fog_s;
+					float3 mie_s;
+					float3 rayleigh_s;
+					pt_fog_medium(origin + dir * t, extinction, fog_s, mie_s, rayleigh_s);
+					transmittance *= max(1.0 - extinction / majorant, float3(0.0));
+
+					if (max(max(transmittance.r, transmittance.g), transmittance.b) < 1e-4) return float3(0.0);
+				}
+
+				return transmittance;
+			}
+
+			pt_vertex pt_fog_vertex(float3 P, float3 dir, float3 fog_s, float3 mie_s, float3 rayleigh_s) {
+				pt_vertex v;
+				v.P = P;
+				v.P_back = P;
+				v.N = -dir;
+				v.Ng = -dir;
+				v.V = -dir;
+				v.albedo = float3(0.0);
+				v.F0 = float3(0.0);
+				v.alpha = 1.0;
+				v.perceptual_roughness = 1.0;
+				v.diffuse_roughness = 0.0;
+				v.metallic = 0.0;
+				v.dielectric_f0 = 0.0;
+				v.NoV = 1.0;
+				v.energy_compensation = float3(1.0);
+				v.diffuse_view = float3(0.0);
+				v.average_env_brdf = float2(0.0);
+				v.specular_chance = 0.0;
+				v.transmission = 0.0;
+				v.transmission_color = float3(0.0);
+				v.transmission_scattering = 0.0;
+				v.transmission_chance = 0.0;
+				v.medium_extinction = float3(0.0);
+				v.fog = true;
+				v.fog_s = fog_s;
+				v.mie_s = mie_s;
+				v.rayleigh_s = rayleigh_s;
+				return v;
+			}
+
+			float3 pt_sample_hg(float3 forward, float g) {
+				float u = pt_random();
+				float cos_theta;
+
+				if (abs(g) < 1e-3) {
+					cos_theta = 1.0 - 2.0 * u;
+				} else {
+					float square = (1.0 - g * g) / (1.0 - g + 2.0 * g * u);
+					cos_theta = (1.0 + g * g - square * square) / (2.0 * g);
+				}
+
+				float sin_theta = sqrt(max(1.0 - cos_theta * cos_theta, 0.0));
+				float phi = 2.0 * PT_PI * pt_random();
+				float3 T = normalize(abs(forward.y) < 0.99 ? cross(forward, float3(0.0, 1.0, 0.0)) : cross(forward, float3(1.0, 0.0, 0.0)));
+				float3 B = cross(forward, T);
+				return normalize(T * (sin_theta * cos(phi)) + B * (sin_theta * sin(phi)) + forward * cos_theta);
+			}
+
+			// the cosine a surface takes its light by, none for a point in the air
+			float pt_cos(pt_vertex v, float3 L) {
+				return v.fog ? 1.0 : abs(dot(v.N, L));
+			}
 
 			void pt_prepare(inout pt_vertex v) {
 				v.N = bend_normal_to_view(v.N, v.V);
@@ -149,6 +330,8 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 			}
 
 			float3 pt_origin(pt_vertex v, float3 L) {
+				if (v.fog) return v.P;
+
 				return dot(L, v.Ng) < 0.0 ? v.P_back : pt_offset(v.P, v.Ng);
 			}
 
@@ -157,7 +340,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				tint = float3(1.0);
 				origin = pt_origin(v, L);
 
-				if (dot(L, v.Ng) >= 0.0 || all(v.medium_extinction == float3(0.0))) return true;
+				if (v.fog || dot(L, v.Ng) >= 0.0 || all(v.medium_extinction == float3(0.0))) return true;
 
 				bool walled;
 				float path = get_medium_exit(v.P_back, L, walled);
@@ -171,6 +354,16 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 
 			float3 pt_bsdf(pt_vertex v, float3 L, out float pdf) {
 				pdf = 0.0;
+
+				if (v.fog) {
+					float mu = dot(-v.V, L);
+					float fog_w = luminance(v.fog_s);
+					float mie_w = luminance(v.mie_s);
+					float rayleigh_w = luminance(v.rayleigh_s);
+					pdf = (fog_w * phase_henyey_greenstein(mu, GROUND_FOG_MIE_G) + mie_w * phase_henyey_greenstein(mu, MIE_G) + rayleigh_w / (4.0 * PT_PI)) / max(fog_w + mie_w + rayleigh_w, 1e-30);
+					return v.fog_s * phase_henyey_greenstein(mu, GROUND_FOG_MIE_G) + v.mie_s * mie_phase(mu) + v.rayleigh_s * phase_rayleigh(mu);
+				}
+
 				float NoL = dot(v.N, L);
 				float NgoL = dot(v.Ng, L);
 
@@ -194,6 +387,13 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 			}
 
 			float3 pt_sample_direction(pt_vertex v) {
+				if (v.fog) {
+					float fog_w = luminance(v.fog_s);
+					float mie_w = luminance(v.mie_s);
+					float pick = pt_random() * (fog_w + mie_w + luminance(v.rayleigh_s));
+					return pt_sample_hg(-v.V, pick < fog_w ? GROUND_FOG_MIE_G : pick < fog_w + mie_w ? MIE_G : 0.0);
+				}
+
 				float3 T;
 				float3 B;
 				pt_basis(v.N, T, B);
@@ -219,6 +419,13 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 			float3 pt_sun_irradiance(lights_t light, float3 P) {
 				float3 axis = -get_light_direction(light);
 				return light.color.rgb * light.color.a * get_ground_fog_sun_transmittance(get_atmosphere_camera_origin(P), axis) * get_cloud_shadow(P);
+			}
+
+			// for a path that got to the sun through the air by itself: the collision sampling already took the fog's share
+			float3 pt_sun_irradiance_reached(lights_t light, float3 P) {
+				if (lighting_data.pt_fog == 0) return pt_sun_irradiance(light, P);
+
+				return light.color.rgb * light.color.a * get_cloud_shadow(P);
 			}
 
 			struct pt_sun_spread {
@@ -269,6 +476,8 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 			}
 
 			float pt_vertex_light_weight(pt_vertex v, lights_t light, float3 axis, float one_minus_cos, float attenuation) {
+				if (v.fog) return luminance(light.color.rgb) * light.color.a * attenuation;
+
 				float weight = pt_light_weight(light, v.N, axis, one_minus_cos, attenuation);
 				return v.transmission > 0.0 ? max(weight, pt_light_weight(light, -v.N, axis, one_minus_cos, attenuation)) : weight;
 			}
@@ -302,7 +511,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 
 						if (bsdf_pdf <= 0.0) continue;
 
-						float3 contribution = f * abs(dot(v.N, L)) * pt_sun_irradiance(light, v.P);
+						float3 contribution = f * pt_cos(v, L) * pt_sun_irradiance(light, v.P);
 						float3 origin;
 						float3 tint;
 
@@ -351,7 +560,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				if (bsdf_pdf <= 0.0) return radiance;
 
 				float pick = picked_weight / light_total;
-				float3 contribution = f * abs(dot(v.N, L)) * light.color.rgb * light.color.a * picked_attenuation / pick;
+				float3 contribution = f * pt_cos(v, L) * light.color.rgb * light.color.a * picked_attenuation / pick;
 				float3 origin;
 				float3 tint;
 
@@ -372,6 +581,8 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				if (dist <= 0.0 || !ray_shadow_visible(origin, L, dist, ]] .. string.format("0x%02Xu", scene_instances.MASK_LIGHT_BODY) .. [[, false)) return radiance;
 
 				if (lighting_data.light_transmittance != 0) contribution *= get_light_transmittance(origin, L, dist, 0.0, true, lighting_data.pt_caustics != 0);
+
+				if (lighting_data.pt_fog != 0) contribution *= pt_fog_transmittance(origin, L, dist);
 
 				return radiance + contribution;
 			}
@@ -444,7 +655,24 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				return radiance;
 			}
 
+			// the sky over the fog, for a path that came up out of it: the environment texture is the sky seen from in the fog, with the fog's own light and loss already in it
+			float3 pt_clear_sky(float3 dir) {
+				float3 sky_color_output;
+				]] .. atmosphere.GetGLSLMainCode(
+				"dir",
+				"ATMOSPHERE_SKY_SUN_DIRECTION",
+				"lighting_data.camera_position.xyz",
+				{include_sun_disc = false}
+			) .. [[
+
+				if (dir.y < 0.0 && ATMOSPHERE_ENVIRONMENT_TEXTURE_INDEX == -1) sky_color_output = get_ground_radiance(get_atmosphere_camera_origin(lighting_data.camera_position.xyz));
+
+				return sky_color_output;
+			}
+
 			float3 pt_sky(float3 dir) {
+				if (lighting_data.pt_fog != 0) return pt_clear_sky(dir);
+
 				if (lighting_data.env_tex == -1) return float3(0.0);
 
 				// mip 0 holds the sun disc, which pt_sun_hit adds
@@ -637,6 +865,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				v.P = P;
 				v.P_back = pt_offset(P, -Ng);
 				v.N = N;
+				v.fog = false;
 				v.Ng = Ng;
 				v.V = -dir;
 				v.albedo = albedo;
@@ -656,11 +885,16 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				float wavelength = 0.0;
 				bool caustics = lighting_data.pt_caustics != 0;
 
+				int depth = 0;
+
 				for (int bounce = 0; ; bounce++) {
 					float light_total;
 					radiance += throughput * pt_direct(v, light_total);
 
-					if (bounce >= lighting_data.pt_bounces) break;
+					// only the surfaces count as bounces: daylight gets down through thick fog by scattering hundreds of times, and a path cut short there leaves the fog black
+					if (v.fog ? bounce >= 4096 : depth >= lighting_data.pt_bounces) break;
+
+					if (!v.fog) depth++;
 
 					float3 L = pt_sample_direction(v);
 					float pdf;
@@ -668,10 +902,10 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 
 					if (pdf <= 0.0) break;
 
-					throughput *= f * abs(dot(v.N, L)) / pdf;
+					throughput *= f * pt_cos(v, L) / pdf;
 
 					if (bounce >= 2) {
-						float survive = clamp(max(max(throughput.r, throughput.g), throughput.b), 0.05, 0.95);
+						float survive = clamp(max(max(throughput.r, throughput.g), throughput.b), 0.05, v.fog ? 1.0 : 0.95);
 
 						if (pt_random() >= survive) break;
 
@@ -688,6 +922,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 					bool through_glass = false;
 					bool through_water = false;
 					bool surface = false;
+					bool in_air = false;
 					float t;
 					uint instance;
 					uint primitive;
@@ -696,6 +931,15 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 					for (int event = 0; event <= lighting_data.caustic_bounces; event++) {
 						bool hit = pt_trace(origin, dir, t, instance, primitive, barycentrics);
 						float reach = hit ? t : lighting_data.hit_max_distance;
+						float fog_t;
+						float3 fog_s;
+						float3 mie_s;
+						float3 rayleigh_s;
+						bool scattered = lighting_data.pt_fog != 0 && pt_fog_collide(origin, dir, hit ? t : PT_FOG_FAR, !hit, throughput, fog_t, fog_s, mie_s, rayleigh_s);
+
+						// the path ends in the air in front of whatever the ray hit: only the lights nearer than that are met
+						if (scattered) reach = fog_t;
+
 						float top_t;
 
 						if (caustics && caustic_water_top(origin, dir, reach, top_t) >= 0) through_water = true;
@@ -704,6 +948,14 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 							radiance += throughput * pt_light_hit_bent(origin, dir, reach, bounce == 0, v.P);
 						} else if (light_total > 0.0) {
 							radiance += throughput * pt_light_hit(v, origin, dir, pdf, reach, light_total);
+						}
+
+						if (scattered) {
+							if (lighting_data.optical_tint != 0) throughput *= get_optical_tint(origin, dir, fog_t, false);
+
+							v = pt_fog_vertex(origin + dir * fog_t, dir, fog_s, mie_s, rayleigh_s);
+							in_air = true;
+							break;
 						}
 
 						if (!hit) {
@@ -748,6 +1000,8 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 						through_glass = true;
 					}
 
+					if (in_air) continue;
+
 					if (!surface) break;
 
 					float3 emission;
@@ -784,6 +1038,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				finish_surface_features(surface);
 
 				float surface_offset = 0.001 * lighting_data.view_scale + 0.0005 * in_view_depth;
+				primary.fog = false;
 				primary.P = world_pos + surface.geometric_N * surface_offset;
 				primary.P_back = world_pos - surface.geometric_N * surface_offset;
 				primary.Ng = surface.geometric_N;
@@ -839,6 +1094,7 @@ local uniform_block = {
 	{"pt_difference_stops", "float"},
 	{"pt_caustics", "int"},
 	{"pt_raw", "int"},
+	{"pt_fog", "int"},
 }
 
 local function write_block(self, block, photons)
@@ -858,6 +1114,7 @@ local function write_block(self, block, photons)
 	block.pt_difference_stops = path_trace.difference_stops:Get()
 	block.pt_caustics = caustic and 1 or 0
 	block.pt_raw = render3d.IsAntiAliasingEnabled("dlss_rr") and 1 or 0
+	block.pt_fog = path_trace.IsFogTraced() and 1 or 0
 	return caustics.WriteBlock(
 		self,
 		block,
@@ -1036,14 +1293,19 @@ return RenderPass.RegisterPass{
 
 				pt_vertex primary;
 				float3 emissive;
+				bool surface = pt_primary(pos, size, lighting_data.pt_trace != 0, primary, emissive);
 
-				if (!pt_primary(pos, size, lighting_data.pt_trace != 0, primary, emissive)) {
+				// without fog the sky is not the path tracer's: the pixel keeps what is drawn there
+				if (!surface && lighting_data.pt_fog == 0) {
 					path_accum[pos] = accum;
 					path_raster[pos] = float4(0.0);
 					path_view[pos] = float4(float3(0.02), 1.0);
 					return;
 				}
 
+				float3 camera = lighting_data.camera_position.xyz;
+				float3 camera_dir = surface ? -primary.V : normalize(get_world_pos_at(get_screen_uv(pos, size), 0.5) - camera);
+				float camera_reach = surface ? distance(primary.P, camera) : PT_FOG_FAR;
 				float3 frame_color = float3(0.0);
 
 				if (lighting_data.pt_trace != 0) {
@@ -1053,7 +1315,20 @@ return RenderPass.RegisterPass{
 					for (int s = 0; s < lighting_data.pt_samples_per_frame; s++) {
 						uint4 seed = pcg4d(uint4(uint(pos.x), uint(pos.y), frame_sample + uint(s), 0x9E3779B9u));
 						pt_rng = seed.x ^ seed.y;
-						sum += emissive + caustic + pt_path(primary);
+						float3 throughput = float3(1.0);
+						float fog_t;
+						float3 fog_s;
+						float3 mie_s;
+						float3 rayleigh_s;
+
+						// the path may scatter in the air before it reaches what the camera sees. past the air the sky is taken as drawn
+						if (lighting_data.pt_fog != 0 && pt_fog_collide(camera, camera_dir, camera_reach, !surface, throughput, fog_t, fog_s, mie_s, rayleigh_s)) {
+							sum += throughput * pt_path(pt_fog_vertex(camera + camera_dir * fog_t, camera_dir, fog_s, mie_s, rayleigh_s));
+						} else if (surface) {
+							sum += throughput * (emissive + caustic + pt_path(primary));
+						} else {
+							sum += throughput * raster.rgb / get_pre_exposure();
+						}
 					}
 
 					if (!any(isnan(sum)) && !any(isinf(sum))) {

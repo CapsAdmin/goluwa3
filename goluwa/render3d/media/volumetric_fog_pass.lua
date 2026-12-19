@@ -1,4 +1,5 @@
 local RenderPass = import("goluwa/render3d/core/render_pass.lua")
+local path_trace = import("goluwa/render3d/raytraced/path_trace.lua")
 local ray_materials = import("goluwa/render3d/scene/ray_materials.lua")
 local system = import("goluwa/system.lua")
 local render = import("goluwa/render/render.lua")
@@ -1376,6 +1377,7 @@ local composite_pass = {
 				{"fluid_transmittance_tex", "int"},
 				{"media_reference_tex", "int"},
 				{"scatter_distance_tex", "int"},
+				{"path_traced", "int"},
 				froxel_fog.halo_block,
 			},
 			Write = function(self, block)
@@ -1405,6 +1407,7 @@ local composite_pass = {
 					froxel_fog.droplet_spread:Get()
 				)
 				block.scatter_distance_tex = self:GetTextureIndex(froxels.scatter_distance)
+				block.path_traced = path_trace.IsFogShown() and 1 or 0
 				return block
 			end,
 		},
@@ -1499,6 +1502,14 @@ local composite_pass = {
 				if (!pass_init()) return;
 				float pre_exposure = get_pre_exposure();
 				float4 scene = sample_texture(TEXTURE(fog_data.source_tex), in_uv);
+
+				// the path traced image has the air's light in it already
+				if (fog_data.path_traced != 0) {
+					set_color(scene);
+					set_medium(float2(0.0, TEXTURE(fog_data.scatter_distance_tex).SampleLevel(in_uv, 0.0).r));
+					return;
+				}
+
 				scene.rgb /= pre_exposure;
 				float depth = sample_texture(TEXTURE(fog_data.depth_tex), in_uv).r;
 				float4 water_distance = fog_data.water_distance_tex != -1 ? sample_texture(TEXTURE(fog_data.water_distance_tex), in_uv) : float4(-1.0);

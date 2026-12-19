@@ -47,6 +47,11 @@ path_trace.caustics = pvars.Setup2{
 	default = true,
 	help = "light is bent by glass and water: paths refract and reflect through glass bodies, and photons traced from the sun through glass and water tops land on the surfaces the camera sees (the caustics a path from the surface cannot find the small sun through). off glass only tints the light passing straight through it, as in the raster lighting",
 }
+path_trace.fog = pvars.Setup2{
+	key = "path_trace_fog",
+	default = true,
+	help = "paths scatter in the air and the ground fog (every segment of a path, the one from the camera too), so the path view is the whole image and the volumetric fog pass leaves it alone, and flipping to the raster view compares the two fogs. the split and difference views compare the lighting before the fog and trace none",
+}
 path_trace.photons = pvars.Setup2{
 	key = "path_trace_photons",
 	default = 1048576,
@@ -114,6 +119,7 @@ do
 		any = changed(signature, 16, render3d.GetEnvironmentTexture()) or any
 		any = changed(signature, 17, path_trace.bounces:Get()) or any
 		any = changed(signature, 18, path_trace.caustics:Get()) or any
+		any = changed(signature, 19, path_trace.IsFogTraced()) or any
 		local scene_all, scene_boxes = bridge.ConsumeDirty(dirty_queue)
 
 		if path_trace.reset_on_scene_change:Get() and (scene_all or scene_boxes[1]) then
@@ -151,6 +157,22 @@ function path_trace.AreCausticsShown()
 	return render3d.IsPassEnabled("path_trace") and
 		path_trace.caustics:Get() and
 		path_trace.view:Get() == "path"
+end
+
+-- the path and raster views flip between two whole images, each with its own fog. split and difference lay the path traced lighting next to the raster lighting before the fog, so no fog is traced for them
+function path_trace.IsFogTraced()
+	local view = path_trace.view:Get()
+	return render3d.IsPassEnabled("path_trace") and
+		path_trace.fog:Get() and
+		(
+			view == "path" or
+			view == "raster"
+		)
+end
+
+-- the path traced image has its fog in it: the raster fog must not be added over it
+function path_trace.IsFogShown()
+	return path_trace.IsFogTraced() and path_trace.view:Get() == "path"
 end
 
 local function attachment(index)
