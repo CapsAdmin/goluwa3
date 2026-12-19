@@ -315,6 +315,10 @@ local function update_spread_grid()
 			"toward2",
 			"single_toward1",
 			"single_toward2",
+			"walls_pos1",
+			"walls_pos2",
+			"walls_neg1",
+			"walls_neg2",
 		} do
 			if spread[key] then spread[key]:Remove() end
 
@@ -1582,12 +1586,16 @@ froxel_lights.spread_pass = {
 		spread_image("out_single", "single"),
 		spread_image("out_toward", "toward"),
 		spread_image("out_single_toward", "single_toward"),
+		spread_image("out_walls_pos", "walls_pos"),
+		spread_image("out_walls_neg", "walls_neg"),
 	},
 	SampledImages = {
 		spread_history("field_history", "field"),
 		spread_history("single_history", "single"),
 		spread_history("toward_history", "toward"),
 		spread_history("single_toward_history", "single_toward"),
+		spread_history("walls_pos_history", "walls_pos"),
+		spread_history("walls_neg_history", "walls_neg"),
 	},
 	UniformBuffers = {
 		uniform(froxel_lights.GetEmitterCount),
@@ -1606,6 +1614,8 @@ froxel_lights.spread_pass = {
 		froxel_media_light.PublishSpread(
 			spread["field" .. current_index()],
 			spread["toward" .. current_index()],
+			spread["walls_pos" .. current_index()],
+			spread["walls_neg" .. current_index()],
 			spread.grid,
 			spread.size
 		)
@@ -1633,6 +1643,7 @@ froxel_lights.spread_pass = {
 			return 4.0 * PI * phase_henyey_greenstein(dot(direction, toward / length_toward), GROUND_FOG_MIE_G * one_sided);
 		}
 
+]] .. froxel_media_light.SPREAD_WALLS_GLSL .. [[
 		// last frame's volume at a world point, its slices side by side; false outside it. the cells are stored times how much of them lies outside the scene's surfaces, which the field's alpha holds, and divided by it here: a cell inside the ground would pull the fog above it toward its nothing
 		bool spread_sample(float4 grid, float3 p, out float4 single, out float3 single_toward, out float3 field, out float3 toward, out float open) {
 			float n = float(froxel_lights_data.spread_size);
@@ -1652,16 +1663,48 @@ froxel_lights.spread_pass = {
 			float2 uv0 = float2(z0 * n + c.x, c.y) / size;
 			float2 uv1 = float2(z1 * n + c.x, c.y) / size;
 			float t = clamp(c.z - 0.5 - z0, 0.0, 1.0);
-			float4 field_open = lerp(field_history.SampleLevel(uv0, 0.0), field_history.SampleLevel(uv1, 0.0), t);
+			float4 field_open;
+
+			if (spread_walls_clear(walls_pos_history.SampleLevel(uv0, 0.0).xyz, walls_pos_history.SampleLevel(uv1, 0.0).xyz, walls_neg_history.SampleLevel(uv0, 0.0).xyz, walls_neg_history.SampleLevel(uv1, 0.0).xyz)) {
+				field_open = lerp(field_history.SampleLevel(uv0, 0.0), field_history.SampleLevel(uv1, 0.0), t);
+				single = lerp(single_history.SampleLevel(uv0, 0.0), single_history.SampleLevel(uv1, 0.0), t);
+				single_toward = lerp(single_toward_history.SampleLevel(uv0, 0.0).xyz, single_toward_history.SampleLevel(uv1, 0.0).xyz, t);
+				toward = lerp(toward_history.SampleLevel(uv0, 0.0).xyz, toward_history.SampleLevel(uv1, 0.0).xyz, t);
+			} else {
+				// a wall runs between the cells around the point: each counts only if it reaches the point
+				float3 base = floor(c - 0.5);
+				float3 f = c - 0.5 - base;
+				field_open = float4(0.0);
+
+				for (int i = 0; i < 8; i++) {
+					float3 corner = float3(float(i & 1), float((i >> 1) & 1), float(i >> 2));
+					float3 cell = min(base + corner, float3(n - 1.0));
+					float2 uv = float2(cell.z * n + cell.x + 0.5, cell.y + 0.5) / size;
+					float3 w3 = lerp(1.0 - f, f, corner);
+					float w = w3.x * w3.y * w3.z * spread_wall_weight(walls_pos_history.SampleLevel(uv, 0.0).xyz, walls_neg_history.SampleLevel(uv, 0.0).xyz, f - corner);
+
+					if (w <= 0.0) continue;
+
+					field_open += field_history.SampleLevel(uv, 0.0) * w;
+					single += single_history.SampleLevel(uv, 0.0) * w;
+					single_toward += single_toward_history.SampleLevel(uv, 0.0).xyz * w;
+					toward += toward_history.SampleLevel(uv, 0.0).xyz * w;
+				}
+			}
+
 			open = field_open.a;
 
-			if (!(field_open.a > 1e-3)) return true;
+			if (!(field_open.a > 1e-3)) {
+				single = float4(0.0);
+				single_toward = float3(0.0);
+				toward = float3(0.0);
+				return true;
+			}
 
-			single = lerp(single_history.SampleLevel(uv0, 0.0), single_history.SampleLevel(uv1, 0.0), t);
 			single.rgb /= field_open.a;
-			single_toward = lerp(single_toward_history.SampleLevel(uv0, 0.0).xyz, single_toward_history.SampleLevel(uv1, 0.0).xyz, t) / field_open.a;
+			single_toward /= field_open.a;
 			field = field_open.rgb / field_open.a;
-			toward = lerp(toward_history.SampleLevel(uv0, 0.0).xyz, toward_history.SampleLevel(uv1, 0.0).xyz, t) / field_open.a;
+			toward /= field_open.a;
 			return true;
 		}
 
@@ -1802,6 +1845,9 @@ froxel_lights.spread_pass = {
 				open = lerp(previous_open, open, 0.25);
 			}
 
+			// how far the first surface is from the centre along each axis, in cells: what a lookup between cells leaves this one out by
+			out_walls_pos[texel] = float4(scene_hit_distance(x, float3(1.0, 0.0, 0.0), grid.w), scene_hit_distance(x, float3(0.0, 1.0, 0.0), grid.w), scene_hit_distance(x, float3(0.0, 0.0, 1.0), grid.w), 0.0) / grid.w;
+			out_walls_neg[texel] = float4(scene_hit_distance(x, float3(-1.0, 0.0, 0.0), grid.w), scene_hit_distance(x, float3(0.0, -1.0, 0.0), grid.w), scene_hit_distance(x, float3(0.0, 0.0, -1.0), grid.w), 0.0) / grid.w;
 			out_field[texel] = float4(min(field, float3(65000.0)) * open, open);
 			out_toward[texel] = float4(clamp(toward, float3(-65000.0), float3(65000.0)) * open, 0.0);
 			out_single[texel] = float4(min(single, float3(65000.0)) * open, frames);

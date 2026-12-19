@@ -29,13 +29,33 @@ function froxel_media_light.Publish(
 end
 
 -- the multiply scattered light in the world space volume around the camera, when the froxel lights spread it
-function froxel_media_light.PublishSpread(texture, toward, grid, size)
+function froxel_media_light.PublishSpread(texture, toward, walls_pos, walls_neg, grid, size)
 	published.spread = texture
 	published.spread_toward = toward
+	published.spread_walls_pos = walls_pos
+	published.spread_walls_neg = walls_neg
 	published.spread_grid = grid
 	published.spread_size = size
 	published.spread_frame = system.GetFrameNumber()
 end
+
+-- each cell of the spread volume holds how far the first surface is from its centre along the six axis directions, in cells and at most one: a lookup between cells leaves out the ones a wall parts from the point, where blending them all carries a sealed room's light into the fog outside it
+froxel_media_light.SPREAD_WALLS_GLSL = [[
+		#ifndef SPREAD_WALLS_GLSL
+		#define SPREAD_WALLS_GLSL
+		// no wall near any of the cells the samples blend
+		bool spread_walls_clear(float3 pos0, float3 pos1, float3 neg0, float3 neg1) {
+			return min(min(min(pos0.x, pos0.y), pos0.z), min(min(pos1.x, pos1.y), pos1.z)) > 0.999 && min(min(min(neg0.x, neg0.y), neg0.z), min(min(neg1.x, neg1.y), neg1.z)) > 0.999;
+		}
+
+		// whether a cell reaches a point offset from its centre by this much, in cells: along each axis its first surface that way lies further than the point
+		float spread_wall_weight(float3 pos, float3 neg, float3 offset) {
+			float3 have = float3(offset.x > 0.0 ? pos.x : neg.x, offset.y > 0.0 ? pos.y : neg.y, offset.z > 0.0 ? pos.z : neg.z);
+			float3 reach = saturate((have - abs(offset)) * 20.0 + 1.0);
+			return reach.x * reach.y * reach.z;
+		}
+		#endif
+]]
 
 function froxel_media_light.GetBlockLayout()
 	return {
@@ -45,6 +65,8 @@ function froxel_media_light.GetBlockLayout()
 		{"direction_tex", "int"},
 		{"spread_tex", "int"},
 		{"spread_toward_tex", "int"},
+		{"spread_walls_pos_tex", "int"},
+		{"spread_walls_neg_tex", "int"},
 		{"spread_size", "int"},
 		{"spread_grid", "vec4"},
 		{"emitter_count", "int"},
@@ -66,6 +88,8 @@ local function write_spread(self, block)
 
 	block.spread_tex = self:GetTextureIndex(published.spread)
 	block.spread_toward_tex = self:GetTextureIndex(published.spread_toward)
+	block.spread_walls_pos_tex = self:GetTextureIndex(published.spread_walls_pos)
+	block.spread_walls_neg_tex = self:GetTextureIndex(published.spread_walls_neg)
 	block.spread_size = published.spread_size
 	local grid = published.spread_grid
 	block.spread_grid[0], block.spread_grid[1], block.spread_grid[2], block.spread_grid[3] = grid.x, grid.y, grid.z, grid.w
@@ -141,6 +165,7 @@ function froxel_media_light.GetGLSL(block)
 			return v.y > 0.5 ? v.x / v.y : -1.0;
 		}
 
+]] .. froxel_media_light.SPREAD_WALLS_GLSL .. [[
 		// light that scattered more than once arriving here, from the world space volume around the camera, and where it comes from summed by its luminance (its length over the light's luminance is how one sided it is); nothing outside it or when it is not spread
 		float3 froxel_multiple_scattering(float3 world_pos, out float3 toward) {
 			toward = float3(0.0);
@@ -160,11 +185,37 @@ function froxel_media_light.GetGLSL(block)
 			float2 uv1 = float2(z1 * n + c.x, c.y) / size;
 			float t = clamp(c.z - 0.5 - z0, 0.0, 1.0);
 			// stored times how open each cell is (outside the scene's surfaces), its alpha
-			float4 field = lerp(TEXTURE(@B.spread_tex).SampleLevel(uv0, 0.0), TEXTURE(@B.spread_tex).SampleLevel(uv1, 0.0), t);
+			float4 field;
 
-			if (!(field.a > 1e-3)) return float3(0.0);
+			if (spread_walls_clear(TEXTURE(@B.spread_walls_pos_tex).SampleLevel(uv0, 0.0).xyz, TEXTURE(@B.spread_walls_pos_tex).SampleLevel(uv1, 0.0).xyz, TEXTURE(@B.spread_walls_neg_tex).SampleLevel(uv0, 0.0).xyz, TEXTURE(@B.spread_walls_neg_tex).SampleLevel(uv1, 0.0).xyz)) {
+				field = lerp(TEXTURE(@B.spread_tex).SampleLevel(uv0, 0.0), TEXTURE(@B.spread_tex).SampleLevel(uv1, 0.0), t);
+				toward = lerp(TEXTURE(@B.spread_toward_tex).SampleLevel(uv0, 0.0).xyz, TEXTURE(@B.spread_toward_tex).SampleLevel(uv1, 0.0).xyz, t);
+			} else {
+				// a wall runs between the cells around the point: each counts only if it reaches the point
+				float3 base = floor(c - 0.5);
+				float3 f = c - 0.5 - base;
+				field = float4(0.0);
 
-			toward = lerp(TEXTURE(@B.spread_toward_tex).SampleLevel(uv0, 0.0).xyz, TEXTURE(@B.spread_toward_tex).SampleLevel(uv1, 0.0).xyz, t) / field.a;
+				for (int i = 0; i < 8; i++) {
+					float3 corner = float3(float(i & 1), float((i >> 1) & 1), float(i >> 2));
+					float3 cell = min(base + corner, float3(n - 1.0));
+					float2 uv = float2(cell.z * n + cell.x + 0.5, cell.y + 0.5) / size;
+					float3 w3 = lerp(1.0 - f, f, corner);
+					float w = w3.x * w3.y * w3.z * spread_wall_weight(TEXTURE(@B.spread_walls_pos_tex).SampleLevel(uv, 0.0).xyz, TEXTURE(@B.spread_walls_neg_tex).SampleLevel(uv, 0.0).xyz, f - corner);
+
+					if (w <= 0.0) continue;
+
+					field += TEXTURE(@B.spread_tex).SampleLevel(uv, 0.0) * w;
+					toward += TEXTURE(@B.spread_toward_tex).SampleLevel(uv, 0.0).xyz * w;
+				}
+			}
+
+			if (!(field.a > 1e-3)) {
+				toward = float3(0.0);
+				return float3(0.0);
+			}
+
+			toward /= field.a;
 			return field.rgb / field.a;
 		}
 
