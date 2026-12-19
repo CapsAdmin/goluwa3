@@ -78,7 +78,8 @@ function rcas.BuildPass(options)
 				float3 hit_max = (1.0 - max4) / min(4.0 * min4 - 4.0, float3(-1e-6));
 				float3 lobe_rgb = max(-hit_min, hit_max);
 				float lobe = max(-RCAS_LIMIT, min(max(lobe_rgb.r, max(lobe_rgb.g, lobe_rgb.b)), 0.0)) * rcas_data.sharpness * noise;
-				float3 sharpened = (lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0);
+				// a pixel brighter than all four around it overshoots, and in this compressed range a value near 1 is thousands of times the light it stood for: a small lamp turned into a flare
+				float3 sharpened = clamp((lobe * (b + d + f + h) + e) / (4.0 * lobe + 1.0), min(min4, e), max(max4, e));
 				set_color(float4(sharpened / max(1.0 - max(sharpened.r, max(sharpened.g, sharpened.b)), 1e-6) / exposure, center.a));
 			}
 		]],
