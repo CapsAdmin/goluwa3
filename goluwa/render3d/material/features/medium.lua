@@ -240,7 +240,11 @@ return {
 			if (medium_body > 0.0) {
 				float3 back_irradiance = irradiance;
 
-				if (radiance_cache_data.radiance_cache_cascade_count > 0 && radiance_cache_in_volume(s.world_pos)) {
+				float4 back_air;
+
+				if (air_cache_irradiance(s.world_pos - s.N * 0.05 * radiance_cache_data.radiance_cache_view_scale, -s.N, back_air)) {
+					back_irradiance = back_air.rgb;
+				} else if (radiance_cache_data.radiance_cache_cascade_count > 0 && radiance_cache_in_volume(s.world_pos)) {
 					float back_weight;
 					float4 back_probes = radiance_cache_sample_irradiance(s.world_pos, -s.N, -s.N, s.V, radiance_cache_data.radiance_cache_smooth_blend != 0, RADIANCE_CACHE_NO_VISIBILITY_RAYS, back_weight);
 

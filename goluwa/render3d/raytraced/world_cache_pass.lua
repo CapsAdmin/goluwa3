@@ -11,6 +11,8 @@ local scene_hits = import("goluwa/render3d/raytraced/scene_hits.lua")
 local scene_emitters = import("goluwa/render3d/scene/emitters.lua")
 local scene_instances = import("goluwa/render3d/scene/instances.lua")
 local world_cache = import("goluwa/render3d/raytraced/world_cache.lua")
+local air_cache = import("goluwa/render3d/raytraced/air_cache.lua")
+local froxel_lights = import("goluwa/render3d/media/froxel_lights.lua")
 local BINDING_EMITTERS = 13
 local BINDING_LIST = 14
 local SCENE_BINDINGS = {scene = 8, hit = 30, materials = 11, light_grid = 12}
@@ -64,6 +66,8 @@ local function pass_block(extra)
 		{"env_tex", "int"},
 		{"budget", "float"},
 		{"capacity", "int"},
+		{"air_address", "uint64_t"},
+		{"air_emitters", "int"},
 	}
 	return {
 		Name = "world_cache_pass_data",
@@ -81,6 +85,9 @@ local function pass_block(extra)
 			local state = world_cache.GetBuffers()
 			block.budget = state.budget
 			block.capacity = state.list_capacity
+			block.air_address = air_cache.IsActive() and air_cache.GetState().address or 0
+			-- where the fog samples the emitters itself, every medium takes their light from it
+			block.air_emitters = froxel_lights.GetEmitterCount() == 0 and 1 or 0
 			return block
 		end,
 	}
@@ -522,6 +529,195 @@ local function pass_update()
 	}
 end
 
+-- every cell of the air cache: the ones the camera's move brought in start over, the ones whose turn it is trace rays from their centre and take the light where they land from the world cache
+local function pass_air()
+	return {
+		Name = "air_cache_update",
+		ComputePass = true,
+		LocalSize = {x = 64, y = 1, z = 1},
+		IsEnabled = air_cache.IsActive,
+		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
+		StorageBuffers = {{binding_index = BINDING_EMITTERS}},
+		UniformBuffers = {pass_block(), scene_hits.GetRadianceCacheUniformBuffer()},
+		OnPreDraw = bind_scene,
+		OnDraw = function(self, cmd, fb, frame, desc)
+			local state = air_cache.GetState()
+
+			if state.clear then
+				cmd:PipelineBarrier{
+					srcStage = "compute",
+					dstStage = "transfer",
+					memoryBarrier = true,
+				}
+				cmd:FillBuffer(state.cells, 0, state.cells:GetSize(), 0)
+				cmd:PipelineBarrier{
+					srcStage = "transfer",
+					dstStage = "compute",
+					memoryBarrier = true,
+				}
+				state.clear = false
+				state.ready = false
+				state.cleared_serial = render.frame_serial
+			elseif not state.ready and render.frame_serial > state.cleared_serial then
+				state.ready = true
+			end
+
+			self:UploadConstants()
+			self.pipeline:Dispatch(cmd, air_cache.CELLS / 64, 1, 1, desc, self.dynamic_offsets)
+		end,
+		CustomDeclarations = scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
+		Shader = hit_glsl(
+				"#define SCENE_HIT_WORLD_CACHE true\n#define SCENE_HIT_WORLD_CACHE_DEPTH 2u\n#define SCENE_HIT_EMISSION (radiance_cache_data.radiance_cache_emitter_count == 0)\n#define SCENE_HIT_BOUNCE true\n"
+			) .. [[
+			// the cells by the pass's own address: the shared one is 0 until they hold a frame of samples
+			#define AIR_CACHE_OWN(i) AirCacheWords(world_cache_pass_data.air_address).w[i]
+			static const int AIR_CACHE_PER_LEVEL = AIR_CACHE_SIZE * AIR_CACHE_SIZE * AIR_CACHE_SIZE;
+
+			void main() {
+				uint id = thread_id.x;
+				int level = int(id) / AIR_CACHE_PER_LEVEL;
+
+				if (level >= AIR_CACHE_LEVELS) return;
+
+				int index = int(id) % AIR_CACHE_PER_LEVEL;
+				int3 slot = int3(index % AIR_CACHE_SIZE, (index / AIR_CACHE_SIZE) % AIR_CACHE_SIZE, index / (AIR_CACHE_SIZE * AIR_CACHE_SIZE));
+				int3 base = int3(radiance_cache_data.air_cache_base[level].xyz);
+				int3 cell = base + ((slot - base) & (AIR_CACHE_SIZE - 1));
+				uint word = id * AIR_CACHE_CELL;
+				int4 prev = int4(radiance_cache_data.air_cache_prev_base[level]);
+				bool fresh = prev.w == 0 || any((cell < prev.xyz)) || any((cell >= prev.xyz + AIR_CACHE_SIZE));
+
+				if (fresh) {
+					AIR_CACHE_OWN(word + AIR_CACHE_SAMPLES) = 0.0;
+					AIR_CACHE_OWN(word + AIR_CACHE_REQUEST) = -1.0;
+				}
+
+				uint frame = uint(radiance_cache_data.radiance_cache_frame);
+				float kept = fresh ? 0.0 : AIR_CACHE_OWN(word + AIR_CACHE_SAMPLES);
+				bool read = !fresh && ((frame - uint(AIR_CACHE_OWN(word + AIR_CACHE_REQUEST))) & 0xFFFFu) < 4u;
+
+				// a cell with no light yet takes its first sample at once, the fog would show the hole
+				if (kept > 0.0 && !read && (pcg3d(uint3(id, 0u, 0u)).x + frame) % (level < AIR_CACHE_LEVELS - 2 ? 8u : 16u) != 0u) return;
+
+				float size = radiance_cache_data.air_cache_cell * float(1 << level);
+				float3 P = (float3(cell) + 0.5) * size;
+
+				if (air_grid_available()) {
+					bool solid = false;
+
+					for (int grid_level = 0; grid_level < AIR_GRID_LEVELS; grid_level++) {
+						int d = air_grid_sky_distance(grid_level, P);
+
+						if (d < 0) continue;
+
+						solid = d == AIR_GRID_SOLID;
+						break;
+					}
+
+					if (solid) {
+						AIR_CACHE_OWN(word + AIR_CACHE_SAMPLES) = 0.0;
+						return;
+					}
+				}
+
+				float3 surfaces = float3(0.0);
+				float3 sky = float3(0.0);
+				float sky_visibility = 0.0;
+				float counted = 0.0;
+				float3 toward = float3(0.0);
+				int rays = radiance_cache_data.air_cache_rays;
+
+				for (int ray = 0; ray < rays; ray++) {
+					float4 u = emitter_random(id, frame, 0x71u + uint(ray));
+					float z = 1.0 - 2.0 * u.x;
+					float phi = 6.28318530718 * u.y;
+					float3 dir = float3(sqrt(max(1.0 - z * z, 0.0)) * float2(cos(phi), sin(phi)), z);
+					float t;
+					uint instance;
+					uint primitive;
+					float2 barycentrics;
+					scene_hit_coarse_alpha = true;
+					bool hit = trace_scene_hit(P, dir, 0.0, SCENE_HIT_MAX_DISTANCE, t, instance, primitive, barycentrics);
+					counted += 1.0;
+
+					// a ray that got through a crack the air grid has sealed brings nothing
+					if (air_grid_ray_crosses_wall(P, float3(0.0), float3(0.0), 0.0, dir, hit ? t : SCENE_HIT_MAX_DISTANCE)) continue;
+
+					float3 L = hit ? shade_scene_hit(P, dir, 1.0, t, instance, primitive, barycentrics) : radiance_cache_sky(dir);
+
+					if (world_cache_pass_data.optical_tint != 0) {
+						float3 tint = get_optical_tint(P, dir, hit ? t : SCENE_HIT_MAX_DISTANCE, hit);
+						L *= tint;
+
+						if (!hit) sky_visibility += (luminance(tint) - 1.0) * 4.0 * max(dir.y, 0.0);
+					}
+
+					if (any(isnan(L)) || any(isinf(L))) continue;
+
+					toward += dir * luminance(L);
+
+					if (hit) {
+						surfaces += L;
+					} else {
+						sky += L;
+						// how open the sky is to a face that looks up, as the fog's sky ambient takes it: 4 cos over the sphere averages to 1
+						sky_visibility += 4.0 * max(dir.y, 0.0);
+					}
+				}
+
+				float n = 1.0 / counted;
+
+				// one emitter sample, its light spread over the sphere of directions
+				if (world_cache_pass_data.air_emitters != 0 && radiance_cache_data.radiance_cache_emitter_count > 0) {
+					float3 dir;
+					float dist;
+					int emitter;
+					float3 point;
+					float weight = emitter_pick_sample(id, frame, P, float3(0.0), 0.05 * world_cache_pass_data.view_scale, emitter, point);
+					float3 light = emitter_light(emitter, point, P, float3(0.0), weight, dir, dist);
+
+					if (any(light > float3(0.0)) && !any(isnan(light)) && !any(isinf(light)) && scene_hit_visible(P, dir, max(dist - 0.02 * world_cache_pass_data.view_scale, 0.0))) {
+						if (world_cache_pass_data.light_transmittance != 0) light *= get_light_transmittance(P, dir, dist, 0.0, true, false);
+
+						light /= 4.0 * 3.14159265359 * n;
+						surfaces += light;
+						toward += dir * luminance(light);
+					}
+				}
+
+				float samples = min(kept + 1.0, radiance_cache_data.air_cache_history);
+				float blend = 1.0 / samples;
+				float3 old_surfaces = float3(AIR_CACHE_OWN(word), AIR_CACHE_OWN(word + 1u), AIR_CACHE_OWN(word + 2u));
+				float3 old_sky = float3(AIR_CACHE_OWN(word + AIR_CACHE_SKY), AIR_CACHE_OWN(word + AIR_CACHE_SKY + 1u), AIR_CACHE_OWN(word + AIR_CACHE_SKY + 2u));
+				float old_visibility = AIR_CACHE_OWN(word + AIR_CACHE_SKY_VISIBILITY);
+				float3 old_toward = float3(AIR_CACHE_OWN(word + AIR_CACHE_TOWARD), AIR_CACHE_OWN(word + AIR_CACHE_TOWARD + 1u), AIR_CACHE_OWN(word + AIR_CACHE_TOWARD + 2u));
+
+				if (!(kept > 0.0)) {
+					old_surfaces = float3(0.0);
+					old_sky = float3(0.0);
+					old_visibility = 0.0;
+					old_toward = float3(0.0);
+				}
+
+				surfaces = lerp(old_surfaces, surfaces * n, blend);
+				sky = lerp(old_sky, sky * n, blend);
+				AIR_CACHE_OWN(word) = surfaces.x;
+				AIR_CACHE_OWN(word + 1u) = surfaces.y;
+				AIR_CACHE_OWN(word + 2u) = surfaces.z;
+				AIR_CACHE_OWN(word + AIR_CACHE_SKY_VISIBILITY) = lerp(old_visibility, sky_visibility * n, blend);
+				AIR_CACHE_OWN(word + AIR_CACHE_SKY) = sky.x;
+				AIR_CACHE_OWN(word + AIR_CACHE_SKY + 1u) = sky.y;
+				AIR_CACHE_OWN(word + AIR_CACHE_SKY + 2u) = sky.z;
+				toward = lerp(old_toward, toward * n, blend);
+				AIR_CACHE_OWN(word + AIR_CACHE_TOWARD) = toward.x;
+				AIR_CACHE_OWN(word + AIR_CACHE_TOWARD + 1u) = toward.y;
+				AIR_CACHE_OWN(word + AIR_CACHE_TOWARD + 2u) = toward.z;
+				AIR_CACHE_OWN(word + AIR_CACHE_SAMPLES) = samples;
+			}
+		]],
+	}
+end
+
 if not world_cache.IsSupported() then
 	return RenderPass.RegisterPass{
 		Name = "world_cache",
@@ -533,5 +729,5 @@ end
 return RenderPass.RegisterPass{
 	Name = "world_cache",
 	Group = "global illumination",
-	Pipelines = {pass_compact(), pass_update()},
+	Pipelines = {pass_compact(), pass_update(), pass_air()},
 }

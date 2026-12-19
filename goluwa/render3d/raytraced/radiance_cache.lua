@@ -26,6 +26,7 @@ local media = import("goluwa/render3d/media/media.lua")
 local water = import("goluwa/render3d/water/water.lua")
 local air_grid = import("goluwa/render3d/media/air_grid.lua")
 local world_cache = import("goluwa/render3d/raytraced/world_cache.lua")
+local air_cache = import("goluwa/render3d/raytraced/air_cache.lua")
 local radiance = import("goluwa/render3d/raytraced/radiance.lua")
 local radiance_cache = {}
 pvars.StartGroup("Lighting", "DDGI", {store = false, prefix = "radiance_cache_"})
@@ -902,7 +903,7 @@ local MIN_WEIGHT = "0.05"
 radiance_cache.MIN_WEIGHT = MIN_WEIGHT
 
 function radiance_cache.GetCommonGLSL()
-	return medium_common.GetGLSL() .. air_grid.GetGLSL("radiance_cache_data") .. world_cache.GetGLSL() .. radiance_cache.GetDefinesGLSL() .. radiance_cache.GetRayDirectionGLSL() .. glsl_common.GetLuminanceGLSL() .. [[
+	return medium_common.GetGLSL() .. air_grid.GetGLSL("radiance_cache_data") .. world_cache.GetGLSL() .. air_cache.GetGLSL() .. radiance_cache.GetDefinesGLSL() .. radiance_cache.GetRayDirectionGLSL() .. glsl_common.GetLuminanceGLSL() .. [[
 
 		]] .. atmosphere.GetRainGLSL(
 			"radiance_cache_",
@@ -1490,7 +1491,7 @@ function radiance_cache.GetCommonGLSL()
 			float4 second;
 			return radiance_cache_sample_irradiance_pair(P, N, L, L, V, smooth_blend, visibility_min_weight, weight, second);
 		}
-	]]
+	]] .. air_cache.GetSampleGLSL()
 end
 
 function radiance_cache.GetMediumGLSL()
@@ -1590,6 +1591,24 @@ function radiance_cache.GetMediumGLSL()
 			local = float3(0.0);
 			emitters = float3(0.0);
 			emitters_toward = float3(0.0);
+			float3 air_surfaces;
+			float3 air_sky;
+			float air_sky_visibility;
+			float3 air_toward;
+
+			// the air cache holds no emitter samples: whoever reads it takes the emitters' light from the froxel lights
+			if (air_cache_sample(P, air_surfaces, air_sky, air_sky_visibility, air_toward)) {
+				weight = 1.0;
+				local = air_surfaces * 3.14159265359;
+				float4 air = float4((air_surfaces + air_sky) * 3.14159265359, air_sky_visibility);
+
+				#ifndef RADIANCE_CACHE_UNSCALED
+				air.rgb *= radiance_cache_data.radiance_cache_strength;
+				local *= radiance_cache_data.radiance_cache_strength;
+				#endif
+				return air;
+			}
+
 			int count = radiance_cache_data.radiance_cache_cascade_count;
 			float4 result = float4(0.0);
 
@@ -1697,6 +1716,7 @@ function radiance_cache.GetProbeBlockLayout()
 		clouds.GetShadowBlockLayout(),
 		air_grid.GetBlockLayout(),
 		world_cache.GetBlockLayout(),
+		air_cache.GetBlockLayout(),
 		-- imported here: caustics needs the render device, and this module loads before it exists
 		import("goluwa/render3d/raytraced/caustics.lua").hit_block,
 	}
@@ -1834,6 +1854,7 @@ function radiance_cache.WriteProbeBlock(self, block)
 	clouds.WriteShadowBlock(self, block)
 	air_grid.WriteBlock(block)
 	world_cache.WriteBlock(block)
+	air_cache.WriteBlock(block)
 	return block
 end
 

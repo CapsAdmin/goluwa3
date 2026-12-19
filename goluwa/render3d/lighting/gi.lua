@@ -2,6 +2,7 @@ local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local radiance_cache = import("goluwa/render3d/raytraced/radiance_cache.lua")
 local world_cache = import("goluwa/render3d/raytraced/world_cache.lua")
+local air_cache = import("goluwa/render3d/raytraced/air_cache.lua")
 local radiance = import("goluwa/render3d/raytraced/radiance.lua")
 local gi = {}
 gi.MODES = {none = 0, radiance_cache = 1}
@@ -65,6 +66,7 @@ end
 
 function gi.ResetHistory()
 	world_cache.ResetHistory()
+	air_cache.ResetHistory()
 	radiance_cache.ResetHistory()
 	radiance.ResetHistory()
 end
@@ -97,18 +99,30 @@ function gi.GetCommonGLSL()
 		#define GI_MODE_CACHE 1
 
 		bool gi_available() {
-			return radiance_cache_data.radiance_cache_cascade_count > 0;
+			return radiance_cache_data.radiance_cache_cascade_count > 0 || air_cache_available();
 		}
 
 		bool gi_in_volume(float3 P) {
-			return radiance_cache_in_volume(P);
+			return radiance_cache_in_volume(P) || air_cache_covers(P);
 		}
 
 		bool gi_covers(float3 P, float weight) {
 			return weight > 0.0 || radiance_cache_data.gi_mode == GI_MODE_CACHE && radiance_cache_in_volume(P);
 		}
 
+		// the air cache first: the probes only where it has no cell
 		float4 gi_sample_irradiance_pair(float3 P, float3 N, float3 L, float3 L2, float3 V, bool smooth_blend, float visibility_min_weight, out float weight, out float4 second) {
+			float4 air;
+
+			if (air_cache_irradiance(P + N * 0.05 * radiance_cache_data.radiance_cache_view_scale, L, air)) {
+				weight = 1.0;
+				second = air;
+
+				if (any(L2 != L)) air_cache_irradiance(P + N * 0.05 * radiance_cache_data.radiance_cache_view_scale, L2, second);
+
+				return air;
+			}
+
 			return radiance_cache_sample_irradiance_pair(P, N, L, L2, V, smooth_blend, visibility_min_weight, weight, second);
 		}
 
