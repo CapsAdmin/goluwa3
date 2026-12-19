@@ -39,6 +39,10 @@ function post_source.GetDebugTexture()
 		return render3d.pipelines.emitters_debug:GetFramebuffer():GetAttachment("color")
 	end
 
+	if render3d.HasPass("world_cache_debug") and pvars.Get("world_cache_debug") ~= "off" then
+		return render3d.pipelines.world_cache_debug:GetFramebuffer():GetAttachment("color")
+	end
+
 	if air_grid.GetDebugView() ~= 0 and render3d.IsPassEnabled("air_grid") then
 		return render3d.pipelines.air_grid_debug:GetFramebuffer():GetAttachment("color")
 	end

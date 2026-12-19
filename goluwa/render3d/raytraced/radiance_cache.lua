@@ -25,6 +25,7 @@ local medium_common = import("goluwa/render3d/media/medium_common.lua")
 local media = import("goluwa/render3d/media/media.lua")
 local water = import("goluwa/render3d/water/water.lua")
 local air_grid = import("goluwa/render3d/media/air_grid.lua")
+local world_cache = import("goluwa/render3d/raytraced/world_cache.lua")
 local radiance = import("goluwa/render3d/raytraced/radiance.lua")
 local radiance_cache = {}
 pvars.StartGroup("Lighting", "DDGI", {store = false, prefix = "radiance_cache_"})
@@ -901,7 +902,7 @@ local MIN_WEIGHT = "0.05"
 radiance_cache.MIN_WEIGHT = MIN_WEIGHT
 
 function radiance_cache.GetCommonGLSL()
-	return medium_common.GetGLSL() .. air_grid.GetGLSL("radiance_cache_data") .. radiance_cache.GetDefinesGLSL() .. radiance_cache.GetRayDirectionGLSL() .. glsl_common.GetLuminanceGLSL() .. [[
+	return medium_common.GetGLSL() .. air_grid.GetGLSL("radiance_cache_data") .. world_cache.GetGLSL() .. radiance_cache.GetDefinesGLSL() .. radiance_cache.GetRayDirectionGLSL() .. glsl_common.GetLuminanceGLSL() .. [[
 
 		]] .. atmosphere.GetRainGLSL(
 			"radiance_cache_",
@@ -1695,6 +1696,7 @@ function radiance_cache.GetProbeBlockLayout()
 		{"radiance_cache_bent_normal_tex", "int"},
 		clouds.GetShadowBlockLayout(),
 		air_grid.GetBlockLayout(),
+		world_cache.GetBlockLayout(),
 		-- imported here: caustics needs the render device, and this module loads before it exists
 		import("goluwa/render3d/raytraced/caustics.lua").hit_block,
 	}
@@ -1831,6 +1833,7 @@ function radiance_cache.WriteProbeBlock(self, block)
 	block.radiance_cache_bent_normal_tex = bent_normal and self:GetTextureIndex(bent_normal) or -1
 	clouds.WriteShadowBlock(self, block)
 	air_grid.WriteBlock(block)
+	world_cache.WriteBlock(block)
 	return block
 end
 

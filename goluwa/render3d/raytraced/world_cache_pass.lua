@@ -1,0 +1,537 @@
+local render = import("goluwa/render/render.lua")
+local render3d = import("goluwa/render3d/render3d.lua")
+local RenderPass = import("goluwa/render3d/core/render_pass.lua")
+local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
+local post_source = import("goluwa/render3d/core/post_source.lua")
+local directional_shadows = import("goluwa/render3d/shadows/directional_shadows.lua")
+local compute_helpers = import("goluwa/render3d/core/compute_helpers.lua")
+local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
+local ibl = import("goluwa/render3d/lighting/ibl.lua")
+local scene_hits = import("goluwa/render3d/raytraced/scene_hits.lua")
+local scene_emitters = import("goluwa/render3d/scene/emitters.lua")
+local scene_instances = import("goluwa/render3d/scene/instances.lua")
+local world_cache = import("goluwa/render3d/raytraced/world_cache.lua")
+local BINDING_EMITTERS = 13
+local BINDING_LIST = 14
+local SCENE_BINDINGS = {scene = 8, hit = 30, materials = 11, light_grid = 12}
+local COMPACT_ROW = 2048
+local UPDATE_LOCAL_SIZE = 64
+local UPDATE_ROW_GROUPS = 4096
+-- a cell read in the last ACTIVE_FRAMES frames takes samples, one nothing has read for EVICT_FRAMES is freed
+local ACTIVE_FRAMES = 8
+local EVICT_FRAMES = 600
+local LIST_GLSL = string.format(
+	[[
+	struct WorldCacheList {
+		uint count;
+		uint groups_x;
+		uint groups_y;
+		uint groups_z;
+		uint active[2];
+		uint near[2];
+		uint mid[2];
+		uint ids[];
+	};
+
+	// the part of the cells that take a sample each frame. the cells rays from the screen read come first, with up to three quarters of the budget, then the cells those read, with up to three quarters of what is left; the rest goes to the cells only deeper cells and the probes read, which are many (every probe ray asks for one) and matter least
+	float world_cache_share(uint depth, uint frame, float budget) {
+		float near = float(world_cache_list.near[(frame + 1u) & 1u]);
+		float mid = float(world_cache_list.mid[(frame + 1u) & 1u]);
+		float far = max(float(world_cache_list.active[(frame + 1u) & 1u]) - near - mid, 0.0);
+		float near_share = min(0.75 * budget / max(near, 1.0), 1.0);
+
+		if (depth == 0u) return near_share;
+
+		budget -= near_share * near;
+		float mid_share = min(0.75 * budget / max(mid, 1.0), 1.0);
+
+		if (depth == 1u) return mid_share;
+
+		return min((budget - mid_share * mid) / max(far, 1.0), 1.0);
+	}
+	[vk::binding(%d, 0)] GLSLShaderStorageBuffer<WorldCacheList, Std430DataLayout> world_cache_list;
+]],
+	BINDING_LIST
+)
+
+local function pass_block(extra)
+	local layout = {
+		render3d.camera_block,
+		post_source.pre_exposure_block,
+		scene_hits.block,
+		atmosphere.GetBlockLayout(),
+		{"primary_sun_illuminance", "float"},
+		{"env_tex", "int"},
+		{"budget", "float"},
+		{"capacity", "int"},
+	}
+	return {
+		Name = "world_cache_pass_data",
+		Block = layout,
+		Write = function(self, block)
+			local lights = render3d.GetLights()
+			atmosphere.WriteBlock(
+				self,
+				block,
+				render3d.GetCamera():GetPosition(),
+				directional_shadows.GetPrimarySunDirection(lights)
+			)
+			block.primary_sun_illuminance = directional_shadows.GetPrimarySunIlluminance(lights)
+			block.env_tex = self:GetTextureIndex(render3d.GetEnvironmentTexture())
+			local state = world_cache.GetBuffers()
+			block.budget = state.budget
+			block.capacity = state.list_capacity
+			return block
+		end,
+	}
+end
+
+local function bind_list(self, desc)
+	local state = world_cache.GetBuffers()
+	self:UpdateDescriptorSet("storage_buffer", desc, BINDING_LIST, 0, state.list, state.list:GetSize())
+end
+
+local function bind_scene(self, cmd, frame, desc)
+	scene_hits.Bind(self, cmd, desc, SCENE_BINDINGS)
+	local emitters = scene_emitters.BuildActive(cmd)
+	self:UpdateDescriptorSet("storage_buffer", desc, BINDING_EMITTERS, 0, emitters, emitters:GetSize())
+end
+
+local function hit_glsl(defines)
+	return glsl_common.GetHashGLSL() .. glsl_common.GetConstantsGLSL() .. render3d.GetEmissiveGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. ibl.GetEnvironmentGLSLCode() .. "#define SCENE_HIT_SKY_RAYS 1\n" .. defines .. string.format("#define SCENE_HIT_MASK 0x%02X\n", scene_instances.MASK_SURFACES) .. post_source.GetPreExposureGLSL("world_cache_pass_data") .. atmosphere.GetGLSLDefines("world_cache_pass_data", "world_cache_pass_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. scene_hits.GetGLSL("world_cache_pass_data") .. scene_emitters.GetGLSL() .. scene_emitters.GetLightGLSL()
+end
+
+local function pass_compact()
+	return {
+		Name = "world_cache_compact",
+		ComputePass = true,
+		LocalSize = {x = 8, y = 8, z = 1},
+		StorageBuffers = {{binding_index = BINDING_LIST}},
+		UniformBuffers = {pass_block(), scene_hits.GetRadianceCacheUniformBuffer()},
+		OnDraw = function(self, cmd, fb, frame, desc)
+			local state = world_cache.GetBuffers()
+			cmd:PipelineBarrier{
+				srcStage = {"compute", "draw_indirect"},
+				dstStage = "transfer",
+				memoryBarrier = true,
+			}
+
+			if state.clear then
+				cmd:FillBuffer(state.cells, 0, state.cells:GetSize(), 0)
+				cmd:FillBuffer(state.list, 0, world_cache.LIST_HEADER_WORDS * 4, 0)
+				state.clear = false
+				state.ready = false
+				state.cleared_serial = render.frame_serial
+			elseif not state.ready and render.frame_serial > state.cleared_serial then
+				state.ready = true
+			end
+
+			cmd:FillBuffer(state.list, 0, 12, 0)
+			cmd:FillBuffer(state.list, 12, 4, 1)
+			-- this frame's count of cells in use, the other parity holds last frame's
+			cmd:FillBuffer(state.list, 16 + (world_cache.GetFrame() % 2) * 4, 4, 0)
+			cmd:FillBuffer(state.list, 24 + (world_cache.GetFrame() % 2) * 4, 4, 0)
+			cmd:FillBuffer(state.list, 32 + (world_cache.GetFrame() % 2) * 4, 4, 0)
+			cmd:PipelineBarrier{srcStage = "transfer", dstStage = "compute", memoryBarrier = true}
+			bind_list(self, desc)
+			self:UploadConstants()
+			self.pipeline:DispatchForSize(cmd, COMPACT_ROW, state.count / COMPACT_ROW, 1, desc, self.dynamic_offsets)
+		end,
+		CustomDeclarations = LIST_GLSL,
+		Shader = glsl_common.GetHashGLSL() .. world_cache.GetGLSL() .. [[
+			void main() {
+				if (!world_cache_available()) return;
+
+				uint id = thread_id.y * ]] .. COMPACT_ROW .. [[u + thread_id.x;
+
+				if (id > uint(radiance_cache_data.world_cache_mask)) return;
+
+				uint base = id * WORLD_CACHE_ENTRY;
+
+				if (WORLD_CACHE_W(base) == 0u) return;
+
+				uint frame = uint(radiance_cache_data.world_cache_frame);
+				uint age = frame - WORLD_CACHE_W(base + WORLD_CACHE_REQUEST_FRAME);
+
+				if (age > ]] .. EVICT_FRAMES .. [[u) {
+					for (uint k = 1u; k < WORLD_CACHE_ENTRY; k++) {
+						WORLD_CACHE_W(base + k) = 0u;
+					}
+
+					WORLD_CACHE_W(base) = 0u;
+					return;
+				}
+
+				if (age > ]] .. ACTIVE_FRAMES .. [[u) {
+					// a cell left alone holds light that may be out of date by the time it is read again: it keeps little of it
+					if (age == ]] .. (
+				ACTIVE_FRAMES + 1
+			) .. [[u) {
+						WORLD_CACHE_W(base + WORLD_CACHE_DIRECT + 3u) = asuint(min(asfloat(WORLD_CACHE_W(base + WORLD_CACHE_DIRECT + 3u)), 2.0));
+						WORLD_CACHE_W(base + WORLD_CACHE_INDIRECT + 3u) = asuint(min(asfloat(WORLD_CACHE_W(base + WORLD_CACHE_INDIRECT + 3u)), 4.0));
+					}
+
+					return;
+				}
+
+				if (WORLD_CACHE_W(base + WORLD_CACHE_CLAIM_FRAME) == 0u) return;
+
+				uint depth = WORLD_CACHE_W(base + WORLD_CACHE_DEPTH);
+				atomic_add(world_cache_list.active[frame & 1u], 1u);
+
+				if (depth == 0u) atomic_add(world_cache_list.near[frame & 1u], 1u);
+
+				if (depth == 1u) atomic_add(world_cache_list.mid[frame & 1u], 1u);
+
+				float samples = asfloat(WORLD_CACHE_W(base + WORLD_CACHE_INDIRECT + 3u));
+				float share = samples < 4.0 ? 1.0 : world_cache_share(depth, frame, world_cache_pass_data.budget);
+
+				if (pcg_unorm(pcg3d(uint3(id, frame, 0x9E3779B9u)).x) >= share) return;
+
+				uint slot = atomic_add(world_cache_list.count, 1u);
+
+				if (slot >= uint(world_cache_pass_data.capacity)) return;
+
+				world_cache_list.ids[slot] = id;
+
+				if ((slot % ]] .. UPDATE_LOCAL_SIZE .. [[u) == 0u) {
+					uint group = slot / ]] .. UPDATE_LOCAL_SIZE .. [[u;
+					atomic_max(world_cache_list.groups_x, min(group + 1u, ]] .. UPDATE_ROW_GROUPS .. [[u));
+					atomic_max(world_cache_list.groups_y, group / ]] .. UPDATE_ROW_GROUPS .. [[u + 1u);
+				}
+			}
+		]],
+	}
+end
+
+local function pass_update()
+	return {
+		Name = "world_cache_update",
+		ComputePass = true,
+		LocalSize = {x = UPDATE_LOCAL_SIZE, y = 1, z = 1},
+		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
+		StorageBuffers = {{binding_index = BINDING_EMITTERS}, {binding_index = BINDING_LIST}},
+		UniformBuffers = {pass_block(), scene_hits.GetRadianceCacheUniformBuffer()},
+		OnPreDraw = function(self, cmd, frame, desc)
+			bind_scene(self, cmd, frame, desc)
+			bind_list(self, desc)
+		end,
+		OnDraw = function(self, cmd, fb, frame, desc)
+			cmd:PipelineBarrier{
+				srcStage = "compute",
+				dstStage = {"compute", "draw_indirect"},
+				memoryBarrier = true,
+			}
+			self:UploadConstants()
+			self.pipeline:DispatchIndirect(cmd, world_cache.GetBuffers().list, 4, desc, self.dynamic_offsets)
+		end,
+		CustomDeclarations = LIST_GLSL .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
+		Shader = hit_glsl(
+				"static uint world_cache_reader_depth = 0u;\n#define SCENE_HIT_WORLD_CACHE true\n#define SCENE_HIT_WORLD_CACHE_DEPTH world_cache_reader_depth\n#define SCENE_HIT_EMISSION (radiance_cache_data.radiance_cache_emitter_count == 0)\n#define SCENE_HIT_BOUNCE true\n#define EMITTER_CANDIDATES 4\n"
+			) .. [[
+			float3 world_cache_cosine_direction(float3 N, float2 xi) {
+				float3 T = normalize(cross(abs(N.y) < 0.999 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0), N));
+				float phi = 6.28318530718 * xi.x;
+				float r = sqrt(xi.y);
+				return normalize(T * (r * cos(phi)) + cross(N, T) * (r * sin(phi)) + N * sqrt(max(1.0 - xi.y, 0.0)));
+			}
+
+			// the light the sun and the lamps would give the point with nothing in the way: no noise in it, so a step in it between two frames is a light that changed
+			float world_cache_signal(float3 P, float3 N) {
+				float signal = luminance(radiance_cache_data.radiance_cache_sun_radiance.rgb) * max(dot(N, normalize(radiance_cache_data.radiance_cache_sun_direction.xyz)), 0.0);
+
+				#if RT_HIT_LIGHTS
+				int light_cell = light_grid_cell(P);
+				int light_count = world_cache_pass_data.light_count;
+
+				for (int w = 0; w < light_grid_words(light_count); w++) {
+					uint light_bits = light_grid_word(light_cell, w, light_count);
+
+					while (light_bits != 0u) {
+						int i = w * 32 + firstbitlow(light_bits);
+						light_bits &= light_bits - 1u;
+						lights_t light = scene_light(world_cache_pass_data.lights, i);
+
+						if (get_light_type(light) == 0) continue;
+
+						float3 L;
+						float attenuation;
+
+						if (!get_light_vector_and_attenuation(light, P, L, attenuation)) continue;
+
+						signal += luminance(light.color.rgb) * light.color.a * attenuation * max(dot(N, L), 0.0);
+					}
+				}
+				#endif
+
+				return signal;
+			}
+
+			// one sample of the direct light arriving at the point, as E / pi
+			float3 world_cache_direct(float3 P, float3 N, uint id, uint frame, out float emitter_change) {
+				float3 E = caustic_world_irradiance(P, N);
+				emitter_change = 0.0;
+				float3 sun_axis = normalize(radiance_cache_data.radiance_cache_sun_direction.xyz);
+				float3 sun = radiance_cache_data.radiance_cache_sun_radiance.rgb;
+
+				if (RT_HIT_SUN != 0 && dot(N, sun_axis) > -0.02 && any(sun > float3(0.0))) {
+					// a direction over the sun's disc, so the cell's samples average to its soft edged shadow
+					float4 u = emitter_random(id, frame, 0x51u);
+					float3 T = normalize(cross(abs(sun_axis.y) < 0.999 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0), sun_axis));
+					float r = sqrt(u.x) * ]] .. string.format("%.9e", math.tan(atmosphere.SUN_ANGULAR_RADIUS)) .. [[;
+					float3 sun_L = normalize(sun_axis + (T * cos(6.28318530718 * u.y) + cross(sun_axis, T) * sin(6.28318530718 * u.y)) * r);
+					float sun_NoL = dot(N, sun_L);
+
+					if (sun_NoL > 0.0 && !air_grid_ray_crosses_wall(P, N, N, 0.5 * world_cache_pass_data.view_scale, sun_L, SCENE_HIT_MAX_DISTANCE) && (RT_HIT_SHADOWS == 0 || scene_hit_visible(P, sun_L, SCENE_HIT_MAX_DISTANCE))) {
+						float3 light = sun * (sun_NoL * get_cloud_shadow(P)) * radiance_cache_ground_fog_sun_transmittance(P, sun_L);
+
+						if (world_cache_pass_data.light_transmittance != 0) light *= get_light_transmittance(P, sun_L, OPTICAL_SUN_DISTANCE, 0.0, false, caustic_hit_covered(int(radiance_cache_data.caustic_sun.w), float3(0.0), P));
+
+						E += light;
+					}
+				}
+
+				#if RT_HIT_LIGHTS
+				{
+					int light_cell = light_grid_cell(P);
+					int light_count = world_cache_pass_data.light_count;
+					float total = 0.0;
+					float3 picked_light = float3(0.0);
+					float3 picked_ray = float3(0.0);
+					float picked_weight = 0.0;
+					int picked_index = 0;
+					float u = emitter_random(id, frame, 0x52u).x;
+
+					for (int w = 0; w < light_grid_words(light_count); w++) {
+						uint light_bits = light_grid_word(light_cell, w, light_count);
+
+						while (light_bits != 0u) {
+							int i = w * 32 + firstbitlow(light_bits);
+							light_bits &= light_bits - 1u;
+							lights_t light = scene_light(world_cache_pass_data.lights, i);
+
+							if (get_light_type(light) == 0) continue;
+
+							float3 L;
+							float attenuation;
+
+							if (!get_light_vector_and_attenuation(light, P, L, attenuation)) continue;
+
+							float NoL = dot(N, L);
+
+							if (NoL <= 0.0) continue;
+
+							float3 contribution = light.color.rgb * (light.color.a * attenuation * NoL);
+							float weight = max(max(contribution.r, contribution.g), contribution.b);
+
+							if (weight <= 0.0) continue;
+
+							total += weight;
+							float p = weight / total;
+
+							if (u < p) {
+								picked_light = contribution;
+								picked_ray = L;
+								picked_weight = weight;
+								picked_index = i;
+								u /= p;
+							} else {
+								u = (u - p) / (1.0 - p);
+							}
+						}
+					}
+
+					if (picked_weight > 0.0) {
+						float dist = dot(scene_light(world_cache_pass_data.lights, picked_index).position.xyz - P, picked_ray);
+						float reach = max(dist - 0.05 * world_cache_pass_data.view_scale, 0.0);
+
+						if (RT_HIT_SHADOWS == 0 || reach <= 0.0 || scene_hit_visible(P, picked_ray, reach)) {
+							if (world_cache_pass_data.light_transmittance != 0) picked_light *= get_light_transmittance(P, picked_ray, reach, 0.0, true, caustic_hit_covered(picked_index, scene_light(world_cache_pass_data.lights, picked_index).position.xyz, P));
+
+							E += picked_light * (total / picked_weight);
+						}
+					}
+				}
+				#endif
+
+				if (radiance_cache_data.radiance_cache_emitter_count > 0) {
+					float3 dir;
+					float dist;
+					int emitter;
+					float3 point;
+					float weight = emitter_pick_sample(id, frame, P, N, 0.05 * world_cache_pass_data.view_scale, emitter, point);
+					float3 light = emitter_light(emitter, point, P, N, weight, dir, dist);
+
+					if (weight > 0.0) emitter_change = emitter_power_change(emitter, P);
+
+					float NoL = dot(N, dir);
+
+					if (NoL > 0.0 && any(light > float3(0.0)) && scene_hit_visible(P, dir, max(dist - 0.02 * world_cache_pass_data.view_scale, 0.0))) {
+						light *= NoL;
+
+						if (world_cache_pass_data.light_transmittance != 0) light *= get_light_transmittance(P, dir, dist, 0.0, true, false);
+
+						E += light;
+					}
+				}
+
+				return E / 3.14159265359;
+			}
+
+			// one sample of the light the surroundings reflect to the point, a cosine weighted ray whose hit reads its own cell
+			float3 world_cache_bounce(float3 P, float3 N, uint id, uint frame) {
+				float4 u = emitter_random(id, frame, 0x53u);
+				float3 dir = world_cache_cosine_direction(N, u.xy);
+				float t;
+				uint instance;
+				uint primitive;
+				float2 barycentrics;
+				scene_hit_coarse_alpha = true;
+				bool hit = trace_scene_hit(P, dir, 0.0, SCENE_HIT_MAX_DISTANCE, t, instance, primitive, barycentrics);
+
+				if (air_grid_ray_crosses_wall(P, N, N, 0.5 * world_cache_pass_data.view_scale, dir, hit ? t : SCENE_HIT_MAX_DISTANCE)) return float3(0.0);
+
+				float3 L = hit ? shade_scene_hit(P, dir, 1.0, t, instance, primitive, barycentrics) : radiance_cache_sky(dir);
+
+				if (world_cache_pass_data.optical_tint != 0) {
+					L *= get_optical_tint(P, dir, hit ? t : SCENE_HIT_MAX_DISTANCE, hit);
+
+					if (hit) L += optical_inscatter_lit(P, dir, t, radiance_cache_fog_ambient(), radiance_cache_data.radiance_cache_sun_radiance.rgb, normalize(radiance_cache_data.radiance_cache_sun_direction.xyz), true, u.z);
+				}
+
+				return L;
+			}
+
+			void main() {
+				if (!world_cache_available() || !scene_hits_ready()) return;
+
+				uint index = (workgroup_id.y * workgroup_count.x + workgroup_id.x) * ]] .. UPDATE_LOCAL_SIZE .. [[u + workgroup_thread_id.x;
+
+				if (index >= min(world_cache_list.count, uint(world_cache_pass_data.capacity))) return;
+
+				uint id = world_cache_list.ids[index];
+				uint base = id * WORLD_CACHE_ENTRY;
+				uint frame = uint(radiance_cache_data.world_cache_frame);
+				float3 P = float3(asfloat(WORLD_CACHE_W(base + WORLD_CACHE_POINT)), asfloat(WORLD_CACHE_W(base + WORLD_CACHE_POINT + 1u)), asfloat(WORLD_CACHE_W(base + WORLD_CACHE_POINT + 2u)));
+				float3 N = world_cache_unpack_normal(WORLD_CACHE_W(base + WORLD_CACHE_NORMAL));
+
+				// the surface the point was lifted off is gone (it moved, or was unloaded): the next reader gives the cell a new point
+				if (scene_hit_visible(P, -N, 0.05 * world_cache_pass_data.view_scale)) {
+					WORLD_CACHE_W(base + WORLD_CACHE_DIRECT + 3u) = asuint(0.0);
+					WORLD_CACHE_W(base + WORLD_CACHE_INDIRECT + 3u) = asuint(0.0);
+					WORLD_CACHE_W(base + WORLD_CACHE_CLAIM_FRAME) = 0u;
+					return;
+				}
+
+				float signal = world_cache_signal(P, N);
+
+				// the cell is shaded at another point of its surface each time, so it holds the light over its area and not at one point: its share of a patch of sun, the edge of a shadow. the point is reached through the air above the surface and then dropped onto it, and stays the cell's own where a wall is in the way or the surface ends
+				{
+					float size = world_cache_cell_size(world_cache_level(P, 0.0));
+					float4 u = emitter_random(id, frame, 0x54u);
+					float3 T = normalize(cross(N, abs(N.y) < 0.9 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
+					float3 above = P + N * (0.25 * size);
+					float3 moved = above + (T * (u.x - 0.5) + cross(N, T) * (u.y - 0.5)) * size;
+
+					if (world_cache_visible(above, moved)) {
+						float t;
+						uint instance;
+						uint primitive;
+						float2 barycentrics;
+						scene_hit_coarse_alpha = true;
+
+						if (trace_scene_hit(moved, -N, 0.0, 0.5 * size + 0.05 * world_cache_pass_data.view_scale, t, instance, primitive, barycentrics)) {
+							float3 n = -scene_hit_tri(instance, primitive).normal;
+
+							if (dot(n, N) > 0.7) {
+								P = moved - N * t + n * (0.02 * world_cache_pass_data.view_scale);
+								N = n;
+							}
+						}
+					}
+				}
+
+				world_cache_reader_depth = min(WORLD_CACHE_W(base + WORLD_CACHE_DEPTH), WORLD_CACHE_MAX_DEPTH) + 1u;
+				float emitter_change;
+				float3 direct = world_cache_direct(P, N, id, frame, emitter_change);
+				world_cache_seen_change = 0u;
+				float3 indirect = world_cache_bounce(P, N, id, frame);
+
+				if (any(isnan(direct)) || any(isinf(direct))) direct = float3(0.0);
+
+				if (any(isnan(indirect)) || any(isinf(indirect))) indirect = float3(0.0);
+
+				float3 old_direct;
+				float3 old_indirect;
+				world_cache_read(id, old_direct, old_indirect);
+				float direct_kept = asfloat(WORLD_CACHE_W(base + WORLD_CACHE_DIRECT + 3u));
+				float indirect_kept = asfloat(WORLD_CACHE_W(base + WORLD_CACHE_INDIRECT + 3u));
+				float old_signal = asfloat(WORLD_CACHE_W(base + WORLD_CACHE_SIGNAL));
+				uint change_frame = WORLD_CACHE_W(base + WORLD_CACHE_CHANGE_FRAME);
+				float step = abs(signal - old_signal) / max(max(signal, old_signal), 1e-12);
+
+				if (radiance_cache_data.world_cache_light_change == 0) {
+					step = 0.0;
+					emitter_change = 0.0;
+					world_cache_seen_change = 0u;
+				}
+
+				bool forget = false;
+
+				// a lamp or the sun changed what it gives this point: the light kept is of the old lighting. a small step keeps a part of it
+				if (direct_kept > 0.0 && step > 0.02) {
+					float keep = saturate(1.0 - step * 4.0);
+					direct_kept *= keep;
+					indirect_kept = min(indirect_kept, lerp(4.0, indirect_kept, keep));
+					change_frame = frame;
+				} else if (world_cache_seen_change > change_frame && world_cache_seen_change <= frame) {
+					// a cell this one's ray landed on changed and this one has not answered that yet: its bounced light is of the old lighting too. the change's own frame is passed on, so a change is answered once by each cell it reaches
+					forget = true;
+					change_frame = world_cache_seen_change;
+				}
+
+				// the emitter this sample took its light from changed (it flickers, moves or was switched): known only through the sample, so it is answered after it as well
+				bool forget_direct = emitter_change > 0.1;
+
+				if (forget_direct) {
+					forget = true;
+					change_frame = frame;
+				}
+
+				WORLD_CACHE_W(base + WORLD_CACHE_SIGNAL) = asuint(signal);
+				WORLD_CACHE_W(base + WORLD_CACHE_CHANGE_FRAME) = change_frame;
+				// a cell sampled once in several frames keeps fewer samples, so its light is never older than the history in frames
+				float share = world_cache_share(WORLD_CACHE_W(base + WORLD_CACHE_DEPTH), frame, world_cache_pass_data.budget);
+				float direct_samples = min(direct_kept + 1.0, max(radiance_cache_data.world_cache_direct_history * share, 6.0));
+				float indirect_history = max(radiance_cache_data.world_cache_history * share, 12.0);
+				float indirect_samples = min(indirect_kept + 1.0, 2.0 * indirect_history - 1.0);
+				direct = lerp(old_direct, direct, 1.0 / direct_samples);
+				// a young cell weighs its samples by their order: the first ones were taken while the cells they read had no bounced light of their own yet, and a plain mean keeps that darkness for as long as it averages
+				indirect = lerp(old_indirect, indirect, max(2.0 / (indirect_samples + 1.0), 1.0 / indirect_history));
+				WORLD_CACHE_W(base + WORLD_CACHE_DIRECT) = asuint(direct.x);
+				WORLD_CACHE_W(base + WORLD_CACHE_DIRECT + 1u) = asuint(direct.y);
+				WORLD_CACHE_W(base + WORLD_CACHE_DIRECT + 2u) = asuint(direct.z);
+				WORLD_CACHE_W(base + WORLD_CACHE_DIRECT + 3u) = asuint(forget_direct ? min(direct_samples, 2.0) : direct_samples);
+				WORLD_CACHE_W(base + WORLD_CACHE_INDIRECT) = asuint(indirect.x);
+				WORLD_CACHE_W(base + WORLD_CACHE_INDIRECT + 1u) = asuint(indirect.y);
+				WORLD_CACHE_W(base + WORLD_CACHE_INDIRECT + 2u) = asuint(indirect.z);
+				// the sample that found the change counts as any other, the ones after it count for more: weighing it up would favour the rays that land on what changes, which is where the light is
+				WORLD_CACHE_W(base + WORLD_CACHE_INDIRECT + 3u) = asuint(forget ? min(indirect_samples, 4.0) : indirect_samples);
+			}
+		]],
+	}
+end
+
+if not world_cache.IsSupported() then
+	return RenderPass.RegisterPass{
+		Name = "world_cache",
+		Group = "global illumination",
+		Pipelines = {},
+	}
+end
+
+return RenderPass.RegisterPass{
+	Name = "world_cache",
+	Group = "global illumination",
+	Pipelines = {pass_compact(), pass_update()},
+}

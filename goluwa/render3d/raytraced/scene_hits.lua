@@ -2,6 +2,7 @@ local ray_materials = import("goluwa/render3d/scene/ray_materials.lua")
 local render = import("goluwa/render/render.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
+local world_cache = import("goluwa/render3d/raytraced/world_cache.lua")
 local shared_block = import("goluwa/render3d/core/shared_block.lua")
 local gi = import("goluwa/render3d/lighting/gi.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
@@ -272,6 +273,9 @@ function scene_hits.GetGLSL(block_name, shared)
 		#ifndef SCENE_HIT_MASK
 		#define SCENE_HIT_MASK 0xFF
 		#endif
+		#ifndef SCENE_HIT_WORLD_CACHE_DEPTH
+		#define SCENE_HIT_WORLD_CACHE_DEPTH 0u
+		#endif
 
 		float scene_hit_random(float3 p, int light) {
 			return pcg_unorm(pcg3d(uint3(asuint(p.x), asuint(p.y), asuint(p.z) ^ (uint(light) * 2654435761u + uint(radiance_cache_data.radiance_cache_frame) * 40503u))).x);
@@ -299,6 +303,7 @@ function scene_hits.GetGLSL(block_name, shared)
 				if (ray_materials[scene_instance_material(candidate)].transparent == 0 && ray_alpha_passes(candidate, scene_query_primitive(query, false), query.CandidateTriangleBarycentrics())) query.CommitNonOpaqueTriangleHit(); \
 			}
 
+	]] .. world_cache.GetLookupGLSL("SCENE_HIT_MASK") .. [[
 		bool scene_hit_visible(float3 origin, float3 dir, float dist) {
 			RayQuery<RAY_FLAG_NONE> query;
 			query.TraceRayInline(scene_tlas, RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | (RT_HIT_ANY_HIT != 0 ? SCENE_HIT_COARSE_ALPHA : RAY_FLAG_FORCE_OPAQUE), SCENE_HIT_MASK, ray_desc(origin, 0.0, dir, dist));
@@ -482,6 +487,22 @@ function scene_hits.GetGLSL(block_name, shared)
 			float sun_NoL = dot(hit_N, sun_L);
 			float3 transmitted = transmission * material.transmission_color * albedo * (1.0 - metallic);
 			float3 back_surface = P - hit_N * 0.02 * ]] .. block_name .. [[.view_scale;
+
+			#ifdef SCENE_HIT_WORLD_CACHE
+			if (SCENE_HIT_WORLD_CACHE && world_cache_available()) {
+				// side 0 is the front, side 1 the transmitted back: one call site, so the lookup is inlined once
+				[loop]
+				for (int side = 0; side < (transmission > 0.0 ? 2 : 1); side++) {
+					float3 direct;
+					float3 indirect;
+					world_cache_irradiance(P, side == 0 ? hit_N : -hit_N, side == 0 ? surface : back_surface, float4(scene_hit_random(P, 0x61 + side), scene_hit_random(P, 0x63 + side), scene_hit_random(P, 0x65 + side), scene_hit_random(P, 0x67 + side)), SCENE_HIT_WORLD_CACHE_DEPTH, direct, indirect);
+					// a smooth surface sends the light of a lamp or the sun one way, not to whoever looks: only its rough share of that light is the cell's to give
+					radiance += side == 0 ? hit_brdf_ambient_diffuse(brdf) * (direct + indirect) + brdf.specular_albedo * (direct * sqrt(brdf.alpha) + indirect) : transmitted * (direct + indirect);
+				}
+
+				return radiance;
+			}
+			#endif
 			bool body_walled = false;
 			float body_depth = transmission > 0.0 && ray_material_has_medium(material) ? get_medium_exit(P - hit_N * 0.003, -hit_N, body_walled) : 0.0;
 			float3 sun_surface = surface;
@@ -627,6 +648,21 @@ function scene_hits.GetGLSL(block_name, shared)
 
 			#if !RT_HIT_PROBES
 			return radiance;
+			#endif
+
+			#ifdef SCENE_HIT_WORLD_CACHE_INDIRECT
+			// the hit's own lamps and sun were shaded above as a mirror needs them, its cell gives the light that reached it by a bounce
+			if (SCENE_HIT_WORLD_CACHE_INDIRECT && world_cache_available()) {
+				[loop]
+				for (int side = 0; side < (transmission > 0.0 ? 2 : 1); side++) {
+					float3 direct;
+					float3 indirect;
+					world_cache_irradiance(P, side == 0 ? hit_N : -hit_N, side == 0 ? surface : back_surface, float4(scene_hit_random(P, 0x61 + side), scene_hit_random(P, 0x63 + side), scene_hit_random(P, 0x65 + side), scene_hit_random(P, 0x67 + side)), SCENE_HIT_WORLD_CACHE_DEPTH, direct, indirect);
+					radiance += (side == 0 ? hit_brdf_ambient_diffuse(brdf) + brdf.specular_albedo : transmitted) * indirect;
+				}
+
+				return radiance;
+			}
 			#endif
 
 			bool front = true;

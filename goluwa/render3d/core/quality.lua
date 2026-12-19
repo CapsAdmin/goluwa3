@@ -18,6 +18,8 @@ quality.PRESETS = {
 		screen_shadow_step_scale = 0,
 		android_render_height = 360,
 		gi_height = 360,
+		world_cache_size = 18,
+		world_cache_budget = 16384,
 	},
 	medium = {
 		disabled_passes = {motion_blur = true, dof = true},
@@ -27,6 +29,8 @@ quality.PRESETS = {
 		screen_shadow_step_scale = 0.5,
 		android_render_height = 540,
 		gi_height = 540,
+		world_cache_size = 19,
+		world_cache_budget = 32768,
 	},
 	high = {
 		disabled_passes = {},
@@ -36,6 +40,8 @@ quality.PRESETS = {
 		screen_shadow_step_scale = 1,
 		android_render_height = 0,
 		gi_height = 720,
+		world_cache_size = 20,
+		world_cache_budget = 65536,
 	},
 }
 local preset

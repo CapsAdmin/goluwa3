@@ -14,6 +14,7 @@ local scene_lights = import("goluwa/render3d/lighting/scene_lights.lua")
 local screen_reconstruct = import("goluwa/render3d/core/screen_reconstruct.lua")
 local compute_helpers = import("goluwa/render3d/core/compute_helpers.lua")
 local ibl = import("goluwa/render3d/lighting/ibl.lua")
+local world_cache = import("goluwa/render3d/raytraced/world_cache.lua")
 local radiance_cache = import("goluwa/render3d/raytraced/radiance_cache.lua")
 local light_grid = import("goluwa/render3d/lighting/light_grid.lua")
 local clouds = import("goluwa/render3d/sky/clouds.lua")
@@ -237,7 +238,11 @@ local function pass_shade()
 				VISIBILITY_RAYS and
 				optical_rays.GetGLSL() or
 				optical_rays.GetStubGLSL()
-			) .. caustics.GetHitGLSL() .. [[
+			) .. caustics.GetHitGLSL() .. (
+				VISIBILITY_RAYS and
+				world_cache.GetLookupGLSL("RADIANCE_CACHE_SCENE_MASK") or
+				"bool world_cache_irradiance(float3 P, float3 N, float3 shade_point, float4 u, uint depth, out float3 direct, out float3 indirect) { direct = float3(0.0); indirect = float3(0.0); return false; }\n"
+			) .. [[
 
 			void store_ray(int2 pos, float4 ray, float3 local) {
 				out_ray[pos] = float4(min(ray.rgb, float3(RADIANCE_CACHE_RAY_MAX)), ray.a);
@@ -445,32 +450,63 @@ local function pass_shade()
 				float3 transmitted = ray_hit_transmission(material, P, hit.y, hit.z) * material.transmission_color * albedo * (1.0 - metallic);
 				bool sun_visible = hit.w != 0u && !air_grid_ray_crosses_wall(surface, N, -dir, t, normalize(radiance_cache_data.radiance_cache_sun_direction.xyz), 1e5);
 				float3 local;
-				float3 radiance = radiance_cache_direct_light(surface, N, -dir, brdf, transmitted, material.transmission_scattering, sun_visible, light_radius, u, local);
+				float3 radiance;
 
-				float weight;
-				#if RT_HIT_PROBES
-				radiance_cache_hit_distance = t;
-				float3 indirect = float3(0.0);
+				if (]] .. (
+				VISIBILITY_RAYS and
+				"world_cache_available()" or
+				"false"
+			) .. [[) {
+					// the hit's light comes from its cell of the world cache. the part of it that is not the sun's is the local light the medium atlas keeps apart
+					float3 L = normalize(radiance_cache_data.radiance_cache_sun_direction.xyz);
+					float sun_NoL = dot(N, L);
+					float3 sun = float3(0.0);
 
-				// one call site for the front and the transmitted back side, so the probe lookup is inlined once
-				[loop]
-				for (int side = 0; side < (material.transmission > 0.0 ? 2 : 1); side++) {
-					float3 side_N = side == 0 ? N : -N;
-					float4 specular_irradiance;
-					float side_weight;
-					float4 diffuse_irradiance = radiance_cache_sample_irradiance_pair(P, side_N, side_N, side == 0 ? hit_brdf_specular_direction(brdf, N, -dir) : side_N, -dir, false, RADIANCE_CACHE_NO_VISIBILITY_RAYS, side_weight, specular_irradiance);
+					if (RT_HIT_SUN != 0 && sun_visible && sun_NoL > 0.0) sun = radiance_cache_data.radiance_cache_sun_radiance.rgb * hit_brdf_light(brdf, N, -dir, L, brdf.alpha) * get_cloud_shadow(surface) * radiance_cache_ground_fog_sun_transmittance(surface, L);
 
-					if (side == 0) {
-						weight = side_weight;
-						indirect += hit_brdf_ambient_diffuse(brdf) * diffuse_irradiance.rgb + brdf.specular_albedo * specular_irradiance.rgb;
-					} else {
-						indirect += transmitted * diffuse_irradiance.rgb;
+					radiance = float3(0.0);
+					local = float3(0.0);
+					float3 share = radiance_cache_local_share(P);
+
+					[loop]
+					for (int side = 0; side < (material.transmission > 0.0 ? 2 : 1); side++) {
+						float3 side_N = side == 0 ? N : -N;
+						float3 cell_direct;
+						float3 cell_indirect;
+						world_cache_irradiance(P, side_N, P + side_N * 0.02 * radiance_cache_data.radiance_cache_view_scale, emitter_random(hit_index, uint(radiance_cache_data.radiance_cache_frame), 2u + uint(side)), 2u, cell_direct, cell_indirect);
+						float3 response = side == 0 ? hit_brdf_ambient_diffuse(brdf) + brdf.specular_albedo : transmitted;
+						float3 direct_response = side == 0 ? hit_brdf_ambient_diffuse(brdf) + brdf.specular_albedo * sqrt(brdf.alpha) : transmitted;
+						radiance += direct_response * cell_direct + response * cell_indirect;
+						local += max(direct_response * cell_direct - (side == 0 ? sun : float3(0.0)), float3(0.0)) + response * cell_indirect * share;
 					}
-				}
+				} else {
+					radiance = radiance_cache_direct_light(surface, N, -dir, brdf, transmitted, material.transmission_scattering, sun_visible, light_radius, u, local);
 
-				radiance += indirect;
-				local += indirect * radiance_cache_local_share(P);
+					float weight;
+				#if RT_HIT_PROBES
+					radiance_cache_hit_distance = t;
+					float3 indirect = float3(0.0);
+
+					// one call site for the front and the transmitted back side, so the probe lookup is inlined once
+					[loop]
+					for (int side = 0; side < (material.transmission > 0.0 ? 2 : 1); side++) {
+						float3 side_N = side == 0 ? N : -N;
+						float4 specular_irradiance;
+						float side_weight;
+						float4 diffuse_irradiance = radiance_cache_sample_irradiance_pair(P, side_N, side_N, side == 0 ? hit_brdf_specular_direction(brdf, N, -dir) : side_N, -dir, false, RADIANCE_CACHE_NO_VISIBILITY_RAYS, side_weight, specular_irradiance);
+
+						if (side == 0) {
+							weight = side_weight;
+							indirect += hit_brdf_ambient_diffuse(brdf) * diffuse_irradiance.rgb + brdf.specular_albedo * specular_irradiance.rgb;
+						} else {
+							indirect += transmitted * diffuse_irradiance.rgb;
+						}
+					}
+
+					radiance += indirect;
+					local += indirect * radiance_cache_local_share(P);
 				#endif
+				}
 
 				store_ray(pos, float4(radiance * glass + optical_inscatter_lit(origin, dir, t, radiance_cache_fog_ambient(), radiance_cache_data.radiance_cache_sun_radiance.rgb, normalize(radiance_cache_data.radiance_cache_sun_direction.xyz), true, emitter_random(hit_index, uint(radiance_cache_data.radiance_cache_frame), 1u).x), t), local * glass);
 			}

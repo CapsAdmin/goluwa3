@@ -1,6 +1,7 @@
 local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local radiance_cache = import("goluwa/render3d/raytraced/radiance_cache.lua")
+local world_cache = import("goluwa/render3d/raytraced/world_cache.lua")
 local radiance = import("goluwa/render3d/raytraced/radiance.lua")
 local gi = {}
 gi.MODES = {none = 0, radiance_cache = 1}
@@ -63,6 +64,7 @@ function gi.GetDebugOverlayTexture()
 end
 
 function gi.ResetHistory()
+	world_cache.ResetHistory()
 	radiance_cache.ResetHistory()
 	radiance.ResetHistory()
 end
