@@ -216,14 +216,6 @@ function RayTracingPipeline:Wait()
 
 	self.keep = nil
 	local ptr = self.ptr
-	local get_handle_size = device:TryGetExtension("vkGetRayTracingShaderGroupHandleSizeKHR")
-	local handle_size = get_handle_size and get_handle_size(device.ptr[0]) or 32
-	local get_handles = device:GetExtension("vkGetRayTracingShaderGroupHandlesKHR")
-	local handles = ffi.new("uint8_t[?]", handle_size * group_count)
-	vulkan.assert(
-		get_handles(device.ptr[0], ptr[0], 0, group_count, handle_size * group_count, handles),
-		"failed to get ray tracing shader group handles"
-	)
 	local props = vulkan.vk.s.PhysicalDeviceRayTracingPipelinePropertiesKHR()
 	props.sType = 1000347001
 	props.pNext = nil
@@ -231,6 +223,13 @@ function RayTracingPipeline:Wait()
 	pd2.sType = 1000059001
 	pd2.pNext = props
 	vulkan.lib.vkGetPhysicalDeviceProperties2(device.physical_device.ptr[0], pd2)
+	local handle_size = props.shaderGroupHandleSize
+	local get_handles = device:GetExtension("vkGetRayTracingShaderGroupHandlesKHR")
+	local handles = ffi.new("uint8_t[?]", handle_size * group_count)
+	vulkan.assert(
+		get_handles(device.ptr[0], ptr[0], 0, group_count, handle_size * group_count, handles),
+		"failed to get ray tracing shader group handles"
+	)
 	local base_align = props.shaderGroupBaseAlignment
 	local record_stride = (base_align + 63) & ~63
 	local total_size = record_stride * group_count
