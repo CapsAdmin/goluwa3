@@ -480,6 +480,7 @@ local function pass_update()
 				float indirect_held = indirect_kept;
 				float old_signal = asfloat(WORLD_CACHE_W(base + WORLD_CACHE_SIGNAL));
 				uint change_frame = WORLD_CACHE_W(base + WORLD_CACHE_CHANGE_FRAME);
+				uint change_reach = WORLD_CACHE_W(base + WORLD_CACHE_CHANGE_REACH);
 				float step = abs(signal - old_signal) / max(max(signal, old_signal), 1e-12);
 
 				if (gi_data.world_cache_light_change == 0) {
@@ -489,6 +490,7 @@ local function pass_update()
 				}
 
 				bool forget = false;
+				float forget_samples = 4.0;
 
 				// the sun changed: what the cell holds from before it is of another lighting, and what it reads until the cells around it have settled is in part
 				if (change_frame < uint(max(gi_data.light_jump_frame, 0))) {
@@ -496,10 +498,12 @@ local function pass_update()
 					direct_kept = 0.0;
 					indirect_kept = 0.0;
 					change_frame = frame;
+					change_reach = 0u;
 				} else if (change_frame < uint(max(gi_data.light_change_frame + GI_LIGHT_CHANGE_SETTLE, 0))) {
 					direct_kept = min(direct_kept, 1.0);
 					indirect_kept = min(indirect_kept, 1.0);
 					change_frame = frame;
+					change_reach = 0u;
 				}
 
 				// a lamp or the sun changed what it gives this point: the light kept is of the old lighting. a small step keeps a part of it
@@ -508,10 +512,13 @@ local function pass_update()
 					direct_kept *= keep;
 					indirect_kept = min(indirect_kept, lerp(4.0, indirect_kept, keep));
 					change_frame = frame;
-				} else if (world_cache_seen_change > change_frame && world_cache_seen_change <= frame) {
-					// a cell this one's ray landed on changed and this one has not answered that yet: its bounced light is of the old lighting too. the change's own frame is passed on, so a change is answered once by each cell it reaches
+					change_reach = WORLD_CACHE_CHANGE_REACH_MAX;
+				} else if (world_cache_seen_change > change_frame && world_cache_seen_change <= frame && frame - world_cache_seen_change < WORLD_CACHE_CHANGE_SETTLE && (frame - change_frame >= WORLD_CACHE_CHANGE_SETTLE || world_cache_seen_reach > change_reach)) {
+					// a cell this one's ray landed on changed and this one has not answered that yet: its bounced light is of the old lighting too. the change's own frame is passed on, so a change is answered once by each cell it reaches. one that reaches it from further away than the change it is still settling from asks for less than it already does
 					forget = true;
 					change_frame = world_cache_seen_change;
+					change_reach = world_cache_seen_reach - 1u;
+					forget_samples = 4.0 * exp2(float(WORLD_CACHE_CHANGE_REACH_MAX - world_cache_seen_reach));
 				}
 
 				// the emitter this sample took its light from changed (it flickers, moves or was switched): known only through the sample, so it is answered after it as well
@@ -520,10 +527,17 @@ local function pass_update()
 				if (forget_direct) {
 					forget = true;
 					change_frame = frame;
+					change_reach = WORLD_CACHE_CHANGE_REACH_MAX;
+				}
+
+				// what the cell reads keeps changing while the cells around it take the change in, and a sample taken meanwhile is of a lighting in between: until they have, it keeps as few as when it answered
+				if (gi_data.world_cache_light_change != 0 && frame - change_frame < WORLD_CACHE_CHANGE_SETTLE) {
+					indirect_kept = min(indirect_kept, 4.0 * exp2(float(WORLD_CACHE_CHANGE_REACH_MAX - min(change_reach + 1u, WORLD_CACHE_CHANGE_REACH_MAX))));
 				}
 
 				WORLD_CACHE_W(base + WORLD_CACHE_SIGNAL) = asuint(signal);
 				WORLD_CACHE_W(base + WORLD_CACHE_CHANGE_FRAME) = change_frame;
+				WORLD_CACHE_W(base + WORLD_CACHE_CHANGE_REACH) = change_reach;
 				// a cell sampled once in several frames keeps fewer samples, so its light is never older than the history in frames
 				float share = world_cache_share(WORLD_CACHE_W(base + WORLD_CACHE_DEPTH), frame, world_cache_pass_data.budget);
 				float direct_samples = min(direct_kept + 1.0, max(gi_data.world_cache_direct_history * share, 6.0));
@@ -540,7 +554,7 @@ local function pass_update()
 				// where the cell forgot, the long average holds the old lighting for as long: it starts over with the cell
 				if (forget || indirect_kept < indirect_held) {
 					steady = indirect;
-					steady_samples = min(steady_samples, forget ? min(indirect_samples, 4.0) : indirect_samples);
+					steady_samples = min(steady_samples, forget ? min(indirect_samples, forget_samples) : indirect_samples);
 				}
 
 				WORLD_CACHE_W(base + WORLD_CACHE_STEADY) = asuint(steady.x);
@@ -555,7 +569,7 @@ local function pass_update()
 				WORLD_CACHE_W(base + WORLD_CACHE_INDIRECT + 1u) = asuint(indirect.y);
 				WORLD_CACHE_W(base + WORLD_CACHE_INDIRECT + 2u) = asuint(indirect.z);
 				// the sample that found the change counts as any other, the ones after it count for more: weighing it up would favour the rays that land on what changes, which is where the light is
-				WORLD_CACHE_W(base + WORLD_CACHE_INDIRECT + 3u) = asuint(forget ? min(indirect_samples, 4.0) : indirect_samples);
+				WORLD_CACHE_W(base + WORLD_CACHE_INDIRECT + 3u) = asuint(forget ? min(indirect_samples, forget_samples) : indirect_samples);
 			}
 		]],
 	}

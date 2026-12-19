@@ -7,7 +7,7 @@ local commands = import("goluwa/cli/commands.lua")
 local quality = import("goluwa/render3d/core/quality.lua")
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local world_cache = {}
-world_cache.ENTRY_WORDS = 22
+world_cache.ENTRY_WORDS = 23
 world_cache.BUCKET = 8
 world_cache.MAX_LEVEL = 20
 world_cache.LIST_HEADER_WORDS = 10
@@ -223,6 +223,11 @@ function world_cache.GetGLSL()
 		// the bounced light averaged over several times as many samples: what a reader with no denoiser of its own shows as it is
 		#define WORLD_CACHE_STEADY 18u
 		#define WORLD_CACHE_STEADY_HISTORY 6.0
+		// how many more cells the cell's last change is passed on through. each cell further from the change keeps twice the samples of the one before it, as each bounce carries less of it: a change handed on whole from reader to reader crosses the scene, and a lamp that moves in one room keeps every other room forgetting
+		#define WORLD_CACHE_CHANGE_REACH 22u
+		#define WORLD_CACHE_CHANGE_REACH_MAX 5u
+		// the frames the cells around a change take to hand it on bounce by bounce
+		#define WORLD_CACHE_CHANGE_SETTLE 40u
 		#define WORLD_CACHE_REPLACE_AGE 8u
 		// a cell this deep is read by cells nothing on screen reads, it makes no new cells
 		#define WORLD_CACHE_MAX_DEPTH 3u
@@ -314,6 +319,7 @@ function world_cache.GetGLSL()
 
 			WORLD_CACHE_W(base + WORLD_CACHE_SIGNAL) = 0u;
 			WORLD_CACHE_W(base + WORLD_CACHE_CHANGE_FRAME) = 0u;
+			WORLD_CACHE_W(base + WORLD_CACHE_CHANGE_REACH) = 0u;
 			WORLD_CACHE_W(base + WORLD_CACHE_CLAIM_FRAME) = 0u;
 			return stale;
 		}
@@ -357,8 +363,9 @@ function world_cache.GetLookupGLSL(mask)
 	return [[
 		#ifndef WORLD_CACHE_LOOKUP_GLSL
 		#define WORLD_CACHE_LOOKUP_GLSL
-		// the latest change of light among the cells read so far
+		// the latest change of light among the cells read so far that is still passed on, and how far it has left to go
 		static uint world_cache_seen_change = 0u;
+		static uint world_cache_seen_reach = 0u;
 
 		bool world_cache_visible(float3 a, float3 b) {
 			float3 d = b - a;
@@ -422,7 +429,10 @@ function world_cache.GetLookupGLSL(mask)
 					indirect = float3(0.0);
 				}
 
-				world_cache_seen_change = max(world_cache_seen_change, WORLD_CACHE_W(base + WORLD_CACHE_CHANGE_FRAME));
+				if (WORLD_CACHE_W(base + WORLD_CACHE_CHANGE_REACH) > 0u && WORLD_CACHE_W(base + WORLD_CACHE_CHANGE_FRAME) > world_cache_seen_change) {
+					world_cache_seen_change = WORLD_CACHE_W(base + WORLD_CACHE_CHANGE_FRAME);
+					world_cache_seen_reach = WORLD_CACHE_W(base + WORLD_CACHE_CHANGE_REACH);
+				}
 
 				if (!reads_only) {
 					uint frame = uint(gi_data.world_cache_frame);
