@@ -48,4 +48,4 @@ Visuals with `InSceneBVH = false` are drawn but not traced; `RaysOnly` visuals a
 
 - `test/tests/render3d/scene_store.lua` (rows, TLAS, LOD, skinned refit) and `scene_cull.lua` (cull against a cpu reference, including shadow cascades).
 - `draw.ReadBackCull(kind)` / `draw.ReadBackShadowCull` copy the last cull to the host and stall (tests and debugging only). `r_scene_draw_debug` feeds the CULLING tab; `scene_draw_dump` lists drawn rows.
-- `radiance_cache_debug_scene albedo` shows what rays see. `rt_build` is the gpu scope of the update and build.
+- `rt_build` is the gpu scope of the update and build.
