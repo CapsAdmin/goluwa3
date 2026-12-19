@@ -12,6 +12,18 @@ return {
 			rot = Quat(-0.301764, -0.581593, -0.245674, 0.714375),
 			time = 1797649200.0000,
 		},
+		["emitter room fog leak"] = {
+			anchor = "emitter_room",
+			climate = {ground_fog_visibility = 135},
+			ev = 5,
+			fov = 1.5707963267949,
+			latitude = 21.177770,
+			longitude = 106.070245,
+			note = "the sealed room's light shows in the fog outside it",
+			pos = Vec3(14.534675, 12.283478, -17.938865),
+			rot = Quat(0.053687, -0.939459, -0.173453, -0.290601),
+			time = 1797623488.4242,
+		},
 		["emitter room night"] = {
 			ev = 9.961541280921988,
 			fov = 0.820439812679679,
