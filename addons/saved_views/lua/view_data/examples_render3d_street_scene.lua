@@ -1,6 +1,20 @@
 return {
 	scene = "examples/render3d/street_scene",
 	views = {
+		["fog glow around camera"] = {
+			climate = {
+				ground_fog_visibility = 30,
+				wind = Vec3(2, 0, 0.6),
+			},
+			ev = 5.000,
+			fov = 1.5707963267949,
+			latitude = -37.107746,
+			longitude = 106.070245,
+			note = "night fog lit around the camera from nowhere",
+			pos = Vec3(-47.471035, 1.214111, 40.539537),
+			rot = Quat(0.068915, -0.364371, 0.027050, 0.928307),
+			time = 1797623430.0516,
+		},
 		["fog moving emitters"] = {
 			climate = {
 				ground_fog_visibility = 30,
