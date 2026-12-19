@@ -288,6 +288,10 @@ function scene_hits.GetGLSL(block_name, shared)
 		#ifndef SCENE_HIT_MASK
 		#define SCENE_HIT_MASK 0xFF
 		#endif
+		#ifndef SCENE_HIT_WORLD_CACHE_STEADY
+		#define SCENE_HIT_WORLD_CACHE_STEADY false
+		#endif
+
 		#ifndef SCENE_HIT_WORLD_CACHE_DEPTH
 		#define SCENE_HIT_WORLD_CACHE_DEPTH 0u
 		#endif
@@ -510,7 +514,9 @@ function scene_hits.GetGLSL(block_name, shared)
 				for (int side = 0; side < (transmission > 0.0 ? 2 : 1); side++) {
 					float3 direct;
 					float3 indirect;
+					world_cache_steady = SCENE_HIT_WORLD_CACHE_STEADY;
 					world_cache_irradiance(P, side == 0 ? hit_N : -hit_N, side == 0 ? surface : back_surface, float4(scene_hit_random(P, 0x61 + side), scene_hit_random(P, 0x63 + side), scene_hit_random(P, 0x65 + side), scene_hit_random(P, 0x67 + side)), SCENE_HIT_WORLD_CACHE_DEPTH, direct, indirect);
+					world_cache_steady = false;
 					// a smooth surface sends the light of a lamp or the sun one way, not to whoever looks: only its rough share of that light is the cell's to give
 					radiance += side == 0 ? hit_brdf_ambient_diffuse(brdf) * (direct + indirect) + brdf.specular_albedo * (direct * sqrt(brdf.alpha) + indirect) : transmitted * (direct + indirect);
 				}
@@ -672,7 +678,11 @@ function scene_hits.GetGLSL(block_name, shared)
 				for (int side = 0; side < (transmission > 0.0 ? 2 : 1); side++) {
 					float3 direct;
 					float3 indirect;
-					world_cache_irradiance(P, side == 0 ? hit_N : -hit_N, side == 0 ? surface : back_surface, float4(scene_hit_random(P, 0x61 + side), scene_hit_random(P, 0x63 + side), scene_hit_random(P, 0x65 + side), scene_hit_random(P, 0x67 + side)), SCENE_HIT_WORLD_CACHE_DEPTH, direct, indirect);
+					// a mirror shows each cell as it is: its long average, picked from twice as far around the hit, where a diffuse ray's own averaging hides the cells' noise
+					world_cache_steady = SCENE_HIT_WORLD_CACHE_STEADY;
+					float cell_spread = SCENE_HIT_WORLD_CACHE_STEADY ? 2.0 : 1.0;
+					world_cache_irradiance(P, side == 0 ? hit_N : -hit_N, side == 0 ? surface : back_surface, float4((scene_hit_random(P, 0x61 + side) - 0.5) * cell_spread + 0.5, (scene_hit_random(P, 0x63 + side) - 0.5) * cell_spread + 0.5, scene_hit_random(P, 0x65 + side), scene_hit_random(P, 0x67 + side)), SCENE_HIT_WORLD_CACHE_DEPTH, direct, indirect);
+					world_cache_steady = false;
 					radiance += (side == 0 ? hit_brdf_ambient_diffuse(brdf) + brdf.specular_albedo : transmitted) * indirect;
 				}
 

@@ -879,7 +879,7 @@ local RESOLVE_GLSL = [[
 		return s;
 	}
 ]]
-local TRACE_GLSL = "#define SCENE_HIT_SKY_RAYS 1\nstatic bool radiance_hit_emission = true;\n#define SCENE_HIT_EMISSION radiance_hit_emission\nstatic bool radiance_hit_bounce = true;\n#define SCENE_HIT_BOUNCE radiance_hit_bounce\nstatic bool radiance_hit_world_cache = false;\n#define SCENE_HIT_WORLD_CACHE radiance_hit_world_cache\nstatic bool radiance_hit_world_cache_indirect = false;\n#define SCENE_HIT_WORLD_CACHE_INDIRECT radiance_hit_world_cache_indirect\n" .. NO_DECALS_GLSL .. glsl_common.GetConstantsGLSL() .. render3d.GetEmissiveGLSL() .. glsl_common.GetBlueNoiseGLSL() .. SURFACE_GLSL .. ibl.GetEnvironmentGLSLCode() .. post_source.GetPreExposureGLSL("restir_data") .. atmosphere.GetGLSLDefines("restir_data", "restir_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. scene_hits.GetGLSL("restir_data") .. [[
+local TRACE_GLSL = "#define SCENE_HIT_SKY_RAYS 1\nstatic bool radiance_hit_emission = true;\n#define SCENE_HIT_EMISSION radiance_hit_emission\nstatic bool radiance_hit_bounce = true;\n#define SCENE_HIT_BOUNCE radiance_hit_bounce\nstatic bool radiance_hit_world_cache = false;\n#define SCENE_HIT_WORLD_CACHE radiance_hit_world_cache\nstatic bool radiance_hit_world_cache_indirect = false;\n#define SCENE_HIT_WORLD_CACHE_INDIRECT radiance_hit_world_cache_indirect\nstatic bool radiance_hit_world_cache_steady = false;\n#define SCENE_HIT_WORLD_CACHE_STEADY radiance_hit_world_cache_steady\n" .. NO_DECALS_GLSL .. glsl_common.GetConstantsGLSL() .. render3d.GetEmissiveGLSL() .. glsl_common.GetBlueNoiseGLSL() .. SURFACE_GLSL .. ibl.GetEnvironmentGLSLCode() .. post_source.GetPreExposureGLSL("restir_data") .. atmosphere.GetGLSLDefines("restir_data", "restir_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. scene_hits.GetGLSL("restir_data") .. [[
 			float3 restir_cosine_direction(float3 N, float2 xi) {
 				float3 up = abs(N.y) < 0.999 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0);
 				float3 T = normalize(cross(up, N));
@@ -3411,6 +3411,7 @@ local function pass_reflection_trace()
 				// a rough reflection cannot tell a cell's light from the light shaded at the hit itself, a mirror can: it takes only the bounced light from the cell
 				radiance_hit_world_cache = specular.roughness > lerp(0.12, 0.3, restir_random(pos, 0x57u));
 				radiance_hit_world_cache_indirect = true;
+				radiance_hit_world_cache_steady = true;
 				float t = SCENE_HIT_MAX_DISTANCE;
 				uint instance = 0u;
 				uint primitive = 0u;
