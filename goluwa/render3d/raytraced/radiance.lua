@@ -237,6 +237,8 @@ pvars.EndGroup()
 do
 	local LIGHT_CHANGE_FRAMES = 60
 	local LIGHT_CHANGE_HISTORY = 4
+	local LIGHT_JUMP = 0.5
+	local jump_frame = -1
 	local last_frame = -1
 	local cap = math.huge
 	local fast_until = -1
@@ -259,6 +261,17 @@ do
 		local stopped = last_sun and
 			last_sun.illuminance == illuminance and
 			last_sun.direction == direction
+
+		-- a change this large in one frame is a cut (the time of day was set, the sun switched off), not a sun that moves
+		if
+			last_sun and
+			math.abs(illuminance - last_sun.illuminance) / math.max(illuminance, last_sun.illuminance, 1e-3) + (
+					direction - last_sun.direction
+				):GetLength() > LIGHT_JUMP
+		then
+			jump_frame = frame
+		end
+
 		last_sun = last_sun or {}
 		last_sun.illuminance = illuminance
 		last_sun.direction = direction:Copy()
@@ -282,6 +295,18 @@ do
 
 		cap = frame <= fast_until and LIGHT_CHANGE_HISTORY or math.huge
 		return cap
+	end
+
+	-- the frame the sun or moon last changed by enough to count, for the caches: what they hold from before it is of another lighting
+	function radiance.GetLightChangeFrame()
+		radiance.GetHistoryCap()
+		return fast_until - LIGHT_CHANGE_FRAMES
+	end
+
+	-- the frame of the last cut in the sun's light: nothing a cache holds from before it is worth showing
+	function radiance.GetLightJumpFrame()
+		radiance.GetHistoryCap()
+		return jump_frame
 	end
 end
 

@@ -202,7 +202,8 @@ function world_cache.GetGLSL()
 		#ifndef WORLD_CACHE_GLSL
 		#define WORLD_CACHE_GLSL
 		struct WorldCacheWords_t { uint w[]; }; typealias WorldCacheWords = Ptr<WorldCacheWords_t>;
-		#define WORLD_CACHE_W(i) WorldCacheWords(radiance_cache_data.world_cache_address).w[i]
+		#define WORLD_CACHE_W(i) WorldCacheWords(gi_data.world_cache_address).w[i]
+		#define GI_LIGHT_CHANGE_SETTLE 60
 		#define WORLD_CACHE_NONE 0xFFFFFFFFu
 		#define WORLD_CACHE_ENTRY ]] .. world_cache.ENTRY_WORDS .. [[u
 		#define WORLD_CACHE_BUCKET ]] .. world_cache.BUCKET .. [[u
@@ -404,10 +405,18 @@ function world_cache.GetLookupGLSL(mask)
 				}
 
 				bool found = world_cache_read(slot, direct, indirect);
+
+				// the sun's light was cut and the cell has not been sampled since: what it holds is of the old lighting, and a reader that keeps little history takes all of it
+				if (WORLD_CACHE_W(base + WORLD_CACHE_CHANGE_FRAME) < uint(max(gi_data.light_jump_frame, 0))) {
+					found = false;
+					direct = float3(0.0);
+					indirect = float3(0.0);
+				}
+
 				world_cache_seen_change = max(world_cache_seen_change, WORLD_CACHE_W(base + WORLD_CACHE_CHANGE_FRAME));
 
 				if (!reads_only) {
-					uint frame = uint(radiance_cache_data.world_cache_frame);
+					uint frame = uint(gi_data.world_cache_frame);
 
 					if (WORLD_CACHE_W(base + WORLD_CACHE_REQUEST_FRAME) != frame) {
 						WORLD_CACHE_W(base + WORLD_CACHE_REQUEST_FRAME) = frame;

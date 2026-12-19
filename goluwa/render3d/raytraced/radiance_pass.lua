@@ -2502,7 +2502,7 @@ local function pass_temporal()
 						float h_target = luminance(h.L) * h_cosine;
 
 						// a sample keeps the light it was found with, and the bounces keep growing for a while after a light changed: the reservoirs stay fresh through all of it, the denoiser does the averaging
-						if (light_changed) h_M = min(h_M, 1.0);
+						if (light_changed || restir_data.history_cap < 1e9) h_M = min(h_M, 1.0);
 						float h_jacobian = restir_jacobian(h, P, h_receiver);
 
 						// on a frame without a new sample the reservoir and the receiver it was found from are kept as they are, so the next traced frame reconnects it once against a new sample to weigh it by. reconnecting it every frame without one lets the receiver's jitter multiply into W unchecked (dots at creases)

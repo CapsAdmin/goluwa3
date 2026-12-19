@@ -473,17 +473,25 @@ local function pass_update()
 				world_cache_read(id, old_direct, old_indirect);
 				float direct_kept = asfloat(WORLD_CACHE_W(base + WORLD_CACHE_DIRECT + 3u));
 				float indirect_kept = asfloat(WORLD_CACHE_W(base + WORLD_CACHE_INDIRECT + 3u));
+				float indirect_held = indirect_kept;
 				float old_signal = asfloat(WORLD_CACHE_W(base + WORLD_CACHE_SIGNAL));
 				uint change_frame = WORLD_CACHE_W(base + WORLD_CACHE_CHANGE_FRAME);
 				float step = abs(signal - old_signal) / max(max(signal, old_signal), 1e-12);
 
-				if (radiance_cache_data.world_cache_light_change == 0) {
+				if (gi_data.world_cache_light_change == 0) {
 					step = 0.0;
 					emitter_change = 0.0;
 					world_cache_seen_change = 0u;
 				}
 
 				bool forget = false;
+
+				// the sun changed: what the cell holds from before it is of another lighting, and what it reads until the cells around it have settled is in part
+				if (change_frame < uint(max(gi_data.light_change_frame + GI_LIGHT_CHANGE_SETTLE, 0))) {
+					direct_kept = min(direct_kept, 1.0);
+					indirect_kept = min(indirect_kept, 1.0);
+					change_frame = frame;
+				}
 
 				// a lamp or the sun changed what it gives this point: the light kept is of the old lighting. a small step keeps a part of it
 				if (direct_kept > 0.0 && step > 0.02) {

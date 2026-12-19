@@ -212,14 +212,17 @@ function air_cache.GetSampleGLSL()
 						if (air_grid_unreachable_from(P, sky_distance, centre)) continue;
 
 						// a cell behind a wall is not this point's air: the air grid's march says so where it covers both, a ray where it does not
-						float fraction = radiance_cache_probe_grid_fraction(P, float3(0.0), centre, grid_start);
+						float fraction = air_grid_segment_from(P, float3(0.0), centre, gi_data.air_grid_probe_visibility != 0, grid_start);
 
-						if (fraction < 0.0 ? radiance_cache_data.radiance_cache_rt_ready != 0 && radiance_cache_probe_hidden(P, centre) : fraction <= 1.0) continue;
+						if (fraction < 0.0 ? gi_hidden(P, centre) : fraction <= 1.0) continue;
 					}
 
-					float now = float(radiance_cache_data.radiance_cache_frame & 0xFFFF);
+					float now = float(gi_data.frame & 0xFFFF);
 
 					if (AIR_CACHE_W(word + AIR_CACHE_REQUEST) != now) AIR_CACHE_W(word + AIR_CACHE_REQUEST) = now;
+
+					// not sampled since the sun's light was cut
+					if (AIR_CACHE_W(word + AIR_CACHE_CHANGE_FRAME) < float(gi_data.light_jump_frame)) continue;
 
 					surfaces += w * float3(AIR_CACHE_W(word), AIR_CACHE_W(word + 1u), AIR_CACHE_W(word + 2u));
 					sky += w * float3(AIR_CACHE_W(word + AIR_CACHE_SKY), AIR_CACHE_W(word + AIR_CACHE_SKY + 1u), AIR_CACHE_W(word + AIR_CACHE_SKY + 2u));
