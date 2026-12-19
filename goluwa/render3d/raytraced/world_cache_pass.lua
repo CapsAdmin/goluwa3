@@ -370,7 +370,8 @@ local function pass_update()
 					float weight = emitter_pick_sample(id, frame, P, N, 0.05 * world_cache_pass_data.view_scale, emitter, point);
 					float3 light = emitter_light(emitter, point, P, N, weight, dir, dist);
 
-					if (weight > 0.0) emitter_change = emitter_power_change(emitter, P);
+					// the pick carries its candidate's number above the emitter's
+					if (weight > 0.0) emitter_change = emitter_power_change(int(uint(emitter) & 0x03FFFFFFu), P);
 
 					float NoL = dot(N, dir);
 
