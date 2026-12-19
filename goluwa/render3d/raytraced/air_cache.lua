@@ -5,14 +5,9 @@ local system = import("goluwa/system.lua")
 local air_cache = {}
 air_cache.LEVELS = 5
 air_cache.SIZE = 32
-air_cache.CELL_WORDS = 12
+air_cache.CELL_WORDS = 20
 air_cache.CELLS = air_cache.LEVELS * air_cache.SIZE ^ 3
 pvars.StartGroup("Lighting", "Air cache", {store = false, prefix = "air_cache_"})
-air_cache.enabled = pvars.Setup2{
-	key = "air_cache",
-	default = true,
-	help = "the light arriving at points in the air from the surfaces around them and from the sky, kept in cells around the camera: what fog, particles, water and glass take as their ambient light. off: they take it from the probes",
-}
 air_cache.cell = pvars.Setup2{
 	key = "air_cache_cell",
 	default = 0.5,
@@ -151,13 +146,17 @@ function air_cache.GetGLSL()
 		#define AIR_CACHE_REQUEST 8u
 		// where the light comes from: the mean of the rays' directions times their luminance
 		#define AIR_CACHE_TOWARD 9u
+		#define AIR_CACHE_SEEN_CHANGE 12u
+		#define AIR_CACHE_CHANGE_FRAME 13u
+		// the mean radiance arriving that the surfaces' part leaves out, for what the fog hands on to the surfaces: the emitters' own light where the fog samples them itself, and the light the fog around scattered here
+		#define AIR_CACHE_UNSEEN 14u
 
 		bool air_cache_available() {
-			return radiance_cache_data.air_cache_address != 0ul;
+			return gi_data.air_cache_address != 0ul;
 		}
 
 		float air_cache_cell_size(int level) {
-			return radiance_cache_data.air_cache_cell * float(1 << level);
+			return gi_data.air_cache_cell * float(1 << level);
 		}
 
 		uint air_cache_word(int level, int3 c) {
@@ -248,11 +247,33 @@ function air_cache.GetSampleGLSL()
 			return false;
 		}
 
+		// all the local light arriving at a point in the air, as mean radiance: the nearest cell of the finest level that has one, with no visibility test. for the fog along a gi ray, which is too many lookups for the test
+		float3 air_cache_fluence(float3 P) {
+			if (!air_cache_available()) return float3(0.0);
+
+			for (int level = 0; level < AIR_CACHE_LEVELS; level++) {
+				int3 cell = int3(floor(P / air_cache_cell_size(level)));
+				int3 base = int3(gi_data.air_cache_base[level].xyz);
+
+				if (any((cell < base)) || any((cell >= base + AIR_CACHE_SIZE))) continue;
+
+				uint word = air_cache_word(level, cell);
+
+				if (!(AIR_CACHE_W(word + AIR_CACHE_SAMPLES) > 0.0)) continue;
+
+				if (AIR_CACHE_W(word + AIR_CACHE_CHANGE_FRAME) < float(gi_data.light_jump_frame)) return float3(0.0);
+
+				return float3(AIR_CACHE_W(word), AIR_CACHE_W(word + 1u), AIR_CACHE_W(word + 2u)) + float3(AIR_CACHE_W(word + AIR_CACHE_UNSEEN), AIR_CACHE_W(word + AIR_CACHE_UNSEEN + 1u), AIR_CACHE_W(word + AIR_CACHE_UNSEEN + 2u));
+			}
+
+			return float3(0.0);
+		}
+
 		// whether the cells reach P at all
 		bool air_cache_covers(float3 P) {
 			if (!air_cache_available()) return false;
 
-			float3 g = P / air_cache_cell_size(AIR_CACHE_LEVELS - 1) - 0.5 - radiance_cache_data.air_cache_base[AIR_CACHE_LEVELS - 1].xyz;
+			float3 g = P / air_cache_cell_size(AIR_CACHE_LEVELS - 1) - 0.5 - gi_data.air_cache_base[AIR_CACHE_LEVELS - 1].xyz;
 			return all((g >= float3(0.0))) && all((g < float3(AIR_CACHE_SIZE - 1)));
 		}
 

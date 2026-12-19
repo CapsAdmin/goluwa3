@@ -250,6 +250,21 @@ function scene_hits.GetGLSL(block_name, shared)
 		) .. glsl_common.GetHashGLSL() .. media.GetTransmissionPhaseGLSL() .. caustics.GetHitGLSL() .. [[
 		#define SCENE_HIT_MAX_DISTANCE (]] .. block_name .. [[.hit_max_distance)
 
+		// the light of the lamps and surfaces around that the fog along a gi ray scatters into it (optical_inscatter_lit has the sky's and the sun's part): what the fog takes from the ray it gives back as the light all around it, or a foggy room loses the light its fog scatters. one of the ray's three segments, picked by segment_pick, lit by the air cache at its middle. a ray that hit nothing takes the fog near it
+		float3 gi_fog_local_inscatter(float3 origin, float3 dir, bool hit, float t, float segment_pick) {
+			if (get_optical_header().y + get_optical_header().z == 0 || !air_cache_available()) return float3(0.0);
+
+			float reach = hit ? t : 64.0 * gi_data.view_scale;
+			int k = min(int(clamp(segment_pick, 0.0, 1.0) * 3.0), 2);
+			float3 light = air_cache_fluence(origin + dir * (reach * (float(k) + 0.5) / 3.0));
+
+			if (!(dot(light, light) > 0.0)) return float3(0.0);
+
+			float3 picked = float3(0.0);
+			picked[k] = 3.0;
+			return light * optical_inscatter(origin, dir, reach, float3(1.0), picked, float3(0.0), float3(0.0, 1.0, 0.0), float3(0.0), true);
+		}
+
 		#ifdef DEVICE_OPACITY_MICROMAP
 		#define SCENE_HIT_COARSE_ALPHA ray_flag_force_opacity_micromap_2_state()
 		#else
@@ -702,9 +717,10 @@ function scene_hits.GetGLSL(block_name, shared)
 
 			if (fog_hit) {
 				float3 fog_origin = get_atmosphere_camera_origin(origin);
-				float3 fog_ambient = radiance_cache_fog_ambient();
+				float3 fog_ambient = gi_fog_ambient();
 				float3 fog_sun = ATMOSPHERE_SUN_ILLUMINANCE * SUN_COLOR * sample_transmittance_lut(fog_origin, ATMOSPHERE_SKY_SUN_DIRECTION) * ATMOSPHERE_FOG_RAY_STRENGTH;
 				radiance += optical_inscatter_lit(origin, dir, hit_t, fog_ambient, fog_sun, ATMOSPHERE_SKY_SUN_DIRECTION, true, segment_pick);
+				radiance += gi_fog_local_inscatter(origin, dir, true, hit_t, segment_pick < 0.0 ? 0.5 : segment_pick);
 			}
 
 			return radiance;

@@ -399,12 +399,14 @@ local function pass_update()
 
 				if (air_grid_ray_crosses_wall(P, N, N, 0.5 * world_cache_pass_data.view_scale, dir, hit ? t : SCENE_HIT_MAX_DISTANCE)) return float3(0.0);
 
-				float3 L = hit ? shade_scene_hit(P, dir, 1.0, t, instance, primitive, barycentrics) : radiance_cache_sky(dir);
+				float3 L = hit ? shade_scene_hit(P, dir, 1.0, t, instance, primitive, barycentrics) : gi_sky(dir);
 
 				if (world_cache_pass_data.optical_tint != 0) {
 					L *= get_optical_tint(P, dir, hit ? t : SCENE_HIT_MAX_DISTANCE, hit);
 
-					if (hit) L += optical_inscatter_lit(P, dir, t, radiance_cache_fog_ambient(), radiance_cache_data.radiance_cache_sun_radiance.rgb, normalize(radiance_cache_data.radiance_cache_sun_direction.xyz), true, u.z);
+					if (hit) L += optical_inscatter_lit(P, dir, t, gi_fog_ambient(), gi_data.sun_radiance.rgb, normalize(gi_data.sun_direction.xyz), true, u.z);
+
+					L += gi_fog_local_inscatter(P, dir, hit, t, u.z);
 				}
 
 				return L;
@@ -649,7 +651,9 @@ local function pass_air()
 				float sky_visibility = 0.0;
 				float counted = 0.0;
 				float3 toward = float3(0.0);
-				int rays = radiance_cache_data.air_cache_rays;
+				float3 unseen = float3(0.0);
+				int rays = gi_data.air_cache_rays;
+				world_cache_seen_change = 0u;
 
 				for (int ray = 0; ray < rays; ray++) {
 					float4 u = emitter_random(id, frame, 0x71u + uint(ray));
@@ -678,6 +682,13 @@ local function pass_air()
 
 					if (any(isnan(L)) || any(isinf(L))) continue;
 
+					// the fog's own light on its way here: each update hands it on one scattering further
+					if (world_cache_pass_data.optical_tint != 0) {
+						float3 scattered = gi_fog_local_inscatter(P, dir, hit, t, u.z);
+
+						if (!any(isnan(scattered)) && !any(isinf(scattered))) unseen += scattered;
+					}
+
 					toward += dir * luminance(L);
 
 					if (hit) {
@@ -691,8 +702,8 @@ local function pass_air()
 
 				float n = 1.0 / counted;
 
-				// one emitter sample, its light spread over the sphere of directions
-				if (world_cache_pass_data.air_emitters != 0 && radiance_cache_data.radiance_cache_emitter_count > 0) {
+				// one emitter sample, its light spread over the sphere of directions. where the fog samples the emitters itself it is kept apart from what the media read
+				if (gi_data.emitter_count > 0) {
 					float3 dir;
 					float dist;
 					int emitter;
@@ -704,19 +715,50 @@ local function pass_air()
 						if (world_cache_pass_data.light_transmittance != 0) light *= get_light_transmittance(P, dir, dist, 0.0, true, false);
 
 						light /= 4.0 * 3.14159265359 * n;
-						surfaces += light;
-						toward += dir * luminance(light);
+
+						if (world_cache_pass_data.air_emitters != 0) {
+							surfaces += light;
+							toward += dir * luminance(light);
+						} else {
+							unseen += light;
+						}
 					}
 				}
 
-				float samples = min(kept + 1.0, radiance_cache_data.air_cache_history);
-				float blend = 1.0 / samples;
+				float seen_change = AIR_CACHE_OWN(word + AIR_CACHE_SEEN_CHANGE);
+				float change_frame = AIR_CACHE_OWN(word + AIR_CACHE_CHANGE_FRAME);
+
+				if (!(kept > 0.0)) {
+					seen_change = float(world_cache_seen_change);
+					change_frame = float(frame);
+				}
+
+				// a surface its rays landed on changed its light (a lamp switched, a door opened)
+				if (float(world_cache_seen_change) > seen_change) {
+					kept = min(kept, 4.0);
+					seen_change = float(world_cache_seen_change);
+				}
+
+				// the sun changed: the cell keeps nothing from before it, light a thousand times brighter than the night's stays visible through any average. the surfaces take a while to settle, so it follows them until they have
+				if (change_frame < float(gi_data.light_change_frame + GI_LIGHT_CHANGE_SETTLE)) {
+					kept = min(kept, 1.0);
+					change_frame = float(frame);
+				}
+
+				AIR_CACHE_OWN(word + AIR_CACHE_SEEN_CHANGE) = seen_change;
+				AIR_CACHE_OWN(word + AIR_CACHE_CHANGE_FRAME) = change_frame;
+				float samples = min(kept + 1.0, 2.0 * gi_data.air_cache_history - 1.0);
+				// a young cell weighs its samples by their order, so what it took first, of light since changed, fades faster than a plain mean lets it
+				float blend = max(2.0 / (samples + 1.0), 1.0 / gi_data.air_cache_history);
 				float3 old_surfaces = float3(AIR_CACHE_OWN(word), AIR_CACHE_OWN(word + 1u), AIR_CACHE_OWN(word + 2u));
 				float3 old_sky = float3(AIR_CACHE_OWN(word + AIR_CACHE_SKY), AIR_CACHE_OWN(word + AIR_CACHE_SKY + 1u), AIR_CACHE_OWN(word + AIR_CACHE_SKY + 2u));
 				float old_visibility = AIR_CACHE_OWN(word + AIR_CACHE_SKY_VISIBILITY);
 				float3 old_toward = float3(AIR_CACHE_OWN(word + AIR_CACHE_TOWARD), AIR_CACHE_OWN(word + AIR_CACHE_TOWARD + 1u), AIR_CACHE_OWN(word + AIR_CACHE_TOWARD + 2u));
 
+				float3 old_unseen = float3(AIR_CACHE_OWN(word + AIR_CACHE_UNSEEN), AIR_CACHE_OWN(word + AIR_CACHE_UNSEEN + 1u), AIR_CACHE_OWN(word + AIR_CACHE_UNSEEN + 2u));
+
 				if (!(kept > 0.0)) {
+					old_unseen = float3(0.0);
 					old_surfaces = float3(0.0);
 					old_sky = float3(0.0);
 					old_visibility = 0.0;
@@ -736,6 +778,10 @@ local function pass_air()
 				AIR_CACHE_OWN(word + AIR_CACHE_TOWARD) = toward.x;
 				AIR_CACHE_OWN(word + AIR_CACHE_TOWARD + 1u) = toward.y;
 				AIR_CACHE_OWN(word + AIR_CACHE_TOWARD + 2u) = toward.z;
+				unseen = lerp(old_unseen, unseen * n, blend);
+				AIR_CACHE_OWN(word + AIR_CACHE_UNSEEN) = unseen.x;
+				AIR_CACHE_OWN(word + AIR_CACHE_UNSEEN + 1u) = unseen.y;
+				AIR_CACHE_OWN(word + AIR_CACHE_UNSEEN + 2u) = unseen.z;
 				AIR_CACHE_OWN(word + AIR_CACHE_SAMPLES) = samples;
 			}
 		]],

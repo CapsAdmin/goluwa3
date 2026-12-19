@@ -915,7 +915,9 @@ local TRACE_GLSL = "#define SCENE_HIT_SKY_RAYS 1\nstatic bool radiance_hit_emiss
 					restir_hit_tint = get_optical_tint(origin, dir, t, hit);
 					s.L *= restir_hit_tint;
 
-					if (hit) s.L += optical_inscatter_lit(origin, dir, t, radiance_cache_fog_ambient(), radiance_cache_data.radiance_cache_sun_radiance.rgb, normalize(radiance_cache_data.radiance_cache_sun_direction.xyz), true, scene_hit_random(origin + dir * t, 0x51));
+					if (hit) s.L += optical_inscatter_lit(origin, dir, t, gi_fog_ambient(), gi_data.sun_radiance.rgb, normalize(gi_data.sun_direction.xyz), true, scene_hit_random(origin + dir * t, 0x51));
+
+					s.L += gi_fog_local_inscatter(origin, dir, hit, t, scene_hit_random(origin + dir * (hit ? t : 1.0), 0x52));
 				}
 
 				s.L = min(max(s.L, float3(0.0)), float3(1e9));
