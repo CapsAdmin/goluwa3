@@ -47,7 +47,7 @@ Map:
 
 ## Choosing the GI
 
-There is one screen GI, the `radiance` pass (per pixel ReSTIR final gather over a world cache), and one world space cache, the `radiance_cache` pass (DDGI probe cascades). `r_pass_radiance` turns the screen GI off (lighting falls back to sky irradiance); `r_radiance_cache` (`probes`, `none`) picks whether probes are built and rebuilds the pipeline bundles. Bundles with an explicit pass list (tests, previews) get whatever they list, so ask `gi.GetMode()` and `gi.IsPerPixel()`, not the pvar.
+There is one screen GI, the `radiance` pass (per pixel ReSTIR final gather), and two world space caches: the `world_cache` pass (light on surfaces, what every GI ray reads where it lands) and the `radiance_cache` pass (DDGI probe cascades, light in the air: fog, particles, water, glass, translucents). `r_pass_radiance` turns the screen GI off (lighting falls back to sky irradiance); `r_radiance_cache` (`probes`, `none`) picks whether probes are built and rebuilds the pipeline bundles. Bundles with an explicit pass list (tests, previews) get whatever they list, so ask `gi.GetMode()` and `gi.IsPerPixel()`, not the pvar.
 
 - Consumers go through `goluwa/render3d/lighting/gi.lua`, never a system directly: screen textures (`gi.GetScreenTexture`, `gi.GetScreenSpecularTexture`), the `radiance_cache_data` uniform block (`gi.GetProbeBlockLayout`, `gi.WriteProbeBlock`; it also carries sun, sky, emitter and cloud shadow data so every ray hit shader can read them), and the world lookups from `gi.GetCommonGLSL` / `gi.GetMediumGLSL` (`gi_sample_irradiance`, `gi_sample_medium`, `gi_covers`, ...). They read bindless textures only.
 - `gi_covers` decides whether a lookup that found nothing means darkness or "unknown, use the sky fallback".
@@ -62,6 +62,22 @@ There is one screen GI, the `radiance` pass (per pixel ReSTIR final gather over 
 - Emitter power and the pick's light use the per triangle emission, not the material's average, so masked emitters (a dark panel with a few lit strips) are weighed correctly.
 - The tree cannot see occlusion; where most nearby emitters are hidden the noise is visibility noise.
 - Any sampler change is tested on brightness, not only noise: compare long means against a plain power-only pick, which is unbiased. Check total emitter power before tuning samplers when emitter noise appears. `gi_emitters` turns sampling off; additive materials only emit with `gi_additive_emitters`.
+
+## World cache (light on surfaces)
+
+`goluwa/render3d/raytraced/world_cache.lua` (table, lookup GLSL) and `world_cache_pass.lua` (compact, update). A hash table of cells on surfaces, each holding the direct and the bounced light arriving there as E/pi. A screen GI ray, a rough reflection ray or a probe ray reads the cell it lands on (`world_cache_irradiance`) instead of shading the hit and looking up probes; reading a cell is also what asks for it to exist and be updated. The update pass gives each cell in use one sample of direct light and one cosine ray that reads the cell it lands on, so bounces build up over frames. `r_pass_world_cache=0` puts every consumer back on shading its hits itself, which is the A/B. `world_cache_debug` shows it from the camera, `world_cache_stats` prints its use.
+
+- **Cells** double in size with distance from the camera (`world_cache_distance`), and a reader picks its level, its face and its position in the cell at random, so cell edges turn to noise the consumer already filters. The pass must run after the probe pass (it reads the frame's shared block).
+- **A cell is only shared through air**: a reader takes a cell only if a short ray between its own point and the cell's point, both lifted off their surfaces, is clear; else it tries a second cell kept for the other side, else it gets no light. A cell cannot tell which side of a thin wall its readers are on any other way.
+- **The cell's point is its first reader's and stays**, while there is a surface under it. A point that follows its readers hands all the light the cell holds to the other side of a wall the one time a ray slips between two meshes. The update shades at another point of the cell's surface each time (so the cell holds its share of a sun patch, not one point's), reached through air from the fixed one.
+- **All readers use the same cell size.** Coarser cells for deeper readers (cells, probes) made the light a fifth too bright and let it into a sealed room: a cell twice as wide reaches around more corners than its visibility test covers.
+- **Budget**: `world_cache_budget` cells are sampled per frame: the cells screen rays read first, then the cells those read, then the rest (deeper cells and the cells probe rays read, which are most of the table). A cell sampled once in several frames keeps fewer samples so its light is never older than the history in frames. More budget buys little noise for its cost.
+- **A full bucket replaces its stalest cell** (unread for a few frames). The table fills with the cells of places the camera has left, and without this a new place gets no cells until they time out: the GI stays dark and noisy for seconds after moving. Test with a camera cut between two far views and compare the GI with its settled self over the frames after.
+- **A young cell weighs its bounced samples by their order**: the first were taken while the cells they read had no bounced light yet, and a plain mean keeps that darkness for its whole history.
+- What did not help: starting new cells from the probes' light, several emitter candidates per sample, averaging a cell with its neighbours (little less screen noise for a third more memory). After a camera cut the screen pass itself takes about 80 frames to reach its level whatever the cells hold.
+- **Light changes**: a cell remembers the light the sun and lamps would give it unshadowed, which has no noise, so a step in it is a light that changed: the cell drops its history and stamps the frame, as it does when the emitter its sample picked changed. A cell whose ray lands on a cell with a newer stamp drops its bounced history too and passes the stamp on. The sample that finds a change must be averaged in as any other and the history cut after it: weighing it up favours the rays that land on what changed, which is where the light is, and brightens the whole cache.
+- A smooth surface read by a diffuse ray gets only part of the cached direct light through its specular albedo (the cache holds no direction). Mirror reflections shade their hit's direct light themselves and take only the bounced light from the cache.
+- Check a change on brightness against the path tracer, on a sealed room (must stay black) and on the frames it takes to follow a light switched off; the mean keeps rising for several hundred frames after a reset, so compare at the same warm up.
 
 ## Radiance cache (DDGI probes)
 
@@ -255,6 +271,7 @@ The world is a planet of radius `planet.RADIUS` (`goluwa/planet.lua`) touching t
 - Compare with `path_trace_view` (`raster`, `split`, `difference`), the `path_trace_compare` command or `path_trace.Compare(step)` (absolute radiance over both targets).
 - Check the tracer before blaming the raster: with `path_trace_bounces 0` and `lighting_debug_direct` both show direct light only and must agree closely. Coplanar surfaces z-fighting under TAA jitter look like a lighting difference.
 - The raster's indirect diffuse uses the uniform EON response, so rough surfaces with the sun behind the viewer differ from the reference by design.
+- A surface whose material has an emissive light (`SetEmissiveLight`, a lamp's lens) shows its emission to the camera only: its light reaches everything else through the light itself. Adding the lens at bounce hits as well doubles every lamp, as fireflies on all surfaces that average to twice the raster.
 
 ## Caustics
 
