@@ -418,7 +418,6 @@ local default_pass_paths = {
 	"goluwa/render3d/sky/clouds_pass.lua",
 	"goluwa/render3d/shadows/terrain_shadow_pass.lua",
 	"goluwa/render3d/lighting/ambient_occlusion_pass.lua",
-	"goluwa/render3d/raytraced/radiance_cache_pass.lua",
 	"goluwa/render3d/raytraced/world_cache_pass.lua",
 	"goluwa/render3d/raytraced/radiance_pass.lua",
 	"goluwa/render3d/media/fluid_volumes_pass.lua",
@@ -510,24 +509,6 @@ event.AddListener("Render3DPassToggled", "render3d_optional_passes", function(na
 		rebuild_default_bundles()
 	end
 end)
-
-pvars.StartGroup("Lighting", "Global illumination", {store = false})
-local radiance_cache = pvars.Setup2{
-	key = "r_radiance_cache",
-	default = "none",
-	enums = {"probes", "none"},
-	help = "the probe cascades (radiance_cache pass). none: gi rays read the world cache where they land and fog, particles, water and glass read the air cache, which is all the probes were for. probes: builds them as well, for what the two caches do not cover (a device without ray queries has neither)",
-	callback = function(value, initial)
-		if initial then return end
-
-		rebuild_default_bundles()
-	end,
-}
-pvars.EndGroup()
-
-function render3d.GetRadianceCacheMode()
-	return radiance_cache:Get()
-end
 
 function render3d.IsBundlePassEnabled(bundle, name)
 	local pass = bundle.passes[name]

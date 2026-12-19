@@ -481,8 +481,8 @@ function particles.GetSimulationGLSL()
 			if (!gi_available() || !gi_in_volume(P)) return environment;
 
 			float weight;
-			float4 probes = gi_sample_irradiance(P, N, float3(0.0), radiance_cache_data.radiance_cache_smooth_blend != 0, RADIANCE_CACHE_VISIBILITY_MIN_WEIGHT, weight);
-			return lerp(environment, medium_probe_ambient(P, probes.rgb), saturate(weight / ]] .. gi.MIN_WEIGHT .. [[));
+			float4 air = gi_sample_irradiance(P, N, N, weight);
+			return weight > 0.0 ? medium_probe_ambient(P, air.rgb) : environment;
 		}
 
 		float get_particle_forward_fraction(float g) {
@@ -498,7 +498,7 @@ function particles.GetSimulationGLSL()
 			// the fluid volumes (smoke, gas) toward the sun, as every light path through the media sees them
 			float3 sun = ATMOSPHERE_SUN_ILLUMINANCE * SUN_COLOR * sample_transmittance_lut(point, sun_dir) * get_ground_fog_sun_transmittance(point, sun_dir) * get_particle_sun_visibility(P, sun_dir) * optical_range_tint(optical_ranges.z, optical_ranges.w, P, sun_dir, 1e4, true, false, false);
 			float3 radiance = sun * phase_henyey_greenstein(dot(view_dir, sun_dir), g);
-			// the environment and probes store irradiance over pi, the radiance an even sky of it would have
+			// the environment and the gi store irradiance over pi, the radiance an even sky of it would have
 			radiance += get_particle_irradiance(P, view_dir) * forward_fraction + get_particle_irradiance(P, -view_dir) * (1.0 - forward_fraction);
 			return radiance + get_local_light_scattering(view_dir, P, g);
 		}
@@ -614,9 +614,9 @@ function particles.BuildSimulationPasses()
 	local bvh_ready = false
 	local uniform_buffers = {
 		{
-			Name = "radiance_cache_data",
-			Block = gi.GetProbeBlockLayout(),
-			Write = gi.WriteProbeBlock,
+			Name = "gi_data",
+			Block = gi.GetBlockLayout(),
+			Write = gi.WriteBlock,
 		},
 		{
 			Name = "particle_data",

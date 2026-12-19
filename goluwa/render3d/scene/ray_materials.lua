@@ -36,7 +36,7 @@ local hit_sun = pvars.Setup2{
 local hit_lights = pvars.Setup2{
 	key = "r_rt_hit_lights",
 	default = true,
-	help = "the local lights light what a ray hits, off leaves the sun and the probes",
+	help = "the local lights light what a ray hits, off leaves the sun and the world cache",
 }
 local hit_light_samples = pvars.Setup2{
 	key = "r_rt_hit_light_samples",
@@ -59,7 +59,7 @@ local hit_any_hit = pvars.Setup2{
 local hit_probes = pvars.Setup2{
 	key = "r_rt_hit_probes",
 	default = true,
-	help = "a hit also gets the light the probes hold (further bounces), off lights it directly only",
+	help = "a hit also gets the light the world cache holds (further bounces), off lights it directly only",
 }
 pvars.EndGroup()
 
@@ -419,19 +419,19 @@ function ray_materials.GetMaterialDeclarationsGLSL(binding)
 
 		]] .. OPTICAL_VOLUME_STRUCT_GLSL .. [[
 
-		struct RadianceCacheMaterials {
+		struct RayMaterials {
 			int3 m_optical_counts;
 			int4 m_optical_ranges;
 			int m_optical_layer;
 			optical_volume m_optical_volumes[]] .. ray_materials.OPTICAL_VOLUME_SLOTS .. [[];
 			ray_material m_ray_materials[];
 		};
-[vk::binding(]] .. binding .. [[, 0)] GLSLShaderStorageBuffer<RadianceCacheMaterials, ScalarDataLayout> RadianceCacheMaterials_block;
-#define optical_counts RadianceCacheMaterials_block.m_optical_counts
-#define optical_ranges RadianceCacheMaterials_block.m_optical_ranges
-#define optical_layer RadianceCacheMaterials_block.m_optical_layer
-#define optical_volumes RadianceCacheMaterials_block.m_optical_volumes
-#define ray_materials RadianceCacheMaterials_block.m_ray_materials
+[vk::binding(]] .. binding .. [[, 0)] GLSLShaderStorageBuffer<RayMaterials, ScalarDataLayout> RayMaterials_block;
+#define optical_counts RayMaterials_block.m_optical_counts
+#define optical_ranges RayMaterials_block.m_optical_ranges
+#define optical_layer RayMaterials_block.m_optical_layer
+#define optical_volumes RayMaterials_block.m_optical_volumes
+#define ray_materials RayMaterials_block.m_ray_materials
 
 
 		bool ray_material_has_medium(ray_material material) {

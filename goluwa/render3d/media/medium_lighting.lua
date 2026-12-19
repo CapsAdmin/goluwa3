@@ -18,7 +18,7 @@ function medium_lighting.GetFroxelLightGLSL(data_block)
 	return froxel_media_light.GetGLSL(data_block .. ".froxel_light")
 end
 
--- after the froxel light GLSL and gi.GetMediumGLSL: the probes' light for a medium at P from their irradiance there. the irradiance holds the emitters' direct light through the probes' emitter samples, and where the froxel lights cover P they give a medium that light already; the mean of the probes' rays leaves it out
+-- after the froxel light GLSL and gi.GetMediumGLSL: the ambient light for a medium at P. where the froxel lights cover P they give a medium the emitters' direct light already, and the air cache's light leaves it out there; the irradiance passed in may hold it
 function medium_lighting.GetProbeAmbientGLSL(data_block)
 	return [[
 		float3 medium_probe_ambient(float3 P, float3 irradiance) {
@@ -26,10 +26,8 @@ function medium_lighting.GetProbeAmbientGLSL(data_block)
 
 			float weight;
 			float3 local;
-			float3 emitters;
-			float3 emitters_toward;
-			float4 medium = gi_sample_medium(P, weight, local, emitters, emitters_toward);
-			// the medium is the probes' mean radiance times pi; the irradiance is stored over pi, the radiance of an even sky
+			float4 medium = gi_sample_medium(P, weight, local);
+			// the medium is the air cache's mean radiance times pi; the irradiance is stored over pi, the radiance of an even sky
 			return weight > 0.0 ? medium.rgb / 3.14159265 : irradiance;
 		}
 	]]

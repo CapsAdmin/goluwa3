@@ -14,7 +14,7 @@ local FORWARD_PASSES = {
 local RADIANCE_PASSES = {
 	"goluwa/render3d/lighting/light_grid_pass.lua",
 	"goluwa/render3d/gbuffer/pass.lua",
-	"goluwa/render3d/raytraced/radiance_cache_pass.lua",
+	"goluwa/render3d/raytraced/world_cache_pass.lua",
 	"goluwa/render3d/raytraced/radiance_pass.lua",
 	"goluwa/render3d/lighting/pass.lua",
 	"goluwa/render3d/post/blit_pass.lua",

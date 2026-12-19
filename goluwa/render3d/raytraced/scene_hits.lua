@@ -123,7 +123,7 @@ function scene_hits.GetDeclarationGLSL(bindings, shared)
 		]] .. (
 			shared and
 			"" or
-			"#define RADIANCE_CACHE_VISIBILITY_RAYS"
+			"#define GI_VISIBILITY_RAYS"
 		) .. [[
 
 		#define SCENE_HITS
@@ -220,21 +220,21 @@ end
 
 scene_hits.block.Write = scene_hits.WriteBlock
 
-function scene_hits.WriteProbeBlock(self, block)
-	gi.WriteProbeBlock(self, block)
+function scene_hits.WriteGIBlock(self, block)
+	gi.WriteBlock(self, block)
 
-	if not enabled:Get() then block.radiance_cache_rt_ready = 0 end
+	if not enabled:Get() then block.rt_ready = 0 end
 
 	return block
 end
 
-scene_hits.WriteSharedProbeBlock = shared_block.Writer(scene_hits.WriteProbeBlock)
+scene_hits.WriteSharedGIBlock = shared_block.Writer(scene_hits.WriteGIBlock)
 
-function scene_hits.GetRadianceCacheUniformBuffer()
+function scene_hits.GetGIUniformBuffer()
 	return {
-		Name = "radiance_cache_data",
-		Block = gi.GetProbeBlockLayout(),
-		Write = scene_hits.WriteSharedProbeBlock,
+		Name = "gi_data",
+		Block = gi.GetBlockLayout(),
+		Write = scene_hits.WriteSharedGIBlock,
 	}
 end
 
@@ -242,7 +242,7 @@ function scene_hits.GetGLSL(block_name, shared)
 	return ray_materials.GetHitDefinesGLSL() .. (
 			shared and
 			"" or
-			gi.GetCommonGLSL() .. clouds.GetShadowGLSL("radiance_cache_data") .. scene_lights.GetLightGLSLCode()
+			gi.GetCommonGLSL() .. clouds.GetShadowGLSL("gi_data") .. scene_lights.GetLightGLSLCode()
 		) .. ray_materials.GetMaterialGLSL() .. ray_materials.GetAlphaTestGLSL() .. ibl.GetEONGLSL() .. ibl.GetHitBRDFGLSL() .. (
 			shared and
 			"" or
@@ -278,7 +278,7 @@ function scene_hits.GetGLSL(block_name, shared)
 		#endif
 
 		float scene_hit_random(float3 p, int light) {
-			return pcg_unorm(pcg3d(uint3(asuint(p.x), asuint(p.y), asuint(p.z) ^ (uint(light) * 2654435761u + uint(radiance_cache_data.radiance_cache_frame) * 40503u))).x);
+			return pcg_unorm(pcg3d(uint3(asuint(p.x), asuint(p.y), asuint(p.z) ^ (uint(light) * 2654435761u + uint(gi_data.frame) * 40503u))).x);
 		}
 
 		float scene_hit_light_weight(float3 contribution, float3 p, int light) {
@@ -290,7 +290,7 @@ function scene_hits.GetGLSL(block_name, shared)
 		}
 
 		bool scene_hits_ready() {
-			return radiance_cache_data.radiance_cache_rt_ready != 0;
+			return gi_data.rt_ready != 0;
 		}
 
 		bool reflection_screen_first(float roughness) {
@@ -478,12 +478,12 @@ function scene_hits.GetGLSL(block_name, shared)
 			albedo = ray_medium_albedo(material, ray_material_decal_albedo(material, P, hit_N, albedo));
 			float3 radiance = SCENE_HIT_EMISSION ? ray_hit_emission(tri, albedo, P, hit_instance, hit_primitive, dir) * get_emissive_light_factor(]] .. block_name .. [[.lights, material.emissive_light, -dir, hit_N) : float3(0.0);
 
-			if (SCENE_HIT_BOUNCE) albedo = radiance_cache_bounce_albedo(albedo);
+			if (SCENE_HIT_BOUNCE) albedo = gi_bounce_albedo(albedo);
 
 			metallic = saturate(metallic);
 			// a gi bounce sees a smooth hit's sun glint only in the rare ray that lines up with it, a firefly the reuse then spreads: bounces light hits as at least this rough
 			hit_brdf brdf = hit_brdf_prepare(albedo, metallic, material.specular, clamp(hit_roughness, SCENE_HIT_BOUNCE ? SCENE_HIT_BOUNCE_MIN_ROUGHNESS : 0.045, 1.0), material.diffuse_roughness, dot(hit_N, -dir));
-			float3 sun_L = normalize(radiance_cache_data.radiance_cache_sun_direction.xyz);
+			float3 sun_L = normalize(gi_data.sun_direction.xyz);
 			float sun_NoL = dot(hit_N, sun_L);
 			float3 transmitted = transmission * material.transmission_color * albedo * (1.0 - metallic);
 			float3 back_surface = P - hit_N * 0.02 * ]] .. block_name .. [[.view_scale;
@@ -516,9 +516,9 @@ function scene_hits.GetGLSL(block_name, shared)
 				#endif
 			) {
 				float3 response = sun_NoL > 0.0 ? hit_brdf_light(brdf, hit_N, -dir, sun_L, brdf.alpha + ]] .. string.format("%.9e", atmosphere.SUN_ANGULAR_RADIUS * 0.5) .. [[) : transmitted * sun_through * transmission_phase(-dir, sun_L, -sun_NoL, material.transmission_scattering) * -sun_NoL;
-				float3 sun_radiance = response * radiance_cache_data.radiance_cache_sun_radiance.rgb * get_cloud_shadow(P) * radiance_cache_ground_fog_sun_transmittance(P, sun_L);
+				float3 sun_radiance = response * gi_data.sun_radiance.rgb * get_cloud_shadow(P) * gi_ground_fog_sun_transmittance(P, sun_L);
 
-				if (]] .. block_name .. [[.light_transmittance != 0) sun_radiance *= get_light_transmittance(sun_surface, sun_L, OPTICAL_SUN_DISTANCE, 0.0, false, caustic_hit_covered(int(radiance_cache_data.caustic_sun.w), float3(0.0), P));
+				if (]] .. block_name .. [[.light_transmittance != 0) sun_radiance *= get_light_transmittance(sun_surface, sun_L, OPTICAL_SUN_DISTANCE, 0.0, false, caustic_hit_covered(int(gi_data.caustic_sun.w), float3(0.0), P));
 
 				#ifdef SCENE_HIT_DEFER_SUN_SHADOW
 				if (RT_HIT_SHADOWS != 0) {
@@ -665,44 +665,25 @@ function scene_hits.GetGLSL(block_name, shared)
 			}
 			#endif
 
-			bool front = true;
-
-			#ifdef SCENE_HIT_SCREEN_GI
-			float3 screen_gi;
-
-			if (scene_hit_screen_gi(P, hit_N, t, screen_gi)) {
-				radiance += (hit_brdf_ambient_diffuse(brdf) + brdf.specular_albedo) * screen_gi;
-				front = false;
-			}
-			#endif
-
-			#ifdef SCENE_HIT_GI_SHARE
-			if (SCENE_HIT_GI_SHARE <= 0.0) front = false;
-			#endif
-
-			// side 0 is the front, side 1 the transmitted back: one call site, so the probe lookup and the open sky rays are inlined once
+			// no cell of the world cache: the air around the hit, or the sky where the hit sees it
 			[loop]
-			for (int side = front ? 0 : 1; side < (transmission > 0.0 ? 2 : 1); side++) {
+			for (int side = 0; side < (transmission > 0.0 ? 2 : 1); side++) {
 				float3 side_N = side == 0 ? hit_N : -hit_N;
 				float3 specular_direction = side == 0 ? hit_brdf_specular_direction(brdf, hit_N, -dir) : side_N;
 				float weight;
 				float4 specular_gi;
-				radiance_cache_hit_distance = side == 0 ? t : -1.0;
-				float4 gi = gi_sample_irradiance_pair(P, side_N, side_N, specular_direction, -dir, false, RADIANCE_CACHE_NO_VISIBILITY_RAYS, weight, specular_gi);
-				radiance_cache_hit_distance = -1.0;
+				float4 gi = gi_sample_irradiance(P, side_N, side_N, weight);
+				specular_gi = gi;
 
-				if (!gi_covers(P, weight)) {
+				if (weight > 0.0 && any(specular_direction != side_N)) specular_gi = gi_sample_irradiance(P, side_N, specular_direction, weight);
+
+				if (!(weight > 0.0)) {
 					float open_sky = scene_hit_open_sky(side == 0 ? P + hit_N * 0.02 * ]] .. block_name .. [[.view_scale : back_surface, side_N, P);
-					gi.rgb = sample_environment_irradiance(radiance_cache_data.radiance_cache_env_irradiance_tex, side_N) * open_sky;
-					specular_gi.rgb = sample_environment_irradiance(radiance_cache_data.radiance_cache_env_irradiance_tex, specular_direction) * open_sky;
+					gi.rgb = sample_environment_irradiance(gi_data.env_irradiance_tex, side_N) * open_sky;
+					specular_gi.rgb = sample_environment_irradiance(gi_data.env_irradiance_tex, specular_direction) * open_sky;
 				}
 
 				if (side == 0) {
-					#ifdef SCENE_HIT_GI_SHARE
-					gi.rgb /= SCENE_HIT_GI_SHARE;
-					specular_gi.rgb /= SCENE_HIT_GI_SHARE;
-					#endif
-
 					radiance += hit_brdf_ambient_diffuse(brdf) * gi.rgb + brdf.specular_albedo * specular_gi.rgb;
 				} else {
 					if (ray_material_has_medium(material)) gi.rgb *= body_walled ? float3(0.0) : optical_transmittance(material.medium_extinction, body_depth);

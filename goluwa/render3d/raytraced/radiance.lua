@@ -111,19 +111,12 @@ radiance.boiling_filter = pvars.Setup2{
 	max = 100,
 	help = "a reservoir whose light is more than this many times the mean of its 8x8 pixel group drops its history for this frame's sample. it darkens shade lit through small gaps, where the few reservoirs that found the gap are rightly far brighter than the rest. 0 is off",
 }
-radiance.hit_gi_share = pvars.Setup2{
-	key = "radiance_hit_gi_share",
-	default = 1,
-	min = 0.05,
-	max = 1,
-	help = "share of frames an 8x8 pixel group looks its off screen ray hits up in the world cache (the light past the first bounce, with its visibility rays), scaled up by 1/share when it does. unbiased and leak free at any share and the cheapest saving in the candidate pass (a quarter saved 1.8 ms in foliage), but the groups that looked up stand out as mottling while the camera moves and the denoiser has little history: 0.5 is faint, 0.25 clearly visible",
-}
 radiance.guided = pvars.Setup2{
 	key = "radiance_guided",
 	default = 0.5,
 	min = 0,
 	max = 0.95,
-	help = "share of the gi rays aimed instead of drawn by the cosine, weighted by the mix of all densities so it stays unbiased: at the bright sample last frame's reservoir of the pixel or a neighbour holds (sky through a small opening, a sunlit patch), else by the nearest radiance_cache probe's radiance guide. such light is found that much more often instead of as rare bright samples that the reuse spreads into blotches",
+	help = "share of the gi rays aimed instead of drawn by the cosine, weighted by the mix of all densities so it stays unbiased: at the bright sample last frame's reservoir of the pixel or a neighbour holds (sky through a small opening, a sunlit patch). such light is found that much more often instead of as rare bright samples that the reuse spreads into blotches",
 }
 radiance.spatial = pvars.Setup2{
 	key = "radiance_spatial",
@@ -454,7 +447,7 @@ do
 	end
 end
 
--- until the air grid is built the gi rays read probes through walls, and the screen keeps that light
+-- until the air grid is built the gi rays read light through walls, and the screen keeps that light
 event.AddListener("AirGridReady", "radiance", function()
 	radiance.ResetHistory()
 end)

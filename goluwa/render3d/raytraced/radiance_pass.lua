@@ -120,7 +120,6 @@ local function write_restir(self, block, trace)
 	block.filter_radius = radiance.filter_radius:Get()
 	block.ray_clamp = radiance.ray_clamp:Get()
 	block.filter_luminance = radiance.filter_luminance:Get()
-	block.hit_gi_share = radiance.hit_gi_share:Get()
 	block.guided = radiance.guided:Get()
 	block.ray_share = radiance.GetRayShare()
 	block.traced_tex = self:GetTextureIndex(attachment("radiance_rays", 1, 1))
@@ -156,11 +155,6 @@ local function write_restir(self, block, trace)
 	block.history_geometry_tex = self:GetTextureIndex(attachment("radiance_temporal", previous, 4))
 	block.history_geometric_normal_tex = self:GetTextureIndex(attachment("radiance_temporal", previous, 6))
 	block.history_receiver_tex = self:GetTextureIndex(attachment("radiance_spatial", 1, 5))
-	-- last frame's raw estimate, read before the spatial pass rewrites it: feeding back the denoised output makes every bounce wait on its history
-	block.screen_gi_tex = block.history_valid == 1 and
-		self:GetTextureIndex(attachment("radiance_spatial", 1, 1)) or
-		-1
-	block.screen_geometry_tex = self:GetTextureIndex(attachment("radiance_temporal", previous, 4))
 	block.candidate_a_tex = self:GetTextureIndex(attachment("radiance_candidates", 1, 1))
 	block.candidate_b_tex = self:GetTextureIndex(attachment("radiance_candidates", 1, 2))
 	block.candidate_c_tex = self:GetTextureIndex(attachment("radiance_candidates", 1, 3))
@@ -265,7 +259,6 @@ local function restir_uniform(trace, filter_iteration)
 		{"filter_source_tex", "int"},
 		{"filter_specular_source_tex", "int"},
 		{"filter_step", "int"},
-		{"hit_gi_share", "float"},
 		{"guided", "float"},
 		{"ray_share", "int"},
 		{"traced_tex", "int"},
@@ -297,8 +290,6 @@ local function restir_uniform(trace, filter_iteration)
 		{"history_geometric_normal_tex", "int"},
 		{"history_receiver_tex", "int"},
 		{"receiver_tex", "int"},
-		{"screen_gi_tex", "int"},
-		{"screen_geometry_tex", "int"},
 		{"candidate_a_tex", "int"},
 		{"candidate_b_tex", "int"},
 		{"candidate_c_tex", "int"},
@@ -821,46 +812,6 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 		return false;
 	}
 ]]
-local HIT_GI_SHARE_GLSL = [[
-	static float restir_hit_gi_share = 1.0;
-
-	void restir_pick_hit_gi(int2 group) {
-		int period = int(round(1.0 / restir_data.hit_gi_share));
-		// a hashed phase per group: a linear one lines the groups that look up on the same frame up into diagonal bands
-		int phase = int(pcg3d(uint3(uint2(group), 0x2545F491u)).x % uint(max(period, 1)));
-		restir_hit_gi_share = period <= 1 || (phase + restir_data.frame) % period == 0 ? 1.0 / float(max(period, 1)) : 0.0;
-	}
-]]
--- hits the camera saw last frame read this gi's own result there instead of the world cache, probe caches leak at the foot of walls
-local SCREEN_GI_GLSL = [[
-	#define SCENE_HIT_SCREEN_GI
-
-	// a hit this close to the ray's origin (the other wall at a crease) reads the accumulated estimate, not the raw one: the screen there holds light partly from the receiver itself, and with reservoirs keeping the samples whose noisy read came out high, the raw loop between two walls glows along every crease
-	bool scene_hit_screen_gi(float3 P, float3 N, float t, out float3 irradiance) {
-		irradiance = float3(0.0);
-
-		if (restir_data.screen_gi_tex < 0) return false;
-
-		float4 view_pos = mul(float4(P, 1.0), restir_data.prev_view);
-		float view_depth = -view_pos.z;
-
-		if (view_depth <= 0.01) return false;
-
-		float4 clip = mul(view_pos, restir_data.prev_projection);
-		float2 uv = clip.xy / clip.w * 0.5 + 0.5;
-
-		if (any((uv < float2(0.0))) || any((uv >= float2(1.0)))) return false;
-
-		int2 size = texture_size(TEXTURE(restir_data.screen_gi_tex), 0);
-		int2 texel = min(int2(uv * float2(size)), size - 1);
-		float4 geometry = fetch_texel(TEXTURE(restir_data.screen_geometry_tex), texel, 0);
-
-		if (dot(geometry.xyz, N) < 0.8 || abs(geometry.w - view_depth) > 0.02 * view_depth + 0.02) return false;
-
-		irradiance = radiance_load_history(fetch_texel(TEXTURE(t < 0.05 * view_depth ? restir_data.accum_history_irradiance_tex : restir_data.screen_gi_tex), texel, 0).rgb);
-		return !any(isnan(irradiance));
-	}
-]]
 local RESOLVE_GLSL = [[
 	// frames since a light that moved, turned or changed in the last second last did so, the youngest of those the receiver sees (one ray toward it: the local lights in its light grid cell, and the emissive objects as a sphere around their recent path) and that give it more than a tenth of its last denoised gi; RESTIR_NO_CHANGE without one. history is held to that many frames, so the old light does not trail behind and the new one accumulates from the change on. the test must not read this frame's or a reservoir's noisy estimate, cutting the dark ones and keeping the bright ones brightens everything
 	float restir_light_change_age(float3 origin, float gi_luminance) {
@@ -928,7 +879,7 @@ local RESOLVE_GLSL = [[
 		return s;
 	}
 ]]
-local TRACE_GLSL = "#define SCENE_HIT_GI_SHARE restir_hit_gi_share\n#define SCENE_HIT_SKY_RAYS 1\nstatic bool radiance_hit_emission = true;\n#define SCENE_HIT_EMISSION radiance_hit_emission\nstatic bool radiance_hit_bounce = true;\n#define SCENE_HIT_BOUNCE radiance_hit_bounce\nstatic bool radiance_hit_world_cache = false;\n#define SCENE_HIT_WORLD_CACHE radiance_hit_world_cache\nstatic bool radiance_hit_world_cache_indirect = false;\n#define SCENE_HIT_WORLD_CACHE_INDIRECT radiance_hit_world_cache_indirect\n" .. NO_DECALS_GLSL .. glsl_common.GetConstantsGLSL() .. render3d.GetEmissiveGLSL() .. glsl_common.GetBlueNoiseGLSL() .. SURFACE_GLSL .. SCREEN_GI_GLSL .. HIT_GI_SHARE_GLSL .. ibl.GetEnvironmentGLSLCode() .. post_source.GetPreExposureGLSL("restir_data") .. atmosphere.GetGLSLDefines("restir_data", "restir_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. scene_hits.GetGLSL("restir_data") .. [[
+local TRACE_GLSL = "#define SCENE_HIT_SKY_RAYS 1\nstatic bool radiance_hit_emission = true;\n#define SCENE_HIT_EMISSION radiance_hit_emission\nstatic bool radiance_hit_bounce = true;\n#define SCENE_HIT_BOUNCE radiance_hit_bounce\nstatic bool radiance_hit_world_cache = false;\n#define SCENE_HIT_WORLD_CACHE radiance_hit_world_cache\nstatic bool radiance_hit_world_cache_indirect = false;\n#define SCENE_HIT_WORLD_CACHE_INDIRECT radiance_hit_world_cache_indirect\n" .. NO_DECALS_GLSL .. glsl_common.GetConstantsGLSL() .. render3d.GetEmissiveGLSL() .. glsl_common.GetBlueNoiseGLSL() .. SURFACE_GLSL .. ibl.GetEnvironmentGLSLCode() .. post_source.GetPreExposureGLSL("restir_data") .. atmosphere.GetGLSLDefines("restir_data", "restir_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. scene_hits.GetGLSL("restir_data") .. [[
 			float3 restir_cosine_direction(float3 N, float2 xi) {
 				float3 up = abs(N.y) < 0.999 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0);
 				float3 T = normalize(cross(up, N));
@@ -944,7 +895,7 @@ local TRACE_GLSL = "#define SCENE_HIT_GI_SHARE restir_hit_gi_share\n#define SCEN
 				restir_sample s;
 
 				if (!hit) {
-					s = restir_sample(dir, float3(0.0), radiance_cache_sky(dir), RESTIR_SKY, float3(0.0));
+					s = restir_sample(dir, float3(0.0), gi_sky(dir), RESTIR_SKY, float3(0.0));
 					t = SCENE_HIT_MAX_DISTANCE;
 				} else {
 					scene_triangle tri = scene_hit_tri(instance, primitive);
@@ -1014,7 +965,7 @@ local SPECULAR_LOBE_GLSL = scene_hits.CONSTANTS_GLSL .. surface_weather.GetRainS
 
 	// the share of frames a pixel's ray leaves emissive hits to an emitter sample instead of reading their emission
 	float radiance_specular_emitter_share(float roughness) {
-		return radiance_cache_data.radiance_cache_emitter_count > 0 && roughness >= max(restir_data.specular_emitter_roughness, REFLECTION_MIRROR_THRESHOLD * 3.0) ? 1.0 - smoothstep(0.35, 0.6, roughness) : 0.0;
+		return gi_data.emitter_count > 0 && roughness >= max(restir_data.specular_emitter_roughness, REFLECTION_MIRROR_THRESHOLD * 3.0) ? 1.0 - smoothstep(0.35, 0.6, roughness) : 0.0;
 	}
 
 	bool radiance_specular_samples_emitters(int2 pos, float roughness) {
@@ -1318,14 +1269,12 @@ local HIT_RECORD_GLSL = [[
 	scene_hit_coarse_alpha = (flags & RADIANCE_RAY_COARSE_ALPHA) != 0u;
 	radiance_hit_world_cache = (flags & RADIANCE_RAY_COARSE_ALPHA) != 0u;
 	radiance_hit_world_cache_indirect = true;
-	restir_hit_gi_share = (flags & RADIANCE_RAY_GI_LOOKUP) != 0u ? 1.0 / float(max(int(round(1.0 / restir_data.hit_gi_share)), 1)) : 0.0;
 ]]
 local TRACE_RECORD_GLSL = [[
 		#define RADIANCE_RAY_HIT 1u
 		#define RADIANCE_RAY_EMISSION 2u
 		#define RADIANCE_RAY_BOUNCE 4u
 		#define RADIANCE_RAY_COARSE_ALPHA 8u
-		#define RADIANCE_RAY_GI_LOOKUP 16u
 		#define RADIANCE_RAY_DIFFUSE 32u
 		#define RADIANCE_RAY_GUIDED 64u
 		#define RADIANCE_RAY_GUIDE_MIX 128u
@@ -1573,7 +1522,7 @@ local function pass_trace()
 			{binding_index = BINDING_HIT_LIST},
 			{binding_index = BINDING_WORK_LIST},
 		},
-		UniformBuffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
+		UniformBuffers = {restir_uniform(true), scene_hits.GetGIUniformBuffer()},
 		OnPreDraw = bind_scene,
 		OnDraw = function(self, cmd, fb, frame, desc)
 			local buffer = get_hit_list(fb.width * fb.height * 2)
@@ -1616,12 +1565,10 @@ local function pass_trace()
 
 				if (!restir_surface(pos, size, gpos, P, N, view_depth, depth) || !scene_hits_ready()) return;
 
-				restir_pick_hit_gi(restir_data.ray_share <= 1 ? pos >> 3 : pos >> 4);
 				bool crease;
 				float3 origin = restir_crease_ray_origin(gpos, P, N, view_depth, depth, crease);
 				float3 geometric_N = normalize(origin - P);
 				uint frame = uint(restir_data.frame);
-				float guided_share = 0.0;
 				float2 xi = float2(0.5);
 
 				// the noise tile repeats every 64 pixels: each tile copy takes its own random shift per frame, or pixels a tile apart take the same ray every frame and their shared error never averages out
@@ -1631,24 +1578,6 @@ local function pass_trace()
 				}
 
 				float3 dir = restir_cosine_direction(N, xi);
-				int2 guide_tile = int2(0);
-
-				if (restir_data.guided > 0.0 && radiance_cache_data.radiance_cache_cascade_count > 0 && radiance_cache_data.radiance_cache_guide_tex >= 0 && radiance_cache_data.radiance_cache_uniform_rays < RADIANCE_CACHE_RAYS) {
-					for (int c = 0; c < radiance_cache_data.radiance_cache_cascade_count; c++) {
-						float spacing = radiance_cache_spacing(c);
-						float3 grid = (P + N * (0.5 * spacing)) / spacing - float3(radiance_cache_volume_base(c));
-
-						if (any((grid < float3(0.0))) || any((grid > float3(radiance_cache_volume_size(c) - 1)))) continue;
-
-						int3 world = radiance_cache_volume_base(c) + int3(floor(grid + 0.5));
-						guide_tile = radiance_cache_tile(radiance_cache_slot(world, c), c);
-
-						if (radiance_cache_guide_valid(guide_tile, world, c)) guided_share = restir_data.guided;
-
-						break;
-					}
-				}
-
 				float3 cone_axes[2] = float3[2](N, N);
 				float cone_peaks[2] = float[2](0.0, 0.0);
 
@@ -1670,14 +1599,12 @@ local function pass_trace()
 				}
 
 				float peak = max(cone_peaks[0], cone_peaks[1]);
-				float cone_share = peak > 0.0 ? (guided_share > 0.0 ? guided_share * peak : restir_data.guided) : 0.0;
-				float own_share = cone_share * cone_peaks[0] / max(cone_peaks[0] + cone_peaks[1], 1e-6);
-				float probe_share = guided_share > 0.0 ? guided_share - cone_share : 0.0;
-				guided_share = probe_share + cone_share;
+				float guided_share = peak > 0.0 ? restir_data.guided : 0.0;
+				float own_share = guided_share * cone_peaks[0] / max(cone_peaks[0] + cone_peaks[1], 1e-6);
 				float pick = restir_random(pos, 40u);
 				bool guided = pick < guided_share;
 
-				if (pick < cone_share) {
+				if (guided) {
 					float3 cone_axis = pick < own_share ? cone_axes[0] : cone_axes[1];
 					float phi = 6.28318530718 * restir_random(pos, 41u);
 					// sampled a hair inside the cone the pdf tests, or a direction on its rim can round outside it and lose the cone's density
@@ -1686,8 +1613,6 @@ local function pass_trace()
 					float3 up = abs(cone_axis.y) < 0.999 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0);
 					float3 T = normalize(cross(up, cone_axis));
 					dir = normalize(T * (sin_theta * cos(phi)) + cross(cone_axis, T) * (sin_theta * sin(phi)) + cone_axis * cos_theta);
-				} else if (guided) {
-					dir = radiance_cache_guide_sample(restir_random(pos, 41u), float2(restir_random(pos, 42u), restir_random(pos, 43u)), restir_random(pos, 44u), guide_tile);
 				} else {
 					float below = dot(dir, geometric_N);
 
@@ -1696,8 +1621,7 @@ local function pass_trace()
 
 				float ray_cosine = dot(N, dir);
 				bool traces_diffuse = ray_cosine > 0.0 && dot(dir, geometric_N) > 0.0;
-				uint gi_lookup = restir_hit_gi_share > 0.0 ? RADIANCE_RAY_GI_LOOKUP : 0u;
-				uint flags = gi_lookup | RADIANCE_RAY_BOUNCE | RADIANCE_RAY_COARSE_ALPHA | (radiance_cache_data.radiance_cache_emitter_count == 0 ? RADIANCE_RAY_EMISSION : 0u) | (traces_diffuse ? RADIANCE_RAY_DIFFUSE : 0u) | (guided ? RADIANCE_RAY_GUIDED : 0u) | (guided_share > 0.0 ? RADIANCE_RAY_GUIDE_MIX : 0u);
+				uint flags = RADIANCE_RAY_BOUNCE | RADIANCE_RAY_COARSE_ALPHA | (gi_data.emitter_count == 0 ? RADIANCE_RAY_EMISSION : 0u) | (traces_diffuse ? RADIANCE_RAY_DIFFUSE : 0u) | (guided ? RADIANCE_RAY_GUIDED : 0u) | (guided_share > 0.0 ? RADIANCE_RAY_GUIDE_MIX : 0u);
 				float t = SCENE_HIT_MAX_DISTANCE;
 				uint instance = 0u;
 				uint primitive = 0u;
@@ -1716,7 +1640,7 @@ local function pass_trace()
 						radiance_append_hit(pos, size, 0u);
 					}
 
-					pdf = (1.0 - guided_share) * max(ray_cosine, 1e-4) / RESTIR_PI + (probe_share > 0.0 ? probe_share * radiance_cache_guide_density(dir, guide_tile) : 0.0) + ((dot(dir, cone_axes[0]) >= 1.0 - RESTIR_CONE_ONE_MINUS_COS ? own_share : 0.0) + (dot(dir, cone_axes[1]) >= 1.0 - RESTIR_CONE_ONE_MINUS_COS ? cone_share - own_share : 0.0)) / (6.28318530718 * RESTIR_CONE_ONE_MINUS_COS * 0.999);
+					pdf = (1.0 - guided_share) * max(ray_cosine, 1e-4) / RESTIR_PI + ((dot(dir, cone_axes[0]) >= 1.0 - RESTIR_CONE_ONE_MINUS_COS ? own_share : 0.0) + (dot(dir, cone_axes[1]) >= 1.0 - RESTIR_CONE_ONE_MINUS_COS ? guided_share - own_share : 0.0)) / (6.28318530718 * RESTIR_CONE_ONE_MINUS_COS * 0.999);
 				}
 
 				diffuse_origin[pos] = uint4(asuint(origin), flags | (instance << 8u));
@@ -1727,7 +1651,7 @@ local function pass_trace()
 				radiance_specular_ray specular = radiance_specular_setup(pos, gpos, P, N, view_depth, depth);
 				// a pixel at a crease sits a hair behind one of its planes, and a reflection traced from there sees the other side of it: it starts where the diffuse rays do, off every plane it lies on. elsewhere the lift stays a hair, so mirrors keep contact
 				specular.origin = crease ? origin : radiance_specular_origin(P, specular.geometric_N, view_depth);
-				flags = gi_lookup | (specular.sample_emitters ? 0u : RADIANCE_RAY_EMISSION) | (specular.roughness > REFLECTION_MIRROR_THRESHOLD * 3.0 ? RADIANCE_RAY_COARSE_ALPHA : 0u);
+				flags = (specular.sample_emitters ? 0u : RADIANCE_RAY_EMISSION) | (specular.roughness > REFLECTION_MIRROR_THRESHOLD * 3.0 ? RADIANCE_RAY_COARSE_ALPHA : 0u);
 				scene_hit_coarse_alpha = (flags & RADIANCE_RAY_COARSE_ALPHA) != 0u;
 				t = SCENE_HIT_MAX_DISTANCE;
 
@@ -1784,7 +1708,7 @@ local function pass_hit_shade()
 			{binding_index = BINDING_HIT_LIST},
 			{binding_index = BINDING_HIT_SUN},
 		},
-		UniformBuffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
+		UniformBuffers = {restir_uniform(true), scene_hits.GetGIUniformBuffer()},
 		OnPreDraw = function(self, cmd, frame, desc)
 			bind_scene(self, cmd, frame, desc)
 			bind_hit_list(self, desc)
@@ -1832,7 +1756,7 @@ local function pass_hit_sun_shadow()
 			{binding_index = BINDING_HIT_LIST},
 			{binding_index = BINDING_HIT_SUN},
 		},
-		UniformBuffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
+		UniformBuffers = {restir_uniform(true), scene_hits.GetGIUniformBuffer()},
 		OnPreDraw = function(self, cmd, frame, desc)
 			bind_scene(self, cmd, frame, desc)
 			bind_hit_list(self, desc)
@@ -1849,7 +1773,7 @@ local function pass_hit_sun_shadow()
 				uint4 r1 = radiance_hit_sun[index * 2u];
 				float3 sun_origin = origin + dir * t + float3(unpackHalf2x16ToFloat(r1.z), unpackHalf2x16ToFloat(r1.y).y);
 
-				if (!scene_hit_visible(sun_origin, normalize(radiance_cache_data.radiance_cache_sun_direction.xyz), SCENE_HIT_MAX_DISTANCE)) return;
+				if (!scene_hit_visible(sun_origin, normalize(gi_data.sun_direction.xyz), SCENE_HIT_MAX_DISTANCE)) return;
 
 				if (reflected) {
 					out_d[pos] = float4(radiance_store(radiance_load(out_d[pos].rgb) + sun), 0.0);
@@ -1896,7 +1820,7 @@ local function pass_candidates()
 		),
 		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
 		StorageBuffers = {{binding_index = BINDING_EMITTERS}, {binding_index = BINDING_WORK_LIST}},
-		UniformBuffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
+		UniformBuffers = {restir_uniform(true), scene_hits.GetGIUniformBuffer()},
 		OnPreDraw = bind_scene,
 		OnDraw = function(self, cmd, fb, frame, desc)
 			cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
@@ -1939,7 +1863,7 @@ local function pass_candidates()
 				float chosen_target = 0.0;
 				float w_sum = 0.0;
 				float diffuse_t = 0.0;
-				int emitter_count = radiance_cache_data.radiance_cache_emitter_count;
+				int emitter_count = gi_data.emitter_count;
 				int emitter_triangles[EMITTER_CANDIDATES];
 				float emitter_weights[EMITTER_CANDIDATES];
 				float emitter_share = 1.0;
@@ -2191,7 +2115,7 @@ local function specular_emitter_pass(config)
 		),
 		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
 		StorageBuffers = {{binding_index = BINDING_EMITTERS}, {binding_index = BINDING_WORK_LIST}},
-		UniformBuffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
+		UniformBuffers = {restir_uniform(true), scene_hits.GetGIUniformBuffer()},
 		OnPreDraw = bind_scene,
 		OnDraw = function(self, cmd, fb, frame, desc)
 			cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
@@ -2436,7 +2360,7 @@ local function pass_temporal()
 			output("out_geometric_normal", "rgba16f", "restir_geometric_normal", "writeonly"),
 		},
 		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
-		UniformBuffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
+		UniformBuffers = {restir_uniform(true), scene_hits.GetGIUniformBuffer()},
 		OnPreDraw = function(self, cmd, frame, desc)
 			scene_hits.Bind(self, cmd, desc, SCENE_BINDINGS)
 		end,
@@ -2447,7 +2371,7 @@ local function pass_temporal()
 			groupshared float restir_group_contribution[64];
 
 			void main() {
-				radiance_hit_emission = radiance_cache_data.radiance_cache_emitter_count == 0;
+				radiance_hit_emission = gi_data.emitter_count == 0;
 				int2 pos = get_screen_pos();
 				int2 size = image_size(out_a);
 				restir_sample chosen = restir_sample(float3(0.0), float3(0.0), float3(0.0), RESTIR_EMPTY, float3(0.0));
@@ -2699,7 +2623,7 @@ local function pass_spatial()
 			output("out_specular", "rgba16f", "restir_raw_specular", "writeonly"),
 		},
 		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
-		UniformBuffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
+		UniformBuffers = {restir_uniform(true), scene_hits.GetGIUniformBuffer()},
 		OnPreDraw = function(self, cmd, frame, desc)
 			scene_hits.Bind(self, cmd, desc, SCENE_BINDINGS)
 		end,
@@ -3453,7 +3377,7 @@ local function pass_reflection_trace()
 		},
 		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
 		StorageBuffers = {{binding_index = BINDING_EMITTERS}},
-		UniformBuffers = {restir_uniform(true), scene_hits.GetRadianceCacheUniformBuffer()},
+		UniformBuffers = {restir_uniform(true), scene_hits.GetGIUniformBuffer()},
 		OnPreDraw = bind_scene,
 		CustomDeclarations = TRACE_RECORD_GLSL .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
 		Shader = candidate_glsl(2) .. [[
@@ -3475,7 +3399,6 @@ local function pass_reflection_trace()
 					return;
 				}
 
-				restir_pick_hit_gi(pos >> 4);
 				radiance_hit_emission = true;
 				radiance_hit_bounce = false;
 				radiance_specular_ray specular = radiance_specular_setup(pos, gpos, P, N, view_depth, depth);

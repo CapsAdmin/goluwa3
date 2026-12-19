@@ -8,7 +8,7 @@ local gi_threshold = pvars.Setup2{
 	default = 0.5,
 	min = 0,
 	max = 1,
-	help = "the perceptual roughness where a reflection starts to be the light computed from the gi (the probes and the environment) in place of what the rays traced, it is fully the gi reflection_gi_fade above. 1 is never: the rays are traced, and used, at every roughness. above the fade nothing is traced",
+	help = "the perceptual roughness where a reflection starts to be the light computed from the gi (the caches and the environment) in place of what the rays traced, it is fully the gi reflection_gi_fade above. 1 is never: the rays are traced, and used, at every roughness. above the fade nothing is traced",
 }
 local gi_fade = pvars.Setup2{
 	key = "reflection_gi_fade",

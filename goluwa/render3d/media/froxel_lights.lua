@@ -123,12 +123,6 @@ froxel_lights.emitter_clusters = pvars.Setup2{
 	default = true,
 	help = "a froxel takes a group of emitters that is small seen from it (the letters of a sign, the bulbs of a string) as one source with their summed light, instead of one emitter of them at random: far less noise from many small emitters, a little less exact where they are not flat or not all facing one way",
 }
-froxel_lights.emitters = pvars.Setup2{
-	key = "fog_lights_emitters",
-	default = "samples",
-	enums = {"samples", "probes"},
-	help = "where the fog takes the emitters' light from. samples: each froxel draws emitters (ReSTIR), exact and shadowed from the froxel. probes: the probes' emitter samples averaged over directions, blurred to the probe spacing and without the fog's phase; needs r_radiance_cache probes and air_cache off, or the fog gets no emitter light",
-}
 froxel_lights.emitters_visibility = pvars.Setup2{
 	key = "fog_lights_emitters_visibility",
 	default = 2000,
@@ -144,10 +138,8 @@ pvars.EndGroup()
 local state = {}
 local ATLAS_COLUMNS = froxel_media_light.COLUMNS
 
--- the emitters the froxel lights sample themselves: none where the fog takes them from the probes, so every medium reads them from there
+-- the emitters the froxel lights sample: none in clear air, where the air cache holds their light for every medium
 function froxel_lights.GetEmitterCount()
-	if froxel_lights.emitters:Get() ~= "samples" then return 0 end
-
 	-- air this clear shows nothing of the emitters' light in it, and sampling them per froxel costs the same as in fog
 	if
 		math.min(atmosphere.GetAerosolVisibility(), atmosphere.GetGroundFogVisibility()) > froxel_lights.emitters_visibility:Get()
@@ -884,7 +876,7 @@ froxel_lights.pass = {
 	},
 	UniformBuffers = {
 		uniform(froxel_lights.GetEmitterCount),
-		scene_hits.GetRadianceCacheUniformBuffer(),
+		scene_hits.GetGIUniformBuffer(),
 	},
 	DescriptorSets = descriptor_sets(),
 	StorageBuffers = {{binding_index = BINDING_EMITTERS}},
@@ -1378,7 +1370,7 @@ froxel_lights.filter_pass = {
 	},
 	UniformBuffers = {
 		uniform(froxel_lights.GetEmitterCount),
-		scene_hits.GetRadianceCacheUniformBuffer(),
+		scene_hits.GetGIUniformBuffer(),
 	},
 	DescriptorSets = descriptor_sets(),
 	StorageBuffers = {{binding_index = BINDING_EMITTERS}},
@@ -1599,7 +1591,7 @@ froxel_lights.spread_pass = {
 	},
 	UniformBuffers = {
 		uniform(froxel_lights.GetEmitterCount),
-		scene_hits.GetRadianceCacheUniformBuffer(),
+		scene_hits.GetGIUniformBuffer(),
 	},
 	DescriptorSets = descriptor_sets(),
 	StorageBuffers = {{binding_index = BINDING_EMITTERS}},

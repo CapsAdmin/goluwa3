@@ -438,42 +438,6 @@ local LIGHTING_MODES = {
 		value = true,
 		description = "what the screen space shadows darken, white is untouched",
 	},
-	{
-		name = "radiance_cache probe irradiance",
-		key = "radiance_cache_debug_probes",
-		value = "irradiance",
-		description = "markers at the radiance_cache probes colored by their irradiance (the cascade is radiance_cache_debug_cascade)",
-	},
-	{
-		name = "radiance_cache probe hit distance",
-		key = "radiance_cache_debug_probes",
-		value = "hit_distance",
-		description = "markers at the radiance_cache probes colored by the mean distance their rays hit",
-	},
-	{
-		name = "radiance_cache scene albedo",
-		key = "radiance_cache_debug_scene",
-		value = "albedo",
-		description = "the albedo of the scene the radiance_cache probe rays trace",
-	},
-	{
-		name = "radiance_cache scene normals",
-		key = "radiance_cache_debug_scene",
-		value = "normals",
-		description = "the normals of the scene the radiance_cache probe rays trace",
-	},
-	{
-		name = "radiance_cache scene hit distance",
-		key = "radiance_cache_debug_scene",
-		value = "hit_distance",
-		description = "the hit distance of the scene the radiance_cache probe rays trace",
-	},
-	{
-		name = "radiance_cache scene instances",
-		key = "radiance_cache_debug_scene",
-		value = "instance",
-		description = "each instance the radiance_cache probe rays trace as a flat color from where it stands, so an instance missing for a frame shows",
-	},
 }
 
 local function is_lighting_mode_on(mode)

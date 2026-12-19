@@ -42,9 +42,7 @@ pvars.EndGroup()
 local state = {bases = {}, prev_bases = {}}
 
 function air_cache.IsActive()
-	return render.GetDevice().ray_query_supported == true and
-		air_cache.enabled:Get() and
-		render3d.IsPassEnabled("world_cache")
+	return render.GetDevice().ray_query_supported == true and render3d.IsPassEnabled("world_cache")
 end
 
 function air_cache.ResetHistory()
@@ -132,13 +130,13 @@ function air_cache.WriteBlock(block)
 	end
 end
 
--- after the air grid's glsl, in a shader with the radiance_cache_data block
+-- after the air grid's glsl, in a shader with the gi_data block
 function air_cache.GetGLSL()
 	return [[
 		#ifndef AIR_CACHE_GLSL
 		#define AIR_CACHE_GLSL
 		struct AirCacheWords_t { float w[]; }; typealias AirCacheWords = Ptr<AirCacheWords_t>;
-		#define AIR_CACHE_W(i) AirCacheWords(radiance_cache_data.air_cache_address).w[i]
+		#define AIR_CACHE_W(i) AirCacheWords(gi_data.air_cache_address).w[i]
 		#define AIR_CACHE_LEVELS ]] .. air_cache.LEVELS .. [[
 
 		#define AIR_CACHE_SIZE ]] .. air_cache.SIZE .. [[
@@ -171,7 +169,7 @@ function air_cache.GetGLSL()
 	]]
 end
 
--- after the radiance cache's common glsl: the lookup tests the cells it reads the way a probe lookup tests its probes
+-- inside gi.GetCommonGLSL, which has the visibility test the lookup puts its cells through
 function air_cache.GetSampleGLSL()
 	return [[
 		// the light arriving at a point in the air from all around, as mean radiance: from the cells around it in the finest level that has any it can reach through air. false where there is none
@@ -191,7 +189,7 @@ function air_cache.GetSampleGLSL()
 				float3 g = P / size - 0.5;
 				int3 low = int3(floor(g));
 				float3 f = g - float3(low);
-				int3 base = int3(radiance_cache_data.air_cache_base[level].xyz);
+				int3 base = int3(gi_data.air_cache_base[level].xyz);
 
 				if (any((low < base)) || any((low + 1 >= base + AIR_CACHE_SIZE))) continue;
 

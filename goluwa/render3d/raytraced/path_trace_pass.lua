@@ -467,7 +467,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 
 					// the photons carry the sun through glass and water tops to the first surface
 					float weight = bent ? (primary && caustic_covered(i, float3(0.0), P) ? 0.0 : 1.0) : pt_power_heuristic(bsdf_pdf, sun_pdf);
-					radiance += pt_sun_irradiance(light, P) * sun_pdf * weight;
+					radiance += pt_sun_irradiance_reached(light, P) * sun_pdf * weight;
 				}
 
 				return radiance;

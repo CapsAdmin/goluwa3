@@ -1046,7 +1046,7 @@ function air_grid.GetGLSL(block_name)
 		// from p through air when it is closer to open sky by more than the distance between them. light leaks from
 		// the open side, and a reference that landed on the wrong side of a thin wall must not reject the dark one
 		// instead. p is a point in air from air_grid_reference
-		// p_distance is air_grid_sky_distance(0, p), read once by a lookup that tests one point against many probes
+		// p_distance is air_grid_sky_distance(0, p), read once by a lookup that tests one point against many cells
 		bool air_grid_unreachable_from(float3 p, int p_distance, float3 b) {
 			for (int level = 0; level < AIR_GRID_LEVELS; level++) {
 				int da = level == 0 ? p_distance : air_grid_sky_distance(level, p);
@@ -1188,7 +1188,7 @@ function air_grid.GetGLSL(block_name)
 		// is in an air cell; a cell cannot tell which side of a wall in it a point is on, so an end that stays
 		// in a solid cell (a corner, a probe against a wall) is AIR_GRID_EMBEDDED rather than skipped. without
 		// march only the ends are looked at, and a segment with both ends in air is AIR_GRID_UNKNOWN
-		// the start cell of a segment depends only on a, n and the level, so segments from one point to many probes look it up once per level
+		// the start cell of a segment depends only on a, n and the level, so segments from one point to many cells look it up once per level
 		struct air_grid_start {
 			int level;
 			int state;

@@ -7,23 +7,18 @@ local commands = import("goluwa/cli/commands.lua")
 local quality = import("goluwa/render3d/core/quality.lua")
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local world_cache = {}
-world_cache.ENTRY_WORDS = 18
+world_cache.ENTRY_WORDS = 22
 world_cache.BUCKET = 8
 world_cache.MAX_LEVEL = 20
 world_cache.LIST_HEADER_WORDS = 10
 pvars.StartGroup("Lighting", "World cache", {store = false, prefix = "world_cache_"})
-world_cache.enabled = pvars.Setup2{
-	key = "world_cache",
-	default = true,
-	help = "light arriving at surfaces is kept in cells on the surfaces themselves (a hash grid over position and facing, coarser with distance from the camera), each cell averaging its own samples of the sun, the local lights, the emissive surfaces and one bounce that reads the cells it lands on. ray hits, the probes and translucent surfaces read their light from the cells instead of shading the hit. off every hit is shaded by itself and reads the probes",
-}
 world_cache.size = pvars.Setup2{
 	key = "world_cache_size",
 	default = -1,
 	integer = true,
 	min = -1,
 	max = 24,
-	help = "the cache holds two to this power cells of 64 bytes each, -1 follows r_quality. cells that nothing has read for a few seconds are freed",
+	help = "the cache holds two to this power cells of 88 bytes each, -1 follows r_quality. cells that nothing has read for a few seconds are freed",
 }
 world_cache.cell = pvars.Setup2{
 	key = "world_cache_cell",
@@ -91,9 +86,7 @@ function world_cache.IsSupported()
 end
 
 function world_cache.IsActive()
-	return world_cache.IsSupported() and
-		world_cache.enabled:Get() and
-		render3d.IsPassEnabled("world_cache")
+	return world_cache.IsSupported() and render3d.IsPassEnabled("world_cache")
 end
 
 function world_cache.GetDebugView()
@@ -235,15 +228,15 @@ function world_cache.GetGLSL()
 		#define WORLD_CACHE_LOCKED 0xFFFFFFFFu
 
 		bool world_cache_available() {
-			return radiance_cache_data.world_cache_address != 0ul;
+			return gi_data.world_cache_address != 0ul;
 		}
 
 		float world_cache_cell_size(int level) {
-			return radiance_cache_data.world_cache_cell * float(1 << level);
+			return gi_data.world_cache_cell * float(1 << level);
 		}
 
 		int world_cache_level(float3 P, float u) {
-			float d = distance(P, radiance_cache_data.world_cache_origin.xyz) / radiance_cache_data.world_cache_origin.w;
+			float d = distance(P, gi_data.world_cache_origin.xyz) / gi_data.world_cache_origin.w;
 			return clamp(int(floor(log2(max(d, 1.0)) + 0.25 * u)), 0, WORLD_CACHE_MAX_LEVEL);
 		}
 
@@ -264,13 +257,13 @@ function world_cache.GetGLSL()
 		// tag is the cell's face, plus WORLD_CACHE_FAR_SIDE for the cell of the points that cannot see the first cell's point
 		uint world_cache_find(int3 cell, int level, uint tag, bool insert) {
 			uint4 h = pcg4d(uint4(uint3(cell), uint(level) * 16u + tag));
-			uint mask = uint(radiance_cache_data.world_cache_mask);
+			uint mask = uint(gi_data.world_cache_mask);
 			uint check = h.y | 1u;
 			uint empty = WORLD_CACHE_NONE;
 			uint stale = WORLD_CACHE_NONE;
 			uint stale_key = 0u;
 			uint stale_age = WORLD_CACHE_REPLACE_AGE;
-			uint frame = uint(radiance_cache_data.world_cache_frame);
+			uint frame = uint(gi_data.world_cache_frame);
 
 			for (uint i = 0u; i < WORLD_CACHE_BUCKET; i++) {
 				uint slot = (h.x + i) & mask;

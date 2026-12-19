@@ -242,14 +242,7 @@ return {
 
 				float4 back_air;
 
-				if (air_cache_irradiance(s.world_pos - s.N * 0.05 * radiance_cache_data.radiance_cache_view_scale, -s.N, back_air)) {
-					back_irradiance = back_air.rgb;
-				} else if (radiance_cache_data.radiance_cache_cascade_count > 0 && radiance_cache_in_volume(s.world_pos)) {
-					float back_weight;
-					float4 back_probes = radiance_cache_sample_irradiance(s.world_pos, -s.N, -s.N, s.V, radiance_cache_data.radiance_cache_smooth_blend != 0, RADIANCE_CACHE_NO_VISIBILITY_RAYS, back_weight);
-
-					if (back_weight > 0.0) back_irradiance = back_probes.rgb;
-				}
+				if (air_cache_irradiance(s.world_pos - s.N * 0.05 * gi_data.view_scale, -s.N, back_air)) back_irradiance = back_air.rgb;
 				float far_side = get_medium_assumed_thickness(s.world_pos) > 0.0 ? s.medium_thickness : get_medium_light_path(s.world_pos - s.geometric_N * 0.003, -s.N, MEDIUM_MAX_PATH);
 				float3 through = medium_transmittance(s.medium_extinction, s.medium_scattering, s.medium_g, far_side);
 				float in_scatter = 0.3 * (1.0 - exp(-far_side * medium_reduced_scattering(s.medium_scattering, s.medium_g)));

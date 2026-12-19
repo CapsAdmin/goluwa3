@@ -174,8 +174,9 @@ local SHADE_GLSL = [[
 
 						if (gi_available() && gi_in_volume(world_pos)) {
 							float simple_weight;
-							float4 simple_probes = gi_sample_irradiance(world_pos, N, V, false, RADIANCE_CACHE_NO_VISIBILITY_RAYS, simple_weight);
-							simple_irradiance = lerp(simple_irradiance, simple_probes.rgb, saturate(simple_weight / ]] .. gi.MIN_WEIGHT .. [[));
+							float4 simple_air = gi_sample_irradiance(world_pos, N, N, simple_weight);
+
+							if (simple_weight > 0.0) simple_irradiance = simple_air.rgb;
 						}
 
 						float3 simple_color = direct_diffuse + simple_irradiance * albedo * alpha;
@@ -628,7 +629,7 @@ local function get_lighting_glsl()
 			scene_hits.RAY_QUERY and
 			optical_rays.GetGLSL() or
 			""
-		) .. air_grid.GetGLSL("radiance_cache_data") .. surface_lighting.GetGLSL("lighting_data", scene_hits.RAY_QUERY, TRANSLUCENT_LIGHT_LIMIT) .. gi.GetCommonGLSL() .. (
+		) .. air_grid.GetGLSL("gi_data") .. surface_lighting.GetGLSL("lighting_data", scene_hits.RAY_QUERY, TRANSLUCENT_LIGHT_LIMIT) .. gi.GetCommonGLSL() .. (
 			scene_hits.RAY_QUERY and
 			scene_hits.GetGLSL("lighting_data", true) .. scene_hits.GetDirectionGLSL()
 			or
@@ -922,8 +923,8 @@ table.insert(
 table.insert(
 	surface_uniform_buffers,
 	{
-		Name = "radiance_cache_data",
-		Block = gi.GetProbeBlockLayout(),
+		Name = "gi_data",
+		Block = gi.GetBlockLayout(),
 		Write = scene_hits.WriteSharedProbeBlock,
 		UploadScope = "frame",
 	}

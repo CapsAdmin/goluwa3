@@ -61,7 +61,7 @@ return RenderPass.RegisterPass{
 						return block
 					end,
 				},
-				scene_hits.GetRadianceCacheUniformBuffer(),
+				scene_hits.GetGIUniformBuffer(),
 			},
 			DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
 			StorageBuffers = {{binding_index = BINDING_EMITTERS}},

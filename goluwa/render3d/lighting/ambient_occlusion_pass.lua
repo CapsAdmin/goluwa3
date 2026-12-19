@@ -83,7 +83,7 @@ return RenderPass.RegisterPass{
 						{"frame", "int"},
 						{"gi_enabled", "int"},
 						{"gi_strength", "float"},
-						{"radiance_cache_screen_tex", "int"},
+						{"gi_screen_tex", "int"},
 						{"radius", "float"},
 						{"screen_radius", "float"},
 						{"backface_threshold", "float"},
@@ -102,7 +102,7 @@ return RenderPass.RegisterPass{
 						block.gi_enabled = ambient_occlusion.IsGIEnabled() and block.last_frame_tex ~= -1 and 1 or 0
 						block.gi_strength = ambient_occlusion.GetGIStrength()
 						local screen = gi.GetScreenTexture()
-						block.radiance_cache_screen_tex = screen and self:GetTextureIndex(screen) or -1
+						block.gi_screen_tex = screen and self:GetTextureIndex(screen) or -1
 						block.radius = ambient_occlusion.GetRadius()
 						block.screen_radius = ambient_occlusion.GetScreenRadius()
 						block.backface_threshold = ambient_occlusion.GetBackfaceThreshold()
@@ -154,9 +154,9 @@ return RenderPass.RegisterPass{
 
 				float probe_sky = 0.0;
 
-				if (lighting_data.radiance_cache_screen_tex != -1) {
+				if (lighting_data.gi_screen_tex != -1) {
 					float2 probe_uv = lighting_data.velocity_tex == -1 ? uv : uv - sample_texture(TEXTURE(lighting_data.velocity_tex), uv).xy;
-					float visibility = sample_texture(TEXTURE(lighting_data.radiance_cache_screen_tex), probe_uv).a;
+					float visibility = sample_texture(TEXTURE(lighting_data.gi_screen_tex), probe_uv).a;
 					probe_sky = clamp(visibility / max(0.5 * (1.0 + N.y), 0.05), 0.0, 1.0);
 				}
 

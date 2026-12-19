@@ -135,7 +135,7 @@ media_reference.pass = {
 	StorageImages = {image("accum", "rgba32f", "accum"), image("out_color", "rgba16f", "color")},
 	UniformBuffers = {
 		shared.uniform(scene_emitters.GetActiveCount),
-		scene_hits.GetRadianceCacheUniformBuffer(),
+		scene_hits.GetGIUniformBuffer(),
 		{
 			Name = "media_reference_data",
 			Block = {

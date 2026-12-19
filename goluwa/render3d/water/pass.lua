@@ -87,7 +87,7 @@ for _, feature in ipairs{
 	{
 		"ambient_gi",
 		"r_water_ambient_gi",
-		"the light from above that the global illumination probes give the water, off is the sky's",
+		"the light from above that the global illumination gives the water, off is the sky's",
 	},
 	{
 		"waves",
@@ -1183,7 +1183,7 @@ list.insert(
 					return block
 				end,
 			},
-			RAY_QUERY and scene_hits.GetRadianceCacheUniformBuffer() or nil,
+			RAY_QUERY and scene_hits.GetGIUniformBuffer() or nil,
 		},
 		Shader = medium_common.GetGLSL() .. [[
 			static int2 water_pixel;
@@ -1300,7 +1300,7 @@ list.insert(
 				RAY_QUERY and
 				render3d.GetEmissiveGLSL() .. atmosphere.GetGLSLDefines("water_data", "water_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. SURFACES_ONLY_GLSL .. scene_hits.GetGLSL("water_data") .. scene_hits.GetDirectionGLSL() .. light_occlusion.GetSamplingGLSL("water_data") .. scene_lights.GetPointShadowGLSL("water_data")
 				or
-				scene_hits.CONSTANTS_GLSL .. "#define RADIANCE_CACHE_NO_VISIBILITY_RAYS 1e30\nstatic const float SUN_ANGULAR_RADIUS = " .. atmosphere.SUN_ANGULAR_RADIUS .. ";\n"
+				scene_hits.CONSTANTS_GLSL .. "static const float SUN_ANGULAR_RADIUS = " .. atmosphere.SUN_ANGULAR_RADIUS .. ";\n"
 			) .. [[
 
 
@@ -1957,12 +1957,12 @@ list.insert(
 				return normalize(float3(-sun.x / w.ior, -medium_refracted_cosine(cos_i, w.ior), -sun.z / w.ior));
 			}
 
-			float3 get_ambient_irradiance(float3 P, float visibility_min_weight, bool smooth_blend) {
+			float3 get_ambient_irradiance(float3 P) {
 				float3 sky = sample_environment_irradiance(water_data.env_irradiance_tex, float3(0.0, 1.0, 0.0));
 				#ifdef SCENE_HITS
 				if (scene_hits_ready() && water_feature(WATER_AMBIENT_GI)) {
 					float weight;
-					float4 gi = gi_sample_irradiance(P, float3(0.0, 1.0, 0.0), float3(0.0, 1.0, 0.0), smooth_blend, visibility_min_weight, weight);
+					float4 gi = gi_sample_irradiance(P, float3(0.0, 1.0, 0.0), float3(0.0, 1.0, 0.0), weight);
 					if (weight > 0.0) return gi.rgb;
 				}
 				#endif
@@ -2050,7 +2050,7 @@ list.insert(
 				if (scene_hits_ready() && water_feature(WATER_AMBIENT_GI)) {
 					float f = jitter;
 					float3 ambient_point = origin + dir * (min(len, 60.0) * f * f);
-					ambient = medium_probe_ambient(ambient_point, get_ambient_irradiance(ambient_point, RADIANCE_CACHE_NO_VISIBILITY_RAYS, false));
+					ambient = medium_probe_ambient(ambient_point, get_ambient_irradiance(ambient_point));
 				}
 				#endif
 
@@ -2255,7 +2255,7 @@ list.insert(
 				float3 half_dir = normalize(view_dir + sun);
 				float sun_specular = no_l > 0.0 ? D_GGXAlpha(alpha, max(dot(normal, half_dir), 0.0)) * V_SmithGGXCorrelated(alpha, no_v, no_l) * fresnel_dielectric(max(dot(view_dir, half_dir), 0.0), 1.0 / 1.33) * no_l * get_water_sun_visibility(world_pos + normal * 0.05, sun) : 0.0;
 				float3 sky_up = sample_environment_irradiance(water_data.env_irradiance_tex, float3(0.0, 1.0, 0.0));
-				float3 ambient = get_ambient_irradiance(world_pos + normal * 0.1, RADIANCE_CACHE_NO_VISIBILITY_RAYS, true);
+				float3 ambient = get_ambient_irradiance(world_pos + normal * 0.1);
 				float sky_openness = min(dot(ambient, float3(0.2126, 0.7152, 0.0722)) / max(dot(sky_up, float3(0.2126, 0.7152, 0.0722)), 1e-6), 1.0);
 				float3 sky = sample_environment_specular(water_data.env_tex, reflect(-view_dir, normal), normal, perceptual) * fresnel_dielectric(no_v, 1.0 / 1.33) * sky_openness;
 				return color + (sky + get_sun_illuminance() * sun_specular) * wetness * lerp(0.12, 1.0, film);
@@ -2799,7 +2799,7 @@ if (w.volume >= 0) {
 					float4 loose = surf_foam(foam_xz * 1.1, density, above_footprint * 1.1, water_data.time, above_footprint < 0.25, length(w.flow) > 0.05 ? normalize(w.flow) : water_data.near_axis.xy);
 					// too far to be made out, it is only as much of the sea as the density says
 					loose.x = lerp(loose.x, density * 0.7, smoothstep(0.15, 1.2, above_footprint));
-					float3 foam_light = sun_light * (clamp((sun.y + 0.4) / 1.4, 0.0, 1.0) / PI) + get_ambient_irradiance(surface_pos + float3(0.0, 0.1, 0.0), RADIANCE_CACHE_NO_VISIBILITY_RAYS, true);
+					float3 foam_light = sun_light * (clamp((sun.y + 0.4) / 1.4, 0.0, 1.0) / PI) + get_ambient_irradiance(surface_pos + float3(0.0, 0.1, 0.0));
 					color = lerp(color, foam_light * 0.8 * exp(-get_extinction(w) * 0.4), smoothstep(0.0, 1.0, max(cap_density, shore_density)) * 0.25 * shore_blend);
 					float3 loose_white = foam_white(float3(0.0, 1.0, 0.0), loose.zw * 1.1, surface_pos, sun, sun_light, 1.0, 0.0, loose.y, color);
 					color = lerp(color, loose_white * (0.92 + 0.15 * loose.x) * loose.y, foam_opacity(loose.x, loose.y));
@@ -2996,7 +2996,7 @@ if (w.volume >= 0) {
 
 				float3 sun = normalize(water_data.sun_direction);
 				float3 sun_light = get_sun_illuminance() * get_water_sun_visibility(position, sun);
-				float3 ambient = get_ambient_irradiance(position, RADIANCE_CACHE_NO_VISIBILITY_RAYS, true);
+				float3 ambient = get_ambient_irradiance(position);
 				float fresnel = fresnel_dielectric(max(dot(normal, -ray_dir), 0.0), 1.0 / 1.333);
 				float3 mirrored = reflect(ray_dir, normal);
 				mirrored.y = abs(mirrored.y);
@@ -3187,7 +3187,7 @@ if (w.volume >= 0) {
 						float3 sun = normalize(water_data.sun_direction);
 						float3 over = camera_origin + ray_dir * min(mist_limit, 30.0);
 						float3 sun_light = get_sun_illuminance();
-						float3 ambient = get_ambient_irradiance(over, RADIANCE_CACHE_NO_VISIBILITY_RAYS, true);
+						float3 ambient = get_ambient_irradiance(over);
 						mist_radiance = trace_surf_mist(camera_origin, ray_dir, mist_limit, jitter, sun_light, ambient, sun, mist_left, mist_distance);
 					}
 				}

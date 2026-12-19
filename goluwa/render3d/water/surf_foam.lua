@@ -227,7 +227,7 @@ function foam.GetShadeGLSL(block_name)
 		float soft = saturate((dot(soft_normal, sun) + 0.7) / 1.7);
 		float lit = saturate(lerp(sharp, soft, 0.55) + lean * 0.4) * lerp(0.4, 1.0, open_sun);
 		float hollow = lerp(0.6, 1.0, saturate(shade - 0.2 + 0.3 * lean)) * lerp(0.8, 1.0, saturate(sharp_normal.y / base_normal.y));
-		float3 white = sun_light * (lit * 0.95 / PI) + get_ambient_irradiance(surface_pos + float3(0.0, 0.1, 0.0), RADIANCE_CACHE_NO_VISIBILITY_RAYS, true) * hollow;
+		float3 white = sun_light * (lit * 0.95 / PI) + get_ambient_irradiance(surface_pos + float3(0.0, 0.1, 0.0)) * hollow;
 		float thick = smoothstep(0.82, 1.08, shade);
 		// the sun behind it, shining through
 		white += sun_light * (0.45 / PI) * pow(saturate(dot(above_view_dir, sun)), 3.0) * smoothstep(0.0, 0.5, thick) * (1.0 - 0.5 * thick) * open_sun;

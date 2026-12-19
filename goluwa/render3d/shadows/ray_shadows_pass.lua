@@ -194,7 +194,7 @@ local passes = {
 				Name = "lighting_data",
 				Block = {surface_lighting.block, gbuffer_layout.block},
 			},
-			scene_hits.GetRadianceCacheUniformBuffer(),
+			scene_hits.GetGIUniformBuffer(),
 		},
 		CustomDeclarations = [[
 		]] .. light_grid.GetGLSL(BINDING_LIGHT_GRID) .. optical_rays.GetDeclarationGLSL(SCENE_BINDINGS),

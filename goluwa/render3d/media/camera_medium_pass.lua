@@ -205,7 +205,7 @@ return RenderPass.RegisterPass{
 						return block
 					end,
 				},
-				scene_hits.GetRadianceCacheUniformBuffer(),
+				scene_hits.GetGIUniformBuffer(),
 			},
 			CustomDeclarations = [[
 			]] .. (

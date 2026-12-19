@@ -1,18 +1,19 @@
 local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local radiance_cache = import("goluwa/render3d/raytraced/radiance_cache.lua")
+local system = import("goluwa/system.lua")
+local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
+local indirect_look = import("goluwa/render3d/lighting/indirect_look.lua")
+local directional_shadows = import("goluwa/render3d/shadows/directional_shadows.lua")
+local clouds = import("goluwa/render3d/sky/clouds.lua")
+local scene_emitters = import("goluwa/render3d/scene/emitters.lua")
+local scene_instances = import("goluwa/render3d/scene/instances.lua")
+local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
+local medium_common = import("goluwa/render3d/media/medium_common.lua")
+local air_grid = import("goluwa/render3d/media/air_grid.lua")
 local world_cache = import("goluwa/render3d/raytraced/world_cache.lua")
 local air_cache = import("goluwa/render3d/raytraced/air_cache.lua")
 local radiance = import("goluwa/render3d/raytraced/radiance.lua")
 local gi = {}
-gi.MODES = {none = 0, radiance_cache = 1}
-gi.MIN_WEIGHT = radiance_cache.MIN_WEIGHT
-
-function gi.GetMode()
-	if render3d.IsPassEnabled("radiance_cache") then return "radiance_cache" end
-
-	return "none"
-end
 
 function gi.IsPerPixel()
 	return render3d.IsPassEnabled("radiance")

@@ -13,7 +13,6 @@ local light_grid = import("goluwa/render3d/lighting/light_grid.lua")
 local surface_lighting = import("goluwa/render3d/lighting/surface_lighting.lua")
 local surface_features = import("goluwa/render3d/gbuffer/surface_features.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
-local radiance_cache = import("goluwa/render3d/raytraced/radiance_cache.lua")
 local gi = import("goluwa/render3d/lighting/gi.lua")
 local scene_hits = import("goluwa/render3d/raytraced/scene_hits.lua")
 local optical_rays = import("goluwa/render3d/raytraced/optical_rays.lua")
@@ -177,7 +176,7 @@ local light_glsl = (
 		optical_rays.GetGLSL() .. ray_materials.GetAlphaTestGLSL()
 		or
 		""
-	) .. "#define FLUID_SHADOWS 1\n" .. fluid_volumes.GetGLSL() .. air_grid.GetGLSL("radiance_cache_data") .. surface_lighting.GetGLSL("lighting_data", optical_rays.RAY_QUERY) .. radiance_cache.GetScreenSampleGLSL("lighting_data") .. radiance_cache.GetCommonGLSL()
+	) .. "#define FLUID_SHADOWS 1\n" .. fluid_volumes.GetGLSL() .. air_grid.GetGLSL("gi_data") .. surface_lighting.GetGLSL("lighting_data", optical_rays.RAY_QUERY) .. gi.GetScreenSampleGLSL("lighting_data") .. gi.GetCommonGLSL()
 local uniform_buffers = {
 	{
 		Name = "lighting_data",
@@ -191,7 +190,6 @@ local uniform_buffers = {
 			{"indirect_debug", "int"},
 			{"reflection_debug", "int"},
 			{"ambient_occlusion_tex", "int"},
-			{"gi_overlay_tex", "int"},
 			{"sky_clouds", "int"},
 			{"sky_air", "int"},
 			{"sky_alpha", "float"},
@@ -253,12 +251,10 @@ local uniform_buffers = {
 			local direct = render3d.pipelines.lighting_direct:GetFramebuffer(1)
 			block.direct_diffuse_tex = self:GetTextureIndex(direct:GetAttachment("direct_diffuse"))
 			block.direct_specular_tex = self:GetTextureIndex(direct:GetAttachment("direct_specular"))
-			local overlay = gi.GetDebugOverlayTexture()
-			block.gi_overlay_tex = overlay and self:GetTextureIndex(overlay) or -1
 			return block
 		end,
 	},
-	scene_hits.GetRadianceCacheUniformBuffer(),
+	scene_hits.GetGIUniformBuffer(),
 }
 local storage_buffers = {
 	{binding_index = BINDING_LIGHT_GRID},
@@ -427,11 +423,6 @@ return RenderPass.RegisterPass{
 			static float3 indirect_diffuse_light = float3(0.0);
 
 			void set_color(float4 value) {
-				if (lighting_data.gi_overlay_tex >= 0) {
-					float4 overlay = sample_texture(TEXTURE(lighting_data.gi_overlay_tex), in_uv);
-					value.rgb = lerp(value.rgb, overlay.rgb, overlay.a);
-				}
-
 				out_color[get_screen_pos()] = value;
 				out_subsurface_diffuse[get_screen_pos()] = subsurface_diffuse_out;
 			}
@@ -461,7 +452,7 @@ return RenderPass.RegisterPass{
 					return sample_environment_irradiance(lighting_data.env_irradiance_tex, N);
 				}
 
-				float4 gi = radiance_cache_screen_sample(in_uv, N, in_view_depth);
+				float4 gi = gi_screen_sample(in_uv, N, in_view_depth);
 				sky_visibility = gi.a;
 				return gi.rgb;
 			}
@@ -575,7 +566,7 @@ return RenderPass.RegisterPass{
 				float3 irradiance = get_gi_irradiance(s.N, sky_visibility);
 				float3 reflection_gi = irradiance;
 
-				if (lighting_data.gi_screen_specular_tex >= 0) reflection_gi = radiance_cache_screen_specular_sample(in_uv, s.N, in_view_depth, s.perceptual_roughness).rgb / get_pre_exposure();
+				if (lighting_data.gi_screen_specular_tex >= 0) reflection_gi = gi_screen_specular_sample(in_uv, s.N, in_view_depth, s.perceptual_roughness).rgb / get_pre_exposure();
 				
 				float4 screen_gi = get_ambient_occlusion(in_uv);
 				float ambient_occlusion = screen_gi.a;
@@ -712,7 +703,7 @@ return RenderPass.RegisterPass{
 				}
 
 				if (lighting_data.reflection_debug != 0) {
-					color = radiance_cache_screen_specular_sample(in_uv, N, in_view_depth, surface.perceptual_roughness).rgb / get_pre_exposure();
+					color = gi_screen_specular_sample(in_uv, N, in_view_depth, surface.perceptual_roughness).rgb / get_pre_exposure();
 				}
 
 				set_color(float4(min(color * get_pre_exposure(), float3(65504.0)), alpha));

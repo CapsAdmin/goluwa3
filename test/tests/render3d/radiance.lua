@@ -52,7 +52,7 @@ local function with_scene(build, check)
 	render3d.Initialize{
 		passes = {
 			import("goluwa/render3d/gbuffer/pass.lua"),
-			import("goluwa/render3d/raytraced/radiance_cache_pass.lua"),
+			import("goluwa/render3d/raytraced/world_cache_pass.lua"),
 			import("goluwa/render3d/raytraced/radiance_pass.lua"),
 			import("goluwa/render3d/lighting/pass.lua"),
 			import("goluwa/render3d/post/blit_pass.lua"),
@@ -86,7 +86,6 @@ T.Test3DHardwareRayTracing("Graphics render3d restir gi produces a screen gi tex
 		add_slab(polygon3d, created, Vec3(-1, 0, -1), Vec3(1, 2, 1))
 	end, function()
 		T(gi.IsPerPixel())["=="](true)
-		T(gi.GetMode())["=="]("radiance_cache")
 		T(gi.GetScreenSpecularTexture() ~= nil)["=="](true)
 
 		for _ = 1, 8 do
