@@ -40,6 +40,9 @@ Surface bark_at(float2 uv) {
 	q.y += fbm(uv * float2(2.0, 3.0) + 5.0, int2(2, 3), 3) * WARP * 0.3;
 #if STYLE == 1
 	q += float2(fbm(uv * float2(14.0, 10.0), int2(14, 10), 3), fbm(uv * float2(10.0, 14.0) + 3.0, int2(10, 14), 3)) * 0.22;
+#else
+	// ragged furrow edges: straight cell borders read as drawn lines
+	q += float2(fbm(uv * float2(28.0, 10.0) + 2.0, int2(28, 10), 3), fbm(uv * float2(12.0, 20.0) + 6.0, int2(12, 20), 3)) * 0.18;
 #endif
 	float3 cells = voronoi(q, period, 0.95);
 	float edge = cells.y - cells.x;
@@ -54,12 +57,29 @@ Surface bark_at(float2 uv) {
 	albedo = lerp(COLOR_RIDGE * (0.75 + 0.2 * layers + 0.3 * cells.z) * (0.9 + 0.2 * detail), COLOR_BARK * (0.8 + 0.4 * cells.z), flaked);
 	albedo = lerp(COLOR_CRACK, albedo, plate);
 #else
-	float streaks = gnoise(float2(uv.x * 70.0, uv.y * 6.0), int2(70, 6)) * 0.5 + 0.5;
-	float cross_crack = smoothstep(0.75, 0.95, abs(gnoise(float2(uv.x * 30.0, uv.y * 9.0), int2(30, 9))));
-	float tone = cells.z * 0.5 + streaks * 0.5;
-	height = plate * (0.35 + 0.65 * ridge) * (0.8 + 0.2 * cells.z) - cross_crack * 0.3 * plate + streaks * 0.08 + detail * 0.06;
-	albedo = lerp(COLOR_BARK, COLOR_RIDGE, ridge * tone);
-	albedo = lerp(COLOR_CRACK, albedo, smoothstep(0.0, CRACK_WIDTH * 2.0, edge) * (1.0 - cross_crack * 0.7));
+	// furrowed bark: ridges of varying width between furrows, their tops crusty, fibrous and checked.
+	// colour follows relief broken up by the crust, so a furrow is a dark depth and not an outline
+	float furrow_width = CRACK_WIDTH * (0.5 + (fbm(uv * float2(7.0, 3.0) + 4.0, int2(7, 3), 3) * 0.5 + 0.5));
+	float tear = fbm(uv * float2(60.0, 30.0) + 13.0, int2(60, 30), 4);
+	float torn = edge + tear * 0.06;
+	plate = smoothstep(0.0, furrow_width, torn);
+	ridge = sqrt(smoothstep(0.0, furrow_width * 3.5, torn));
+	float3 check_cells = voronoi(q * float2(3.0, 2.0) + 3.5, period * int2(3, 2), 0.95);
+	float check = (1.0 - smoothstep(0.0, 0.08, check_cells.y - check_cells.x + tear * 0.05)) * plate * (0.3 + 0.7 * check_cells.z);
+	float cross_crack = smoothstep(0.75, 0.95, abs(gnoise(float2(uv.x * 30.0, uv.y * 9.0), int2(30, 9)))) * plate;
+	float fibers = 1.0 - abs(gnoise(float2(uv.x * 90.0, uv.y * 12.0), int2(90, 12)));
+	fibers *= fibers;
+	float crust = fbm(uv * float2(64.0, 48.0), int2(64, 48), 5) * 0.5 + 0.5;
+	float grain = gnoise(uv * float2(220.0, 120.0), int2(220, 120)) * 0.5 + 0.5;
+	float mottle = fbm(uv * float2(3.0, 4.0) + 17.0, int2(3, 4), 4);
+	height = plate * (0.3 + 0.45 * ridge) * (0.8 + 0.2 * cells.z) + fibers * 0.12 + crust * 0.15 + grain * 0.04 - check * 0.18 - cross_crack * 0.15 + detail * 0.04;
+	height = clamp(height, 0.0, 1.0);
+	float relief = clamp(plate * (0.25 + 0.5 * ridge) + (crust - 0.5) * 0.45 + (fibers - 0.5) * 0.2 + tear * 0.15 - (check + cross_crack) * 0.15, 0.0, 1.0);
+	// only the bottom of a furrow is as dark as the crack colour; its walls are shaded bark
+	float deep = 1.0 - smoothstep(0.0, furrow_width * 0.4, torn);
+	albedo = lerp(lerp(COLOR_BARK * 0.65, COLOR_CRACK, deep), COLOR_BARK, smoothstep(0.05, 0.4, relief));
+	albedo = lerp(albedo, COLOR_RIDGE, smoothstep(0.45, 0.9, relief) * (0.6 + 0.4 * cells.z));
+	albedo *= (0.85 + 0.3 * grain) * (1.0 + 0.2 * mottle);
 #endif
 	roughness = lerp(1.0, ROUGHNESS, plate);
 #elif STYLE == 2
