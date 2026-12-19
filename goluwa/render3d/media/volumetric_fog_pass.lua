@@ -637,7 +637,12 @@ local scatter_pass = {
 			float3 probe_ambient = gi.a < 0.0 ? shared_sky_ambient : gi.rgb;
 			float3 local_ambient = fetch_texel(froxel_gi_local, int3(id.xy >> 1, id.z), 0).rgb;
 			float3 ambient = lerp(probe_ambient, shared_sky_ambient, open_sky) + local_ambient;
-			float3 scattering = get_ground_fog_lit_scatter(fog_point, ambient) * per_meter;
+			// the sky's share comes from above and the surfaces' from below, where the sky is open: indoors and under lamps nothing leans
+			float from_above = luminance(ambient - local_ambient);
+			float from_below = luminance(local_ambient);
+			float flow = saturate((from_above - from_below) / max(from_above + from_below, 1e-9)) * saturate(2.0 * open_sky);
+			float3 fog_ambient = ambient * (1.0 + get_ground_fog_sky_lean(fog_point, ray_dir, flow));
+			float3 scattering = get_ground_fog_lit_scatter(fog_point, fog_ambient) * per_meter;
 			float3 air_up = fog_point / length(fog_point);
 			float glow_visibility = (gi_emitter.a >= 0.0 ? gi_emitter.a : 1.0) * lerp(0.15, 1.0, get_terrain_shadow(world_pos)) * (gi_emitter.g < 0.0 ? 1.0 : gi_emitter.g);
 			bool primary_is_sun = dot(sun_dir, ATMOSPHERE_SKY_SUN_DIRECTION) > 0.9999;

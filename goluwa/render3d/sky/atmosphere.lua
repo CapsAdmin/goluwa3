@@ -407,7 +407,6 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 	static const float GROUND_FOG_MIE_G = ]] .. string.format("%.4f", media.presets.fog.PhaseG) .. [[;
 	static const float3 GROUND_FOG_TINT = ]] .. atmosphere.GROUND_FOG_TINT_GLSL .. [[;
 	static const float3 GROUND_FOG_ALBEDO = ]] .. atmosphere.GROUND_FOG_ALBEDO_GLSL .. [[;
-	static const float GROUND_FOG_IRRADIANCE_FRACTION = 0.33;
 	static const float GROUND_FOG_IRRADIANCE_THICKNESS = 1.685;
 	static const int GROUND_FOG_OCTAVES = 3;
 	static const float GROUND_FOG_OCTAVE_SCATTER = 0.95;
@@ -1335,8 +1334,16 @@ local atmosphere_glsl = build_atmosphere_shader_prelude(
 		float3 up = normalize(ray_origin);
 		float3 sun_irradiance = get_sun_and_moon_ground_irradiance(ray_origin);
 		float3 sky_light = 0.5 * (mean_radiance + GROUND_ALBEDO / PI * (sky_irradiance + sun_irradiance));
-		float thickness = 1.0 - exp(-get_ground_fog_layer_optical_depth(ray_origin));
-		return sky_light * (1.0 - thickness) + (sky_irradiance + sun_irradiance) * (GROUND_FOG_IRRADIANCE_FRACTION * pow(thickness, GROUND_FOG_IRRADIANCE_THICKNESS) / PI);
+		float depth = get_ground_fog_layer_optical_depth(ray_origin);
+		float thickness = 1.0 - exp(-depth);
+		// the share of the open sky's and sun's light a layer hands down as diffuse light falls with its depth as a slab's diffuse transmission does (Eddington: 1 / (4/3 + 3/4 (1 - g) depth)), fitted to the path tracer over a plane from 25 to 400 m of visibility. a constant share is three to six times too bright at 25 m
+		float fraction = min(0.92 / (1.68 + 0.75 * (1.0 - GROUND_FOG_MIE_G) * depth), 0.39);
+		return sky_light * (1.0 - thickness) + (sky_irradiance + sun_irradiance) * (fraction * pow(thickness, GROUND_FOG_IRRADIANCE_THICKNESS) / PI);
+	}
+
+	// light that flows down through the fog rather than arriving evenly: a ray looking up takes the forward side of the fog's phase and one looking down its backward side. the first order of the phase, 3 g times the flow (the net flux over the fluence, 1/2 where all of it comes from the half above), along the ray; flow is 0 where as much comes back up from the ground and 1 over a black one
+	float get_ground_fog_sky_lean(float3 point, float3 ray_dir, float flow) {
+		return min(1.5 * GROUND_FOG_MIE_G, 0.95) * flow * dot(ray_dir, normalize(point));
 	}
 
 	float3 get_ground_fog_lit_scatter(float3 point, float3 lit) {
@@ -1395,7 +1402,7 @@ local atmosphere_glsl = build_atmosphere_shader_prelude(
 		if (ATMOSPHERE_ENABLED == 0) return GroundFogSegment(float3(0.0), float3(1.0));
 
 		float step_size = fog_length / float(AERIAL_PERSPECTIVE_STEPS);
-		float3 ambient = lerp(gi_irradiance / PI, get_ground_fog_sky_ambient(ray_origin), clamp(sky_visibility, 0.0, 1.0));
+		float3 ambient = lerp(gi_irradiance / PI, get_ground_fog_sky_ambient(ray_origin) * (1.0 + get_ground_fog_sky_lean(ray_origin, ray_dir, 1.0)), clamp(sky_visibility, 0.0, 1.0));
 		float3 transmittance = float3(1.0);
 		float3 scattered = float3(0.0);
 
