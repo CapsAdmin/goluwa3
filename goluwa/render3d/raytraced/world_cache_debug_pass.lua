@@ -12,7 +12,7 @@ local scene_instances = import("goluwa/render3d/scene/instances.lua")
 local BINDING_EMITTERS = 13
 local SCENE_BINDINGS = {scene = 8, hit = 30, materials = 11, light_grid = 12}
 local world_cache = import("goluwa/render3d/raytraced/world_cache.lua")
-local VIEWS = {off = 0, cells = 1, direct = 2, indirect = 3, light = 4}
+local VIEWS = {off = 0, cells = 1, direct = 2, indirect = 3, light = 4, steady = 5}
 
 if not world_cache.IsSupported() then
 	return RenderPass.RegisterPass{Name = "world_cache_debug", Pipelines = {}}
@@ -94,6 +94,7 @@ return RenderPass.RegisterPass{
 				uint slot = world_cache_available() ? world_cache_find(world_cache_cell(P, N, level, float2(0.5)), level, world_cache_face(N, face_pick), false) : WORLD_CACHE_NONE;
 				float3 direct;
 				float3 indirect;
+				world_cache_steady = debug_data.debug_view == ]] .. VIEWS.steady .. [[;
 				bool found = world_cache_irradiance(P, N, P + N * 0.02 * debug_data.view_scale, float4(0.5, 0.5, face_pick, 0.0), WORLD_CACHE_READ_ONLY, direct, indirect);
 				float3 shown;
 
@@ -101,7 +102,7 @@ return RenderPass.RegisterPass{
 					shown = slot == WORLD_CACHE_NONE ? float3(0.02) : float3(pcg3d(uint3(slot, 7u, 3u)) & 0xffu) / 255.0 * (found ? 1.0 : 0.2);
 					shown *= 0.3 + 0.7 * abs(dot(N, dir));
 				} else {
-					shown = (debug_data.debug_view == ]] .. VIEWS.direct .. [[ ? direct : debug_data.debug_view == ]] .. VIEWS.indirect .. [[ ? indirect : direct + indirect) * get_pre_exposure();
+					shown = (debug_data.debug_view == ]] .. VIEWS.direct .. [[ ? direct : debug_data.debug_view == ]] .. VIEWS.indirect .. [[ || debug_data.debug_view == ]] .. VIEWS.steady .. [[ ? indirect : direct + indirect) * get_pre_exposure();
 				}
 
 				set_color(float4(shown, 1.0));

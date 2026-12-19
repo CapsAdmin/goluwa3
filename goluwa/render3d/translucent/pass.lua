@@ -657,22 +657,25 @@ local function get_lighting_glsl()
 
 					#ifdef SCENE_HITS
 					if (world_cache_available()) {
-						// a translucent surface is a surface: it reads the cell it lies in, as a gi ray landing on it would. the pick among the cells around the pixel changes per frame, which the temporal resolve averages
+						// a translucent surface is a surface: it reads the cell it lies in, as a gi ray landing on it would. the pick among the cells around the pixel changes per frame, which the temporal resolve averages. it has no denoiser, so it takes the cell's long average: a cell in dim light changes visibly from one sample to the next
 						float3 direct;
 						float3 cached;
 						float3 u = pcg3d_unorm(uint3(uint2(tl_frag_coord), uint(lighting_data.time * 60.0) + 0x51u));
+						world_cache_steady = true;
 
-						if (world_cache_irradiance(world_pos, facing_N, world_pos + facing_N * 0.02 * radiance_cache_data.radiance_cache_view_scale, float4(u, frac(u.x * 61.0 + u.y * 17.0)), 0u, direct, cached)) return cached;
+						if (world_cache_irradiance(world_pos, facing_N, world_pos + facing_N * 0.02 * gi_data.view_scale, float4(u, frac(u.x * 61.0 + u.y * 17.0)), 0u, direct, cached)) return cached;
 					}
 					#endif
 
 					if (!gi_available() || !gi_in_volume(world_pos)) return irradiance;
 
 					float weight;
-					float4 probes = gi_sample_irradiance(world_pos, facing_N, V, radiance_cache_data.radiance_cache_smooth_blend != 0, RADIANCE_CACHE_VISIBILITY_MIN_WEIGHT, weight);
-					float confidence = saturate(weight / ]] .. gi.MIN_WEIGHT .. [[);
-					sky_visibility = lerp(sky_visibility, probes.a, confidence);
-					return lerp(irradiance, probes.rgb, confidence);
+					float4 air = gi_sample_irradiance(world_pos, facing_N, facing_N, weight);
+
+					if (!(weight > 0.0)) return irradiance;
+
+					sky_visibility = air.a;
+					return air.rgb;
 				}
 
 ]] .. screen_reconstruct.GetWorldPosFromUVGLSL("lighting_data", {function_name = "get_scene_pos"}) .. [[

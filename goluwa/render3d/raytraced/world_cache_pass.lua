@@ -176,6 +176,7 @@ local function pass_compact()
 			) .. [[u) {
 						WORLD_CACHE_W(base + WORLD_CACHE_DIRECT + 3u) = asuint(min(asfloat(WORLD_CACHE_W(base + WORLD_CACHE_DIRECT + 3u)), 2.0));
 						WORLD_CACHE_W(base + WORLD_CACHE_INDIRECT + 3u) = asuint(min(asfloat(WORLD_CACHE_W(base + WORLD_CACHE_INDIRECT + 3u)), 4.0));
+						WORLD_CACHE_W(base + WORLD_CACHE_STEADY + 3u) = asuint(min(asfloat(WORLD_CACHE_W(base + WORLD_CACHE_STEADY + 3u)), 4.0));
 					}
 
 					return;
@@ -517,12 +518,27 @@ local function pass_update()
 				WORLD_CACHE_W(base + WORLD_CACHE_CHANGE_FRAME) = change_frame;
 				// a cell sampled once in several frames keeps fewer samples, so its light is never older than the history in frames
 				float share = world_cache_share(WORLD_CACHE_W(base + WORLD_CACHE_DEPTH), frame, world_cache_pass_data.budget);
-				float direct_samples = min(direct_kept + 1.0, max(radiance_cache_data.world_cache_direct_history * share, 6.0));
-				float indirect_history = max(radiance_cache_data.world_cache_history * share, 12.0);
+				float direct_samples = min(direct_kept + 1.0, max(gi_data.world_cache_direct_history * share, 6.0));
+				float indirect_history = max(gi_data.world_cache_history * share, 12.0);
 				float indirect_samples = min(indirect_kept + 1.0, 2.0 * indirect_history - 1.0);
 				direct = lerp(old_direct, direct, 1.0 / direct_samples);
 				// a young cell weighs its samples by their order: the first ones were taken while the cells they read had no bounced light of their own yet, and a plain mean keeps that darkness for as long as it averages
+				float steady_history = WORLD_CACHE_STEADY_HISTORY * indirect_history;
+				float steady_samples = min(asfloat(WORLD_CACHE_W(base + WORLD_CACHE_STEADY + 3u)) + 1.0, 2.0 * steady_history - 1.0);
+				float3 steady = float3(asfloat(WORLD_CACHE_W(base + WORLD_CACHE_STEADY)), asfloat(WORLD_CACHE_W(base + WORLD_CACHE_STEADY + 1u)), asfloat(WORLD_CACHE_W(base + WORLD_CACHE_STEADY + 2u)));
+				steady = lerp(steady, indirect, max(2.0 / (steady_samples + 1.0), 1.0 / steady_history));
 				indirect = lerp(old_indirect, indirect, max(2.0 / (indirect_samples + 1.0), 1.0 / indirect_history));
+
+				// where the cell forgot, the long average holds the old lighting for as long: it starts over with the cell
+				if (forget || indirect_kept < indirect_held) {
+					steady = indirect;
+					steady_samples = min(steady_samples, forget ? min(indirect_samples, 4.0) : indirect_samples);
+				}
+
+				WORLD_CACHE_W(base + WORLD_CACHE_STEADY) = asuint(steady.x);
+				WORLD_CACHE_W(base + WORLD_CACHE_STEADY + 1u) = asuint(steady.y);
+				WORLD_CACHE_W(base + WORLD_CACHE_STEADY + 2u) = asuint(steady.z);
+				WORLD_CACHE_W(base + WORLD_CACHE_STEADY + 3u) = asuint(steady_samples);
 				WORLD_CACHE_W(base + WORLD_CACHE_DIRECT) = asuint(direct.x);
 				WORLD_CACHE_W(base + WORLD_CACHE_DIRECT + 1u) = asuint(direct.y);
 				WORLD_CACHE_W(base + WORLD_CACHE_DIRECT + 2u) = asuint(direct.z);

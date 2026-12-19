@@ -59,8 +59,8 @@ world_cache.light_change = pvars.Setup2{
 world_cache.debug = pvars.Setup2{
 	key = "world_cache_debug",
 	default = "off",
-	enums = {"off", "cells", "direct", "indirect", "light"},
-	help = "replaces the image with the cache as the camera sees it: cells shows each cell in its own colour, direct, indirect and light show what the cells hold",
+	enums = {"off", "cells", "direct", "indirect", "steady", "light"},
+	help = "replaces the image with the cache as the camera sees it: cells shows each cell in its own colour, direct, indirect and light show what the cells hold, steady the bounced light as translucent surfaces read it",
 }
 pvars.EndGroup()
 local state = {}
@@ -220,6 +220,9 @@ function world_cache.GetGLSL()
 		#define WORLD_CACHE_SIGNAL 16u
 		// the frame of the last change of light the cell took part in, its own or one it saw in a cell it reads
 		#define WORLD_CACHE_CHANGE_FRAME 17u
+		// the bounced light averaged over several times as many samples: what a reader with no denoiser of its own shows as it is
+		#define WORLD_CACHE_STEADY 18u
+		#define WORLD_CACHE_STEADY_HISTORY 6.0
 		#define WORLD_CACHE_REPLACE_AGE 8u
 		// a cell this deep is read by cells nothing on screen reads, it makes no new cells
 		#define WORLD_CACHE_MAX_DEPTH 3u
@@ -306,6 +309,7 @@ function world_cache.GetGLSL()
 			for (uint k = 0u; k < 4u; k++) {
 				WORLD_CACHE_W(base + WORLD_CACHE_DIRECT + k) = 0u;
 				WORLD_CACHE_W(base + WORLD_CACHE_INDIRECT + k) = 0u;
+				WORLD_CACHE_W(base + WORLD_CACHE_STEADY + k) = 0u;
 			}
 
 			WORLD_CACHE_W(base + WORLD_CACHE_SIGNAL) = 0u;
@@ -332,10 +336,15 @@ function world_cache.GetGLSL()
 			return normalize(n);
 		}
 
+		static bool world_cache_steady = false;
+
 		bool world_cache_read(uint slot, out float3 direct, out float3 indirect) {
 			uint base = slot * WORLD_CACHE_ENTRY;
 			direct = float3(asfloat(WORLD_CACHE_W(base + WORLD_CACHE_DIRECT)), asfloat(WORLD_CACHE_W(base + WORLD_CACHE_DIRECT + 1u)), asfloat(WORLD_CACHE_W(base + WORLD_CACHE_DIRECT + 2u)));
 			indirect = float3(asfloat(WORLD_CACHE_W(base + WORLD_CACHE_INDIRECT)), asfloat(WORLD_CACHE_W(base + WORLD_CACHE_INDIRECT + 1u)), asfloat(WORLD_CACHE_W(base + WORLD_CACHE_INDIRECT + 2u)));
+
+			if (world_cache_steady) indirect = float3(asfloat(WORLD_CACHE_W(base + WORLD_CACHE_STEADY)), asfloat(WORLD_CACHE_W(base + WORLD_CACHE_STEADY + 1u)), asfloat(WORLD_CACHE_W(base + WORLD_CACHE_STEADY + 2u)));
+
 			return asfloat(WORLD_CACHE_W(base + WORLD_CACHE_DIRECT + 3u)) >= 1.0;
 		}
 
