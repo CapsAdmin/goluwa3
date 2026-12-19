@@ -514,9 +514,9 @@ end)
 pvars.StartGroup("Lighting", "Global illumination", {store = false})
 local radiance_cache = pvars.Setup2{
 	key = "r_radiance_cache",
-	default = "probes",
+	default = "none",
 	enums = {"probes", "none"},
-	help = "the world space radiance cache under the radiance pass: its rays read it where they hit for every bounce after the first, and the fog, water, glass and reflections light with it. probes builds the probe cascades (radiance_cache pass), none lights the hits with the sky through a few rays",
+	help = "the probe cascades (radiance_cache pass). none: gi rays read the world cache where they land and fog, particles, water and glass read the air cache, which is all the probes were for. probes: builds them as well, for what the two caches do not cover (a device without ray queries has neither)",
 	callback = function(value, initial)
 		if initial then return end
 
