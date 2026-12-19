@@ -160,7 +160,7 @@ T.Test3D("Graphics render3d ray queries follow the vulkan rules for faces, flags
 	turned_matrix.m02, turned_matrix.m12, turned_matrix.m22, turned_matrix.m32 = -2, 0, 0, -4
 	local turned = instances.Add(row, 0, turned_matrix, instances.MASK_GLASS, 0)
 	local tlas_table = instances.GetTables()
-	tlas_table:Get()[turned].sbrtAndFlags = accel.INSTANCE_FORCE_OPAQUE
+	tlas_table:Get()[turned].flags = bit.rshift(accel.INSTANCE_FORCE_OPAQUE, 24)
 	tlas_table:Touch(turned)
 	local rays = {
 		{origin = {0.3, 0.2, 0}, dir = {0, 0, -1}, flags = FLAGS.opaque},

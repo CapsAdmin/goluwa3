@@ -44,7 +44,6 @@ function RayTracingPipeline.New(device, config)
 			descriptor_sets = set_bindings,
 			shared_set_layouts = shared_set_layouts,
 			max_recursion_depth = config.max_recursion_depth,
-			max_ray_payload_size = config.max_ray_payload_size,
 			push_constants_size = config.push_constants_size,
 		}
 	)

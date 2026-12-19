@@ -396,7 +396,7 @@ do
 			local triangles = geometry.geometry.triangles
 			triangles.sType = vk.VkStructureType.VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR
 			triangles.vertexFormat = vk.e.VkFormat(POSITION_FIELD.format)
-			triangles.vertexData = job.vertex_address + POSITION_FIELD.offset
+			triangles.vertexData.deviceAddress = job.vertex_address + POSITION_FIELD.offset
 			triangles.vertexStride = job.vertex_stride
 			triangles.maxVertex = job.vertex_count - 1
 			triangles.pNext = nil
@@ -418,7 +418,7 @@ do
 
 			if job.index_address ~= 0 then
 				triangles.indexType = job.index_is_32 and VK_INDEX_TYPE_UINT32 or VK_INDEX_TYPE_UINT16
-				triangles.indexData = job.index_address
+				triangles.indexData.deviceAddress = job.index_address
 			else
 				triangles.indexType = VK_INDEX_TYPE_NONE
 			end
@@ -1155,7 +1155,7 @@ function accel.BuildTLAS(cmd, instance_buffer, count)
 		return slot.tlas
 	end
 
-	slot.geometry.geometry.instances.data = instance_buffer:GetDeviceAddress()
+	slot.geometry.geometry.instances.data.deviceAddress = instance_buffer:GetDeviceAddress()
 	local ranges = VkRangeInfoArray(1)
 	ranges[0].primitiveCount = count
 	cmd:PipelineBarrier{

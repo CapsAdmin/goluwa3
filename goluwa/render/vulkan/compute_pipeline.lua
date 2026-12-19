@@ -251,7 +251,6 @@ function ComputePipeline.New(vulkan_instance, raw_config)
 				},
 				pipeline_layout = pipeline_layout,
 				max_recursion_depth = 1,
-				max_ray_payload_size = 4,
 			}
 		)
 	else

@@ -150,7 +150,6 @@ function RayTracingPipeline.New(device, config)
 		groupCount = group_count,
 		pGroups = groups,
 		maxPipelineRayRecursionDepth = config.max_recursion_depth or 1,
-		maxPipelineRayPayloadSize = config.max_ray_payload_size or 64,
 		pLibraryInfo = nil,
 		pLibraryInterface = nil,
 		pDynamicState = nil,

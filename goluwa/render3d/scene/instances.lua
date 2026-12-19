@@ -254,7 +254,7 @@ local function write_matrix(record, m)
 end
 
 local function write_flags(record, data, mask, flags)
-	record.sbrtAndFlags = instances.GetRecordFlags(flags)
+	record.flags = bit.rshift(instances.GetRecordFlags(flags), 24)
 	data.flags = bit.band(data.flags, instances.FLAG_REMOVED) + flags
 	data.mask_lod = bit.bor(bit.band(data.mask_lod, 0xFFFFFF00), mask)
 end
@@ -273,7 +273,9 @@ function instances.Add(mesh_row, material_row, matrix, mask, flags, level, last,
 	data_table:Touch(id)
 	local record = tlas_table:Get()[id]
 	local data = data_table:Get()[id]
-	record.customAndMask = id
+	record.instanceCustomIndex = id
+	record.mask = 0
+	record.instanceShaderBindingTableRecordOffset = 0
 	record.accelerationStructureReference = 0
 	data.mesh_row = mesh_row
 	data.material_row = material_row
