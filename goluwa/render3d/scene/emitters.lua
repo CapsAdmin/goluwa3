@@ -1079,17 +1079,15 @@ function emitters.GetGLSL()
 		// the light a node's emitters together send to x: each emitter's power by how much it faces x, max(n.w, 0) = (|n.w| + n.w) / 2, with the sum of |n.w| bounded twice from above, by sqrt(power * w.M.w) from the power weighed second moment of where they face and by the power weighed sums of |n| per axis taken along |w|, the lower of the two (exact for a flat panel and a box along the axes, a little over for a round bulb), and the sum of n.w from their power weighed mean direction. the falloff is taken from a point drawn by power, so it averages over the cluster as its emitters' light falls off, where its middle alone underrates a cluster spread along the way to x. the shadow ray ends on the side of the node toward x, not on that point or in its middle, which may be inside what the light is
 		float3 emitter_node_light(uint node, float2 u, float3 x, float radius, out float3 L, out float dist, out float3 shadow_target) {
 			uint at = emitter_words[3] + node * EMITTER_NODE_WORDS;
-			float3 lo = float3(asfloat(emitter_words[at]), asfloat(emitter_words[at + 1u]), asfloat(emitter_words[at + 2u]));
-			float3 hi = float3(asfloat(emitter_words[at + 4u]), asfloat(emitter_words[at + 5u]), asfloat(emitter_words[at + 6u]));
 			float power = asfloat(emitter_words[at + 3u]);
 			float3 color_power = float3(asfloat(emitter_words[at + 13u]), asfloat(emitter_words[at + 14u]), asfloat(emitter_words[at + 15u]));
 			float3 facing_power = float3(asfloat(emitter_words[at + 16u]), asfloat(emitter_words[at + 17u]), asfloat(emitter_words[at + 18u]));
-			float3 to_point = emitter_cluster_point(node, u) - x;
+			// the shadow ray goes to a point on one of the node's emitters: a point of the node's box may lie outside the room its emitters line the walls of
+			shadow_target = emitter_cluster_point(node, u);
+			float3 to_point = shadow_target - x;
 			float dist2 = dot(to_point, to_point);
 			dist = sqrt(dist2);
 			L = to_point / max(dist, 1e-6);
-			float3 to_middle = (lo + hi) * 0.5 - x;
-			shadow_target = (lo + hi) * 0.5 - normalize(to_middle) * min(length(hi - lo) * 0.5, length(to_middle) * 0.5);
 
 			if (!(power > 0.0)) return float3(0.0);
 
