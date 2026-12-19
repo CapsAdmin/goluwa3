@@ -69,20 +69,40 @@ textures.AddKind(
 			bump = 0.012,
 		},
 		glsl = [[
+// a board cut along the trunk: growth rings are circles around a pith that lies `depth` under the face
+// and wanders across it, so the face shows straight grain at the edges and arches where it nears the pith
 Surface surface_at(float2 uv) {
-	float warp = fbm(float2(uv.x * 2.0, uv.y * 3.0), int2(2, 3), 4);
-	float wave = fbm(float2(uv.x * 6.0, uv.y * 12.0) + 3.0, int2(6, 12), 3);
-	float3 knot_cells = voronoi(uv * float2(3.0, 5.0), int2(3, 5), 0.8);
-	float knot = step(1.0 - KNOTS, knot_cells.z) * (1.0 - smoothstep(0.08, 0.2, knot_cells.x));
-	float ring = frac(uv.y * RINGS + warp * 2.5 + wave * 0.35 + knot_cells.z * 3.0 * step(1.0 - KNOTS, knot_cells.z) * (1.0 - smoothstep(0.1, 0.45, knot_cells.x)) * 2.0);
-	float late = smoothstep(0.55, 0.9, ring) * (1.0 - smoothstep(0.92, 1.0, ring));
-	float pores = gnoise(float2(uv.x * 8.0, uv.y * 260.0), int2(8, 260)) * 0.5 + 0.5;
-	float3 albedo = lerp(COLOR_EARLY, COLOR_LATE, late) * (0.92 + 0.12 * pores) * (1.0 + 0.1 * fbm(uv * float2(1.0, 4.0) + 9.0, int2(1, 4), 3));
-	albedo = lerp(albedo, COLOR_LATE * 0.45, knot * 0.85);
+	float drift = fbm(float2(uv.x, uv.y * 2.0), int2(1, 2), 4);
+	float depth = 0.03 + 0.045 * (fbm(uv * 2.0 + 5.0, int2(2, 2), 3) * 0.5 + 0.5);
+	float across = sin(PI * (uv.y * 2.0 + drift * 0.35)) / TAU;
+	float radius = sqrt(across * across + depth * depth);
+	float wobble = fbm(float2(uv.x * 2.0, uv.y * 10.0) + 3.0, int2(2, 10), 3);
+	float3 knot_cells = voronoi(uv * float2(2.0, 3.0), int2(2, 3), 0.9);
+	float has_knot = step(1.0 - KNOTS, knot_cells.z);
+	float knot_d = knot_cells.x / lerp(0.5, 1.1, frac(knot_cells.z * 7.3));
+	float swirl = has_knot * (1.0 - smoothstep(0.06, 0.5, knot_d));
+	float core = has_knot * (1.0 - smoothstep(0.06, 0.1, knot_d));
+	float coord = radius * RINGS * 2.0 + wobble * 0.12 + swirl * swirl * 2.5;
+	coord = lerp(coord, knot_d * 70.0, core);
+	float index = floor(coord);
+	float t = coord - index;
+	// each ring darkens slowly into its late wood and ends abruptly; no two rings are equally dark
+	float late = pow(smoothstep(0.2, 0.93, t), 2.0) * (1.0 - smoothstep(0.93, 1.0, t)) * (0.55 + 0.45 * hash1(int2(int(index), 5)));
+	float fibre = gnoise(float2(uv.x * 5.0, uv.y * 420.0), int2(5, 420)) * 0.5 + 0.5;
+	float streak = gnoise(float2(uv.x * 2.0, uv.y * 90.0) + 7.0, int2(2, 90));
+	float pore = smoothstep(0.25, 0.5, gnoise(float2(uv.x * 40.0, uv.y * 600.0) + 2.0, int2(40, 600))) * (1.0 - late);
+	float tone = fbm(float2(uv.x * 2.0, uv.y * 5.0) + 9.0, int2(2, 5), 4);
+	float3 albedo = lerp(COLOR_EARLY, COLOR_LATE, saturate(late * 0.75 + streak * 0.2));
+	albedo *= (0.94 + 0.1 * fibre) * (1.0 + 0.12 * tone) * (1.0 - 0.2 * pore);
+	albedo = lerp(albedo, COLOR_LATE * 0.7, max(swirl - core, 0.0) * 0.35);
+	albedo = lerp(albedo, COLOR_LATE * lerp(0.35, 0.6, t), core * 0.9);
 	float weather = GREY * (0.7 + 0.3 * (fbm(uv * float2(3.0, 9.0) + 2.0, int2(3, 9), 4) * 0.5 + 0.5));
-	albedo = lerp(albedo, COLOR_GREY * (0.8 + 0.3 * pores) * lerp(1.0, 0.75, late), weather);
-	float height = 0.5 - late * 0.06 * (1.0 + GREY * 3.0) - (1.0 - pores) * 0.03 - knot * 0.05;
-	return surface(albedo, 1.0, height, ROUGHNESS + late * 0.05 + GREY * 0.25 + knot * 0.1, 0.0);
+	float crack = GREY * smoothstep(0.3, 0.45, gnoise(float2(uv.x * 3.0, uv.y * 60.0) + 4.0, int2(3, 60))) * smoothstep(-0.2, 0.3, gnoise(float2(uv.x * 4.0, uv.y * 9.0) + 8.0, int2(4, 9)));
+	albedo = lerp(albedo, COLOR_GREY * (0.75 + 0.3 * fibre) * lerp(1.0, 0.8, late), weather);
+	albedo *= 1.0 - 0.6 * crack;
+	// weather eats the soft early wood, so the late wood of a grey board stands proud
+	float height = 0.5 + (late - 0.4) * 0.05 * GREY - (1.0 - fibre) * 0.02 * (1.0 + GREY * 2.0) - pore * 0.02 - crack * 0.25 - core * 0.03;
+	return surface(albedo, 1.0, height, ROUGHNESS + pore * 0.1 + GREY * 0.25 + core * 0.05 - late * 0.05, 0.0);
 }
 ]],
 	}
