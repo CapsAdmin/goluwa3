@@ -754,7 +754,8 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 
 					if (!pt_hit_vertex(dir, instance, primitive, barycentrics, v, emission)) break;
 
-					radiance += throughput * emission;
+					// a light's own lens shows the light to the camera only: its light reaches every other surface through the light itself (pt_direct, pt_light_hit), and would count twice
+					if (ray_materials[scene_hit_tri(instance, primitive).material].emissive_light < 0) radiance += throughput * emission;
 				}
 
 				return radiance;
