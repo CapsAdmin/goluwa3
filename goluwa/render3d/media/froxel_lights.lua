@@ -125,9 +125,14 @@ froxel_lights.emitter_clusters = pvars.Setup2{
 }
 froxel_lights.emitters = pvars.Setup2{
 	key = "fog_lights_emitters",
-	default = "probes",
+	default = "samples",
 	enums = {"samples", "probes"},
-	help = "where the fog takes the emitters' light from. samples: each froxel draws emitters (ReSTIR), exact and shadowed from the froxel, noisy where many small emitters light it. probes: the radiance cache probes' emitter samples averaged over directions, smooth and blurred to the probe spacing (half a meter near the camera, twice that per cascade), shadowed from the probe and without the fog's phase",
+	help = "where the fog takes the emitters' light from. samples: each froxel draws emitters (ReSTIR), exact and shadowed from the froxel. probes: the probes' emitter samples averaged over directions, blurred to the probe spacing and without the fog's phase; needs r_radiance_cache probes and air_cache off, or the fog gets no emitter light",
+}
+froxel_lights.emitters_visibility = pvars.Setup2{
+	key = "fog_lights_emitters_visibility",
+	default = 2000,
+	help = "the fog samples emitters only in air that is no clearer than this many meters of visibility (the ground fog's or the haze's, whichever is less): in clearer air their light in it does not show",
 }
 froxel_lights.multiple_scattering = pvars.Setup2{
 	key = "fog_lights_multiple_scattering",
@@ -141,9 +146,16 @@ local ATLAS_COLUMNS = froxel_media_light.COLUMNS
 
 -- the emitters the froxel lights sample themselves: none where the fog takes them from the probes, so every medium reads them from there
 function froxel_lights.GetEmitterCount()
-	return froxel_lights.emitters:Get() == "samples" and
-		scene_emitters.GetActiveCount() or
-		0
+	if froxel_lights.emitters:Get() ~= "samples" then return 0 end
+
+	-- air this clear shows nothing of the emitters' light in it, and sampling them per froxel costs the same as in fog
+	if
+		math.min(atmosphere.GetAerosolVisibility(), atmosphere.GetGroundFogVisibility()) > froxel_lights.emitters_visibility:Get()
+	then
+		return 0
+	end
+
+	return scene_emitters.GetActiveCount()
 end
 
 function froxel_lights.IsActive()
