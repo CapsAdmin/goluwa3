@@ -15,6 +15,19 @@ return {
 			rot = Quat(0.036260, -0.901288, 0.068881, 0.426170),
 			time = 1797612943.1412,
 		},
+		["sign letter edges"] = {
+			climate = {
+				wind = Vec3(2, 0, 0.6),
+			},
+			ev = 5.000,
+			fov = 0.53792666702189,
+			latitude = -17.651697,
+			longitude = 106.070245,
+			note = "bright spots at a lit sign's letter edges while moving",
+			pos = Vec3(16.446819, 1.820565, -1.924963),
+			rot = Quat(-0.057622, 0.543615, -0.042288, -0.836286),
+			time = 1797622549.1554,
+		},
 		["fog glow around camera"] = {
 			climate = {
 				ground_fog_visibility = 30,
