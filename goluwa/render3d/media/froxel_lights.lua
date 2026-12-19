@@ -1730,11 +1730,12 @@ froxel_lights.spread_pass = {
 			}
 
 			float frames = 1.0;
-			float4 previous_single;
-			float3 previous_single_toward;
-			float3 previous_field;
-			float3 previous_toward;
-			float previous_open;
+			// without history nothing is read into these, and the field below takes previous_field either way
+			float4 previous_single = float4(0.0);
+			float3 previous_single_toward = float3(0.0);
+			float3 previous_field = float3(0.0);
+			float3 previous_toward = float3(0.0);
+			float previous_open = 0.0;
 			bool had_field = history && spread_sample(prev_grid, x, previous_single, previous_single_toward, previous_field, previous_toward, previous_open);
 
 			if (had_field && previous_single.a > 0.0) {
