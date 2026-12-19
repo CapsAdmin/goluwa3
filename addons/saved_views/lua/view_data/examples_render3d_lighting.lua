@@ -1,6 +1,17 @@
 return {
 	scene = "examples/render3d/lighting",
 	views = {
+		["chrome sphere cache noise"] = {
+			anchor = "textured_room",
+			ev = 9.607,
+			fov = 1.5707963267949,
+			latitude = 21.177770,
+			longitude = 106.070245,
+			note = "the surface cache crawls in a mirror's reflection",
+			pos = Vec3(2.746188, 1.748862, -2.359296),
+			rot = Quat(-0.301764, -0.581593, -0.245674, 0.714375),
+			time = 1797649200.0000,
+		},
 		["emitter room night"] = {
 			ev = 9.961541280921988,
 			fov = 0.820439812679679,
