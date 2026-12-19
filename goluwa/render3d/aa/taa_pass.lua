@@ -602,6 +602,16 @@ return RenderPass.RegisterPass{
 				return ((25.0 / 16.0) * a * a - (25.0 / 16.0 - 1.0)) * (b * b);
 			}
 
+			float compressed_luminance(float3 c) {
+				return luminance(max(ycocg_to_rgb(c), float3(0.0)));
+			}
+
+			// a compressed colour clamped a channel at a time can take its brightness from a white sample and its colour from a green one, and be brighter than both: near 1 that is thousands of times the light either stood for
+			float3 bound_luminance(float3 c, float limit) {
+				float l = compressed_luminance(c);
+				return l > limit ? c * (limit / l) : c;
+			}
+
 			float2 clamp_uv(float2 uv, float2 size) {
 				return clamp(uv, float2(0.5) / size, float2(1.0) - float2(0.5) / size);
 			}
@@ -635,7 +645,11 @@ return RenderPass.RegisterPass{
 					float4(tap_right, 1.0) * (w3.x * w12.y) +
 					float4(tap_bottom, 1.0) * (w12.x * w3.y);
 				float3 history = result.rgb / result.a;
-				return clamp(history, min(min(min(tap_top, tap_left), min(tap_middle, tap_right)), tap_bottom), max(max(max(tap_top, tap_left), max(tap_middle, tap_right)), tap_bottom));
+				history = clamp(history, min(min(min(tap_top, tap_left), min(tap_middle, tap_right)), tap_bottom), max(max(max(tap_top, tap_left), max(tap_middle, tap_right)), tap_bottom));
+
+				if (!compressed) return history;
+
+				return bound_luminance(history, max(max(max(compressed_luminance(tap_top), compressed_luminance(tap_left)), max(compressed_luminance(tap_middle), compressed_luminance(tap_right))), compressed_luminance(tap_bottom)));
 			}
 
 			void main() {
@@ -752,6 +766,7 @@ return RenderPass.RegisterPass{
 				float3 aabb_max = float3(-1e9);
 				float box_weight = 0.0;
 				float farthest_view_depth = 0.0;
+				float brightest = 0.0;
 
 				for (int row = 0; row < 3; row++) {
 					for (int col = 0; col < 3; col++) {
@@ -762,6 +777,7 @@ return RenderPass.RegisterPass{
 						float on_screen = float(all((sample_pos >= int2(0))) && all((sample_pos < input_size)));
 						float3 linear = max(fetch_texel(TEXTURE(taa_data.source_tex), clamped_pos, 0).rgb, float3(0.0));
 						float3 c = compress(linear, exposure);
+						brightest = max(brightest, compressed_luminance(c));
 						farthest_view_depth = max(farthest_view_depth, fetch_texel(TEXTURE(taa_data.view_depth_tex), clamped_pos, 0).r);
 
 						if (!initial_sample) {
@@ -789,7 +805,7 @@ return RenderPass.RegisterPass{
 				upsampled_weight *= float(upsampled_weight > FP16_MIN);
 
 				if (upsampled_weight > FP16_MIN) {
-					upsampled = clamp(upsampled / upsampled_weight, aabb_min, aabb_max);
+					upsampled = bound_luminance(clamp(upsampled / upsampled_weight, aabb_min, aabb_max), brightest);
 					upsampled_weight *= AVERAGE_LANCZOS_WEIGHT_PER_FRAME;
 				}
 
@@ -837,7 +853,7 @@ return RenderPass.RegisterPass{
 				history_weight *= float(history_weight > FP16_MIN);
 				history_weight = max(FP16_MIN, history_weight + upsampled_weight);
 				float3 result = lerp(history, upsampled, clamp(upsampled_weight / history_weight, 0.0, 1.0));
-				result.x = min(result.x, FP16_MAX * exposure / (1.0 + FP16_MAX * exposure));
+				result = bound_luminance(result, FP16_MAX * exposure / (1.0 + FP16_MAX * exposure));
 				set_color(float4(decompress(result, exposure), view_depth));
 				set_history_state(float2(stored_accumulation, lock));
 				set_linear_color(float4(min(lerp(linear_history, linear_center, linear_blend), float3(FP16_MAX)), 1.0));
