@@ -2,14 +2,21 @@
 -- shader text for the pass to include. $B stands for the water pass's block name (the same one the nearshore shader
 -- functions are given)
 local pvars = import("goluwa/cli/pvars.lua")
+local look = import("goluwa/render3d/water/foam_look.lua")
+local foam_bake = import("goluwa/render3d/water/foam_bake.lua")
 local foam = {}
 pvars.StartGroup("Environment", "Water", {store = false, prefix = "water_"})
 local foam_still = pvars.Setup2{
 	key = "r_water_foam_still",
 	default = 0,
-	help = "debug: fill the whole sea with one still sheet of foam of this density (0 is off). set before the water pass is built",
+	help = "debug: fill the whole sea with one still sheet of foam of this density (0 is off, 9 and up goes from none to thick every 24 metres along x)",
 }
 pvars.EndGroup()
+
+-- the density of the debug sheet, for the block the water pass reads
+function foam.GetStill()
+	return foam_still:Get()
+end
 
 -- foam_cells, surf_foam and foam_sheet: patterns that need nothing from the scene but noise
 function foam.GetGLSL(block_name)
@@ -206,9 +213,10 @@ end
 -- surf_foam_shade(color, surface_pos, near, sun, sun_light): what the patch's foam and spray shade do to the colour of the
 -- water at a place that the patch speaks for (near says how much). Goes after the pass's lighting and nearshore functions
 function foam.GetShadeGLSL(block_name)
-	return (
-		[[
+	return look.GetGLSL(block_name, foam_bake.SIZE) .. (
+			[[
 	static const float FOAM_BUMP = 5.0;
+	static const float FOAM_BRIGHT = 1.25;
 	// foam lets light through: where it is thin (its shade says how thick it is) the water below shows in it, and the sun
 	// that does not reach its lit face scatters through it from behind
 	float3 foam_transmit(float3 white, float3 water, float shade, float3 sun_light, float lit) {
@@ -241,90 +249,94 @@ function foam.GetShadeGLSL(block_name)
 		return smoothstep(0.0, 1.0, cover) * 0.95;
 	}
 	// debug: above zero, the whole sea is one still sheet of foam of that density, whatever the simulation says
-	static const float FOAM_STILL = ]] .. foam_still:Get() .. [[;
+	#define FOAM_STILL $B.foam_still
+	// the foam is drawn as foam_look.lua says: here it is told how much foam there is at the place, where the water there has
+	// come from, and what lights it
 	float3 surf_foam_shade(float3 color, float3 surface_pos, float near, float3 sun, float3 sun_light) {
-				if (FOAM_STILL > 0.0) {
-					float4 sheet = surf_foam(surface_pos.xz * 1.1, FOAM_STILL, above_footprint * 1.1, 0.0, true, float2(0.866, 0.5));
-					float3 white = foam_white(float3(0.0, 1.0, 0.0), sheet.zw * 1.1, surface_pos, sun, sun_light, 1.0, 0.0, sheet.y, color);
-					above_unfiltered = max(above_unfiltered, smoothstep(0.0, 0.1, sheet.x));
-					return lerp(color, white * (1.0 + 0.15 * sheet.x) * sheet.y, foam_opacity(sheet.x, sheet.y));
-				}
-				float height = surface_pos.y + planet_drop(surface_pos.xz) - $B.near_axis.z;
-				float4 tumbling = lip_whitewater(surface_pos.xz, height);
-				// foam does not stay on the steep face of a wave that has yet to break: it would be seen climbing it
-				float2 inland = float2(-$B.near_axis.y, $B.near_axis.x);
-				float falls = -dot(nearshore_surface(surface_pos.xz).yz, inland);
-				float bare = 1.0 - smoothstep(0.12, 0.4, falls) * (1.0 - saturate(tumbling.x * 2.0));
-				// the white the simulation has left lying on the water is only a soft mask: it says how much foam there is, and the foam
-				// pattern is what takes it, so it has the clots, the bubbles and the relief of the rest of it
-				float lying = nearshore_foam(surface_pos.xz, above_footprint) * bare;
-				float cover = max(tumbling.x, lying * 0.3);
-				// a broken wave leaves a sheet behind it, solid while fresh and torn open as it thins. It is drawn where the
-				// water has carried it: one of two layers of travel at each spot, handing over as each runs out
-				float2 first, second;
-				nearshore_drift(surface_pos.xz, first, second);
-				second += float2(37.1, 11.7);
-				float patch = saturate((value_noise2(surface_pos.xz * 1.3) - 0.5) * 1.8 + 0.5);
-				float share = saturate(($B.near_rect.w * 1.3 - 0.15 - patch) / 0.3 + 0.5);
-				float churned = nearshore_churned(surface_pos.xz);
-				float4 sheet = float4(0.0, 1.0, 0.0, 0.0);
+		if ($B.foam_lace_tex < 0) return color;
 
-				float landed = max(tumbling.w, smoothstep(0.0, 0.3, lying));
+		float2 xz = surface_pos.xz;
+		FoamInput i;
+		i.xz = xz;
+		i.pos_a = xz;
+		i.pos_b = xz;
+		i.jac_a.c0 = float2(1.0, 0.0);
+		i.jac_a.c1 = float2(0.0, 1.0);
+		i.jac_b = i.jac_a;
+		i.weight_b = 0.0;
+		i.density = 0.0;
+		i.density_slope = float2(0.0);
+		i.roller = float3(0.0);
+		i.depth = 1.0;
+		// seen at a shallow angle a pixel is long one way only, away from the eye, and foam keeps its grain the other way
+		float2 away = length(above_view_dir.xz) > 1e-3 ? normalize(above_view_dir.xz) : float2(1.0, 0.0);
+		float tilt = sqrt(max(abs(above_view_dir.y), 0.03));
+		i.dx = away * above_footprint / tilt;
+		i.dy = float2(-away.y, away.x) * above_footprint * tilt;
+		i.sun = sun;
+		i.view = above_view_dir;
+		i.time = $B.time;
+		float3 base_normal = float3(0.0, 1.0, 0.0);
+		float open_sun = 1.0;
+		float amount = 1.0;
 
-				// the two layers blended by share, through one call site
-				if (share > 0.0 && share < 1.0) sheet = float4(0.0);
+		if (FOAM_STILL > 0.0) {
+			// from 9 on the sheet goes from none to thick every 24 metres along x
+			i.density = FOAM_STILL >= 9.0 ? 2.0 * frac(xz.x / 24.0) : FOAM_STILL;
+			i.density_slope = FOAM_STILL >= 9.0 ? float2(2.0 / 24.0, 0.0) : float2(0.0);
+		} else {
+			float height = surface_pos.y + planet_drop(xz) - $B.near_axis.z;
+			float4 tumbling = lip_whitewater(xz, height);
+			float4 water = nearshore_surface(xz);
+			float2 roller = nearshore_roller(xz);
+			// foam does not stay on the steep face of a wave that has yet to break: it would be seen climbing it. A face that
+			// turns over is white all the way down it
+			float2 inland = float2(-$B.near_axis.y, $B.near_axis.x);
+			float falls = -dot(water.yz, inland);
+			float bare = 1.0 - smoothstep(0.12, 0.4, falls) * (1.0 - saturate(max(tumbling.x, roller.x) * 2.0));
+			// what the simulation has: pieces of foam lying on the water, the white it has churned into it, a roller, and
+			// what a lip has brought down
+			float lying = nearshore_foam(xz, above_footprint);
+			float churned = nearshore_churned(xz);
+			// the pieces carry the shape of it, the threads and curls the water has drawn them into; the churned white is
+			// only a thin veil that fades behind a wave, and a roller or a lip coming down is thick with it
+			float fresh = max(max(tumbling.w, tumbling.x), smoothstep(0.1, 0.7, roller.x));
+			i.density = min(2.0 * max(fresh, saturate(lying * 1.5)) + 0.6 * churned, 2.0) * bare;
+			float reach = 0.25;
+			i.density_slope = 0.6 * bare * float2(nearshore_churned(xz + float2(reach, 0.0)) - churned, nearshore_churned(xz + float2(0.0, reach)) - churned) / reach;
+			// where the water here has come from, in the two layers of its travel, and how that changes from place to place
+			float2 a0, b0, a1, b1, a2, b2;
+			nearshore_drift(xz, a0, b0);
+			nearshore_drift(xz + float2(reach, 0.0), a1, b1);
+			nearshore_drift(xz + float2(0.0, reach), a2, b2);
+			i.pos_a = a0;
+			i.pos_b = b0;
+			i.jac_a.c0 = (a1 - a0) / reach;
+			i.jac_a.c1 = (a2 - a0) / reach;
+			i.jac_b.c0 = (b1 - b0) / reach;
+			i.jac_b.c1 = (b2 - b0) / reach;
+			i.weight_b = 1.0 - $B.near_rect.w;
+			i.roller = float3(inland * roller.y, roller.x);
+			i.depth = water.w;
+			base_normal = normalize(float3(-water.y, 1.0, -water.z));
+			// spray in the air shades the foam, and the water under the spray is in its shade too
+			open_sun = surf_mist_shade(surface_pos, sun);
+			color *= lerp(0.8, 1.0, open_sun);
+			amount = near;
+		}
 
-				[loop]
-				for (int layer = 0; layer < 2; layer++) {
-					float weight = layer == 0 ? share : 1.0 - share;
-					if (weight <= 0.0) continue;
-					float4 layer_sheet = foam_sheet(layer == 0 ? first : second, churned, landed, above_footprint);
-					sheet = weight >= 1.0 ? layer_sheet : sheet + layer_sheet * weight;
-				}
+		if (i.density < 0.004) return color;
 
-				float shade = 1.0;
-				// the slope of its lumps over the ground, in the foam's own space or, for the threads up a face, only how much
-				// they lean towards the sun
-				float2 bump = float2(0.0);
-				float lean = 0.0;
-
-				sheet.x *= bare;
-
-				if (sheet.x > cover) {
-					cover = sheet.x;
-					shade = sheet.y;
-					bump = sheet.zw;
-				}
-
-				// threads of it up the face, stretched the way the water is drawn
-				if (tumbling.z > 0.0) {
-					float2 threads = float2(dot(surface_pos.xz - $B.near_rect.xy, $B.near_axis.xy) * 1.5, height * 0.9 + surface_pos.z * 0.2 + $B.time * 0.8);
-					float4 foam = surf_foam(threads, tumbling.z, above_footprint * 1.5, $B.time, false, float2(1.0, 0.0));
-
-					if (foam.x * 0.75 > cover) {
-						cover = foam.x * 0.75;
-						shade = foam.y;
-						bump = float2(0.0);
-						lean = clamp(-foam.w * 0.65, -1.0, 1.0);
-					}
-				}
-
-				cover *= near;
-				// white water is lit by the way it faces, the slope of the water under it and the lumps of its own, and spray
-				// in the air shades it
-				float2 slope = nearshore_surface(surface_pos.xz).yz;
-				float3 base_normal = normalize(float3(-slope.x, 1.0, -slope.y));
-				// the lumps of the foam tilt it: a normal map from the slope of their height
-				float open_sun = surf_mist_shade(surface_pos, sun);
-				float3 white = foam_white(base_normal, bump * 1.1, surface_pos, sun, sun_light, open_sun, lean, shade, color);
-				// the water under the spray is in its shade too
-				color *= lerp(0.8, 1.0, open_sun);
-				color = lerp(color, white * (0.95 + 0.15 * cover) * lerp(shade, tumbling.y, saturate(tumbling.x * 2.0)), foam_opacity(cover, lerp(shade, 1.08, saturate(tumbling.x * 2.0))));
-				above_unfiltered = max(above_unfiltered, smoothstep(0.0, 0.1, cover));
-		return color;
+		FoamSurface f = foam_surface_at(i);
+		float4 white = foam_shade(f, base_normal, above_view_dir, sun, sun_light * open_sun, get_ambient_irradiance(surface_pos + float3(0.0, 0.1, 0.0))) * amount;
+		// foam is white: the tint of the sun and the sky is mostly taken off it, as the eye does, and it is as bright here as
+		// the rest of what is drawn expects white water to be
+		white.rgb = lerp(white.rgb, float3(dot(white.rgb, float3(0.2126, 0.7152, 0.0722))), 0.4) * FOAM_BRIGHT;
+		above_unfiltered = max(above_unfiltered, smoothstep(0.0, 0.1, white.a));
+		return color * (1.0 - white.a) + white.rgb;
 	}
 	]]
-	):gsub("%$B", block_name)
+		):gsub("%$B", block_name)
 end
 
 return foam

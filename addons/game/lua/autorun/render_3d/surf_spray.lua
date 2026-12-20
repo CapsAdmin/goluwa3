@@ -1,7 +1,9 @@
 -- Drops torn off the thrown edge of the simulated breakers (render3d/water/breaker_lip.lua), and drops flung up where
 -- the simulated water strikes a rock (render3d/water/nearshore.lua). They are born on the gpu from the same shape the
 -- water pass draws and the same water, with the speed it has there. Bodies slamming into the water throw a crown of
--- the same drops, and a jet as the hole they leave closes (render3d/water/impacts.lua)
+-- the same drops, and a jet as the hole they leave closes (render3d/water/impacts.lua). Where the face of a bore turns
+-- over (render3d/water/bore_face.lua) water is squeezed out of the roller in tongues that tear and fall back, with
+-- strands and drops that fly on, after the spray of local_stuff/swash (src/render/spray/sim.wgsl)
 local event = import("goluwa/event.lua")
 local vfx = import("goluwa/render3d/vfx/vfx.lua")
 local shaders = import("goluwa/render3d/vfx/particle_shaders.lua")
@@ -10,6 +12,7 @@ local water = import("goluwa/render3d/water/water.lua")
 local breaker_lip = import("goluwa/render3d/water/breaker_lip.lua")
 local nearshore_world = import("goluwa/render3d/water/nearshore_world.lua")
 local nearshore = import("goluwa/render3d/water/nearshore.lua")
+local bore_face = import("goluwa/render3d/water/bore_face.lua")
 local water_impacts = import("goluwa/render3d/water/impacts.lua")
 local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local wind_field = import("goluwa/render3d/sky/wind_field.lua")
@@ -317,6 +320,273 @@ void spawn(emitters_t e, uint index, uint generation, inout Particle p) {
 ]] .. DROP_GLSL,
 	}
 )
+-- particles of a tongue: its parcels of torn water first, then what is flicked off it
+local TONGUE = 8
+local PARCELS = 5
+-- slots handed out in a second: a tongue takes TONGUE of them, and most go unused where little breaks
+local ROLLER_RATE = 120000
+shaders.Register(
+	"surf_roller_spray",
+	{
+		Sprite = "Sprite",
+		Params = {
+			{Name = "Sprite", Type = "texture", Default = "surf_veil"},
+			-- the list's address in four 16 bit pieces, low first
+			{Name = "roller_address", Type = "color", Default = {0, 0, 0, 0}},
+			{Name = "roller_wind", Type = "vec2", Default = {0, 0}},
+			{Name = "roller_eye", Type = "vec3", Default = {0, 0, 0}},
+			-- the water's time, and how much is thrown for what the surf gives (1 as much as the breaking calls for)
+			{Name = "roller_info", Type = "vec2", Default = {0, 1}},
+		},
+		Source = wind_field.GetGLSL() .. [[
+struct RollerList_t { uint d[]; }; typealias RollerList = Ptr<RollerList_t>;
+struct RollerCells_t { float4 c[]; }; typealias RollerCells = Ptr<RollerCells_t>;
+
+static const uint ROLLER_TONGUE = ]] .. TONGUE .. [[u;
+static const uint ROLLER_PARCELS = ]] .. PARCELS .. [[u;
+
+// from its address in four 16 bit pieces
+RollerList roller_list(float4 pieces) {
+	return RollerList(uint64_t(pieces.x) | (uint64_t(pieces.y) << 16) | (uint64_t(pieces.z) << 32) | (uint64_t(pieces.w) << 48));
+}
+
+// the level of the drawn water at a place in one of the surf's two patches, in the world; false where the patch is not
+bool roller_patch_level(RollerList list, uint at, float2 place, out float level) {
+	level = -1e5;
+	int size = int(list.d[at]);
+	uint64_t cells = uint64_t(list.d[at + 1u]) | (uint64_t(list.d[at + 2u]) << 32);
+
+	if (size <= 0 || cells == 0u) return false;
+
+	float2 rel = place - float2(asfloat(list.d[at + 3u]), asfloat(list.d[at + 4u]));
+	float2 axis = float2(asfloat(list.d[at + 5u]), asfloat(list.d[at + 6u]));
+	float cell = asfloat(list.d[at + 8u]);
+	float2 local = float2(dot(rel, axis), dot(rel, float2(-axis.y, axis.x)));
+	float rim = asfloat(list.d[at + 9u]);
+
+	if (min(min(local.x, local.y), float(size) * cell - max(local.x, local.y)) <= rim) return false;
+
+	float2 f = clamp(local / cell - 0.5, float2(0.0), float2(float(size) - 1.001));
+	int2 i = int2(floor(f));
+	f -= float2(i);
+	RollerCells c = RollerCells(cells);
+	int row = i.y * size + i.x;
+	level = lerp(lerp(c.c[row].w, c.c[row + 1].w, f.x), lerp(c.c[row + size].w, c.c[row + size + 1].w, f.x), f.y) + asfloat(list.d[at + 7u]);
+	return true;
+}
+
+// the same from whichever patch is drawn there: the finer one first. Far below where there is no surf
+float roller_level(RollerList list, float3 position) {
+	float level;
+
+	if (roller_patch_level(list, 32u, position.xz, level)) return level;
+
+	roller_patch_level(list, 16u, position.xz, level);
+	return level;
+}
+
+float3 roller_ball(uint3 seed) {
+	float3 r = pcg3d_unorm(seed);
+	float y = r.x * 2.0 - 1.0;
+	float a = r.y * 6.2831853;
+	return float3(cos(a) * sqrt(1.0 - y * y), y, sin(a) * sqrt(1.0 - y * y)) * pow(r.z, 0.3333);
+}
+
+// which of a tongue's particles this is, and whether it is torn water (or a drop flicked off it)
+uint roller_part(emitters_t e, uint index) {
+	return (index - uint(e.first)) % ROLLER_TONGUE;
+}
+
+// the rate the air takes a ball of water along at, 1/s: the usual drag of a sphere
+float roller_drag(float speed, float radius) {
+	float re = max(2.0 * radius * speed / 1.5e-5, 0.05);
+	float cd = max(24.0 / re * (1.0 + 0.15 * pow(re, 0.687)), 0.45);
+	return 0.375 * cd * (1.2 / 1025.0) * speed / radius;
+}
+
+// how many tongues a second one of the list's blocks throws: so many a square metre for how hard it breaks, fewer far
+// away where fewer and larger pieces do
+float roller_thrown(RollerList list, uint at, float3 eye, float gain) {
+	float jump = min(asfloat(list.d[at + 3u]), 1.2);
+	float strength = asfloat(list.d[at + 7u]);
+	float span = asfloat(list.d[at + 11u]);
+	float3 away = eye - float3(asfloat(list.d[at]), asfloat(list.d[at + 2u]), asfloat(list.d[at + 1u]));
+	float power = strength * smoothstep(0.08, 0.85, strength) * smoothstep(0.035, 0.22, jump) * smoothstep(0.006, 0.07, asfloat(list.d[at + 10u]));
+	return gain * 650.0 * power / (1.0 + dot(away, away) / 200.0) * span * span;
+}
+
+void spawn(emitters_t e, uint index, uint generation, inout Particle p) {
+	float age = p.age;
+	p.life = 0.0;
+	RollerList list = roller_list(roller_address);
+	uint count = min(list.d[0], ]] .. bore_face.LISTED .. [[u);
+
+	if (count == 0u) return;
+
+	// the tongue this is part of: all of its particles agree on where it leaves the water and how
+	uint tongue = (index - uint(e.first)) / ROLLER_TONGUE;
+	uint part = roller_part(e, index);
+	float3 a = pcg3d_unorm(uint3(tongue, generation, 60013u));
+	float3 b = pcg3d_unorm(uint3(tongue, generation, 60017u));
+	float3 c = pcg3d_unorm(uint3(tongue, generation, 60029u));
+	float3 d = pcg3d_unorm(uint3(tongue, generation, 60037u));
+	// which block: a few are drawn and one of them taken by how much it throws, so that where more is called for than
+	// there are particles they go where the most is thrown, near the eye, and not evenly over a breaker far away
+	uint at = 0u;
+	float sum = 0.0;
+	float tongues = 0.0;
+
+	for (uint k = 0u; k < 6u; k++) {
+		float3 pick = pcg3d_unorm(uint3(tongue, generation, 60101u + k));
+		uint one = ]] .. bore_face.LIST_HEAD .. [[u + min(uint(pick.x * float(count)), count - 1u) * ]] .. bore_face.LIST_ENTRY .. [[u;
+		float thrown = roller_thrown(list, one, roller_eye, roller_info.y);
+		sum += thrown;
+
+		if (pick.y * sum < thrown) {
+			at = one;
+			tongues = thrown;
+		}
+	}
+
+	// all the blocks together call for about count * sum / 6 tongues a second; a tongue's slots come by so many times
+	if (tongues <= 0.0 || b.x * ]] .. ROLLER_RATE / TONGUE .. [[.0 > float(count) * sum / 6.0) return;
+
+	float2 middle = float2(asfloat(list.d[at]), asfloat(list.d[at + 1u]));
+	float jump = min(asfloat(list.d[at + 3u]), 1.2);
+	float2 run = float2(asfloat(list.d[at + 4u]), asfloat(list.d[at + 5u]));
+	float front = asfloat(list.d[at + 6u]);
+	float strength = asfloat(list.d[at + 7u]);
+	float span = asfloat(list.d[at + 11u]);
+	// somewhere in the block, on the water as it is drawn there
+	float2 place = middle + (run * (a.y - 0.5) + float2(-run.y, run.x) * (a.z - 0.5)) * span;
+	float level = roller_level(list, float3(place.x, 0.0, place.y));
+
+	if (level < -1e4) return;
+
+	float3 foot = float3(place.x, level, place.y);
+	float dist = distance(roller_eye, foot);
+	float coarse = 1.0 + 0.05 * dist;
+	float drive = sqrt(9.81 * jump);
+	float3 carrier = float3(run.x, 0.0, run.y) * front;
+	// the tongues peel off the top of the foam, a centimetre or so over the water, narrower as the jump runs out
+	float3 lip = foot + float3(0.0, 0.014 * min(strength, 1.0), 0.0);
+	float width = min(0.055, 0.2 * jump) * coarse * lerp(0.4, 1.2, b.y);
+	// most of it falls over the foot in short low arcs, only a tip now and then clears the crest
+	float turn = sqrt(-2.0 * log(1.0 - b.z * 0.9999)) * cos(6.2831853 * c.x) * 0.4;
+	float2 way = float2(run.x * cos(turn) - run.y * sin(turn), run.x * sin(turn) + run.y * cos(turn));
+	float up = drive * lerp(0.20, 1.05, pow(c.y, 2.5)) + 0.10;
+	float3 kick = float3(way.x, 0.0, way.y) * drive * lerp(0.25, 0.75, c.z) + float3(0.0, up, 0.0);
+	float speed = length(kick);
+	float3 r = pcg3d_unorm(uint3(index, generation, 60041u));
+	float3 r2 = pcg3d_unorm(uint3(index, generation, 60047u));
+	float3 velocity;
+	float3 position;
+
+	if (part < ROLLER_PARCELS) {
+		// its parcels leave together, the fast ones thin and the slow ones broad, so they draw out into a pointed tongue
+		// that tears and falls back. All of them go along with the roller
+		uint parts = 4u + min(uint(d.x * 3.0), 2u);
+
+		if (part >= min(parts, ROLLER_PARCELS)) return;
+
+		float k = (float(part) + r.x) / float(min(parts, ROLLER_PARCELS));
+		float3 v = kick * lerp(0.28, 1.0, k) + roller_ball(uint3(index, generation, 60053u)) * 0.05 * speed;
+		float w = width * lerp(1.0, 0.30, pow(k, 0.8)) * lerp(0.8, 1.2, r.y);
+		position = lip + roller_ball(uint3(index, generation, 60059u)) * float3(0.8, 0.1, 0.8) * width * (1.0 - k);
+		// it is seen from the roller it comes off: it is drawn along the way it leaves that, so the roller's own speed is
+		// kept apart, in the bits the particle has left over
+		velocity = v;
+		uint2 kept = uint2(clamp((carrier.xz + 16.0) * 256.0, float2(0.0), float2(8191.0)));
+		p.spare = (p.spare & 15u) | (kept.x << 4) | (kept.y << 18);
+		p.sprite.w = 2.0 * w;
+		p.life = 0.13 + 0.14 * length(v) * lerp(0.7, 1.15, r.z);
+	} else {
+		// strands and drops that fly further than the water they come from
+		if (float(part - ROLLER_PARCELS) >= floor(d.y * 4.0)) return;
+
+		velocity = (carrier + kick * 1.1) * lerp(0.75, 1.3, r.x) + roller_ball(uint3(index, generation, 60053u)) * 0.18 * speed;
+		position = lip + roller_ball(uint3(index, generation, 60059u)) * 0.02;
+		// many fine drops and a few big ones
+		float size = 0.0019 * sqrt(coarse) * clamp(exp(0.55 * sqrt(-2.0 * log(1.0 - r2.x * 0.9999)) * cos(6.2831853 * r2.y) - 0.15), 0.22, 3.6);
+		p.sprite.w = 2.0 * size;
+		p.life = 0.8;
+	}
+
+	p.velocity = velocity;
+	p.position = position + (velocity + (part < ROLLER_PARCELS ? carrier : float3(0.0))) * age - float3(0.0, 4.905 * age * age, 0.0);
+	p.velocity.y -= 9.81 * age;
+	p.age = age;
+	p.width = p.sprite.w;
+}
+
+void update(emitters_t e, uint index, float dt, float t, inout Particle p) {
+	bool torn = roller_part(e, index) < ROLLER_PARCELS;
+	float level = roller_level(roller_list(roller_address), p.position);
+	// the wind near the water is slower, and gusts
+	float3 air = wind_at(p.position, float3(roller_wind.x, 0.0, roller_wind.y), roller_info.x) * clamp(0.35 + 0.22 * log(1.0 + max(p.position.y - level, 0.0) * 12.0), 0.35, 1.2);
+	air.y = 0.0;
+	// what torn water has from the roller it came off is kept apart from the way it left it
+	float3 carried = torn ? float3(float((p.spare >> 4) & 16383u) / 256.0 - 16.0, 0.0, float(p.spare >> 18) / 256.0 - 16.0) : float3(0.0);
+	float rel = length(p.velocity + carried - air);
+
+	if (torn) {
+		// torn water meets far more air than a ball of its weight, and widens a little as the air pulls at it
+		float k = 0.9 + 0.35 * rel;
+		p.velocity = (p.velocity + carried + k * air * dt) / (1.0 + k * dt) - carried;
+		p.position += carried * dt;
+		p.sprite.w += 0.03 * rel * dt;
+		p.width = p.sprite.w;
+		// it is drawn out along its way: twice as long as it is wide to begin with, and longer the faster it left
+		float3 seed = pcg3d_unorm(uint3(index, p.user.x, 60061u));
+		float left = max(p.life - 0.13, 0.0) / 0.13;
+		float long_way = p.width * lerp(1.6, 2.6, seed.x) + 0.26 * left * p.age;
+		p.sprite.x = max(long_way - p.width, 0.0) / max(length(p.velocity), 0.3);
+		// one of three scraps, as far torn as it is old
+		p.sprite.z = floor(seed.y * 2.999) * 8.0 + min(floor(t * 8.0), 7.0);
+
+		// back in the water it is gone
+		if (p.velocity.y < 0.0 && p.position.y < level - 0.15 * p.width) p.life = 0.0;
+	} else {
+		float size = 0.5 * p.sprite.w;
+		float k = roller_drag(rel, size);
+		p.velocity = (p.velocity + k * air * dt) / (1.0 + k * dt);
+		// never much thinner than a pixel, or it flickers
+		p.width = max(p.sprite.w, distance(p.position, roller_eye) * 0.0012);
+		p.sprite.x = 0.008;
+		p.sprite.z = 24.0;
+
+		if (p.velocity.y < 0.0 && p.position.y < level) p.life = 0.0;
+	}
+}
+
+float visibility(emitters_t e, uint index, float t, Particle p) {
+	if (roller_part(e, index) < ROLLER_PARCELS) {
+		// it comes up out of the water over a few frames and goes back into it; the corners of what is drawn may still
+		// stick out when its middle is under
+		float level = roller_level(roller_list(roller_address), p.position);
+		return smoothstep(0.0, 0.045, p.age) * smoothstep(-0.3, 0.8, (p.position.y - level) / max(0.5 * p.width, 1e-3));
+	}
+
+	// what was widened to be seen covers that much less
+	return sqrt(p.sprite.w / max(p.width, p.sprite.w)) * (1.0 - smoothstep(0.7, 1.0, t));
+}
+
+void shade(emitters_t e, uint index, float t, inout Particle p) {
+	if (roller_part(e, index) >= ROLLER_PARCELS) return;
+
+	// torn water full of air is no mist: it is milky lumps, lit on the side the sun is on as foam is, with the light
+	// wrapping round them, and glowing where the sun is behind them
+	float3 sun_dir = get_current_primary_sun_direction();
+	float3 sun = ATMOSPHERE_SUN_ILLUMINANCE * SUN_COLOR * sample_transmittance_lut(get_atmosphere_camera_origin(p.position), sun_dir) * get_particle_sun_visibility(p.position, sun_dir);
+	float3 to_eye = normalize(particle_data.camera_position - p.position);
+	float3 facing = normalize(to_eye + float3(0.0, 0.5, 0.0));
+	float lit = saturate((dot(facing, sun_dir) + 0.6) / 1.6);
+	float through = saturate(-dot(to_eye, sun_dir));
+	p.radiance = 0.86 * (sun * 0.31831 * (0.45 + 0.65 * lit + 1.6 * through * through) + get_particle_irradiance(p.position, facing) * (0.60 + 0.35 * facing.y));
+}
+]],
+	}
+)
 
 if RENDER_3D and import("goluwa/render/render.lua").IsInitialized() then
 	import("goluwa/render3d/vfx/particles.lua").Recompile()
@@ -326,30 +596,36 @@ local emitters = {}
 -- a splash is over in a fraction of a second and throws thousands of drops in it. Every particle slot is handed out in
 -- turn as the rate spawns, drop or not, so a slot is taken again after MAX / RATE seconds while the emitter plays: it only
 -- plays while something is throwing water, and has room for its drops to come down before it wraps
-local RATES = {water_splash_drops = 40000}
-local MAXES = {water_splash_drops = 65536}
+local RATES = {water_splash_drops = 40000, surf_roller_spray = ROLLER_RATE}
+-- torn water lasts under a second: its slots come round again after that long
+local MAXES = {water_splash_drops = 65536, surf_roller_spray = 98304}
+-- what else differs from the drops: torn water is slowed by the air as the shader says, and does not twinkle
+local OTHER = {surf_roller_spray = {Drag = {0, 0}, Sparkle = 0}}
 
 local function create(name)
-	return vfx.CreateEmitter(
-		name,
-		{
-			Shader = name,
-			ShaderParams = {},
-			Rate = RATES[name] or RATE,
-			MaxParticles = MAXES[name] or MAX_PARTICLES,
-			Size = {Keys = {{0, 1}, {1, 1}}},
-			-- white water sends back more light than one drop of it would
-			Color = {Keys = {{0, Color(1.7, 1.8, 1.85, 0.9)}, {1, Color(1.6, 1.65, 1.7, 0.75)}}},
-			GravityScale = 1,
-			Drag = {0.3, 1.4},
-			Stretch = 0.016,
-			Sparkle = 0.6,
-			-- bright against the sun
-			PhaseG = 0.6,
-			Lit = true,
-			Collision = "none",
-		}
-	)
+	local config = {
+		Shader = name,
+		ShaderParams = {},
+		Rate = RATES[name] or RATE,
+		MaxParticles = MAXES[name] or MAX_PARTICLES,
+		Size = {Keys = {{0, 1}, {1, 1}}},
+		-- white water sends back more light than one drop of it would
+		Color = {Keys = {{0, Color(1.7, 1.8, 1.85, 0.9)}, {1, Color(1.6, 1.65, 1.7, 0.75)}}},
+		GravityScale = 1,
+		Drag = {0.3, 1.4},
+		Stretch = 0.016,
+		Sparkle = 0.6,
+		-- bright against the sun
+		PhaseG = 0.6,
+		Lit = true,
+		Collision = "none",
+	}
+
+	for key, value in pairs(OTHER[name] or {}) do
+		config[key] = value
+	end
+
+	return vfx.CreateEmitter(name, config)
 end
 
 -- run one kind of drop with these params, or stop it where there are none
@@ -415,6 +691,17 @@ event.AddListener("Update", "surf_spray", function()
 				impact_info = {impact_clock, newest, live, time},
 				spray_wind = {wind.x, wind.z},
 				spray_eye = {eye.x, eye.y, eye.z},
+			}
+	)
+	local rollers = spray and spray.rollers
+	drive(
+		"surf_roller_spray",
+		rollers and
+			{
+				roller_address = address_pieces(rollers),
+				roller_wind = {wind.x, wind.z},
+				roller_eye = {eye.x, eye.y, eye.z},
+				roller_info = {time, 1},
 			}
 	)
 	drive(

@@ -47,6 +47,8 @@ local MAX_HITS = 65536
 nearshore.MAX_HITS = MAX_HITS
 -- how long each layer of the water's travel runs before it starts over, seconds
 nearshore.DRIFT_PERIOD = 4
+-- how far in from its edge a patch inside another is still told what to do by it, metres
+nearshore.NEST_RIM = 4
 
 local function common_glsl(self)
 	return [[
@@ -89,6 +91,18 @@ local function common_glsl(self)
 			);
 		}
 
+		// the roller on the face of a bore at a cell: how hard the face is turning over, and the velocity the front runs at
+		float3 roller_at(int2 p) {
+			if (compute.roller == 0) return float3(0.0);
+
+			return Cells(compute.roller).c[cell_index(p)].xyz;
+		}
+
+		// how much of what floats on a face rides along with the front instead of with the water under it
+		float roller_follow(float turning) {
+			return 0.85 * smoothstep(0.0, 0.45, turning);
+		}
+
 		// bounded as the depth goes to zero
 		float2 get_velocity(float4 c) {
 			float h = c.x;
@@ -97,6 +111,60 @@ local function common_glsl(self)
 			float2 v = h * c.yz * 1.41421356 / sqrt(h2 * h2 + max(h2 * h2, 1e-8));
 			float speed = length(v);
 			return speed > 10.0 ? v * (10.0 / speed) : v;
+		}
+
+		// a patch can lie inside a coarser one with the same axis (its parent), which then says what its water does at the
+		// rim: there is no sea of its own to feed it. Where a cell is in the parent's cells
+		float2 parent_place(int2 p) {
+			return (compute.parent_offset + (float2(p) + 0.5) * CELL) / compute.parent_cell - 0.5;
+		}
+
+		uint parent_index(int2 p) {
+			p = clamp(p, int2(0), int2(compute.parent_size - 1));
+			return uint(p.y * compute.parent_size + p.x);
+		}
+
+		// the parent's water at a cell, as depth over this patch's own bed and momentum: the same level, the same velocity
+		float4 parent_water(int2 p) {
+			float2 g = parent_place(p);
+			int2 base = int2(floor(g));
+			float2 f = g - floor(g);
+			float level = 0.0;
+			float wet = 0.0;
+			float2 velocity = float2(0.0);
+
+			for (int y = 0; y < 2; y++) {
+				for (int x = 0; x < 2; x++) {
+					uint j = parent_index(base + int2(x, y));
+					float4 c = Cells(compute.parent_state).c[j];
+
+					if (c.x <= DRY) continue;
+
+					float w = (x == 0 ? 1.0 - f.x : f.x) * (y == 0 ? 1.0 - f.y : f.y);
+					level += (c.x + Floats(compute.parent_bed).f[j]) * w;
+					velocity += get_velocity(c) * w;
+					wet += w;
+				}
+			}
+
+			if (wet <= 0.0) return float4(0.0);
+
+			float h = max(level / wet - bed_at(p), 0.0);
+			return h > DRY ? float4(h, h * velocity / wet, 0.0) : float4(0.0);
+		}
+
+		float4 parent_extra(int2 p) {
+			return Cells(compute.parent_extra).c[parent_index(int2(floor(parent_place(p) + 0.5)))];
+		}
+
+		// how much the parent says at a cell: all of it at the edge, nothing a few metres in. All of it everywhere for a patch
+		// that has just been put down
+		float parent_weight(int2 p) {
+			if (compute.parent_state == 0) return 0.0;
+			if (compute.adopt != 0) return 1.0;
+
+			int d = min(min(p.x, p.y), min(SIZE - 1 - p.x, SIZE - 1 - p.y));
+			return 1.0 - smoothstep(0.0, 1.0, (float(d) * CELL - 0.5) / ]] .. string.format("%.2f", nearshore.NEST_RIM - 0.5) .. [[);
 		}
 ]]
 end
@@ -219,6 +287,14 @@ local function new_pipeline(self, name, body)
 			{"hits", "uint64_t"},
 			{"hit_list", "uint64_t"},
 			{"reach", "float"},
+			{"roller", "uint64_t"},
+			{"parent_state", "uint64_t"},
+			{"parent_bed", "uint64_t"},
+			{"parent_extra", "uint64_t"},
+			{"parent_offset", "vec2"},
+			{"parent_size", "int"},
+			{"parent_cell", "float"},
+			{"adopt", "int"},
 		},
 		Write = function(_, block)
 			local p = self.params
@@ -234,6 +310,23 @@ local function new_pipeline(self, name, body)
 			block.hits = self.hits:GetDeviceAddress()
 			block.hit_list = block.hits + self.size * self.size * 16
 			block.reach = self.reach or 1e3
+			-- the faces of the bores as they were last drawn (bore_face.lua), where there are any
+			block.roller = self.roller and self.roller:GetDeviceAddress() or 0
+			-- the patch this one lies in, and where in it
+			local parent = self.parent
+			block.parent_state, block.parent_bed, block.parent_extra = 0, 0, 0
+
+			if parent then
+				block.parent_state = parent.state:GetDeviceAddress()
+				block.parent_bed = parent.bed:GetDeviceAddress()
+				block.parent_extra = parent.extra[parent.extra_current]:GetDeviceAddress()
+				local dx, dz = self.min_x - parent.min_x, self.min_z - parent.min_z
+				block.parent_offset[0] = dx * parent.axis_x + dz * parent.axis_z
+				block.parent_offset[1] = dz * parent.axis_x - dx * parent.axis_z
+				block.parent_size, block.parent_cell = parent.size, parent.cell
+				block.adopt = self.adopt and 1 or 0
+			end
+
 			block.origin[0], block.origin[1] = self.min_x, self.min_z
 			block.axis[0], block.axis[1] = self.axis_x, self.axis_z
 			block.old_origin[0], block.old_origin[1] = self.old_min_x or self.min_x, self.old_min_z or self.min_z
@@ -282,6 +375,13 @@ local function create_pipelines(self)
 				state = float4(h, state.x > DRY ? state.yz * min(h / state.x, 1.0) : float2(0.0), 0.0);
 			}
 
+			// what a patch inside another one newly covers has that one's water
+			if (fresh && compute.parent_state != 0) {
+				state = parent_water(p);
+				extra = parent_extra(p);
+				extra.z = 0.0;
+			}
+
 			Cells(compute.target).c[i] = state;
 			Cells(compute.extra_target).c[i] = extra;
 		}
@@ -297,19 +397,75 @@ local function create_pipelines(self)
 			return Cells(compute.extra_source).c[cell_index(p)];
 		}
 
+		float4 drift_from(float2 from) {
+			int2 base = int2(floor(from));
+			float2 f = from - floor(from);
+			return lerp(
+				lerp(drift_at(base), drift_at(base + int2(1, 0)), f.x),
+				lerp(drift_at(base + int2(0, 1)), drift_at(base + int2(1, 1)), f.x),
+				f.y
+			);
+		}
+
+		// how far a pattern that changes this much along x and along z has been drawn out: its longest over its shortest
+		float drawn_out(float2 along_x, float2 along_z) {
+			float det = along_x.x * along_z.y - along_z.x * along_x.y;
+			float sum = dot(along_x, along_x) + dot(along_z, along_z);
+			float root = sqrt(max(sum * sum - 4.0 * det * det, 0.0));
+			float big = sqrt(max(0.5 * (sum + root), 1e-4));
+			return big / max(sqrt(max(0.5 * (sum - root), 0.0)), 0.05 * big);
+		}
+
 		void main() {
 			int2 p = int2(thread_id.xy);
 			uint i = cell_index(p);
 			float4 cell = Cells(compute.source).c[i];
-			float2 moved = cell.x > 0.005 ? get_velocity(cell) * compute.dt : float2(0.0);
+			float2 moved = float2(0.0);
+
+			if (cell.x > 0.005) {
+				// the pattern moves as a raft: with the water smoothed over some decimetres, or what is drawn in it is
+				// pulled out into threads wherever the flow shears. On the face of a bore it goes with the front
+				int reach = max(int(0.36 / CELL + 0.5), 1);
+				float3 sum = float3(0.0);
+
+				for (int y = -reach; y <= reach; y++) {
+					for (int x = -reach; x <= reach; x++) {
+						float4 c = Cells(compute.source).c[cell_index(p + int2(x, y))];
+
+						if (c.x <= 0.005) continue;
+
+						float w = float((reach + 1 - abs(x)) * (reach + 1 - abs(y)));
+						sum += float3(get_velocity(c), 1.0) * w;
+					}
+				}
+
+				float2 velocity = lerp(get_velocity(cell), sum.xy / max(sum.z, 1e-4), 0.8);
+				float3 roller = roller_at(p);
+				moved = lerp(velocity, roller.yz, roller_follow(roller.x)) * compute.dt;
+			}
 			float2 from = float2(p) - moved / CELL;
-			int2 base = int2(floor(from));
-			float2 f = from - floor(from);
-			float4 drift = lerp(
-				lerp(drift_at(base), drift_at(base + int2(1, 0)), f.x),
-				lerp(drift_at(base + int2(0, 1)), drift_at(base + int2(1, 1)), f.x),
-				f.y
-			) + float4(moved, moved);
+			float4 drift = drift_from(from) + float4(moved, moved);
+
+			// foam is a raft, not ink: where the flow has drawn a layer's pattern out past about two to one, the layer slips
+			// over the water towards what is around it, instead of tearing into threads
+			if (cell.x > 0.005) {
+				float reach = max(0.094 * sqrt(compute.dt * 60.0), CELL);
+				float4 beside[4];
+
+				for (int k = 0; k < 4; k++) {
+					float2 way = float2(float(k == 0) - float(k == 1), float(k == 2) - float(k == 3)) * reach / CELL;
+					bool wet = Cells(compute.source).c[cell_index(int2(floor(float2(p) + way + 0.5)))].x > 0.005;
+					beside[k] = wet ? drift_from(from + way) + float4(moved, moved) : drift;
+				}
+
+				float4 gx = (beside[0] - beside[1]) / (2.0 * reach);
+				float4 gz = (beside[2] - beside[3]) / (2.0 * reach);
+				float2 slip = 0.8 * smoothstep(float2(1.6), float2(3.0), float2(
+					drawn_out(float2(1.0, 0.0) - gx.xy, float2(0.0, 1.0) - gz.xy),
+					drawn_out(float2(1.0, 0.0) - gx.zw, float2(0.0, 1.0) - gz.zw)
+				));
+				drift += slip.xxyy * (0.25 * (beside[0] + beside[1] + beside[2] + beside[3]) - drift);
+			}
 
 			if ((compute.restart & 1) != 0) drift.xy = float2(0.0);
 			if ((compute.restart & 2) != 0) drift.zw = float2(0.0);
@@ -481,6 +637,16 @@ local function create_pipelines(self)
 				break;
 			}
 
+			// inside another patch the rim is drawn to that one's water, the harder the nearer the edge
+			float outer = parent_weight(p);
+
+			if (outer > 0.0) {
+				float4 water = parent_water(p);
+				float pull = outer >= 0.999 ? 1.0 : 1.0 - exp(-compute.dt * 20.0 * outer / (1.0 - outer));
+				h = lerp(h, water.x, pull);
+				momentum = lerp(momentum, water.yz, pull);
+			}
+
 			Cells(compute.target).c[i] = float4(h, momentum, 0.0);
 		}
 	]]
@@ -500,6 +666,11 @@ local function create_pipelines(self)
 
 		struct Hits_t { uint d[]; }; typealias Hits = Ptr<Hits_t>;
 
+		// cells in half a metre, and in a quarter: what is measured over a way is measured over the same way however fine
+		// the cells are
+		static const int NEAR = max(int(0.5 / CELL + 0.5), 1);
+		static const int SPAN = max(int(0.25 / CELL + 0.5), 1);
+
 		// how hard the water here runs into something that stands in its way, a rock or a quay rising out of it within half a
 		// metre, and which way. Sand slopes too gently to count, and water pours over what is under it
 		float impact(int2 p, out float2 into) {
@@ -512,21 +683,23 @@ local function create_pipelines(self)
 			float bed = bed_at(p);
 
 			for (int k = 0; k < 4; k++) {
-				int2 d = int2(int(k == 0) - int(k == 1), int(k == 2) - int(k == 3));
-				float wall = bed_at(p + d * 2);
+				// half a metre on
+				int2 d = int2(int(k == 0) - int(k == 1), int(k == 2) - int(k == 3)) * NEAR;
+				float wall = bed_at(p + d);
 				float blocks = smoothstep(0.12, 0.4, wall - bed) * smoothstep(0.0, 0.12, wall - bed - h);
 
 				if (blocks <= 0.0) continue;
 
 				// how fast it is coming, a little way off: at the wall itself it has already stopped
-				float4 coming = Cells(compute.source).c[cell_index(p - d * 2)];
-				float4 behind = Cells(compute.source).c[cell_index(p - d * 4)];
-				float approach = max(dot(get_velocity(coming), float2(d)), dot(get_velocity(behind), float2(d)));
+				float4 coming = Cells(compute.source).c[cell_index(p - d)];
+				float4 behind = Cells(compute.source).c[cell_index(p - d * 2)];
+				float2 way = float2(d) / float(NEAR);
+				float approach = max(dot(get_velocity(coming), way), dot(get_velocity(behind), way));
 				float strength = blocks * smoothstep(0.3, 1.5, approach) * smoothstep(0.03, 0.2, coming.x);
 
 				if (strength > best) {
 					best = strength;
-					into = float2(d) * approach;
+					into = way * approach;
 				}
 			}
 
@@ -552,24 +725,31 @@ local function create_pipelines(self)
 					lerp(extra_at(base + int2(0, 1)).x, extra_at(base + int2(1, 1)).x, f.x),
 					f.y
 				);
-				float divergence = (velocity_at(p + int2(1, 0)).x - velocity_at(p - int2(1, 0)).x + velocity_at(p + int2(0, 1)).y - velocity_at(p - int2(0, 1)).y) / (2.0 * CELL);
+				float divergence = (velocity_at(p + int2(SPAN, 0)).x - velocity_at(p - int2(SPAN, 0)).x + velocity_at(p + int2(0, SPAN)).y - velocity_at(p - int2(0, SPAN)).y) / (2.0 * float(SPAN) * CELL);
 				// a breaking front is ragged, not a ruled line
 				float2 metres = TO_WORLD(float2(p) * CELL);
 				float patchy = cell_noise(metres / 3.1 + float2(compute.time * 0.21, 0.0)) * 0.65 + cell_noise(metres / 0.9 - float2(0.0, compute.time * 0.6)) * 0.35;
 				// how fast the surface is pushed up: a small bore is as sharp as a big one but takes in far less air
 				float rising = smoothstep(0.25, 1.1, -divergence * h);
 				float breaking = smoothstep(0.35, 1.5, -divergence) * smoothstep(0.02, 0.1, h) * rising * 3.0 * smoothstep(0.3, 0.75, patchy);
+				// a bore takes its air in across the face that turns over, not in the cell or two the jump is held in: there
+				// the roller makes the foam, and the flow's own closing only where no face is drawn
+				float3 roller = roller_at(p);
+				float turning = roller.x * smoothstep(0.005, 0.06, h);
+				breaking *= 1.0 - smoothstep(0.0, 0.65, turning);
 				foam = min(foam * exp(-compute.dt / 9.0) + breaking * compute.dt * 2.4, 1.0);
+				// filled up to what the roller holds within a moment, however long the water keeps pace with it
+				foam += max(min(turning, 1.0) * 0.45 - foam, 0.0) * (1.0 - exp(-compute.dt / 0.15));
 				// the thin lip of a wave running up the sand is frothy
 				float2 v = velocity_at(p);
 				float lip = smoothstep(0.004, 0.012, h) * (1.0 - smoothstep(0.03, 0.08, h)) * smoothstep(0.25, 0.8, v.y);
-				source = max(breaking, lip * 0.35 * patchy);
+				source = max(max(breaking, lip * 0.35 * patchy), turning * 2.2 * (0.55 + 0.45 * patchy));
 				float carried = lerp(
 					lerp(extra_at(base).w, extra_at(base + int2(1, 0)).w, f.x),
 					lerp(extra_at(base + int2(0, 1)).w, extra_at(base + int2(1, 1)).w, f.x),
 					f.y
 				);
-				turbulence = min(carried * exp(-compute.dt / 5.0) + breaking * compute.dt * 1.5, 1.0);
+				turbulence = min(carried * exp(-compute.dt / 5.0) + (breaking + turning * 2.0) * compute.dt * 1.5, 1.0);
 			} else {
 				foam *= exp(-compute.dt / 9.0);
 				turbulence = 0.0;
@@ -607,6 +787,16 @@ local function create_pipelines(self)
 			wet *= exp(-compute.dt * 4.0 * smoothstep(compute.reach, compute.reach * 1.5 + 0.3, bed_at(p) - compute.sea_level));
 			// the thinnest film only damps the sand, a proper sheet soaks it
 			wet = max(wet, smoothstep(0.001, 0.025, h));
+
+			// and so are the foam and the wet sand, which come in from outside with the water
+			float outer = parent_weight(p);
+
+			if (outer > 0.0) {
+				float4 around_it = parent_extra(p);
+				foam = lerp(foam, around_it.x, outer);
+				wet = lerp(wet, around_it.y, outer);
+				turbulence = lerp(turbulence, around_it.w, outer);
+			}
 
 			Cells(compute.extra_target).c[i] = float4(foam, wet, source, turbulence);
 		}
@@ -708,7 +898,10 @@ local PARTICLE_GLSL = [[
 				float stir = smoothstep(0.01, 0.15, here.x) * (0.3 + 1.2 * turbulence + 0.15 * min(length(here.yz), 2.0));
 				// each piece drags differently on the water, so a front smears out into trails
 				float drag = 0.84 + 0.18 * cell_hash(int2(group, 5)) + 0.06 * cell_hash(int2(int(id), 5));
-				particle.xy += (half_way.yz * drag + eddies(particle.xy) * stir) * compute.dt;
+				// the top of a roller runs over the water that comes back under it, and takes what floats there along
+				float3 roller = roller_at(int2(particle.xy / CELL));
+				float2 moving = lerp(half_way.yz * drag, roller.yz, roller_follow(roller.x) * (0.75 + 0.25 * cell_hash(int2(int(id), 9))));
+				particle.xy += (moving + eddies(particle.xy) * stir) * compute.dt;
 			} else {
 				// left on the sand: stays where it is and pops
 				age *= 2.0;
@@ -888,7 +1081,11 @@ function nearshore.New(config)
 			sea_level = config.sea_level or 0,
 			get_bed = config.get_bed,
 			get_wave = config.get_wave,
-			max_step = config.max_step or 0.01,
+			-- the patch this one lies in, with the same axis. It has to be stepped first
+			parent = config.parent,
+			adopt = config.parent ~= nil,
+			-- the fastest wave crosses well under a cell in a step
+			max_step = config.max_step or 0.04 * (config.cell or 0.25),
 			time = config.time or 0,
 			forcing_index = 1,
 			extra_current = 1,
@@ -1201,6 +1398,7 @@ function META:Update(cmd, dt)
 	p.extra_source = p.extra_target
 	self.carry:Dispatch(cmd, PARTICLE_SIDE / GROUP, PARTICLE_SIDE / GROUP, 1)
 	cmd:PipelineBarrier{srcStage = "compute", dstStage = "all_commands", memoryBarrier = true}
+	self.adopt = false
 end
 
 return nearshore

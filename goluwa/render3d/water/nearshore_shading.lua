@@ -4,7 +4,6 @@
 local planet = import("goluwa/planet.lua")
 local nearshore = import("goluwa/render3d/water/nearshore.lua")
 local shading = {}
-
 -- where the patch is and how much it speaks for a spot, the start of both shaders below
 local PATCH_GLSL = [[
 	// along the shore and towards it, from the patch's corner
@@ -47,9 +46,43 @@ local PATCH_GLSL = [[
 		return weight * $B.near_axis.w;
 	}
 
+	// a finer patch lies inside the patch, near the camera. How much it speaks for the water here instead, with where
+	// that is in its textures: nothing near its edge, where its water is only what the patch around it tells it
+	float nearshore_fine(float2 world_xz, out float2 uv) {
+		uv = float2(0.0);
+
+		if ($B.fine_surface_tex < 0) return 0.0;
+
+		float2 rel = world_xz - $B.fine_rect.xy;
+		float2 axis = $B.near_axis.xy;
+		float2 m = float2(dot(rel, axis), dot(rel, float2(-axis.y, axis.x)));
+		float size = $B.fine_rect.z;
+		uv = m / size;
+		return smoothstep(1.5, $B.fine_rect.w, min(min(m.x, m.y), min(size - m.x, size - m.y)));
+	}
+
+	// one of the patch's textures at a place, from the finer patch where that speaks
+	float4 nearshore_sample(int coarse, int fine, float2 world_xz) {
+		float2 uv;
+		float share = nearshore_fine(world_xz, uv);
+
+		if (share >= 1.0) return TEXTURE(fine).SampleLevel(uv, 0.0);
+
+		float4 value = TEXTURE(coarse).SampleLevel(nearshore_uv(world_xz), 0.0);
+
+		if (share > 0.0) value = lerp(value, TEXTURE(fine).SampleLevel(uv, 0.0), share);
+
+		return value;
+	}
+
+	// foam cover, wetness of the sand, churned foam, the trace water leaves
+	float4 nearshore_ground(float2 world_xz) {
+		return nearshore_sample($B.near_foam_tex, $B.fine_foam_tex, world_xz);
+	}
+
 	// height above sea level, slope along world x and z, depth
 	float4 nearshore_surface(float2 world_xz) {
-		float4 surface = TEXTURE($B.near_surface_tex).SampleLevel(nearshore_uv(world_xz), 0.0);
+		float4 surface = nearshore_sample($B.near_surface_tex, $B.fine_surface_tex, world_xz);
 		float2 axis = $B.near_axis.xy;
 		return float4(surface.x, axis * surface.y + float2(-axis.y, axis.x) * surface.z, surface.w);
 	}
@@ -59,14 +92,28 @@ local PATCH_GLSL = [[
 function shading.GetGLSL(block_name)
 	return (
 		PATCH_GLSL .. [[
+		// how hard the face of a bore is turning over here, see bore_face.lua
+		float nearshore_rolling(float2 world_xz) {
+			if ($B.near_face_tex < 0) return 0.0;
+
+			return nearshore_sample($B.near_face_tex, $B.fine_face_tex, world_xz).x;
+		}
+
+		// the same with how fast the front runs, m/s
+		float2 nearshore_roller(float2 world_xz) {
+			if ($B.near_face_tex < 0) return float2(0.0);
+
+			return nearshore_sample($B.near_face_tex, $B.fine_face_tex, world_xz).xy;
+		}
+
 		// the white water the flow carries with it, made where waves break and slow to go
 		float nearshore_churned(float2 world_xz) {
-			return TEXTURE($B.near_foam_tex).SampleLevel(nearshore_uv(world_xz), 0.0).b;
+			return nearshore_ground(world_xz).b;
 		}
 
 		// where the water that is here now was when each layer of its travel started, for drawing things that ride on it
 		void nearshore_drift(float2 world_xz, out float2 first, out float2 second) {
-			float4 travel = TEXTURE($B.near_drift_tex).SampleLevel(nearshore_uv(world_xz), 0.0);
+			float4 travel = nearshore_sample($B.near_drift_tex, $B.fine_drift_tex, world_xz);
 			float2 axis = $B.near_axis.xy;
 			float2 side = float2(-axis.y, axis.x);
 			first = world_xz - axis * travel.x - side * travel.y;
@@ -74,11 +121,10 @@ function shading.GetGLSL(block_name)
 		}
 
 		float nearshore_foam(float2 world_xz, float footprint) {
-			float2 uv = nearshore_uv(world_xz);
-			float soften = max(footprint * 0.5, 0.04) / $B.near_rect.z;
-			return 0.4 * TEXTURE($B.near_foam_tex).SampleLevel(uv, 0.0).r + 0.15 * (
-				TEXTURE($B.near_foam_tex).SampleLevel(uv + float2(soften, 0.0), 0.0).r + TEXTURE($B.near_foam_tex).SampleLevel(uv - float2(soften, 0.0), 0.0).r +
-				TEXTURE($B.near_foam_tex).SampleLevel(uv + float2(0.0, soften), 0.0).r + TEXTURE($B.near_foam_tex).SampleLevel(uv - float2(0.0, soften), 0.0).r
+			float soften = max(footprint * 0.5, 0.04);
+			return 0.4 * nearshore_ground(world_xz).r + 0.15 * (
+				nearshore_ground(world_xz + float2(soften, 0.0)).r + nearshore_ground(world_xz - float2(soften, 0.0)).r +
+				nearshore_ground(world_xz + float2(0.0, soften)).r + nearshore_ground(world_xz - float2(0.0, soften)).r
 			);
 		}
 	]]
@@ -117,7 +163,7 @@ function shading.GetSurfaceGLSL(block_name)
 			// an edge that wanders down to the size of a few grains
 			float2 wander = float2(nearshore_noise(xz / 0.6), nearshore_noise(xz / 0.6 + 41.0)) - 0.5;
 			wander += (float2(nearshore_noise(xz / 0.17 + 13.0), nearshore_noise(xz / 0.17 + 29.0)) - 0.5) * 0.35;
-			float4 ground = TEXTURE($B.near_foam_tex).SampleLevel(nearshore_uv(xz + wander * 0.45), 0.0);
+			float4 ground = nearshore_ground(xz + wander * 0.45);
 			float wet = ground.g + (nearshore_noise(xz / 0.07) - 0.5) * 0.11 * saturate(ground.g * 4.0) * saturate((1.0 - ground.g) * 4.0);
 			float under = smoothstep(0.004, 0.02, water.w);
 			float dark = max(max(smoothstep(0.08, 0.7, wet), ground.a * 0.3), under) * near;

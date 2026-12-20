@@ -20,6 +20,9 @@ local ocean_waves = import("goluwa/render3d/water/nearshore_waves.lua")
 local placement = import("goluwa/render3d/water/nearshore_placement.lua")
 local export = import("goluwa/render3d/water/nearshore_export.lua")
 local shading = import("goluwa/render3d/water/nearshore_shading.lua")
+local foam_bake = import("goluwa/render3d/water/foam_bake.lua")
+local bore_face = import("goluwa/render3d/water/bore_face.lua")
+local surf_foam = import("goluwa/render3d/water/surf_foam.lua")
 local breaker_lip = import("goluwa/render3d/water/breaker_lip.lua")
 local surf_mist = import("goluwa/render3d/water/surf_mist.lua")
 local directional_shadows = import("goluwa/render3d/shadows/directional_shadows.lua")
@@ -46,6 +49,12 @@ local GRID_SIZE = nearshore.GRID_SIZE
 -- from this far above the sea the patch starts to fade away, and here it is gone
 local FADE_HEIGHT, GONE_HEIGHT = 25, 70
 local config, sim
+-- a finer patch inside the patch, kept near the camera and fed at its rim by the one around it, and what each of the
+-- two is exported into
+local fine, drawn_coarse, drawn_fine
+-- how far the camera gets from the middle of the finer patch before that follows, and the steps it is put down in: whole
+-- cells of both patches and whole steps of the seabed's lattice, so that their beds agree
+local FINE_SLACK, FINE_STEP = 12, 8
 local warmed, queued = 0, 0
 local drawn = false
 local stopped = false
@@ -70,7 +79,7 @@ local function smoothstep(from, to, x)
 end
 
 local function reset()
-	sim = nil
+	sim, fine = nil, nil
 	asked, arrived = nil, nil
 	incoming, incoming_warmed = nil, nil
 	blend, other, mix = nil, nil, 0
@@ -84,10 +93,13 @@ end
 --     now or a few frames later. Without it rays are cast into the scene, or where those are not supported the water
 --     field's height source is used
 --   get_wave: see nearshore.lua, instead of the ocean's waves
+--   fine_size, fine_cell: the finer patch near the camera, no cells for none
 function nearshore_world.Start(new_config)
 	config = new_config or {}
 	config.size = config.size or 768
 	config.cell = config.cell or 0.25
+	config.fine_size = config.fine_size or 768
+	config.fine_cell = config.fine_cell or 0.125
 	stopped = false
 	reset()
 end
@@ -141,11 +153,12 @@ end
 --   lips  the breakers' lips: buffer and the strips of it across the patch, the patch's width
 --   hits  the cells where water is striking something: buffer, the cell size, the cells across, and what to add to the
 --         simulation's heights for the world's
--- both with the patch's corner (min_x, min_z) and axis (axis_x, axis_z) along the shore
+--   rollers  the blocks where the face of a bore is turning over: the list of them, see bore_face.GetList
+-- lips and hits with the patch's corner (min_x, min_z) and axis (axis_x, axis_z) along the shore
 function nearshore_world.GetSpray()
 	if not (sim and drawn) then return end
 
-	local spray = {}
+	local spray = {rollers = bore_face.GetList()}
 	local buffer, strips = breaker_lip.GetBuffer()
 
 	if buffer then
@@ -178,7 +191,6 @@ function nearshore_world.Advance(seconds)
 	queued = queued + seconds
 end
 
-
 local function frame_of(patch)
 	return {
 		min_x = patch.min_x,
@@ -202,8 +214,128 @@ local function create()
 		get_wave = config.get_wave or ocean_waves,
 	}
 	arrived = nil
-	export.Prepare(config.size)
+
+	if
+		not drawn_coarse or
+		drawn_coarse.size ~= config.size or
+		drawn_coarse.faces.cell ~= config.cell
+	then
+		drawn_coarse = export.New(config.size, config.cell)
+	end
+
 	return new
+end
+
+-- where the finer patch should be: about the camera and a little ahead of it, inside the patch
+local function place_fine()
+	local extent = config.size * config.cell
+	local side = config.fine_size * config.fine_cell
+	local camera = render3d.GetCamera()
+	local position = camera:GetPosition()
+	local forward = camera:GetRotation():GetForward()
+	local x, z = position.x + forward.x * side * 0.2 - sim.min_x,
+	position.z + forward.z * side * 0.2 - sim.min_z
+	local u = x * sim.axis_x + z * sim.axis_z - side / 2
+	local v = z * sim.axis_x - x * sim.axis_z - side / 2
+	-- it is for the surf, not the sand: no further up the beach than the waves can reach, about where the camera is
+	local limit = 0
+	local top = sim.sea_level + (sim.reach or 1)
+
+	for along = -24, 24, 8 do
+		local column = math.clamp(math.floor((u + side / 2 + along) / config.cell), 0, config.size - 1)
+
+		for row = config.size - 1, 0, -1 do
+			if sim.bed_values[row * config.size + column] <= top then
+				limit = math.max(limit, (row + 1) * config.cell)
+
+				break
+			end
+		end
+	end
+
+	v = math.min(v, limit + FINE_STEP - side)
+
+	local function snap(at)
+		return math.clamp(math.floor(at / FINE_STEP + 0.5) * FINE_STEP, 0, extent - side)
+	end
+
+	local known = fine and fine.within
+
+	if
+		known and
+		known.sim == sim and
+		known.min_x == sim.min_x and
+		known.min_z == sim.min_z and
+		known.axis_x == sim.axis_x and
+		known.axis_z == sim.axis_z
+	then
+		-- it stays while the camera is about its middle
+		if math.abs(u - known.u) < FINE_SLACK and math.abs(v - known.v) < FINE_SLACK then
+			return
+		end
+
+		if snap(u) == known.u and snap(v) == known.v then return end
+	else
+		known = nil
+	end
+
+	u, v = snap(u), snap(v)
+	local min_x = sim.min_x + sim.axis_x * u - sim.axis_z * v
+	local min_z = sim.min_z + sim.axis_z * u + sim.axis_x * v
+	local within = {
+		sim = sim,
+		min_x = sim.min_x,
+		min_z = sim.min_z,
+		axis_x = sim.axis_x,
+		axis_z = sim.axis_z,
+		u = u,
+		v = v,
+	}
+	return min_x, min_z, within, known ~= nil
+end
+
+-- step the finer patch after the one it lies in, moving it first if the camera has left its middle
+local function update_fine(cmd, dt)
+	if config.fine_size <= 0 then
+		fine = nil
+		return
+	end
+
+	local min_x, min_z, within, same = place_fine()
+
+	if not fine then
+		fine = nearshore.New{
+			size = config.fine_size,
+			cell = config.fine_cell,
+			min_x = min_x,
+			min_z = min_z,
+			axis_x = sim.axis_x,
+			axis_z = sim.axis_z,
+			get_bed = sim.get_bed,
+			get_wave = function() end,
+			parent = sim,
+		}
+		fine.within = within
+
+		if
+			not drawn_fine or
+			drawn_fine.size ~= config.fine_size or
+			drawn_fine.faces.cell ~= config.fine_cell
+		then
+			drawn_fine = export.New(config.fine_size, config.fine_cell)
+		end
+	elseif min_x then
+		fine.parent = sim
+		fine:Reframe(cmd, min_x, min_z, sim.axis_x, sim.axis_z, sim.get_bed)
+		fine.within = within
+		-- the patch around it has moved or is another one: none of its own water is to be kept
+		fine.adopt = fine.adopt or not same
+	end
+
+	fine.sea_level = sim.sea_level
+	fine.time = sim.time - dt
+	fine.reach, fine.wave_power = sim.reach, sim.wave_power
+	fine:Update(cmd, dt)
 end
 
 -- how much the patch is shown at all: not from high up, where it would only be a square in the sea
@@ -215,7 +347,6 @@ end
 -- how far around the camera the coast is looked for in the scene, and how finely
 local PROBE_HALF, PROBE_SPACING = 384, 4
 local BED_SPACING = 0.5
-
 
 -- ask for the seabed of where the patch should be once the camera's shore has left it
 local function follow()
@@ -419,7 +550,15 @@ local function read_back(cmd)
 end
 
 local function export_patch(cmd)
-	export.Run(cmd, sim)
+	-- the rollers are listed from the patch that is drawn at each place: the finer one well inside it, the other elsewhere
+	local square = fine and
+		{fine.min_x, fine.min_z, fine.size * fine.cell, nearshore.NEST_RIM + 1.5}
+	export.Run(cmd, sim, drawn_coarse, {begin = true, mode = fine and 2 or 0, square = square})
+
+	if fine then
+		export.Run(cmd, fine, drawn_fine, {patch = 1, mode = 1, square = square})
+	end
+
 	drawn = true
 end
 
@@ -505,6 +644,9 @@ local function advance_patch(cmd)
 end
 
 event.AddListener("PreRenderPass", "nearshore_world", function()
+	-- foam is drawn on any sea
+	if render3d.IsOceanEnabled() then foam_bake.Update(render.GetCommandBuffer()) end
+
 	-- any sea gets it, with no scene having to ask
 	if not config then
 		if stopped or not render3d.IsOceanEnabled() or not scene_bed.IsSupported() then
@@ -534,6 +676,7 @@ event.AddListener("PreRenderPass", "nearshore_world", function()
 
 	-- the waves at the edges are kept in step with the sea that is drawn around the patch
 	local frozen = water.frozen_time ~= nil
+	local stepped = queued
 
 	if queued > 0 then
 		sim:Update(cmd, queued)
@@ -547,15 +690,18 @@ event.AddListener("PreRenderPass", "nearshore_world", function()
 			if not frozen then sim.time = water.GetWaveTime() - dt end
 
 			sim:Update(cmd, dt)
+			stepped = dt
 		elseif not moved then
 			gpu_timing.EndScope(cmd, "nearshore")
 			return
 		else
 			-- time stands still, but the textures have to show the patch where it now is
 			sim:Update(cmd, 0.001)
+			stepped = 0.001
 		end
 	end
 
+	update_fine(cmd, stepped)
 	export_patch(cmd)
 
 	do
@@ -585,6 +731,20 @@ function nearshore_world.GetFields()
 		{"near_surface_tex", "int"},
 		{"near_foam_tex", "int"},
 		{"near_drift_tex", "int"},
+		-- the faces of the bores: how hard each turns over, how fast its front runs
+		{"near_face_tex", "int"},
+		-- the same of the finer patch inside it: its corner, its width, and how far in from its edge it is drawn in full
+		{"fine_surface_tex", "int"},
+		{"fine_foam_tex", "int"},
+		{"fine_drift_tex", "int"},
+		{"fine_face_tex", "int"},
+		{"fine_rect", "vec4"},
+		-- what foam is drawn from, see foam_look.lua
+		{"foam_lace_tex", "int"},
+		{"foam_response_tex", "int"},
+		{"foam_raft_tex", "int"},
+		{"foam_dome_tex", "int"},
+		{"foam_still", "float"},
 		{"near_rect", "vec4"},
 		{"near_axis", "vec4"},
 		-- the frame the patch is moving from or to (corner, axis), and how far its edge is drawn back to what they share
@@ -594,16 +754,35 @@ function nearshore_world.GetFields()
 end
 
 function nearshore_world.WriteBlock(self, block)
+	block.foam_lace_tex = foam_bake.lace and self:GetTextureIndex(foam_bake.lace) or -1
+	block.foam_response_tex = foam_bake.response and self:GetTextureIndex(foam_bake.response) or -1
+	block.foam_raft_tex = foam_bake.raft and self:GetTextureIndex(foam_bake.raft) or -1
+	block.foam_still = surf_foam.GetStill()
+	block.foam_dome_tex = foam_bake.dome and self:GetTextureIndex(foam_bake.dome) or -1
 	local presence = drawn and get_presence() or 0
 
 	if presence <= 0 then
 		block.near_surface_tex, block.near_foam_tex, block.near_drift_tex = -1, -1, -1
+		block.near_face_tex, block.fine_surface_tex = -1, -1
 		return
 	end
 
-	block.near_surface_tex = self:GetTextureIndex(export.surface)
-	block.near_foam_tex = self:GetTextureIndex(export.foam)
-	block.near_drift_tex = self:GetTextureIndex(export.drift)
+	block.near_surface_tex = self:GetTextureIndex(drawn_coarse.surface)
+	block.near_foam_tex = self:GetTextureIndex(drawn_coarse.foam)
+	block.near_drift_tex = self:GetTextureIndex(drawn_coarse.drift)
+	block.near_face_tex = self:GetTextureIndex(drawn_coarse.faces.face)
+	block.fine_surface_tex = -1
+
+	if fine and drawn_fine.faces.cells then
+		block.fine_surface_tex = self:GetTextureIndex(drawn_fine.surface)
+		block.fine_foam_tex = self:GetTextureIndex(drawn_fine.foam)
+		block.fine_drift_tex = self:GetTextureIndex(drawn_fine.drift)
+		block.fine_face_tex = self:GetTextureIndex(drawn_fine.faces.face)
+		block.fine_rect[0], block.fine_rect[1] = fine.min_x, fine.min_z
+		block.fine_rect[2] = fine.size * fine.cell
+		block.fine_rect[3] = nearshore.NEST_RIM + 1.5
+	end
+
 	block.near_rect[0], block.near_rect[1] = sim.min_x, sim.min_z
 	block.near_rect[2], block.near_rect[3] = config.size * config.cell, sim:GetDriftWeight()
 	block.near_axis[0], block.near_axis[1] = sim.axis_x, sim.axis_z
@@ -617,5 +796,4 @@ end
 -- the shader side, for the water pass and the g-buffer
 nearshore_world.GetGLSL = shading.GetGLSL
 nearshore_world.GetSurfaceGLSL = shading.GetSurfaceGLSL
-
 return nearshore_world

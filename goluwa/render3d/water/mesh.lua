@@ -46,7 +46,7 @@ local HORIZON_REACH = 3e5
 local HORIZON_GROWTH = 9
 local HORIZON_HOLE = REACH - 100
 -- the patch mesh: vertices along a side, over the simulation's square
-local PATCH_SIDE = 481
+local PATCH_SIDE = 961
 -- how far past the simulation's square it reaches on every side, so that the steps where the simulation gives way to the sea
 -- are in the fine mesh
 local PATCH_PAD = 24
