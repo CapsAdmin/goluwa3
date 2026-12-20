@@ -3360,6 +3360,62 @@ local function pass_filter(iteration)
 	}
 end
 
+local REFLECTION_RECORDS = {"reflection_ray", "reflection_dir", "reflection_surface"}
+local reflection_list = {capacity = 0, retired = {}}
+
+local function get_reflection_list(rays)
+	for i = #reflection_list.retired, 1, -1 do
+		if reflection_list.retired[i].frame <= render.frame_serial then
+			reflection_list.retired[i].buffer:Remove()
+			table.remove(reflection_list.retired, i)
+		end
+	end
+
+	if reflection_list.capacity < rays then
+		if reflection_list.buffer then
+			list.insert(
+				reflection_list.retired,
+				{
+					buffer = reflection_list.buffer,
+					frame = render.frame_serial + HIT_LIST_RETIRE_FRAMES,
+				}
+			)
+		end
+
+		reflection_list.capacity = rays
+		reflection_list.buffer = render.CreateBuffer{
+			byte_size = HIT_LIST_HEADER_BYTES + rays * 4,
+			buffer_usage = {"storage_buffer", "indirect_buffer", "transfer_dst"},
+			memory_property = {"device_local"},
+			label = "radiance_reflection_list",
+		}
+	end
+
+	return reflection_list.buffer
+end
+
+local function reflection_record_images(access)
+	local images = {}
+
+	for i, name in ipairs(REFLECTION_RECORDS) do
+		local image = access == "writeonly" and
+			output(name, "rgba32ui", "restir_" .. name, access) or
+			input(name, "rgba32ui", "radiance_reflection_trace", "restir_" .. name, access)
+		image.Type = "uimage2D"
+		images[i] = image
+	end
+
+	return images
+end
+
+local REFLECTION_RECORD_GLSL = [[
+		#define REFLECTION_RAY_HIT 1u
+		#define REFLECTION_RAY_SEALED 2u
+		#define REFLECTION_RAY_LOBE_BELOW 4u
+		#define REFLECTION_RAY_COARSE_ALPHA 8u
+		#define REFLECTION_RAY_WORLD_CACHE 16u
+	]]
+
 local function pass_reflection_trace()
 	return {
 		Name = "radiance_reflection_trace",
@@ -3371,17 +3427,37 @@ local function pass_reflection_trace()
 				{"restir_reflection_raw", "rgba", post_source.PRE_EXPOSURE_HEADROOM},
 			},
 			{"r32_sfloat", {"restir_reflection_hit", "r", 0.1}},
+			{"r32g32b32a32_uint", {"restir_reflection_ray", "rgb"}},
+			{"r32g32b32a32_uint", {"restir_reflection_dir", "rgb"}},
+			{"r32g32b32a32_uint", {"restir_reflection_surface", "rgb"}},
 		},
 		FramebufferCount = 1,
-		StorageImages = {
-			output("out_raw", "rgba16f", "restir_reflection_raw", "writeonly"),
-			output("out_hit", "r32f", "restir_reflection_hit", "writeonly"),
-		},
+		StorageImages = list.extend(
+			{
+				output("out_raw", "rgba16f", "restir_reflection_raw", "writeonly"),
+				output("out_hit", "r32f", "restir_reflection_hit", "writeonly"),
+			},
+			reflection_record_images("writeonly")
+		),
 		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
-		StorageBuffers = {{binding_index = BINDING_EMITTERS}},
+		StorageBuffers = {{binding_index = BINDING_EMITTERS}, {binding_index = BINDING_HIT_LIST}},
 		UniformBuffers = {restir_uniform(true), scene_hits.GetGIUniformBuffer()},
 		OnPreDraw = bind_scene,
-		CustomDeclarations = TRACE_RECORD_GLSL .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
+		OnDraw = function(self, cmd, fb, frame, desc)
+			local buffer = get_reflection_list(fb.width * fb.height)
+			cmd:PipelineBarrier{
+				srcStage = {"compute", "draw_indirect"},
+				dstStage = "transfer",
+				memoryBarrier = true,
+			}
+			cmd:FillBuffer(buffer, 0, 12, 0)
+			cmd:FillBuffer(buffer, 12, 4, 1)
+			cmd:PipelineBarrier{srcStage = "transfer", dstStage = "compute", memoryBarrier = true}
+			self:UpdateDescriptorSet("storage_buffer", desc, BINDING_HIT_LIST, 0, buffer, buffer:GetSize())
+			self:UploadConstants()
+			self.pipeline:DispatchForSize(cmd, fb.width, fb.height, 1, desc, self.dynamic_offsets)
+		end,
+		CustomDeclarations = TRACE_RECORD_GLSL .. REFLECTION_RECORD_GLSL .. HIT_LIST_GLSL .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
 		Shader = candidate_glsl(2) .. [[
 			void main() {
 				int2 pos = get_screen_pos();
@@ -3401,39 +3477,138 @@ local function pass_reflection_trace()
 					return;
 				}
 
-				radiance_hit_emission = true;
-				radiance_hit_bounce = false;
 				radiance_specular_ray specular = radiance_specular_setup(pos, gpos, P, N, view_depth, depth);
 				bool crease;
 				float3 origin = restir_crease_ray_origin(gpos, P, N, view_depth, depth, crease);
 				specular.origin = crease ? origin : radiance_specular_origin(P, specular.geometric_N, view_depth);
 				scene_hit_coarse_alpha = specular.roughness > REFLECTION_MIRROR_THRESHOLD * 3.0;
-				// a rough reflection cannot tell a cell's light from the light shaded at the hit itself, a mirror can: it takes only the bounced light from the cell
-				radiance_hit_world_cache = specular.roughness > lerp(0.12, 0.3, restir_random(pos, 0x57u));
-				radiance_hit_world_cache_indirect = true;
-				radiance_hit_world_cache_steady = true;
 				float t = SCENE_HIT_MAX_DISTANCE;
 				uint instance = 0u;
 				uint primitive = 0u;
 				float2 barycentrics = float2(0.0);
 				radiance_hit_mask = RADIANCE_REFLECTION_MASK;
 				bool found = trace_scene_hit(specular.origin, specular.R, 0.0, SCENE_HIT_MAX_DISTANCE, t, instance, primitive, barycentrics);
-				radiance_hit_mask = RADIANCE_REFLECTION_MASK ^ 0x80u;
-				float3 L;
+				uint flags = (specular.lobe_below ? REFLECTION_RAY_LOBE_BELOW : 0u) | (scene_hit_coarse_alpha ? REFLECTION_RAY_COARSE_ALPHA : 0u);
+
+				// a rough reflection cannot tell a cell's light from the light shaded at the hit itself, a mirror can: it takes only the bounced light from the cell
+				if (specular.roughness > lerp(0.12, 0.3, restir_random(pos, 0x57u))) flags |= REFLECTION_RAY_WORLD_CACHE;
 
 				if (air_grid_ray_crosses_wall(specular.origin, specular.geometric_N, normalize(restir_data.camera_position - P), distance(restir_data.camera_position, P), specular.R, t)) {
 					found = false;
-					t = SCENE_HIT_MAX_DISTANCE;
-					L = float3(0.0);
+					flags |= REFLECTION_RAY_SEALED;
 				} else if (found) {
-					L = shade_scene_hit(specular.origin, specular.R, specular.environment_roughness, t, instance, primitive, barycentrics);
-				} else {
+					flags |= REFLECTION_RAY_HIT;
+				}
+
+				out_hit[pos] = float4(found ? t : SCENE_HIT_MAX_DISTANCE);
+				reflection_ray[pos] = uint4(asuint(specular.origin), flags | (instance << 8u));
+				reflection_dir[pos] = uint4(asuint(specular.R), packHalf2x16(float2(specular.roughness, specular.environment_roughness)));
+				reflection_surface[pos] = uint4(primitive, packUnorm2x16(barycentrics), packSnorm2x16(oct_encode(specular.N)), packSnorm2x16(oct_encode(specular.V)));
+				uint slot = atomic_add(radiance_hit_list.count, 1u);
+
+				if ((slot % ]] .. HIT_SHADE_LOCAL_SIZE .. [[u) == 0u) {
+					uint group = slot / ]] .. HIT_SHADE_LOCAL_SIZE .. [[u;
+					atomic_max(radiance_hit_list.groups_x, min(group + 1u, ]] .. HIT_SHADE_ROW_GROUPS .. [[u));
+					atomic_max(radiance_hit_list.groups_y, group / ]] .. HIT_SHADE_ROW_GROUPS .. [[u + 1u);
+				}
+
+				radiance_hit_list.ids[slot] = uint(pos.y * size.x + pos.x);
+			}
+		]],
+	}
+end
+
+local function pass_reflection_shade()
+	return {
+		Name = "radiance_reflection_shade",
+		ComputePass = true,
+		IsEnabled = radiance.IsReflectionActive,
+		LocalSize = {x = HIT_SHADE_LOCAL_SIZE, y = 1, z = 1},
+		StorageImages = list.extend(
+			reflection_record_images("readonly"),
+			{
+				input(
+					"out_raw",
+					"rgba16f",
+					"radiance_reflection_trace",
+					"restir_reflection_raw",
+					"writeonly"
+				),
+				input(
+					"out_hit",
+					"r32f",
+					"radiance_reflection_trace",
+					"restir_reflection_hit",
+					"readonly"
+				),
+			}
+		),
+		DescriptorSets = scene_hits.GetDescriptorSets(SCENE_BINDINGS, "compute"),
+		StorageBuffers = {{binding_index = BINDING_EMITTERS}, {binding_index = BINDING_HIT_LIST}},
+		UniformBuffers = {restir_uniform(true), scene_hits.GetGIUniformBuffer()},
+		OnPreDraw = function(self, cmd, frame, desc)
+			bind_scene(self, cmd, frame, desc)
+			self:UpdateDescriptorSet(
+				"storage_buffer",
+				desc,
+				BINDING_HIT_LIST,
+				0,
+				reflection_list.buffer,
+				reflection_list.buffer:GetSize()
+			)
+		end,
+		OnDraw = function(self, cmd, fb, frame, desc)
+			cmd:PipelineBarrier{
+				srcStage = "compute",
+				dstStage = {"compute", "draw_indirect"},
+				memoryBarrier = true,
+			}
+			self:UploadConstants()
+			self.pipeline:DispatchIndirect(cmd, reflection_list.buffer, 4, desc, self.dynamic_offsets)
+		end,
+		CustomDeclarations = TRACE_RECORD_GLSL .. REFLECTION_RECORD_GLSL .. HIT_LIST_GLSL .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS) .. scene_emitters.GetDeclarationGLSL(BINDING_EMITTERS),
+		Shader = candidate_glsl(2) .. [[
+			void main() {
+				uint index = (workgroup_id.y * workgroup_count.x + workgroup_id.x) * ]] .. HIT_SHADE_LOCAL_SIZE .. [[u + workgroup_thread_id.x;
+
+				if (index >= radiance_hit_list.count) return;
+
+				uint id = radiance_hit_list.ids[index];
+				int2 size = image_size(out_raw);
+				int2 pos = int2(int(id % uint(size.x)), int(id / uint(size.x)));
+				uint4 a = reflection_ray[pos];
+				uint4 b = reflection_dir[pos];
+				uint4 c = reflection_surface[pos];
+				uint flags = a.w;
+				float2 roughness = unpackHalf2x16ToFloat(b.w);
+				radiance_specular_ray specular;
+				specular.origin = asfloat(a.xyz);
+				specular.R = asfloat(b.xyz);
+				specular.roughness = roughness.x;
+				specular.environment_roughness = roughness.y;
+				specular.N = oct_decode(unpackSnorm2x16ToFloat(c.z));
+				specular.V = oct_decode(unpackSnorm2x16ToFloat(c.w));
+				specular.geometric_N = specular.N;
+				specular.lobe_below = (flags & REFLECTION_RAY_LOBE_BELOW) != 0u;
+				specular.sample_emitters = false;
+				radiance_hit_emission = true;
+				radiance_hit_bounce = false;
+				scene_hit_coarse_alpha = (flags & REFLECTION_RAY_COARSE_ALPHA) != 0u;
+				radiance_hit_world_cache = (flags & REFLECTION_RAY_WORLD_CACHE) != 0u;
+				radiance_hit_world_cache_indirect = true;
+				radiance_hit_world_cache_steady = true;
+				radiance_hit_mask = RADIANCE_REFLECTION_MASK ^ 0x80u;
+				float t = out_hit[pos].r;
+				float3 L = float3(0.0);
+
+				if ((flags & REFLECTION_RAY_HIT) != 0u) {
+					L = shade_scene_hit(specular.origin, specular.R, specular.environment_roughness, t, flags >> 8u, c.x, unpackUnorm2x16ToFloat(c.y));
+				} else if ((flags & REFLECTION_RAY_SEALED) == 0u) {
 					L = sample_environment_specular_lod(restir_data.env_tex, specular.R, specular.N, specular.environment_roughness, specular.roughness > REFLECTION_MIRROR_THRESHOLD ? 1.0 : 0.0);
 				}
 
 				float4 result = radiance_specular_finish(specular, L, t);
 				out_raw[pos] = float4(radiance_store(result.rgb), result.a);
-				out_hit[pos] = float4(found ? t : SCENE_HIT_MAX_DISTANCE);
 			}
 		]],
 	}
@@ -3673,6 +3848,7 @@ return RenderPass.RegisterPass{
 		pass_filter(0),
 		pass_filter(1),
 		pass_reflection_trace(),
+		pass_reflection_shade(),
 		pass_reflection_accumulate(),
 		pass_reflection_filter(),
 	},
