@@ -33,6 +33,7 @@ local builtin = {
 		WalkSpeed = 80,
 		RunSpeed = 210,
 		Health = 200,
+		Dialog = "barney",
 		Sounds = voices.barney,
 	},
 	combine_soldier = {
@@ -69,6 +70,7 @@ local builtin = {
 			{Move = "swat_right", Range = 1.3, Interval = 2.2},
 			{Move = "kick", Range = 1.2, Interval = 3.5},
 		},
+		Dialog = "zombie",
 		Sounds = voices.zombie,
 	},
 	vortigaunt = {
@@ -509,7 +511,7 @@ function npcs.Register(name, info)
 						player_avatar = info.Outfit and {Outfit = info.Outfit} or nil,
 						attachment_points = info.Biped and {} or nil,
 						ai_controller = npc,
-						usable = not info.Dummy and {Prompt = "follow"} or nil,
+						usable = not info.Dummy and {Prompt = info.Dialog and "talk" or "follow"} or nil,
 						weapon_holder = info.Biped and {} or nil,
 						ragdoll = (
 								info.Biped or

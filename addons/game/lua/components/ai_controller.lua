@@ -10,6 +10,7 @@ local CharacterMovement = import("lua/components/character_movement.lua")
 local simulation_lod = import("lua/simulation_lod.lua")
 local movesets = import("lua/movesets.lua")
 local event = import("goluwa/event.lua")
+local system = import("goluwa/system.lua")
 local timer = import("goluwa/timer.lua")
 local perception = import("lua/npc_perception.lua")
 local spatial = import("goluwa/entities/spatial.lua")
@@ -18,6 +19,8 @@ local definitions = import("lua/npc_definitions.lua")
 local drives = import("lua/npc_drives.lua")
 local activities = import("lua/npc_activities.lua")
 local memory = import("lua/npc_memory.lua")
+local dialog = import("lua/dialog.lua")
+import("lua/dialog_scripts.lua")
 import("lua/npc_ambient.lua")
 import("lua/npc_motors/ground.lua")
 import("lua/npc_motors/fly.lua")
@@ -160,6 +163,7 @@ local TARGET_INTERVAL = 0.25
 local TARGET_CHEST = 0.6
 local AIM_TOLERANCE = 0.04
 local PLAYER_FACTION = "friend"
+local TALK_TIMEOUT = 600
 local FREE_FOR_ALL = "ffa"
 local WILD = "wild"
 local HOSTILE_FACTIONS = {friend = {enemy = true}, enemy = {friend = true}}
@@ -468,7 +472,9 @@ function META:SetFollowing(entity)
 	self.Following = entity
 	local usable = self.Owner.usable
 
-	if usable then usable:SetPrompt(entity:IsValid() and "stay" or "follow") end
+	if usable and not self:GetDialog() then
+		usable:SetPrompt(entity:IsValid() and "stay" or "follow")
+	end
 end
 
 function META:OnCanUse()
@@ -581,12 +587,42 @@ function META:OnTakeDamage(info)
 	end
 end
 
+function META:GetDialog()
+	local definition = definitions[self.Kind]
+	return definition and definition.Dialog
+end
+
+function META:ToggleLeader(user)
+	self:SetLeader(self.leader ~= user and user or nil)
+end
+
+function META:IsTalking()
+	return self.talking ~= nil and
+		system.GetElapsedTime() - self.talking_time < TALK_TIMEOUT
+end
+
 function META:OnUsed(user)
 	if self.Faction ~= PLAYER_FACTION or not self:HasAuthority() then return end
 
-	self:SetLeader(self.leader ~= user and user or nil)
+	local script = self:GetDialog()
+
+	if not script then
+		self:ToggleLeader(user)
+		return true
+	end
+
+	self:Stop()
+	self.talking = user
+	self.talking_time = system.GetElapsedTime()
+	dialog.Begin(self.Owner, user, script)
 	return true
 end
+
+event.AddListener("DialogEnded", "ai_controller", function(npc)
+	local agent = npc:IsValid() and npc.ai_controller
+
+	if agent then agent.talking = nil end
+end)
 
 function META:FollowLeader(position, leader, start_distance)
 	local leader_position = leader.transform:GetPosition()
@@ -1122,7 +1158,7 @@ function META:NextCommand(dt)
 				self.chasing = true
 			end
 		else
-			self:Think(dt, position)
+			if not self:IsTalking() then self:Think(dt, position) end
 
 			if self.dir_x then
 				local dir_x, dir_z = self.dir_x + self.space_x, self.dir_z + self.space_z
@@ -1160,6 +1196,14 @@ function META:NextCommand(dt)
 				cmd.side = dir_x * cos - dir_z * sin
 			end
 		end
+	end
+
+	if not target and self:IsTalking() then
+		local talking_position = self.talking.transform:GetPosition()
+		local delta = math.normalizeangle(math.atan2(position.x - talking_position.x, position.z - talking_position.z) - yaw)
+		local step = self.TurnSpeed * dt
+		yaw = yaw + math.clamp(delta, -step, step)
+		self.yaw = yaw
 	end
 
 	local movement = owner.character_movement
