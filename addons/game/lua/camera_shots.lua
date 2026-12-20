@@ -26,8 +26,16 @@ do
 	local face_world = Matrix44()
 
 	function camera_shots.GetFace(entity)
-		local armature = entity.armature
-		local matrix = armature and armature:GetBoneMatrix("mouth")
+		local agent = entity.ai_controller
+		local bone = agent and agent:GetFaceBone()
+		local matrix
+
+		if bone then
+			matrix = entity.animator:GetBoneMatrix(bone)
+		else
+			local armature = entity.armature
+			matrix = armature and armature:GetBoneMatrix("mouth")
+		end
 
 		if not matrix then
 			return actors.GetCenter(entity) + Vec3(0, FACE_HEIGHT * character_scale.Get(entity), 0)

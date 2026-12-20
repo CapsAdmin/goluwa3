@@ -592,6 +592,11 @@ function META:GetDialog()
 	return definition and definition.Dialog
 end
 
+function META:GetFaceBone()
+	local definition = definitions[self.Kind]
+	return definition and definition.FaceBone
+end
+
 function META:ToggleLeader(user)
 	self:SetLeader(self.leader ~= user and user or nil)
 end

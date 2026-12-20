@@ -71,6 +71,7 @@ local builtin = {
 			{Move = "kick", Range = 1.2, Interval = 3.5},
 		},
 		Dialog = "zombie",
+		FaceBone = "ValveBiped.HC_Head_Bone",
 		Sounds = voices.zombie,
 	},
 	vortigaunt = {
