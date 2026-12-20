@@ -289,7 +289,8 @@ function META:OnWeaponThink(dt, cmd)
 
 	local weapon = self.Owner.weapon
 	local tip = self:GetTipPosition(cmd.aim)
-	local hook_position = body:GetPosition()
+	-- the line pulls on the hook's eye, so the hook hangs and swings from it
+	local hook_position = hook:GetAttachPosition()
 	local max_length = self:GetStat("string_length")
 	local speed = self.ReelSpeed * self:GetStat("reel_speed")
 
@@ -627,7 +628,7 @@ do -- drawn on clients: the line, the glow of a reeled in hook, the reel sounds 
 
 		local a = first.transform:GetWorldPosition()
 		local b = second.transform:GetWorldPosition()
-		local c = hook.Owner.transform:GetWorldPosition()
+		local c = hook:GetAttachPosition()
 		local points = self.line_points
 		local sag = math.max(self.Length - b:Distance(c), 0) * 0.5
 		local reel = 4
@@ -691,10 +692,11 @@ do -- drawn on clients: the line, the glow of a reeled in hook, the reel sounds 
 		self:UpdateSounds(hook, dt)
 
 		if self.Length < fishing.Units(30) then
-			local p = hook.Owner.transform:GetWorldPosition()
+			local p = hook:GetAttachPosition()
 			local batch = sprites.GetBatch()
 
-			for _, radius in ipairs{0.15, 0.3, 0.6} do
+			-- about 4 cm around the point the line is tied to
+			for _, radius in ipairs{0.01, 0.02, 0.04} do
 				batch:Add(p.x, p.y, p.z, radius, GLOW_COLOR.r, GLOW_COLOR.g, GLOW_COLOR.b, 0.5)
 			end
 		end

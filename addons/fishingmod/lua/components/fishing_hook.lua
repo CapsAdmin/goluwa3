@@ -2,6 +2,7 @@ local objects = import("goluwa/objects/objects.lua")
 local network = import("goluwa/network/network.lua")
 local usercmd = import("goluwa/network/usercmd.lua")
 local fishing = import("lua/fishing.lua")
+local Vec3 = import("goluwa/structs/vec3.lua")
 local META = objects.CreateTemplate("fishing_hook")
 META.Network = {
 	Rod = {"string", 0.5, "reliable"},
@@ -11,6 +12,8 @@ META:GetSet("Rod", "")
 META:EndStorable()
 META.Model = "models/props_junk/meathook001a.mdl"
 META.Scale = 0.3
+-- the eye at the top of the shank, where the line is tied, in the model's own space
+META.AttachPoint = Vec3(-0.0775, 0.3954, -0.007)
 
 function META:Initialize()
 	if self.initialized then return end
@@ -46,6 +49,20 @@ end
 
 function META:GetPosition()
 	return self.Owner.transform:GetPosition()
+end
+
+-- where the line ties to the hook, in the world
+function META:GetAttachPosition()
+	local body = self:GetBody()
+
+	-- the transform follows the body only after the physics step, so the body is what the rope has to go by
+	if body then
+		local scale = self.Owner.transform:GetScale()
+		local offset = self.AttachPoint * scale
+		return body:GetPosition() + body:GetRotation():VecMul(offset)
+	end
+
+	return self.Owner.transform:GetWorldMatrix():TransformVector(self.AttachPoint)
 end
 
 function META:GetVelocity()
