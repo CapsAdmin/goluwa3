@@ -1,6 +1,19 @@
 return {
 	scene = "source:gm_construct",
 	views = {
+		pond_dim = {
+			climate = {
+				ground_fog_visibility = 47625,
+			},
+			ev = 7.632,
+			fov = 1.5707963267949,
+			latitude = -4.846420,
+			longitude = 106.070245,
+			note = "the pond in the dim under the ledge: blotches and dark specks in what the water mirrors",
+			pos = Vec3(-63.279483, -1.840302, -14.911040),
+			rot = Quat(-0.176814, 0.038433, 0.006910, 0.983469),
+			time = 1797749480.3215,
+		},
 		pond_ledge = {
 			climate = {
 				ground_fog_visibility = 47625,

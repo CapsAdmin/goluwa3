@@ -33,6 +33,9 @@ local instances = import("goluwa/render3d/scene/instances.lua")
 -- what the pass lights and shades with looks at surfaces, which leaves out the sea drawn as a mesh
 local SURFACES_ONLY_GLSL = -- ray queries call the clockwise triangles front facing, and the sea mesh is wound so that its top is the back
 	"#define MESH_UP_IS_FRONT false\n" .. string.format("#define SCENE_HIT_MASK 0x%02X\n", instances.MASK_SURFACES)
+	-- what a mirrored surface got by a bounce is its cell of the world cache, the long average of it: the air's probes
+	-- around it show as blotches in the dim
+	.. "#define SCENE_HIT_WORLD_CACHE_INDIRECT true\n#define SCENE_HIT_WORLD_CACHE_STEADY true\n"
 local render = import("goluwa/render/render.lua")
 local scene_hits = import("goluwa/render3d/raytraced/scene_hits.lua")
 local path_trace = import("goluwa/render3d/raytraced/path_trace.lua")
@@ -1264,6 +1267,9 @@ list.insert(
 			// water_resolve smooths over the pixels around without touching the ripples' own shading or what is seen through
 			static float3 view_reflection_part = float3(0.0);
 			static bool view_reflection_known = false;
+			// how the surface tilts there, towards the eye and across: pixels on another side of a ripple mirror another
+			// place and are not smoothed into this one
+			static float2 view_reflection_tilt = float2(0.0);
 
 			void set_scene_color(float3 color, float alpha) {
 				float3 part = view_inscatter_part;
@@ -1280,9 +1286,9 @@ list.insert(
 				color *= 1.0 + waterline * 2.5;
 				part *= mist_left * (1.0 + waterline * 2.5);
 				set_color(float4(min(color * get_pre_exposure(), float3(65504.0)), alpha));
-				out_inscatter[water_pixel] = float4(min(part * get_pre_exposure(), float3(65504.0)), 1.0);
+				out_inscatter[water_pixel] = float4(min(part * get_pre_exposure(), float3(65504.0)), clamp(view_reflection_tilt.y, -1.0, 1.0));
 				mirrored *= mist_left * (1.0 + waterline * 2.5);
-				out_reflection[water_pixel] = float4(min(mirrored * get_pre_exposure(), float3(65504.0)), view_reflection_known ? 1.0 : 0.0);
+				out_reflection[water_pixel] = float4(min(mirrored * get_pre_exposure(), float3(65504.0)), view_reflection_known ? 2.0 + clamp(view_reflection_tilt.x, -1.0, 1.0) : 0.0);
 			}
 
 			#define WATER_NEAR_PLANE (0.1 * water_data.view_scale)
@@ -2702,6 +2708,9 @@ if (w.volume >= 0) {
 				float3 color = lerp(transmitted, reflection, above_fresnel) + sun_light * (specular * no_l);
 				view_reflection_part = reflection * above_fresnel;
 				view_reflection_known = true;
+				float2 toward = normalize(above_view_dir.xz + 1e-5);
+				float2 tilt = -normal.xz / max(normal.y, 0.05);
+				view_reflection_tilt = float2(dot(tilt, toward), dot(tilt, float2(-toward.y, toward.x)));
 
 				#ifdef SCENE_HITS
 				if (scene_hits_ready() && water_feature(WATER_LIGHTS)) {
@@ -3652,6 +3661,7 @@ list.insert(
 
 			static const int REFLECTION_FILTER_TAPS = 16;
 			static const float REFLECTION_FILTER_RADIUS = 5.0;
+			static const float REFLECTION_FILTER_TILT = 1.0;
 
 			// the mirrored light of a slightly rough surface, one jittered ray a pixel, over a disc of pixels about as far
 			// away that grows with the roughness: what it changes by
@@ -3672,6 +3682,9 @@ list.insert(
 				float center_weight = 1.0 / (1.0 + dot(center.rgb, float3(0.2126, 0.7152, 0.0722)) / (limit * 0.1));
 				float3 sum = center.rgb * center_weight;
 				float total = center_weight;
+				float2 center_tilt = float2(center.a - 2.0, fetch_texel(TEXTURE(water_resolve_data.current_inscatter_tex), center_pixel, 0).a);
+				// the rays spread about as wide as the surface is rough: a tilt further off than that is another ripple
+				float alike = max(roughness * roughness, 0.004) * REFLECTION_FILTER_TILT;
 
 				for (int i = 0; i < REFLECTION_FILTER_TAPS; i++) {
 					float angle = spin + float(i) * 2.39996323;
@@ -3680,11 +3693,12 @@ list.insert(
 					if (any((tap < int2(0))) || any((tap >= size))) continue;
 
 					float4 mirrored = fetch_texel(TEXTURE(water_resolve_data.current_reflection_tex), tap, 0);
+					float2 apart = (float2(mirrored.a - 2.0, fetch_texel(TEXTURE(water_resolve_data.current_inscatter_tex), tap, 0).a) - center_tilt) / alike;
 					float tap_distance = fetch_texel(TEXTURE(water_resolve_data.current_water_distance_tex), tap, 0).r;
 
 					if (mirrored.a <= 0.0 || tap_distance < 0.0) continue;
 
-					float weight = exp(-abs(tap_distance - center_distance) / max(min(tap_distance, center_distance) * 0.05, 0.05)) / (1.0 + dot(mirrored.rgb, float3(0.2126, 0.7152, 0.0722)) / (limit * 0.1));
+					float weight = exp(-abs(tap_distance - center_distance) / max(min(tap_distance, center_distance) * 0.05, 0.05)) / (1.0 + dot(mirrored.rgb, float3(0.2126, 0.7152, 0.0722)) / (limit * 0.1)) * exp(-0.5 * dot(apart, apart));
 					sum += mirrored.rgb * weight;
 					total += weight;
 				}
