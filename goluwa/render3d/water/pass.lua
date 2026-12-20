@@ -984,6 +984,7 @@ list.insert(
 			{"r16g16b16a16_sfloat", {"color", "rgba"}},
 			{"r32g32b32a32_sfloat", {"water_distance", "rgba"}},
 			{"r16g16b16a16_sfloat", {"inscatter", "rgba"}},
+			{"r16g16b16a16_sfloat", {"reflection", "rgba"}},
 		},
 		FramebufferCount = 2,
 		RayGeneration = RAY_QUERY and scene_hits.GetRayGeneration(reorder_pvar:Get()) or nil,
@@ -1007,6 +1008,13 @@ list.insert(
 				Format = "rgba16f",
 				Access = "writeonly",
 				Attachment = "inscatter",
+				DstStage = {"compute", "fragment"},
+			},
+			{
+				Name = "out_reflection",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "reflection",
 				DstStage = {"compute", "fragment"},
 			},
 		},
@@ -1252,13 +1260,19 @@ list.insert(
 			// through it stays sharp. Seen from below the whole surface is, whose reflections of the caustics alias at grazing
 			// angles and whose traced rays are a sample or two a pixel
 			static float3 view_inscatter_part = float3(0.0);
+			// and the light a surface seen from above mirrors: a slightly rough one is a jittered ray a pixel, which
+			// water_resolve smooths over the pixels around without touching the ripples' own shading or what is seen through
+			static float3 view_reflection_part = float3(0.0);
+			static bool view_reflection_known = false;
 
 			void set_scene_color(float3 color, float alpha) {
 				float3 part = view_inscatter_part;
+				float3 mirrored = view_reflection_part;
 
 				if (lip_distance_t > 0.0) {
 					color = lerp(color, lip_radiance, lip_alpha);
 					part *= 1.0 - lip_alpha;
+					mirrored *= 1.0 - lip_alpha;
 					alpha = max(alpha, lip_alpha > 0.5 ? 1.0 : alpha);
 				}
 
@@ -1267,6 +1281,8 @@ list.insert(
 				part *= mist_left * (1.0 + waterline * 2.5);
 				set_color(float4(min(color * get_pre_exposure(), float3(65504.0)), alpha));
 				out_inscatter[water_pixel] = float4(min(part * get_pre_exposure(), float3(65504.0)), 1.0);
+				mirrored *= mist_left * (1.0 + waterline * 2.5);
+				out_reflection[water_pixel] = float4(min(mirrored * get_pre_exposure(), float3(65504.0)), view_reflection_known ? 1.0 : 0.0);
 			}
 
 			#define WATER_NEAR_PLANE (0.1 * water_data.view_scale)
@@ -1304,15 +1320,21 @@ list.insert(
 			) .. [[
 
 
+			// the noise texture tiles over the screen: each tile is shifted by its own amount, or the grain it leaves repeats
+			float2 blue_noise_tile_shift() {
+				uint3 tile = pcg3d(uint3(uint2(water_pixel / texture_size(TEXTURE(water_data.blue_noise_tex), 0)), 0x9E3779B9u));
+				return float2(pcg_unorm(tile.x), pcg_unorm(tile.y));
+			}
+
 			float get_blue_noise() {
 				if (water_data.blue_noise_tex == -1) return 0.5;
 				float n = blue_noise_texel(TEXTURE(water_data.blue_noise_tex), water_pixel).r;
-				return frac(n + float(water_data.frame) * 0.61803398875);
+				return frac(n + blue_noise_tile_shift().x + float(water_data.frame) * 0.61803398875);
 			}
 
 			float2 get_blue_noise2(int sample_index) {
 				if (water_data.blue_noise_tex == -1) return float2(0.5);
-				return blue_noise_r2(blue_noise_texel(TEXTURE(water_data.blue_noise_tex), water_pixel).rg, float(water_data.frame * water_data.rough_rays + sample_index));
+				return blue_noise_r2(blue_noise_texel(TEXTURE(water_data.blue_noise_tex), water_pixel).rg + blue_noise_tile_shift(), float(water_data.frame * water_data.rough_rays + sample_index));
 			}
 
 			]] .. medium_surface.GetGLSL("water_data") .. water_field.GetGLSL("water_data") .. surf.GetGLSL("water_data") .. [[
@@ -2311,6 +2333,8 @@ if (w.volume >= 0) {
 				return TEXTURE(water_data.depth_tex).SampleLevel(uv, 0.0).r;
 			}
 
+			static const int WATER_SCREEN_WAY_TAPS = 32;
+
 			bool trace_water_reflection(float3 origin, float3 dir, float jitter, out float2 hit_uv, out float hit_t, out float weight) {
 				float previous = 0.0;
 				hit_uv = float2(0.0);
@@ -2346,6 +2370,23 @@ if (w.volume >= 0) {
 						float3 scene_pos = get_world_pos(hit.xy, scene_depth_at(hit.xy));
 
 						if (length(scene_pos - ray_pos) > max(0.4, far * 0.04)) return false;
+
+						// the steps are far apart: whatever stands between them and hides the way there, an overhang seen
+						// from its front, is looked for along the line on the screen, where depth runs evenly. What is
+						// behind it the screen does not hold
+						float3 start = screen_refraction_project(origin);
+
+						for (int k = 1; k < WATER_SCREEN_WAY_TAPS; k++) {
+							float3 way = lerp(start, hit, (float(k) - jitter * 0.5) / float(WATER_SCREEN_WAY_TAPS));
+							float way_depth = scene_depth_at(way.xy);
+
+							if (way_depth > 0.0 && way.z < way_depth) {
+								float3 front = get_world_pos(way.xy, way_depth);
+								float3 behind = get_world_pos(way.xy, way.z);
+
+								if (length(behind - front) > max(0.4, far * 0.04)) return false;
+							}
+						}
 
 						float2 edge = min(hit.xy, 1.0 - hit.xy);
 						hit_uv = hit.xy;
@@ -2659,6 +2700,8 @@ if (w.volume >= 0) {
 				float glint_alpha = sqrt(alpha * alpha + SUN_ANGULAR_RADIUS * SUN_ANGULAR_RADIUS);
 				float specular = D_GGXAlpha(glint_alpha, no_h) * V_SmithGGXCorrelated(glint_alpha, above_no_v, no_l) * fresnel_dielectric(max(dot(above_view_dir, half_dir), 0.0), 1.0 / w.ior);
 				float3 color = lerp(transmitted, reflection, above_fresnel) + sun_light * (specular * no_l);
+				view_reflection_part = reflection * above_fresnel;
+				view_reflection_known = true;
 
 				#ifdef SCENE_HITS
 				if (scene_hits_ready() && water_feature(WATER_LIGHTS)) {
@@ -2807,6 +2850,9 @@ if (w.volume >= 0) {
 				}
 
 				if (near > 0.0 || FOAM_STILL > 0.0) color = surf_foam_shade(color, surface_pos, near, sun, sun_light);
+
+				// the shore and foam cover it
+				view_reflection_part *= 1.0 - above_unfiltered;
 
 				return color;
 			}
@@ -3446,6 +3492,7 @@ if (w.volume >= 0) {
 
 				in_uv = (float2(water_pixel) + 0.5) / float2(size);
 				out_inscatter[water_pixel] = float4(0.0);
+				out_reflection[water_pixel] = float4(0.0);
 				shade_water_pixel();
 			}
 		]],
@@ -3470,6 +3517,7 @@ list.insert(
 					{"history_blend", "float"},
 					{"current_water_distance_tex", "int"},
 					{"current_inscatter_tex", "int"},
+					{"current_reflection_tex", "int"},
 					{"filter_radius", "float"},
 					{"prev_view", "mat4"},
 					{"prev_projection", "mat4"},
@@ -3480,12 +3528,14 @@ list.insert(
 						block.current_water_tex = -1
 						block.current_water_distance_tex = -1
 						block.current_inscatter_tex = -1
+						block.current_reflection_tex = -1
 					else
 						local current_idx = system.GetFrameNumber() % 2 + 1
 						local framebuffer = render3d.pipelines.water:GetFramebuffer(current_idx)
 						block.current_water_tex = self:GetTextureIndex(framebuffer:GetAttachment("color"))
 						block.current_water_distance_tex = self:GetTextureIndex(framebuffer:GetAttachment("water_distance"))
 						block.current_inscatter_tex = self:GetTextureIndex(framebuffer:GetAttachment("inscatter"))
+						block.current_reflection_tex = self:GetTextureIndex(framebuffer:GetAttachment("reflection"))
 					end
 
 					block.history_blend = render3d.IsTemporalAntiAliasingEnabled() and 0.7 or 0.9
@@ -3600,6 +3650,48 @@ list.insert(
 				return sum / total - center;
 			}
 
+			static const int REFLECTION_FILTER_TAPS = 16;
+			static const float REFLECTION_FILTER_RADIUS = 5.0;
+
+			// the mirrored light of a slightly rough surface, one jittered ray a pixel, over a disc of pixels about as far
+			// away that grows with the roughness: what it changes by
+			float3 get_filtered_reflection(float center_distance, float roughness) {
+				float radius = REFLECTION_FILTER_RADIUS * smoothstep(REFLECTION_MIRROR_THRESHOLD, 0.2, roughness);
+
+				if (radius < 0.5) return float3(0.0);
+
+				int2 size = texture_size(TEXTURE(water_resolve_data.current_reflection_tex), 0);
+				int2 center_pixel = clamp(int2(in_uv * float2(size)), int2(0), size - 1);
+				float4 center = fetch_texel(TEXTURE(water_resolve_data.current_reflection_tex), center_pixel, 0);
+
+				if (center.a <= 0.0) return float3(0.0);
+
+				float spin = frac(sin(dot(pass_coord, float2(12.9898, 78.233))) * 43758.5453) * 6.28318530718;
+				// a ray that found something far brighter than the rest counts for little, or it is spread into a blot
+				float limit = REFLECTION_MAX_HIT_LUMINANCE / ]] .. post_source.PRE_EXPOSURE_HEADROOM .. [[.0;
+				float center_weight = 1.0 / (1.0 + dot(center.rgb, float3(0.2126, 0.7152, 0.0722)) / (limit * 0.1));
+				float3 sum = center.rgb * center_weight;
+				float total = center_weight;
+
+				for (int i = 0; i < REFLECTION_FILTER_TAPS; i++) {
+					float angle = spin + float(i) * 2.39996323;
+					int2 tap = center_pixel + int2(round(float2(cos(angle), sin(angle)) * (radius * sqrt((float(i) + 0.5) / float(REFLECTION_FILTER_TAPS)))));
+
+					if (any((tap < int2(0))) || any((tap >= size))) continue;
+
+					float4 mirrored = fetch_texel(TEXTURE(water_resolve_data.current_reflection_tex), tap, 0);
+					float tap_distance = fetch_texel(TEXTURE(water_resolve_data.current_water_distance_tex), tap, 0).r;
+
+					if (mirrored.a <= 0.0 || tap_distance < 0.0) continue;
+
+					float weight = exp(-abs(tap_distance - center_distance) / max(min(tap_distance, center_distance) * 0.05, 0.05)) / (1.0 + dot(mirrored.rgb, float3(0.2126, 0.7152, 0.0722)) / (limit * 0.1));
+					sum += mirrored.rgb * weight;
+					total += weight;
+				}
+
+				return sum / total - center.rgb;
+			}
+
 			]] .. post_source.GetPreExposureGLSL("water_resolve_data") .. [[
 
 			float4 get_history_water(float2 uv) {
@@ -3619,6 +3711,8 @@ list.insert(
 				if (current.a >= 0.0 && current_distance >= 0.0) current = get_filtered_water(current, current_distance, get_current_water_roughness(in_uv));
 
 				if (current.a >= 0.0 && water_resolve_data.current_inscatter_tex != -1) current.rgb = max(current.rgb + get_filtered_inscatter(current_distance), float3(0.0));
+
+				if (current.a >= 0.0 && current_distance >= 0.0 && water_resolve_data.current_reflection_tex != -1) current.rgb = max(current.rgb + get_filtered_reflection(current_distance, get_current_water_roughness(in_uv)), float3(0.0));
 
 				if (current.a < 0.0 || current_distance < 0.0 || water_resolve_data.history_water_tex == -1) {
 					set_color(current);
@@ -3669,7 +3763,10 @@ list.insert(
 				float gamma = 1.25;
 				float3 clamped_rgb = clamp(history.rgb, m1 - sigma * gamma, m1 + sigma * gamma);
 				float clamp_diff = length(history.rgb - clamped_rgb) / max(max(m1.r, max(m1.g, m1.b)), 1e-4);
-				float blend = water_resolve_data.history_blend * (1.0 - clamp(clamp_diff * 2.0, 0.0, 1.0));
+				// a slightly rough surface is one jittered ray a pixel, too sharp for the filter above: it is gathered over more
+				// frames instead, which leaves the ripples as they are
+				float keep = lerp(water_resolve_data.history_blend, 0.94, smoothstep(0.03, 0.1, get_current_water_roughness(in_uv)));
+				float blend = keep * (1.0 - clamp(clamp_diff * 2.0, 0.0, 1.0));
 
 				set_color(float4(lerp(current.rgb, clamped_rgb, blend), current.a));
 			}
