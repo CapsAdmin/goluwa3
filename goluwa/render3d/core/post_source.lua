@@ -130,11 +130,17 @@ end
 function post_source.GetPreExposureGLSL(block_name)
 	return "\n#ifndef GOLUWA_PRE_EXPOSURE\n#define GOLUWA_PRE_EXPOSURE\n" .. post_source.GetPreExposureFromExposureGLSL() .. [[
 		float read_pre_exposure(int texture_index) {
-			return texture_index == -1 ? 1.0 : pre_exposure_from_exposure(sample_texture(TEXTURE(texture_index), float2(0.5)).r);
+			return texture_index == -1 ? 1.0 : pre_exposure_from_exposure(TEXTURE(texture_index).SampleLevel(float2(0.5), 0.0).r);
 		}
 
+		// read once per invocation: light loops ask for the exposure per light
+		static float cached_pre_exposure = -1.0;
+		static float cached_previous_pre_exposure = -1.0;
+
 		float get_pre_exposure() {
-			return read_pre_exposure(]] .. block_name .. [[.pre_exposure_tex);
+			if (cached_pre_exposure < 0.0) cached_pre_exposure = read_pre_exposure(]] .. block_name .. [[.pre_exposure_tex);
+
+			return cached_pre_exposure;
 		}
 
 		float get_exposure() {
@@ -142,7 +148,9 @@ function post_source.GetPreExposureGLSL(block_name)
 		}
 
 		float get_previous_pre_exposure() {
-			return read_pre_exposure(]] .. block_name .. [[.prev_pre_exposure_tex);
+			if (cached_previous_pre_exposure < 0.0) cached_previous_pre_exposure = read_pre_exposure(]] .. block_name .. [[.prev_pre_exposure_tex);
+
+			return cached_previous_pre_exposure;
 		}
 	#endif
 	]]

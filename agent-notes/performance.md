@@ -62,6 +62,10 @@ Freeze time-driven effects (`system.SetElapsedTime` from a high priority Update 
 
 - Shaders: reject cheap cases (brightness, facing away, occlusion) before expensive ones (shadow maps, screen-space marches, ray queries).
 - The driver inlines every GLSL function at every call site. A heavy function called from several sites multiplies compile time and instruction cache pressure: call it from one loop marked `[[dont_unroll]]` (`GL_EXT_control_flow_attributes`; inside a Lua long string splice it as `"[[dont_unroll]]"`), or compute it once into a global in `main`. Duplicated code also makes the feature that owns it look more expensive when toggled.
+- A storage buffer read word by word costs one memory operation per word: a pass that streams records stalls on `lg_throttle`, a tree walk on `long_scoreboard`. Read records as `uint4` through a second view of the same buffer (`emitter_vectors`, `node_vectors` in `scene/emitters.lua`), keeping record sizes and bases multiples of four words.
+- A value every light of a pixel asks for (`get_exposure()`, a 1x1 texture) is fetched per call unless it is kept in a `static` after the first read. The same trick for a ray (`scene_escape_tessellation`) made `lighting_direct` slower: measure each one.
+- A dispatch whose threads have very uneven work is latency bound, the GPU sits idle while the longest thread finishes (near 0% SM use in the `ngfx` rows). Share the long sums over the workgroup through `groupshared` (`light_occlusion_mips`).
+- Per function GPU cost: dump every sampled line of a pipeline from `trace:GetSourceProfile(pipeline).lines` and sum by the function each line is in; the report's eight hottest lines hide costs spread over many lines (the optical volume loops were a fifth of the reflection trace).
 - CPU: rewrite batch records and caches only when their source changed (version counters such as `property_version`, not a broad scene version), never build strings per draw. Call `Material:Touch()` after changing a vector or color in place.
 - Setting `r_feature_culling` to false (gpu_culling.lua) disables visibility culling for the worst case; LOD selection is separate.
 

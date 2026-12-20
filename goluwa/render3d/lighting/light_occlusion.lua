@@ -419,20 +419,49 @@ local function build_mip_pipeline(levels)
 			},
 		},
 		Shader = [[
+			static const int DIRECT_LEVELS = 3;
+			groupshared float2 partial_sums[64];
+
 			void main() {
-				int level = int(thread_id.z) / mip_data.slot_count + 1;
-				int slot = mip_data.slot_at_z[int(thread_id.z) % mip_data.slot_count];
+				int level = int(workgroup_id.z) / mip_data.slot_count + 1;
+				int slot = mip_data.slot_at_z[int(workgroup_id.z) % mip_data.slot_count];
 				int size = image_size(mip_src).x >> level;
-				int2 p = int2(thread_id.xy);
-
-				if (p.x >= size || p.y >= size) return;
-
 				int span = 1 << level;
+				int2 p = int2(thread_id.xy);
 				float2 sum = float2(0.0);
 
-				for (int y = 0; y < span; y++) {
-					for (int x = 0; x < span; x++) {
-						sum += mip_src[int3(p * span + int2(x, y), slot)].rg;
+				if (level <= DIRECT_LEVELS) {
+					if (p.x >= size || p.y >= size) return;
+
+					for (int y = 0; y < span; y++) {
+						for (int x = 0; x < span; x++) {
+							sum += mip_src[int3(p * span + int2(x, y), slot)].rg;
+						}
+					}
+				} else {
+					// one texel per workgroup: a single thread summing a whole high level alone stalls the frame
+					p = int2(workgroup_id.xy);
+
+					if (p.x >= size || p.y >= size) return;
+
+					int cell = span >> 3;
+					int2 origin = (p * 8 + int2(workgroup_thread_id.xy)) * cell;
+
+					for (int y = 0; y < cell; y++) {
+						for (int x = 0; x < cell; x++) {
+							sum += mip_src[int3(origin + int2(x, y), slot)].rg;
+						}
+					}
+
+					partial_sums[workgroup_thread_index] = sum;
+					GroupMemoryBarrierWithGroupSync();
+
+					if (workgroup_thread_index != 0u) return;
+
+					sum = float2(0.0);
+
+					for (int i = 0; i < 64; i++) {
+						sum += partial_sums[i];
 					}
 				}
 

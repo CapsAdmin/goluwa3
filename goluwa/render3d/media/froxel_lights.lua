@@ -1818,6 +1818,9 @@ froxel_lights.spread_pass = {
 
 					if (!history || !spread_sample(prev_grid, y, single_y, single_toward_y, field_y, toward_y, open_y)) continue;
 
+					// dark fog gathers nothing, whatever stands in between
+					if (!(dot(single_y.rgb, single_y.rgb) + dot(field_y, field_y) > 0.0)) continue;
+
 					// surfaces block scattered light too: without this the fog under the ground gathers through it and scatters back up
 					if (!scene_hit_visible(x, direction, r)) continue;
 

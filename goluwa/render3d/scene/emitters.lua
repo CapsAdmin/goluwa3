@@ -27,11 +27,12 @@ local additive = pvars.Setup2{
 }
 pvars.EndGroup()
 emitters.DOUBLE_SIDED = 0x80000000
-local HEADER_WORDS = 6
+local HEADER_WORDS = 8
 local EMITTER_WORDS = 8
 local NODE_WORDS = 28
 local LOCAL_SIZE = 256
 local BINDING_MATERIALS = 6
+local BINDING_NODES = 7
 local list = {count = 0, version = -1}
 local Source = ffi.typeof([[struct {
 	uint32_t first;
@@ -193,6 +194,8 @@ do
 
 			[vk::binding(4, 0)] StructuredBuffer<emitter_source, ScalarDataLayout> sources;
 			[vk::binding(5, 0)] RWStructuredBuffer<uint, ScalarDataLayout> words;
+			// the same buffer four words at a time: a node is seven loads or stores instead of twenty eight
+			[vk::binding(]] .. BINDING_NODES .. [[, 0)] RWStructuredBuffer<uint4, ScalarDataLayout> node_vectors;
 
 			uint ordered_bits(float f) {
 				uint bits = asuint(f);
@@ -235,53 +238,18 @@ do
 			}
 
 			uint node_at(uint node) {
-				return uint(compute.node_base) + node * EMITTER_NODE_WORDS;
+				return uint(compute.node_base) / 4u + node * (EMITTER_NODE_WORDS / 4u);
 			}
 
 			void write_node(uint node, float3 lo, float3 hi, float power, float3 axis, float cos_o, uint triangle, float power_change, float3 color_power, float3 facing_power, float3 spread_diagonal, float3 spread_off, float3 axis_power) {
 				uint at = node_at(node);
-				words[at] = asuint(lo.x);
-				words[at + 1u] = asuint(lo.y);
-				words[at + 2u] = asuint(lo.z);
-				words[at + 3u] = asuint(power);
-				words[at + 4u] = asuint(hi.x);
-				words[at + 5u] = asuint(hi.y);
-				words[at + 6u] = asuint(hi.z);
-				words[at + 7u] = asuint(cos_o);
-				words[at + 8u] = asuint(axis.x);
-				words[at + 9u] = asuint(axis.y);
-				words[at + 10u] = asuint(axis.z);
-				words[at + 11u] = triangle;
-				words[at + 12u] = asuint(power_change);
-				words[at + 13u] = asuint(color_power.x);
-				words[at + 14u] = asuint(color_power.y);
-				words[at + 15u] = asuint(color_power.z);
-				words[at + 16u] = asuint(facing_power.x);
-				words[at + 17u] = asuint(facing_power.y);
-				words[at + 18u] = asuint(facing_power.z);
-				words[at + 19u] = asuint(spread_diagonal.x);
-				words[at + 20u] = asuint(spread_diagonal.y);
-				words[at + 21u] = asuint(spread_diagonal.z);
-				words[at + 22u] = asuint(spread_off.x);
-				words[at + 23u] = asuint(spread_off.y);
-				words[at + 24u] = asuint(spread_off.z);
-				words[at + 25u] = asuint(axis_power.x);
-				words[at + 26u] = asuint(axis_power.y);
-				words[at + 27u] = asuint(axis_power.z);
-			}
-
-			float3 node_vec3(uint node, uint word) {
-				uint at = node_at(node) + word;
-				return float3(asfloat(words[at]), asfloat(words[at + 1u]), asfloat(words[at + 2u]));
-			}
-
-			void read_node(uint node, out float3 lo, out float3 hi, out float power, out float3 axis, out float cos_o) {
-				uint at = node_at(node);
-				lo = float3(asfloat(words[at]), asfloat(words[at + 1u]), asfloat(words[at + 2u]));
-				power = asfloat(words[at + 3u]);
-				hi = float3(asfloat(words[at + 4u]), asfloat(words[at + 5u]), asfloat(words[at + 6u]));
-				cos_o = asfloat(words[at + 7u]);
-				axis = float3(asfloat(words[at + 8u]), asfloat(words[at + 9u]), asfloat(words[at + 10u]));
+				node_vectors[at] = asuint(float4(lo, power));
+				node_vectors[at + 1u] = asuint(float4(hi, cos_o));
+				node_vectors[at + 2u] = uint4(asuint(axis), triangle);
+				node_vectors[at + 3u] = asuint(float4(power_change, color_power));
+				node_vectors[at + 4u] = asuint(float4(facing_power, spread_diagonal.x));
+				node_vectors[at + 5u] = asuint(float4(spread_diagonal.yz, spread_off.xy));
+				node_vectors[at + 6u] = asuint(float4(spread_off.z, axis_power));
 			}
 
 			uint morton_bits(uint v) {
@@ -300,6 +268,7 @@ do
 				{binding_index = 2},
 				{binding_index = 4},
 				{binding_index = 5},
+				{binding_index = BINDING_NODES},
 			}
 
 			if material_glsl then
@@ -483,21 +452,15 @@ do
 						}
 					}
 
-					uint at = EMITTER_HEADER + t * EMITTER_WORDS;
+					uint at = EMITTER_HEADER / 4u + t * (EMITTER_WORDS / 4u);
 					// how far the triangle moved and how much its power changed since the last build, read from what that build left here: a fresh or reordered list reads as a change once
 					float3 middle = tri.v0 + (tri.e1 + tri.e2) / 3.0;
-					float moved = length(middle - float3(asfloat(words[at + 4u]), asfloat(words[at + 5u]), asfloat(words[at + 6u])));
-					float power_change = power - asfloat(words[at + 3u]);
+					float moved = length(middle - asfloat(node_vectors[at + 1u].xyz));
+					float power_change = power - asfloat(node_vectors[at].w);
 
 					if (isnan(power_change) || isinf(power_change)) power_change = power;
-					words[at] = source.instance;
-					words[at + 1u] = (t - source.first) | source.flags;
-					words[at + 2u] = node;
-					words[at + 3u] = asuint(power);
-					words[at + 4u] = asuint(middle.x);
-					words[at + 5u] = asuint(middle.y);
-					words[at + 6u] = asuint(middle.z);
-					words[at + 7u] = asuint(moved < 1e30 ? moved : 1e30);
+					node_vectors[at] = uint4(source.instance, (t - source.first) | source.flags, node, asuint(power));
+					node_vectors[at + 1u] = asuint(float4(middle, moved < 1e30 ? moved : 1e30));
 					float3 a = tri.v0 + tri.e1;
 					float3 b = tri.v0 + tri.e2;
 					// cross(e1, e2) points into the mesh, the light leaves the other side; a leaf keeps its plane offset where nodes keep the cone angle
@@ -532,25 +495,46 @@ do
 
 					if (node >= first * 2u) return;
 
-					float3 lo_a, hi_a, axis_a, lo_b, hi_b, axis_b;
-					float power_a, cos_a, power_b, cos_b;
-					read_node(node * 2u, lo_a, hi_a, power_a, axis_a, cos_a);
-					read_node(node * 2u + 1u, lo_b, hi_b, power_b, axis_b, cos_b);
-					float power_change = asfloat(words[node_at(node * 2u) + 12u]) + asfloat(words[node_at(node * 2u + 1u) + 12u]);
-					float3 color_power = node_vec3(node * 2u, 13u) + node_vec3(node * 2u + 1u, 13u);
-					float3 facing_power = node_vec3(node * 2u, 16u) + node_vec3(node * 2u + 1u, 16u);
-					float3 spread_diagonal = node_vec3(node * 2u, 19u) + node_vec3(node * 2u + 1u, 19u);
-					float3 spread_off = node_vec3(node * 2u, 22u) + node_vec3(node * 2u + 1u, 22u);
-					float3 axis_power = node_vec3(node * 2u, 25u) + node_vec3(node * 2u + 1u, 25u);
+					uint at_a = node_at(node * 2u);
+					uint at_b = node_at(node * 2u + 1u);
+					float4 lo_power_a = asfloat(node_vectors[at_a]);
+					float4 lo_power_b = asfloat(node_vectors[at_b]);
+					float4 hi_cos_a = asfloat(node_vectors[at_a + 1u]);
+					float4 hi_cos_b = asfloat(node_vectors[at_b + 1u]);
+					uint4 axis_triangle_a = node_vectors[at_a + 2u];
+					uint4 axis_triangle_b = node_vectors[at_b + 2u];
+					float4 sum_3 = asfloat(node_vectors[at_a + 3u]) + asfloat(node_vectors[at_b + 3u]);
+					float4 sum_4 = asfloat(node_vectors[at_a + 4u]) + asfloat(node_vectors[at_b + 4u]);
+					float4 sum_5 = asfloat(node_vectors[at_a + 5u]) + asfloat(node_vectors[at_b + 5u]);
+					float4 sum_6 = asfloat(node_vectors[at_a + 6u]) + asfloat(node_vectors[at_b + 6u]);
+					float3 lo_a = lo_power_a.xyz;
+					float3 lo_b = lo_power_b.xyz;
+					float3 hi_a = hi_cos_a.xyz;
+					float3 hi_b = hi_cos_b.xyz;
+					float3 axis_a = asfloat(axis_triangle_a.xyz);
+					float3 axis_b = asfloat(axis_triangle_b.xyz);
+					float power_a = lo_power_a.w;
+					float power_b = lo_power_b.w;
+					float cos_a = hi_cos_a.w;
+					float cos_b = hi_cos_b.w;
+					float power_change = sum_3.x;
+					float3 color_power = sum_3.yzw;
+					float3 facing_power = sum_4.xyz;
+					float3 spread_diagonal = float3(sum_4.w, sum_5.xy);
+					float3 spread_off = float3(sum_5.zw, sum_6.x);
+					float3 axis_power = sum_6.yzw;
+					float total = 0.0;
 
 					if (node * 2u >= uint(compute.leaf_count)) {
-						cos_a = (words[node_at(node * 2u) + 11u] & EMITTER_DOUBLE_SIDED) != 0u ? -1.0 : 1.0;
-						cos_b = (words[node_at(node * 2u + 1u) + 11u] & EMITTER_DOUBLE_SIDED) != 0u ? -1.0 : 1.0;
+						cos_a = (axis_triangle_a.w & EMITTER_DOUBLE_SIDED) != 0u ? -1.0 : 1.0;
+						cos_b = (axis_triangle_b.w & EMITTER_DOUBLE_SIDED) != 0u ? -1.0 : 1.0;
 					}
 
 					if (!(power_b > 0.0)) {
+						total = power_a;
 						write_node(node, lo_a, hi_a, power_a, axis_a, cos_a, 0u, power_change, color_power, facing_power, spread_diagonal, spread_off, axis_power);
 					} else if (!(power_a > 0.0)) {
+						total = power_b;
 						write_node(node, lo_b, hi_b, power_b, axis_b, cos_b, 0u, power_change, color_power, facing_power, spread_diagonal, spread_off, axis_power);
 					} else {
 						float theta_a = acos(clamp(cos_a, -1.0, 1.0));
@@ -582,13 +566,11 @@ do
 							}
 						}
 
-						write_node(node, min(lo_a, lo_b), max(hi_a, hi_b), power_a + power_b, axis, cos(theta_o), 0u, power_change, color_power, facing_power, spread_diagonal, spread_off, axis_power);
+						total = power_a + power_b;
+						write_node(node, min(lo_a, lo_b), max(hi_a, hi_b), total, axis, cos(theta_o), 0u, power_change, color_power, facing_power, spread_diagonal, spread_off, axis_power);
 					}
 
-					if (node == 1u) {
-						float total = asfloat(words[node_at(1u) + 3u]);
-						words[0] = asuint(total);
-					}
+					if (node == 1u) words[0] = asuint(total);
 				}
 			]]
 			),
@@ -613,6 +595,7 @@ do
 
 		if last[2] ~= buffers[2] then
 			pipeline:UpdateDescriptorSet("storage_buffer", slot, 5, 0, buffers[2], buffers[2]:GetSize())
+			pipeline:UpdateDescriptorSet("storage_buffer", slot, BINDING_NODES, 0, buffers[2], buffers[2]:GetSize())
 			last[2] = buffers[2]
 		end
 
@@ -794,7 +777,7 @@ function emitters.GetDeclarationGLSL(binding)
 	return (
 		[[
 
-		[vk::binding(%d, 0)] StructuredBuffer<uint, Std430DataLayout> emitter_words;
+		[vk::binding(%d, 0)] StructuredBuffer<uint4, Std430DataLayout> emitter_vectors;
 	]]
 	):format(binding)
 end
@@ -815,46 +798,71 @@ function emitters.GetGLSL()
 			return float4((pcg4d(uint4(index, candidate, 0x9E3779B9u, 0x85EBCA6Bu)) + frame * uint4(0xdb4f0b91u, 0xbbe05633u, 0xa0f2ec75u, 0x89e18285u)) >> 8u) / 16777216.0;
 		}
 
+		// the buffer is read four words at a time: a node's box, power, cone and triangle are three loads
+		uint emitter_word(uint i) {
+			return emitter_vectors[i >> 2u][i & 3u];
+		}
+
+		static uint4 emitter_header_cache = uint4(0u);
+
+		// x the total power's bits, y the triangle count, z the leaf count, w the first node's word
+		uint4 emitter_header() {
+			if (emitter_header_cache.w == 0u) emitter_header_cache = emitter_vectors[0];
+
+			return emitter_header_cache;
+		}
+
+		uint emitter_node_at(uint node) {
+			return emitter_header().w / 4u + node * (EMITTER_NODE_WORDS / 4u);
+		}
+
+		// x the instance, y the triangle and its flags, z the leaf, w the power's bits
+		uint4 emitter_record(int e) {
+			return emitter_vectors[EMITTER_HEADER / 4u + uint(e) * (EMITTER_WORDS / 4u)];
+		}
+
 		uint emitter_instance(int e) {
-			return emitter_words[EMITTER_HEADER + uint(e) * EMITTER_WORDS];
+			return emitter_record(e).x;
 		}
 
 		uint emitter_triangle(int e) {
-			return emitter_words[EMITTER_HEADER + uint(e) * EMITTER_WORDS + 1u];
+			return emitter_record(e).y;
 		}
 
 		float emitter_power(int e) {
-			return asfloat(emitter_words[EMITTER_HEADER + uint(e) * EMITTER_WORDS + 3u]);
+			return asfloat(emitter_record(e).w);
 		}
 
 		float3 emitter_centroid(int e) {
-			uint at = EMITTER_HEADER + uint(e) * EMITTER_WORDS;
-			return float3(asfloat(emitter_words[at + 4u]), asfloat(emitter_words[at + 5u]), asfloat(emitter_words[at + 6u]));
+			return asfloat(emitter_vectors[EMITTER_HEADER / 4u + uint(e) * (EMITTER_WORDS / 4u) + 1u].xyz);
 		}
 
 		// how far e moved since the last frame
 		float emitter_moved(int e) {
-			return asfloat(emitter_words[EMITTER_HEADER + uint(e) * EMITTER_WORDS + 7u]);
+			return asfloat(emitter_vectors[EMITTER_HEADER / 4u + uint(e) * (EMITTER_WORDS / 4u) + 1u].w);
 		}
 
 		// how much a node's power changed since the last frame, relatively, its emitters' changes summed with their signs
 		float emitter_node_change(uint node) {
-			uint at = emitter_words[3] + node * EMITTER_NODE_WORDS;
-			float power = asfloat(emitter_words[at + 3u]);
-			float change = asfloat(emitter_words[at + 12u]);
+			uint at = emitter_node_at(node);
+			float power = asfloat(emitter_vectors[at].w);
+			float change = asfloat(emitter_vectors[at + 3u].x);
 			return change == 0.0 ? 0.0 : abs(change) / max(max(power, power - change), 1e-30);
 		}
 
-		// how much the light that e and the emitters around it give at x changed since the last frame, relatively: the highest node above e's leaf that is still small seen from x gives x light in proportion to its power, and it sums its emitters' changes with their signs, so a screen whose picture moves across it or a bulb whose triangles turn reads as the little change of their whole light
+		bool emitter_node_small(uint node, float3 x) {
+			uint at = emitter_node_at(node);
+			float3 lo = asfloat(emitter_vectors[at].xyz);
+			float3 hi = asfloat(emitter_vectors[at + 1u].xyz);
+			return length(hi - lo) <= EMITTER_SMALL_SEEN * distance((lo + hi) * 0.5, x);
+		}
+
+		// how much the light that e and the emitters around it give at x changed since the last frame, relatively: the highest node above e's leaf that is still small seen from x gives x light in proportion to its power, and it sums its emitters' changes with their signs
 		float emitter_power_change(int e, float3 x) {
-			uint node = emitter_words[EMITTER_HEADER + uint(e) * EMITTER_WORDS + 2u];
+			uint node = emitter_record(e).z;
 
 			while (node > 1u) {
-				uint at = emitter_words[3] + (node >> 1u) * EMITTER_NODE_WORDS;
-				float3 lo = float3(asfloat(emitter_words[at]), asfloat(emitter_words[at + 1u]), asfloat(emitter_words[at + 2u]));
-				float3 hi = float3(asfloat(emitter_words[at + 4u]), asfloat(emitter_words[at + 5u]), asfloat(emitter_words[at + 6u]));
-
-				if (length(hi - lo) > EMITTER_SMALL_SEEN * distance((lo + hi) * 0.5, x)) break;
+				if (!emitter_node_small(node >> 1u, x)) break;
 
 				node >>= 1u;
 			}
@@ -895,20 +903,23 @@ function emitters.GetGLSL()
 
 		// x weighs a node by the distance to its box, y by the distance to its centre: the box overrates a big node that holds the receiver but whose emitters are far (it starves a small light beside the receiver), the centre underrates one whose near corner touches the receiver
 		float2 emitter_node_importance(uint node, float3 origin, float3 normal, float radius) {
-			uint at = emitter_words[3] + node * EMITTER_NODE_WORDS;
-			float power = asfloat(emitter_words[at + 3u]);
+			uint at = emitter_node_at(node);
+			float4 lo_power = asfloat(emitter_vectors[at]);
+			float power = lo_power.w;
 
 			if (!(power > 0.0)) return float2(0.0);
 
-			float3 lo = float3(asfloat(emitter_words[at]), asfloat(emitter_words[at + 1u]), asfloat(emitter_words[at + 2u]));
-			float3 hi = float3(asfloat(emitter_words[at + 4u]), asfloat(emitter_words[at + 5u]), asfloat(emitter_words[at + 6u]));
-			float cos_o = asfloat(emitter_words[at + 7u]);
-			float3 axis = float3(asfloat(emitter_words[at + 8u]), asfloat(emitter_words[at + 9u]), asfloat(emitter_words[at + 10u]));
+			float4 hi_cos = asfloat(emitter_vectors[at + 1u]);
+			uint4 axis_triangle = emitter_vectors[at + 2u];
+			float3 lo = lo_power.xyz;
+			float3 hi = hi_cos.xyz;
+			float cos_o = hi_cos.w;
+			float3 axis = asfloat(axis_triangle.xyz);
 
 			if (any(normal != float3(0.0)) && dot(normal, (lo + hi) * 0.5 - origin) + dot(abs(normal), (hi - lo) * 0.5) <= 0.0) return float2(0.0);
 
-			if (node >= emitter_words[2]) {
-				bool double_sided = (emitter_words[at + 11u] & EMITTER_DOUBLE_SIDED) != 0u;
+			if (node >= emitter_header().z) {
+				bool double_sided = (axis_triangle.w & EMITTER_DOUBLE_SIDED) != 0u;
 
 				if (!double_sided && dot(axis, origin) <= cos_o) return float2(0.0);
 
@@ -944,16 +955,9 @@ function emitters.GetGLSL()
 			return importance;
 		}
 
-		bool emitter_node_small(uint node, float3 x) {
-			uint at = emitter_words[3] + node * EMITTER_NODE_WORDS;
-			float3 lo = float3(asfloat(emitter_words[at]), asfloat(emitter_words[at + 1u]), asfloat(emitter_words[at + 2u]));
-			float3 hi = float3(asfloat(emitter_words[at + 4u]), asfloat(emitter_words[at + 5u]), asfloat(emitter_words[at + 6u]));
-			return length(hi - lo) <= EMITTER_SMALL_SEEN * distance((lo + hi) * 0.5, x);
-		}
-
 		// walks by one of the two weighings and returns the average of both paths' probabilities, so neither can leave an emitter all but unpicked. with clusters the walk stops at the first node down to the groups of leaves that is small seen from origin and gives it in cluster (its emitters light origin much like one source), else cluster is 0
 		int emitter_tree_walk(float u, uint seed, bool by_centre, float3 origin, float3 normal, float radius, bool clusters, out float pdf, out uint cluster) {
-			uint leaf_count = emitter_words[2];
+			uint leaf_count = emitter_header().z;
 			uint span = min(uint(EMITTER_CLUSTER), leaf_count);
 			uint node = 1u;
 			float2 path = float2(1.0);
@@ -1022,7 +1026,7 @@ function emitters.GetGLSL()
 
 			path *= chosen / total;
 			pdf = 0.5 * (path.x + path.y);
-			return int(emitter_words[emitter_words[3] + leaf * EMITTER_NODE_WORDS + 11u] & ~EMITTER_DOUBLE_SIDED);
+			return int(emitter_vectors[emitter_node_at(leaf) + 2u].w & ~EMITTER_DOUBLE_SIDED);
 		}
 
 		int emitter_tree_pick(float u, uint seed, bool by_centre, float3 origin, float3 normal, float radius, out float pdf) {
@@ -1032,10 +1036,10 @@ function emitters.GetGLSL()
 
 		// the cluster emitter_tree_walk would stop at above e at x, or 0: the first node from the root down to e's group of leaves that is small seen from x
 		uint emitter_cluster(int e, float3 x) {
-			uint span = min(uint(EMITTER_CLUSTER), emitter_words[2]);
+			uint span = min(uint(EMITTER_CLUSTER), emitter_header().z);
 			uint found = 0u;
 
-			for (uint node = emitter_words[EMITTER_HEADER + uint(e) * EMITTER_WORDS + 2u] / span; node >= 1u; node >>= 1u) {
+			for (uint node = emitter_record(e).z / span; node >= 1u; node >>= 1u) {
 				if (emitter_node_small(node, x)) found = node;
 			}
 
@@ -1054,11 +1058,11 @@ function emitters.GetGLSL()
 
 		// a point on one of node's emitters, the emitter picked by power and the point evenly over it: u picks the branch at every level down from node and what is left of it the place on the triangle
 		float3 emitter_cluster_point(uint node, float2 u) {
-			uint leaf_count = emitter_words[2];
+			uint leaf_count = emitter_header().z;
 
 			while (node < leaf_count) {
-				float a = asfloat(emitter_words[emitter_words[3] + node * 2u * EMITTER_NODE_WORDS + 3u]);
-				float b = asfloat(emitter_words[emitter_words[3] + (node * 2u + 1u) * EMITTER_NODE_WORDS + 3u]);
+				float a = asfloat(emitter_vectors[emitter_node_at(node * 2u)].w);
+				float b = asfloat(emitter_vectors[emitter_node_at(node * 2u + 1u)].w);
 				float q = a / max(a + b, 1e-30);
 
 				if (u.x < q) {
@@ -1072,16 +1076,17 @@ function emitters.GetGLSL()
 				u.x = min(u.x, 0.99999994);
 			}
 
-			int e = int(emitter_words[emitter_words[3] + node * EMITTER_NODE_WORDS + 11u] & ~EMITTER_DOUBLE_SIDED);
+			int e = int(emitter_vectors[emitter_node_at(node) + 2u].w & ~EMITTER_DOUBLE_SIDED);
 			return emitter_point(scene_hit_tri(emitter_instance(e), emitter_triangle(e) & ~EMITTER_DOUBLE_SIDED), u);
 		}
 
 		// the light a node's emitters together send to x: each emitter's power by how much it faces x, max(n.w, 0) = (|n.w| + n.w) / 2, with the sum of |n.w| bounded twice from above, by sqrt(power * w.M.w) from the power weighed second moment of where they face and by the power weighed sums of |n| per axis taken along |w|, the lower of the two (exact for a flat panel and a box along the axes, a little over for a round bulb), and the sum of n.w from their power weighed mean direction. the falloff is taken from a point drawn by power, so it averages over the cluster as its emitters' light falls off, where its middle alone underrates a cluster spread along the way to x. the shadow ray ends on the side of the node toward x, not on that point or in its middle, which may be inside what the light is
 		float3 emitter_node_light(uint node, float2 u, float3 x, float radius, out float3 L, out float dist, out float3 shadow_target) {
-			uint at = emitter_words[3] + node * EMITTER_NODE_WORDS;
-			float power = asfloat(emitter_words[at + 3u]);
-			float3 color_power = float3(asfloat(emitter_words[at + 13u]), asfloat(emitter_words[at + 14u]), asfloat(emitter_words[at + 15u]));
-			float3 facing_power = float3(asfloat(emitter_words[at + 16u]), asfloat(emitter_words[at + 17u]), asfloat(emitter_words[at + 18u]));
+			uint at = emitter_node_at(node);
+			float power = asfloat(emitter_vectors[at].w);
+			float3 color_power = asfloat(emitter_vectors[at + 3u].yzw);
+			float4 facing_spread = asfloat(emitter_vectors[at + 4u]);
+			float3 facing_power = facing_spread.xyz;
 			// the shadow ray goes to a point on one of the node's emitters: a point of the node's box may lie outside the room its emitters line the walls of
 			shadow_target = emitter_cluster_point(node, u);
 			float3 to_point = shadow_target - x;
@@ -1091,10 +1096,12 @@ function emitters.GetGLSL()
 
 			if (!(power > 0.0)) return float3(0.0);
 
-			float3 diagonal = float3(asfloat(emitter_words[at + 19u]), asfloat(emitter_words[at + 20u]), asfloat(emitter_words[at + 21u]));
-			float3 off = float3(asfloat(emitter_words[at + 22u]), asfloat(emitter_words[at + 23u]), asfloat(emitter_words[at + 24u]));
+			float4 spread_words = asfloat(emitter_vectors[at + 5u]);
+			float4 off_axis = asfloat(emitter_vectors[at + 6u]);
+			float3 diagonal = float3(facing_spread.w, spread_words.xy);
+			float3 off = float3(spread_words.zw, off_axis.x);
 			float3 w = -L;
-			float3 axis_power = float3(asfloat(emitter_words[at + 25u]), asfloat(emitter_words[at + 26u]), asfloat(emitter_words[at + 27u]));
+			float3 axis_power = off_axis.yzw;
 			float spread = dot(diagonal, w * w) + 2.0 * dot(off, w.xxy * w.yzz);
 			float facing = clamp(0.5 * (min(sqrt(max(power * spread, 0.0)), dot(axis_power, abs(w))) + dot(facing_power, w)) / power, 0.0, 1.0);
 			return color_power * facing / max(dist2, radius * radius);
@@ -1102,16 +1109,18 @@ function emitters.GetGLSL()
 
 		// the emitter a traced triangle is, or -1
 		int emitter_of(uint instance, uint primitive) {
-			if (instance >= emitter_words[5] || (primitive & 0x80000000u) != 0u) return -1;
+			uint2 instances = emitter_vectors[1].xy;
 
-			uint first = emitter_words[emitter_words[4] + instance];
+			if (instance >= instances.y || (primitive & 0x80000000u) != 0u) return -1;
+
+			uint first = emitter_word(instances.x + instance);
 			return first == 0u ? -1 : int(first - 1u + primitive);
 		}
 
 		// the pdf emitter_tree_pick gives e, by its walk read from the leaf up
 		float emitter_tree_pdf(int e, float3 origin, float3 normal, float radius) {
-			uint span = min(uint(EMITTER_CLUSTER), emitter_words[2]);
-			uint leaf = emitter_words[EMITTER_HEADER + uint(e) * EMITTER_WORDS + 2u];
+			uint span = min(uint(EMITTER_CLUSTER), emitter_header().z);
+			uint leaf = emitter_record(e).z;
 			uint node = leaf / span;
 			float2 chosen = emitter_node_importance(leaf, origin, normal, radius);
 
@@ -1137,7 +1146,7 @@ function emitters.GetGLSL()
 
 		// about what every emitter together sends to origin, from a few levels down the light tree where the boxes start to fit the emitters
 		float emitter_bound(float3 origin, float3 normal, float radius) {
-			uint first = min(16u, emitter_words[2]);
+			uint first = min(16u, emitter_header().z);
 			float sum = 0.0;
 
 			for (uint node = first; node < first * 2u; node++) {

@@ -97,9 +97,7 @@ return RenderPass.RegisterPass{
 					return;
 				}
 
-				uint leaf = emitter_words[EMITTER_HEADER + uint(e) * EMITTER_WORDS + 2u];
-				uint at = emitter_words[3] + leaf * EMITTER_NODE_WORDS;
-				float3 color_power = float3(asfloat(emitter_words[at + 13u]), asfloat(emitter_words[at + 14u]), asfloat(emitter_words[at + 15u]));
+				float3 color_power = asfloat(emitter_vectors[emitter_node_at(emitter_record(e).z) + 3u].yzw);
 				float3 shown;
 
 				if (debug_data.debug_view == ]] .. VIEWS.clusters .. [[) {

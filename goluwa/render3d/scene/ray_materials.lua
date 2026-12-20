@@ -120,12 +120,16 @@ function ray_materials.GetOpticalDeclarationsGLSL(binding)
 			int3 m_optical_counts;
 			int4 m_optical_ranges;
 			int m_optical_layer;
+			float3 m_optical_fog_min;
+			float3 m_optical_fog_max;
 			optical_volume m_optical_volumes[]] .. ray_materials.OPTICAL_VOLUME_SLOTS .. [[];
 		};
 [vk::binding(]] .. binding .. [[, 0)] RWStructuredBuffer<OpticalVolumes, ScalarDataLayout> OpticalVolumes_block;
 #define optical_counts OpticalVolumes_block[0].m_optical_counts
 #define optical_ranges OpticalVolumes_block[0].m_optical_ranges
 #define optical_layer OpticalVolumes_block[0].m_optical_layer
+#define optical_fog_min OpticalVolumes_block[0].m_optical_fog_min
+#define optical_fog_max OpticalVolumes_block[0].m_optical_fog_max
 #define optical_volumes OpticalVolumes_block[0].m_optical_volumes
 
 	]]
@@ -178,6 +182,19 @@ function ray_materials.GetOpticalTintGLSL()
 			float3 far = max(ta, tb);
 			float entry = max(max(near.x, near.y), near.z);
 			return min(min(far.x, far.y), far.z) <= max(entry, 0.0) || entry >= distance;
+		}
+
+		// the box around every fog record: a segment that misses it skips them all, they are the last records
+		int optical_volumes_end(int end, float3 origin, float3 dir, float distance) {
+			if (end <= optical_ranges.z) return end;
+
+			float3 inv = 1.0 / select((abs(dir) < float3(1e-7)), float3(1e-7), dir);
+			float3 ta = (optical_fog_min - origin) * inv;
+			float3 tb = (optical_fog_max - origin) * inv;
+			float3 near = min(ta, tb);
+			float3 far = max(ta, tb);
+			float entry = max(max(near.x, near.y), near.z);
+			return min(min(far.x, far.y), far.z) <= max(entry, 0.0) || entry >= distance ? optical_ranges.z : end;
 		}
 
 		// a fluid volume's mean density over the part of a ray inside it, from its slices in the density atlas, a few midpoints
@@ -298,8 +315,10 @@ function ray_materials.GetOpticalTintGLSL()
 		float3 optical_range_tint(int first, int count, float3 origin, float3 dir, float distance, bool light_ray, bool with_layer, bool caustic) {
 			float3 transmitted = float3(1.0);
 
-			for (int k = 0; k < count; k++) {
-				transmitted *= optical_volume_tint(first + k, origin, dir, distance, light_ray, with_layer, caustic);
+			int end = optical_volumes_end(first + count, origin, dir, distance);
+
+			for (int i = first; i < end; i++) {
+				transmitted *= optical_volume_tint(i, origin, dir, distance, light_ray, with_layer, caustic);
 			}
 
 			return transmitted;
@@ -308,7 +327,9 @@ function ray_materials.GetOpticalTintGLSL()
 		float3 optical_inscatter(float3 origin, float3 dir, float distance, float3 ambient, float3 ambient_visibility, float3 sun_radiance, float3 sun_dir, float3 sun_visibility, bool with_layer) {
 			float3 scattered = float3(0.0);
 
-			for (int i = 0; i < optical_counts.z; i++) {
+			int end = optical_volumes_end(optical_counts.z, origin, dir, distance);
+
+			for (int i = 0; i < end; i++) {
 				if (optical_fog_missed(i, origin, dir, distance)) continue;
 
 				optical_volume volume = optical_volumes[i];
@@ -320,12 +341,27 @@ function ray_materials.GetOpticalTintGLSL()
 				float mu = dot(dir, sun_dir);
 				float3 previous = float3(1.0);
 
+				// a segment no light reaches adds nothing: its transmittance is only needed as the start of a lit one after it
 				for (int k = 0; k < 3; k++) {
+					float3 segment_ambient = ambient * ambient_visibility[k];
+					float3 segment_sun = sun_radiance * sun_visibility[k];
+					bool lit = dot(segment_ambient, segment_ambient) + dot(segment_sun, segment_sun) > 0.0;
+
+					if (!lit && (k == 2 || !(dot(ambient * ambient_visibility[k + 1], ambient * ambient_visibility[k + 1]) + dot(sun_radiance * sun_visibility[k + 1], sun_radiance * sun_visibility[k + 1]) > 0.0))) continue;
+
 					float3 transmittance_end = optical_volume_tint(i, origin, dir, distance * float(k + 1) / 3.0, false, true, false);
-					float3 middle = origin + dir * (distance * (float(k) + 0.5) / 3.0);
-					float3 sun_transmittance = optical_volume_tint(i, middle, sun_dir, 1.0e5, false, true, false);
-					float3 sun_phase = medium_multiple_scattering(-log(max(sun_transmittance, float3(1e-6))), mu, volume.g, 0.0, 0.0, 1.0 - dot(sun_transmittance, float3(1.0 / 3.0)));
-					scattered += (ambient * ambient_visibility[k] + sun_radiance * sun_visibility[k] * volume.sun_scattering * sun_phase) * albedo * (previous - transmittance_end);
+
+					if (lit) {
+						float3 light = segment_ambient;
+
+						if (dot(segment_sun, segment_sun) > 0.0) {
+							float3 sun_transmittance = optical_volume_tint(i, origin + dir * (distance * (float(k) + 0.5) / 3.0), sun_dir, 1.0e5, false, true, false);
+							light += segment_sun * volume.sun_scattering * medium_multiple_scattering(-log(max(sun_transmittance, float3(1e-6))), mu, volume.g, 0.0, 0.0, 1.0 - dot(sun_transmittance, float3(1.0 / 3.0)));
+						}
+
+						scattered += light * albedo * (previous - transmittance_end);
+					}
+
 					previous = transmittance_end;
 				}
 			}
@@ -423,6 +459,8 @@ function ray_materials.GetMaterialDeclarationsGLSL(binding)
 			int3 m_optical_counts;
 			int4 m_optical_ranges;
 			int m_optical_layer;
+			float3 m_optical_fog_min;
+			float3 m_optical_fog_max;
 			optical_volume m_optical_volumes[]] .. ray_materials.OPTICAL_VOLUME_SLOTS .. [[];
 			ray_material m_ray_materials[];
 		};
@@ -430,6 +468,8 @@ function ray_materials.GetMaterialDeclarationsGLSL(binding)
 #define optical_counts RayMaterials_block.m_optical_counts
 #define optical_ranges RayMaterials_block.m_optical_ranges
 #define optical_layer RayMaterials_block.m_optical_layer
+#define optical_fog_min RayMaterials_block.m_optical_fog_min
+#define optical_fog_max RayMaterials_block.m_optical_fog_max
 #define optical_volumes RayMaterials_block.m_optical_volumes
 #define ray_materials RayMaterials_block.m_ray_materials
 
@@ -836,7 +876,7 @@ local MaterialEntryPointer = ffi.typeof("$*", MaterialEntry)
 local MaterialEntryArray = ffi.typeof("$[?]", MaterialEntry)
 local MATERIAL_ENTRY_SIZE = ffi.sizeof(MaterialEntry)
 local OpticalHeader = ffi.typeof(
-	"struct {int32_t glass; int32_t media; int32_t volumes; int32_t water_first; int32_t water_count; int32_t fog_first; int32_t fog_count; int32_t layer;}"
+	"struct {int32_t glass; int32_t media; int32_t volumes; int32_t water_first; int32_t water_count; int32_t fog_first; int32_t fog_count; int32_t layer; float fog_min[3]; float fog_max[3];}"
 )
 local OpticalHeaderPointer = ffi.typeof("$*", OpticalHeader)
 local OpticalVolume = ffi.typeof(
@@ -1047,6 +1087,17 @@ local function refresh_volumes(state, self)
 			ffi.fill(volumes + count, OPTICAL_VOLUME_SIZE)
 			write_fog_record(volumes[count], fluid_volume, density_tex)
 			count = count + 1
+		end
+	end
+
+	local fog_min, fog_max = header.fog_min, header.fog_max
+	fog_min[0], fog_min[1], fog_min[2] = math.huge, math.huge, math.huge
+	fog_max[0], fog_max[1], fog_max[2] = -math.huge, -math.huge, -math.huge
+
+	for i = fog_first, count - 1 do
+		for axis = 0, 2 do
+			fog_min[axis] = math.min(fog_min[axis], volumes[i].bounds_min[axis])
+			fog_max[axis] = math.max(fog_max[axis], volumes[i].bounds_max[axis])
 		end
 	end
 
