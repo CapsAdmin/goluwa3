@@ -6,6 +6,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local system = import("goluwa/system.lua")
 local sounds = import("lua/sounds.lua")
 local generated = import("goluwa/audio/generated.lua")
+local voice = import("lua/surf_voice.lua")
 local SAMPLE_RATE = 32000
 local MAX_PER_SECOND = 4
 local QUIETEST = 10 ^ (-30 / 20)
@@ -177,6 +178,9 @@ local budget = MAX_PER_SECOND
 local budget_time = 0
 
 event.AddListener("SurfBreak", "surf_sounds", function(info)
+	-- the surf near the camera makes its own sound from the water (autorun/audio/surf_voice.lua)
+	if voice.active then return end
+
 	local now = system.GetElapsedTime()
 	budget = math.min(budget + (now - budget_time) * MAX_PER_SECOND, MAX_PER_SECOND)
 	budget_time = now

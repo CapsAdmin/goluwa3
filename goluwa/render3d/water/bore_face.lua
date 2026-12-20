@@ -12,9 +12,12 @@
 --                         towards it (m/s). The simulation sheds its foam from it (nearshore.lua)
 --   the list              the blocks with a roller turning in them, in the world, for whatever throws water off one:
 --                         see bore_face.GetList
+--   what is heard         how much water breaks, runs over the sand and fizzes in each of eight directions round an ear:
+--                         see bore_face.GetHeard
 local render = import("goluwa/render/render.lua")
 local Texture = import("goluwa/render/texture.lua")
 local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
+local ffi = require("ffi")
 local pvars = import("goluwa/cli/pvars.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
@@ -39,6 +42,9 @@ bore_face.LISTED = LISTED
 local LIST_HEAD, LIST_ENTRY = 48, 12
 bore_face.LIST_HEAD, bore_face.LIST_ENTRY = LIST_HEAD, LIST_ENTRY
 local list
+-- what is heard of the surf: summed on the gpu, then copied to where the cpu reads it
+local HEARD = 40
+local heard_sum, heard_out
 -- what is being drawn: the patch's own textures and buffers (see bore_face.New), the simulation, and the frame's numbers
 local input = {}
 local pipelines
@@ -196,6 +202,12 @@ local FIELDS = {
 	-- which of the list's two patches this is, and whether the list starts over with it
 	{"list_patch", "int"},
 	{"list_begin", "int"},
+	-- for what is heard: the foam as it is drawn, the ear in the world (x, z), where it is summed and where the sums go
+	-- for the cpu
+	{"foam_tex", "int"},
+	{"ear", "vec2"},
+	{"heard_sum", "uint64_t"},
+	{"heard_out", "uint64_t"},
 }
 
 local function write(self, block)
@@ -224,6 +236,15 @@ local function write(self, block)
 	block.listed = listing and listing.mode or 0
 	block.list_patch = listing and listing.patch or 0
 	block.list_begin = listing and listing.begin and 1 or 0
+	local ear = listing and listing.ear
+
+	if ear then
+		block.foam_tex = self:GetTextureIndex(listing.foam)
+		block.ear[0], block.ear[1] = ear[1], ear[2]
+		block.heard_sum = heard_sum:GetDeviceAddress()
+		block.heard_out = heard_out:GetDeviceAddress()
+	end
+
 	local square = listing and listing.square
 
 	if square then
@@ -498,6 +519,94 @@ local function create()
 			head.d[at + 7u] = asuint(compute.lift);
 			head.d[at + 8u] = asuint(compute.cell);
 			head.d[at + 9u] = asuint(compute.listed == 1 ? compute.square.w : 0.0);
+		}
+	]]
+	)
+	-- what is heard starts over
+	pipelines.heard_clear = new_pipeline(
+		"heard_clear",
+		nil,
+		[[
+		void main() {
+			if (any((thread_id.xy != uint2(0u)))) return;
+
+			for (uint i = 0u; i < ]] .. HEARD .. [[u; i++) Uints(compute.heard_sum).d[i] = i == 32u ? 0xffffffffu : 0u;
+		}
+	]]
+	)
+	-- every cell of water adds what it does to the two of eight directions it lies between, seen from the ear: breaking
+	-- by how hard a roller turns in how much water how fast, running over the sand where a thin sheet is fast, fizzing by
+	-- its foam, each less the further off; with the breaking the distance it is at. After the sensor of
+	-- local_stuff/swash (src/sim/surfsense.wgsl)
+	pipelines.heard = new_pipeline(
+		"heard",
+		nil,
+		[[
+		static const float ONE = 1048576.0;
+
+		void add(uint slot, float v) {
+			uint q = uint(clamp(v, 0.0, 1024.0) * ONE);
+			uint was;
+
+			if (q > 0u) InterlockedAdd(Uints(compute.heard_sum).d[slot], q, was);
+		}
+
+		void main() {
+			int2 p = int2(thread_id.xy);
+
+			if (any((p >= int2(compute.size)))) return;
+
+			int i = cell_index(p);
+			float4 s = Cells(compute.state).c[i];
+
+			if (s.x < 0.001) return;
+
+			float2 local = (float2(p) + 0.5) * compute.cell;
+			float2 axis = compute.frame.zw;
+			float2 d = compute.frame.xy + axis * local.x + float2(-axis.y, axis.x) * local.y - compute.ear;
+			float r = length(d);
+
+			// how near the water comes to the ear, in millimetres
+			if (s.x > 0.02) {
+				uint was;
+				InterlockedMin(Uints(compute.heard_sum).d[32], uint(min(r, 4000.0) * 1000.0), was);
+			}
+
+			float area = compute.cell * compute.cell;
+			float speed = min(length(s.yz) / max(s.x, 0.02), 12.0);
+			float roller = saturate(Cells(compute.cells).c[i].x);
+			float foam = TEXTURE(compute.foam_tex).SampleLevel(local / (compute.cell * float(compute.size)), 0.0).x;
+			float breaking = roller * min(s.x, 0.6) * (0.35 + speed) * area / (1.0 + r * r / 20.0);
+			float rush = smoothstep(0.25, 1.3, speed) * (1.0 - smoothstep(0.015, 0.12, s.x)) * area / (1.0 + r * r / 12.0);
+			float fizz = min(foam, 1.5) * area / (1.0 + r * r / 8.0);
+			float a = (atan2(d.y, d.x) / 6.2831853 + 1.0) * 8.0;
+			float k = floor(a);
+			float w = a - k;
+
+			for (uint j = 0u; j < 2u; j++) {
+				uint sector = (uint(k) + j) % 8u;
+				float g = j == 1u ? w : 1.0 - w;
+				add(sector * 4u, breaking * g);
+				add(sector * 4u + 1u, rush * g);
+				add(sector * 4u + 2u, fizz * g);
+				add(sector * 4u + 3u, breaking * g * min(r, 60.0) / 16.0);
+			}
+		}
+	]]
+	)
+	-- the sums go to where the cpu reads them, whole
+	pipelines.heard_publish = new_pipeline(
+		"heard_publish",
+		nil,
+		[[
+		void main() {
+			if (any((thread_id.xy != uint2(0u)))) return;
+
+			for (uint i = 0u; i < ]] .. HEARD .. [[u; i++) Uints(compute.heard_out).d[i] = Uints(compute.heard_sum).d[i];
+
+			// the way to the shore from the sea, for which side the open sea is on
+			Uints(compute.heard_out).d[33] = asuint(-compute.frame.w);
+			Uints(compute.heard_out).d[34] = asuint(compute.frame.z);
 		}
 	]]
 	)
@@ -795,11 +904,45 @@ function bore_face.GetList()
 	return list
 end
 
+local ONE = 1048576
+local heard = {shore = 1000, shoreward_x = 0, shoreward_z = 1}
+
+for i = 1, 8 do
+	heard[i] = {breaking = 0, rush = 0, foam = 0, distance = 20}
+end
+
+-- what is heard of the surf from the ear a patch was run with (listing.ear), a frame or two late: for each of eight
+-- directions round it (the first along +x, the third along +z) how much water breaks, runs over the sand and fizzes, 1
+-- being a knee high breaker three metres away, and how far off the breaking is (m); shore, how near water comes (m);
+-- and the way from the sea to the shore (shoreward_x, shoreward_z). nil before anything was run
+function bore_face.GetHeard()
+	if not heard_out then return end
+
+	local u = ffi.cast("uint32_t *", heard_out:Map())
+
+	for i = 1, 8 do
+		local at = (i - 1) * 4
+		local sector = heard[i]
+		local breaking = u[at] / ONE
+		sector.breaking = breaking / 0.08
+		sector.rush = u[at + 1] / ONE / 4
+		sector.foam = u[at + 2] / ONE / 2.8
+
+		if breaking > 1e-3 then sector.distance = u[at + 3] / ONE / breaking * 16 end
+	end
+
+	heard.shore = u[32] / 1000
+	local f = ffi.cast("float *", u)
+	heard.shoreward_x, heard.shoreward_z = f[33], f[34]
+	return heard
+end
+
 -- draw the surface texture from base, a buffer of (level above the sea as it is drawn, depth, level above the sea with the
 -- ground's own where it is dry) for each of the simulation's cells. patch is what New gave for it, or the shared one.
 -- With listing the patch's rollers are added to the list: patch is which of the list's two this is (0, or 1 for the
 -- finer), begin starts the list over, mode and square (corner x, z in the world, width, how far inside) keep it to the
--- blocks well inside a square (1) or not (2)
+-- blocks well inside a square (1) or not (2); with ear (x, z in the world) and foam (the patch's foam texture) what is
+-- heard of the patch's water from there is summed too, see bore_face.GetHeard
 function bore_face.Run(cmd, sim, base, surface, patch, listing)
 	if not pipelines then create() end
 
@@ -817,6 +960,18 @@ function bore_face.Run(cmd, sim, base, surface, patch, listing)
 		frame.min_z ~= last.min_z or
 		frame.axis_x ~= last.axis_x or
 		frame.axis_z ~= last.axis_z
+
+	if listing and listing.ear and not heard_out then
+		heard_sum = buffer(HEARD * 4, "surf heard sums")
+		heard_out = render.CreateBuffer{
+			byte_size = HEARD * 4,
+			buffer_usage = {"storage_buffer", "shader_device_address"},
+			memory_property = {"host_visible", "host_coherent"},
+			label = "surf heard",
+		}
+		ffi.fill(heard_out:Map(), HEARD * 4)
+	end
+
 	input.sim, input.base, input.patch = sim, base, patch
 	input.surface, input.listing = surface, listing
 	input.dt = math.clamp(sim.time - (patch.last_time or sim.time), 0, 0.1)
@@ -857,6 +1012,15 @@ function bore_face.Run(cmd, sim, base, surface, patch, listing)
 		barrier(cmd)
 		pipelines.gather:Dispatch(cmd, groups, groups, 1, slot)
 		barrier(cmd)
+
+		if listing.ear then
+			pipelines.heard_clear:Dispatch(cmd, 1, 1, 1, slot)
+			barrier(cmd)
+			pipelines.heard:Dispatch(cmd, math.ceil(patch.size / 8), math.ceil(patch.size / 8), 1, slot)
+			barrier(cmd)
+			pipelines.heard_publish:Dispatch(cmd, 1, 1, 1, slot)
+			barrier(cmd)
+		end
 	end
 
 	gpu_timing.EndScope(cmd, "bore_face")

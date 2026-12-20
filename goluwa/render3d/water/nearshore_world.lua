@@ -153,12 +153,13 @@ end
 --   lips  the breakers' lips: buffer and the strips of it across the patch, the patch's width
 --   hits  the cells where water is striking something: buffer, the cell size, the cells across, and what to add to the
 --         simulation's heights for the world's
+--   heard    what is heard of the surf round the eye, see bore_face.GetHeard
 --   rollers  the blocks where the face of a bore is turning over: the list of them, see bore_face.GetList
 -- lips and hits with the patch's corner (min_x, min_z) and axis (axis_x, axis_z) along the shore
 function nearshore_world.GetSpray()
 	if not (sim and drawn) then return end
 
-	local spray = {rollers = bore_face.GetList()}
+	local spray = {rollers = bore_face.GetList(), heard = bore_face.GetHeard()}
 	local buffer, strips = breaker_lip.GetBuffer()
 
 	if buffer then
@@ -553,7 +554,14 @@ local function export_patch(cmd)
 	-- the rollers are listed from the patch that is drawn at each place: the finer one well inside it, the other elsewhere
 	local square = fine and
 		{fine.min_x, fine.min_z, fine.size * fine.cell, nearshore.NEST_RIM + 1.5}
-	export.Run(cmd, sim, drawn_coarse, {begin = true, mode = fine and 2 or 0, square = square})
+	-- what is heard of the surf is summed round the eye
+	local eye = render3d.GetCamera():GetPosition()
+	export.Run(
+		cmd,
+		sim,
+		drawn_coarse,
+		{begin = true, mode = fine and 2 or 0, square = square, ear = {eye.x, eye.z}}
+	)
 
 	if fine then
 		export.Run(cmd, fine, drawn_fine, {patch = 1, mode = 1, square = square})

@@ -207,6 +207,8 @@ function export.Run(cmd, current, into, listing)
 		)
 	end
 
+	if listing and listing.ear then listing.foam = target.foam end
+
 	bore_face.Run(cmd, sim, target.base, target.surface, target.faces, listing)
 	-- the simulation sheds its foam from the faces
 	sim.roller = target.faces.cells
