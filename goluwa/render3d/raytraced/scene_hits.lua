@@ -262,7 +262,8 @@ function scene_hits.GetGLSL(block_name, shared)
 
 			float3 picked = float3(0.0);
 			picked[k] = 3.0;
-			return light * optical_inscatter(origin, dir, reach, float3(1.0), picked, float3(0.0), float3(0.0, 1.0, 0.0), float3(0.0), true);
+			// fog scatters at most the light it is given: without the bound, the surface cache, the air cache and the gi rays hand each other this light round with a gain over one and it runs away into infinitely bright pockets of fog
+			return min(light * optical_inscatter(origin, dir, reach, float3(1.0), picked, float3(0.0), float3(0.0, 1.0, 0.0), float3(0.0), true), light * 0.9);
 		}
 
 		#ifdef DEVICE_OPACITY_MICROMAP
