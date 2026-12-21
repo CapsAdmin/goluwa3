@@ -206,6 +206,13 @@ do
 					return name, true
 				end
 			end
+
+			-- a model's attachment points are named as they are
+			local skeleton = cache[path .. " skeleton"]
+
+			if skeleton and skeleton.Attachments and skeleton.Attachments[friendly:lower()] then
+				return friendly:lower(), true
+			end
 		end
 
 		return pac_outfit.GetBoneName(friendly), false
@@ -297,6 +304,12 @@ local ITEM_BONE_ROTATION = Quat(0.5, 0.5, 0.5, 0.5)
 
 local function get_scale(part)
 	local scale = part.Scale and units.ScaleToEngine(vector(part.Scale)) or Vec3(1, 1, 1)
+
+	-- an old outfit's model with AlternativeScaling is sized by its Size, and has no Scale: it is saved as zero
+	if part.AlternativeScaling and scale.x == 0 and scale.y == 0 and scale.z == 0 then
+		scale = Vec3(1, 1, 1)
+	end
+
 	-- OverallSize is from old outfits: pac3 no longer has it, it sized every bone of the model
 	local size = (part.Size or 1) * (part.OverallSize or 1)
 	-- a negative scale mirrors the model
@@ -587,6 +600,8 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 				if found then
 					transform.Attachment = name
 					parent_guid = model_guid
+					-- it is where the bone is drawn and as large as it was made, however the model is sized
+					transform.InheritScale = false
 				end
 			elseif bone then
 				transform.Attachment = state.bones(bone)
@@ -607,6 +622,8 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 				class ~= "group"
 			then
 				parent_guid = model_guid
+
+				if state.owner_size ~= 1 then transform.InheritScale = false end
 			end
 
 			local record = {
