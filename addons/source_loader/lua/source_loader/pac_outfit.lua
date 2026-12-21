@@ -532,6 +532,9 @@ local PROXY_KINDS = {
 	Color = "color",
 	Alpha = "alpha",
 	Brightness = "brightness",
+	-- of a sprite part
+	SizeX = "size_x",
+	SizeY = "size_y",
 	-- of an animation part: where in its sequence it starts
 	Offset = "anim_offset",
 }
@@ -542,6 +545,8 @@ local PROXY_DEFAULTS = {
 	Color = {255, 255, 255},
 	Alpha = {1},
 	Brightness = {1},
+	SizeX = {1},
+	SizeY = {1},
 	Offset = {0},
 }
 
@@ -684,6 +689,7 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 			class == "model" or
 			class == "trail" or
 			class == "light" or
+			class == "sprite" or
 			class == "group" or
 			class == "jiggle"
 		then
@@ -800,6 +806,8 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 				child,
 				class == "model" and
 					{"Angles", "Position", "Size", "Scale", "Color", "Alpha", "Brightness"} or
+					class == "sprite" and
+					{"Angles", "Position", "Size", "SizeX", "SizeY", "Color", "Alpha"} or
 					{"Angles", "Position"}
 			),
 			nil
@@ -815,6 +823,29 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 			end
 
 			if proxies then values.Proxies = proxies end
+
+			-- a sprite is drawn by the script where its node is, facing the camera. Its material is a Source
+			-- one, and those made to be seen through walls say so in their name
+			-- (Source's warp materials bend what is behind them instead, those are left out)
+			local path = (part.SpritePath or "sprites/grip"):lower():gsub("\\", "/"):gsub("%.vmt$", "")
+
+			if class == "sprite" and state.off_count == 0 and not path:find("warp", 1, true) then
+				values.Sprite = {
+					Material = "materials/" .. path .. ".vmt",
+					Size = part.Size or 1,
+					SizeX = part.SizeX or 1,
+					SizeY = part.SizeY or 1,
+					Color = {
+						part.Color and part.Color.x or 255,
+						part.Color and part.Color.y or 255,
+						part.Color and part.Color.z or 255,
+					},
+					Alpha = part.Alpha or 1,
+					IgnoreZ = part.IgnoreZ == true or
+						path:find("ignorez", 1, true) ~= nil or
+						path:find("noz", 1, true) ~= nil,
+				}
+			end
 
 			if next(values) then
 				record.components.script = {Source = PART_SCRIPT, Values = values}

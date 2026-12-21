@@ -220,7 +220,8 @@ function BATCH:SetNearFade(gone, full)
 	self.near_gone, self.near_full = gone, full
 end
 
-function BATCH:Add(x, y, z, radius, r, g, b, a, frame, roll)
+-- radius_y: half the height when it is not as tall as it is wide
+function BATCH:Add(x, y, z, radius, r, g, b, a, frame, roll, radius_y)
 	if not frame_ready then begin_frame() end
 
 	local dx, dy, dz = x - camera_x, y - camera_y, z - camera_z
@@ -239,7 +240,8 @@ function BATCH:Add(x, y, z, radius, r, g, b, a, frame, roll)
 	if radius < min_radius then radius = min_radius end
 
 	local ax, ay, az = right_x * radius, right_y * radius, right_z * radius
-	local bx, by, bz = up_x * radius, up_y * radius, up_z * radius
+	local tall = radius_y and math.max(radius_y, min_radius) or radius
+	local bx, by, bz = up_x * tall, up_y * tall, up_z * tall
 	local u0, v0, u1, v1 = 0, 0, 1, 1
 
 	if roll then
@@ -272,7 +274,7 @@ function BATCH:Add(x, y, z, radius, r, g, b, a, frame, roll)
 		back_x,
 		back_y,
 		back_z,
-		radius * 1.5,
+		math.max(radius, tall) * 1.5,
 		r,
 		g,
 		b,
