@@ -4,6 +4,58 @@ local outfit_source = import("lua/outfit_source.lua")
 local pac_outfit = import("addons/source_loader/lua/source_loader/pac_outfit.lua")
 -- a pac3 outfit as an outfit prefab: the Source player model of outfit_source with the outfit's parts on its bones
 local outfit_pac = {}
+-- pac3's names for the ways a player holds a weapon that are not what the sequences are named after
+local STANCES = {smg = "smg1", duel = "dual", meleeangry = "melee_angry", normal = "all"}
+-- holds whoever wears the outfit in a sequence or a stance (the states of animations/forced.lua)
+local WEARER_SCRIPT = [=[
+local objects = import("goluwa/objects/objects.lua")
+local META = objects.CreateTemplate("pac_wearer")
+META:StartStorable()
+-- the arg of the "sequence" state, "" for none
+META:GetSet("Sequence", "")
+-- the arg of the "stance" state, "" for none
+META:GetSet("Stance", "")
+META:EndStorable()
+
+function META:Initialize()
+	self:AddGlobalEvent("Update")
+end
+
+local function find_pose(entity)
+	local node = entity
+
+	while node and node:IsValid() do
+		if node.character_pose then return node.character_pose end
+
+		node = node:GetParent()
+	end
+end
+
+function META:Apply(sequence, stance)
+	local pose = find_pose(self.Owner)
+
+	if not pose then return end
+
+	pose:SetState("sequence", sequence)
+	pose:SetState("stance", stance)
+end
+
+function META:OnUpdate()
+	local sequence = self.Sequence ~= "" and self.Sequence or nil
+	local stance = self.Stance ~= "" and self.Stance or nil
+
+	if sequence == self.applied_sequence and stance == self.applied_stance and self.applied then return end
+
+	self.applied, self.applied_sequence, self.applied_stance = true, sequence, stance
+	self:Apply(sequence, stance)
+end
+
+function META:OnRemove()
+	self:Apply(nil, nil)
+end
+
+return META:Register()
+]=]
 
 -- registers the prefab name from a pac3 part tree (pac_outfit.Load). options are those of pac_outfit.ToRecords;
 -- options.PlayerModel is the model the outfit is worn on when it names none itself. Returns the definition and what ToRecords says of it
@@ -41,6 +93,48 @@ function outfit_pac.Register(name, data, options)
 	-- its bone parts that are not under a model size, move and turn the player's bones
 	if next(info.OwnerBoneScales) or next(info.OwnerBoneTransforms) then
 		model.components.bone_pose = {BoneScales = info.OwnerBoneScales, BoneTransforms = info.OwnerBoneTransforms}
+	end
+
+	-- an animation part that is not under a model holds the wearer in a sequence, or in the stance of a weapon
+	local animation = info.OwnerAnimation
+
+	if animation then
+		local values = {}
+
+		if animation.Sequence then
+			values.Sequence = table.concat(
+				{
+					animation.Sequence,
+					animation.Rate,
+					animation.Offset,
+					animation.Min,
+					animation.Max,
+					(
+						animation.PingPong and
+						"p" or
+						""
+					) .. (
+						animation.Loop and
+						"" or
+						"o"
+					) .. (
+						animation.Invert and
+						"i" or
+						""
+					),
+				},
+				"|"
+			)
+		else
+			values.Stance = STANCES[animation.HoldType] or animation.HoldType
+		end
+
+		definition.entities[#definition.entities + 1] = {
+			guid = "pac_wearer",
+			parent = convert.Parent,
+			properties = {},
+			components = {script = {Source = WEARER_SCRIPT, Values = values}},
+		}
 	end
 
 	for _, record in ipairs(records) do

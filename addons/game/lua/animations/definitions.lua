@@ -8,6 +8,7 @@ local files = {
 	import("lua/animations/roll.lua"),
 	import("lua/animations/seat.lua"),
 	import("lua/animations/held.lua"),
+	import("lua/animations/forced.lua"),
 }
 
 for name, def in pairs(import("lua/animations/stagger.lua")) do

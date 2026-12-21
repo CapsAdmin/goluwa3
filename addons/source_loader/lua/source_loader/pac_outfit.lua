@@ -1078,6 +1078,26 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 		else
 			if class == "entity" then
 				state.hide_owner = state.hide_owner or part.Alpha == 0 or part.HideEntity == true
+			elseif class == "animation" and state.hide == 0 and model_guid == state.wearer then
+				-- an animation part that is not under a model is the wearer's: a sequence it is held in, or the
+				-- way it holds a weapon. The last one shown is the one pac3 plays
+				local sequence = (part.SequenceName or ""):match("^[^;]*")
+				local hold = (part.WeaponHoldType or "none"):lower()
+
+				if sequence ~= "" then
+					state.owner_animation = {
+						Sequence = sequence,
+						Rate = part.Rate or 1,
+						Offset = part.Offset or 0,
+						Min = part.Min or 0,
+						Max = part.Max or 1,
+						PingPong = part.PingPongLoop == true,
+						Loop = part.Loop ~= false,
+						Invert = part.InvertFrames == true,
+					}
+				elseif hold ~= "none" and hold ~= "" then
+					state.owner_animation = {HoldType = hold}
+				end
 			elseif class == "bone" and state.hide == 0 then
 				-- a bone part sizes what is skinned to a bone of the model it is under, or of the wearer, and
 				-- moves and turns the bone with what is under it. The parts of one bone add up
@@ -1345,6 +1365,9 @@ function pac_outfit.ToRecords(data, options)
 		OwnerSize = state.owner_size,
 		OwnerBoneScales = options.Model and state.bone_scales[options.Model] or {},
 		OwnerBoneTransforms = options.Model and get_bone_transforms(options.Model) or {},
+		-- {Sequence, Rate, Offset, Min, Max, PingPong, Loop, Invert} or {HoldType} of the animation part the
+		-- wearer is in, nil without one
+		OwnerAnimation = state.owner_animation,
 		Missing = state.missing,
 	}
 end

@@ -417,6 +417,22 @@ function META:UpdatePlayer(animator, pose, dt)
 	local holder = pose.Owner.weapon_holder
 	local weapon = holder and holder:GetWeapon("right")
 	local suffix = weapon and not weapon.weapon:IsSheathed() and weapon.weapon:GetStance() or "all"
+
+	-- a state can say what stance the character is in, whatever it holds
+	for i = #pose.anims, 1, -1 do
+		local inst = pose.anims[i]
+
+		if inst.def.Stance and inst.on then
+			local stance = inst.def.Stance(inst, clips)
+
+			if stance then
+				suffix = stance
+
+				break
+			end
+		end
+	end
+
 	sequence, override = self:GetOverride(pose, suffix, clips)
 	local redirect = override and override.redirect
 
@@ -531,6 +547,16 @@ function META:UpdatePlayer(animator, pose, dt)
 		animator:SetBlendClip(other and other[3], other_time, weight)
 	else
 		self:ReleaseClip(animator)
+	end
+
+	-- a state that says where in its sequence the character is holds the animator there
+	if override and override.def.Cycle and not segment and clip and clip.Duration > 0 then
+		self.cycle_held = true
+		animator:SetPlaying(false)
+		animator:SetTime(math.min(override.def.Cycle(override, clip.Duration, dt), 0.9999) * clip.Duration)
+	elseif self.cycle_held then
+		self.cycle_held = nil
+		animator:SetPlaying(true)
 	end
 
 	if swim_speed and not override then
