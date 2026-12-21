@@ -535,6 +535,9 @@ local PROXY_KINDS = {
 	-- of a sprite part
 	SizeX = "size_x",
 	SizeY = "size_y",
+	-- of a sound part
+	Pitch = "pitch",
+	Volume = "volume",
 	-- of an animation part: where in its sequence it starts
 	Offset = "anim_offset",
 }
@@ -547,8 +550,93 @@ local PROXY_DEFAULTS = {
 	Brightness = {1},
 	SizeX = {1},
 	SizeY = {1},
+	Pitch = {1},
+	Volume = {1},
 	Offset = {0},
 }
+-- the parts that play a sound: "sound" plays a file of the game, the others a file from the web
+local SOUND_CLASSES = {sound = true, ogg = true, sound2 = true, webaudio = true}
+
+-- what the script of a sound part plays (pac_sound.lua). A part names its sounds with ; between them, and a
+-- [from,to] in a name stands for one of each number. Sounds from the web that are not saved are left out
+local function get_sound(state, part)
+	local legacy = part.ClassName == "sound"
+	local paths = {}
+
+	for entry in tostring(legacy and part.Sound or part.URL or part.Path or ""):gmatch("[^;]+") do
+		local from, to = entry:match("%[(%-?%d+),(%-?%d+)%]")
+		local names = {}
+
+		if from then
+			for i = tonumber(from), math.max(tonumber(to), tonumber(from)) do
+				list.insert(names, (entry:gsub("%[.-%]", tostring(i))))
+			end
+		else
+			names[1] = entry
+		end
+
+		for _, name in ipairs(names) do
+			if name:find("^https?://") then
+				local found = state.resolve and state.resolve(name)
+
+				if found then list.insert(paths, found) end
+			else
+				-- Source's sound characters in front of a name say how to play it, they are not part of it
+				name = name:lower():gsub("\\", "/"):gsub("^[%*#@><%^%)}%$!%?]+", ""):gsub("^/+", "")
+
+				-- other names are those of sound scripts, and nothing here decodes mp3
+				if name:ends_with(".wav") or name:ends_with(".ogg") then
+					list.insert(paths, "sound/" .. name)
+				end
+			end
+		end
+	end
+
+	if not paths[1] then return nil end
+
+	local sound = {
+		Paths = paths,
+		Volume = part.Volume or 1,
+		Sequential = part.Sequential == true,
+		SequentialStep = part.SequentialStep or 1,
+		Overlapping = part.Overlapping == true,
+	}
+
+	if legacy then
+		-- its pitch is a share of 255 percent, and a random pitch between two percentages takes its place
+		sound.PitchScale = 2.55
+		sound.Pitch = (part.Pitch or 0.4) * 2.55
+		sound.MaxVolume = 1
+		sound.Loop = part.Loop == true
+		sound.OnHide = sound.Overlapping and "keep" or "stop"
+
+		if (part.MinPitch or 100) ~= (part.MaxPitch or 100) then
+			sound.RandomPitch = {(part.MinPitch or 100) / 100, (part.MaxPitch or 100) / 100}
+		end
+	else
+		sound.PitchScale = 1
+		sound.Pitch = part.Pitch or 1
+		sound.MaxVolume = 4
+		sound.Loop = part.PlayCount == 0 or part.Loop == true
+		-- one that does not loop and is told to stop when hidden rings out in pac3
+		sound.OnHide = part.PauseOnHide and
+			"pause" or
+			(
+				sound.Loop or
+				not part.StopOnHide
+			)
+			and
+			"stop" or
+			"keep"
+
+		if (part.MinPitch or 0) ~= (part.MaxPitch or 0) then
+			sound.RandomPitch = {part.MinPitch or 0, part.MaxPitch or 0}
+			sound.RandomAdds = true
+		end
+	end
+
+	return sound
+end
 
 local function get_proxies(node, variables)
 	local out = {}
@@ -690,6 +778,7 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 			class == "trail" or
 			class == "light" or
 			class == "sprite" or
+			SOUND_CLASSES[class] or
 			class == "group" or
 			class == "jiggle"
 		then
@@ -808,6 +897,8 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 					{"Angles", "Position", "Size", "Scale", "Color", "Alpha", "Brightness"} or
 					class == "sprite" and
 					{"Angles", "Position", "Size", "SizeX", "SizeY", "Color", "Alpha"} or
+					SOUND_CLASSES[class] and
+					{"Angles", "Position", "Pitch", "Volume"} or
 					{"Angles", "Position"}
 			),
 			nil
@@ -845,6 +936,11 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 						path:find("ignorez", 1, true) ~= nil or
 						path:find("noz", 1, true) ~= nil,
 				}
+			end
+
+			-- a sound is played by the script when the part is shown. Those played at every footstep are not
+			if SOUND_CLASSES[class] and state.off_count == 0 and not part.PlayOnFootstep then
+				values.Sound = get_sound(state, part)
 			end
 
 			if next(values) then

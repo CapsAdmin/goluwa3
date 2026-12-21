@@ -71,6 +71,9 @@ META:GetSet("TintBase", nil, {type = "table"})
 -- a pac3 sprite part: {Material = a Source material, Size, SizeX, SizeY (in Source units), Color = {red, green,
 -- blue (0 to 255)}, Alpha, IgnoreZ}. Drawn where the node is, facing the camera, added to what is behind it
 META:GetSet("Sprite", nil, {type = "table"})
+-- a pac3 sound part, played where the node is when the part is shown: what pac_sound.New takes, and PitchScale,
+-- how many times the sound's own speed a pitch of 1 from a proxy is
+META:GetSet("Sound", nil, {type = "table"})
 -- {Kind = what is set, Expression, Axis, Additive, ZeroEyePitch, Base = {a, b, c} or {a}}: a pac3 proxy
 -- expression (one without is written out as one: its function of its input, between its Min and Max) gives up to three numbers (pitch, yaw, roll or x, y, z, in Source's terms), nil leaves one as it is
 META:GetSet(
@@ -94,6 +97,8 @@ META:GetSet(
 							"brightness",
 							"size_x",
 							"size_y",
+							"pitch",
+							"volume",
 							"anim_offset",
 						},
 						default = "angles",
@@ -427,6 +432,28 @@ function META:DrawSprite()
 	)
 end
 
+function META:UpdateSound()
+	local shown = not self.event_hidden
+	local position = Vec3(self.Owner.transform:GetWorldMatrix():GetTranslation())
+	self.sound = self.sound or import("lua/source_loader/pac_sound.lua").New(self.Sound)
+
+	if shown ~= self.sound_shown then
+		self.sound_shown = shown
+
+		if shown then
+			self.sound:Play(position, self.sound_pitch, self.sound_volume)
+		else
+			self.sound:Hide()
+		end
+	end
+
+	self.sound:Update(position, self.sound_pitch, self.sound_volume)
+end
+
+function META:OnRemove()
+	if self.sound then self.sound:Remove() end
+end
+
 function META:GetProxyRunner()
 	if not self.proxy then
 		self.wearer = self.wearer or find_wearer(self.Owner)
@@ -456,6 +483,11 @@ function META:UpdateProxies()
 	end
 
 	if values.anim_offset then self.AnimOffset = values.anim_offset[1] end
+
+	if self.Sound then
+		self.sound_pitch = values.pitch and values.pitch[1] * self.Sound.PitchScale
+		self.sound_volume = values.volume and values.volume[1]
+	end
 
 	if self.Sprite then
 		self.sprite_values = {
@@ -538,6 +570,8 @@ function META:OnLateUpdate(dt)
 	if self.Proxies then self:UpdateProxies() end
 
 	if self.Sprite then self:DrawSprite() end
+
+	if self.Sound then self:UpdateSound() end
 
 	if self.Animate then self:UpdateAnimation(dt) end
 

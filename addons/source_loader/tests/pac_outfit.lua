@@ -68,7 +68,7 @@ T.Test("the report says which parts of an outfit convert, which are dropped and 
 					part(
 						{ClassName = "model", Name = "hat", TextureFilter = 1, Translucent = false},
 						{
-							part({ClassName = "event", Event = "speed"}, {part{ClassName = "sound"}}),
+							part({ClassName = "event", Event = "speed"}, {part{ClassName = "particles"}}),
 						}
 					),
 				}
@@ -123,4 +123,125 @@ T.Test("parts worn by the player go on the bones of its model, and a part under 
 	T(by_name.aura.components.transform.Attachment)["=="](nil)
 	-- a part on no bone is at the wearer's origin
 	T(by_name.aura.parent)["=="]("player")
+end)
+
+T.Test("a sound part plays one of its files when it is shown and stops, pauses or rings out when it is hidden", function()
+	local pac_sound = import("lua/source_loader/pac_sound.lua")
+	local records = pac_outfit.ToRecords(
+		{
+			part(
+				{ClassName = "group", Name = "my outfit"},
+				{
+					part{
+						ClassName = "sound",
+						Name = "zap",
+						Sound = "Ambient/Machines/zap[1,3].wav;*weapons/pistol/pistol_fire2.wav;Weapon_Pistol.Single;music/song.mp3",
+						Pitch = 0.5,
+						Volume = 2,
+					},
+					part(
+						{
+							ClassName = "ogg",
+							Name = "voice",
+							URL = "https://example.com/saved.ogg;https://example.com/gone.ogg",
+							PlayCount = 0,
+							MinPitch = 0.5,
+							MaxPitch = 0.5001,
+						},
+						{part{ClassName = "proxy", VariableName = "Pitch", Expression = "2"}}
+					),
+					part{
+						ClassName = "ogg",
+						Name = "paused",
+						URL = "https://example.com/saved.ogg",
+						PauseOnHide = true,
+					},
+					part{
+						ClassName = "sound",
+						Name = "steps",
+						Sound = "player/footsteps/dirt1.wav",
+						PlayOnFootstep = true,
+					},
+				}
+			),
+		},
+		{
+			Parent = "root",
+			ResolveURL = function(url)
+				return url:find("saved", 1, true) and "pac3/assets/saved.ogg" or nil
+			end,
+		}
+	)
+	local sounds = {}
+
+	for _, record in ipairs(records) do
+		local script = record.components.script
+		sounds[record.properties.Name] = script and script.Values.Sound
+	end
+
+	-- a game sound is a wav under sound/, one of each number of a range; sound scripts and mp3 are left out
+	T(table.concat(sounds.zap.Paths, " "))["=="](
+		"sound/ambient/machines/zap1.wav sound/ambient/machines/zap2.wav sound/ambient/machines/zap3.wav sound/weapons/pistol/pistol_fire2.wav"
+	)
+	T(sounds.zap.Pitch)["=="](0.5 * 2.55)
+	T(sounds.zap.OnHide)["=="]("stop")
+	T(table.concat(sounds.voice.Paths, " "))["=="]("pac3/assets/saved.ogg")
+	T(sounds.voice.Loop)["=="](true)
+	T(sounds.paused.OnHide)["=="]("pause")
+	T(sounds.steps)["=="](nil)
+	local calls = {}
+	local create = pac_sound.CreateSource
+	pac_sound.CreateSource = function(path)
+		local source = {path = path, set = {}}
+
+		for _, name in ipairs{
+			"SetLooping",
+			"SetPosition",
+			"SetPitch",
+			"SetGain",
+			"Play",
+			"Resume",
+			"Pause",
+			"Stop",
+		} do
+			source[name] = function(self, value)
+				self.set[name] = value == nil and true or value
+
+				if name == "Pause" then
+					self.paused = true
+				elseif name == "Resume" or name == "Play" or name == "Stop" then
+					self.paused = false
+				end
+
+				list.insert(calls, name)
+			end
+		end
+
+		function source:IsPaused()
+			return self.paused
+		end
+
+		function source:IsPlaying()
+			return true
+		end
+
+		return source
+	end
+	local position = import("goluwa/structs/vec3.lua")(1, 2, 3)
+	local voice = pac_sound.New(sounds.voice)
+	voice:Play(position)
+	-- the random pitch of a web sound is added to its pitch
+	T(math.abs(voice.current.set.SetPitch - 1.5) < 0.001)["=="](true)
+	T(voice.current.set.SetLooping)["=="](true)
+	voice:Update(position, 2)
+	T(math.abs(voice.current.set.SetPitch - 2.5) < 0.001)["=="](true)
+	voice:Hide()
+	T(calls[#calls])["=="]("Stop")
+	local paused = pac_sound.New(sounds.paused)
+	paused:Play(position)
+	paused:Hide()
+	T(calls[#calls])["=="]("Pause")
+	paused:Play(position)
+	T(calls[#calls])["=="]("Resume")
+	pac_sound.CreateSource = create
 end)
