@@ -60,8 +60,16 @@ META:GetSet("JiggleSpeed", 1)
 META:GetSet("JiggleStrain", 0.5)
 -- in Source units: nearer than this to where it is held the part stays where it is
 META:GetSet("JiggleStopRadius", 0)
--- {Kind = "angles" or "position", Expression, Axis, Additive, ZeroEyePitch, Base = {a, b, c}}: a pac3 proxy
--- expression gives up to three numbers (pitch, yaw, roll or x, y, z, in Source's terms), nil leaves one as it is
+-- what the size and scale proxies size: the prefab node that has the model's size, whether the model is an obj
+-- (sized in Source units, its Scale not turned), and the part's own {Size, Scale x, y, z}
+META:GetSet("ScaleNode", "")
+META:GetSet("ScaleObj", false)
+META:GetSet("ScaleBase", nil, {type = "table"})
+-- what the color, alpha and brightness proxies start from: the part's own {red, green, blue (0 to 255), Alpha,
+-- Brightness} and the red, green, blue its material tints it by
+META:GetSet("TintBase", nil, {type = "table"})
+-- {Kind = what is set, Expression, Axis, Additive, ZeroEyePitch, Base = {a, b, c} or {a}}: a pac3 proxy
+-- expression (one without is written out as one: its function of its input, between its Min and Max) gives up to three numbers (pitch, yaw, roll or x, y, z, in Source's terms), nil leaves one as it is
 META:GetSet(
 	"Proxies",
 	nil,
@@ -70,7 +78,21 @@ META:GetSet(
 		shape = {
 			list = {
 				fields = {
-					{key = "Kind", type = "enum", enums = {"angles", "position"}, default = "angles"},
+					{
+						key = "Kind",
+						type = "enum",
+						enums = {
+							"angles",
+							"position",
+							"size",
+							"scale",
+							"color",
+							"alpha",
+							"brightness",
+							"anim_offset",
+						},
+						default = "angles",
+					},
 					{key = "Expression", type = "string"},
 					{key = "Axis", type = "string", optional = true},
 					{key = "Additive", type = "boolean", optional = true},
@@ -196,11 +218,40 @@ function META:UpdateBones()
 			self.bones_shown[i] = shown
 			changed = true
 		end
+
+		-- one whose position or angles proxies set moves its bone anew every frame
+		if shown and part.Proxied then
+			self.bone_compiled = self.bone_compiled or {}
+			self.bone_moves = self.bone_moves or {}
+
+			if not self.bone_compiled[i] then
+				self.bone_compiled[i] = {}
+
+				for n, proxies in ipairs(part.Proxied) do
+					self.bone_compiled[i][n] = self.proxy:Compile(proxies)
+				end
+			end
+
+			local move = {unpack(part.Rest)}
+
+			for _, compiled in ipairs(self.bone_compiled[i]) do
+				local values = self.proxy:Run(compiled)
+				local angles, position = values.angles, values.position
+
+				for n = 1, 3 do
+					move[n] = move[n] + (position and position[n] or 0)
+					move[n + 3] = move[n + 3] + (angles and angles[n] or 0)
+				end
+			end
+
+			self.bone_moves[i] = {[part.Bone] = move}
+			changed = true
+		end
 	end
 
 	if not changed then return end
 
-	local scales, transforms = import("lua/source_loader/pac_outfit.lua").GetBonePose(self.Bones, self.bones_shown)
+	local scales, transforms = import("lua/source_loader/pac_outfit.lua").GetBonePose(self.Bones, self.bones_shown, self.bone_moves)
 	pose:SetBoneScales(scales)
 	pose:SetBoneTransforms(transforms)
 end
@@ -325,186 +376,21 @@ function META:UpdateAim()
 	transform:SetWorldMatrix(world)
 end
 
--- pac3 measures how far something moved in a tenth of a second, backwards (where it was less where it is), a
--- fifth of that, smoothed. Velocities in expressions are in those terms
-local function track(state, position, dt)
-	state.elapsed = (state.elapsed or 0) + dt
-
-	if not state.last then
-		state.last = position:Copy()
-		state.velocity = Vec3(0, 0, 0)
-		state.smooth = Vec3(0, 0, 0)
+-- the runner of this part's proxies (pac_proxy.lua)
+function META:GetProxyRunner()
+	if not self.proxy then
+		self.wearer = self.wearer or find_wearer(self.Owner)
+		self.proxy = import("lua/source_loader/pac_proxy.lua").New(self.Owner, self.wearer)
+		self.compiled = self.proxy:Compile(self.Proxies or {})
 	end
 
-	if state.elapsed >= 0.1 then
-		state.velocity = units.PositionFromEngine(state.last - position) * (0.1 / state.elapsed)
-		state.last = position:Copy()
-		state.elapsed = 0
-	end
-
-	state.smooth = state.smooth + (state.velocity - state.smooth) * math.min(dt * 10, 1)
-	return state.smooth / 5
+	return self.proxy
 end
 
-local function get_axes(matrix)
-	-- Source's forward, right and up of a node, in Source's terms
-	local forward = units.PositionFromEngine(Vec3(-matrix.m20, -matrix.m21, -matrix.m22)):GetNormalized()
-	local right = units.PositionFromEngine(Vec3(matrix.m00, matrix.m01, matrix.m02)):GetNormalized()
-	local up = units.PositionFromEngine(Vec3(matrix.m10, matrix.m11, matrix.m12)):GetNormalized()
-	return forward, right, up
-end
-
-function META:CompileProxies()
-	local system = import("goluwa/system.lua")
-	local top = self.Owner
-
-	while top:GetParent():IsValid() and top:GetParent().prefab_node do
-		top = top:GetParent()
-	end
-
-	-- the wearer is what the outfit's prefab is on
-	local wearer = top:GetParent():IsValid() and top:GetParent() or top
-	local started = system.GetElapsedTime()
-	local current
-	local env = {
-		sin = math.sin,
-		cos = math.cos,
-		tan = math.tan,
-		abs = math.abs,
-		min = math.min,
-		max = math.max,
-		floor = math.floor,
-		ceil = math.ceil,
-		sqrt = math.sqrt,
-		exp = math.exp,
-		log = math.log,
-		pi = math.pi,
-		PI = math.pi,
-		rand = math.random,
-		randx = function(a, b)
-			return a + (b - a) * math.random()
-		end,
-		clamp = function(x, a, b)
-			return math.min(math.max(x, a or 0), b or 1)
-		end,
-		lerp = function(t, a, b)
-			return a + (b - a) * t
-		end,
-		time = system.GetElapsedTime,
-		timeex = function()
-			return system.GetElapsedTime() - started
-		end,
-	}
-
-	local function owner_axes()
-		local forward, right, up = get_axes(wearer.transform:GetWorldMatrix())
-
-		if current.ZeroEyePitch then
-			forward.z = 0
-			forward = forward:GetNormalized()
-		end
-
-		return forward, right, up
-	end
-
-	env.owner_velocity_length = function()
-		return self.owner_velocity:GetLength()
-	end
-	env.owner_velocity_forward = function()
-		return (owner_axes()):GetDot(self.owner_velocity)
-	end
-	env.owner_velocity_right = function()
-		local _, right = owner_axes()
-		return right:GetDot(self.owner_velocity)
-	end
-	env.owner_velocity_up = function()
-		local _, _, up = owner_axes()
-		return up:GetDot(self.owner_velocity)
-	end
-	env.parent_velocity_length = function()
-		return self.parent_velocity:GetLength()
-	end
-	env.parent_velocity_forward = function()
-		return -(get_axes(self.Owner.transform:GetWorldMatrix())):GetDot(self.parent_velocity)
-	end
-	env.parent_velocity_right = function()
-		local _, right = get_axes(self.Owner.transform:GetWorldMatrix())
-		return right:GetDot(self.parent_velocity)
-	end
-	env.parent_velocity_up = function()
-		local _, _, up = get_axes(self.Owner.transform:GetWorldMatrix())
-		return up:GetDot(self.parent_velocity)
-	end
-	self.wearer = wearer
-	self.owner_state, self.parent_state = {}, {}
-	self.compiled = {}
-
-	for _, proxy in ipairs(self.Proxies) do
-		-- an expression is Lua; one that uses something that is not here is left out
-		local chunk = loadstring("return " .. proxy.Expression, "=proxy")
-
-		if chunk then
-			setfenv(chunk, env)
-			self.compiled[#self.compiled + 1] = {
-				proxy = proxy,
-				run = function()
-					current = proxy
-					return pcall(chunk)
-				end,
-				sum = {0, 0, 0},
-			}
-		end
-	end
-end
-
-local AXES = {p = 1, pitch = 1, x = 1, y = 2, yaw = 2, r = 3, roll = 3, z = 3}
-
-function META:UpdateProxies(dt)
-	if not self.compiled then self:CompileProxies() end
-
+function META:UpdateProxies()
 	local transform = self.Owner.transform
-	self.owner_velocity = track(self.owner_state, self.wearer.transform:GetWorldPosition(), dt)
-	self.parent_velocity = track(self.parent_state, transform:GetWorldPosition(), dt)
-	local angles, position
-
-	for _, entry in ipairs(self.compiled) do
-		local proxy = entry.proxy
-		local ok, x, y, z = entry.run()
-
-		if ok then
-			local result = {tonumber(x), tonumber(y), tonumber(z)}
-
-			if proxy.Additive then
-				for i = 1, 3 do
-					if result[i] then
-						entry.sum[i] = entry.sum[i] + result[i]
-						result[i] = entry.sum[i]
-					end
-				end
-			end
-
-			local value
-
-			if proxy.Kind == "angles" then
-				angles = angles or {proxy.Base[1], proxy.Base[2], proxy.Base[3]}
-				value = angles
-			else
-				position = position or {proxy.Base[1], proxy.Base[2], proxy.Base[3]}
-				value = position
-			end
-
-			-- on the y axis pac3 takes "y" as yaw for angles
-			local axis = AXES[proxy.Axis]
-
-			if axis then
-				value[axis] = result[1] or 0
-			else
-				for i = 1, 3 do
-					value[i] = result[i] or value[i]
-				end
-			end
-		end
-	end
+	local values = self.proxy:Run(self.compiled)
+	local angles, position = values.angles, values.position
 
 	if angles then
 		if self.AimTarget ~= "" or self.AimAt ~= "part" then
@@ -518,6 +404,66 @@ function META:UpdateProxies(dt)
 		transform:SetPosition(units.PositionToEngine(Vec3(position[1], position[2], position[3])))
 		self.held = nil
 	end
+
+	if values.anim_offset then self.AnimOffset = values.anim_offset[1] end
+
+	if (values.size or values.scale) and self.ScaleNode ~= "" then
+		local node = find_node(self.Owner, self.ScaleNode)
+		local base = self.ScaleBase
+		local size = values.size and values.size[1] or base[1]
+		local scale = values.scale or {base[2], base[3], base[4]}
+
+		if node then
+			if self.ScaleObj then
+				size = size * units.meters
+				node.transform:SetScale(Vec3(scale[1] * size, scale[2] * size, scale[3] * size))
+			else
+				node.transform:SetScale(units.ScaleToEngine(Vec3(scale[1], scale[2], scale[3])) * size)
+			end
+		end
+	end
+
+	if (values.color or values.alpha or values.brightness) and self.TintBase then
+		local node = find_node(self.Owner, tostring(self.Owner.prefab_node) .. "_model")
+		local base = self.TintBase
+		local color = values.color or base
+		local alpha = values.alpha and values.alpha[1] or base[4]
+		local brightness = values.brightness and values.brightness[1] or base[5]
+
+		if node and node.visual then
+			-- a colour is in gamma terms, the tint is linear. It is taken in steps: every tint is a copy of the
+			-- material
+			local tint = {}
+
+			for i = 1, 3 do
+				local linear = math.min(math.max(color[i] / 255 * base[5 + i] * brightness, 0) ^ 2.2, 1)
+				tint[i] = math.floor(linear * 32 + 0.5) / 32
+			end
+
+			local key = tint[1] .. "," .. tint[2] .. "," .. tint[3]
+
+			if key ~= self.tint_key then
+				self.tint_key = key
+				local old = node.visual:GetTint() or {}
+				tint[4] = old[4] or 1
+				tint.DoubleSided, tint.Unlit = old.DoubleSided, old.Unlit
+				node.visual:SetTint(tint)
+			end
+
+			-- nothing here is drawn see through: a model with no opacity is not drawn
+			local hide = alpha <= 0
+
+			if hide ~= self.alpha_hidden and node.visibility then
+				self.alpha_hidden = hide
+
+				if hide then
+					node.visibility:AddHider("pac_alpha")
+				else
+					node.visibility:RemoveHider("pac_alpha")
+				end
+			end
+		end
+	end
 end
 
 function META:OnLateUpdate(dt)
@@ -525,9 +471,11 @@ function META:OnLateUpdate(dt)
 
 	if self.Events then self:UpdateEvents() end
 
+	if self.Proxies or self.Bones then self:GetProxyRunner():Track(dt) end
+
 	if self.Bones then self:UpdateBones() end
 
-	if self.Proxies then self:UpdateProxies(dt) end
+	if self.Proxies then self:UpdateProxies() end
 
 	if self.Animate then self:UpdateAnimation(dt) end
 

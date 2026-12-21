@@ -350,8 +350,10 @@ pac_outfit.PartScript = PART_SCRIPT
 
 -- the BoneScales and BoneTransforms of a model whose bone parts follow events. bones is {Model = its path,
 -- Scales = bone to {x, y, z} and Moves = bone to {x, y, z, pitch, yaw, roll} of the parts that are always
--- there, Parts = {{Events, Scales, Moves}} of the ones events hide}, shown[i] is whether Parts[i] is
-function pac_outfit.GetBonePose(bones, shown)
+-- there, Parts = {{Events, Scales, Moves}} of the ones events hide or proxies move (those also have Bone, Rest
+-- and Proxied for the part script)}, shown[i] is whether Parts[i] is, and moved[i] its Moves of this frame if a
+-- proxy sets them
+function pac_outfit.GetBonePose(bones, shown, moved)
 	local scales, moves = {}, {}
 
 	for bone, scale in pairs(bones.Scales) do
@@ -369,7 +371,7 @@ function pac_outfit.GetBonePose(bones, shown)
 				scales[bone] = {old[1] * scale[1], old[2] * scale[2], old[3] * scale[3]}
 			end
 
-			for bone, move in pairs(part.Moves) do
+			for bone, move in pairs(moved and moved[i] or part.Moves) do
 				local old = moves[bone] or {0, 0, 0, 0, 0, 0}
 				moves[bone] = {}
 
@@ -525,6 +527,22 @@ local PROXY_KINDS = {
 	AngleOffset = "angles",
 	Position = "position",
 	PositionOffset = "position",
+	Size = "size",
+	Scale = "scale",
+	Color = "color",
+	Alpha = "alpha",
+	Brightness = "brightness",
+	-- of an animation part: where in its sequence it starts
+	Offset = "anim_offset",
+}
+-- what a part has of one of those when it does not say
+local PROXY_DEFAULTS = {
+	Size = {1},
+	Scale = {1, 1, 1},
+	Color = {255, 255, 255},
+	Alpha = {1},
+	Brightness = {1},
+	Offset = {0},
 }
 
 local function get_proxies(node, variables)
@@ -538,8 +556,27 @@ local function get_proxies(node, variables)
 				if proxy.VariableName == variable then
 					local expression = proxy.Expression
 
+					-- one without an expression is a function of an input, between Min and Max
 					if not expression or expression == "" then
-						expression = (proxy.Input or "time") .. "()"
+						local value = (
+							"%s((%s() / %s + %s) * %s%s)"
+						):format(
+							proxy.Function or "sin",
+							proxy.Input or "time",
+							tostring(proxy.InputDivider or 1),
+							tostring(proxy.Offset or 0),
+							tostring(proxy.InputMultiplier or 1),
+							proxy.Function == "mod" and ", " .. tostring(proxy.Max or 1) or ""
+						)
+						expression = (
+							"%s + (%s - %s) * ((%s + 1) / 2) ^ %s"
+						):format(
+							tostring(proxy.Min or 0),
+							tostring(proxy.Max or 1),
+							tostring(proxy.Min or 0),
+							value,
+							tostring(proxy.Pow or 1)
+						)
 					end
 
 					local base = node.self[variable]
@@ -552,13 +589,16 @@ local function get_proxies(node, variables)
 							Axis = proxy.Axis or "",
 							Additive = proxy.Additive == true,
 							ZeroEyePitch = proxy.ZeroEyePitch == true,
-							Base = base and
+							Base = type(base) == "number" and
+								{base} or
+								base and
 								(
 									angles and
 									{base.p, base.y, base.r} or
 									{base.x, base.y, base.z}
 								)
 								or
+								PROXY_DEFAULTS[variable] or
 								{0, 0, 0},
 						}
 					)
@@ -756,7 +796,19 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 
 			-- its proxy parts set its angles and position from an expression. Those on its offsets go on the
 			-- offset node
-			local proxies, offset_proxies = get_proxies(child, {"Angles", "Position"}), nil
+			local proxies, offset_proxies = get_proxies(
+				child,
+				class == "model" and
+					{"Angles", "Position", "Size", "Scale", "Color", "Alpha", "Brightness"} or
+					{"Angles", "Position"}
+			),
+			nil
+			-- what the proxies of a model set besides where it is
+			local proxied = {}
+
+			for _, proxy in ipairs(proxies or {}) do
+				proxied[proxy.Kind] = true
+			end
 
 			if class == "model" then
 				offset_proxies = get_proxies(child, {"AngleOffset", "PositionOffset"})
@@ -837,7 +889,25 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 				end
 
 				-- a model with no size or no opacity is not drawn: it is a marker for what is under it
-				if model_path ~= "" and (part.Size or 1) ~= 0 and (part.Alpha or 1) ~= 0 then
+				-- unless a proxy sets the one that is nothing
+				if
+					model_path ~= "" and
+					(
+						(
+							part.Size or
+							1
+						) ~= 0 or
+						proxied.size
+					)
+					and
+					(
+						(
+							part.Alpha or
+							1
+						) ~= 0 or
+						proxied.alpha
+					)
+				then
 					local scale = get_scale(part)
 					local raw_scale = part.Scale and vector(part.Scale) or Vec3(1, 1, 1)
 					local mirrored = raw_scale.x * raw_scale.y * raw_scale.z * (part.Size or 1) < 0
@@ -960,8 +1030,18 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 								not sub_part.PingPongLoop and
 								not sub_part.InvertFrames and
 								sub_part.Loop ~= false
+							-- a proxy on the animation part's Offset says where in the sequence the model is
+							local offset_proxy = get_proxies(sub, {"Offset"})
 
-							if plain then
+							if offset_proxy then
+								values.Proxies = values.Proxies or {}
+
+								for _, proxy in ipairs(offset_proxy) do
+									list.insert(values.Proxies, proxy)
+								end
+							end
+
+							if plain and not offset_proxy then
 								animator = {
 									Sequence = sequence,
 									Speed = sub_part.Rate or 1,
@@ -1091,6 +1171,33 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 					local holder = frame
 					local transform = {Scale = scale, Rotation = turn}
 
+					-- a proxy on its Size or Scale sizes the node that has the size, one on its Color, Alpha or
+					-- Brightness sets the tint (pac_script.lua). A model that is sized by its bones is left as it is
+					if (proxied.size or proxied.scale) and not bone_scales and not merged then
+						local raw = part.Scale and vector(part.Scale) or Vec3(1, 1, 1)
+						values.ScaleNode = bone_rotation and guid .. "_scale" or model
+						values.ScaleObj = is_obj
+						values.ScaleBase = {part.Size or 1, raw.x, raw.y, raw.z}
+					end
+
+					if proxied.color or proxied.alpha or proxied.brightness then
+						local color = part.Color or {x = 255, y = 255, z = 255}
+						local by = material and material.Color2 or {x = 1, y = 1, z = 1}
+						values.TintBase = {
+							color.x,
+							color.y,
+							color.z,
+							part.Alpha or
+							1,
+							part.Brightness or
+							1,
+							by.x,
+							by.y,
+							by.z,
+						}
+						visual.Tint = visual.Tint or {1, 1, 1, 1}
+					end
+
 					if bone_rotation and not merged then
 						holder = guid .. "_scale"
 						list.insert(
@@ -1122,6 +1229,7 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 								-- the bones only the merged model has are as near their parents as the model is small
 								bone_merge = merged and {Reach = math.max(scale.x, scale.y, scale.z)} or nil,
 								-- a merged model is not under its part's node, which hides it with itself
+								-- and so is one a proxy makes see through, which is hidden while it is
 								visibility = merged and
 									(
 										state.off_count > 0 and
@@ -1130,6 +1238,8 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 										{}
 									)
 									or
+									proxied.alpha and
+									{} or
 									nil,
 							},
 						}
@@ -1173,6 +1283,9 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 				end
 
 				if animation then
+					-- a proxy on its Offset says where in the sequence the wearer is
+					animation.Proxies = animation.Sequence and get_proxies(child, {"Offset"}) or nil
+
 					if state.event_stack[1] then
 						animation.Events = {}
 
@@ -1192,8 +1305,21 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 				local followed = part.FollowPartName
 				-- one that events hide is kept apart with them, and adds to the rest while it is shown
 				local live
+				-- and so is one whose position or angles proxies set, which moves its bone anew every frame
+				local proxied = {}
 
-				if state.event_stack[1] and target and state.bone_scales[target] then
+				if not (followed and followed ~= "") then
+					for _, variable in ipairs{"Position", "PositionOffset", "Angles", "AngleOffset"} do
+						local proxies = get_proxies(child, {variable})
+
+						if proxies then
+							list.insert(proxied, proxies)
+							proxied[variable] = true
+						end
+					end
+				end
+
+				if (state.event_stack[1] or proxied[1]) and target and state.bone_scales[target] then
 					live = {Events = {}, Scales = {}, Moves = {}}
 
 					for _, events in ipairs(state.event_stack) do
@@ -1209,18 +1335,35 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 				if target and not (followed and followed ~= "") then
 					local px, py, pz, pitch, yaw, roll = 0, 0, 0, 0, 0, 0
 
-					for _, v in ipairs{part.Position, part.PositionOffset} do
-						px, py, pz = px + v.x, py + v.y, pz + v.z
+					-- what a proxy sets is added while the outfit is worn, from the proxy's own value of it
+					for _, name in ipairs{"Position", "PositionOffset"} do
+						local v = part[name]
+
+						if v and not (live and proxied[name]) then
+							px, py, pz = px + v.x, py + v.y, pz + v.z
+						end
 					end
 
 					-- one that looks where the eyes or another part are is left as it is
 					if not part.EyeAngles and not (part.AimPartName and part.AimPartName ~= "") then
-						for _, a in ipairs{part.Angles, part.AngleOffset} do
-							pitch, yaw, roll = pitch + a.p, yaw + a.y, roll + a.r
+						for _, name in ipairs{"Angles", "AngleOffset"} do
+							local a = part[name]
+
+							if a and not (live and proxied[name]) then
+								pitch, yaw, roll = pitch + a.p, yaw + a.y, roll + a.r
+							end
 						end
 					end
 
-					if px ~= 0 or py ~= 0 or pz ~= 0 or pitch ~= 0 or yaw ~= 0 or roll ~= 0 then
+					if live and proxied[1] then
+						live.Bone = pac_outfit.FindPartBone(state.model_paths[target], part.Bone or "head")
+						live.Rest = {px, py, pz, pitch, yaw, roll}
+						live.Proxied = {}
+
+						for i, proxies in ipairs(proxied) do
+							live.Proxied[i] = proxies
+						end
+					elseif px ~= 0 or py ~= 0 or pz ~= 0 or pitch ~= 0 or yaw ~= 0 or roll ~= 0 then
 						local bone = pac_outfit.FindPartBone(state.model_paths[target], part.Bone or "head")
 						state.bone_moves[target] = state.bone_moves[target] or {}
 						local moves = live and live.Moves or state.bone_moves[target]

@@ -24,6 +24,8 @@ META:GetSet(
 				fields = {
 					{key = "Sequence", type = "string", optional = true},
 					{key = "Stance", type = "string", optional = true},
+					-- pac3 proxies that set where in the sequence the wearer is (pac_proxy.lua)
+					{key = "Proxies", type = "table", optional = true},
 				},
 			},
 		},
@@ -64,15 +66,35 @@ function META:OnUpdate()
 	local pac_event = import("lua/source_loader/pac_event.lua")
 	local state = pac_event.GetState(pose.Owner)
 	self.memories = self.memories or {}
-	local sequence, stance
+	local sequence, stance, proxies
 
 	for i, animation in ipairs(self.Animations or {}) do
 		self.memories[i] = self.memories[i] or {}
 
 		if not animation.Events or not pac_event.IsHidden(animation.Events, state, self.memories[i]) then
-			sequence = animation.Sequence or sequence
+			if animation.Sequence then
+				sequence = animation.Sequence
+				proxies = animation.Proxies
+			end
+
 			stance = animation.Stance or stance
 		end
+	end
+
+	-- a proxy on the animation's offset moves the wearer along its sequence
+	local offset
+
+	if proxies then
+		self.proxy = self.proxy or import("lua/source_loader/pac_proxy.lua").New(pose.Owner, pose.Owner)
+		self.compiled = self.compiled or {}
+		self.compiled[proxies] = self.compiled[proxies] or self.proxy:Compile(proxies)
+		self.proxy:Track(import("goluwa/system.lua").GetFrameTime())
+		local value = self.proxy:Run(self.compiled[proxies]).anim_offset
+		offset = value and value[1]
+	end
+
+	for _, inst in ipairs(pose.anims or {}) do
+		if inst.def.Name == "sequence" then inst.live_offset = offset end
 	end
 
 	if sequence == self.applied_sequence and stance == self.applied_stance and self.applied then return end
@@ -163,6 +185,7 @@ function outfit_pac.Register(name, data, options)
 						"|"
 					),
 					Events = animation.Events,
+					Proxies = animation.Proxies,
 				}
 			else
 				animations[i] = {

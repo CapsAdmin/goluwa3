@@ -40,6 +40,8 @@ return {
 		-- where in the sequence the character is, 0 to 1
 		Cycle = function(inst, duration, dt)
 			parse(inst)
+			-- whoever set the state can move the offset while it is on
+			local offset = inst.live_offset or inst.offset
 			local range = inst.max - inst.min
 			local cycle = inst.min
 
@@ -56,9 +58,9 @@ return {
 				inst.frame = frame
 
 				if ping_pong then
-					cycle = inst.min + math.abs(1 - (frame + 1 + inst.offset) % 2) * range
+					cycle = inst.min + math.abs(1 - (frame + 1 + offset) % 2) * range
 				else
-					cycle = inst.min + (frame + inst.offset) % 1 * range
+					cycle = inst.min + (frame + offset) % 1 * range
 				end
 			end
 
