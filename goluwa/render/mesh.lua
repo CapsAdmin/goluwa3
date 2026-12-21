@@ -661,6 +661,17 @@ end
 function Mesh:UploadIndices(indices, index_type)
 	if not self.index_buffer then
 		self.index_buffer = IndexBuffer.New(indices, index_type, build_mesh_buffer_name(self.debug_name, "indices"))
+
+		-- see Mesh.__gc: a deduped mesh removes its buffers itself, one with a finalizer of its own would be removed
+		-- under a mesh that the cache hands out again
+		if self.owns_buffers then
+			objects.DisableFinalizer(self.index_buffer)
+
+			if self.index_buffer.buffer then
+				objects.DisableFinalizer(self.index_buffer.buffer)
+			end
+		end
+
 		assert_indices_reach_vertices(self)
 	else
 		self.index_buffer.indices = indices
