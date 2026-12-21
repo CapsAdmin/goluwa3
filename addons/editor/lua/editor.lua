@@ -1049,7 +1049,11 @@ local Editor = react.Component(
 				local position = camera.GetPosition()
 
 				-- outline what a click would select. Not while a button is held: that is a camera or gizmo drag
-				if h.can_pick_in_viewport() and not input.IsMouseDown("button_1") then
+				if
+					h.can_pick_in_viewport() and
+					not input.IsMouseDown("button_1") and
+					not input.IsMouseDown(camera.orbit_button)
+				then
 					local mouse_pos = system.GetWindow():GetMousePosition()
 					local rotation = camera.GetRotation()
 					local last = f.hover_pick
@@ -1116,6 +1120,59 @@ local Editor = react.Component(
 		react.UseEvent(
 			"WindowMouseInput",
 			|_,button,press|-> do
+				-- the wheel steps the camera along its view, when it is over the scene and not over a panel that scrolls
+				if button == "mwheel_up" or button == "mwheel_down" then
+					local hovered = MouseInput.GetHoveredObject()
+
+					if
+						press and
+						not f.playing and
+						not system.GetWindow():GetMouseTrapped()
+						and
+						not (
+							hovered:IsValid() and
+							hovered ~= Panel.World
+						)
+					then
+						camera.Dolly(button == "mwheel_up" and -1 or 1)
+					end
+
+					return
+				end
+
+				-- a double click of the orbit button turns the camera to face the middle of the selection
+				if button == camera.orbit_button then
+					if not press then return end
+
+					local now = system.GetUnscaledElapsedTime()
+					local entity = tree.current:GetSelectedEntity()
+					local hovered = MouseInput.GetHoveredObject()
+
+					if
+						f.orbit_press and
+						now - f.orbit_press < 0.35 and
+						entity and
+						not f.playing and
+						not (
+							hovered:IsValid() and
+							hovered ~= Panel.World
+						)
+					then
+						f.orbit_press = nil
+						local center = get_focus_bounds(entity)
+
+						if not center and Gizmo.CanEdit(entity) then
+							center = Gizmo.GetPivotWorldPosition(entity)
+						end
+
+						if center then camera.LookAt(center) end
+					else
+						f.orbit_press = now
+					end
+
+					return
+				end
+
 				if button ~= "button_1" then return end
 
 				local mouse_pos = system.GetWindow():GetMousePosition()
