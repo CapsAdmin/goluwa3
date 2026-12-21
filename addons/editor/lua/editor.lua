@@ -288,11 +288,38 @@ local function make_menu_items(h)
 					}
 				end
 
+				local function add_gizmo_feature_item(name, label)
+					local enabled = Gizmo.GetFeature(name)
+					return MenuItem{
+						Text = label .. (enabled and " (on)" or " (off)"),
+						OnClick = function()
+							Gizmo.SetFeature(name, not enabled)
+						end,
+					}
+				end
+
 				return {
 					add_gizmo_menu_item("move", "Move", Gizmo.SetMode, "move", Gizmo.GetMode()),
 					add_gizmo_menu_item("rotate", "Rotate", Gizmo.SetMode, "rotate", Gizmo.GetMode()),
 					add_gizmo_menu_item("scale", "Scale", Gizmo.SetMode, "scale", Gizmo.GetMode()),
 					add_gizmo_menu_item("transform", "Combined", Gizmo.SetMode, "combined", Gizmo.GetMode()),
+					MenuSpacer{},
+					add_gizmo_feature_item("move_axes", "Move arrows"),
+					add_gizmo_feature_item("move_planes", "Move planes"),
+					add_gizmo_feature_item("rotate_arcs", "Rotation arcs"),
+					add_gizmo_feature_item("rotate_view", "Screen rotation ring (alt)"),
+					add_gizmo_feature_item("scale_axes", "Scale spheres"),
+					add_gizmo_feature_item("box_corners", "Box corners"),
+					add_gizmo_feature_item("box_faces", "Box faces"),
+					MenuSpacer{},
+					MenuItem{
+						Text = "Reset pivot",
+						Icon = "move",
+						Disabled = not Gizmo.HasPivot(),
+						OnClick = function()
+							Gizmo.ResetPivot()
+						end,
+					},
 					MenuSpacer{},
 					add_gizmo_menu_item("cube", "Local Space", Gizmo.SetSpace, "local", Gizmo.GetSpace()),
 					add_gizmo_menu_item("world", "World Space", Gizmo.SetSpace, "world", Gizmo.GetSpace()),

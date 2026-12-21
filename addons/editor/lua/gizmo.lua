@@ -8,6 +8,7 @@ local Panel = import("goluwa/render2d/ui/panel.lua")
 local MouseInput = import("goluwa/render2d/ui/components/mouse_input.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local input = import("goluwa/input.lua")
+local render2d = import("goluwa/render2d/render2d.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local debug_draw = import("goluwa/debug_draw.lua")
 local orientation = import("goluwa/render3d/core/orientation.lua")
@@ -18,126 +19,198 @@ local terrain_editor = import("lua/terrain_editor.lua")
 local editor_history = import("lua/editor_history.lua")
 local gizmo = {}
 local listener_key = "gui_gizmo_service"
+-- every length below is a fraction of the gizmo scale, which is TARGET_AXIS_PIXELS on screen
+local TARGET_AXIS_PIXELS = 140
+local MIN_GIZMO_DEPTH = 0.05
 local CONE_SEGMENTS = 20
-local RING_SEGMENTS = 48
-local MOVE_CONE_LENGTH_SCALE = 0.24
-local MOVE_CONE_RADIUS_SCALE = 0.5
-local MOVE_SHAFT_RADIUS_SCALE = 0.1
-local SCALE_BOX_SIZE_SCALE = 0.5
-local SCALE_STEM_RADIUS_SCALE = 0.28
-local COMBINED_RING_RADIUS_SCALE = 0.42
-local COMBINED_MOVE_BASE_DISTANCE_SCALE = 0.56
-local COMBINED_SCALE_BOX_DISTANCE_SCALE = 0.92
-local ROTATION_RING_RADIAL_HALF_WIDTH = 0.01
-local ROTATION_RING_HALF_THICKNESS = 0.01
-local VIEW_ROTATION_RING_RADIUS_SCALE = 1
-local ROTATION_SNAP_STEP_DEGREES = 90 / 4
+local RING_SEGMENTS = 64
+local ARC_SEGMENTS = 16
+local DISC_SEGMENTS = 16
+local CONE_LENGTH = 0.2
+local CONE_RADIUS = 0.055
+local SHAFT_WIDTH = 0.014
+local ARC_RADIUS = 0.62
+local SPHERE_RADIUS = 0.035
+local PLANE_OFFSET = 0.2
+local PLANE_RADIUS = 0.05
+local VIEW_RING_RADIUS = 1.05
+local BOX_HANDLE_SIZE = 0.08
+local BOX_CORNER_SIZE = BOX_HANDLE_SIZE / 1.5
+local RING_HALF_WIDTH = 0.008
+local MOVE_SNAP = 0.25
+local ROTATION_SNAP_DEGREES = 5
+local ROTATION_TICK_DEGREES = 15
+local PIVOT_RESET_SECONDS = 0.35
+local MIN_SCALE_FACTOR = 1e-3
+local hover_color = Color(1, 0.78, 0.12, 1)
+local plane_color = Color(0.85, 0.85, 0.85, 0.75)
+local box_color = Color(0.55, 0.55, 0.55, 0.9)
+local box_line_color = Color(0.8, 0.8, 0.8, 0.45)
+local BOX_DASH_PIXELS = 5
+local ring_color = Color(0.8, 0.8, 0.8, 0.6)
 local axis_colors = {
-	x = Color(0.95, 0.32, 0.28, 0.65),
-	y = Color(0.30, 0.82, 0.34, 0.65),
-	z = Color(0.28, 0.56, 0.96, 0.65),
-	view = Color(0.5, 0.5, 0.5, 0.65),
+	x = Color(0.95, 0.32, 0.28, 1),
+	y = Color(0.30, 0.82, 0.34, 1),
+	z = Color(0.28, 0.56, 0.96, 1),
+	view = Color(0.6, 0.6, 0.6, 0.8),
 }
+local FEATURES = {
+	"move_axes",
+	"move_planes",
+	"rotate_arcs",
+	"rotate_view",
+	"scale_axes",
+	"box_corners",
+	"box_faces",
+}
+-- the old exclusive modes, as sets of features
+local MODE_PRESETS = {
+	move = {move_axes = true, move_planes = true},
+	rotate = {rotate_arcs = true, rotate_view = true},
+	scale = {scale_axes = true, box_corners = true, box_faces = true},
+	combined = {
+		move_axes = true,
+		move_planes = true,
+		rotate_arcs = true,
+		rotate_view = true,
+		scale_axes = true,
+		box_corners = true,
+		box_faces = true,
+	},
+}
+local AXIS_IDS = {"x", "y", "z"}
 local state = {
 	gizmo_entity = nil,
-	mode = "move",
+	features = {},
 	space = "local",
 	hovered_handle = nil,
 	active_drag = nil,
 	callback_owner = nil,
 	state_changed = nil,
+	last_pivot_press = -math.huge,
 }
-local get_transform_local_rotation
-local get_transform_world_rotation
-local get_viewport_size
-local get_screen_segment_distance
-local get_projected_shape_screen_distance
-local get_circle_basis
-local get_active_gizmo_handles
-local unit_cone_polygon
-local unit_ring_polygon
-local gizmo_world_to_screen_matrix = Matrix44()
-local gizmo_screen_to_world_inverse = Matrix44()
-local gizmo_screen_to_world_near = Matrix44()
-local gizmo_screen_to_world_far = Matrix44()
 
-local function add_mesh_triangle(poly, a, b, c, normal)
-	normal = normal or (b - a):GetCross(c - a):GetNormalized()
-	poly:AddVertex{pos = a, uv = Vec2(0, 0), normal = normal}
-	poly:AddVertex{pos = b, uv = Vec2(1, 0), normal = normal}
-	poly:AddVertex{pos = c, uv = Vec2(0.5, 1), normal = normal}
+for _, name in ipairs(FEATURES) do
+	state.features[name] = true
 end
 
-local function add_mesh_quad(poly, a, b, c, d)
-	local normal = (a - b):GetCross(a - c):GetNormalized()
-	add_mesh_triangle(poly, a, b, c, normal)
-	add_mesh_triangle(poly, a, c, d, normal)
+-- where the gizmo sits relative to its entity, in the entity's local space. Only the editor knows about it
+local pivot_offsets = setmetatable({}, {__mode = "k"})
+-- lines and labels found while drawing the 3d part, drawn in the 2d pass of the same frame
+local overlay = {lines = {}, texts = {}, time = -math.huge}
+
+local function clamp(value, min_value, max_value)
+	return math.max(min_value, math.min(max_value, value))
 end
 
-local function get_unit_cone_polygon()
-	if unit_cone_polygon then return unit_cone_polygon end
+local function round_to(value, step)
+	return math.floor(value / step + 0.5) * step
+end
 
-	local poly = Polygon3D.New()
-	local base_center = Vec3(0, 0, 0)
-	local tip = Vec3(0, 0, -1)
-
-	for i = 0, CONE_SEGMENTS - 1 do
-		local angle_a = (i / CONE_SEGMENTS) * math.pi * 2
-		local angle_b = ((i + 1) / CONE_SEGMENTS) * math.pi * 2
-		local a = Vec3(math.cos(angle_a), math.sin(angle_a), 0)
-		local b = Vec3(math.cos(angle_b), math.sin(angle_b), 0)
-		add_mesh_triangle(poly, a, b, tip)
-		add_mesh_triangle(poly, base_center, b, a, Vec3(0, 0, -1))
+do -- meshes
+	local function add_triangle(poly, a, b, c, normal)
+		normal = normal or (b - a):GetCross(c - a):GetNormalized()
+		poly:AddVertex{pos = a, uv = Vec2(0, 0), normal = normal}
+		poly:AddVertex{pos = b, uv = Vec2(1, 0), normal = normal}
+		poly:AddVertex{pos = c, uv = Vec2(0.5, 1), normal = normal}
 	end
 
-	poly:Upload()
-	unit_cone_polygon = poly
-	return unit_cone_polygon
-end
-
-local function get_unit_ring_polygon()
-	if unit_ring_polygon then return unit_ring_polygon end
-
-	local poly = Polygon3D.New()
-	local outer_radius = 1 + ROTATION_RING_RADIAL_HALF_WIDTH
-	local inner_radius = math.max(0.001, 1 - ROTATION_RING_RADIAL_HALF_WIDTH)
-	local z_min = -ROTATION_RING_HALF_THICKNESS
-	local z_max = ROTATION_RING_HALF_THICKNESS
-
-	for i = 0, RING_SEGMENTS - 1 do
-		local angle_a = (i / RING_SEGMENTS) * math.pi * 2
-		local angle_b = ((i + 1) / RING_SEGMENTS) * math.pi * 2
-		local cos_a = math.cos(angle_a)
-		local sin_a = math.sin(angle_a)
-		local cos_b = math.cos(angle_b)
-		local sin_b = math.sin(angle_b)
-		local outer_a_bottom = Vec3(cos_a * outer_radius, sin_a * outer_radius, z_min)
-		local outer_a_top = Vec3(cos_a * outer_radius, sin_a * outer_radius, z_max)
-		local outer_b_bottom = Vec3(cos_b * outer_radius, sin_b * outer_radius, z_min)
-		local outer_b_top = Vec3(cos_b * outer_radius, sin_b * outer_radius, z_max)
-		local inner_a_bottom = Vec3(cos_a * inner_radius, sin_a * inner_radius, z_min)
-		local inner_a_top = Vec3(cos_a * inner_radius, sin_a * inner_radius, z_max)
-		local inner_b_bottom = Vec3(cos_b * inner_radius, sin_b * inner_radius, z_min)
-		local inner_b_top = Vec3(cos_b * inner_radius, sin_b * inner_radius, z_max)
-		add_mesh_quad(poly, outer_a_bottom, outer_a_top, outer_b_top, outer_b_bottom)
-		add_mesh_quad(poly, inner_a_bottom, inner_b_bottom, inner_b_top, inner_a_top)
-		add_mesh_quad(poly, outer_a_top, inner_a_top, inner_b_top, outer_b_top)
-		add_mesh_quad(poly, inner_a_bottom, outer_a_bottom, outer_b_bottom, inner_b_bottom)
+	local function add_quad(poly, a, b, c, d)
+		local normal = (a - b):GetCross(a - c):GetNormalized()
+		add_triangle(poly, a, b, c, normal)
+		add_triangle(poly, a, c, d, normal)
 	end
 
-	poly:Upload()
-	unit_ring_polygon = poly
-	return unit_ring_polygon
+	local cache = {}
+
+	local function cached(name, build)
+		return function()
+			if cache[name] then return cache[name] end
+
+			local poly = Polygon3D.New()
+			build(poly)
+			poly:Upload()
+			cache[name] = poly
+			return poly
+		end
+	end
+
+	-- base circle in the xy plane, tip at -z
+	gizmo.GetConePolygon = cached("cone", function(poly)
+		local base_center = Vec3(0, 0, 0)
+		local tip = Vec3(0, 0, -1)
+
+		for i = 0, CONE_SEGMENTS - 1 do
+			local angle_a = (i / CONE_SEGMENTS) * math.pi * 2
+			local angle_b = ((i + 1) / CONE_SEGMENTS) * math.pi * 2
+			local a = Vec3(math.cos(angle_a), math.sin(angle_a), 0)
+			local b = Vec3(math.cos(angle_b), math.sin(angle_b), 0)
+			add_triangle(poly, a, b, tip)
+			add_triangle(poly, base_center, b, a, Vec3(0, 0, -1))
+		end
+	end)
+
+	-- a band of radius 1 in the xy plane, from x toward y
+	local function build_ring(poly, segments, arc)
+		local outer = 1 + RING_HALF_WIDTH
+		local inner = 1 - RING_HALF_WIDTH
+		local z_min = -RING_HALF_WIDTH
+		local z_max = RING_HALF_WIDTH
+
+		for i = 0, segments - 1 do
+			local angle_a = (i / segments) * arc
+			local angle_b = ((i + 1) / segments) * arc
+			local cos_a, sin_a = math.cos(angle_a), math.sin(angle_a)
+			local cos_b, sin_b = math.cos(angle_b), math.sin(angle_b)
+			local outer_a_bottom = Vec3(cos_a * outer, sin_a * outer, z_min)
+			local outer_a_top = Vec3(cos_a * outer, sin_a * outer, z_max)
+			local outer_b_bottom = Vec3(cos_b * outer, sin_b * outer, z_min)
+			local outer_b_top = Vec3(cos_b * outer, sin_b * outer, z_max)
+			local inner_a_bottom = Vec3(cos_a * inner, sin_a * inner, z_min)
+			local inner_a_top = Vec3(cos_a * inner, sin_a * inner, z_max)
+			local inner_b_bottom = Vec3(cos_b * inner, sin_b * inner, z_min)
+			local inner_b_top = Vec3(cos_b * inner, sin_b * inner, z_max)
+			add_quad(poly, outer_a_bottom, outer_a_top, outer_b_top, outer_b_bottom)
+			add_quad(poly, inner_a_bottom, inner_b_bottom, inner_b_top, inner_a_top)
+			add_quad(poly, outer_a_top, inner_a_top, inner_b_top, outer_b_top)
+			add_quad(poly, inner_a_bottom, outer_a_bottom, outer_b_bottom, inner_b_bottom)
+		end
+	end
+
+	gizmo.GetRingPolygon = cached("ring", function(poly)
+		build_ring(poly, RING_SEGMENTS, math.pi * 2)
+	end)
+	gizmo.GetArcPolygon = cached("arc", function(poly)
+		build_ring(poly, ARC_SEGMENTS, math.pi / 2)
+	end)
+	gizmo.GetDiscPolygon = cached("disc", function(poly)
+		local center = Vec3(0, 0, 0)
+
+		for i = 0, DISC_SEGMENTS - 1 do
+			local angle_a = (i / DISC_SEGMENTS) * math.pi * 2
+			local angle_b = ((i + 1) / DISC_SEGMENTS) * math.pi * 2
+			add_triangle(
+				poly,
+				center,
+				Vec3(math.cos(angle_a), math.sin(angle_a), 0),
+				Vec3(math.cos(angle_b), math.sin(angle_b), 0)
+			)
+		end
+	end)
+	-- origin, x and y: a matrix with two ring points as its x and y axes turns this into a slice of the ring
+	gizmo.GetTrianglePolygon = cached("triangle", function(poly)
+		add_triangle(poly, Vec3(0, 0, 0), Vec3(1, 0, 0), Vec3(0, 1, 0))
+	end)
 end
 
 local function get_polygon_triangles(polygon)
-	local cached = polygon and polygon.raycast_triangles
+	local cached = polygon.raycast_triangles
 
 	if cached then return cached end
 
 	local triangles = {}
-	local vertices = polygon and polygon.Vertices or {}
-	local indices = polygon and polygon.indices
+	local vertices = polygon.Vertices or {}
+	local indices = polygon.indices
 
 	if indices and indices[1] then
 		for i = 1, #indices, 3 do
@@ -151,23 +224,6 @@ local function get_polygon_triangles(polygon)
 
 	polygon.raycast_triangles = triangles
 	return triangles
-end
-
-local function clamp(value, min_value, max_value)
-	return math.max(min_value, math.min(max_value, value))
-end
-
-local function brighten_color(color, scale)
-	return Color(
-		clamp(color.r * scale, 0, 1),
-		clamp(color.g * scale, 0, 1),
-		clamp(color.b * scale, 0, 1),
-		color.a or 1
-	)
-end
-
-local function get_debug_draw_color(color)
-	return Color(color.r, color.g, color.b, color.a or 1)
 end
 
 local function is_valid_entity(entity)
@@ -206,29 +262,122 @@ local function notify_state_changed()
 	state.state_changed(gizmo.GetStatus())
 end
 
-local function get_entity_world_position(entity)
-	if not is_gizmo_entity(entity) then return nil end
+do -- transforms
+	function gizmo.TransformPoint(matrix, position)
+		local x, y, z = matrix:TransformVectorUnpacked(position.x, position.y, position.z)
+		return Vec3(x, y, z)
+	end
 
-	local x, y, z = entity.transform:GetWorldMatrix():GetTranslation()
-	return Vec3(x, y, z)
+	function gizmo.TransformDirection(matrix, direction)
+		local ox, oy, oz = matrix:TransformVectorUnpacked(0, 0, 0)
+		local tx, ty, tz = matrix:TransformVectorUnpacked(direction.x, direction.y, direction.z)
+		return Vec3(tx - ox, ty - oy, tz - oz):GetNormalized()
+	end
+
+	-- x, y and z become the matrix's axes, so a unit mesh can be stretched and sheared along any three directions
+	function gizmo.BasisMatrix(origin, x, y, z)
+		local m = Matrix44():Identity()
+		m.m00, m.m01, m.m02 = x.x, x.y, x.z
+		m.m10, m.m11, m.m12 = y.x, y.y, y.z
+		m.m20, m.m21, m.m22 = z.x, z.y, z.z
+		m.m30, m.m31, m.m32 = origin.x, origin.y, origin.z
+		return m
+	end
+
+	function gizmo.GetEntityWorldPosition(entity)
+		local x, y, z = entity.transform:GetWorldMatrix():GetTranslation()
+		return Vec3(x, y, z)
+	end
+
+	function gizmo.SetEntityWorldPosition(entity, world_position)
+		entity.transform:SetPosition(entity.transform:WorldToLocalPosition(world_position))
+	end
+
+	local function get_local_rotation(transform)
+		local _, interpolated_rotation = transform:GetRenderPositionRotation()
+		return (
+			transform.OverrideRotation or
+			interpolated_rotation or
+			transform.Rotation
+		):GetNormalized()
+	end
+
+	local function get_world_rotation(transform)
+		local rotation = get_local_rotation(transform)
+		local owner = transform and transform.Owner
+		local parent = owner and owner:GetParent()
+
+		if parent and parent.IsValid and parent:IsValid() and parent.transform then
+			local parent_rotation = get_world_rotation(parent.transform)
+			local bone_rotation = transform:GetAttachedBoneRotation()
+
+			if bone_rotation then parent_rotation = parent_rotation * bone_rotation end
+
+			return (parent_rotation * rotation):GetNormalized()
+		end
+
+		return rotation
+	end
+
+	gizmo.GetWorldRotation = get_world_rotation
+
+	function gizmo.SetEntityWorldRotation(entity, world_rotation)
+		local parent = entity:GetParent()
+
+		if parent and parent:IsValid() and parent.transform then
+			local parent_rotation = get_world_rotation(parent.transform)
+			local bone_rotation = entity.transform:GetAttachedBoneRotation()
+
+			if bone_rotation then parent_rotation = parent_rotation * bone_rotation end
+
+			entity.transform:SetRotation(parent_rotation:GetConjugated() * world_rotation)
+			return
+		end
+
+		entity.transform:SetRotation(world_rotation)
+	end
+end
+
+local transform_point = gizmo.TransformPoint
+local transform_direction = gizmo.TransformDirection
+local basis_matrix = gizmo.BasisMatrix
+
+do -- pivot
+	function gizmo.GetPivotWorldPosition(entity)
+		local offset = pivot_offsets[entity]
+
+		if offset then
+			return transform_point(entity.transform:GetWorldMatrix(), offset)
+		end
+
+		return gizmo.GetEntityWorldPosition(entity)
+	end
+
+	function gizmo.SetPivotWorldPosition(entity, world_position)
+		pivot_offsets[entity] = entity.transform:GetWorldMatrix():GetInverse():TransformVector(world_position)
+	end
+
+	function gizmo.ResetPivot(entity)
+		entity = entity or state.gizmo_entity
+
+		if entity then pivot_offsets[entity] = nil end
+	end
+
+	function gizmo.HasPivot(entity)
+		entity = entity or state.gizmo_entity
+		return entity ~= nil and pivot_offsets[entity] ~= nil
+	end
 end
 
 local function get_entity_local_aabb(entity)
-	if not is_gizmo_entity(entity) then return nil end
-
 	if entity.visual and entity.visual.GetAABB then
 		return entity.visual:GetAABB()
 	end
 
-	if entity.transform and entity.transform.GetAABB then
-		return entity.transform:GetAABB()
-	end
+	if entity.transform.GetAABB then return entity.transform:GetAABB() end
 
 	return nil
 end
-
-local TARGET_AXIS_PIXELS = 140
-local MIN_GIZMO_DEPTH = 0.05
 
 local function get_gizmo_scale(center)
 	local cam = render3d.GetCamera()
@@ -245,501 +394,184 @@ local function get_gizmo_scale(center)
 	return TARGET_AXIS_PIXELS * 2 * math.tan(cam:GetFOV() / 2) * depth / viewport_height
 end
 
-local function transform_world_point(matrix, position)
-	local x, y, z = matrix:TransformVectorUnpacked(position.x, position.y, position.z)
-	return Vec3(x, y, z)
-end
-
-local function create_ray(origin, direction, max_distance)
-	return {
-		origin = origin,
-		direction = direction:GetNormalized(),
-		max_distance = max_distance or math.huge,
-	}
-end
-
-local function transform_ray(ray, world_to_local)
-	if not world_to_local then return ray end
-
-	local local_origin = world_to_local:TransformVector(ray.origin)
-	local m = world_to_local
-	local dx, dy, dz = ray.direction.x, ray.direction.y, ray.direction.z
-	local local_direction = Vec3(
-		m.m00 * dx + m.m10 * dy + m.m20 * dz,
-		m.m01 * dx + m.m11 * dy + m.m21 * dz,
-		m.m02 * dx + m.m12 * dy + m.m22 * dz
-	):GetNormalized()
-	return create_ray(local_origin, local_direction, ray.max_distance)
-end
-
-local function ray_triangle_intersection(ray, v0, v1, v2)
-	local epsilon = 0.0000001
-	local edge1 = v1 - v0
-	local edge2 = v2 - v0
-	local h = ray.direction:GetCross(edge2)
-	local a = edge1:Dot(h)
-
-	if a > -epsilon and a < epsilon then return false end
-
-	local f = 1.0 / a
-	local s = ray.origin - v0
-	local u = f * s:Dot(h)
-
-	if u < 0.0 or u > 1.0 then return false end
-
-	local q = s:GetCross(edge1)
-	local v = f * ray.direction:Dot(q)
-
-	if v < 0.0 or u + v > 1.0 then return false end
-
-	local t = f * edge2:Dot(q)
-
-	if t > epsilon and t <= ray.max_distance then return true, t end
-
-	return false
-end
-
-local function get_component(vec, axis_id)
-	if axis_id == "x" then return vec.x end
-
-	if axis_id == "y" then return vec.y end
-
-	return vec.z
-end
-
-local function ray_aabb_intersection(ray, aabb)
-	if not aabb then return true end
-
-	local tmin = -math.huge
-	local tmax = ray.max_distance or math.huge
-
-	for _, axis in ipairs{
-		{"x", aabb.min_x, aabb.max_x},
-		{"y", aabb.min_y, aabb.max_y},
-		{"z", aabb.min_z, aabb.max_z},
-	} do
-		local value = get_component(ray.origin, axis[1])
-		local direction = get_component(ray.direction, axis[1])
-
-		if math.abs(direction) < 1e-8 then
-			if value < axis[2] or value > axis[3] then return false end
-		else
-			local inv = 1 / direction
-			local near = (axis[2] - value) * inv
-			local far = (axis[3] - value) * inv
-
-			if near > far then near, far = far, near end
-
-			tmin = math.max(tmin, near)
-			tmax = math.min(tmax, far)
-
-			if tmin > tmax then return false end
-		end
-	end
-
-	return tmax >= 0
-end
-
-local function get_axis_basis(direction)
-	local forward = direction:GetNormalized()
-	local reference = math.abs(forward:GetDot(orientation.UP_VECTOR)) > 0.95 and
+-- two unit vectors at right angles to the direction and to each other
+local function get_perpendiculars(direction)
+	local reference = math.abs(direction:GetDot(orientation.UP_VECTOR)) > 0.9 and
 		orientation.RIGHT_VECTOR or
 		orientation.UP_VECTOR
-	local right = forward:GetCross(reference)
+	local u = direction:GetCross(reference)
 
-	if right:GetLength() < 1e-5 then
-		right = forward:GetCross(orientation.FORWARD_VECTOR)
+	if u:GetLength() < 1e-5 then
+		u = direction:GetCross(orientation.FORWARD_VECTOR)
 	end
 
-	right = right:GetNormalized()
-	local up = right:GetCross(forward):GetNormalized()
-	return right, up, forward
+	u = u:GetNormalized()
+	return u, direction:GetCross(u):GetNormalized()
 end
 
-local function get_gizmo_camera_vector(center)
-	local cam = render3d.GetCamera()
+local function get_camera_vector(center)
+	local camera_vector = render3d.GetCamera():GetPosition() - center
 
-	if cam then
-		local camera_vector = cam:GetPosition() - center
-
-		if camera_vector:GetLength() >= 1e-5 then
-			return camera_vector:GetNormalized()
-		end
+	if camera_vector:GetLength() >= 1e-5 then
+		return camera_vector:GetNormalized()
 	end
 
 	return orientation.FORWARD_VECTOR:Copy()
 end
 
-local function get_camera_facing_axis_direction(axis_direction, camera_vector)
-	local sign = axis_direction:GetDot(camera_vector) >= 0 and 1 or -1
-	return axis_direction * sign, sign
-end
+do -- mouse
+	local world_to_screen = Matrix44()
+	local screen_to_world = Matrix44()
+	local near = Matrix44()
+	local far = Matrix44()
 
-local function get_direction_rotation(direction)
-	local right, up, forward = get_axis_basis(direction)
-	local backward = forward * -1
-	local matrix = Matrix44():Identity()
-	matrix.m00 = right.x
-	matrix.m01 = right.y
-	matrix.m02 = right.z
-	matrix.m10 = up.x
-	matrix.m11 = up.y
-	matrix.m12 = up.z
-	matrix.m20 = backward.x
-	matrix.m21 = backward.y
-	matrix.m22 = backward.z
-	return matrix:GetRotation(Quat()):GetNormalized()
-end
+	function gizmo.GetMouseRay()
+		local window = system.GetWindow()
+		local cam = render3d.GetCamera()
 
-local function create_mesh_shape(polygon, position, rotation, scale)
-	return {
-		polygon = polygon,
-		position = position,
-		rotation = rotation,
-		scale = scale,
-		triangles = get_polygon_triangles(polygon),
-	}
-end
+		if not (window and cam) then return nil end
 
-local function get_shape_matrix(shape)
-	if not shape then return nil end
+		local viewport = cam:GetViewport()
+		local mouse_pos = window:GetMousePosition()
 
-	return debug_draw.MakeMatrix(shape.position, shape.rotation, shape.scale)
-end
+		if not mouse_pos then return nil end
 
-local function get_shape_world_to_local(shape)
-	local matrix = get_shape_matrix(shape)
-
-	if not matrix then return nil, nil end
-
-	return matrix:GetInverse(), matrix
-end
-
-local function get_viewport_mouse_position(window, cam)
-	local viewport = cam:GetViewport()
-	local mouse_pos = window:GetMousePosition()
-
-	if not mouse_pos then return nil, viewport, nil end
-
-	if mouse_pos.x < viewport.x or mouse_pos.y < viewport.y then
-		return nil, viewport, mouse_pos
+		local ndc_x = ((mouse_pos.x - viewport.x) / viewport.w) * 2 - 1
+		local ndc_y = ((mouse_pos.y - viewport.y) / viewport.h) * 2 - 1
+		cam:BuildViewMatrix():GetMultiplied(cam:BuildUnjitteredProjectionMatrix(), world_to_screen)
+		world_to_screen:GetInverse(screen_to_world)
+		local near_pos = screen_to_world:MultiplyVector(ndc_x, ndc_y, 0.25, 1, near)
+		local far_pos = screen_to_world:MultiplyVector(ndc_x, ndc_y, 0.75, 1, far)
+		local near_w, far_w = near_pos.m03, far_pos.m03
+		local near_point = Vec3(near_pos.m00 / near_w, near_pos.m01 / near_w, near_pos.m02 / near_w)
+		local far_point = Vec3(far_pos.m00 / far_w, far_pos.m01 / far_w, far_pos.m02 / far_w)
+		return {origin = near_point, direction = (far_point - near_point):GetNormalized()}
 	end
 
-	if mouse_pos.x >= viewport.x + viewport.w or mouse_pos.y >= viewport.y + viewport.h then
-		return nil, viewport, mouse_pos
+	-- nil when the ray runs so flat along the plane that the hit would be far away and jumpy
+	function gizmo.IntersectRayPlane(ray, origin, normal)
+		local denominator = ray.direction:GetDot(normal)
+
+		if math.abs(denominator) < 0.03 then return nil end
+
+		local distance = (origin - ray.origin):GetDot(normal) / denominator
+		return ray.origin + ray.direction * distance
 	end
 
-	return Vec2(mouse_pos.x - viewport.x, mouse_pos.y - viewport.y),
-	viewport,
-	mouse_pos
-end
+	function gizmo.GetScreenSegmentDistance(point, start_pos, stop_pos)
+		local dx = stop_pos.x - start_pos.x
+		local dy = stop_pos.y - start_pos.y
+		local len_sq = dx * dx + dy * dy
+		local t = 0
 
-local function get_camera_viewport_ray_direction(cam, viewport_mouse_pos, viewport)
-	local ndc_x = (viewport_mouse_pos.x / viewport.w) * 2 - 1
-	local ndc_y = (viewport_mouse_pos.y / viewport.h) * 2 - 1
-	cam:BuildViewMatrix():GetMultiplied(cam:BuildUnjitteredProjectionMatrix(), gizmo_world_to_screen_matrix)
-	gizmo_world_to_screen_matrix:GetInverse(gizmo_screen_to_world_inverse)
-	local near_pos = gizmo_screen_to_world_inverse:MultiplyVector(ndc_x, ndc_y, 0.25, 1, gizmo_screen_to_world_near)
-	local far_pos = gizmo_screen_to_world_inverse:MultiplyVector(ndc_x, ndc_y, 0.75, 1, gizmo_screen_to_world_far)
-	local near_w, far_w = near_pos.m03, far_pos.m03
-	return Vec3(
-		far_pos.m00 / far_w - near_pos.m00 / near_w,
-		far_pos.m01 / far_w - near_pos.m01 / near_w,
-		far_pos.m02 / far_w - near_pos.m02 / near_w
-	):GetNormalized()
-end
+		if len_sq > 1e-6 then
+			t = clamp(((point.x - start_pos.x) * dx + (point.y - start_pos.y) * dy) / len_sq, 0, 1)
+		end
 
-local function get_mouse_world_ray(window)
-	local cam = render3d.GetCamera()
-
-	if not cam then return nil end
-
-	local viewport_mouse_pos, viewport, mouse_pos = get_viewport_mouse_position(window, cam)
-
-	if not viewport_mouse_pos then return nil end
-
-	local direction = get_camera_viewport_ray_direction(cam, viewport_mouse_pos, viewport)
-	return create_ray(cam:GetPosition(), direction, math.huge)
-end
-
-local function intersect_mesh_shape(ray, shape)
-	local world_to_local, matrix = get_shape_world_to_local(shape)
-
-	if not world_to_local or not matrix then return nil end
-
-	local local_ray = transform_ray(ray, world_to_local)
-
-	if not ray_aabb_intersection(local_ray, shape.polygon and shape.polygon.AABB) then
-		return nil
+		local ox = point.x - (start_pos.x + dx * t)
+		local oy = point.y - (start_pos.y + dy * t)
+		return math.sqrt(ox * ox + oy * oy)
 	end
 
-	local best_hit
-	local best_distance = math.huge
-	local vertices = shape.polygon and shape.polygon.Vertices or {}
+	local function signed_area(a, b, c)
+		return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+	end
 
-	for _, triangle in ipairs(shape.triangles or {}) do
-		local v0 = vertices[triangle[1]]
-		local v1 = vertices[triangle[2]]
-		local v2 = vertices[triangle[3]]
+	local function point_in_triangle(point, a, b, c)
+		local epsilon = 1e-5
+		local ab = signed_area(a, b, point)
+		local bc = signed_area(b, c, point)
+		local ca = signed_area(c, a, point)
+		local has_negative = ab < -epsilon or bc < -epsilon or ca < -epsilon
+		local has_positive = ab > epsilon or bc > epsilon or ca > epsilon
+		return not (has_negative and has_positive)
+	end
 
-		if v0 and v1 and v2 and v0.pos and v1.pos and v2.pos then
-			local hit, local_distance = ray_triangle_intersection(local_ray, v0.pos, v1.pos, v2.pos)
+	local segment_distance = gizmo.GetScreenSegmentDistance
 
-			if hit then
-				local local_position = local_ray.origin + local_ray.direction * local_distance
-				local world_position = transform_world_point(matrix, local_position)
-				local world_distance = (world_position - ray.origin):GetLength()
+	-- pixels from the mouse to the mesh as drawn on screen, 0 when the mouse is over it
+	local function get_shape_distance(mouse_pos, shape)
+		local cam = render3d.GetCamera()
+		local vertices = shape.polygon.Vertices
+		local projected = {}
+		local best = math.huge
 
-				if world_distance < best_distance then
-					best_distance = world_distance
-					best_hit = {
-						distance = world_distance,
-						position = world_position,
-					}
+		for _, triangle in ipairs(shape.triangles) do
+			local p0, p1, p2
+
+			for corner = 1, 3 do
+				local index = triangle[corner]
+				local point = projected[index]
+
+				if point == nil then
+					point = cam:WorldPositionToScreenUnjittered(transform_point(shape.matrix, vertices[index].pos)) or
+						false
+					projected[index] = point
+				end
+
+				if corner == 1 then
+					p0 = point
+				elseif corner == 2 then
+					p1 = point
+				else
+					p2 = point
 				end
 			end
+
+			if p0 and p1 and p2 then
+				if point_in_triangle(mouse_pos, p0, p1, p2) then return 0 end
+
+				best = math.min(
+					best,
+					segment_distance(mouse_pos, p0, p1),
+					segment_distance(mouse_pos, p1, p2),
+					segment_distance(mouse_pos, p2, p0)
+				)
+			end
 		end
+
+		return best
 	end
 
-	return best_hit
-end
+	local function get_sphere_distance(mouse_pos, sphere)
+		local cam = render3d.GetCamera()
+		local center = cam:WorldPositionToScreenUnjittered(sphere.position)
 
-local function intersect_handle(ray, handle)
-	local best_hit
+		if not center then return math.huge end
 
-	for _, shape in ipairs(handle.pick_shapes or {}) do
-		local hit = intersect_mesh_shape(ray, shape)
+		local edge = cam:WorldPositionToScreenUnjittered(sphere.position + cam:GetRotation():Right() * sphere.radius, nil, nil, true)
+		local radius = edge and (edge - center):GetLength() or 0
+		return math.max((mouse_pos - center):GetLength() - radius, 0)
+	end
 
-		if hit and (not best_hit or hit.distance < best_hit.distance) then
-			best_hit = hit
+	function gizmo.GetHandleScreenDistance(mouse_pos, handle)
+		local best = math.huge
+
+		for _, sphere in ipairs(handle.spheres or {}) do
+			best = math.min(best, get_sphere_distance(mouse_pos, sphere))
 		end
-	end
 
-	return best_hit
-end
+		for _, shape in ipairs(handle.shapes or {}) do
+			if best == 0 then break end
 
-local function get_handle_screen_distance(mouse_pos, handle)
-	local best_distance = math.huge
-
-	for _, shape in ipairs(handle.pick_shapes or {}) do
-		local distance = get_projected_shape_screen_distance(mouse_pos, shape)
-
-		if distance and distance < best_distance then best_distance = distance end
-	end
-
-	if best_distance < math.huge then
-		return best_distance, handle.kind == "rotate" and 12 or 10
-	end
-
-	return nil
-end
-
-local function append_handles(target, handles)
-	for _, handle in ipairs(handles or {}) do
-		target[#target + 1] = handle
-	end
-end
-
-local function find_hovered_gizmo_handle_screen(gizmo_def, mouse_pos)
-	local handles = {}
-	local best_handle
-	local best_distance = math.huge
-
-	if state.mode == "move" then
-		append_handles(handles, gizmo_def.move_handles)
-	elseif state.mode == "scale" then
-		append_handles(handles, gizmo_def.scale_handles_3d)
-	elseif state.mode == "combined" then
-		append_handles(handles, gizmo_def.rotation_handles)
-		append_handles(handles, gizmo_def.move_handles)
-		append_handles(handles, gizmo_def.scale_handles_3d)
-	else
-		append_handles(handles, gizmo_def.rotation_handles)
-	end
-
-	for _, handle in ipairs(handles) do
-		local distance, threshold = get_handle_screen_distance(mouse_pos, handle)
-
-		if distance and distance < best_distance and distance <= threshold then
-			best_distance = distance
-			best_handle = handle
+			best = math.min(best, get_shape_distance(mouse_pos, shape))
 		end
+
+		return best
 	end
-
-	return best_handle
 end
 
-local function get_axis_value(vector, axis_id)
-	if axis_id == "x" then return vector.x end
-
-	if axis_id == "y" then return vector.y end
-
-	return vector.z
-end
-
-local function set_axis_value(vector, axis_id, value)
-	if axis_id == "x" then
-		vector.x = value
-		return vector
-	end
-
-	if axis_id == "y" then
-		vector.y = value
-		return vector
-	end
-
-	vector.z = value
-	return vector
-end
-
-local function get_axis_basis_vector(axis_id)
-	if axis_id == "x" then return Vec3(1, 0, 0) end
-
-	if axis_id == "y" then return Vec3(0, 1, 0) end
-
-	return Vec3(0, 0, 1)
-end
-
-local function get_axis_center(local_aabb)
-	return Vec3(
-		(local_aabb.min_x + local_aabb.max_x) * 0.5,
-		(local_aabb.min_y + local_aabb.max_y) * 0.5,
-		(local_aabb.min_z + local_aabb.max_z) * 0.5
-	)
-end
-
-local function get_local_face_center(local_aabb, axis_id, sign)
-	local face_center = get_axis_center(local_aabb)
-	local face_value
-
-	if axis_id == "x" then
-		face_value = sign > 0 and local_aabb.max_x or local_aabb.min_x
-	elseif axis_id == "y" then
-		face_value = sign > 0 and local_aabb.max_y or local_aabb.min_y
-	else
-		face_value = sign > 0 and local_aabb.max_z or local_aabb.min_z
-	end
-
-	set_axis_value(face_center, axis_id, face_value)
-	return face_center, face_value
-end
-
-local function get_scale_handles(entity)
-	local local_aabb = get_entity_local_aabb(entity)
-
-	if not local_aabb then return nil end
-
-	local world_matrix = entity.transform:GetWorldMatrix()
-
-	if not world_matrix then return nil end
-
-	local handles = {}
-	local surface_rotation = get_transform_world_rotation(entity.transform):Copy()
-
-	for _, axis in ipairs{
-		{id = "x", color = axis_colors.x},
-		{id = "y", color = axis_colors.y},
-		{id = "z", color = axis_colors.z},
-	} do
-		for _, sign in ipairs({-1, 1}) do
-			local face_center, face_value = get_local_face_center(local_aabb, axis.id, sign)
-			local anchor_center, anchor_value = get_local_face_center(local_aabb, axis.id, -sign)
-			local world_position = transform_world_point(world_matrix, face_center)
-			local anchor_position = transform_world_point(world_matrix, anchor_center)
-			local world_delta = world_position - anchor_position
-			local world_length = world_delta:GetLength()
-			handles[#handles + 1] = {
-				kind = "scale",
-				axis_id = axis.id,
-				sign = sign,
-				color = axis.color,
-				position = world_position,
-				anchor_position = anchor_position,
-				axis_world_length = world_length,
-				outward_direction = world_length > 1e-5 and world_delta / world_length or nil,
-				surface_rotation = surface_rotation,
-				anchor_value = anchor_value,
-			}
-		end
-	end
-
-	return handles
-end
-
-local function get_scale_handle(entity, axis_id, sign)
-	for _, handle in ipairs(get_scale_handles(entity) or {}) do
-		if handle.axis_id == axis_id and handle.sign == sign then return handle end
-	end
-
-	return nil
-end
-
-local function transform_direction(matrix, direction)
-	local ox, oy, oz = matrix:TransformVectorUnpacked(0, 0, 0)
-	local tx, ty, tz = matrix:TransformVectorUnpacked(direction.x, direction.y, direction.z)
-	return Vec3(tx - ox, ty - oy, tz - oz):GetNormalized()
-end
-
-function get_transform_local_rotation(transform)
-	local _, interpolated_rotation = transform:GetRenderPositionRotation()
-	return (
-		transform.OverrideRotation or
-		interpolated_rotation or
-		transform.Rotation
-	):GetNormalized()
-end
-
-function get_transform_world_rotation(transform)
-	local rotation = get_transform_local_rotation(transform)
-	local owner = transform and transform.Owner
-	local parent = owner and owner:GetParent()
-
-	if parent and parent.IsValid and parent:IsValid() and parent.transform then
-		local parent_rotation = get_transform_world_rotation(parent.transform)
-		local bone_rotation = transform:GetAttachedBoneRotation()
-
-		if bone_rotation then parent_rotation = parent_rotation * bone_rotation end
-
-		return (parent_rotation * rotation):GetNormalized()
-	end
-
-	return rotation
-end
-
-local function get_parent_space_rotation(entity)
-	local parent = entity:GetParent()
-
-	if not (parent and parent:IsValid() and parent.transform) then return nil end
-
-	local rotation = get_transform_world_rotation(parent.transform)
-	local bone_rotation = entity.transform:GetAttachedBoneRotation()
-
-	if bone_rotation then return rotation * bone_rotation end
-
-	return rotation
+local function mesh_shape(polygon, matrix)
+	return {polygon = polygon, matrix = matrix, triangles = get_polygon_triangles(polygon)}
 end
 
 local function get_gizmo_axes(entity)
-	local transform = entity.transform
-
-	if state.space == "local" and transform then
-		local world_rotation = get_transform_world_rotation(transform)
+	if state.space == "local" then
+		local rotation = gizmo.GetWorldRotation(entity.transform)
 		return {
-			{
-				id = "x",
-				direction = world_rotation:Right(),
-				color = axis_colors.x,
-			},
-			{
-				id = "y",
-				direction = world_rotation:Up(),
-				color = axis_colors.y,
-			},
-			{
-				id = "z",
-				direction = world_rotation:Forward(),
-				color = axis_colors.z,
-			},
+			{id = "x", direction = rotation:Right(), color = axis_colors.x},
+			{id = "y", direction = rotation:Up(), color = axis_colors.y},
+			{id = "z", direction = rotation:Forward(), color = axis_colors.z},
 		}
 	end
 
@@ -750,943 +582,928 @@ local function get_gizmo_axes(entity)
 	}
 end
 
-function get_viewport_size()
-	local size = Panel.World and
-		Panel.World.transform and
-		Panel.World.transform:GetSize() or
-		nil
+-- the entity's local bounds as a box in the world: a center, a unit direction and a half length per local axis
+local function get_box(entity, local_directions)
+	local aabb = get_entity_local_aabb(entity)
 
-	if size then return size.x, size.y end
+	if not aabb then return nil end
 
-	local window = system.GetWindow()
+	local size_x = aabb.max_x - aabb.min_x
+	local size_y = aabb.max_y - aabb.min_y
+	local size_z = aabb.max_z - aabb.min_z
 
-	if window and window.GetSize then
-		size = window:GetSize()
-
-		if size then return size.x, size.y end
+	-- an empty bounds is min > max, an unset one is infinite
+	if
+		not (
+			size_x >= 0 and
+			size_y >= 0 and
+			size_z >= 0
+		) or
+		size_x + size_y + size_z == math.huge or
+		size_x + size_y + size_z < 1e-6
+	then
+		return nil
 	end
 
-	size = Vec2(1, 1)
-	return size.x, size.y
-end
+	local matrix = entity.transform:GetWorldMatrix()
+	local min = transform_point(matrix, Vec3(aabb.min_x, aabb.min_y, aabb.min_z))
+	local max = transform_point(matrix, Vec3(aabb.max_x, aabb.max_y, aabb.max_z))
+	local box = {
+		center = (min + max) * 0.5,
+		directions = local_directions,
+		half = {
+			x = (
+					transform_point(matrix, Vec3(aabb.max_x, aabb.min_y, aabb.min_z)) - min
+				):GetLength() * 0.5,
+			y = (
+					transform_point(matrix, Vec3(aabb.min_x, aabb.max_y, aabb.min_z)) - min
+				):GetLength() * 0.5,
+			z = (
+					transform_point(matrix, Vec3(aabb.min_x, aabb.min_y, aabb.max_z)) - min
+				):GetLength() * 0.5,
+		},
+	}
 
-function get_screen_segment_distance(mouse_pos, start_pos, stop_pos)
-	local dx = stop_pos.x - start_pos.x
-	local dy = stop_pos.y - start_pos.y
-	local len_sq = dx * dx + dy * dy
-
-	if len_sq <= 1e-6 then
-		local sx = mouse_pos.x - start_pos.x
-		local sy = mouse_pos.y - start_pos.y
-		return math.sqrt(sx * sx + sy * sy)
+	function box:GetPoint(x, y, z)
+		return self.center + self.directions.x * (
+				self.half.x * x
+			) + self.directions.y * (
+				self.half.y * y
+			) + self.directions.z * (
+				self.half.z * z
+			)
 	end
 
-	local t = clamp(((mouse_pos.x - start_pos.x) * dx + (mouse_pos.y - start_pos.y) * dy) / len_sq, 0, 1)
-	local px = start_pos.x + dx * t
-	local py = start_pos.y + dy * t
-	local ox = mouse_pos.x - px
-	local oy = mouse_pos.y - py
-	return math.sqrt(ox * ox + oy * oy)
-end
+	-- which of the six faces look at the camera, as front[axis][sign]. A handle or edge on none of them is behind the box
+	function box:GetFrontFaces()
+		local camera_position = render3d.GetCamera():GetPosition()
+		local front = {}
 
-local function get_signed_triangle_area_2d(a, b, c)
-	return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
-end
+		for _, id in ipairs(AXIS_IDS) do
+			front[id] = {}
 
-local function point_in_triangle_2d(point, a, b, c)
-	local epsilon = 1e-5
-	local ab = get_signed_triangle_area_2d(a, b, point)
-	local bc = get_signed_triangle_area_2d(b, c, point)
-	local ca = get_signed_triangle_area_2d(c, a, point)
-	local has_negative = ab < -epsilon or bc < -epsilon or ca < -epsilon
-	local has_positive = ab > epsilon or bc > epsilon or ca > epsilon
-	return not (has_negative and has_positive)
-end
-
-get_projected_shape_screen_distance = function(mouse_pos, shape)
-	local vertices = shape and shape.polygon and shape.polygon.Vertices or {}
-	local triangles = shape and shape.triangles or {}
-	local best_distance = math.huge
-	local matrix = get_shape_matrix(shape)
-
-	if not matrix then return nil end
-
-	for _, triangle in ipairs(triangles) do
-		local v0 = vertices[triangle[1]]
-		local v1 = vertices[triangle[2]]
-		local v2 = vertices[triangle[3]]
-
-		if v0 and v1 and v2 and v0.pos and v1.pos and v2.pos then
-			local p0 = render3d.GetCamera():WorldPositionToScreenUnjittered(transform_world_point(matrix, v0.pos))
-			local p1 = render3d.GetCamera():WorldPositionToScreenUnjittered(transform_world_point(matrix, v1.pos))
-			local p2 = render3d.GetCamera():WorldPositionToScreenUnjittered(transform_world_point(matrix, v2.pos))
-
-			if p0 and p1 and p2 then
-				if point_in_triangle_2d(mouse_pos, p0, p1, p2) then return 0 end
-
-				best_distance = math.min(
-					best_distance,
-					get_screen_segment_distance(mouse_pos, p0, p1),
-					get_screen_segment_distance(mouse_pos, p1, p2),
-					get_screen_segment_distance(mouse_pos, p2, p0)
-				)
+			for sign = -1, 1, 2 do
+				local normal = self.directions[id] * sign
+				local face_center = self.center + normal * self.half[id]
+				front[id][sign] = (camera_position - face_center):GetDot(normal) > 0
 			end
 		end
+
+		return front
 	end
 
-	return best_distance < math.huge and best_distance or nil
-end
-
-function get_circle_basis(normal)
-	local tangent = math.abs(normal:GetDot(orientation.UP_VECTOR)) > 0.9 and
-		orientation.RIGHT_VECTOR or
-		orientation.UP_VECTOR
-	local u = normal:GetCross(tangent)
-
-	if u:GetLength() < 1e-5 then u = normal:GetCross(orientation.FORWARD_VECTOR) end
-
-	u = u:GetNormalized()
-	return u, normal:GetCross(u):GetNormalized()
-end
-
-local function build_axis_rotation(axis, angle)
-	return QuatFromAxis(angle, axis)
-end
-
-local function get_quat_twist_angle(rotation, axis)
-	local axis_projection = rotation.x * axis.x + rotation.y * axis.y + rotation.z * axis.z
-	local twist = Quat(
-		axis.x * axis_projection,
-		axis.y * axis_projection,
-		axis.z * axis_projection,
-		rotation.w
-	)
-	twist = twist:GetNormalized()
-	return math.atan2(twist.x * axis.x + twist.y * axis.y + twist.z * axis.z, twist.w) * 2
-end
-
-local function get_rotation_snap_state(entity, axis_id, axis_direction)
-	if state.space == "local" then
-		local local_rotation = get_transform_local_rotation(entity.transform)
-		local local_axis = get_axis_basis_vector(axis_id)
-		local twist_angle = get_quat_twist_angle(local_rotation, local_axis)
-		local swing = (
-			local_rotation * QuatFromAxis(twist_angle, local_axis):GetConjugated()
-		):GetNormalized()
-		return twist_angle, swing
-	end
-
-	local world_rotation = get_transform_world_rotation(entity.transform)
-	local twist_angle = get_quat_twist_angle(world_rotation, axis_direction)
-	local swing = (
-		QuatFromAxis(twist_angle, axis_direction):GetConjugated() * world_rotation
-	):GetNormalized()
-	return twist_angle, swing
-end
-
-local function get_axis_drag_plane_normal(axis_direction, reference_direction)
-	local axis = axis_direction:GetNormalized()
-	local projected_reference = reference_direction - axis * reference_direction:GetDot(axis)
-
-	if projected_reference:GetLength() >= 1e-5 then
-		return projected_reference:GetNormalized()
-	end
-
-	for _, fallback in ipairs{orientation.UP_VECTOR, orientation.RIGHT_VECTOR, orientation.FORWARD_VECTOR} do
-		projected_reference = fallback - axis * fallback:GetDot(axis)
-
-		if projected_reference:GetLength() >= 1e-5 then
-			return projected_reference:GetNormalized()
-		end
-	end
-
-	return nil
-end
-
-local function project_axis_drag_distance(ray, axis_origin, axis_direction, plane_normal)
-	local point = intersect_ray_plane(ray, axis_origin, plane_normal)
-
-	if not point then return nil end
-
-	return (point - axis_origin):GetDot(axis_direction)
-end
-
-local function get_mouse_rotation_plane_vector(ray, center, axis_direction)
-	if not ray then return nil end
-
-	local point = intersect_ray_plane(ray, center, axis_direction)
-
-	if not point then return nil end
-
-	local plane_vector = point - center
-
-	if plane_vector:GetLength() < 1e-5 then return nil end
-
-	return plane_vector:GetNormalized()
-end
-
-local function get_mouse_rotation_ring_vector(center, axis_direction, radius, mouse_pos, center_screen)
-	center_screen = center_screen or render3d.GetCamera():WorldPositionToScreenUnjittered(center)
-
-	if not center_screen then return nil end
-
-	local u, v = get_circle_basis(axis_direction)
-	local u_screen = render3d.GetCamera():WorldPositionToScreenUnjittered(center + u * radius)
-	local v_screen = render3d.GetCamera():WorldPositionToScreenUnjittered(center + v * radius)
-
-	if not (u_screen and v_screen) then return nil end
-
-	local ux = u_screen.x - center_screen.x
-	local uy = u_screen.y - center_screen.y
-	local vx = v_screen.x - center_screen.x
-	local vy = v_screen.y - center_screen.y
-	local det = ux * vy - uy * vx
-
-	if math.abs(det) < 1e-5 then return nil end
-
-	local dx = mouse_pos.x - center_screen.x
-	local dy = mouse_pos.y - center_screen.y
-	local ru = (dx * vy - dy * vx) / det
-	local rv = (ux * dy - uy * dx) / det
-	local ring_vector = Vec2(ru, rv)
-
-	if ring_vector:GetLength() < 1e-5 then return nil end
-
-	return ring_vector:GetNormalized()
-end
-
-local function set_entity_world_position(entity, world_position)
-	entity.transform:SetPosition(entity.transform:WorldToLocalPosition(world_position))
-end
-
-local function set_entity_world_rotation(entity, world_rotation)
-	local parent_rotation = get_parent_space_rotation(entity)
-
-	if parent_rotation then
-		entity.transform:SetRotation(parent_rotation:GetConjugated() * world_rotation)
-		return
-	end
-
-	entity.transform:SetRotation(world_rotation)
-end
-
-local function get_entity_local_rotation_from_world_rotation(entity, world_rotation)
-	local parent_rotation = get_parent_space_rotation(entity)
-
-	if parent_rotation then
-		return (parent_rotation:GetConjugated() * world_rotation):GetNormalized()
-	end
-
-	return world_rotation:GetNormalized()
+	return box
 end
 
 local function get_gizmo_definition(entity)
 	if not is_gizmo_entity(entity) then return nil end
 
-	local center = get_entity_world_position(entity)
-
-	if not center then return nil end
-
+	local center = gizmo.GetPivotWorldPosition(entity)
 	local scale = get_gizmo_scale(center)
 
 	if not scale then return nil end
 
-	local combined_mode = state.mode == "combined"
-	local handle_radius = scale * 0.12
-	local axis_length = scale
-	local move_cone_length = handle_radius * (MOVE_CONE_LENGTH_SCALE / 0.12)
-	local move_cone_radius = handle_radius * MOVE_CONE_RADIUS_SCALE
-	local move_shaft_radius = handle_radius * MOVE_SHAFT_RADIUS_SCALE
-	local scale_box_size = handle_radius * SCALE_BOX_SIZE_SCALE
-	local scale_stem_radius = handle_radius * SCALE_STEM_RADIUS_SCALE
-	local ring_radius = combined_mode and scale * COMBINED_RING_RADIUS_SCALE or scale * 0.8
-	local move_cone_base_distance = combined_mode and
-		scale * COMBINED_MOVE_BASE_DISTANCE_SCALE or
-		(
-			axis_length - move_cone_length
-		)
-	local scale_box_min_distance = combined_mode and
-		math.max(
-			scale * COMBINED_SCALE_BOX_DISTANCE_SCALE,
-			move_cone_base_distance + move_cone_length + scale_box_size * 0.55
-		) or
-		nil
+	local matrix = entity.transform:GetWorldMatrix()
+	local local_directions = {
+		x = transform_direction(matrix, Vec3(1, 0, 0)),
+		y = transform_direction(matrix, Vec3(0, 1, 0)),
+		z = transform_direction(matrix, Vec3(0, 0, 1)),
+	}
+	local features = state.features
 	return {
+		entity = entity,
 		center = center,
-		camera_vector = get_gizmo_camera_vector(center),
-		combined_mode = combined_mode,
-		axis_length = axis_length,
-		handle_radius = handle_radius,
-		ring_radius = ring_radius,
-		move_cone_length = move_cone_length,
-		move_cone_radius = move_cone_radius,
-		move_cone_base_distance = move_cone_base_distance,
-		move_cone_tip_distance = move_cone_base_distance + move_cone_length,
-		move_cone_only = combined_mode,
-		move_shaft_radius = move_shaft_radius,
-		scale_box_size = scale_box_size,
-		scale_box_min_distance = scale_box_min_distance,
-		scale_box_only = combined_mode,
-		scale_stem_radius = scale_stem_radius,
+		scale = scale,
+		camera_vector = get_camera_vector(center),
 		axes = get_gizmo_axes(entity),
-		scale_handles = get_scale_handles(entity),
+		local_directions = local_directions,
+		box = (features.box_corners or features.box_faces) and get_box(entity, local_directions) or nil,
 	}
 end
 
-local function build_move_handles(gizmo_def)
-	local handles = {}
-	local unit_box = debug_draw.GetUnitBoxPolygon()
-	local unit_cone = get_unit_cone_polygon()
-	local cone_length = math.min(gizmo_def.move_cone_length, gizmo_def.axis_length * 0.35)
-	local shaft_length = math.max(gizmo_def.axis_length - cone_length, gizmo_def.move_shaft_radius * 2)
+-- the entity's own axis that points most nearly along the direction: scale only exists along those
+local function get_closest_local_axis(def, direction)
+	local best_id
+	local best_dot = -1
 
-	for _, axis in ipairs(gizmo_def.axes) do
-		local direction, sign = get_camera_facing_axis_direction(axis.direction, gizmo_def.camera_vector)
+	for _, id in ipairs(AXIS_IDS) do
+		local dot = math.abs(def.local_directions[id]:GetDot(direction))
 
-		if gizmo_def.move_cone_only then
-			handles[#handles + 1] = {
-				kind = "move",
-				axis_id = axis.id,
-				sign = sign,
-				direction = direction,
-				center = gizmo_def.center,
-				axis_length = gizmo_def.move_cone_tip_distance,
-				color = axis.color,
-				pick_shapes = {
-					create_mesh_shape(
-						unit_cone,
-						gizmo_def.center + direction * gizmo_def.move_cone_base_distance,
-						get_direction_rotation(direction),
-						Vec3(gizmo_def.move_cone_radius, gizmo_def.move_cone_radius, cone_length)
-					),
-				},
-			}
-		else
-			local shaft_center = gizmo_def.center + direction * (shaft_length * 0.5)
-			local cone_base = gizmo_def.center + direction * (gizmo_def.axis_length - cone_length)
-			handles[#handles + 1] = {
-				kind = "move",
-				axis_id = axis.id,
-				sign = sign,
-				direction = direction,
-				center = gizmo_def.center,
-				axis_length = gizmo_def.axis_length,
-				color = axis.color,
-				pick_shapes = {
-					create_mesh_shape(
-						unit_box,
-						shaft_center,
-						get_direction_rotation(direction),
-						Vec3(gizmo_def.move_shaft_radius * 2, gizmo_def.move_shaft_radius * 2, shaft_length)
-					),
-					create_mesh_shape(
-						unit_cone,
-						cone_base,
-						get_direction_rotation(direction),
-						Vec3(gizmo_def.move_cone_radius, gizmo_def.move_cone_radius, cone_length)
-					),
-				},
-			}
+		if dot > best_dot then
+			best_dot = dot
+			best_id = id
 		end
 	end
 
-	return handles
+	return best_id
 end
 
-local function build_scale_handles(gizmo_def)
+local function build_handles(def)
 	local handles = {}
+	local features = state.features
+	local scale = def.scale
+	local center = def.center
+	local axes = def.axes
 	local unit_box = debug_draw.GetUnitBoxPolygon()
 
-	for _, handle in ipairs(gizmo_def.scale_handles or {}) do
-		local outward = handle.outward_direction or
-			(
-				handle.position - handle.anchor_position
-			):GetNormalized()
-		local bbox_distance = math.max((handle.position - gizmo_def.center):Dot(outward), 0)
-		local display_distance = gizmo_def.scale_box_only and
-			math.max(bbox_distance, gizmo_def.scale_box_min_distance or 0) or
-			nil
-		local display_position = gizmo_def.scale_box_only and
-			(
-				gizmo_def.center + outward * display_distance
-			)
-			or
-			handle.position
-		local drag_anchor_position = handle.anchor_position
-		local stem_center = (display_position + drag_anchor_position) * 0.5
-		local stem_rotation = get_direction_rotation(outward)
-		local box_rotation = gizmo_def.scale_box_only and handle.surface_rotation or stem_rotation
-		local pick_shapes = {}
+	local function add(handle)
+		handle.def = def
+		handles[#handles + 1] = handle
+		return handle
+	end
 
-		if not gizmo_def.scale_box_only then
-			pick_shapes[#pick_shapes + 1] = create_mesh_shape(
-				unit_box,
-				stem_center,
-				stem_rotation,
-				Vec3(
-					gizmo_def.scale_stem_radius * 2,
-					gizmo_def.scale_stem_radius * 2,
-					math.max(handle.axis_world_length, 1e-3)
-				)
-			)
-		end
-
-		pick_shapes[#pick_shapes + 1] = create_mesh_shape(
+	local function shaft(direction, length)
+		local right, up = get_perpendiculars(direction)
+		local width = scale * SHAFT_WIDTH
+		return mesh_shape(
 			unit_box,
-			display_position,
-			box_rotation,
-			Vec3(gizmo_def.scale_box_size, gizmo_def.scale_box_size, gizmo_def.scale_box_size)
+			basis_matrix(
+				center + direction * (length * 0.5),
+				right * width,
+				up * width,
+				direction * length
+			)
 		)
-		local next_handle = {
-			kind = "scale",
-			axis_id = handle.axis_id,
-			sign = handle.sign,
-			color = handle.color,
-			face_position = handle.position,
-			position = display_position,
-			anchor_position = drag_anchor_position,
-			drag_position = display_position,
-			drag_anchor_position = drag_anchor_position,
-			axis_world_length = handle.axis_world_length,
-			outward_direction = outward,
-			anchor_value = handle.anchor_value,
-			pick_shapes = pick_shapes,
-		}
-		handles[#handles + 1] = next_handle
 	end
 
-	return handles
-end
+	for i, axis in ipairs(axes) do
+		local direction = axis.direction
+		local a = axes[i % 3 + 1].direction
+		local b = axes[(i + 1) % 3 + 1].direction
 
-local function build_rotation_handles(gizmo_def)
-	local handles = {}
-	local unit_ring = get_unit_ring_polygon()
+		if features.move_axes then
+			local right, up = get_perpendiculars(direction)
+			local cone_length = scale * CONE_LENGTH
+			local cone_radius = scale * CONE_RADIUS
+			local shaft_length = scale - cone_length
+			add{
+				id = "move_" .. axis.id,
+				kind = "move",
+				priority = 3,
+				margin = 6,
+				color = axis.color,
+				position = center + direction * (scale * 0.8),
+				direction = direction,
+				shapes = {
+					shaft(direction, shaft_length),
+					mesh_shape(
+						gizmo.GetConePolygon(),
+						basis_matrix(
+							center + direction * shaft_length,
+							right * cone_radius,
+							up * cone_radius,
+							direction * -cone_length
+						)
+					),
+				},
+			}
+		end
 
-	for _, axis in ipairs(gizmo_def.axes) do
-		handles[#handles + 1] = {
+		if features.move_planes then
+			local radius = scale * PLANE_RADIUS
+			local position = center + (a + b) * (scale * PLANE_OFFSET)
+			add{
+				id = "plane_" .. axis.id,
+				kind = "plane",
+				priority = 4,
+				margin = 3,
+				color = plane_color,
+				position = position,
+				normal = direction,
+				a = a,
+				b = b,
+				shapes = {
+					mesh_shape(
+						gizmo.GetDiscPolygon(),
+						basis_matrix(position, a * radius, b * radius, direction * radius)
+					),
+				},
+			}
+		end
+
+		if features.rotate_arcs then
+			local radius = scale * ARC_RADIUS
+			add{
+				id = "rotate_" .. axis.id,
+				kind = "rotate",
+				priority = 2,
+				margin = 7,
+				color = axis.color,
+				position = center + (a + b):GetNormalized() * radius,
+				direction = direction,
+				shapes = {
+					mesh_shape(
+						gizmo.GetArcPolygon(),
+						basis_matrix(center, a * radius, b * radius, direction * radius)
+					),
+				},
+			}
+		end
+
+		if features.scale_axes then
+			local distance = scale * ARC_RADIUS
+			local position = center + direction * distance
+			add{
+				id = "scale_" .. axis.id,
+				kind = "scale",
+				priority = 5,
+				margin = 4,
+				color = axis.color,
+				position = position,
+				direction = direction,
+				distance = distance,
+				local_axis = get_closest_local_axis(def, direction),
+				spheres = {{position = position, radius = scale * SPHERE_RADIUS}},
+				-- the sphere needs something to sit on when the arrows are off
+				shapes = not features.move_axes and {shaft(direction, distance)} or nil,
+			}
+		end
+	end
+
+	if features.rotate_view and input.IsAltDown() then
+		local radius = scale * VIEW_RING_RADIUS
+		local right, up = get_perpendiculars(def.camera_vector)
+		add{
+			id = "rotate_view",
 			kind = "rotate",
-			axis_id = axis.id,
-			direction = axis.direction,
-			center = gizmo_def.center,
-			radius = gizmo_def.ring_radius,
-			color = axis.color,
-			pick_shapes = {
-				create_mesh_shape(
-					unit_ring,
-					gizmo_def.center,
-					get_direction_rotation(axis.direction),
-					Vec3(gizmo_def.ring_radius, gizmo_def.ring_radius, gizmo_def.ring_radius)
+			priority = 2,
+			margin = 8,
+			color = axis_colors.view,
+			position = center,
+			direction = def.camera_vector,
+			shapes = {
+				mesh_shape(
+					gizmo.GetRingPolygon(),
+					basis_matrix(center, right * radius, up * radius, def.camera_vector * radius)
 				),
 			},
 		}
 	end
 
-	handles[#handles + 1] = {
-		kind = "rotate",
-		axis_id = "view",
-		direction = gizmo_def.camera_vector,
-		center = gizmo_def.center,
-		radius = gizmo_def.ring_radius * VIEW_ROTATION_RING_RADIUS_SCALE,
-		color = axis_colors.view,
-		is_camera_aligned = true,
-		pick_shapes = {
-			create_mesh_shape(
-				unit_ring,
-				gizmo_def.center,
-				get_direction_rotation(gizmo_def.camera_vector),
-				Vec3(
-					gizmo_def.ring_radius * VIEW_ROTATION_RING_RADIUS_SCALE,
-					gizmo_def.ring_radius * VIEW_ROTATION_RING_RADIUS_SCALE,
-					gizmo_def.ring_radius * VIEW_ROTATION_RING_RADIUS_SCALE
+	local box = def.box
+
+	if box then
+		local directions = box.directions
+		local front = box:GetFrontFaces()
+		local dragged = state.active_drag and state.active_drag.handle_id
+
+		local function cube(position, handle_size)
+			local size = get_gizmo_scale(position)
+
+			if not size then return nil end
+
+			size = size * handle_size
+			return {
+				mesh_shape(
+					unit_box,
+					basis_matrix(position, directions.x * size, directions.y * size, directions.z * size)
+				),
+			}
+		end
+
+		if features.box_faces then
+			for _, id in ipairs(AXIS_IDS) do
+				for sign = -1, 1, 2 do
+					local x = id == "x" and sign or 0
+					local y = id == "y" and sign or 0
+					local z = id == "z" and sign or 0
+					local position = box:GetPoint(x, y, z)
+					local handle_id = "face_" .. id .. (sign > 0 and "+" or "-")
+					-- a handle behind the box is left out, unless it is the one being dragged
+					local shown = front[id][sign] or dragged == handle_id
+					local shapes = shown and box.half[id] > 1e-5 and cube(position, BOX_HANDLE_SIZE)
+
+					if shapes then
+						add{
+							id = handle_id,
+							kind = "box",
+							priority = 3.5,
+							margin = 3,
+							color = box_color,
+							position = position,
+							anchor = box:GetPoint(-x, -y, -z),
+							local_axis = id,
+							shapes = shapes,
+						}
+					end
+				end
+			end
+		end
+
+		if features.box_corners then
+			for x = -1, 1, 2 do
+				for y = -1, 1, 2 do
+					for z = -1, 1, 2 do
+						local position = box:GetPoint(x, y, z)
+						local id = string.format("corner_%d_%d_%d", x, y, z)
+						local shown = front.x[x] or front.y[y] or front.z[z] or dragged == id
+						local shapes = shown and cube(position, BOX_CORNER_SIZE)
+
+						if shapes then
+							add{
+								id = id,
+								kind = "box",
+								priority = 3.5,
+								margin = 3,
+								color = box_color,
+								position = position,
+								anchor = box:GetPoint(-x, -y, -z),
+								shapes = shapes,
+							}
+						end
+					end
+				end
+			end
+		end
+	end
+
+	return handles
+end
+
+local function find_hovered_handle(entity)
+	local def = get_gizmo_definition(entity)
+	local window = system.GetWindow()
+
+	if not (def and window) then return nil end
+
+	local mouse_pos = window:GetMousePosition()
+	local camera_position = render3d.GetCamera():GetPosition()
+	local best, best_distance, best_depth
+
+	for _, handle in ipairs(build_handles(def)) do
+		local distance = gizmo.GetHandleScreenDistance(mouse_pos, handle)
+
+		if distance <= handle.margin then
+			local depth = (handle.position - camera_position):GetLength()
+			local better
+
+			if not best then
+				better = true
+			elseif distance ~= best_distance then
+				-- the handle under the mouse beats one that is only near, and the nearer of two near ones wins
+				better = distance < best_distance
+			elseif handle.priority ~= best.priority then
+				better = handle.priority > best.priority
+			else
+				better = depth < best_depth
+			end
+
+			if better then
+				best, best_distance, best_depth = handle, distance, depth
+			end
+		end
+	end
+
+	return best
+end
+
+do -- drags
+	-- how far along a world segment the mouse has moved since the drag began, by its direction on screen
+	local function start_axis(drag, from, to)
+		local cam = render3d.GetCamera()
+		local start_screen = cam:WorldPositionToScreenUnjittered(from, nil, nil, true)
+		local stop_screen = cam:WorldPositionToScreenUnjittered(to, nil, nil, true)
+
+		if not (start_screen and stop_screen) then return nil end
+
+		local axis = stop_screen - start_screen
+		local length = axis:GetLength()
+		local world_length = (to - from):GetLength()
+
+		if length < 1e-3 or world_length < 1e-6 then return nil end
+
+		drag.screen_direction = axis / length
+		drag.screen_length = length
+		drag.world_length = world_length
+		return drag
+	end
+
+	local function get_axis_offset(drag, mouse_pos)
+		return (
+				mouse_pos - drag.start_mouse_position
+			):GetDot(drag.screen_direction) / drag.screen_length * drag.world_length
+	end
+
+	-- where the mouse is around the ring, as a unit vector in the ring's own two axes
+	local function get_ring_vector(drag, mouse_pos)
+		local cam = render3d.GetCamera()
+		local u_screen = cam:WorldPositionToScreenUnjittered(drag.center + drag.u * drag.radius, nil, nil, true)
+		local v_screen = cam:WorldPositionToScreenUnjittered(drag.center + drag.v * drag.radius, nil, nil, true)
+
+		if not (u_screen and v_screen) then return nil end
+
+		local ux = u_screen.x - drag.center_screen.x
+		local uy = u_screen.y - drag.center_screen.y
+		local vx = v_screen.x - drag.center_screen.x
+		local vy = v_screen.y - drag.center_screen.y
+		local det = ux * vy - uy * vx
+
+		if math.abs(det) < 1e-5 then return nil end
+
+		local dx = mouse_pos.x - drag.center_screen.x
+		local dy = mouse_pos.y - drag.center_screen.y
+		local ring_vector = Vec2((dx * vy - dy * vx) / det, (ux * dy - uy * dx) / det)
+
+		if ring_vector:GetLength() < 1e-5 then return nil end
+
+		return ring_vector:GetNormalized()
+	end
+
+	-- scales the entity by a factor per local axis, with the pivot staying where it is in the world
+	local function apply_scale(drag, pivot, factor_x, factor_y, factor_z)
+		local directions = drag.local_directions
+		local relative = drag.start_world_position - pivot
+		local position = pivot + relative + directions.x * (
+				relative:GetDot(directions.x) * (
+					factor_x - 1
 				)
-			),
-		},
-	}
-	return handles
-end
-
-local function populate_gizmo_handles(gizmo_def)
-	gizmo_def.move_handles = build_move_handles(gizmo_def)
-	gizmo_def.scale_handles_3d = build_scale_handles(gizmo_def)
-	gizmo_def.rotation_handles = build_rotation_handles(gizmo_def)
-	return gizmo_def
-end
-
-get_active_gizmo_handles = function(gizmo_def)
-	if state.mode == "move" then return gizmo_def.move_handles or {} end
-
-	if state.mode == "scale" then return gizmo_def.scale_handles_3d or {} end
-
-	if state.mode == "rotate" then return gizmo_def.rotation_handles or {} end
-
-	local handles = {}
-
-	for _, handle in ipairs(gizmo_def.rotation_handles or {}) do
-		handles[#handles + 1] = handle
-	end
-
-	for _, handle in ipairs(gizmo_def.move_handles or {}) do
-		handles[#handles + 1] = handle
-	end
-
-	for _, handle in ipairs(gizmo_def.scale_handles_3d or {}) do
-		handles[#handles + 1] = handle
-	end
-
-	return handles
-end
-
-local function find_hovered_gizmo_handle_mesh(gizmo_def, window)
-	local ray = get_mouse_world_ray(window)
-
-	if not ray then return nil, nil end
-
-	local best_handle
-	local best_hit
-	local best_distance = math.huge
-
-	for _, handle in ipairs(get_active_gizmo_handles(gizmo_def)) do
-		local hit = intersect_handle(ray, handle)
-
-		if hit and hit.distance < best_distance then
-			best_distance = hit.distance
-			best_handle = handle
-			best_hit = hit
-		end
-	end
-
-	return best_handle, best_hit
-end
-
-local function find_hovered_gizmo_handle(entity)
-	local gizmo_def = get_gizmo_definition(entity)
-
-	if not gizmo_def then return nil end
-
-	local window = system.GetWindow()
-
-	if not window then return nil end
-
-	local mouse_pos = window:GetMousePosition()
-	populate_gizmo_handles(gizmo_def)
-	local mesh_handle = find_hovered_gizmo_handle_mesh(gizmo_def, window)
-	local screen_handle = find_hovered_gizmo_handle_screen(gizmo_def, mouse_pos)
-	return mesh_handle or screen_handle
-end
-
-local function begin_gizmo_drag(handle)
-	local entity = state.gizmo_entity
-
-	if not (handle and is_gizmo_entity(entity)) then return nil end
-
-	local window = system.GetWindow()
-
-	if not window then return nil end
-
-	local mouse_pos = window:GetMousePosition():Copy()
-
-	if handle.kind == "move" then
-		local start_screen = handle.start_screen or
-			render3d.GetCamera():WorldPositionToScreenUnjittered(handle.center)
-		local stop_screen = handle.stop_screen or
-			render3d.GetCamera():WorldPositionToScreenUnjittered(handle.center + handle.direction * handle.axis_length)
-
-		if not (start_screen and stop_screen) then return nil end
-
-		local axis_screen = stop_screen - start_screen
-		local axis_screen_length = axis_screen:GetLength()
-
-		if axis_screen_length < 1e-5 then return nil end
-
-		return {
-			kind = "move",
-			axis_id = handle.axis_id,
-			entity = entity,
-			axis_direction = handle.direction,
-			start_mouse_position = mouse_pos,
-			axis_screen_direction = axis_screen / axis_screen_length,
-			axis_screen_length = axis_screen_length,
-			axis_world_length = handle.axis_length,
-			start_world_position = get_entity_world_position(entity),
-		}
-	end
-
-	if handle.kind == "scale" then
-		local start_screen = handle.anchor_screen or
-			render3d.GetCamera():WorldPositionToScreenUnjittered(handle.drag_anchor_position or handle.anchor_position)
-		local stop_screen = handle.handle_screen or
-			render3d.GetCamera():WorldPositionToScreenUnjittered(handle.face_position or handle.drag_position or handle.position)
-
-		if not (start_screen and stop_screen) then return nil end
-
-		local axis_screen = stop_screen - start_screen
-		local axis_screen_length = axis_screen:GetLength()
-
-		if axis_screen_length < 1e-5 or handle.axis_world_length < 1e-5 then
-			return nil
-		end
-
-		return {
-			kind = "scale",
-			axis_id = handle.axis_id,
-			sign = handle.sign,
-			entity = entity,
-			last_mouse_position = mouse_pos,
-			accumulated_outward_offset = 0,
-			applied_outward_offset = 0,
-		}
-	end
-
-	local center_screen = handle.center_screen or
-		render3d.GetCamera():WorldPositionToScreenUnjittered(handle.center)
-
-	if not center_screen then return nil end
-
-	local start_mouse_vector = mouse_pos - center_screen
-	local start_ring_vector = get_mouse_rotation_ring_vector(handle.center, handle.direction, handle.radius, mouse_pos, center_screen)
-
-	if start_mouse_vector:GetLength() < 1e-5 and not start_ring_vector then
-		return nil
-	end
-
-	return {
-		kind = "rotate",
-		axis_id = handle.axis_id,
-		entity = entity,
-		axis_direction = handle.direction,
-		center_screen = center_screen,
-		center = handle.center,
-		radius = handle.radius,
-		start_mouse_vector = start_mouse_vector:GetLength() >= 1e-5 and
-			start_mouse_vector:GetNormalized() or
-			nil,
-		start_ring_vector = start_ring_vector,
-		start_world_rotation = get_transform_world_rotation(entity.transform):Copy(),
-	}
-end
-
-local function end_drag()
-	local drag = state.active_drag
-	state.active_drag = nil
-
-	if drag and is_valid_entity(drag.entity) then
-		editor_history.RecordTransform(drag.kind, drag.entity, drag.history_before)
-	end
-end
-
-local function finish_gizmo_drag()
-	if not state.active_drag then return end
-
-	end_drag()
-	notify_state_changed()
-end
-
-local function update_gizmo_drag()
-	local drag = state.active_drag
-
-	if not drag then return end
-
-	if not is_gizmo_entity(drag.entity) then
-		finish_gizmo_drag()
-		return
-	end
-
-	local window = system.GetWindow()
-
-	if not window then return end
-
-	local mouse_pos = window:GetMousePosition()
-
-	if drag.kind == "move" then
-		local mouse_delta = mouse_pos - drag.start_mouse_position
-		local offset = mouse_delta:GetDot(drag.axis_screen_direction) / drag.axis_screen_length * drag.axis_world_length
-
-		if input.IsKeyDown("left_shift") or input.IsKeyDown("right_shift") then
-			offset = math.floor(offset / 0.25 + 0.5) * 0.25
-		end
-
-		set_entity_world_position(drag.entity, drag.start_world_position + drag.axis_direction * offset)
-		return
-	end
-
-	if drag.kind == "scale" then
-		local current_handle = get_scale_handle(drag.entity, drag.axis_id, drag.sign)
-
-		if not current_handle or current_handle.axis_world_length < 1e-5 then return end
-
-		local start_screen = render3d.GetCamera():WorldPositionToScreenUnjittered(current_handle.anchor_position)
-		local stop_screen = render3d.GetCamera():WorldPositionToScreenUnjittered(current_handle.position)
-
-		if not (start_screen and stop_screen) then return end
-
-		local axis_screen = stop_screen - start_screen
-		local axis_screen_length = axis_screen:GetLength()
-
-		if axis_screen_length < 1e-5 then return end
-
-		local mouse_delta = mouse_pos - drag.last_mouse_position
-		local frame_outward_offset = mouse_delta:GetDot(axis_screen / axis_screen_length) / axis_screen_length * current_handle.axis_world_length
-		local raw_outward_offset = drag.accumulated_outward_offset + frame_outward_offset
-		local snapped_outward_offset = raw_outward_offset
-
-		if input.IsKeyDown("left_shift") or input.IsKeyDown("right_shift") then
-			snapped_outward_offset = math.floor(raw_outward_offset / 0.25 + 0.5) * 0.25
-		end
-
-		local outward_offset = snapped_outward_offset - drag.applied_outward_offset
-		local current_local_scale = drag.entity.transform:GetScale():Copy()
-		local current_local_position = drag.entity.transform:GetPosition():Copy()
-		local current_axis_scale = get_axis_value(current_local_scale, drag.axis_id)
-		local local_axis_direction = transform_direction(drag.entity.transform:GetLocalMatrix(), get_axis_basis_vector(drag.axis_id))
-		local size = drag.entity.transform:GetSize()
-		local next_axis_length = math.max(current_handle.axis_world_length + outward_offset, 1e-3)
-		local next_axis_scale = current_axis_scale * (next_axis_length / current_handle.axis_world_length)
-		local next_local_scale = current_local_scale:Copy()
-		set_axis_value(next_local_scale, drag.axis_id, next_axis_scale)
-		local position_offset = local_axis_direction * (
-				(
-					current_axis_scale - next_axis_scale
-				) * size * current_handle.anchor_value
+			) + directions.y * (
+				relative:GetDot(directions.y) * (
+					factor_y - 1
+				)
+			) + directions.z * (
+				relative:GetDot(directions.z) * (
+					factor_z - 1
+				)
 			)
-		drag.entity.transform:SetScale(next_local_scale)
-		drag.entity.transform:SetPosition(current_local_position + position_offset)
-		drag.last_mouse_position = mouse_pos:Copy()
-		drag.accumulated_outward_offset = raw_outward_offset
-		drag.applied_outward_offset = snapped_outward_offset
-		return
+		local start = drag.start_scale
+		drag.entity.transform:SetScale(Vec3(start.x * factor_x, start.y * factor_y, start.z * factor_z))
+		gizmo.SetEntityWorldPosition(drag.entity, position)
 	end
 
-	local current_ring_vector = get_mouse_rotation_ring_vector(drag.center, drag.axis_direction, drag.radius, mouse_pos, drag.center_screen)
-	local angle
+	local function axis_factors(local_axis, factor)
+		return local_axis == "x" and factor or 1,
+		local_axis == "y" and factor or 1,
+		local_axis == "z" and factor or 1
+	end
 
-	if drag.start_ring_vector and current_ring_vector then
-		angle = math.atan2(
-			drag.start_ring_vector.x * current_ring_vector.y - drag.start_ring_vector.y * current_ring_vector.x,
-			drag.start_ring_vector:GetDot(current_ring_vector)
-		)
-	else
-		local current_mouse_vector = mouse_pos - drag.center_screen
+	function gizmo.BeginDrag(handle)
+		local entity = state.gizmo_entity
+		local window = system.GetWindow()
 
-		if not drag.start_mouse_vector or current_mouse_vector:GetLength() < 1e-5 then
+		if not (handle and window and is_gizmo_entity(entity)) then return nil end
+
+		local def = handle.def
+		local drag = {
+			kind = handle.kind,
+			handle_id = handle.id,
+			entity = entity,
+			center = def.center,
+			start_mouse_position = window:GetMousePosition():Copy(),
+			start_world_position = gizmo.GetEntityWorldPosition(entity),
+			start_scale = entity.transform:GetScale():Copy(),
+			local_directions = def.local_directions,
+		}
+
+		if handle.kind == "move" then
+			drag.direction = handle.direction
+			drag.moves_pivot = input.IsControlDown()
+			return start_axis(drag, def.center, def.center + handle.direction * def.scale)
+		end
+
+		if handle.kind == "plane" then
+			local ray = gizmo.GetMouseRay()
+			drag.start_hit = ray and gizmo.IntersectRayPlane(ray, def.center, handle.normal)
+
+			if not drag.start_hit then return nil end
+
+			drag.normal = handle.normal
+			drag.a = handle.a
+			drag.b = handle.b
+			drag.moves_pivot = input.IsControlDown()
+			return drag
+		end
+
+		if handle.kind == "scale" then
+			drag.local_axis = handle.local_axis
+			return start_axis(drag, def.center, handle.position)
+		end
+
+		if handle.kind == "box" then
+			drag.local_axis = handle.local_axis
+			drag.anchor = handle.anchor
+			drag.box_center = def.box.center
+			return start_axis(drag, handle.anchor, handle.position)
+		end
+
+		-- rotate
+		drag.center_screen = render3d.GetCamera():WorldPositionToScreenUnjittered(def.center, nil, nil, true)
+
+		if not drag.center_screen then return nil end
+
+		drag.direction = handle.direction
+		drag.radius = def.scale
+		drag.color = handle.color
+		drag.u, drag.v = get_perpendiculars(handle.direction)
+		drag.start_ring_vector = get_ring_vector(drag, drag.start_mouse_position)
+
+		if not drag.start_ring_vector then return nil end
+
+		drag.start_world_rotation = gizmo.GetWorldRotation(entity.transform):Copy()
+		drag.last_raw_angle = 0
+		drag.total_angle = 0
+		drag.angle = 0
+		return drag
+	end
+
+	function gizmo.UpdateDrag()
+		local drag = state.active_drag
+		local window = system.GetWindow()
+
+		if not (drag and window) then return end
+
+		if not is_gizmo_entity(drag.entity) then
+			gizmo.FinishDrag()
 			return
 		end
 
-		current_mouse_vector = current_mouse_vector:GetNormalized()
-		angle = math.atan2(
-			drag.start_mouse_vector.x * current_mouse_vector.y - drag.start_mouse_vector.y * current_mouse_vector.x,
-			drag.start_mouse_vector:GetDot(current_mouse_vector)
-		)
-	end
+		local mouse_pos = window:GetMousePosition()
+		local shift = input.IsShiftDown()
 
-	if input.IsKeyDown("left_shift") or input.IsKeyDown("right_shift") then
-		local unsnapped_world_rotation = (
-			build_axis_rotation(drag.axis_direction, angle) * drag.start_world_rotation
-		):GetNormalized()
+		if drag.kind == "move" or drag.kind == "plane" then
+			local delta
 
-		if state.space == "local" and drag.axis_id ~= "view" then
-			local local_axis = get_axis_basis_vector(drag.axis_id)
-			local unsnapped_local_rotation = get_entity_local_rotation_from_world_rotation(drag.entity, unsnapped_world_rotation)
-			local twist_angle = get_quat_twist_angle(unsnapped_local_rotation, local_axis)
-			local swing = (
-				unsnapped_local_rotation * QuatFromAxis(twist_angle, local_axis):GetConjugated()
-			):GetNormalized()
-			local snapped_angle = math.rad(
-				math.floor(math.deg(twist_angle) / ROTATION_SNAP_STEP_DEGREES + 0.5) * ROTATION_SNAP_STEP_DEGREES
-			)
-			drag.entity.transform:SetRotation((swing * QuatFromAxis(snapped_angle, local_axis)):GetNormalized())
-		else
-			local twist_angle = get_quat_twist_angle(unsnapped_world_rotation, drag.axis_direction)
-			local swing = (
-				QuatFromAxis(twist_angle, drag.axis_direction):GetConjugated() * unsnapped_world_rotation
-			):GetNormalized()
-			local snapped_angle = math.rad(
-				math.floor(math.deg(twist_angle) / ROTATION_SNAP_STEP_DEGREES + 0.5) * ROTATION_SNAP_STEP_DEGREES
-			)
-			set_entity_world_rotation(
-				drag.entity,
-				(QuatFromAxis(snapped_angle, drag.axis_direction) * swing):GetNormalized()
-			)
-		end
+			if drag.kind == "move" then
+				local offset = get_axis_offset(drag, mouse_pos)
 
-		return
-	end
+				if shift then offset = round_to(offset, MOVE_SNAP) end
 
-	local next_world_rotation = (
-		build_axis_rotation(drag.axis_direction, angle) * drag.start_world_rotation
-	):GetNormalized()
-	set_entity_world_rotation(drag.entity, next_world_rotation)
-end
+				delta = drag.direction * offset
+			else
+				local ray = gizmo.GetMouseRay()
+				local hit = ray and gizmo.IntersectRayPlane(ray, drag.center, drag.normal)
 
-local function draw_move_gizmo(gizmo_def)
-	for _, handle in ipairs(gizmo_def.move_handles or build_move_handles(gizmo_def)) do
-		local sign_matches_hover = handle.sign == nil or
-			(
-				state.hovered_handle and
-				state.hovered_handle.sign == handle.sign
-			)
-		local sign_matches_active = handle.sign == nil or
-			(
-				state.active_drag and
-				state.active_drag.sign == handle.sign
-			)
-		local is_hovered = state.hovered_handle and
-			state.hovered_handle.kind == "move" and
-			state.hovered_handle.axis_id == handle.axis_id and
-			sign_matches_hover
-		local is_active = state.active_drag and
-			state.active_drag.kind == "move" and
-			state.active_drag.axis_id == handle.axis_id and
-			sign_matches_active
-		local color = handle.color
-		local handle_suffix = handle.sign and (handle.sign > 0 and "positive" or "negative") or "axis"
+				if not hit then return end
 
-		if is_active then
-			color = brighten_color(color, 1.35)
-		elseif is_hovered then
-			color = brighten_color(color, 1.18)
-		end
+				delta = hit - drag.start_hit
 
-		for shape_index, shape in ipairs(handle.pick_shapes or {}) do
-			local matrix = get_shape_matrix(shape)
-
-			if matrix then
-				local draw_color = get_debug_draw_color(color)
-				debug_draw.DrawMesh{
-					id = string.format("%s_move_%s_%s_%d", listener_key, handle.axis_id, handle_suffix, shape_index),
-					polygon3d = shape.polygon,
-					matrix = matrix,
-					color = draw_color,
-					draw_direct = true,
-					ignore_z = true,
-					translucent = draw_color.a < 1,
-					double_sided = true,
-				}
+				if shift then
+					delta = drag.a * round_to(delta:GetDot(drag.a), MOVE_SNAP) + drag.b * round_to(delta:GetDot(drag.b), MOVE_SNAP)
+				end
 			end
-		end
-	end
-end
 
-local function draw_scale_gizmo(gizmo_def)
-	for _, handle in ipairs(gizmo_def.scale_handles_3d or build_scale_handles(gizmo_def)) do
-		local handle_suffix = handle.sign > 0 and "positive" or "negative"
-		local is_hovered = state.hovered_handle and
-			state.hovered_handle.kind == "scale" and
-			state.hovered_handle.axis_id == handle.axis_id and
-			state.hovered_handle.sign == handle.sign
-		local is_active = state.active_drag and
-			state.active_drag.kind == "scale" and
-			state.active_drag.axis_id == handle.axis_id and
-			state.active_drag.sign == handle.sign
-		local color = handle.color
-
-		if is_active then
-			color = brighten_color(color, 1.35)
-		elseif is_hovered then
-			color = brighten_color(color, 1.18)
-		end
-
-		for shape_index, shape in ipairs(handle.pick_shapes or {}) do
-			local matrix = get_shape_matrix(shape)
-
-			if matrix then
-				local draw_color = get_debug_draw_color(color)
-				debug_draw.DrawMesh{
-					id = string.format("%s_scale_%s_%s_%d", listener_key, handle.axis_id, handle_suffix, shape_index),
-					polygon3d = shape.polygon,
-					matrix = matrix,
-					color = draw_color,
-					draw_direct = true,
-					ignore_z = true,
-					translucent = draw_color.a < 1,
-					double_sided = true,
-				}
+			if drag.moves_pivot then
+				gizmo.SetPivotWorldPosition(drag.entity, drag.center + delta)
+			else
+				gizmo.SetEntityWorldPosition(drag.entity, drag.start_world_position + delta)
 			end
-		end
-	end
-end
 
-local function draw_rotation_gizmo(gizmo_def)
-	for _, handle in ipairs(gizmo_def.rotation_handles or build_rotation_handles(gizmo_def)) do
-		local is_hovered = state.hovered_handle and
-			state.hovered_handle.kind == "rotate" and
-			state.hovered_handle.axis_id == handle.axis_id
-		local is_active = state.active_drag and
-			state.active_drag.kind == "rotate" and
-			state.active_drag.axis_id == handle.axis_id
-		local color = handle.color
-
-		if is_active then
-			color = brighten_color(color, 1.35)
-		elseif is_hovered then
-			color = brighten_color(color, 1.18)
+			return
 		end
 
-		for shape_index, shape in ipairs(handle.pick_shapes or {}) do
-			local matrix = get_shape_matrix(shape)
+		if drag.kind == "scale" then
+			local factor = math.max(1 + get_axis_offset(drag, mouse_pos) / drag.world_length, MIN_SCALE_FACTOR)
 
-			if matrix then
-				local draw_color = get_debug_draw_color(color)
-				debug_draw.DrawMesh{
-					id = string.format("%s_rotate_%s_%d", listener_key, handle.axis_id, shape_index),
-					polygon3d = shape.polygon,
-					matrix = matrix,
-					clip_plane_origin = not handle.is_camera_aligned and gizmo_def.center or nil,
-					clip_plane_normal = not handle.is_camera_aligned and gizmo_def.camera_vector or nil,
-					color = draw_color,
-					draw_direct = true,
-					ignore_z = true,
-					translucent = draw_color.a < 1,
-					double_sided = true,
-				}
+			if shift then
+				apply_scale(drag, drag.center, factor, factor, factor)
+			else
+				apply_scale(drag, drag.center, axis_factors(drag.local_axis, factor))
 			end
+
+			return
+		end
+
+		if drag.kind == "box" then
+			local offset = get_axis_offset(drag, mouse_pos) / drag.world_length
+			-- alt scales about the middle of the box, so both sides move
+			local from_center = input.IsAltDown()
+			local factor = math.max(1 + offset * (from_center and 2 or 1), MIN_SCALE_FACTOR)
+			local pivot = from_center and drag.box_center or drag.anchor
+
+			if drag.local_axis then
+				apply_scale(drag, pivot, axis_factors(drag.local_axis, factor))
+			else
+				apply_scale(drag, pivot, factor, factor, factor)
+			end
+
+			return
+		end
+
+		local ring_vector = get_ring_vector(drag, mouse_pos)
+
+		if not ring_vector then return end
+
+		local start = drag.start_ring_vector
+		local raw_angle = math.atan2(start.x * ring_vector.y - start.y * ring_vector.x, start:GetDot(ring_vector))
+		-- the angle from the start wraps at half a turn, so the total is summed from its steps
+		local step = raw_angle - drag.last_raw_angle
+
+		if step > math.pi then
+			step = step - math.pi * 2
+		elseif step < -math.pi then
+			step = step + math.pi * 2
+		end
+
+		drag.last_raw_angle = raw_angle
+		drag.total_angle = drag.total_angle + step
+		drag.angle = drag.total_angle
+
+		if shift then
+			drag.angle = math.rad(round_to(math.deg(drag.total_angle), ROTATION_SNAP_DEGREES))
+		end
+
+		local rotation = QuatFromAxis(drag.angle, drag.direction)
+		gizmo.SetEntityWorldRotation(drag.entity, (rotation * drag.start_world_rotation):GetNormalized())
+		local offset = drag.start_world_position - drag.center
+
+		if offset:GetLength() > 1e-6 then
+			gizmo.SetEntityWorldPosition(drag.entity, drag.center + rotation:VecMul(offset))
 		end
 	end
-end
 
-local function draw_gizmo()
-	local entity = state.gizmo_entity
+	local function end_drag()
+		local drag = state.active_drag
+		state.active_drag = nil
 
-	if not is_gizmo_entity(entity) then
-		state.gizmo_entity = nil
-		state.hovered_handle = nil
+		if drag and not drag.moves_pivot and is_valid_entity(drag.entity) then
+			local kind = drag.kind == "plane" and "move" or drag.kind == "box" and "scale" or drag.kind
+			editor_history.RecordTransform(kind, drag.entity, drag.history_before)
+		end
+	end
+
+	gizmo.EndDrag = end_drag
+
+	function gizmo.FinishDrag()
+		if not state.active_drag then return end
+
 		end_drag()
 		notify_state_changed()
-		return
+	end
+end
+
+do -- drawing
+	local function add_line(from, to, color, width, dash)
+		overlay.lines[#overlay.lines + 1] = {from = from, to = to, color = color, width = width or 1, dash = dash}
 	end
 
-	local gizmo_def = get_gizmo_definition(entity)
+	-- x and y are screen pixels from the world position; the text is centered on that point
+	local function add_text(position, text, x, y)
+		overlay.texts[#overlay.texts + 1] = {position = position, text = text, x = x or 0, y = y or 0}
+	end
 
-	if not gizmo_def then return end
+	local function draw_shape(id, shape, color)
+		debug_draw.DrawMesh{
+			id = id,
+			polygon3d = shape.polygon,
+			matrix = shape.matrix,
+			color = color,
+			draw_direct = true,
+			ignore_z = true,
+			translucent = color.a < 1,
+			double_sided = true,
+		}
+	end
 
-	populate_gizmo_handles(gizmo_def)
+	local function draw_handle(handle, color)
+		for i, shape in ipairs(handle.shapes or {}) do
+			draw_shape(listener_key .. handle.id .. i, shape, color)
+		end
 
-	if not gizmo_def.combined_mode then
+		for i, sphere in ipairs(handle.spheres or {}) do
+			debug_draw.DrawSphere{
+				id = listener_key .. handle.id .. "sphere" .. i,
+				position = sphere.position,
+				radius = sphere.radius,
+				color = color,
+				draw_direct = true,
+				ignore_z = true,
+				translucent = color.a < 1,
+			}
+		end
+	end
+
+	local function draw_box_lines(box)
+		local front = box:GetFrontFaces()
+
+		for x = -1, 1, 2 do
+			for y = -1, 1, 2 do
+				-- an edge with both of its faces turned away is behind the box, so it is dashed
+				add_line(
+					box:GetPoint(-1, x, y),
+					box:GetPoint(1, x, y),
+					box_line_color,
+					1,
+					not (front.y[x] or front.z[y]) and BOX_DASH_PIXELS
+				)
+				add_line(
+					box:GetPoint(x, -1, y),
+					box:GetPoint(x, 1, y),
+					box_line_color,
+					1,
+					not (front.x[x] or front.z[y]) and BOX_DASH_PIXELS
+				)
+				add_line(
+					box:GetPoint(x, y, -1),
+					box:GetPoint(x, y, 1),
+					box_line_color,
+					1,
+					not (front.x[x] or front.y[y]) and BOX_DASH_PIXELS
+				)
+			end
+		end
+	end
+
+	local function draw_size_label(box)
+		local cam = render3d.GetCamera()
+		local lowest
+		local left, right = math.huge, -math.huge
+
+		for x = -1, 1, 2 do
+			for y = -1, 1, 2 do
+				for z = -1, 1, 2 do
+					local point = box:GetPoint(x, y, z)
+					local screen = cam:WorldPositionToScreenUnjittered(point, nil, nil, true)
+
+					if screen then
+						left = math.min(left, screen.x)
+						right = math.max(right, screen.x)
+
+						if not lowest or screen.y > lowest.y then lowest = screen end
+					end
+				end
+			end
+		end
+
+		if not lowest then return end
+
+		overlay.texts[#overlay.texts + 1] = {
+			screen = Vec2((left + right) * 0.5, lowest.y + 22),
+			text = string.format("%.2f x %.2f x %.2f", box.half.x * 2, box.half.y * 2, box.half.z * 2),
+		}
+	end
+
+	-- while rotating only the ring is shown: where the drag began, where it is now and the angle between
+	local function draw_rotation(drag)
+		local center = drag.center
+		local radius = drag.radius
+		local u, v = drag.u, drag.v
+		local start_angle = math.atan2(drag.start_ring_vector.y, drag.start_ring_vector.x)
+
+		local function ring_point(angle, distance)
+			return center + (u * math.cos(angle) + v * math.sin(angle)) * (distance or radius)
+		end
+
+		draw_shape(
+			listener_key .. "rotation_ring",
+			mesh_shape(
+				gizmo.GetRingPolygon(),
+				basis_matrix(center, u * radius, v * radius, drag.direction * radius)
+			),
+			ring_color
+		)
+		-- the swept angle, at most one turn of it, as slices from the center
+		local sweep = clamp(drag.angle, -math.pi * 2, math.pi * 2)
+		local slices = math.ceil(math.abs(sweep) / math.rad(5))
+		local fill = Color(drag.color.r, drag.color.g, drag.color.b, 0.25)
+		local triangle = gizmo.GetTrianglePolygon()
+
+		for i = 1, slices do
+			local from = ring_point(start_angle + sweep * (i - 1) / slices) - center
+			local to = ring_point(start_angle + sweep * i / slices) - center
+			draw_shape(
+				listener_key .. "rotation_slice" .. i,
+				{polygon = triangle, matrix = basis_matrix(center, from, to, drag.direction)},
+				fill
+			)
+		end
+
+		local tick = math.rad(input.IsShiftDown() and ROTATION_SNAP_DEGREES or ROTATION_TICK_DEGREES)
+
+		for i = 0, math.floor(math.pi * 2 / tick + 0.5) - 1 do
+			local angle = start_angle + i * tick
+			add_line(ring_point(angle, radius * 0.94), ring_point(angle), ring_color)
+		end
+
+		local stop = ring_point(start_angle + drag.angle)
+		add_line(center, ring_point(start_angle), ring_color, 1)
+		add_line(center, stop, drag.color, 2)
 		debug_draw.DrawSphere{
-			id = listener_key .. "_center",
-			position = gizmo_def.center,
-			radius = gizmo_def.handle_radius * 0.55,
-			color = Color(1, 1, 1, 1),
+			id = listener_key .. "rotation_dot",
+			position = stop,
+			radius = radius * 0.035,
+			color = hover_color,
 			draw_direct = true,
 			ignore_z = true,
 			translucent = false,
 		}
+		add_text(stop, string.format("%.1f°", math.deg(drag.angle)), 0, -26)
 	end
 
-	if state.mode == "move" then
-		draw_move_gizmo(gizmo_def)
-	elseif state.mode == "scale" then
-		draw_scale_gizmo(gizmo_def)
-	elseif state.mode == "combined" then
-		draw_rotation_gizmo(gizmo_def)
-		draw_move_gizmo(gizmo_def)
-		draw_scale_gizmo(gizmo_def)
-	else
-		draw_rotation_gizmo(gizmo_def)
-	end
-end
+	local function draw_gizmo()
+		local entity = state.gizmo_entity
 
-local function draw_overlay()
-	if state.gizmo_entity ~= nil and not state.hidden then draw_gizmo() end
+		if not is_gizmo_entity(entity) then
+			state.gizmo_entity = nil
+			state.hovered_handle = nil
+			gizmo.EndDrag()
+			notify_state_changed()
+			return
+		end
+
+		local def = get_gizmo_definition(entity)
+
+		if not def then return end
+
+		local drag = state.active_drag
+		local lit = drag and drag.handle_id or state.hovered_handle and state.hovered_handle.id
+		local lit_box = false
+
+		if def.box then draw_box_lines(def.box) end
+
+		for _, handle in ipairs(build_handles(def)) do
+			-- a drag hides every handle but its own; the box stays as the thing being changed
+			if not drag or handle.id == lit or handle.kind == "box" then
+				if not (drag and drag.kind == "rotate" and handle.kind ~= "box") then
+					draw_handle(handle, handle.id == lit and hover_color or handle.color)
+				end
+
+				if handle.id == lit and handle.kind == "box" then lit_box = true end
+			end
+		end
+
+		if drag and drag.kind == "rotate" then draw_rotation(drag) end
+
+		if lit_box and def.box then draw_size_label(def.box) end
+
+		-- the pivot shows as a dot while it is being placed, and for as long as it is off the entity's origin
+		if
+			(
+				not drag and
+				input.IsControlDown()
+			) or
+			(
+				drag and
+				drag.moves_pivot
+			)
+			or
+			gizmo.HasPivot(entity)
+		then
+			debug_draw.DrawSphere{
+				id = listener_key .. "pivot",
+				position = def.center,
+				radius = def.scale * 0.03,
+				color = Color(1, 1, 1, 1),
+				draw_direct = true,
+				ignore_z = true,
+				translucent = false,
+			}
+		end
+	end
+
+	function gizmo.Draw3D()
+		overlay.lines = {}
+		overlay.texts = {}
+		overlay.time = system.GetElapsedTime()
+
+		if state.gizmo_entity ~= nil and not state.hidden then draw_gizmo() end
+	end
+
+	function gizmo.Draw2D()
+		-- nothing was collected this frame when the 3d pass did not run
+		if system.GetElapsedTime() - overlay.time > 0.25 then return end
+
+		local cam = render3d.GetCamera()
+		render2d.SetTexture(nil)
+
+		for _, line in ipairs(overlay.lines) do
+			local from, to = cam:WorldLineToScreenUnjittered(line.from, line.to)
+
+			if from then
+				local dx, dy = to.x - from.x, to.y - from.y
+				render2d.SetColor(line.color.r, line.color.g, line.color.b, line.color.a)
+				local length = math.sqrt(dx * dx + dy * dy)
+				local angle = math.atan2(dy, dx)
+
+				if line.dash and length > 0 then
+					-- equal dashes and gaps, starting and ending on a dash
+					local count = math.max(math.floor(length / (line.dash * 2)), 1)
+					local step = length / (count * 2 + 1)
+
+					for i = 0, count do
+						local t = i * 2 * step / length
+						render2d.DrawRectf(from.x + dx * t, from.y + dy * t, step, line.width, angle, 0, line.width / 2)
+					end
+				else
+					render2d.DrawRectf(from.x, from.y, length, line.width, angle, 0, line.width / 2)
+				end
+			end
+		end
+
+		for _, text in ipairs(overlay.texts) do
+			local screen = text.screen or cam:WorldPositionToScreenUnjittered(text.position, nil, nil, true)
+
+			if screen then
+				-- the block is placed by its top left corner and its width is only known after drawing
+				local width = #text.text * 6.5
+				debug_draw.DrawTextBlock(
+					{text.text},
+					screen.x + (text.x or 0) - width * 0.5,
+					screen.y + (text.y or 0) - 7,
+					{padding = 5, background_alpha = 0.6}
+				)
+			end
+		end
+	end
 end
 
 local function handle_gizmo_mouse_input(button, press)
@@ -1695,11 +1512,25 @@ local function handle_gizmo_mouse_input(button, press)
 	if press then
 		if state.hidden or is_ui_hovering() then return end
 
-		local handle = state.hovered_handle or find_hovered_gizmo_handle(state.gizmo_entity)
+		local handle = state.hovered_handle or find_hovered_handle(state.gizmo_entity)
 
 		if not handle then return end
 
-		local drag = begin_gizmo_drag(handle)
+		if input.IsControlDown() and (handle.kind == "move" or handle.kind == "plane") then
+			local now = system.GetElapsedTime()
+
+			-- a second ctrl click puts the pivot back on the entity
+			if now - state.last_pivot_press < PIVOT_RESET_SECONDS then
+				state.last_pivot_press = -math.huge
+				gizmo.ResetPivot(state.gizmo_entity)
+				state.hovered_handle = nil
+				return true
+			end
+
+			state.last_pivot_press = now
+		end
+
+		local drag = gizmo.BeginDrag(handle)
 
 		if not drag then return end
 
@@ -1711,14 +1542,14 @@ local function handle_gizmo_mouse_input(button, press)
 	end
 
 	if state.active_drag then
-		finish_gizmo_drag()
+		gizmo.FinishDrag()
 		return true
 	end
 end
 
 local function update_hovered_handle()
 	if state.active_drag then
-		update_gizmo_drag()
+		gizmo.UpdateDrag()
 		return
 	end
 
@@ -1727,7 +1558,7 @@ local function update_hovered_handle()
 		return
 	end
 
-	state.hovered_handle = find_hovered_gizmo_handle(state.gizmo_entity)
+	state.hovered_handle = find_hovered_handle(state.gizmo_entity)
 end
 
 function gizmo.EnableGizmo(entity)
@@ -1748,9 +1579,15 @@ function gizmo.EnableGizmo(entity)
 
 	state.gizmo_entity = next_entity
 	state.hovered_handle = nil
-	end_drag()
+	gizmo.EndDrag()
 	notify_state_changed()
 	return next_entity
+end
+
+-- every handle of the current gizmo as it would be drawn now: id, kind and world position, for tools and tests
+function gizmo.GetHandles()
+	local def = get_gizmo_definition(state.gizmo_entity)
+	return def and build_handles(def) or {}
 end
 
 function gizmo.SetHidden(hidden)
@@ -1762,22 +1599,71 @@ function gizmo.DisableGizmo()
 	return gizmo.EnableGizmo(nil)
 end
 
-function gizmo.SetMode(mode)
-	if mode ~= "move" and mode ~= "rotate" and mode ~= "scale" and mode ~= "combined" then
-		return state.mode
-	end
-
-	if state.mode == mode then return state.mode end
-
-	state.mode = mode
-	state.hovered_handle = nil
-	end_drag()
-	notify_state_changed()
-	return state.mode
+function gizmo.GetFeatureNames()
+	return FEATURES
 end
 
+function gizmo.GetFeatures()
+	local features = {}
+
+	for _, name in ipairs(FEATURES) do
+		features[name] = state.features[name]
+	end
+
+	return features
+end
+
+function gizmo.GetFeature(name)
+	return state.features[name] == true
+end
+
+function gizmo.SetFeature(name, enabled)
+	if state.features[name] == nil then return false end
+
+	enabled = enabled == true
+
+	if state.features[name] == enabled then return enabled end
+
+	state.features[name] = enabled
+	state.hovered_handle = nil
+	gizmo.EndDrag()
+	notify_state_changed()
+	return enabled
+end
+
+-- a mode is a preset of features: move, rotate, scale or combined (all of them)
+function gizmo.SetMode(mode)
+	local preset = MODE_PRESETS[mode]
+
+	if not preset or gizmo.GetMode() == mode then return gizmo.GetMode() end
+
+	for _, name in ipairs(FEATURES) do
+		state.features[name] = preset[name] == true
+	end
+
+	state.hovered_handle = nil
+	gizmo.EndDrag()
+	notify_state_changed()
+	return mode
+end
+
+-- the preset the enabled features add up to, or "custom"
 function gizmo.GetMode()
-	return state.mode
+	for mode, preset in pairs(MODE_PRESETS) do
+		local matches = true
+
+		for _, name in ipairs(FEATURES) do
+			if state.features[name] ~= (preset[name] == true) then
+				matches = false
+
+				break
+			end
+		end
+
+		if matches then return mode end
+	end
+
+	return "custom"
 end
 
 function gizmo.SetSpace(space)
@@ -1787,7 +1673,7 @@ function gizmo.SetSpace(space)
 
 	state.space = space
 	state.hovered_handle = nil
-	end_drag()
+	gizmo.EndDrag()
 	notify_state_changed()
 	return state.space
 end
@@ -1798,7 +1684,8 @@ end
 
 function gizmo.GetStatus()
 	return {
-		mode = state.mode,
+		mode = gizmo.GetMode(),
+		features = gizmo.GetFeatures(),
 		space = state.space,
 		hovered_handle = state.hovered_handle,
 		active_drag = state.active_drag,
@@ -1816,7 +1703,7 @@ function gizmo.Clear(owner)
 
 	state.gizmo_entity = nil
 	state.hovered_handle = nil
-	end_drag()
+	gizmo.EndDrag()
 	brush_editor.SetEntity(nil)
 	terrain_editor.SetEntity(nil)
 
@@ -1828,7 +1715,8 @@ function gizmo.Clear(owner)
 	notify_state_changed()
 end
 
-event.AddListener("Draw3DForwardOverlay", listener_key, draw_overlay)
+event.AddListener("Draw3DForwardOverlay", listener_key, gizmo.Draw3D)
+event.AddListener("Draw2D", listener_key .. "_2d", gizmo.Draw2D)
 event.AddListener("Update", listener_key .. "_update", update_hovered_handle)
 
 event.AddListener(
