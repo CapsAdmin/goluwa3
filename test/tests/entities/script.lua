@@ -219,6 +219,25 @@ T.Test("Properties of the component show up on the script and persist in Values"
 	roots[1]:Remove()
 end)
 
+T.Test("A hidden property of a script gets its value and is not listed", function()
+	local source = component(
+		"test_script_hidden",
+		[[
+		META:StartStorable()
+		META:GetSet("Secret", nil, {type = "table", Hidden = true})
+		META:GetSet("Shown", 1)
+		META:EndStorable()
+	]]
+	)
+	local entity = Entity.New{transform = {}, script = {Source = source, Values = {Secret = {a = 1}, Shown = 2}}}
+	T(entity.test_script_hidden:GetSecret().a)["=="](1)
+	T(entity.test_script_hidden:GetShown())["=="](2)
+	local rows = entity.script:GetDynamicProperties()
+	T(#rows)["=="](1)
+	T(rows[1].var_name)["=="]("Shown")
+	entity:Remove()
+end)
+
 T.Test("Scripts with the same source share one class until the last is gone", function()
 	local source = component("test_script_shared", "function META:Hello() return 1 end")
 	local a = Entity.New{script = {Source = source}}

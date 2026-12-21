@@ -95,7 +95,7 @@ local function acquire_class(source, name)
 	local properties = {}
 
 	for _, info in pairs(meta.objects_variables or {}) do
-		if not info.Hidden then properties[#properties + 1] = info end
+		properties[#properties + 1] = info
 	end
 
 	table.sort(properties, function(a, b)
@@ -285,6 +285,9 @@ do
 		if not self.instance then return out end
 
 		for _, info in ipairs(self.class.properties) do
+			-- a hidden property still gets its value (ApplyValues), it is only not listed
+			if info.Hidden then goto continue end
+
 			local row = {}
 
 			for key, value in pairs(info) do
@@ -310,6 +313,8 @@ do
 			end
 
 			out[#out + 1] = row
+
+			::continue::
 		end
 
 		return out
