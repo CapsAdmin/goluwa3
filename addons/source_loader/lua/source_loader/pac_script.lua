@@ -10,6 +10,11 @@ local META = objects.CreateTemplate("pac_part")
 META:StartStorable()
 -- the prefab node of the part this one faces, and the part's own angles, which pac3 adds to the facing
 META:GetSet("AimTarget", "")
+-- what the part faces: the AimTarget part, the viewer's camera, where the wearer is looking (its eyes component's
+-- look target, straight ahead without one), or the nearest other character
+META:GetSet("AimAt", "part", {enums = {"part", "viewer", "look", "nearest"}})
+-- "yaw" or "pitch" turns the part only that way
+META:GetSet("AimAxis", "all", {enums = {"all", "yaw", "pitch"}})
 META:GetSet("AimPitch", 0)
 META:GetSet("AimYaw", 0)
 META:GetSet("AimRoll", 0)
@@ -62,6 +67,17 @@ local function find_node(entity, id)
 	end
 end
 
+-- the wearer is what the outfit's prefab is on
+local function find_wearer(entity)
+	local top = entity
+
+	while top:GetParent():IsValid() and top:GetParent().prefab_node do
+		top = top:GetParent()
+	end
+
+	return top:GetParent():IsValid() and top:GetParent() or top
+end
+
 function META:UpdateJiggle(dt)
 	local transform = self.Owner.transform
 	self.held = self.held or transform:GetPosition():Copy()
@@ -90,22 +106,81 @@ function META:UpdateJiggle(dt)
 	transform:SetPosition(transform:WorldToLocalPosition(self.position))
 end
 
-function META:UpdateAim()
+-- the point in the world the part faces, nil when there is none
+function META:GetAimPosition(from)
+	local at = self.AimAt
+
+	if at == "viewer" then
+		return import("goluwa/render3d/render3d.lua").GetCamera():GetPosition()
+	elseif at == "look" then
+		self.wearer = self.wearer or find_wearer(self.Owner)
+		local eyes = self.wearer.eyes
+		local position = eyes and eyes:GetLookPosition()
+
+		if position then return position end
+
+		-- straight ahead, level with the part
+		local matrix = self.wearer.transform:GetWorldMatrix()
+		local forward = Vec3(-matrix.m20, -matrix.m21, -matrix.m22):GetNormalized()
+		return from + forward * (100 * units.meters)
+	elseif at == "nearest" then
+		self.wearer = self.wearer or find_wearer(self.Owner)
+		local Eyes = import("goluwa/entities/components/eyes.lua")
+		local found = {}
+		local count = 0
+
+		for _, source in ipairs(Eyes.TargetSources) do
+			count = source(found, count)
+		end
+
+		local best, best_distance
+
+		for i = 1, count do
+			local entity = found[i]
+
+			if entity ~= self.wearer and entity:IsValid() then
+				local position = Eyes.GetTargetPosition(entity)
+				local distance = (position - from):GetLength()
+
+				if not best_distance or distance < best_distance then
+					best, best_distance = position, distance
+				end
+			end
+		end
+
+		return best
+	end
+
 	if not (self.target and self.target:IsValid()) then
 		self.target = find_node(self.Owner, self.AimTarget)
 
 		if not self.target then return end
 	end
 
+	return self.target.transform:GetWorldPosition()
+end
+
+function META:UpdateAim()
 	local transform = self.Owner.transform
 	local from = transform:GetWorldPosition()
-	local direction = units.PositionFromEngine(self.target.transform:GetWorldPosition() - from)
+	local to = self:GetAimPosition(from)
+
+	if not to then return end
+
+	local direction = units.PositionFromEngine(to - from)
 	local flat = math.sqrt(direction.x * direction.x + direction.y * direction.y)
 
 	if flat < 1e-6 and math.abs(direction.z) < 1e-6 then return end
 
 	local pitch = math.deg(math.atan2(-direction.z, flat))
 	local yaw = math.deg(math.atan2(direction.y, direction.x))
+
+	if self.AimAxis == "yaw" then
+		pitch = 0
+	elseif self.AimAxis == "pitch" then
+		yaw = 0
+	end
+
 	local world = Matrix44():Identity()
 	world:SetRotation(units.AnglesToEngine(self.AimPitch + pitch, self.AimYaw + yaw, self.AimRoll))
 	world.m30, world.m31, world.m32 = from.x, from.y, from.z
@@ -294,7 +369,7 @@ function META:UpdateProxies(dt)
 	end
 
 	if angles then
-		if self.AimTarget ~= "" then
+		if self.AimTarget ~= "" or self.AimAt ~= "part" then
 			self.AimPitch, self.AimYaw, self.AimRoll = angles[1], angles[2], angles[3]
 		else
 			transform:SetRotation(units.AnglesToEngine(angles[1], angles[2], angles[3]))
@@ -314,7 +389,7 @@ function META:OnLateUpdate(dt)
 
 	if self.Jiggle then self:UpdateJiggle(dt) end
 
-	if self.AimTarget ~= "" then self:UpdateAim() end
+	if self.AimTarget ~= "" or self.AimAt ~= "part" then self:UpdateAim() end
 end
 
 return META:Register()

@@ -49,6 +49,15 @@ function Eyes.GetTargetPosition(entity)
 	return entity.transform:GetWorldPosition() + up_offset
 end
 
+-- where the eyes are looking, in the world: the LookTarget, or what AutoLook found. nil when at nothing
+function Eyes:GetLookPosition()
+	if self.LookTarget then return self.LookTarget end
+
+	if self.auto_target and self.auto_target:IsValid() then
+		return Eyes.GetTargetPosition(self.auto_target)
+	end
+end
+
 function Eyes:Initialize()
 	self.blink_time = nil
 	self.clock = 0

@@ -664,10 +664,32 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 				values.JiggleStopRadius = part.StopRadius or 0
 			end
 
-			if part.AimPartName and part.AimPartName ~= "" then
+			-- pac3 has names for things to face that are not parts, and EyeAngles faces where the wearer looks
+			local aim_name = part.AimPartName or ""
+			local aim_at, aim_axis
+
+			if aim_name:find("LOCALEYES_YAW", 1, true) then
+				aim_at, aim_axis = "viewer", "yaw"
+			elseif aim_name:find("LOCALEYES_PITCH", 1, true) then
+				aim_at, aim_axis = "viewer", "pitch"
+			elseif aim_name:find("LOCALEYES", 1, true) or aim_name:find("PLAYEREYES", 1, true) then
+				aim_at = "viewer"
+			elseif aim_name:find("NEAREST_LIFE_YAW", 1, true) then
+				aim_at, aim_axis = "nearest", "yaw"
+			elseif aim_name:find("NEAREST_LIFE", 1, true) then
+				aim_at = "nearest"
+			elseif aim_name == "" and part.EyeAngles then
+				aim_at = "look"
+			end
+
+			if aim_name ~= "" or aim_at then
 				local angles = part.Angles
 				values.AimPitch, values.AimYaw, values.AimRoll = angles and angles.p or 0, angles and angles.y or 0, angles and angles.r or 0
-				list.insert(state.aims, {values = values, node = child, name = part.AimPartName})
+				values.AimAt, values.AimAxis = aim_at, aim_axis
+
+				if not aim_at then
+					list.insert(state.aims, {values = values, node = child, name = aim_name, look = part.EyeAngles})
+				end
 			end
 
 			-- its proxy parts set its angles and position from an expression. Those on its offsets go on the
@@ -1228,10 +1250,12 @@ function pac_outfit.ToRecords(data, options)
 		end
 	end
 
-	-- a part that aims at a part that is not there, or at the viewer, keeps its own angles
+	-- a part that aims at a part that is not there keeps its own angles, or looks where the wearer does
 	for _, aim in ipairs(state.aims) do
 		local target = find_named_part(state, aim.node, aim.name)
 		aim.values.AimTarget = target and state.node_guids[target] or nil
+
+		if not target and aim.look then aim.values.AimAt = "look" end
 	end
 
 	local function get_bone_transforms(model)
