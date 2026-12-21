@@ -217,6 +217,7 @@ end
 
 local load_skeleton
 local get_root_offset
+local get_single_bone
 local rebase_to_default_pose
 local get_solid_frames
 local add_animations
@@ -1115,6 +1116,23 @@ do
 
 		return rotation, position
 	end
+	get_single_bone = function(path)
+		local main = open_source(path)
+
+		if main.header.bone_count ~= 1 then return end
+
+		local o = ffi.cast(F32, main.bones)
+		local position = Vec3(-o[1] * SCALE, o[2] * SCALE, -o[0] * SCALE)
+		local rotation = Quat(-o[13], o[14], -o[12], o[15])
+		local moved_rotation, moved_position = get_root_offset(path)
+
+		if moved_rotation then
+			return moved_rotation * rotation,
+			moved_rotation:VecMul(position) + moved_position
+		end
+
+		return rotation, position
+	end
 end
 
 local copy_array
@@ -1516,6 +1534,12 @@ mdl_decoder.AddAnimations = add_donor_animations
 
 function mdl_decoder.LoadSkeleton(path)
 	return load_skeleton(path, {})
+end
+
+-- the rotation and position, in the model as it is drawn, of the bone of a model that has only one; nothing for
+-- a model with more (LoadSkeleton has those). Such a model is not skinned, but its bone still has its own axes
+function mdl_decoder.GetSingleBone(path)
+	return get_single_bone(path)
 end
 
 function mdl_decoder.Gather(path, full_path)

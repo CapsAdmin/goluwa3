@@ -185,6 +185,29 @@ do
 		return pac_outfit.GetBoneName(friendly)
 	end
 
+	-- the rotation and position of the one bone of a Source model that has no more, when it is turned or moved
+	function pac_outfit.FindSingleBone(path)
+		if not path:ends_with(".mdl") then return end
+
+		local key = path .. " single"
+
+		if cache[key] == nil then
+			local mdl = import("addons/source_loader/lua/model_decoders/mdl.lua")
+			local ok, rotation, position = pcall(mdl.GetSingleBone, (path:gsub("%.mdl$", "")))
+			cache[key] = ok and
+				rotation and
+				(
+					math.abs(rotation.w) < 0.9999 or
+					position:GetLength() > 1e-6
+				)
+				and
+				{rotation, position} or
+				false
+		end
+
+		if cache[key] then return cache[key][1], cache[key][2] end
+	end
+
 	function get_turned_roots(path)
 		if not path:ends_with(".mdl") then return false end
 
@@ -193,6 +216,9 @@ do
 		return cache[path]
 	end
 end
+
+-- how the one bone of a TF2 item sits in the model as Garry's Mod draws it: at the origin, its first axis up
+local ITEM_BONE_ROTATION = Quat(0.5, 0.5, 0.5, 0.5)
 
 local function get_scale(part)
 	local scale = part.Scale and units.ScaleToEngine(vector(part.Scale)) or Vec3(1, 1, 1)
@@ -347,6 +373,9 @@ do
 	end
 end
 
+-- the path a model is given to be drawn with a material made of definition (see pac_material.lua)
+pac_outfit.AddMaterial = import("lua/source_loader/pac_material.lua").Add
+
 -- frame_guid is where children of the parent part live, model_guid the model whose bones they can be on, if there
 -- is one: the parent's, or the wearer's for parts that are not under a model. default_bone is the bone a part
 -- that names none is on, which pac3 has as the head of the wearer
@@ -418,6 +447,7 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 				end
 
 				local model_path = part.Model or DEFAULT_MODEL
+				local moved_item = false
 				local model
 
 				if model_path:find("^https?://") then
@@ -427,7 +457,9 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 
 					if model_path == "" then list.insert(state.missing, url) end
 				else
-					model_path = pac_outfit.FindMovedPath(model_path:lower())
+					local asked = model_path:lower()
+					model_path = pac_outfit.FindMovedPath(asked)
+					moved_item = model_path ~= asked and asked:find("^models/player/items/") ~= nil
 				end
 
 				if model_path ~= "" and (part.Size or 1) ~= 0 then
@@ -458,6 +490,23 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 						scale = Vec3(1, 1, 1)
 					end
 
+					-- a model with one bone is not skinned: it is sized on two nodes instead, the outer one turned
+					-- like the bone and sized, the inner one turning the model back
+					local bone_rotation, bone_position
+
+					if (state.bone_scale or moved_item) and not part.BoneMerge and not bone_scales then
+						bone_rotation, bone_position = pac_outfit.FindSingleBone(model_path:lower())
+					end
+
+					-- where the outer node puts that bone: where the model has it or, for a TF2 item that stands
+					-- in for one that moved, where the old items had theirs: at the model's origin, pointing up.
+					-- The item that moved can be made another way round than the one the outfit was built on
+					local holder_rotation, holder_position = bone_rotation, bone_position
+
+					if bone_rotation and moved_item then
+						holder_rotation, holder_position = ITEM_BONE_ROTATION, Vec3()
+					end
+
 					-- its bone parts size the bones of this model
 					state.bone_scales[guid .. "_model"] = bone_scales or {}
 					state.model_paths[guid .. "_model"] = model_path:lower()
@@ -468,7 +517,26 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 						local sub_part = sub.self
 
 						if sub_part.ClassName == "clip" then
-							list.insert(planes, get_clip_plane(sub_part, scale, turn and OBJ_ROTATION_INVERSE))
+							local plane = get_clip_plane(
+								sub_part,
+								bone_rotation and Vec3(1, 1, 1) or scale,
+								turn and OBJ_ROTATION_INVERSE
+							)
+
+							if bone_rotation then
+								-- the plane is taken from where the model's children live into the model's mesh,
+								-- through the sizing along the bone's axes from where the bone is
+								local normal = Vec3(plane[1], plane[2], plane[3])
+								local sized = bone_rotation:VecMul(holder_rotation:GetConjugated():VecMul(normal) * scale)
+								plane = {
+									sized.x,
+									sized.y,
+									sized.z,
+									plane[4] - normal:GetDot(holder_position) + sized:GetDot(bone_position),
+								}
+							end
+
+							list.insert(planes, plane)
 						elseif sub_part.ClassName == "animation" and sub_part.SequenceName then
 							animator = {
 								Sequence = sub_part.SequenceName,
@@ -483,19 +551,46 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 						Skin = part.Skin or 0,
 						ClipPlanes = planes[1] and planes or nil,
 					}
+					-- the model is drawn with the material part it names or, when it names none, a material part
+					-- under it
+					local material = state.materials[part.Material]
 
-					-- a material that is a material part of the outfit, or comes from the web, is not converted yet
-					if
-						part.Material and
-						part.Material ~= "" and
-						not state.materials[part.Material] and
-						not part.Material:find("^https?://")
-					then
-						visual.MaterialOverridePath = pac_outfit.FindMovedPath("materials/" .. part.Material:lower() .. ".vmt")
+					if not material and (part.Material or "") == "" then
+						for _, sub in ipairs(child.children or {}) do
+							if sub.self.ClassName == "material" and sub.self.BaseTexture then
+								material = sub.self
+
+								break
+							end
+						end
 					end
 
-					-- of a material part only its colour is used so far, with the model's own colour and brightness
-					local material = state.materials[part.Material]
+					-- of a material part its texture and colour are used, with the model's own colour and
+					-- brightness. A Material that is a web address is a texture too
+					local texture = material and material.BaseTexture or part.Material
+
+					if texture and texture:find("^_?https?://") then
+						local url = texture:gsub("^_", "")
+						texture = state.resolve and state.resolve(url) or ""
+
+						if texture == "" then list.insert(state.missing, url) end
+					elseif material and texture and texture ~= "" then
+						texture = pac_outfit.FindMovedPath("materials/" .. texture:lower() .. ".vtf")
+
+						if not vfs.IsFile(texture) then texture = "" end
+					elseif not material and texture and texture ~= "" then
+						visual.MaterialOverridePath = pac_outfit.FindMovedPath("materials/" .. texture:lower() .. ".vmt")
+						texture = ""
+					end
+
+					if texture and texture ~= "" then
+						visual.MaterialOverridePath = pac_outfit.AddMaterial{
+							Texture = texture,
+							-- pac3 draws a model that is not fully opaque with its texture's alpha
+							AlphaTest = (part.Alpha or 1) < 1 or part.Translucent == true,
+						}
+					end
+
 					local shade = material and material.Color
 
 					if part.Color or part.Alpha or part.Brightness or shade then
@@ -515,14 +610,34 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 					-- a bone merged model takes the bones of the model it is on: it sits where that model does,
 					-- whatever the part's own place and size
 					local merged = part.BoneMerge and model_guid
+					local holder = frame
+					local transform = {Scale = scale, Rotation = turn}
+
+					if bone_rotation and not merged then
+						holder = guid .. "_scale"
+						list.insert(
+							state.records,
+							{
+								guid = holder,
+								parent = frame,
+								properties = {Name = name .. " scale"},
+								components = {
+									transform = {Position = holder_position, Rotation = holder_rotation, Scale = scale},
+								},
+							}
+						)
+						local back = bone_rotation:GetConjugated()
+						transform = {Rotation = back, Position = back:VecMul(bone_position) * -1}
+					end
+
 					list.insert(
 						state.records,
 						{
 							guid = model,
-							parent = merged or frame,
+							parent = merged or holder,
 							properties = {Name = name .. " model"},
 							components = {
-								transform = merged and {} or {Scale = scale, Rotation = turn},
+								transform = merged and {} or transform,
 								visual = visual,
 								animator = animator or {Playing = false},
 								bone_pose = {BoneScales = state.bone_scales[model]},
