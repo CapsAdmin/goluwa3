@@ -74,6 +74,21 @@ function Animator:SetSequence(name)
 	self.clip_dirty = true
 end
 
+-- at rest the rig is in its bind pose and no sequence plays, until it is turned off again
+function Animator:SetRest(rest)
+	rest = rest or false
+
+	if self.rest == rest then return end
+
+	self.rest = rest
+	self.clip_dirty = true
+	self.dirty = true
+end
+
+function Animator:IsRest()
+	return self.rest or false
+end
+
 function Animator:SetPlaying(playing)
 	objects.CommitProperty(self, "Playing", playing)
 	self.dirty = true
@@ -439,9 +454,9 @@ function Animator:ResolveClip()
 	local seek_time = self.seek_time
 	self.seek_time = nil
 	local skeleton = self.skeleton
-	local clip = skeleton:GetClip(self.Sequence)
+	local clip = not self.rest and skeleton:GetClip(self.Sequence) or nil
 
-	if self.Sequence == "" and not clip then
+	if self.Sequence == "" and not clip and not self.rest then
 		for _, candidate in ipairs(skeleton.Clips) do
 			if candidate.Name:lower():find("idle", 1, true) then
 				clip = candidate
@@ -460,7 +475,9 @@ function Animator:ResolveClip()
 	if self.clip then
 		self.time = seek_time or 0
 
-		if self.BlendTime > 0 then
+		if not clip then
+			self.fade = nil
+		elseif self.BlendTime > 0 then
 			self.fade_pose:Copy(self.pose)
 			self.fade = 0
 		end

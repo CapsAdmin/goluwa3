@@ -57,6 +57,7 @@ Movement hooks moves use, all on `character_movement`:
 - `Drive(position, vertical)` (call every tick) sets the velocity that reaches a body centre in one tick, overriding input.
 - `Push(velocity)` knocks the body (waits out a freeze), `Hang(seconds)` holds a juggle at its apex, `Lunge(direction, distance, delay, duration)` overrides movement over a speed curve.
 - `IgnoreImpacts()` suspends fall and impact damage until the body is back on the ground undriven; drives, melee hits and throws set it. Impact damage measures what physics took from the commanded velocity, so a drive stopping against a wall is not a collision.
+- Rest pose: `character_pose:SetRestPose(true)` (local, not replicated; the editor's `OPTIONS > T-pose` sets it on the local player) stops the drivers: `source_pose` puts its animator at rest (`animator:SetRest`, the bind pose, no sequence, bone overrides cleared) and copies the rig to the armature, `procedural_pose` holds the pose it is in. A limp or knocked out ragdoll is not held.
 - Hitstop: `character_pose:Freeze(seconds, clock)` holds the drawing at the render level (`transform:SetFrozen`, `Rig:SetHeld`) and, with `clock`, the animation time (`pose:GetTimeScale()`, use it instead of `animation_speed`). Npc bodies are held still; a player's body never is, since the owner learns of a freeze a round trip late and would mispredict.
 - `character_pose:PredictAction` starts an action locally and adopts the server's matching one when it arrives, so the owner sees its own swings without the round trip.
 

@@ -67,7 +67,11 @@ function META:OnUpdate(dt)
 
 	self.computed = true
 
-	if not (ragdoll and ragdoll.Limp) then
+	if owner.character_pose.rest and self.posed then
+
+	-- at rest the pose it is in is held
+	elseif not (ragdoll and ragdoll.Limp) then
+		self.posed = true
 		eye_pose.Compute(
 			self.state,
 			self.bones,

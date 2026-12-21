@@ -318,6 +318,16 @@ do
 	end
 end
 
+-- at rest the character stands in its rig's bind pose (the eye body holds the pose it is in) instead of being
+-- animated, which is what an editor wants under the parts it places. Local, not replicated
+function META:SetRestPose(rest)
+	self.rest = rest or false
+end
+
+function META:IsRestPose()
+	return self.rest or false
+end
+
 function META:IsFrozen()
 	return self.freeze > 0
 end

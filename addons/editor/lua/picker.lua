@@ -15,6 +15,8 @@ local Panel = import("goluwa/render2d/ui/panel.lua")
 local desktop = import("goluwa/render2d/ui/desktop.lua")
 local timer = import("goluwa/timer.lua")
 local MenuItem = import("goluwa/render2d/ui/elements/context_menu_item.lua")
+local debug_draw = import("goluwa/debug_draw.lua")
+local Vec3 = import("goluwa/structs/vec3.lua")
 local picker = {}
 picker.include_transient = false
 local nonvisual_candidates = {}
@@ -263,6 +265,7 @@ local MODES = {
 	prefab = {world_only = true, filter = in_prefab, resolve = find_prefab_path},
 	material = {hit = true},
 	texture = {hit = true},
+	bone = {bone = true},
 }
 
 local function open_texture_menu(material)
@@ -405,6 +408,149 @@ local function on_hit_click(button, press)
 	return true
 end
 
+-- bone mode: opts.transform is the transform being attached. The bones and sockets it can hang on are drawn as
+-- dots where it would end up, the one nearest the mouse is named, and a click picks it
+local BONE_PICK_PIXELS = 24
+
+local function find_armature(entity)
+	local parent = entity:GetParent()
+
+	while parent:IsValid() do
+		if parent.armature then return parent.armature end
+
+		parent = parent:GetParent()
+	end
+end
+
+-- the names the transform can attach to with where each puts it in the world, as {Name, Position}
+function picker.GetBonePoints(transform)
+	local points = {}
+	local armature = find_armature(transform.Owner)
+	local parent = transform.Owner:GetParent()
+
+	if not (armature and parent.transform) then return points end
+
+	local parent_world = parent.transform:GetWorldMatrix()
+	local seen = {}
+
+	local function add(name)
+		if seen[name] then return end
+
+		seen[name] = true
+		local bone = armature:GetBoneMatrix(name)
+
+		if not bone then return end
+
+		local x, y, z = bone:GetMultiplied(parent_world):GetTranslation()
+		points[#points + 1] = {Name = name, Position = Vec3(x, y, z)}
+	end
+
+	for _, name in ipairs(armature:GetBoneNames()) do
+		add(name)
+	end
+
+	for _, name in ipairs(armature:GetSocketNames()) do
+		add(name)
+	end
+
+	return points
+end
+
+-- the point nearest the screen position, within reach of it
+function picker.FindBonePoint(points, screen_position, camera, width, height)
+	local best
+	local best_distance = BONE_PICK_PIXELS
+
+	for _, point in ipairs(points) do
+		local screen = camera:WorldPositionToScreen(point.Position, width, height)
+
+		if screen then
+			local distance = (screen - screen_position):GetLength()
+
+			if distance < best_distance then
+				best = point
+				best_distance = distance
+			end
+		end
+	end
+
+	return best
+end
+
+local function is_over_panel()
+	local hovered = not system.GetWindow():GetMouseTrapped() and MouseInput.GetHoveredObject()
+	return hovered and hovered:IsValid() and not desktop.IsBackdrop(hovered)
+end
+
+local function remove_bone_draws(session)
+	for id in pairs(session.bone_draws) do
+		debug_draw.Remove(id)
+	end
+
+	debug_draw.Remove("editor_bone_name")
+	session.bone_draws = {}
+end
+
+local function update_bones()
+	local transform = session.opts.transform
+
+	if not (transform:IsValid() and transform.Owner:IsValid()) then
+		return picker.Stop()
+	end
+
+	local camera = render3d.GetCamera()
+	local width, height = render2d.GetSize()
+	local points = picker.GetBonePoints(transform)
+	local hovered = not is_over_panel() and
+		picker.FindBonePoint(points, picker.GetPickPosition(), camera, width, height) or
+		nil
+	local current = transform:GetAttachment()
+	local origin = camera:GetPosition()
+	remove_bone_draws(session)
+	session.bone_hovered = hovered and hovered.Name or nil
+
+	for _, point in ipairs(points) do
+		local id = "editor_bone_" .. point.Name
+		local is_hovered = point == hovered
+		session.bone_draws[id] = true
+		debug_draw.DrawSphere{
+			id = id,
+			position = point.Position,
+			radius = (point.Position - origin):GetLength() * (is_hovered and 0.012 or 0.007),
+			color = is_hovered and
+				{0.45, 1.0, 0.45, 0.9} or
+				point.Name == current and
+				{1.0, 0.8, 0.3, 0.9} or
+				{0.8, 0.9, 1.0, 0.5},
+			ignore_z = true,
+			time = 1,
+		}
+	end
+
+	if hovered then
+		debug_draw.DrawText{
+			id = "editor_bone_name",
+			position = hovered.Position,
+			text = hovered.Name,
+			offset = Vec2(16, -8),
+			time = 1,
+		}
+	end
+end
+
+local function on_bone_click(button, press)
+	if button ~= "button_1" or not press then return end
+
+	if is_over_panel() then return end
+
+	local name = session.bone_hovered
+
+	if name then session.opts.on_pick(name) end
+
+	picker.Stop()
+	return true
+end
+
 function picker.Start(opts)
 	if session then return end
 
@@ -428,7 +574,17 @@ function picker.Start(opts)
 		end
 	end)
 
-	if config.hit then
+	if config.bone then
+		local mine = session
+		session.bone_draws = {}
+		session.remove_events = {
+			event.AddListener("Update", "picker", update_bones),
+			event.AddListener("MouseInput", "picker", on_bone_click, {priority = math.huge}),
+			function()
+				remove_bone_draws(mine)
+			end,
+		}
+	elseif config.hit then
 		session.remove_events = {
 			event.AddListener("MouseInput", "picker", on_hit_click, {priority = math.huge}),
 		}
@@ -445,8 +601,6 @@ end
 function picker.IsActive()
 	return session ~= nil
 end
-
-local debug_draw = import("goluwa/debug_draw.lua")
 
 function picker.Update(dt)
 	do

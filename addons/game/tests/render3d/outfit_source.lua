@@ -78,6 +78,27 @@ T.Test3D("the source outfit animates a gmod player model from the movement of th
 	T(model.source_pose.sprinting)["=="](true)
 	T(animator:GetSpeed())[">"](1.3)
 	T(animator:GetSpeed())["<"](1.7)
+
+	-- at rest the rig stands in its bind pose whatever the player does, and animates again after
+	local function rest_hand()
+		animator:Animate(1 / 60)
+		step(1, Vec3(0, 0, -7.62))
+		local hand = player.player_avatar.armature:GetBoneMatrix("hand_r")
+		return Vec3(hand.m30, hand.m31, hand.m32)
+	end
+
+	player.character_pose:SetRestPose(true)
+	step(1, Vec3(0, 0, -7.62))
+	T(animator:IsRest())["=="](true)
+	local hand = rest_hand()
+	T(animator.clip)["=="](nil)
+	T((rest_hand() - hand):GetLength())["<"](1e-5)
+	player.character_pose:SetRestPose(false)
+	step(1, Vec3(0, 0, -7.62))
+	T(animator:IsRest())["=="](false)
+	animator:Animate(1 / 60)
+	T(animator.clip ~= nil)["=="](true)
+	T(animator:GetSequence())["=="]("run_all_02")
 	local restarts = 0
 	local restart = animator.Restart
 	animator.Restart = function(...)

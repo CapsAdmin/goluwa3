@@ -35,6 +35,8 @@ local scene = import("goluwa/entities/scene.lua")
 local scene_export = import("goluwa/render3d/tools/scene_export.lua")
 local prefab = import("goluwa/entities/prefab.lua")
 local prefab_tools = import("lua/prefab_tools.lua")
+local part_presets = import("lua/part_presets.lua")
+local players = import("goluwa/network/players.lua")
 local network = import("goluwa/network/network.lua")
 local scene_sync = import("goluwa/network/scene_sync.lua")
 local name_prompt = import("lua/name_prompt.lua")
@@ -60,6 +62,12 @@ local NEARBY_SETTLE_TIME = 0.3
 local SPAWN_DISTANCE = 200
 local BRUSH_MATERIAL = "dev/dev_measuregeneric01"
 local BRUSH_GRID = 8
+
+-- the local player's pose, which the T-pose option holds still
+local function get_player_pose()
+	local player = players.GetLocal()
+	return player and player:IsValid() and player.character_pose or nil
+end
 
 local function is_hidden(entity, editor_window)
 	if entity == editor_window then return true end
@@ -149,6 +157,17 @@ end
 
 local function can_edit_components(entity)
 	return entity ~= Entity.World and entity ~= Panel.World and not entity:GetSingleton()
+end
+
+local function rest_pose_item(h)
+	return MenuItem{
+		Text = "T-pose" .. (h.f.rest_pose and " (on)" or " (off)"),
+		Icon = "entity",
+		Disabled = not get_player_pose(),
+		OnClick = function()
+			h.set_rest_pose(not h.f.rest_pose)
+		end,
+	}
 end
 
 local function make_menu_items(h)
@@ -337,6 +356,7 @@ local function make_menu_items(h)
 							h.set_transient(not f.transient)
 						end,
 					},
+					rest_pose_item(h),
 					MenuItem{
 						Text = "Show nearby" .. (f.nearby and " (on)" or " (off)"),
 						Icon = "target",
@@ -352,7 +372,39 @@ local function make_menu_items(h)
 	}
 end
 
-local function open_node_menu(node, h)
+-- the parts that can be added under parent, a spacer between categories
+local function add_part_menu(h, parent, owner)
+	return MenuItem{
+		Text = "Add",
+		Icon = "plus",
+		Items = function()
+			local items = {}
+			local category
+
+			for _, preset in ipairs(part_presets.GetList()) do
+				local info = preset.Info
+
+				if category and category ~= info.Category then
+					items[#items + 1] = MenuSpacer{}
+				end
+
+				category = info.Category
+				items[#items + 1] = MenuItem{
+					Text = info.Label or preset.Name,
+					Icon = info.Icon,
+					OnClick = function()
+						h.add_part(preset.Name, parent, owner)
+					end,
+				}
+			end
+
+			return items
+		end,
+	}
+end
+
+-- in_view is a menu opened in the scene instead of on a row of the tree, which also has what belongs to the view
+local function open_node_menu(node, h, in_view)
 	local f = h.f
 
 	if node.OwnerGroup then
@@ -365,13 +417,7 @@ local function open_node_menu(node, h)
 				end,
 			},
 			{
-				MenuItem{
-					Text = "Entity",
-					Icon = "cube",
-					OnClick = function()
-						h.create_child_entity(node.Root, node.Owner)
-					end,
-				},
+				add_part_menu(h, node.Root, node.Owner),
 				MenuItem{
 					Text = "Prefab",
 					Icon = "layers",
@@ -395,6 +441,12 @@ local function open_node_menu(node, h)
 					end,
 				} or
 				nil,
+				in_view and
+				MenuSpacer{} or
+				nil,
+				in_view and
+				rest_pose_item(h) or
+				nil,
 			}
 		)
 		return true
@@ -409,7 +461,7 @@ local function open_node_menu(node, h)
 	local is_edit_root = entity == editing
 	local can_remove = can_edit_components(entity) and not is_edit_root
 
-	if not can_create_shapes and not can_remove then return false end
+	if not can_create_shapes and not can_remove and not in_view then return false end
 
 	local has_above_remove = can_create_shapes
 	Panel.OpenContextMenu(
@@ -481,13 +533,7 @@ local function open_node_menu(node, h)
 			} or
 			nil,
 			can_create_shapes and
-			MenuItem{
-				Text = "Entity",
-				Icon = "cube",
-				OnClick = function()
-					h.create_child_entity(entity)
-				end,
-			} or
+			add_part_menu(h, entity) or
 			nil,
 			can_create_shapes and
 			MenuItem{
@@ -579,6 +625,12 @@ local function open_node_menu(node, h)
 					end
 				end,
 			} or
+			nil,
+			in_view and
+			MenuSpacer{} or
+			nil,
+			in_view and
+			rest_pose_item(h) or
 			nil,
 		}
 	)
@@ -784,10 +836,27 @@ local Editor = react.Component(
 					h.set_selected_target(entity)
 				end
 
-				function h.create_child_entity(parent_entity, owner)
-					local entity = Entity.New{Name = "entity", Transient = false}
-					entity:AddComponent("transform")
-					h.add_child_entity(entity, parent_entity, owner, "entity")
+				-- adds a part under the entity, after picking its asset when it wants one. It goes on the head of the
+				-- character it is on or at the entity's origin, and in front of the camera directly under the world
+				function h.add_part(name, parent_entity, owner)
+					local info = prefab.Get(name).info
+
+					local function add(asset)
+						local entity = part_presets.Create(name, parent_entity, asset)
+
+						if owner then entity:SetOwnedBy(owner) end
+
+						if parent_entity == Entity.World or not parent_entity.transform then
+							entity.transform:SetPosition(get_spawn_position())
+						end
+
+						editor_history.RecordCreate("add " .. entity:GetName(), entity)
+						h.set_selected_target(entity)
+					end
+
+					if not info.Pick then return add() end
+
+					picker.PickAsset(info.Pick.Category, nil, add)
 				end
 
 				function h.pick_child_prefab(parent_entity, owner)
@@ -1025,6 +1094,26 @@ local Editor = react.Component(
 					return open_node_menu(node, h)
 				end
 
+				-- a right click in the scene opens the menu of what is selected, as its row in the tree would, or
+				-- the world's with nothing selected
+				function h.open_viewport_menu()
+					local entity = tree.current:GetSelectedEntity()
+
+					if entity and entity:IsValid() then
+						return open_node_menu({Entity = entity}, h, true)
+					end
+
+					return open_node_menu({OwnerGroup = true, Root = Entity.World}, h, true)
+				end
+
+				-- the local player stands still in its rest pose while parts are placed on it
+				function h.set_rest_pose(value)
+					local pose = get_player_pose()
+					f.rest_pose = value and pose ~= nil
+
+					if pose then pose:SetRestPose(f.rest_pose) end
+				end
+
 				function h.on_category_menu(_, name, entity)
 					if not entity.component_list or not can_edit_components(entity) then return end
 
@@ -1164,6 +1253,8 @@ local Editor = react.Component(
 			{sync}
 		)
 		react.UseEvent("EditorSelect", |target|->h.set_selected_target(target))
+		-- the player is let out of its rest pose when the editor goes away
+		react.UseEffect(||->||->h.set_rest_pose(false), {})
 		react.UseEvent("PrefabInputsChanged", ||->sync_properties(|n|->n + 1))
 		react.UseEvent(
 			"EntityTreeReparent",
@@ -1220,6 +1311,23 @@ local Editor = react.Component(
 						if center then camera.LookAt(center) end
 					else
 						f.orbit_press = now
+					end
+
+					return
+				end
+
+				if button == "button_2" then
+					local mouse_pos = system.GetWindow():GetMousePosition()
+
+					if press then
+						f.viewport_menu_press = h.can_pick_in_viewport() and mouse_pos:Copy() or nil
+					else
+						local pressed_at = f.viewport_menu_press
+						f.viewport_menu_press = nil
+
+						if pressed_at and (mouse_pos - pressed_at):GetLength() <= 4 then
+							h.open_viewport_menu()
+						end
 					end
 
 					return

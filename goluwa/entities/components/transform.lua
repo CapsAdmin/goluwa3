@@ -97,6 +97,7 @@ META:GetSet(
 	"root",
 	{
 		callback = "InvalidateMatrices",
+		pick = "bone",
 		get_enums = function(self)
 			local armature = find_armature(self.Owner)
 			local names = {"root"}

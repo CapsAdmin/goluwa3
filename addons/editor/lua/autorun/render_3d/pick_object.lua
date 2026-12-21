@@ -14,5 +14,9 @@ event.AddListener("PickObject", "picker", function(what, callback, options)
 		end)
 	elseif what == "asset" then
 		picker.PickAsset(options.category, options.path, callback)
+	elseif what == "bone" then
+		if picker.IsActive() then picker.Stop() end
+
+		picker.Start{mode = "bone", transform = options.target, on_pick = callback}
 	end
 end)

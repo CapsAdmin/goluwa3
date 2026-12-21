@@ -1651,6 +1651,32 @@ do
 			end
 		end
 
+		-- a property that can be picked in the scene (info.pick names what, a bone for example) gets a button for it.
+		-- The pick sets it like an edit from outside the row, so the row follows
+		if info.pick then
+			node.RowButtons = {
+				{
+					Icon = "target",
+					Tooltip = "pick in the scene",
+					OnClick = function()
+						event.Call(
+							"PickObject",
+							info.pick,
+							function(value)
+								local old_value = get_value()
+
+								if old_value == value then return end
+
+								set_target_property(target, info, value)
+								editor.OnPropertyEdited(target, info, old_value, get_value(), set_target_property)
+							end,
+							{target = target}
+						)
+					end,
+				},
+			}
+		end
+
 		if node_type == "enum" and enums then
 			node.Options = {}
 

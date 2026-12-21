@@ -1148,6 +1148,21 @@ function META:UpdateCreatureLegs(rig, pose, dt)
 	rig:Compute()
 end
 
+-- puts the host's armature where the rig's bones are
+local function copy_to_armature(rig, host)
+	local scale = character_scale.Get(host)
+
+	for name in pairs(biped.SourceBones) do
+		if biped.HasBone(rig, name) then
+			aim_pose.CopyMatrix(armature_bone, biped.GetBone(rig, name))
+			armature_bone.m30 = armature_bone.m30 * scale
+			armature_bone.m31 = armature_bone.m31 * scale
+			armature_bone.m32 = armature_bone.m32 * scale
+			host.armature:SetBone(name, armature_bone, "model")
+		end
+	end
+end
+
 function META:OnUpdate(dt)
 	local owner = self.Owner
 	local animator = owner.animator
@@ -1166,6 +1181,30 @@ function META:OnUpdate(dt)
 	local pose = self.character.character_pose
 	local ragdoll = self.character.ragdoll
 	local host = self.Mirror and find_ancestor(owner, "armature")
+	-- at rest the rig is left in its bind pose: nothing plays, aims or solves, and the armature follows the rig
+	local rest = pose.rest and
+		not (
+			ragdoll and
+			(
+				ragdoll.Limp or
+				ragdoll.knockout_state or
+				ragdoll:HasLimp()
+			)
+		)
+		or
+		false
+
+	if rest ~= animator:IsRest() then
+		animator:SetRest(rest)
+
+		if rest then rig:ClearBones() end
+	end
+
+	if rest then
+		if host then copy_to_armature(rig, host) end
+
+		return
+	end
 
 	if ragdoll and ragdoll.driven_rig then ragdoll:ClearRig() end
 
@@ -1180,18 +1219,7 @@ function META:OnUpdate(dt)
 		ragdoll:DriveKnockout(rig, animator, dt)
 		animator:Refresh()
 
-		if host then
-			for name in pairs(biped.SourceBones) do
-				if biped.HasBone(rig, name) then
-					aim_pose.CopyMatrix(armature_bone, biped.GetBone(rig, name))
-					local scale = character_scale.Get(host)
-					armature_bone.m30 = armature_bone.m30 * scale
-					armature_bone.m31 = armature_bone.m31 * scale
-					armature_bone.m32 = armature_bone.m32 * scale
-					host.armature:SetBone(name, armature_bone, "model")
-				end
-			end
-		end
+		if host then copy_to_armature(rig, host) end
 	end
 
 	if not (ragdoll and ragdoll.Limp) then
