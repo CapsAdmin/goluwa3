@@ -1370,6 +1370,18 @@ function Visual:GetAABB()
 	return self.AABB
 end
 
+local function is_under_nested_visual(entity, owner)
+	local current = entity:GetParent()
+
+	while current and current:IsValid() and current ~= owner do
+		if current.visual then return true end
+
+		current = current:GetParent()
+	end
+
+	return false
+end
+
 function Visual:RebuildRenderEntries()
 	local entries = {}
 	local lod_entries = {}
@@ -1383,7 +1395,9 @@ function Visual:RebuildRenderEntries()
 	for _, child in ipairs(self.Owner:GetChildrenList()) do
 		local primitive = child.visual_primitive
 
-		if primitive then
+		-- a primitive under a visual of its own further down belongs to that one, which draws it and follows it
+		-- when it moves. Taking it here too would draw it twice, with this copy left behind
+		if primitive and not is_under_nested_visual(child, self.Owner) then
 			local polygon3d = primitive:GetPolygon3D()
 
 			if polygon3d then
