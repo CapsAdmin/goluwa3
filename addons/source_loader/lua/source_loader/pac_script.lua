@@ -52,6 +52,9 @@ META:GetSet(
 		},
 	}
 )
+-- the bone parts of the model this is on that events hide (pac_outfit.GetBonePose): its bone_pose is what they
+-- and the ones that are always there add up to
+META:GetSet("Bones", nil, {type = "table"})
 META:GetSet("Jiggle", false)
 META:GetSet("JiggleSpeed", 1)
 META:GetSet("JiggleStrain", 0.5)
@@ -171,6 +174,35 @@ function META:UpdateEvents()
 			end
 		end
 	end
+end
+
+function META:UpdateBones()
+	local pose = self.Owner.bone_pose
+
+	if not pose then return end
+
+	local pac_event = import("lua/source_loader/pac_event.lua")
+	self.wearer = self.wearer or find_wearer(self.Owner)
+	self.bone_memory = self.bone_memory or {}
+	self.bones_shown = self.bones_shown or {}
+	local state = pac_event.GetState(self.wearer)
+	local changed = false
+
+	for i, part in ipairs(self.Bones.Parts) do
+		self.bone_memory[i] = self.bone_memory[i] or {}
+		local shown = not pac_event.IsHidden(part.Events, state, self.bone_memory[i])
+
+		if shown ~= self.bones_shown[i] then
+			self.bones_shown[i] = shown
+			changed = true
+		end
+	end
+
+	if not changed then return end
+
+	local scales, transforms = import("lua/source_loader/pac_outfit.lua").GetBonePose(self.Bones, self.bones_shown)
+	pose:SetBoneScales(scales)
+	pose:SetBoneTransforms(transforms)
 end
 
 function META:UpdateAnimation(dt)
@@ -492,6 +524,8 @@ function META:OnLateUpdate(dt)
 	dt = dt or 1 / JIGGLE_RATE
 
 	if self.Events then self:UpdateEvents() end
+
+	if self.Bones then self:UpdateBones() end
 
 	if self.Proxies then self:UpdateProxies(dt) end
 

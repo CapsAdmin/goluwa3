@@ -126,6 +126,12 @@ function outfit_pac.Register(name, data, options)
 		model.components.bone_pose = {BoneScales = info.OwnerBoneScales, BoneTransforms = info.OwnerBoneTransforms}
 	end
 
+	-- and the ones under an event do while they are shown
+	if info.OwnerBones then
+		model.components.bone_pose = model.components.bone_pose or {}
+		model.components.script = {Source = pac_outfit.PartScript, Values = {Bones = info.OwnerBones}}
+	end
+
 	-- an animation part that is not under a model holds the wearer in a sequence, or in the stance of a weapon
 	if info.OwnerAnimations[1] then
 		local animations = {}

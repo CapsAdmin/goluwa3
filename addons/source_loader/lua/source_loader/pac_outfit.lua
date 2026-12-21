@@ -345,6 +345,49 @@ end
 
 -- see pac_event.lua
 pac_outfit.DefaultState = pac_event.DefaultState
+-- the source of the script the parts of an outfit run
+pac_outfit.PartScript = PART_SCRIPT
+
+-- the BoneScales and BoneTransforms of a model whose bone parts follow events. bones is {Model = its path,
+-- Scales = bone to {x, y, z} and Moves = bone to {x, y, z, pitch, yaw, roll} of the parts that are always
+-- there, Parts = {{Events, Scales, Moves}} of the ones events hide}, shown[i] is whether Parts[i] is
+function pac_outfit.GetBonePose(bones, shown)
+	local scales, moves = {}, {}
+
+	for bone, scale in pairs(bones.Scales) do
+		scales[bone] = {scale[1], scale[2], scale[3]}
+	end
+
+	for bone, move in pairs(bones.Moves) do
+		moves[bone] = {unpack(move)}
+	end
+
+	for i, part in ipairs(bones.Parts) do
+		if shown[i] then
+			for bone, scale in pairs(part.Scales) do
+				local old = scales[bone] or {1, 1, 1}
+				scales[bone] = {old[1] * scale[1], old[2] * scale[2], old[3] * scale[3]}
+			end
+
+			for bone, move in pairs(part.Moves) do
+				local old = moves[bone] or {0, 0, 0, 0, 0, 0}
+				moves[bone] = {}
+
+				for n = 1, 6 do
+					moves[bone][n] = old[n] + move[n]
+				end
+			end
+		end
+	end
+
+	local transforms = {}
+
+	for bone, move in pairs(moves) do
+		transforms[bone] = pac_outfit.GetBoneMove(bones.Model, bone, unpack(move))
+	end
+
+	return scales, transforms
+end
 
 do
 	local is_met = pac_event.IsMet
@@ -1142,11 +1185,26 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 
 					list.insert(state.owner_animations, animation)
 				end
-			elseif class == "bone" and state.hide == 0 then
+			elseif class == "bone" and state.off_count == 0 then
 				-- a bone part sizes what is skinned to a bone of the model it is under, or of the wearer, and
 				-- moves and turns the bone with what is under it. The parts of one bone add up
 				local target = model_guid or state.wearer
 				local followed = part.FollowPartName
+				-- one that events hide is kept apart with them, and adds to the rest while it is shown
+				local live
+
+				if state.event_stack[1] and target and state.bone_scales[target] then
+					live = {Events = {}, Scales = {}, Moves = {}}
+
+					for _, events in ipairs(state.event_stack) do
+						for _, event in ipairs(events) do
+							list.insert(live.Events, event)
+						end
+					end
+
+					state.bone_live[target] = state.bone_live[target] or {}
+					list.insert(state.bone_live[target], live)
+				end
 
 				if target and not (followed and followed ~= "") then
 					local px, py, pz, pitch, yaw, roll = 0, 0, 0, 0, 0, 0
@@ -1165,8 +1223,9 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 					if px ~= 0 or py ~= 0 or pz ~= 0 or pitch ~= 0 or yaw ~= 0 or roll ~= 0 then
 						local bone = pac_outfit.FindPartBone(state.model_paths[target], part.Bone or "head")
 						state.bone_moves[target] = state.bone_moves[target] or {}
-						local move = state.bone_moves[target][bone] or {0, 0, 0, 0, 0, 0}
-						state.bone_moves[target][bone] = {
+						local moves = live and live.Moves or state.bone_moves[target]
+						local move = moves[bone] or {0, 0, 0, 0, 0, 0}
+						moves[bone] = {
 							move[1] + px,
 							move[2] + py,
 							move[3] + pz,
@@ -1177,7 +1236,7 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 					end
 				end
 
-				local scales = target and state.bone_scales[target]
+				local scales = live and live.Scales or target and state.bone_scales[target]
 				local scale = get_scale(part)
 				-- a bone is not mirrored by a negative size, only what the whole model is
 				scale = Vec3(math.abs(scale.x), math.abs(scale.y), math.abs(scale.z))
@@ -1268,6 +1327,7 @@ function pac_outfit.ToRecords(data, options)
 		follows = {},
 		aims = {},
 		bone_moves = {},
+		bone_live = {},
 		owner_size = 1,
 		node_scales = {},
 	}
@@ -1393,16 +1453,36 @@ function pac_outfit.ToRecords(data, options)
 		return out
 	end
 
+	-- the bone parts of a model that events hide, for the part script on it (pac_outfit.GetBonePose)
+	local function get_live_bones(model)
+		local parts = state.bone_live[model]
+
+		if not parts then return nil end
+
+		return {
+			Model = state.model_paths[model],
+			Scales = state.bone_scales[model] or {},
+			Moves = state.bone_moves[model] or {},
+			Parts = parts,
+		}
+	end
+
 	-- a model none of whose bones are sized, moved or turned needs nothing for it
 	for _, record in ipairs(state.records) do
 		local bone_pose = record.components.bone_pose
 
 		if bone_pose then
 			local transforms = get_bone_transforms(record.guid)
+			local live = get_live_bones(record.guid)
+
+			if live then
+				record.components.script = record.components.script or {Source = PART_SCRIPT, Values = {}}
+				record.components.script.Values.Bones = live
+			end
 
 			if next(transforms) then
 				bone_pose.BoneTransforms = transforms
-			elseif not next(bone_pose.BoneScales) then
+			elseif not next(bone_pose.BoneScales) and not live then
 				record.components.bone_pose = nil
 			end
 		end
@@ -1417,6 +1497,9 @@ function pac_outfit.ToRecords(data, options)
 		OwnerSize = state.owner_size,
 		OwnerBoneScales = options.Model and state.bone_scales[options.Model] or {},
 		OwnerBoneTransforms = options.Model and get_bone_transforms(options.Model) or {},
+		-- the wearer's bone parts that events hide, the Bones value of a part script on its model
+		-- (PartScript), nil without any
+		OwnerBones = options.Model and get_live_bones(options.Model) or nil,
 		-- the animation parts the wearer can be in, in the order of the outfit: {Sequence, Rate, Offset, Min, Max,
 		-- PingPong, Loop, Invert} or {HoldType}, each with the Events that hide it (as on a part's script) if
 		-- any. The last one shown is the one played
