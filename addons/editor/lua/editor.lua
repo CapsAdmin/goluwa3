@@ -1240,6 +1240,11 @@ local Editor = react.Component(
 				-- a press that moved before its release was a camera drag, not a click
 				if not pressed_at or (mouse_pos - pressed_at):GetLength() > 4 then return end
 
+				-- a click beside the brush being edited lets go of its face or points before anything else
+				if not brush_editor.IsHovering() and brush_editor.ClearSelection() then
+					return
+				end
+
 				local target = h.find_viewport_target(mouse_pos)
 
 				if target then

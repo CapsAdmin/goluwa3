@@ -850,6 +850,11 @@ local function build_handles(def)
 		local b = axes[(i + 1) % 3 + 1].direction
 
 		if features.move_axes and (not target or target.move[axis.id]) then
+			-- a part may travel another way than its axis points, the arrow shows where it goes
+			local direction = target and
+				target.move_directions and
+				target.move_directions[axis.id] or
+				direction
 			local right, up = get_perpendiculars(direction)
 			local cone_length = scale * CONE_LENGTH
 			local cone_radius = scale * CONE_RADIUS

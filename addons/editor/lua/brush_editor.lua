@@ -31,11 +31,11 @@ local state = {
 	drag = nil,
 	-- the selected face being dragged by the gizmo
 	face_drag = nil,
-	empty_press = nil,
+	face_press = nil,
 	notice = nil,
 }
 -- what the gizmo is given while a face is selected: an arrow along the face's normal and the rotation arcs
-local face_target = {axes = {}, move = {z = true}, rotate = true}
+local face_target = {axes = {}, move = {z = true}, move_directions = {}, rotate = true}
 
 local function is_ui_hovering()
 	local hovered = MouseInput.GetHoveredObject and MouseInput.GetHoveredObject() or NULL
@@ -303,6 +303,43 @@ local function update_edit_drag(mouse_position)
 	if ok then state.selected_points = moved else refused(reason) end
 end
 
+-- which way the middle of a face goes when its plane is pushed out. The plane moves along its normal, but the
+-- face is the piece of it between the sides around it, and where those lean the face slides along them
+local TRAVEL_PROBE = 1
+
+local function get_face_travel(brush, index, normal)
+	local side = brush.sides[index]
+	local dist = side.dist
+	local from = brush:GetSideCenter(index)
+	local travel
+
+	for _, step in ipairs{TRAVEL_PROBE, -TRAVEL_PROBE} do
+		side.dist = dist + step
+		brush.corners = nil
+
+		if brush:GetSideCorners(index) then
+			travel = (brush:GetSideCenter(index) - from) * (step > 0 and 1 or -1)
+
+			break
+		end
+	end
+
+	side.dist = dist
+	brush.corners = nil
+
+	if not travel then return normal end
+
+	-- GetSideCenter is in the brush's units, a direction needs no more than the difference
+	travel = units.PositionToEngine(from + travel) - units.PositionToEngine(from)
+
+	-- nearly along the face, a small pull of the arrow would move the plane a long way
+	if travel:GetLength() < 1e-6 or travel:GetNormalized():GetDot(normal) < 0.2 then
+		return normal
+	end
+
+	return travel:GetNormalized()
+end
+
 -- the selected face as the gizmo's target: where it is and which way it faces. The other two axes lie in the
 -- face, the first along one of its edges
 local function update_face_target()
@@ -329,6 +366,11 @@ local function update_face_target()
 	face_target.axes.x = along
 	face_target.axes.y = normal:GetCross(along):GetNormalized()
 	face_target.axes.z = normal
+
+	-- the arrow keeps its direction through a drag
+	if not state.face_drag then
+		face_target.move_directions.z = get_face_travel(brush, state.selected, normal)
+	end
 end
 
 function face_target.BeginDrag(kind)
@@ -355,7 +397,8 @@ function face_target.BeginDrag(kind)
 	}
 end
 
--- the arrow pushes and pulls the face along its normal: the sides around it grow or shrink to meet it
+-- the arrow pushes and pulls the face's plane along its normal, by as much as keeps the face under the arrow:
+-- the sides around it grow or shrink to meet it
 function face_target.Move(delta)
 	local drag = state.face_drag
 	local offset = delta:GetDot(face_target.axes.z) / units.meters
@@ -638,17 +681,18 @@ local function mouse_input(window, button, press)
 	if button ~= "button_1" or not state.brush then return end
 
 	if not press then
-		local empty_press = state.empty_press
-		state.empty_press = nil
+		local face_press = state.face_press
+		state.face_press = nil
 
-		-- a click beside the brush lets go of the face or points, a drag there turned the camera
+		-- a face is picked by a click. A press that moved before its release turned the camera
 		if
-			empty_press and
+			face_press and
+			state.brush.sides[face_press.index] and
 			(
-				window:GetMousePosition() - empty_press
+				window:GetMousePosition() - face_press.position
 			):GetLength() <= CLICK_PIXELS
 		then
-			brush_editor.ClearSelection()
+			state.selected, state.selected_points = face_press.index, nil
 		end
 
 		if not state.drag then return end
@@ -662,18 +706,12 @@ local function mouse_input(window, button, press)
 
 	local hovered = state.hovered
 
-	if not hovered then
-		-- with a part selected the press is kept from the editor, which would deselect the brush itself
-		if state.selected or state.selected_points then
-			state.empty_press = window:GetMousePosition():Copy()
-			return true
-		end
-
-		return
-	end
+	-- a press beside the brush is left alone: a drag from there turns the camera, and the editor lets go of the
+	-- face or points on a click
+	if not hovered then return end
 
 	if hovered.kind == "face" then
-		state.selected, state.selected_points = hovered.index, nil
+		state.face_press = {index = hovered.index, position = window:GetMousePosition():Copy()}
 		return
 	end
 
@@ -697,7 +735,7 @@ function brush_editor.SetEntity(entity)
 	state.selected_points = nil
 	state.hovered = nil
 	state.face_drag = nil
-	state.empty_press = nil
+	state.face_press = nil
 	state.notice = nil
 	state.faces, state.vertices, state.edges = {}, {}, {}
 	state.brush = entity and entity.brush
@@ -712,6 +750,11 @@ function brush_editor.IsBusy()
 		state.face_drag ~= nil or
 		hovered ~= nil and
 		hovered.kind ~= "face"
+end
+
+-- whether the mouse is over a part of the brush
+function brush_editor.IsHovering()
+	return state.hovered ~= nil
 end
 
 -- lets go of the selected face or points. Returns whether there was anything to let go of
@@ -735,6 +778,13 @@ end
 
 function brush_editor.GetSelectedSide()
 	return state.selected
+end
+
+function brush_editor.SelectSide(index)
+	if not (state.brush and state.brush.sides[index]) then return false end
+
+	state.selected, state.selected_points = index, nil
+	return true
 end
 
 event.AddListener("Update", listener_key, update)
