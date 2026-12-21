@@ -1398,10 +1398,11 @@ local function add_node(state, child, frame_guid, model_guid, default_bone)
 	if state.event_stack[1] and state.off_count == 0 then values.Events = get_events(state) end
 
 	if class == "jiggle" then
-		values.Jiggle = true
-		values.JiggleSpeed = part.Speed or 1
-		values.JiggleStrain = part.Strain or 0.5
-		values.JiggleStopRadius = part.StopRadius or 0
+		record.components.spring_follow = {
+			Speed = part.Speed or 1,
+			Strain = part.Strain or 0.5,
+			StopRadius = (part.StopRadius or 0) * units.meters,
+		}
 	end
 
 	-- pac3 has names for things to face that are not parts, and EyeAngles faces where the wearer looks
@@ -1409,11 +1410,11 @@ local function add_node(state, child, frame_guid, model_guid, default_bone)
 	local aim_at, aim_axis
 
 	if aim_name:find("LOCALEYES_YAW", 1, true) then
-		aim_at, aim_axis = "viewer", "yaw"
+		aim_at, aim_axis = "camera", "yaw"
 	elseif aim_name:find("LOCALEYES_PITCH", 1, true) then
-		aim_at, aim_axis = "viewer", "pitch"
+		aim_at, aim_axis = "camera", "pitch"
 	elseif aim_name:find("LOCALEYES", 1, true) or aim_name:find("PLAYEREYES", 1, true) then
-		aim_at = "viewer"
+		aim_at = "camera"
 	elseif aim_name:find("NEAREST_LIFE_YAW", 1, true) then
 		aim_at, aim_axis = "nearest", "yaw"
 	elseif aim_name:find("NEAREST_LIFE", 1, true) then
@@ -1424,11 +1425,19 @@ local function add_node(state, child, frame_guid, model_guid, default_bone)
 
 	if aim_name ~= "" or aim_at then
 		local angles = part.Angles
-		values.AimPitch, values.AimYaw, values.AimRoll = angles and angles.p or 0, angles and angles.y or 0, angles and angles.r or 0
-		values.AimAt, values.AimAxis = aim_at, aim_axis
+		-- the part's own angles are added to the facing
+		local look_at = {
+			Angles = Vec3(angles and angles.p or 0, angles and angles.y or 0, angles and angles.r or 0),
+			At = aim_at,
+			Axis = aim_axis,
+		}
+		record.components.look_at = look_at
 
 		if not aim_at then
-			list.insert(state.aims, {values = values, node = child, name = aim_name, look = part.EyeAngles})
+			list.insert(
+				state.aims,
+				{look_at = look_at, record = record, node = child, name = aim_name, look = part.EyeAngles}
+			)
 		end
 	end
 
@@ -1704,9 +1713,15 @@ function pac_outfit.ToRecords(data, options)
 	-- a part that aims at a part that is not there keeps its own angles, or looks where the wearer does
 	for _, aim in ipairs(state.aims) do
 		local target = find_named_part(state, aim.node, aim.name)
-		aim.values.AimTarget = target and state.node_guids[target] or nil
+		aim.look_at.Target = target and state.node_guids[target] or nil
 
-		if not target and aim.look then aim.values.AimAt = "look" end
+		if not aim.look_at.Target then
+			if aim.look then
+				aim.look_at.At = "look"
+			else
+				aim.record.components.look_at = nil
+			end
+		end
 	end
 
 	local function get_bone_transforms(model)

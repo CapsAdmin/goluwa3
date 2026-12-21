@@ -6,20 +6,9 @@ local objects = import("goluwa/objects/objects.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Color = import("goluwa/structs/color.lua")
-local Matrix44 = import("goluwa/structs/matrix44.lua")
 local units = import("goluwa/static_world/units.lua")
 local META = objects.CreateTemplate("pac_part")
 META:StartStorable()
--- the prefab node of the part this one faces, and the part's own angles, which pac3 adds to the facing
-META:GetSet("AimTarget", "")
--- what the part faces: the AimTarget part, the viewer's camera, where the wearer is looking (its eyes component's
--- look target, straight ahead without one), or the nearest other character
-META:GetSet("AimAt", "part", {enums = {"part", "viewer", "look", "nearest"}})
--- "yaw" or "pitch" turns the part only that way
-META:GetSet("AimAxis", "all", {enums = {"all", "yaw", "pitch"}})
-META:GetSet("AimPitch", 0)
-META:GetSet("AimYaw", 0)
-META:GetSet("AimRoll", 0)
 -- the model of the part is put where in its animator's sequence pac3's animation part says: the part of the
 -- sequence from AnimMin to AnimMax (0 to 1) is played at AnimRate times its own speed, starting AnimOffset in,
 -- back and forth with AnimPingPong, held at its end without AnimLoop, backwards with AnimInvert. A rate of 0
@@ -57,11 +46,6 @@ META:GetSet(
 -- the bone parts of the model this is on that events hide (pac_outfit.GetBonePose): its bone_pose is what they
 -- and the ones that are always there add up to
 META:GetSet("Bones", nil, {type = "table"})
-META:GetSet("Jiggle", false)
-META:GetSet("JiggleSpeed", 1)
-META:GetSet("JiggleStrain", 0.5)
--- in Source units: nearer than this to where it is held the part stays where it is
-META:GetSet("JiggleStopRadius", 0)
 -- what the size and scale proxies size: the prefab node that has the model's size, whether the model is an obj
 -- (sized in Source units, its Scale not turned), and the part's own {Size, Scale x, y, z}
 META:GetSet("ScaleNode", "")
@@ -119,8 +103,8 @@ META:GetSet(
 	}
 )
 META:EndStorable()
--- pac3 steps the spring once a frame, and outfits were tuned at about this many frames a second
-local JIGGLE_RATE = 66
+-- the frame rate outfits were tuned at, for an update that is not told how long the frame was
+local FRAME_RATE = 66
 
 function META:Initialize()
 	self:AddGlobalEvent("LateUpdate")
@@ -146,34 +130,6 @@ local function find_wearer(entity)
 	end
 
 	return holder
-end
-
-function META:UpdateJiggle(dt)
-	local transform = self.Owner.transform
-	self.held = self.held or transform:GetPosition():Copy()
-	local target = transform:GetParentWorldMatrix():TransformVector(self.held)
-
-	if not self.position then
-		self.position = target:Copy()
-		self.velocity = Vec3(0, 0, 0)
-	end
-
-	local stop = self.JiggleStopRadius * units.meters
-
-	if stop ~= 0 and (self.position - target):GetLength() < stop then
-		self.velocity = Vec3(0, 0, 0)
-	else
-		self.step = math.min((self.step or 0) + dt * JIGGLE_RATE, 8)
-
-		while self.step >= 1 do
-			self.step = self.step - 1
-			self.velocity = self.velocity + (target - self.position)
-			self.position = self.position + self.velocity * (self.JiggleSpeed / JIGGLE_RATE)
-			self.velocity = self.velocity * self.JiggleStrain
-		end
-	end
-
-	transform:SetPosition(transform:WorldToLocalPosition(self.position))
 end
 
 function META:UpdateEvents()
@@ -297,86 +253,6 @@ function META:UpdateAnimation(dt)
 end
 
 -- the point in the world the part faces, nil when there is none
-function META:GetAimPosition(from)
-	local at = self.AimAt
-
-	if at == "viewer" then
-		return import("goluwa/render3d/render3d.lua").GetCamera():GetPosition()
-	elseif at == "look" then
-		self.wearer = self.wearer or find_wearer(self.Owner)
-		local eyes = self.wearer.eyes
-		local position = eyes and eyes:GetLookPosition()
-
-		if position then return position end
-
-		-- straight ahead, level with the part
-		local matrix = self.wearer.transform:GetWorldMatrix()
-		local forward = Vec3(-matrix.m20, -matrix.m21, -matrix.m22):GetNormalized()
-		return from + forward * (100 * units.meters)
-	elseif at == "nearest" then
-		self.wearer = self.wearer or find_wearer(self.Owner)
-		local Eyes = import("goluwa/entities/components/eyes.lua")
-		local found = {}
-		local count = 0
-
-		for _, source in ipairs(Eyes.TargetSources) do
-			count = source(found, count)
-		end
-
-		local best, best_distance
-
-		for i = 1, count do
-			local entity = found[i]
-
-			if entity ~= self.wearer and entity:IsValid() then
-				local position = Eyes.GetTargetPosition(entity)
-				local distance = (position - from):GetLength()
-
-				if not best_distance or distance < best_distance then
-					best, best_distance = position, distance
-				end
-			end
-		end
-
-		return best
-	end
-
-	if not (self.target and self.target:IsValid()) then
-		self.target = find_node(self.Owner, self.AimTarget)
-
-		if not self.target then return end
-	end
-
-	return self.target.transform:GetWorldPosition()
-end
-
-function META:UpdateAim()
-	local transform = self.Owner.transform
-	local from = transform:GetWorldPosition()
-	local to = self:GetAimPosition(from)
-
-	if not to then return end
-
-	local direction = units.PositionFromEngine(to - from)
-	local flat = math.sqrt(direction.x * direction.x + direction.y * direction.y)
-
-	if flat < 1e-6 and math.abs(direction.z) < 1e-6 then return end
-
-	local pitch = math.deg(math.atan2(-direction.z, flat))
-	local yaw = math.deg(math.atan2(direction.y, direction.x))
-
-	if self.AimAxis == "yaw" then
-		pitch = 0
-	elseif self.AimAxis == "pitch" then
-		yaw = 0
-	end
-
-	local world = Matrix44():Identity()
-	world:SetRotation(units.AnglesToEngine(self.AimPitch + pitch, self.AimYaw + yaw, self.AimRoll))
-	world.m30, world.m31, world.m32 = from.x, from.y, from.z
-	transform:SetWorldMatrix(world)
-end
-
 -- the runner of this part's proxies (proxy.lua)
 function META:GetProxyRunner()
 	if not self.proxy then
@@ -394,8 +270,9 @@ function META:UpdateProxies()
 	local angles, position = values.angles, values.position
 
 	if angles then
-		if self.AimTarget ~= "" or self.AimAt ~= "part" then
-			self.AimPitch, self.AimYaw, self.AimRoll = angles[1], angles[2], angles[3]
+		-- a part that faces something adds its angles to the facing
+		if self.Owner.look_at then
+			self.Owner.look_at:SetAngles(Vec3(angles[1], angles[2], angles[3]))
 		else
 			transform:SetRotation(units.AnglesToEngine(angles[1], angles[2], angles[3]))
 		end
@@ -494,7 +371,7 @@ function META:UpdateProxies()
 end
 
 function META:OnLateUpdate(dt)
-	dt = dt or 1 / JIGGLE_RATE
+	dt = dt or 1 / FRAME_RATE
 
 	if self.Events then self:UpdateEvents() end
 
@@ -507,9 +384,6 @@ function META:OnLateUpdate(dt)
 
 	if self.Animate then self:UpdateAnimation(dt) end
 
-	if self.Jiggle then self:UpdateJiggle(dt) end
-
-	if self.AimTarget ~= "" or self.AimAt ~= "part" then self:UpdateAim() end
 end
 
 return META:Register()
