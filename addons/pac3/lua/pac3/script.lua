@@ -4,6 +4,8 @@
 return [=[
 local objects = import("goluwa/objects/objects.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
+local Vec2 = import("goluwa/structs/vec2.lua")
+local Color = import("goluwa/structs/color.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
 local units = import("goluwa/static_world/units.lua")
 local META = objects.CreateTemplate("pac_part")
@@ -68,9 +70,9 @@ META:GetSet("ScaleBase", nil, {type = "table"})
 -- what the color, alpha and brightness proxies start from: the part's own {red, green, blue (0 to 255), Alpha,
 -- Brightness} and the red, green, blue its material tints it by
 META:GetSet("TintBase", nil, {type = "table"})
--- a pac3 sprite part: {Material = a Source material, Size, SizeX, SizeY (in Source units), Color = {red, green,
--- blue (0 to 255)}, Alpha, IgnoreZ}. Drawn where the node is, facing the camera, added to what is behind it
-META:GetSet("Sprite", nil, {type = "table"})
+-- what the proxies of a sprite part start from, for the sprite component on the node: {Size, SizeX, SizeY (in
+-- Source units), red, green, blue (0 to 255), Alpha, how bright full colour is}
+META:GetSet("SpriteBase", nil, {type = "table"})
 -- a pac3 sound part, played where the node is when the part is shown: what pac_sound.New takes, and PitchScale,
 -- how many times the sound's own speed a pitch of 1 from a proxy is
 META:GetSet("Sound", nil, {type = "table"})
@@ -376,51 +378,6 @@ function META:UpdateAim()
 end
 
 -- the runner of this part's proxies (proxy.lua)
--- how bright a sprite of full colour and opacity is
-local SPRITE_STRENGTH = 2
-local SPRITE_IGNORE_Z = {IgnoreZ = true}
-
-function META:DrawSprite()
-	if not RENDER_3D or self.event_hidden then return end
-
-	local sprite = self.Sprite
-
-	if self.sprite_material == nil then
-		local ok, material = pcall(import("goluwa/assets.lua").GetMaterial, sprite.Material)
-		material = ok and material and (material.value or material)
-		self.sprite_material = material and material.GetAlbedoTexture and material or false
-	end
-
-	-- a material without a texture of its own (one that bends what is behind it) is not drawn
-	local texture = self.sprite_material and self.sprite_material:GetAlbedoTexture()
-
-	if not texture then return end
-
-	local set = self.sprite_values or sprite
-	local size = (set.size or sprite.Size) * 0.5
-	local width = units.LengthToEngine(size * (set.size_x or sprite.SizeX))
-	local height = units.LengthToEngine(size * (set.size_y or sprite.SizeY))
-	local color = set.color or sprite.Color
-	local strength = math.max(set.alpha or sprite.Alpha, 0) * SPRITE_STRENGTH / 255
-
-	if width <= 0 or height <= 0 or strength <= 0 then return end
-
-	local x, y, z = self.Owner.transform:GetWorldMatrix():GetTranslation()
-	import("goluwa/render3d/vfx/sprites.lua").GetBatch(texture, sprite.IgnoreZ and SPRITE_IGNORE_Z or nil):Add(
-		x,
-		y,
-		z,
-		width,
-		color[1] * strength,
-		color[2] * strength,
-		color[3] * strength,
-		1,
-		nil,
-		nil,
-		height
-	)
-end
-
 function META:UpdateSound()
 	local shown = not self.event_hidden
 	local position = Vec3(self.Owner.transform:GetWorldMatrix():GetTranslation())
@@ -478,14 +435,20 @@ function META:UpdateProxies()
 		self.sound_volume = values.volume and values.volume[1]
 	end
 
-	if self.Sprite then
-		self.sprite_values = {
-			size = values.size and values.size[1],
-			size_x = values.size_x and values.size_x[1],
-			size_y = values.size_y and values.size_y[1],
-			alpha = values.alpha and values.alpha[1],
-			color = values.color,
-		}
+	local sprite = self.SpriteBase and self.Owner.sprite
+
+	if sprite then
+		local base = self.SpriteBase
+		local size = values.size and values.size[1] or base[1]
+		local color = values.color or {base[4], base[5], base[6]}
+		local alpha = values.alpha and values.alpha[1] or base[7]
+		sprite:SetSize(
+			Vec2(
+				units.LengthToEngine(size * (values.size_x and values.size_x[1] or base[2])),
+				units.LengthToEngine(size * (values.size_y and values.size_y[1] or base[3]))
+			)
+		)
+		sprite:SetColor(Color(color[1] / 255, color[2] / 255, color[3] / 255, math.max(alpha, 0) * base[8]))
 	end
 
 	if (values.size or values.scale) and self.ScaleNode ~= "" then
@@ -557,8 +520,6 @@ function META:OnLateUpdate(dt)
 	if self.Bones then self:UpdateBones() end
 
 	if self.Proxies then self:UpdateProxies() end
-
-	if self.Sprite then self:DrawSprite() end
 
 	if self.Sound then self:UpdateSound() end
 

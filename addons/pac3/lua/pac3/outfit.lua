@@ -6,6 +6,7 @@ local pac_files = import("lua/pac3/files.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local Color = import("goluwa/structs/color.lua")
+local Vec2 = import("goluwa/structs/vec2.lua")
 local pac_outfit = {}
 local FORWARD = Vec3(0, 0, -1)
 -- pac3 takes the coordinates of an obj file as Source ones, so its mesh is turned from Source axes to ours and
@@ -644,29 +645,37 @@ local function get_events(state)
 	return out
 end
 
+-- how bright a sprite of full colour and opacity is
+local SPRITE_STRENGTH = 2
+
+-- the sprite component of a sprite part, and what the part script's proxies start from: {Size, SizeX, SizeY (in
+-- Source units), red, green, blue (0 to 255), Alpha, the strength}. Its material is a Source one, and those
+-- made to be seen through walls say so in their name. Source's warp materials bend what is behind them
+-- instead, those are left out
 local function get_sprite(state, part)
-	-- a sprite is drawn by the script where its node is, facing the camera. Its material is a Source
-	-- one, and those made to be seen through walls say so in their name
-	-- (Source's warp materials bend what is behind them instead, those are left out)
 	local path = (part.SpritePath or "sprites/grip"):lower():gsub("\\", "/"):gsub("%.vmt$", "")
 
 	if state.off_count > 0 or path:find("warp", 1, true) then return nil end
 
+	local base = {
+		part.Size or 1,
+		part.SizeX or 1,
+		part.SizeY or 1,
+		part.Color and part.Color.x or 255,
+		part.Color and part.Color.y or 255,
+		part.Color and part.Color.z or 255,
+		part.Alpha or 1,
+		SPRITE_STRENGTH,
+	}
 	return {
 		Material = "materials/" .. path .. ".vmt",
-		Size = part.Size or 1,
-		SizeX = part.SizeX or 1,
-		SizeY = part.SizeY or 1,
-		Color = {
-			part.Color and part.Color.x or 255,
-			part.Color and part.Color.y or 255,
-			part.Color and part.Color.z or 255,
-		},
-		Alpha = part.Alpha or 1,
+		Size = Vec2(units.LengthToEngine(base[1] * base[2]), units.LengthToEngine(base[1] * base[3])),
+		Color = Color(base[4] / 255, base[5] / 255, base[6] / 255, math.max(base[7], 0) * SPRITE_STRENGTH),
 		IgnoreZ = part.IgnoreZ == true or
 			path:find("ignorez", 1, true) ~= nil or
 			path:find("noz", 1, true) ~= nil,
-	}
+	},
+	base
 end
 
 local function get_light(state, part)
@@ -1445,7 +1454,14 @@ local function add_node(state, child, frame_guid, model_guid, default_bone)
 
 	if proxies then values.Proxies = proxies end
 
-	if class == "sprite" then values.Sprite = get_sprite(state, part) end
+	if class == "sprite" then
+		local sprite, base = get_sprite(state, part)
+		record.components.sprite = sprite
+
+		if sprite and (proxied.size or proxied.size_x or proxied.size_y or proxied.color or proxied.alpha) then
+			values.SpriteBase = base
+		end
+	end
 
 	-- a sound is played by the script when the part is shown. Those played at every footstep are not
 	if SOUND_CLASSES[class] and state.off_count == 0 and not part.PlayOnFootstep then

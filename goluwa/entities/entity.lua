@@ -61,6 +61,7 @@ function Entity.GetValidComponents()
 			valid_components.fluid_volume = import("goluwa/entities/components/fluid_volume.lua")
 			valid_components.fluid_emitter = import("goluwa/entities/components/fluid_emitter.lua")
 			valid_components.ui_surface = import("goluwa/entities/components/ui_surface.lua")
+			valid_components.sprite = import("goluwa/entities/components/sprite.lua")
 		end
 
 		valid_components.static_world = import("goluwa/entities/components/static_world.lua")
