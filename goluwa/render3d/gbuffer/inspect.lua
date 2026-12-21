@@ -47,10 +47,18 @@ function gbuffer_inspect.GetEntries()
 		sheet = "depth",
 		glsl = "float3(1.0 - exp(-gbuffer_view_distance(pixel) / 40.0))",
 	}
+	-- the motion the anti-aliasing gets: translucent surfaces write theirs to the accumulate pass, and it replaces the
+	-- opaque velocity where they cover more than half the pixel (what taa_inputs does)
 	entries[#entries + 1] = {
 		name = "velocity",
 		sheet = "velocity",
-		glsl = "float3(abs(gbuffer_fetch_nearest(GBUFFER.velocity_tex, pixel).rg) * 200.0, 0.0)",
+		glsl = "float3(abs(inspect_velocity(pixel)) * 200.0, 0.0)",
+	}
+	-- red and green the translucent motion (per unit of coverage), blue the coverage, black where nothing translucent is
+	entries[#entries + 1] = {
+		name = "translucent_velocity",
+		sheet = "velocity",
+		glsl = "inspect_translucent_velocity(pixel)",
 	}
 
 	for i, entry in ipairs(entries) do

@@ -277,6 +277,7 @@ return RenderPass.RegisterPass{
 						{"inputs_tex", "int"},
 						{"view_depth_tex", "int"},
 						{"translucency_tex", "int"},
+						{"prev_translucency_tex", "int"},
 						{"prev_inputs_tex", "int"},
 						{"prev_view_depth_tex", "int"},
 						{"prev_luma_envelope_tex", "int"},
@@ -287,6 +288,7 @@ return RenderPass.RegisterPass{
 						block.inputs_tex = self:GetTextureIndex(attachment("taa_inputs", false, "inputs"))
 						block.view_depth_tex = self:GetTextureIndex(attachment("taa_inputs", false, "view_depth"))
 						block.translucency_tex = self:GetTextureIndex(attachment("taa_inputs", false, "translucency"))
+						block.prev_translucency_tex = self:GetTextureIndex(attachment("taa_inputs", true, "translucency"))
 						block.prev_inputs_tex = self:GetTextureIndex(attachment("taa_inputs", true, "inputs"))
 						block.prev_view_depth_tex = self:GetTextureIndex(attachment("taa_inputs", true, "view_depth"))
 						block.prev_luma_envelope_tex = self:GetTextureIndex(attachment("taa_reactivity", true, "luma_envelope"))
@@ -377,6 +379,22 @@ return RenderPass.RegisterPass{
 					for (int x = -1; x <= 1; x++) {
 						reactive_input = max(reactive_input, fetch_texel(TEXTURE(reactivity_data.translucency_tex), clamp(pixel + int2(x, y), int2(0), size - 1), 0).r);
 					}
+				}
+
+				// where a translucent layer was last frame its blend is in the history, and if the layer has moved on (a wing, a trail) the opaque motion reprojects that blend: clipping keeps it as a thin outline wherever the neighbourhood holds the layer's colours, and a capped history still shows it. The pixels it left have no history that fits
+				if (inside) {
+					int2 prev_pixel = int2(floor(prev_uv * float2(size)));
+					float left = 0.0;
+
+					for (int y = -1; y <= 1; y++) {
+						for (int x = -1; x <= 1; x++) {
+							left = max(left, fetch_texel(TEXTURE(reactivity_data.prev_translucency_tex), clamp(prev_pixel + int2(x, y), int2(0), size - 1), 0).r);
+						}
+					}
+
+					float present = fetch_texel(TEXTURE(reactivity_data.translucency_tex), pixel, 0).r;
+					disocclusion = max(disocclusion, smoothstep(0.1, 0.5, left) * (1.0 - smoothstep(0.1, 0.4, present)));
+					reactive_input = max(reactive_input, left);
 				}
 
 				float transparency = fetch_texel(TEXTURE(reactivity_data.translucency_tex), pixel, 0).g;

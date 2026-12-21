@@ -35,8 +35,31 @@ local shader = gbuffer_layout.GetDecodeGLSL("debug_data") .. (
 		return length(view_position.xyz / view_position.w);
 	}
 
+	float4 inspect_translucent_sample(int2 pixel) {
+		if (debug_data.translucent_motion_tex == -1) return float4(0.0);
+
+		return fetch_texel(TEXTURE(debug_data.translucent_motion_tex), pixel, 0);
+	}
+
+	float2 inspect_velocity(int2 pixel) {
+		float2 motion = gbuffer_fetch_nearest(debug_data.velocity_tex, pixel).rg;
+		float4 translucent = inspect_translucent_sample(pixel);
+
+		if (translucent.b > 0.5) motion = translucent.rg / translucent.b;
+
+		return motion;
+	}
+
+	float3 inspect_translucent_velocity(int2 pixel) {
+		float4 translucent = inspect_translucent_sample(pixel);
+
+		if (translucent.b <= 0.0) return float3(0.0);
+
+		return float3(abs(translucent.rg / translucent.b) * 200.0, min(translucent.b, 1.0));
+	}
+
 	float3 inspect_entry(int index, int2 pixel) {
-		if (index != %d && gbuffer_depth(pixel) == 0.0) return float3(0.06);
+		if (index != %d && index != %d && gbuffer_depth(pixel) == 0.0) return float3(0.06);
 
 		%s
 		return float3(0.0);
@@ -123,6 +146,7 @@ local shader = gbuffer_layout.GetDecodeGLSL("debug_data") .. (
 ]]
 	):format(
 		gbuffer_inspect.GetEntry("depth").index,
+		gbuffer_inspect.GetEntry("translucent_velocity").index,
 		(table.concat(entry_glsl, "\n\t\t"):gsub("GBUFFER%.", "debug_data.")),
 		table.concat(normal_indices, " || "),
 		(table.concat(target_glsl, "\n\t\t"):gsub("GBUFFER%.", "debug_data.")),
@@ -156,8 +180,12 @@ return RenderPass.RegisterPass{
 						{"mask_low", "int"},
 						{"mask_high", "int"},
 						{"count", "int"},
+						{"translucent_motion_tex", "int"},
 					},
 					Write = function(self, block)
+						block.translucent_motion_tex = render3d.IsPassEnabled("translucent") and
+							self:GetTextureIndex(render3d.pipelines.translucent_accumulate:GetFramebuffer():GetAttachment("motion")) or
+							-1
 						block.mode = gbuffer_inspect.GetMode()
 						block.index = gbuffer_inspect.GetMode() == gbuffer_inspect.TARGET and
 							gbuffer_inspect.GetTargetIndex() or
