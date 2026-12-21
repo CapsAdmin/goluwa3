@@ -216,6 +216,18 @@ local function get_selected_instance()
 	return target and target.prefab and target or nil
 end
 
+-- what other addons can do with an asset: a listener of EditorAssetActions adds {Text, Icon, OnClick} to the
+-- list it is given
+local function get_extra_actions(entry)
+	local actions = {}
+	event.Call("EditorAssetActions", entry, actions)
+	return actions
+end
+
+local function extra_menu_item(action)
+	return action and MenuItem{Text = action.Text, Icon = action.Icon or "arrow_right", OnClick = action.OnClick} or nil
+end
+
 local function get_folder_node_chain(folder)
 	local chain = {folder}
 	local text = folder.name
@@ -339,6 +351,7 @@ local function open_context_menu(item, api)
 	end
 
 	local entry = item
+	local extra = get_extra_actions(entry)
 	Panel.OpenContextMenu(
 		{
 			OnClose = function(self)
@@ -458,6 +471,9 @@ local function open_context_menu(item, api)
 				end,
 			} or
 			nil,
+			extra_menu_item(extra[1]),
+			extra_menu_item(extra[2]),
+			extra_menu_item(extra[3]),
 			entry.preview and
 			entry.preview.status == "failed" and
 			MenuItem{
@@ -1362,6 +1378,16 @@ local AssetDetails = react.Component(
 				Mode = "outline",
 				OnClick = ||->place_prefab(entry),
 			}
+
+			for i, action in ipairs(get_extra_actions(entry)) do
+				actions[#actions + 1] = Button{
+					Key = "extra" .. i,
+					Text = action.Text,
+					Icon = action.Icon or "arrow_right",
+					Mode = "outline",
+					OnClick = action.OnClick,
+				}
+			end
 
 			if get_selected_instance() then
 				actions[#actions + 1] = Button{

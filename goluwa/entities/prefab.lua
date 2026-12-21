@@ -238,6 +238,15 @@ function prefab.Get(name)
 	if definition then return definition end
 
 	check_name(name)
+	-- one that is listed as an asset but is only made when it is first asked for
+	local listed = assets.virtual_assets[prefabs_category.get_path(name)]
+
+	if listed then
+		definition = listed.load()
+
+		if definition then return definition end
+	end
+
 	local str = vfs.Read(prefabs_category.get_path(name))
 	assert(str, ("prefab %q does not exist"):format(name))
 	definition = prefab.Register(name, prefab.Decode(str))

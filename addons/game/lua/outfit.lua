@@ -1,5 +1,6 @@
 local prefab = import("goluwa/entities/prefab.lua")
 local pvars = import("goluwa/cli/pvars.lua")
+local assets = import("goluwa/assets.lua")
 local vfs = import("goluwa/vfs.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
@@ -174,7 +175,16 @@ function outfit.GetName(owner_id)
 end
 
 function outfit.Exists(name)
-	return prefab.definitions[name] ~= nil or vfs.IsFile(prefab.GetPath(name))
+	return prefab.definitions[name] ~= nil or
+		vfs.IsFile(prefab.GetPath(name)) or
+		-- one that is listed and made when it is first asked for, like a pac3 outfit
+		assets.virtual_assets[assets.categories.prefabs.get_path(name)] ~= nil
+end
+
+-- makes the local player wear the prefab name from now on
+function outfit.Wear(name)
+	prefab.Get(name)
+	selected:Set(name)
 end
 
 function outfit.GetDefault()

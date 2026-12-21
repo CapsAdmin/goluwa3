@@ -1510,15 +1510,16 @@ end
 
 -- a function from a web address to the file it was saved as under directory: the longest tail of the address's
 -- path that is a file there, or the only file of that name, whatever the case. Nothing when there is none or
--- the name alone is not enough to tell
+-- the name alone is not enough to tell. directory is a folder on disk ("/home/...") or a mounted one ("pac3/assets/")
 function pac_outfit.CreateResolver(directory)
 	local by_path, by_name = {}, {}
+	local where = directory:starts_with("/") and "os:" or ""
 
 	local function walk(dir)
-		for _, name in ipairs(vfs.Find("os:" .. directory .. dir) or {}) do
+		for _, name in ipairs(vfs.Find(where .. directory .. dir) or {}) do
 			local path = dir .. name
 
-			if vfs.IsDirectory("os:" .. directory .. path) then
+			if vfs.IsDirectory(where .. directory .. path) then
 				walk(path .. "/")
 			else
 				by_path[path:lower()] = directory .. path

@@ -47,7 +47,13 @@ local function get_kind(entry)
 
 	if entry.category == "materials" then return "material" end
 
-	if entry.category == "prefabs" and RENDER_3D then return "prefab" end
+	if entry.category == "prefabs" and RENDER_3D then
+		local listed = assets.virtual_assets[entry.path]
+
+		if listed and listed.preview == false then return "none" end
+
+		return "prefab"
+	end
 
 	return "none"
 end

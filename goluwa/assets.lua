@@ -581,6 +581,8 @@ function assets.RegisterVirtualAsset(path, config)
 		category = category_name,
 		kind = config.kind or (get_extension(path) == ".lua" and "lua" or "file"),
 		load = config.load,
+		-- false for one that gets no picture in the asset browser
+		preview = config.preview,
 	}
 	assets.virtual_assets[path] = virtual_asset
 	assets.IndexVirtualAsset(virtual_asset)

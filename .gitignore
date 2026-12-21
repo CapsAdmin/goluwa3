@@ -1,6 +1,8 @@
 .DS_Store
 .running_pid
 local_stuff/
+# pac3 outfits (pac3/outfits/) and the files they have as web addresses (pac3/assets/), a local content pack
+addons/pac3_outfits/
 storage/
 test/tmp/
 tmp/

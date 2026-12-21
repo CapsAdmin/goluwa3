@@ -187,4 +187,58 @@ function outfit_pac.Register(name, data, options)
 	return prefab.Register(name, definition), info
 end
 
+-- where pac3 outfit files and the files they have as web addresses are looked for, in any mounted addon
+outfit_pac.OutfitDirectory = "pac3/outfits/"
+outfit_pac.AssetDirectory = "pac3/assets/"
+
+-- lists every pac3 outfit file under OutfitDirectory as a prefab asset named "pac <folders> <file>", so it can be
+-- placed and worn from the editor's asset browser. One is converted the first time it is asked for. Returns the
+-- names
+function outfit_pac.Mount()
+	local prefab = import("goluwa/entities/prefab.lua")
+	local assets = import("goluwa/assets.lua")
+	local vfs = import("goluwa/vfs.lua")
+	local names = {}
+	local resolve
+
+	local function walk(dir)
+		for _, file in ipairs(vfs.Find(outfit_pac.OutfitDirectory .. dir) or {}) do
+			local path = dir .. file
+
+			if vfs.IsDirectory(outfit_pac.OutfitDirectory .. path) then
+				walk(path .. "/")
+			elseif file:lower():ends_with(".txt") then
+				local name = ("pac " .. path:sub(1, -5)):gsub("/", " "):gsub("[^%w_%-%. ]", "_")
+				local asset_path = assets.categories.prefabs.get_path(name)
+
+				if not prefab.definitions[name] and not assets.virtual_assets[asset_path] then
+					assets.RegisterVirtualAsset(
+						asset_path,
+						{
+							category = "prefabs",
+							kind = "prefab",
+							-- a picture would convert every outfit that is scrolled past
+							preview = false,
+							load = function()
+								if prefab.definitions[name] then return prefab.definitions[name] end
+
+								import("goluwa/steam/steam.lua").MountSourceGame("gmod")
+								resolve = resolve or pac_outfit.CreateResolver(outfit_pac.AssetDirectory)
+								local data = pac_outfit.Load(outfit_pac.OutfitDirectory .. path)
+								return (outfit_pac.Register(name, data, {ResolveURL = resolve}))
+							end,
+						}
+					)
+				end
+
+				names[#names + 1] = name
+			end
+		end
+	end
+
+	walk("")
+	assets.InvalidateIndex("prefabs")
+	return names
+end
+
 return outfit_pac
