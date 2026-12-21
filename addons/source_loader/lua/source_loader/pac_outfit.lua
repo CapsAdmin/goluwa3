@@ -881,11 +881,43 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 
 							list.insert(planes, plane)
 						elseif sub_part.ClassName == "animation" and sub_part.SequenceName then
-							animator = {
-								Sequence = sub_part.SequenceName,
-								Speed = sub_part.Rate or 1,
-								Playing = (sub_part.Rate or 1) ~= 0,
-							}
+							-- of several names pac3 plays one at random
+							local sequence = sub_part.SequenceName:match("^[^;]*")
+							local plain = (
+									sub_part.Offset or
+									0
+								) == 0 and
+								(
+									sub_part.Min or
+									0
+								) == 0 and
+								(
+									sub_part.Max or
+									1
+								) == 1 and
+								not sub_part.PingPongLoop and
+								not sub_part.InvertFrames and
+								sub_part.Loop ~= false
+
+							if plain then
+								animator = {
+									Sequence = sequence,
+									Speed = sub_part.Rate or 1,
+									Playing = (sub_part.Rate or 1) ~= 0,
+								}
+							else
+								-- where in the sequence the model is comes from the part's script (pac_script.lua)
+								animator = {Sequence = sequence, Playing = false, Loop = false}
+								values.Animate = true
+								values.AnimRate = sub_part.Rate or 1
+								values.AnimOffset = sub_part.Offset or 0
+								values.AnimMin = sub_part.Min or 0
+								values.AnimMax = sub_part.Max or 1
+								values.AnimPingPong = sub_part.PingPongLoop == true
+								values.AnimLoop = sub_part.Loop ~= false
+								values.AnimInvert = sub_part.InvertFrames == true
+								record.components.script = record.components.script or {Source = PART_SCRIPT, Values = values}
+							end
 						end
 					end
 

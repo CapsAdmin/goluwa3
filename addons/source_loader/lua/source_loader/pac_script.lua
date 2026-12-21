@@ -18,6 +18,18 @@ META:GetSet("AimAxis", "all", {enums = {"all", "yaw", "pitch"}})
 META:GetSet("AimPitch", 0)
 META:GetSet("AimYaw", 0)
 META:GetSet("AimRoll", 0)
+-- the model of the part is put where in its animator's sequence pac3's animation part says: the part of the
+-- sequence from AnimMin to AnimMax (0 to 1) is played at AnimRate times its own speed, starting AnimOffset in,
+-- back and forth with AnimPingPong, held at its end without AnimLoop, backwards with AnimInvert. A rate of 0
+-- holds the pose at the offset
+META:GetSet("Animate", false)
+META:GetSet("AnimRate", 1)
+META:GetSet("AnimOffset", 0)
+META:GetSet("AnimMin", 0)
+META:GetSet("AnimMax", 1)
+META:GetSet("AnimPingPong", false)
+META:GetSet("AnimLoop", true)
+META:GetSet("AnimInvert", false)
 META:GetSet("Jiggle", false)
 META:GetSet("JiggleSpeed", 1)
 META:GetSet("JiggleStrain", 0.5)
@@ -104,6 +116,45 @@ function META:UpdateJiggle(dt)
 	end
 
 	transform:SetPosition(transform:WorldToLocalPosition(self.position))
+end
+
+function META:UpdateAnimation(dt)
+	if not (self.model and self.model:IsValid()) then
+		self.model = find_node(self.Owner, tostring(self.Owner.prefab_node) .. "_model")
+
+		if not self.model then return end
+	end
+
+	local animator = self.model.animator
+	local clip = animator and animator:GetClip()
+
+	if not clip or clip.Duration <= 0 then return end
+
+	local min, max = self.AnimMin, self.AnimMax
+	local range = max - min
+	local cycle = min
+
+	if range ~= 0 then
+		local frame = (self.frame or 0) + self.AnimRate / clip.Duration / math.abs(range) * dt
+
+		if self.AnimLoop then
+			frame = frame % 2
+		else
+			frame = math.clamp(frame, 0, self.AnimPingPong and 2 or 1)
+		end
+
+		self.frame = frame
+
+		if self.AnimPingPong then
+			cycle = min + math.abs(1 - (frame + 1 + self.AnimOffset) % 2) * range
+		else
+			cycle = min + (frame + self.AnimOffset) % 1 * range
+		end
+	end
+
+	if self.AnimInvert then cycle = 1 - cycle end
+
+	animator:SetTime(math.clamp(cycle, 0, 1) * clip.Duration)
 end
 
 -- the point in the world the part faces, nil when there is none
@@ -386,6 +437,8 @@ function META:OnLateUpdate(dt)
 	dt = dt or 1 / JIGGLE_RATE
 
 	if self.Proxies then self:UpdateProxies(dt) end
+
+	if self.Animate then self:UpdateAnimation(dt) end
 
 	if self.Jiggle then self:UpdateJiggle(dt) end
 
