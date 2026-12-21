@@ -57,3 +57,7 @@ Desktop programs, all editing the plain data and applying it live through the re
 ## Testing
 
 `luajit glw test entities/jrpg.lua`; the jrpg tests are in `addons/jrpg/tests/` (`entities/melee.lua`, `move_edit.lua`, `clip_edit.lua`, `render3d/blade_trail.lua`, ...). In-game harnesses need gm_construct for the source models: `loaders.Load("gm_construct")`, wait for `static_world.GetActive()`, then `commands.RunLine("rpg")`. Simulate keys with `input.CallOnTable(input, "Key", key, press)` plus `event.Call("KeyInput", key, press)` and `player_input:SetKeyboardMovement(true)`.
+
+## Fairy
+
+`fairy` (`lua/jrpg/fairy.lua`, `lua/components/fairy.lua`) is a port of the notagain gmod fairy: a friendly kinematic `fly` npc (`npc_spawn fairy`) with no model of its own. A definition's `Components` are added to the entity `npcs.SpawnKinematic` builds; the `fairy` component draws it: a small glow over its core, a refractive lens over the core (the magic orb lens, so it has a body), a thin trail, sparkles, a point light that rides the core, four `models/python1320/wing.mdl` wings with `materials/alan/wing.vmt` (flapping, tinted by its random hue), a face of dark sprites (IgnoreZ with an occlusion radius, so they draw over the glow) on the side it flies to. Its voice (`alan/midna`, `alan/nymph`) comes from gmod and the notagain workshop addon. Hurt stops the wings and drops the sparks, and the other fairies giggle. The flap and float loops follow its speed. Not ported: the physics ball body and bounce.

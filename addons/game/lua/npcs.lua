@@ -596,7 +596,7 @@ function npcs.SpawnKinematic(name, position, yaw, options)
 	local definition = setmetatable(table.copy(settings), {__index = npcs.Definitions[name]})
 	local scale = definition.Scale + math.random() * definition.ScaleRandom
 	local model = definition.Model
-	local entity = Entity.New{
+	local spec = {
 		Name = name,
 		transform = {Position = position:Copy(), Scale = Vec3(scale, scale, scale)},
 		visual = model ~= "" and {ModelPath = model} or nil,
@@ -624,6 +624,13 @@ function npcs.SpawnKinematic(name, position, yaw, options)
 			WanderRadius = options and options.HomeRadius or 10,
 		},
 	}
+
+	-- a definition's own components (what it looks like beyond a model)
+	for component, properties in pairs(definition.Components or {}) do
+		spec[component] = properties
+	end
+
+	local entity = Entity.New(spec)
 	local ai = entity.ai_controller
 	ai:Teleport(position, yaw)
 
