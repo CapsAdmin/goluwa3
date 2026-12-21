@@ -3,6 +3,7 @@
 -- event's value is held against
 local system = import("goluwa/system.lua")
 local units = import("goluwa/static_world/units.lua")
+local character_state = import("lua/character_state.lua")
 local pac_event = {}
 -- what the wearer is doing while nothing says otherwise: standing still on the ground with nothing in its hands.
 -- An event that asks about something that is not here is not decided, and hides nothing
@@ -194,6 +195,8 @@ end
 local states = setmetatable({}, {__mode = "k"})
 
 -- what the wearer is doing now, for IsMet: the default state with what its components say. Made once a frame
+local scratch = {}
+
 function pac_event.GetState(wearer)
 	local now = system.GetElapsedTime()
 	local frame = system.GetFrameNumber()
@@ -208,53 +211,35 @@ function pac_event.GetState(wearer)
 
 	state.time = now
 	state.frame = frame
-	local pose = wearer.character_pose
+	local now_state = character_state.Get(wearer, scratch)
 
-	if pose then
-		local forward, right, up = pose.forward_speed or 0, pose.right_speed or 0, pose.vertical_speed or 0
+	if wearer.character_pose then
 		-- Source units a second
-		state.speed = math.sqrt(forward * forward + right * right + up * up) / units.meters
+		state.speed = now_state.speed / units.meters
 		state.owner_velocity_length = state.speed
-		state.is_on_ground = not pose.airborne
-		state.is_crouching = pose:IsCrouching() and true or false
-		state.is_under_water = pose.swimming and true or false
+		state.is_on_ground = now_state.on_ground
+		state.is_crouching = now_state.crouching
+		state.is_under_water = now_state.swimming
 	end
 
 	-- flying is this engine's noclip
-	local movement = wearer.character_movement
+	if wearer.character_movement then state.is_in_noclip = now_state.flying end
 
-	if movement then state.is_in_noclip = movement:GetMode() == "fly" end
+	if now_state.health then state.owner_health = now_state.health end
 
-	if wearer.health then state.owner_health = wearer.health:GetHealth() end
+	if wearer.weapon_holder then
+		-- the Half-Life 2 weapons are named after the ones pac3 outfits ask for ("weapon_hl2_ar2" is
+		-- weapon_ar2), and the game's own pistol and physgun already are
+		local name = now_state.weapon and now_state.weapon:gsub("^weapon_hl2_", "weapon_") or "none"
 
-	local holder = wearer.weapon_holder
-
-	if holder then
-		local weapon = holder:GetWeapon("right")
-		local name = "none"
-
-		if weapon and weapon.prefab and not weapon.weapon:IsSheathed() then
-			-- the Half-Life 2 weapons are named after the ones pac3 outfits ask for ("weapon_hl2_ar2" is
-			-- weapon_ar2), and the game's own pistol and physgun already are
-			name = weapon.prefab:GetPath():gsub("^weapon_hl2_", "weapon_")
-
-			-- empty hands are no weapon in pac3
-			if name == "weapon_hands" then name = "none" end
-		end
+		-- empty hands are no weapon in pac3
+		if name == "weapon_hands" then name = "none" end
 
 		state.weapon_class = name
 		state.is_flashlight_on = name == "weapon_flashlight"
 	end
 
-	for _, child in ipairs(wearer:GetChildrenList()) do
-		if child.source_pose and child.animator then
-			local sequence = child.animator:GetSequence()
-
-			if sequence ~= "" then state.sequence_name = sequence end
-
-			break
-		end
-	end
+	if now_state.sequence then state.sequence_name = now_state.sequence end
 
 	return state
 end

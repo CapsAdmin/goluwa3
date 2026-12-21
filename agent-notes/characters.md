@@ -16,6 +16,7 @@ Tests live in `addons/game/tests/entities/` (`character_pose.lua`, `aim_pose.lua
 
 - `character_movement` (component): Source style movement on a capsule, ground check, steps, crouch, scale, impact damage, and the drive APIs moves use. See the character section of [physics.md](physics.md).
 - `character_pose` (component): state only, on every character, so drivers and `weapon_holder` never look at a controller. Replicates view/aim, crouch, holding, blocking, the current actions and the `Shots`/`Hits` counters; derives pitch, crouch alpha and speeds every frame.
+- `lua/character_state.lua` `Get(character, out)`: what a character is doing in plain terms (speed in m/s, on_ground, crouching, swimming, flying, health, the prefab of the drawn right-hand weapon, the Source model's sequence), for code that reacts to a character without reading its components; pac3's events use it.
 - `lua/animations.lua` + `lua/animations/*.lua`: animation definitions (actions, states, impulses) with optional layers (aim, torso, bone keys, body transform, view).
 - `lua/keyframes.lua`, `lua/movesets.lua`, `move_runner` (component): keyed moves and the runner that plays them; data format and editor in [jrpg.md](jrpg.md).
 - Drivers: `source_pose` (plays Source sequences on the entity's `animator`, applies aim, leg ik and ragdoll) and `procedural_pose` (the eye body of the default outfit, `lua/eye_pose.lua`, computed headless). A driver sets `pose.driver` so only one writes the armature.
