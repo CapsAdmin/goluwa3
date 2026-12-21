@@ -20,7 +20,28 @@ META:GetSet("JiggleStrain", 0.5)
 META:GetSet("JiggleStopRadius", 0)
 -- {Kind = "angles" or "position", Expression, Axis, Additive, ZeroEyePitch, Base = {a, b, c}}: a pac3 proxy
 -- expression gives up to three numbers (pitch, yaw, roll or x, y, z, in Source's terms), nil leaves one as it is
-META:GetSet("Proxies", nil, {type = "table"})
+META:GetSet(
+	"Proxies",
+	nil,
+	{
+		type = "table",
+		shape = {
+			list = {
+				fields = {
+					{key = "Kind", type = "enum", enums = {"angles", "position"}, default = "angles"},
+					{key = "Expression", type = "string"},
+					{key = "Axis", type = "string", optional = true},
+					{key = "Additive", type = "boolean", optional = true},
+					{key = "ZeroEyePitch", type = "boolean", optional = true},
+					{key = "Base", type = "vec3"},
+				},
+			},
+			label = function(proxy)
+				return tostring(proxy.Kind) .. " = " .. tostring(proxy.Expression)
+			end,
+		},
+	}
+)
 META:EndStorable()
 -- pac3 steps the spring once a frame, and outfits were tuned at about this many frames a second
 local JIGGLE_RATE = 66

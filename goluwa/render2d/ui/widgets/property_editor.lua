@@ -26,6 +26,7 @@ local PropertyCurve = import("goluwa/render2d/ui/widgets/properties/curve.lua")
 local CurveEditor = import("goluwa/render2d/ui/widgets/curve_editor.lua")
 local PropertyDivider = import("goluwa/render2d/ui/widgets/properties/divider.lua")
 local PropertyList = import("goluwa/render2d/ui/widgets/properties/list.lua")
+local PropertyShape = import("goluwa/render2d/ui/widgets/properties/shape.lua")
 local IconButton = import("goluwa/render2d/ui/widgets/icon_button.lua")
 local clipboard = import("goluwa/bindings/clipboard.lua")
 local MenuItem = import("goluwa/render2d/ui/elements/context_menu_item.lua")
@@ -1584,6 +1585,49 @@ do
 			end
 		end
 
+		-- a property that holds a table is rows for what its shape says is in it, or its Lua source without one
+		if info.shape or info.type == "table" then
+			local badge = editor.OnGetPropertyBadge(target, info)
+			local options = {
+				target = target,
+				key = category_key .. "/" .. (info.key or info.var_name),
+				text = info.var_name,
+				description = badge and badge.Tooltip,
+				default = info.default,
+				get = get_value,
+				set = function(value)
+					local old_value = get_value()
+
+					if type(old_value) == "table" and not getmetatable(old_value) then
+						old_value = table.copy(old_value)
+					end
+
+					editor._property_change_sync_blocked = editor._property_change_sync_blocked + 1
+					local ok, err = pcall(set_target_property, target, info, value)
+					editor._property_change_sync_blocked = math.max(0, editor._property_change_sync_blocked - 1)
+
+					if not ok then
+						print("editor failed to set property", target, category_name, info.var_name, err)
+					else
+						editor.OnPropertyEdited(target, info, old_value, get_value(), set_target_property)
+					end
+
+					return ok
+				end,
+				rebuild = function()
+					timer.Delay(0, function()
+						if editor:IsValid() and is_valid_object(editor._object) then
+							editor:SetObject(editor._object)
+						end
+					end)
+				end,
+			}
+
+			if info.shape then return PropertyShape.BuildNode(info.shape, options) end
+
+			return PropertyShape.BuildSourceNode(options)
+		end
+
 		local requires = info.requires
 		local badge = editor.OnGetPropertyBadge(target, info)
 		local node = {
@@ -1722,6 +1766,7 @@ do
 		end
 
 		list.clear(self._listeners)
+		self._object = obj
 		local items = {}
 
 		if is_valid_object(obj) then

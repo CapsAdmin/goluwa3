@@ -1083,3 +1083,25 @@ T.Test2D("progress bar draws the color it has now, set later or re-resolved by a
 	T(bar:GetState("ghost_color"))["=="](bar:GetGhostColor())
 	bar:Remove()
 end)
+
+T.Test2D("property editor shows a table property with a shape as a list of rows and one without as Lua source", function()
+	local Entity = import("goluwa/entities/entity.lua")
+	local entity = Entity.New{transform = {}, visual = {}}
+	local editor = PropertyEditor{}
+	editor:SetObject(entity)
+	local key = entity:GetGUID() .. "/visual/ClipPlanes"
+	T(editor._category_refs[key].CategoryNode.Type)["=="]("list")
+	editor._category_refs[key].CategoryNode.Actions.Add()
+	T(#entity.visual:GetClipPlanes())["=="](1)
+	-- the rows are made again for the new plane, on a timer that a test does not run
+	editor:SetObject(entity)
+	editor:ExpandAll()
+	local distance = editor._row_infos[key .. "/1/Distance"].editor_panel
+	distance:SetValue(2, true)
+	T(entity.visual:GetClipPlanes()[1][4])["=="](2)
+	T(entity.visual:GetClipPlanes()[1][2])["=="](1)
+	local source = editor._row_infos[entity:GetGUID() .. "/visual/ModelConfig"].editor_panel
+	T(source.Type)["=="]("panel_property_code")
+	editor:Remove()
+	entity:Remove()
+end)

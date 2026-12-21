@@ -8,7 +8,22 @@ local BoneFollow = objects.CreateTemplate("bone_follow")
 BoneFollow.Is3D = true
 BoneFollow:StartStorable()
 BoneFollow:GetSet("Enabled", true)
-BoneFollow:GetSet("Targets", nil, {type = "table", callback = "OnTargetsChanged"})
+BoneFollow:GetSet(
+	"Targets",
+	nil,
+	{
+		type = "table",
+		callback = "OnTargetsChanged",
+		shape = {
+			map = {type = "string"},
+			keys = function(self)
+				local animator = self.Owner and self.Owner.animator
+				local rig = animator and animator:GetRig()
+				return rig and rig:GetBoneNames() or {}
+			end,
+		},
+	}
+)
 BoneFollow:EndStorable()
 local inverse = Matrix44()
 local bone = Matrix44()

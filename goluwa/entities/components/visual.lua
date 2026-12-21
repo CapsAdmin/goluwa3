@@ -732,13 +732,53 @@ Visual:GetSet("Raycast", true)
 Visual:GetSet("UseOcclusionCulling", true)
 Visual:GetSet("CullDistance", 1000000)
 Visual:GetSet("Billboard", false)
-Visual:GetSet("ClipBounds", nil, {type = "table"})
+Visual:GetSet(
+	"ClipBounds",
+	nil,
+	{
+		type = "table",
+		shape = {
+			fields = {
+				{keys = {1, 2, 3}, text = "Min", type = "vec3", default = {-1, -1, -1}},
+				{keys = {4, 5, 6}, text = "Max", type = "vec3", default = {1, 1, 1}},
+			},
+		},
+	}
+)
 Visual:GetSet("ClipKeepInside", false)
 -- {x, y, z, d} planes in the visual's local space, keeping the side the normal points to (pac3 clip parts)
-Visual:GetSet("ClipPlanes", nil, {type = "table", callback = "OnClipPlanesChanged"})
+Visual:GetSet(
+	"ClipPlanes",
+	nil,
+	{
+		type = "table",
+		callback = "OnClipPlanesChanged",
+		shape = {
+			list = {
+				fields = {
+					{keys = {1, 2, 3}, text = "Normal", type = "vec3", default = {0, 1, 0}},
+					{key = 4, text = "Distance", type = "number"},
+					{key = "Bone", type = "string", optional = true},
+					{key = "Scale", type = "vec3", default = {1, 1, 1}, optional = true},
+				},
+			},
+			label = function(plane)
+				return plane.Bone and "plane on " .. plane.Bone or "plane"
+			end,
+		},
+	}
+)
 -- the model's triangles face the other way: a model mirrored by a negative scale is drawn inside out without it
 Visual:GetSet("FlipWinding", false, {callback = "OnClipPlanesChanged"})
-Visual:GetSet("Tint", nil, {type = "table", callback = "InvalidateRenderEntries"})
+Visual:GetSet(
+	"Tint",
+	nil,
+	{
+		type = "table",
+		callback = "InvalidateRenderEntries",
+		shape = {fields = {{keys = {1, 2, 3, 4}, text = "Color", type = "color"}}},
+	}
+)
 -- how old the surface looks (0 new to 1 old) for materials with Grime; nil takes the model's own age
 Visual:GetSet("Weathering", nil, {type = "number", callback = "InvalidateRenderEntries"})
 Visual:GetSet("ModelConfig", nil, {type = "table"})

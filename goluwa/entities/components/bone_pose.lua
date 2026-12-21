@@ -9,10 +9,11 @@ BonePose.Is3D = true
 BonePose:StartStorable()
 -- bone name to {x, y, z}: the size of what is skinned to a bone along the bone's own axes. The bones under it
 -- stay where they are
-BonePose:GetSet("BoneScales", {})
+-- the editor shows these two as a row for each bone (GetDynamicProperties)
+BonePose:GetSet("BoneScales", {}, {Hidden = true})
 -- bone name to {x, y, z, qx, qy, qz, qw}: the bone moved and turned in its own space, with the bones under it.
 -- A position or angles set for the bone (SetBonePosition, SetBoneAngles) replace it
-BonePose:GetSet("BoneTransforms", {})
+BonePose:GetSet("BoneTransforms", {}, {Hidden = true})
 BonePose:EndStorable()
 
 function BonePose:Initialize()

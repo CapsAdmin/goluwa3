@@ -25,7 +25,7 @@ META:GetSet("Material", "", {callback = "OnMaterialChanged"})
 -- the collision model, also when the root has no model to draw
 META:GetSet("ShapeModel", "models/props/de_inferno/goldfish.mdl")
 -- models to pick one of when it is made, for both its shape and its root model
-META:GetSet("Models", nil, {type = "table"})
+META:GetSet("Models", nil, {type = "table", shape = {list = {type = "string"}}})
 -- kg at size 1
 META:GetSet("Mass", 5)
 META:GetSet("BuoyancyDensity", fishing.WaterDensity)

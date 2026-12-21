@@ -14,7 +14,11 @@ META.Network = {
 	Silent = {"boolean", 0.1, "reliable"},
 }
 META:StartStorable()
-META:GetSet("Songs", {"ambient/music/country_rock_am_radio_loop.wav"}, {type = "table"})
+META:GetSet(
+	"Songs",
+	{"ambient/music/country_rock_am_radio_loop.wav"},
+	{type = "table", shape = {list = {type = "string"}}}
+)
 META:GetSet("Breaks", "wind_down")
 META:GetSet("Loudness", 100)
 META:GetSet("RepairRadius", fishing.Units(20))
