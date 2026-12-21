@@ -37,23 +37,6 @@ function BoneFollow:OnTargetsChanged()
 	self.entities = nil
 end
 
--- the entities of the prefab instance this one is in, by their node
-local function find_nodes(entity)
-	local top = entity
-
-	while top:GetParent():IsValid() and top:GetParent().prefab_node do
-		top = top:GetParent()
-	end
-
-	local nodes = {}
-
-	for _, child in ipairs(top:GetChildrenList()) do
-		if child.prefab_node then nodes[child.prefab_node] = child end
-	end
-
-	return nodes
-end
-
 function BoneFollow:OnLateUpdate()
 	if not self.Enabled or not self.Targets then return end
 
@@ -66,11 +49,14 @@ function BoneFollow:OnLateUpdate()
 		self:Clear()
 		self.rig = rig
 		self.entities = {}
-		local nodes = find_nodes(self.Owner)
+		-- the prefab instance this entity is a node of, or the one it holds
+		local instance = self.Owner.prefab_owner or self.Owner.prefab
 
 		for name, node in pairs(self.Targets) do
-			if rig.bone_indices[name:lower()] and nodes[node] then
-				self.entities[name] = nodes[node]
+			local entity = instance and instance:GetNode(node)
+
+			if rig.bone_indices[name:lower()] and entity then
+				self.entities[name] = entity
 			end
 		end
 	end

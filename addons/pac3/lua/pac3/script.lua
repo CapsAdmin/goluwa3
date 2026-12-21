@@ -124,27 +124,16 @@ function META:Initialize()
 	self:AddGlobalEvent("LateUpdate")
 end
 
+-- the entity of another node of the outfit's prefab
 local function find_node(entity, id)
-	local top = entity
-
-	while top:GetParent():IsValid() and top:GetParent().prefab_node do
-		top = top:GetParent()
-	end
-
-	for _, child in ipairs(top:GetChildrenList()) do
-		if child.prefab_node == id then return child end
-	end
+	local instance = entity.prefab_owner or entity.prefab
+	return instance and instance:GetNode(id)
 end
 
 -- the wearer is what the outfit's prefab is on
 local function find_wearer(entity)
-	local top = entity
-
-	while top:GetParent():IsValid() and top:GetParent().prefab_node do
-		top = top:GetParent()
-	end
-
-	local holder = top:GetParent():IsValid() and top:GetParent() or top
+	local instance = entity.prefab_owner or entity.prefab
+	local holder = instance and instance.Owner or entity
 	-- the outfit may be an entity of its own on the character
 	local node = holder
 
