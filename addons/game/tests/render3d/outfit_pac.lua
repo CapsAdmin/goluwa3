@@ -1,0 +1,92 @@
+local T = import("test/environment.lua")
+local Entity = import("goluwa/entities/entity.lua")
+local steam = import("goluwa/steam/steam.lua")
+local vfs = import("goluwa/vfs.lua")
+local Vec3 = import("goluwa/structs/vec3.lua")
+local units = import("goluwa/static_world/units.lua")
+local outfit_source = import("lua/outfit_source.lua")
+local outfit_pac = import("lua/outfit_pac.lua")
+import("addons/game/lua/autorun/characters.lua")
+local OBJ = [[
+v 0 0 0
+v 10 0 0
+v 0 10 0
+v 0 0 10
+f 1 2 3
+f 1 3 4
+f 1 4 2
+f 2 4 3
+]]
+
+local function part(self, children)
+	return {self = self, children = children or {}}
+end
+
+local function world(entity)
+	local x, y, z = entity.transform:GetWorldMatrix():GetTranslation()
+	return Vec3(x, y, z)
+end
+
+T.Test3D("a pac3 outfit is worn on the bones of a gmod player model, an obj model turned from Source axes", function()
+	steam.MountSourceGame("gmod")
+
+	if not vfs.IsFile(outfit_source.Model) then
+		return T.Unavailable("gmod content not mounted")
+	end
+
+	local path = "os:" .. vfs.GetStorageDirectory("working_directory") .. "storage/logs/outfit_pac_test.obj"
+	assert(vfs.Write(path, OBJ))
+	local definition, info = outfit_pac.Register(
+		"outfit_pac_test",
+		{
+			part(
+				{ClassName = "group", Name = "outfit"},
+				{
+					part{
+						ClassName = "model",
+						Name = "hat",
+						Model = "http://example.com/u/1/shapes/corner.obj",
+						Size = 2,
+					},
+					part{
+						ClassName = "model",
+						Name = "glove",
+						Model = "http://example.com/gone.obj",
+						Bone = "right hand",
+					},
+				}
+			),
+		},
+		{
+			ResolveURL = function(url)
+				return url:find("corner", 1, true) and path:sub(4) or nil
+			end,
+		}
+	)
+	T(#info.Missing)["=="](1)
+	local character = Entity.New{transform = {}, character_pose = {}, prefab = {Path = "outfit_pac_test"}}
+	character.character_pose:SetRestPose(true)
+	local hat = character.prefab:GetNode("pac_hat")
+	local mesh = character.prefab:GetNode("pac_hat_model")
+	local model = character.prefab:GetNode("model")
+
+	T.WaitUntil(
+		function()
+			return model.animator and
+				model.animator:GetRig() and
+				mesh.visual and
+				not mesh.visual:IsLoading()
+		end,
+		30
+	)
+
+	model.animator:Animate(1 / 60)
+	-- the hat hangs on the head bone, well above the feet
+	T(world(hat).y)[">"](1.2)
+	-- the corner's edge along the obj x axis (Source forward) points along the hat's -z, 10 Source units * 2
+	local tip = mesh.transform:GetWorldMatrix():TransformVector(Vec3(10, 0, 0))
+	local expected = hat.transform:GetWorldMatrix():TransformVector(Vec3(0, 0, -20 * units.meters))
+	T((tip - expected):GetLength())["<"](1e-4)
+	character:Remove()
+	vfs.Delete(path)
+end)

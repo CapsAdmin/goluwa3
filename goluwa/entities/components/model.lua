@@ -9,6 +9,8 @@ META:StartStorable()
 META:GetSet("ModelPath", "", {callback = "Rebuild", asset = "models"})
 META:GetSet("ModelOptions", nil, {callback = "Rebuild"})
 META:GetSet("MaterialConfig", nil, {callback = "OnMaterialChanged"})
+-- false keeps the model loaded and animated without drawing it, for one that is only there for its bones
+META:GetSet("Visible", true, {callback = "OnVisibleChanged"})
 META:EndStorable()
 META:GetSet("Material", nil, {callback = "OnMaterialChanged"})
 
@@ -41,7 +43,12 @@ function META:Rebuild()
 		visual:SetModelConfig(self.ModelOptions)
 	end
 
+	visual:SetVisible(self.Visible)
 	visual:SetModelPath(self.ModelPath)
+end
+
+function META:OnVisibleChanged()
+	if self.Owner.visual then self.Owner.visual:SetVisible(self.Visible) end
 end
 
 function META:OnMaterialChanged()

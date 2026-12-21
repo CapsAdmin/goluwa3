@@ -11,22 +11,31 @@ end
 
 local outfit = {
 	children = {
-		part({ClassName = "model", Name = "w physics", Model = "models/weapons/w_physics.mdl"}, {
-			part({ClassName = "model", Name = "w toolgun", Model = "models/weapons/w_toolgun.mdl"}, {
-				clip{p = 0, y = 0, r = 0},
-				clip{p = 90, y = 0, r = 0},
-				clip{p = 0, y = 90, r = 0},
-				part{ClassName = "model", Name = "first attach point", Size = 0},
-			}),
-			part({
-				ClassName = "model",
-				Name = "model 7",
-				PositionOffset = {x = 1, y = 0, z = 0},
-				AngleOffset = {p = 0, y = 90, r = 0},
-			}, {
-				part{ClassName = "model", Name = "screen"},
-			}),
-		}),
+		part(
+			{ClassName = "model", Name = "w physics", Model = "models/weapons/w_physics.mdl"},
+			{
+				part(
+					{ClassName = "model", Name = "w toolgun", Model = "models/weapons/w_toolgun.mdl"},
+					{
+						clip{p = 0, y = 0, r = 0},
+						clip{p = 90, y = 0, r = 0},
+						clip{p = 0, y = 90, r = 0},
+						part{ClassName = "model", Name = "first attach point", Size = 0},
+					}
+				),
+				part(
+					{
+						ClassName = "model",
+						Name = "model 7",
+						PositionOffset = {x = 1, y = 0, z = 0},
+						AngleOffset = {p = 0, y = 90, r = 0},
+					},
+					{
+						part{ClassName = "model", Name = "screen"},
+					}
+				),
+			}
+		),
 		part{ClassName = "model", Name = "elsewhere"},
 	},
 }
@@ -48,4 +57,69 @@ T.Test("a pac3 outfit keeps its attach points, offset frames and clip planes fro
 	local offset = by_guid[by_guid[info.Nodes.screen].parent]
 	T(offset.properties.Name)["=="]("model 7 offset")
 	T(by_guid[info.Models["model 7"]].parent)["=="](offset.guid)
+end)
+
+T.Test("the report says which parts of an outfit convert, which are dropped and what was not read of them", function()
+	local report = pac_outfit.Report(
+		{
+			part(
+				{ClassName = "group", Name = "my outfit"},
+				{
+					part(
+						{ClassName = "model", Name = "hat", Fullbright = true, Translucent = false},
+						{
+							part({ClassName = "event", Event = "speed"}, {part{ClassName = "sound"}}),
+						}
+					),
+				}
+			),
+		},
+		{Parent = "root", Defaults = {Translucent = {false}}}
+	)
+	T(#report)["=="](4)
+	T(report[1].Status)["=="]("converted")
+	T(report[2].Status)["=="]("converted")
+	T(table.concat(report[2].Ignored, " "))["=="]("Fullbright")
+	T(report[3].Status)["=="]("dropped")
+	T(report[4].Status)["=="]("dropped")
+end)
+
+T.Test("parts worn by the player go on the bones of its model, and a part under an unconverted part is kept", function()
+	local records = pac_outfit.ToRecords(
+		{
+			part(
+				{ClassName = "group", Name = "my outfit"},
+				{
+					part(
+						{ClassName = "model", Name = "hat"},
+						{
+							part{ClassName = "model", Name = "feather"},
+						}
+					),
+					part(
+						{ClassName = "event", Event = "speed"},
+						{
+							part{ClassName = "model", Name = "glove", Bone = "right hand"},
+							part{ClassName = "model", Name = "aura", Bone = "None"},
+						}
+					),
+				}
+			),
+		},
+		{Parent = "root", Model = "player"}
+	)
+	local by_name = {}
+
+	for _, record in ipairs(records) do
+		by_name[record.properties.Name] = record
+	end
+
+	T(by_name.hat.parent)["=="]("player")
+	T(by_name.hat.components.transform.Attachment)["=="]("ValveBiped.Bip01_Head1")
+	-- under a model a part that names no bone sits at that model's origin
+	T(by_name.feather.components.transform.Attachment)["=="](nil)
+	T(by_name.glove.parent)["=="]("player")
+	T(by_name.glove.components.transform.Attachment)["=="]("ValveBiped.Bip01_R_Hand")
+	T(by_name.aura.components.transform.Attachment)["=="](nil)
+	T(by_name.aura.parent)["=="](by_name["my outfit"].guid)
 end)

@@ -608,8 +608,10 @@ function Animator:OnFirstCreated()
 
 		for _, animator in ipairs(Animator.Instances) do
 			local visual = animator.Owner.visual
+			local model = animator.Owner.model
 
-			if visual and visual.Visible then
+			-- a model that is set not to draw is still animated, what is on its bones follows them
+			if visual and (visual.Visible or model and not model.Visible) then
 				if visual.Skeleton ~= animator.skeleton then animator:Bind(visual.Skeleton) end
 
 				if animator.skeleton and animator.targets[1] and visual:IsWithinCullDistance() then

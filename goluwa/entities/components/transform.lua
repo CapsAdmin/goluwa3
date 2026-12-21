@@ -434,17 +434,19 @@ end
 function META:GetAttachedBone()
 	if self.Attachment == "root" then return nil end
 
-	local armature = find_armature(self.Owner)
-
-	if armature then return armature:GetBoneMatrix(self.Attachment) end
-
-	-- without an armature, a bone or attachment of the parent's animated model
+	-- a bone or attachment of the parent's own animated model comes first: the armature above it has the
+	-- character's bones under other names
 	local animator = self.Owner:GetParent().animator
 
-	if not animator then return nil end
+	if animator then
+		self.attached_bone_matrix = self.attached_bone_matrix or Matrix44()
+		local bone = animator:GetBoneMatrix(self.Attachment, self.attached_bone_matrix)
 
-	self.attached_bone_matrix = self.attached_bone_matrix or Matrix44()
-	return animator:GetBoneMatrix(self.Attachment, self.attached_bone_matrix)
+		if bone then return bone end
+	end
+
+	local armature = find_armature(self.Owner)
+	return armature and armature:GetBoneMatrix(self.Attachment) or nil
 end
 
 function META:GetAttachedBoneRotation()
