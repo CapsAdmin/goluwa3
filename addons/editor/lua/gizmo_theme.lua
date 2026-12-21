@@ -158,6 +158,40 @@ function theme.Cube(id, position, size, color, directions)
 	if matrix then theme.Mesh(id, debug_draw.GetUnitBoxPolygon(), matrix, color) end
 end
 
+-- the stretch of the segment from (x, y) along (dx, dy) that is on screen, as two fractions of it. Nil when
+-- none of it is
+local function clip_to_screen(x, y, dx, dy, margin)
+	local width, height = render2d.GetSize()
+	local t0, t1 = 0, 1
+
+	local function clip(p, q)
+		if p == 0 then return q >= 0 end
+
+		local t = q / p
+
+		if p < 0 then
+			if t > t1 then return false end
+
+			if t > t0 then t0 = t end
+		else
+			if t < t0 then return false end
+
+			if t < t1 then t1 = t end
+		end
+
+		return true
+	end
+
+	if
+		clip(-dx, x + margin) and
+		clip(dx, width + margin - x) and
+		clip(-dy, y + margin) and
+		clip(dy, height + margin - y)
+	then
+		return t0, t1
+	end
+end
+
 local function draw_2d()
 	local cam = render3d.GetCamera()
 	render2d.SetTexture(nil)
@@ -170,18 +204,33 @@ local function draw_2d()
 			render2d.SetColor(line.color.r, line.color.g, line.color.b, line.color.a)
 			local length = math.sqrt(dx * dx + dy * dy)
 			local angle = math.atan2(dy, dx)
+			-- the part of the line on screen. With the camera inside a large box an edge is millions of pixels
+			-- long, and drawing its dashes one by one stops the frame
+			local t0, t1 = clip_to_screen(from.x, from.y, dx, dy, line.width)
 
-			if line.dash and length > 0 then
+			if not t0 or length <= 0 then
+
+			elseif line.dash then
 				-- equal dashes and gaps, starting and ending on a dash
 				local count = math.max(math.floor(length / (line.dash * 2)), 1)
 				local step = length / (count * 2 + 1)
+				local first = math.max(math.floor(t0 * length / (step * 2)), 0)
+				local last = math.min(math.ceil(t1 * length / (step * 2)), count)
 
-				for i = 0, count do
+				for i = first, last do
 					local t = i * 2 * step / length
 					render2d.DrawRectf(from.x + dx * t, from.y + dy * t, step, line.width, angle, 0, line.width / 2)
 				end
 			else
-				render2d.DrawRectf(from.x, from.y, length, line.width, angle, 0, line.width / 2)
+				render2d.DrawRectf(
+					from.x + dx * t0,
+					from.y + dy * t0,
+					length * (t1 - t0),
+					line.width,
+					angle,
+					0,
+					line.width / 2
+				)
 			end
 		end
 	end
