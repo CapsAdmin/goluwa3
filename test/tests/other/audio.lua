@@ -261,3 +261,21 @@ T.Test("a sound that finds every voice busy takes the quietest one-shot's", func
 
 	audio.StopAll()
 end)
+
+T.Test("a looping sound goes back to where its loop starts", function()
+	local mix = import("goluwa/audio/mix.lua")
+	audio.StopAll()
+	local source = new_test_source(100, 1, 48000)
+	source.loop_start = 60
+	source:SetLooping(true)
+	T(source:Play())["~="](nil)
+	sync_audio_state()
+	local slot = audio.state.slots[source.slot]
+	T(slot.loop_start)["=="](60)
+	local mixer = mix.CreateMixer(audio.state, 48000, 256)
+	local out = ffi.new("float[?]", 512)
+	mix.MixOutputBuffer(mixer, out, 300)
+	-- 100 frames to the end, then 50 more around a loop of 40
+	assert_close(slot.playback_pos, 70, 0.01)
+	audio.StopAll()
+end)

@@ -14,7 +14,7 @@ Sprite:GetSet("Material", "", {asset = "materials", callback = "OnMaterialChange
 Sprite:GetSet("Size", Vec2(0.25, 0.25))
 -- what the picture's colour is multiplied by: above 1 it glows. Alpha does the same to all three
 Sprite:GetSet("Color", Color(1, 1, 1, 1))
--- drawn over what is in front of it
+-- drawn over what is in front of it, which a material can also say
 Sprite:GetSet("IgnoreZ", false)
 Sprite:EndStorable()
 local IGNORE_Z = {IgnoreZ = true}
@@ -54,7 +54,10 @@ function Sprite:OnLateUpdate()
 	if texture == false then return end
 
 	local x, y, z = self.Owner.transform:GetWorldMatrix():GetTranslation()
-	import("goluwa/render3d/vfx/sprites.lua").GetBatch(texture, self.IgnoreZ and IGNORE_Z or nil):Add(
+	import("goluwa/render3d/vfx/sprites.lua").GetBatch(
+		texture,
+		(self.IgnoreZ or self.material and self.material:GetIgnoreZ()) and IGNORE_Z or nil
+	):Add(
 		x,
 		y,
 		z,

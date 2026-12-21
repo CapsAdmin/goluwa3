@@ -76,3 +76,19 @@ T.Test("MPEG audio layer III is refused", function()
 	T(ok)["=="](false)
 	T(tostring(err):find("layer II", 1, true) ~= nil)["=="](true)
 end)
+
+T.Test("a wav says where its loop starts with a cue point or a sampler loop", function()
+	local data = string.rep(u16(0), 100)
+	local head = "fmt " .. u32(16) .. u16(1) .. u16(1) .. u32(44100) .. u32(88200) .. u16(2) .. u16(16)
+	local cue = "cue " .. u32(28) .. u32(1) .. u32(1) .. u32(0) .. "data" .. u32(0) .. u32(0) .. u32(40)
+	local smpl = "smpl" .. u32(60) .. string.rep(u32(0), 7) .. u32(1) .. u32(0) .. u32(0) .. u32(0) .. u32(25) .. u32(99) .. u32(0) .. u32(0)
+
+	local function file(chunks)
+		local body = "WAVE" .. head .. "data" .. u32(#data) .. data .. chunks
+		return "RIFF" .. u32(#body) .. body
+	end
+
+	T(wav.Decode(file("")).loop_start)["=="](nil)
+	T(wav.Decode(file(cue)).loop_start)["=="](40)
+	T(wav.Decode(file(cue .. smpl)).loop_start)["=="](25)
+end)

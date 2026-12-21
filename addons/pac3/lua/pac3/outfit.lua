@@ -2,6 +2,7 @@ local vfs = import("goluwa/vfs.lua")
 local units = import("goluwa/static_world/units.lua")
 local PART_SCRIPT = import("lua/pac3/script.lua")
 local pac_event = import("lua/pac3/event.lua")
+local prop_data = import("lua/source_loader/prop_data.lua")
 local pac_files = import("lua/pac3/files.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
@@ -460,9 +461,21 @@ local function get_sound(state, part)
 				-- Source's sound characters in front of a name say how to play it, they are not part of it
 				name = name:lower():gsub("\\", "/"):gsub("^[%*#@><%^%)}%$!%?]+", ""):gsub("^/+", "")
 
-				-- other names are those of sound scripts, and nothing here decodes mp3
-				if name:ends_with(".wav") or name:ends_with(".ogg") then
-					list.insert(paths, "sound/" .. name)
+				-- a name that is not a file is that of a sound script, which names files
+				local files = {name}
+
+				if not name:find("%.%w+$") or not name:find("/", 1, true) and not vfs.IsFile("sound/" .. name) then
+					local script = prop_data.GetSounds(name)
+					files = script and script.Waves or {}
+				end
+
+				for _, file in ipairs(files) do
+					file = file:lower():gsub("\\", "/")
+
+					-- nothing here decodes mp3
+					if file:ends_with(".wav") or file:ends_with(".ogg") then
+						list.insert(paths, "sound/" .. file)
+					end
 				end
 			end
 		end
@@ -653,9 +666,9 @@ end
 local SPRITE_STRENGTH = 2
 
 -- the sprite component of a sprite part, and what the part script's proxies start from: {Size, SizeX, SizeY (in
--- Source units), red, green, blue (0 to 255), Alpha, the strength}. Its material is a Source one, and those
--- made to be seen through walls say so in their name. Source's warp materials bend what is behind them
--- instead, those are left out
+-- Source units), red, green, blue (0 to 255), Alpha, the strength}. Its material is a Source one, which says
+-- itself whether it is seen through walls. Source's warp materials bend what is behind them instead, those are
+-- left out
 local function get_sprite(state, part)
 	local path = (part.SpritePath or "sprites/grip"):lower():gsub("\\", "/"):gsub("%.vmt$", "")
 
@@ -675,9 +688,7 @@ local function get_sprite(state, part)
 		Material = "materials/" .. path .. ".vmt",
 		Size = Vec2(units.LengthToEngine(base[1] * base[2]), units.LengthToEngine(base[1] * base[3])),
 		Color = Color(base[4] / 255, base[5] / 255, base[6] / 255, math.max(base[7], 0) * SPRITE_STRENGTH),
-		IgnoreZ = part.IgnoreZ == true or
-			path:find("ignorez", 1, true) ~= nil or
-			path:find("noz", 1, true) ~= nil,
+		IgnoreZ = part.IgnoreZ == true,
 	},
 	base
 end

@@ -18,6 +18,7 @@ Module map (`goluwa/audio/`):
 - `codecs/mpeg_audio.lua`: MPEG 1 and 2 layer II (verified against ffmpeg). Layer III and MPEG 2.5 raise errors.
 - `codecs/ogg_stream.lua`: incremental ogg vorbis for live streams. `Push` bytes, `Decode(target_frames, max_packets)` decodes a bounded amount per call (so a burst never stalls a frame), `Read` takes interleaved frames out of a ring. A chained stream (icecast starts a new logical stream per track) restarts the decoder; a format change raises. Only Vorbis: Opus, FLAC in ogg, AAC and MP3 (layer III) have no decoder, so stations must serve ogg vorbis.
 - FMOD sound banks (FSB3, FSB4) mount as archives (`filesystem/files/fsb.lua`): each sample is a `.wav` whose header is synthesized in front of the bank's bytes. Bank names keep 30 bytes, so long names lose their extension and get `.wav` back. A bank inside a pak opens only by its absolute path (`vfs.GetAbsolutePath` of the bank); a mount resolves files of the archive it mounts, not archives inside it.
+- A wav's loop point (the first `cue ` point, or a `smpl` loop, which wins) is `loop_start` in the decoded meta; a looping `Sound` goes back to that frame instead of the start (`loop_start` in the slot state, both mix paths).
 
 ## Internet radio (`radio.lua`)
 

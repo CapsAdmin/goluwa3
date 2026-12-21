@@ -205,6 +205,7 @@ function wav.Decode(data)
 	local block_align
 	local data_offset
 	local data_size
+	local loop_start
 	local fact_samples
 
 	while buffer:GetPosition() + 8 <= buffer:GetSize() do
@@ -249,6 +250,20 @@ function wav.Decode(data)
 		elseif chunk_id == "data" then
 			data_offset = chunk_start
 			data_size = chunk_size
+		elseif chunk_id == "cue " and chunk_size >= 28 then
+			-- a looping sound says where its loop starts with a cue point: the frame of the first one
+			if buffer:ReadU32LE() > 0 then
+				buffer:Advance(20)
+				loop_start = loop_start or buffer:ReadU32LE()
+			end
+		elseif chunk_id == "smpl" and chunk_size >= 60 then
+			-- or with a sampler loop, which wins over a cue point
+			buffer:Advance(28)
+
+			if buffer:ReadU32LE() > 0 then
+				buffer:Advance(12)
+				loop_start = buffer:ReadU32LE()
+			end
 		end
 
 		buffer:SetPosition(next_chunk)
@@ -283,6 +298,7 @@ function wav.Decode(data)
 
 		meta.samples = math.min(meta.samples, fact_samples or meta.samples)
 		meta.format_tag = format_tag
+		meta.loop_start = loop_start
 		return meta, pcm
 	end
 
@@ -302,6 +318,7 @@ function wav.Decode(data)
 			bits_per_sample = 16,
 			format_tag = format_tag,
 			block_align = block_align,
+			loop_start = loop_start,
 		},
 		pcm
 	end
@@ -362,6 +379,7 @@ function wav.Decode(data)
 		bits_per_sample = bits_per_sample,
 		format_tag = format_tag,
 		block_align = block_align,
+		loop_start = loop_start,
 	},
 	pcm
 end

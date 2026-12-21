@@ -296,11 +296,11 @@ local function reset_voice(mixer, index, voice, slot)
 	end
 end
 
-local function read_source(samples, channels, length, index, looping)
+local function read_source(samples, channels, length, index, looping, loop_start)
 	if index >= length then
 		if not looping then return 0, 0 end
 
-		index = index % length
+		index = loop_start + (index - length) % (length - loop_start)
 	end
 
 	if channels == 2 then
@@ -351,6 +351,10 @@ local function emit(mixer, slot, voice, frames, sample_rate)
 	local channels = slot.channels
 	local length = slot.buffer_len
 	local looping = slot.looping
+	local loop_start = slot.loop_start
+
+	if loop_start >= length then loop_start = 0 end
+
 	local rate = slot.pitch * slot.sample_rate / sample_rate
 	local position = slot.playback_pos
 	local played = slot.played
@@ -364,7 +368,7 @@ local function emit(mixer, slot, voice, frames, sample_rate)
 
 		if index >= length then
 			if looping and length > 0 then
-				position = position - length
+				position = loop_start + (position - length) % (length - loop_start)
 				index = math.floor(position)
 			else
 				voice.emitting = false
@@ -383,8 +387,8 @@ local function emit(mixer, slot, voice, frames, sample_rate)
 			end
 		end
 
-		local a, sa = read_source(samples, channels, length, index, looping)
-		local b, sb = read_source(samples, channels, length, index + 1, looping)
+		local a, sa = read_source(samples, channels, length, index, looping, loop_start)
+		local b, sb = read_source(samples, channels, length, index + 1, looping, loop_start)
 		volume = volume + volume_step
 		local envelope = played * inv_in
 
@@ -990,6 +994,10 @@ local function mix_flat(mixer, slot, voice, out, frames)
 	local channels = slot.channels
 	local length = slot.buffer_len
 	local looping = slot.looping
+	local loop_start = slot.loop_start
+
+	if loop_start >= length then loop_start = 0 end
+
 	local rate = slot.pitch * slot.sample_rate / mixer.sample_rate
 	local position = slot.playback_pos
 	local played = slot.played
@@ -1006,7 +1014,7 @@ local function mix_flat(mixer, slot, voice, out, frames)
 
 		if index >= length then
 			if looping and length > 0 then
-				position = position - length
+				position = loop_start + (position - length) % (length - loop_start)
 				index = math.floor(position)
 			else
 				slot.active = false
@@ -1031,13 +1039,13 @@ local function mix_flat(mixer, slot, voice, out, frames)
 		local gain = volume * envelope
 
 		if channels == 2 then
-			local next_index = index + 1 < length and index + 1 or (looping and 0 or index)
+			local next_index = index + 1 < length and index + 1 or (looping and loop_start or index)
 			local l0, r0 = samples[index * 2], samples[index * 2 + 1]
 			local l1, r1 = samples[next_index * 2], samples[next_index * 2 + 1]
 			out[i * 2] = out[i * 2] + (l0 + (l1 - l0) * f) * gain
 			out[i * 2 + 1] = out[i * 2 + 1] + (r0 + (r1 - r0) * f) * gain
 		else
-			local next_index = index + 1 < length and index + 1 or (looping and 0 or index)
+			local next_index = index + 1 < length and index + 1 or (looping and loop_start or index)
 			local a = samples[index]
 			local x = (a + (samples[next_index] - a) * f) * gain
 			out[i * 2] = out[i * 2] + x

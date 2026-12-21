@@ -55,6 +55,7 @@ local slot_t = ffi.typeof(
 		bool spatial;
 		bool draining;
 		bool underwater_filter;
+		uint32_t loop_start;
 		uint32_t start_serial;
 		uint32_t param_serial;
 		double param_time;

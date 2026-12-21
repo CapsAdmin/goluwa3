@@ -1569,6 +1569,8 @@ do
 
 		if vmt.nocull then self:SetDoubleSided(true) end
 
+		if vmt.ignorez == 1 or vmt.ignorez == true then self:SetIgnoreZ(true) end
+
 		local file_name = file_path.GetFileNameFromPath(self.Name):lower()
 
 		if

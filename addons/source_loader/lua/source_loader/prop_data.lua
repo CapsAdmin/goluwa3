@@ -63,7 +63,7 @@ local function read_sounds(name)
 
 	if script_cache[key] ~= nil then return script_cache[key] end
 
-	local manifest = vfs.Read("scripts/game_sounds_manifest.txt")
+	local manifest = vfs.Read("scripts/game_sounds_manifest.txt") or ""
 	local found = false
 
 	for path in manifest:gmatch("\"precache_file\"%s*\"([^\"]+)\"") do

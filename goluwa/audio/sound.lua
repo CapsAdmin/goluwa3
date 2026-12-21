@@ -23,6 +23,8 @@ function module.Attach(audio)
 		-- decodes that ran on a worker hand over their samples as a byte pointer
 		sound:SetBuffer(ffi.cast("float *", data))
 		sound.decoded = decoded
+		-- the frame a looping sound goes back to when it reaches its end
+		sound.loop_start = decoded and tonumber(decoded.loop_start) or 0
 		sound:SetBufferLength(tonumber(buffer_length) or 0)
 		sound:SetChannels(tonumber(channels) or 2)
 		sound:SetSampleRate(tonumber(sample_rate) or 44100)
@@ -82,6 +84,14 @@ function module.Attach(audio)
 		end
 	end
 
+	local function get_loop_start(sound)
+		local start = sound.loop_start or 0
+
+		if start < 0 or start >= sound:GetBufferLength() then return 0 end
+
+		return start
+	end
+
 	local function sync_active_sound_state(sound)
 		if sound.slot == nil then return end
 
@@ -89,6 +99,7 @@ function module.Attach(audio)
 		state.volume = sound:GetMixVolume()
 		state.pitch = sound:GetPitch()
 		state.looping = sound:IsLooping()
+		state.loop_start = get_loop_start(sound)
 		state.paused = sound:IsPaused()
 		state.underwater_filter = state.spatial or sound:IsWorldSound()
 	end
@@ -351,6 +362,7 @@ function module.Attach(audio)
 		state.sample_rate = self:GetSampleRate()
 		state.channels = self:GetChannels()
 		state.looping = self:IsLooping()
+		state.loop_start = get_loop_start(self)
 		state.paused = self:IsPaused()
 		state.spatial = self:IsSpatial()
 		state.underwater_filter = self:IsSpatial() or self:IsWorldSound()
