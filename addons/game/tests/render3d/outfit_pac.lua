@@ -110,3 +110,97 @@ T.Test3D("a pac3 outfit is worn on the bones of a gmod player model, an obj mode
 	character:Remove()
 	vfs.Delete(path)
 end)
+
+T.Test3D("a pac3 part with an event is shown and hidden as its wearer picks up a weapon, a Half-Life 2 one by its pac3 name, and as a pac_event command is given", function()
+	local system = import("goluwa/system.lua")
+	local weapons = import("lua/weapons.lua")
+	local pac_event = import("lua/source_loader/pac_event.lua")
+	import("lua/components/weapon_holder.lua")
+	steam.MountSourceGame("gmod")
+
+	if not vfs.IsFile(outfit_source.Model) then
+		return T.Unavailable("gmod content not mounted")
+	end
+
+	weapons.Register(
+		"weapon_hl2_outfit_pac_probe",
+		{Slot = 1},
+		{},
+		[[
+local objects = import("goluwa/objects/objects.lua")
+return objects.CreateTemplate("outfit_pac_probe"):Register()
+]]
+	)
+	outfit_pac.Register(
+		"outfit_pac_event_test",
+		{
+			part(
+				{ClassName = "group", Name = "outfit"},
+				{
+					-- shown only while the probe is held
+					part(
+						{
+							ClassName = "model",
+							Name = "armed",
+							Model = "models/props_junk/watermelon01.mdl",
+						},
+						{
+							part{
+								ClassName = "event",
+								Event = "weapon_class",
+								Arguments = "weapon_outfit_pac_probe@@1",
+								Operator = "equal",
+								Invert = true,
+							},
+						}
+					),
+					-- hidden while the command is on
+					part(
+						{
+							ClassName = "model",
+							Name = "quiet",
+							Model = "models/props_junk/watermelon01.mdl",
+						},
+						{part{ClassName = "event", Event = "command", Arguments = "outfit_pac_speak@@0"}}
+					),
+				}
+			),
+		}
+	)
+	local character = Entity.New{
+		transform = {},
+		character_pose = {},
+		weapon_holder = {},
+		prefab = {Path = "outfit_pac_event_test"},
+	}
+	character.character_pose:SetRestPose(true)
+	local nodes = {}
+
+	for _, child in ipairs(character:GetChildrenList()) do
+		if child.script and child.script.instance and child.script.instance.Events then
+			nodes[child:GetName()] = child
+		end
+	end
+
+	local function shown()
+		system.SetFrameNumber(system.GetFrameNumber() + 1)
+		local out = {}
+
+		for _, name in ipairs{"armed", "quiet"} do
+			nodes[name].script.instance:UpdateEvents()
+			out[#out + 1] = nodes[name].visibility_hidden and "hidden" or "shown"
+		end
+
+		return table.concat(out, " ")
+	end
+
+	T(shown())["=="]("hidden shown")
+	local weapon = character.weapon_holder:Give("weapon_hl2_outfit_pac_probe")
+	T(shown())["=="]("shown shown")
+	pac_event.Command("outfit_pac_speak", 1)
+	T(shown())["=="]("shown hidden")
+	pac_event.Command("outfit_pac_speak", 0)
+	weapon:Remove()
+	T(shown())["=="]("hidden shown")
+	character:Remove()
+end)

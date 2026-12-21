@@ -30,6 +30,28 @@ META:GetSet("AnimMax", 1)
 META:GetSet("AnimPingPong", false)
 META:GetSet("AnimLoop", true)
 META:GetSet("AnimInvert", false)
+-- the events that hide the part while their condition holds, or while it does not with Invert, those of the parts
+-- it is under first: {Event, Arguments, Operator, Invert} (pac_event.lua)
+META:GetSet(
+	"Events",
+	nil,
+	{
+		type = "table",
+		shape = {
+			list = {
+				fields = {
+					{key = "Event", type = "string"},
+					{key = "Arguments", type = "string", optional = true},
+					{key = "Operator", type = "string", optional = true},
+					{key = "Invert", type = "boolean", optional = true},
+				},
+			},
+			label = function(event)
+				return (event.Invert and "show while " or "hide while ") .. tostring(event.Event)
+			end,
+		},
+	}
+)
 META:GetSet("Jiggle", false)
 META:GetSet("JiggleSpeed", 1)
 META:GetSet("JiggleStrain", 0.5)
@@ -116,6 +138,42 @@ function META:UpdateJiggle(dt)
 	end
 
 	transform:SetPosition(transform:WorldToLocalPosition(self.position))
+end
+
+function META:UpdateEvents()
+	local pac_event = import("lua/source_loader/pac_event.lua")
+	self.wearer = self.wearer or find_wearer(self.Owner)
+	self.event_memory = self.event_memory or {}
+	local state = pac_event.GetState(self.wearer)
+	local hide = false
+
+	for i, event in ipairs(self.Events) do
+		local memory = self.event_memory[i] or {}
+		self.event_memory[i] = memory
+
+		if hide then
+			-- what is hidden by an event before it starts over when it is shown again
+			pac_event.Reset(memory)
+		else
+			local met = pac_event.IsMet(event, state, memory)
+			hide = met ~= nil and met ~= (event.Invert == true)
+		end
+	end
+
+	if hide == self.event_hidden then return end
+
+	self.event_hidden = hide
+
+	-- a merged model is not under the part's node
+	for _, entity in ipairs{self.Owner, find_node(self.Owner, tostring(self.Owner.prefab_node) .. "_model")} do
+		if entity.visibility then
+			if hide then
+				entity.visibility:AddHider("pac_event")
+			else
+				entity.visibility:RemoveHider("pac_event")
+			end
+		end
+	end
 end
 
 function META:UpdateAnimation(dt)
@@ -435,6 +493,8 @@ end
 
 function META:OnLateUpdate(dt)
 	dt = dt or 1 / JIGGLE_RATE
+
+	if self.Events then self:UpdateEvents() end
 
 	if self.Proxies then self:UpdateProxies(dt) end
 

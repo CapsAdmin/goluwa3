@@ -1,0 +1,249 @@
+-- what pac3's event parts ask about whoever wears an outfit, and whether an event's condition holds.
+-- An event is {Event, Arguments, Operator, Invert}: the first of its "@@" separated arguments is what the
+-- event's value is held against
+local system = import("goluwa/system.lua")
+local units = import("goluwa/static_world/units.lua")
+local pac_event = {}
+-- what the wearer is doing while nothing says otherwise: standing still on the ground with nothing in its hands.
+-- An event that asks about something that is not here is not decided, and hides nothing
+pac_event.DefaultState = {
+	weapon_class = "none",
+	speed = 0,
+	owner_velocity_length = 0,
+	is_in_noclip = false,
+	is_flashlight_on = false,
+	is_on_ground = true,
+	is_crouching = false,
+	is_voice_chatting = false,
+	is_under_water = false,
+	animation_event = false,
+	command = false,
+	say = false,
+	health_lost = false,
+	vehicle_class = "",
+	vehicle_model = "",
+	owner_health = 100,
+	owner_armor = 0,
+	sequence_name = "idle_all_01",
+}
+local compare = {
+	["equal"] = function(a, b)
+		return a == b
+	end,
+	["not equal"] = function(a, b)
+		return a ~= b
+	end,
+	["above"] = function(a, b)
+		return a > b
+	end,
+	["equal or above"] = function(a, b)
+		return a >= b
+	end,
+	["below"] = function(a, b)
+		return a < b
+	end,
+	["equal or below"] = function(a, b)
+		return a <= b
+	end,
+}
+
+local function get_arguments(part)
+	local out = {}
+
+	for argument in (tostring(part.Arguments or "") .. "@@"):gmatch("(.-)@@") do
+		out[#out + 1] = argument
+	end
+
+	return out
+end
+
+local function compare_number(part, value, argument, default)
+	local number = tonumber(argument)
+	local test = compare[part.Operator or default]
+
+	if not number or not test then return nil end
+
+	return test(value, number)
+end
+
+-- a string is held against each of the ";" separated names in the argument
+local function compare_string(part, value, argument)
+	value = value:lower()
+	local test = compare[part.Operator or ""]
+	local differs = part.Operator == "not equal"
+
+	for name in (argument:lower() .. ";"):gmatch("(.-);") do
+		local met
+
+		if test then
+			met = test(value, name)
+		else
+			-- find and find simple: the argument is somewhere in the value
+			met = value:find(name, 1, true) ~= nil
+		end
+
+		if differs and not met then return false end
+
+		if not differs and met then return true end
+	end
+
+	return differs
+end
+
+-- the commands that were given with pac_event: name = {on = 1 (on), 0 (off) or nil (given once), time = when}
+pac_event.commands = {}
+
+-- pac3's pac_event console command: mode 1 turns the named command on, 0 off, 2 toggles it, and without a mode it
+-- is given once, which an event sees for as long as its own time argument says
+function pac_event.Command(name, mode)
+	local command = pac_event.commands[name] or {}
+	pac_event.commands[name] = command
+	command.time = system.GetElapsedTime()
+
+	if mode == 2 then
+		command.on = command.on == 1 and 0 or 1
+	else
+		command.on = mode
+	end
+end
+
+-- events that are about time or about what was asked for, not about the wearer. memory is the event's own, kept
+-- by whoever asks
+local timed = {
+	timer = function(part, state)
+		local arguments = get_arguments(part)
+		local interval = tonumber(arguments[1]) or 1
+		local offset = tonumber(arguments[2]) or 0
+
+		if interval <= 0 then return false end
+
+		return (state.time + offset) % interval > interval / 2
+	end,
+	-- a stopwatch from when the event was first asked, or was last reset (pac_event.Reset)
+	timerx = function(part, state, memory)
+		memory.start = memory.start or state.time
+		return compare_number(part, state.time - memory.start, get_arguments(part)[1] or 0, "above") or
+			false
+	end,
+	command = function(part, state)
+		local arguments = get_arguments(part)
+		local time = tonumber(arguments[2]) or 0
+
+		for name, command in pairs(pac_event.commands) do
+			if compare_string({Operator = part.Operator or "equal"}, name, arguments[1] or "") then
+				if command.on == 1 then return true end
+
+				if command.on == 0 then return false end
+
+				return command.time + time > state.time
+			end
+		end
+
+		return false
+	end,
+}
+
+-- starts an event's stopwatch again: what it is on was hidden by something else
+function pac_event.Reset(memory)
+	memory.start = nil
+end
+
+-- whether an event's condition holds in state, or nil when it cannot be told. With memory (a table kept for
+-- this event) the events about time are answered too
+function pac_event.IsMet(part, state, memory)
+	if memory and timed[part.Event] then
+		return timed[part.Event](part, state, memory)
+	end
+
+	local value = state[part.Event]
+
+	if value == nil then return nil end
+
+	if type(value) == "boolean" then return value end
+
+	local argument = get_arguments(part)[1] or ""
+
+	if type(value) == "number" then
+		return compare_number(part, value, argument, "equal")
+	end
+
+	return compare_string(part, value, argument)
+end
+
+local states = setmetatable({}, {__mode = "k"})
+
+-- what the wearer is doing now, for IsMet: the default state with what its components say. Made once a frame
+function pac_event.GetState(wearer)
+	local now = system.GetElapsedTime()
+	local frame = system.GetFrameNumber()
+	local state = states[wearer]
+
+	if state and state.frame == frame then return state end
+
+	if not state then
+		state = setmetatable({}, {__index = pac_event.DefaultState})
+		states[wearer] = state
+	end
+
+	state.time = now
+	state.frame = frame
+	local pose = wearer.character_pose
+
+	if pose then
+		local forward, right, up = pose.forward_speed or 0, pose.right_speed or 0, pose.vertical_speed or 0
+		-- Source units a second
+		state.speed = math.sqrt(forward * forward + right * right + up * up) / units.meters
+		state.owner_velocity_length = state.speed
+		state.is_on_ground = not pose.airborne
+		state.is_crouching = pose:IsCrouching() and true or false
+		state.is_under_water = pose.swimming and true or false
+	end
+
+	-- flying is this engine's noclip
+	local movement = wearer.character_movement
+
+	if movement then state.is_in_noclip = movement:GetMode() == "fly" end
+
+	if wearer.health then state.owner_health = wearer.health:GetHealth() end
+
+	local holder = wearer.weapon_holder
+
+	if holder then
+		local weapon = holder:GetWeapon("right")
+		local name = "none"
+
+		if weapon and weapon.prefab and not weapon.weapon:IsSheathed() then
+			-- the Half-Life 2 weapons are named after the ones pac3 outfits ask for ("weapon_hl2_ar2" is
+			-- weapon_ar2), and the game's own pistol and physgun already are
+			name = weapon.prefab:GetPath():gsub("^weapon_hl2_", "weapon_")
+
+			-- empty hands are no weapon in pac3
+			if name == "weapon_hands" then name = "none" end
+		end
+
+		state.weapon_class = name
+		state.is_flashlight_on = name == "weapon_flashlight"
+	end
+
+	for _, child in ipairs(wearer:GetChildrenList()) do
+		if child.source_pose and child.animator then
+			local sequence = child.animator:GetSequence()
+
+			if sequence ~= "" then state.sequence_name = sequence end
+
+			break
+		end
+	end
+
+	return state
+end
+
+do
+	local commands = import("goluwa/cli/commands.lua")
+
+	commands.Add("pac_event=string,number|nil", function(name, mode)
+		pac_event.Command(name, mode)
+	end)
+end
+
+return pac_event

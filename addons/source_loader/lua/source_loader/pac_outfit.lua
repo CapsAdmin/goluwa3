@@ -1,6 +1,7 @@
 local vfs = import("goluwa/vfs.lua")
 local units = import("goluwa/static_world/units.lua")
 local PART_SCRIPT = import("lua/source_loader/pac_script.lua")
+local pac_event = import("lua/source_loader/pac_event.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local Color = import("goluwa/structs/color.lua")
@@ -342,79 +343,11 @@ local function get_bone(part, default)
 	return bone
 end
 
--- what the wearer is doing while nothing says otherwise: standing still on the ground with nothing in its hands.
--- An event that asks about something that is not here is not decided, and hides nothing
-pac_outfit.DefaultState = {
-	weapon_class = "none",
-	speed = 0,
-	owner_velocity_length = 0,
-	is_in_noclip = false,
-	is_flashlight_on = false,
-	is_on_ground = true,
-	is_crouching = false,
-	is_voice_chatting = false,
-	is_under_water = false,
-	animation_event = false,
-	command = false,
-	say = false,
-	health_lost = false,
-	vehicle_class = "",
-	vehicle_model = "",
-	owner_health = 100,
-	owner_armor = 0,
-	sequence_name = "idle_all_01",
-}
+-- see pac_event.lua
+pac_outfit.DefaultState = pac_event.DefaultState
 
 do
-	local compare = {
-		["equal"] = function(a, b)
-			return a == b
-		end,
-		["not equal"] = function(a, b)
-			return a ~= b
-		end,
-		["above"] = function(a, b)
-			return a > b
-		end,
-		["equal or above"] = function(a, b)
-			return a >= b
-		end,
-		["below"] = function(a, b)
-			return a < b
-		end,
-		["equal or below"] = function(a, b)
-			return a <= b
-		end,
-	}
-
-	-- whether an event part's condition holds in state, or nil when it cannot be told. The first of its
-	-- arguments is what the event's value is held against
-	local function is_met(part, state)
-		local value = state[part.Event]
-
-		if value == nil then return nil end
-
-		if type(value) == "boolean" then return value end
-
-		local argument = tostring(part.Arguments or ""):match("^(.-)@@") or tostring(part.Arguments or "")
-
-		if type(value) == "number" then
-			local number = tonumber(argument)
-			local test = compare[part.Operator or "equal"]
-
-			if not number or not test then return nil end
-
-			return test(value, number)
-		end
-
-		local test = compare[part.Operator or ""]
-
-		if test then return test(value:lower(), argument:lower()) end
-
-		-- find and find simple: the argument is somewhere in the value
-		return value:lower():find(argument:lower(), 1, true) ~= nil
-	end
-
+	local is_met = pac_event.IsMet
 	local WEARER = {self = true, [""] = true}
 
 	-- the part nodes of an outfit that are not shown in state. The event parts hide them: an event hides the part it is under, or what is
@@ -460,6 +393,66 @@ do
 
 		walk(root)
 		return hidden
+	end
+
+	-- what decides whether the part nodes of an outfit are shown while it is worn: the nodes that are never
+	-- shown (switched off, or worn by something else than the player), and for each node the events that hide
+	-- it, as {Event, Arguments, Operator, Invert}. GetHidden says the same for one state
+	function pac_outfit.GetEvents(root)
+		local off, events = {}, {}
+
+		local function add(node, part)
+			events[node] = events[node] or {}
+			list.insert(
+				events[node],
+				{
+					Event = part.Event,
+					Arguments = part.Arguments,
+					Operator = part.Operator,
+					Invert = part.Invert == true or nil,
+				}
+			)
+		end
+
+		local function walk(node)
+			for _, child in ipairs(node.children or {}) do
+				local part = child.self
+
+				if
+					part.Hide == true or
+					(
+						part.ClassName == "group" and
+						not WEARER[part.OwnerName or
+						"self"]
+					)
+				then
+					off[child] = true
+				end
+
+				if
+					part.ClassName == "event" and
+					part.Hide ~= true and
+					part.Event and
+					not (
+						node.self and
+						node.self.ClassName == "event"
+					)
+				then
+					if part.AffectChildrenOnly then
+						for _, sub in ipairs(child.children or {}) do
+							add(sub, part)
+						end
+					elseif node.self then
+						add(node, part)
+					end
+				end
+
+				walk(child)
+			end
+		end
+
+		walk(root)
+		return off, events
 	end
 end
 
@@ -597,6 +590,13 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 
 		if hides then state.hide = state.hide + 1 end
 
+		-- a part node is hidden while it is worn by the events on it and on the parts it is under
+		local off, events = state.off[child], state.events[child]
+
+		if off then state.off_count = state.off_count + 1 end
+
+		if events then list.insert(state.event_stack, events) end
+
 		if
 			class == "model" or
 			class == "trail" or
@@ -648,14 +648,33 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 				guid = guid,
 				parent = parent_guid,
 				properties = {Name = name},
-				-- a part an event hides is there but not shown, and so is everything under it
-				components = {transform = transform, visibility = state.hide > 0 and {Visible = false} or nil},
+				-- a part that is switched off is there but not shown, and so is everything under it. One that
+				-- events hide is hidden and shown by its script
+				components = {
+					transform = transform,
+					visibility = state.off_count > 0 and
+						{Visible = false} or
+						state.event_stack[1] and
+						{} or
+						nil,
+				},
 			}
 			list.insert(state.records, record)
 			state.names[name] = state.names[name] or guid
 			state.node_guids[child] = guid
 			-- what the part does over time is a script on its node (pac_script.lua)
 			local values = {}
+
+			if state.event_stack[1] and state.off_count == 0 then
+				-- outermost first
+				values.Events = {}
+
+				for _, events in ipairs(state.event_stack) do
+					for _, event in ipairs(events) do
+						list.insert(values.Events, event)
+					end
+				end
+			end
 
 			if class == "jiggle" then
 				values.Jiggle = true
@@ -1059,7 +1078,16 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 								bone_pose = {BoneScales = state.bone_scales[model]},
 								-- the bones only the merged model has are as near their parents as the model is small
 								bone_merge = merged and {Reach = math.max(scale.x, scale.y, scale.z)} or nil,
-								visibility = merged and state.hide > 0 and {Visible = false} or nil,
+								-- a merged model is not under its part's node, which hides it with itself
+								visibility = merged and
+									(
+										state.off_count > 0 and
+										{Visible = false} or
+										state.event_stack[1] and
+										{}
+									)
+									or
+									nil,
 							},
 						}
 					)
@@ -1180,6 +1208,10 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 		end
 
 		if hides then state.hide = state.hide - 1 end
+
+		if off then state.off_count = state.off_count - 1 end
+
+		if events then list.remove(state.event_stack) end
 	end
 end
 
@@ -1209,6 +1241,8 @@ function pac_outfit.ToRecords(data, options)
 		missing = {},
 		materials = {},
 		hide = 0,
+		off_count = 0,
+		event_stack = {},
 		bone_scales = {[options.Model or false] = {}},
 		model_paths = {},
 		bone_scale = options.BoneScale ~= false,
@@ -1303,6 +1337,7 @@ function pac_outfit.ToRecords(data, options)
 
 	find_parents(root)
 	state.hidden = pac_outfit.GetHidden(root, options.State or pac_outfit.DefaultState)
+	state.off, state.events = pac_outfit.GetEvents(root)
 	add_children(state, root, options.Parent, options.Model, options.Model and "head")
 
 	-- bones that follow a part, now that every part has its node
