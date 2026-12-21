@@ -5,7 +5,7 @@ local vfs = import("goluwa/vfs.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local units = import("goluwa/static_world/units.lua")
 local outfit_source = import("lua/outfit_source.lua")
-local outfit_pac = import("lua/outfit_pac.lua")
+local outfit_pac = import("lua/pac3/register.lua")
 import("addons/game/lua/autorun/characters.lua")
 local OBJ = [[
 v 0 0 0
@@ -114,7 +114,7 @@ end)
 T.Test3D("a pac3 part with an event is shown and hidden as its wearer picks up a weapon, a Half-Life 2 one by its pac3 name, and as a pac_event command is given", function()
 	local system = import("goluwa/system.lua")
 	local weapons = import("lua/weapons.lua")
-	local pac_event = import("lua/source_loader/pac_event.lua")
+	local pac_event = import("lua/pac3/event.lua")
 	import("lua/components/weapon_holder.lua")
 	steam.MountSourceGame("gmod")
 

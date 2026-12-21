@@ -1,5 +1,5 @@
 local T = import("test/environment.lua")
-local pac_outfit = import("lua/source_loader/pac_outfit.lua")
+local pac_outfit = import("lua/pac3/outfit.lua")
 
 local function part(self, children)
 	return {self = self, children = children or {}}
@@ -126,7 +126,7 @@ T.Test("parts worn by the player go on the bones of its model, and a part under 
 end)
 
 T.Test("a sound part plays one of its files when it is shown and stops, pauses or rings out when it is hidden", function()
-	local pac_sound = import("lua/source_loader/pac_sound.lua")
+	local pac_sound = import("lua/pac3/sound.lua")
 	local records = pac_outfit.ToRecords(
 		{
 			part(

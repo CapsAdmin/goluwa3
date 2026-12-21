@@ -1,7 +1,7 @@
 local vfs = import("goluwa/vfs.lua")
 local units = import("goluwa/static_world/units.lua")
-local PART_SCRIPT = import("lua/source_loader/pac_script.lua")
-local pac_event = import("lua/source_loader/pac_event.lua")
+local PART_SCRIPT = import("lua/pac3/script.lua")
+local pac_event = import("lua/pac3/event.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local Color = import("goluwa/structs/color.lua")
@@ -343,7 +343,7 @@ local function get_bone(part, default)
 	return bone
 end
 
--- see pac_event.lua
+-- see event.lua
 pac_outfit.DefaultState = pac_event.DefaultState
 -- the source of the script the parts of an outfit run
 pac_outfit.PartScript = PART_SCRIPT
@@ -518,8 +518,8 @@ local function get_player_models()
 	return player_models
 end
 
--- the path a model is given to be drawn with a material made of definition (see pac_material.lua)
-pac_outfit.AddMaterial = import("lua/source_loader/pac_material.lua").Add
+-- the path a model is given to be drawn with a material made of definition (see material.lua)
+pac_outfit.AddMaterial = import("lua/pac3/material.lua").Add
 -- the proxy parts under a part node that set one of variables, as the part script takes them: what is set,
 -- the expression (or the input alone), and the part's own value, which an expression can leave in place
 local PROXY_KINDS = {
@@ -557,7 +557,7 @@ local PROXY_DEFAULTS = {
 -- the parts that play a sound: "sound" plays a file of the game, the others a file from the web
 local SOUND_CLASSES = {sound = true, ogg = true, sound2 = true, webaudio = true}
 
--- what the script of a sound part plays (pac_sound.lua). A part names its sounds with ; between them, and a
+-- what the script of a sound part plays (sound.lua). A part names its sounds with ; between them, and a
 -- [from,to] in a name stands for one of each number. Sounds from the web that are not saved are left out
 local function get_sound(state, part)
 	local legacy = part.ClassName == "sound"
@@ -840,7 +840,7 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 			list.insert(state.records, record)
 			state.names[name] = state.names[name] or guid
 			state.node_guids[child] = guid
-			-- what the part does over time is a script on its node (pac_script.lua)
+			-- what the part does over time is a script on its node (script.lua)
 			local values = {}
 
 			if state.event_stack[1] and state.off_count == 0 then
@@ -1175,7 +1175,7 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 									Playing = (sub_part.Rate or 1) ~= 0,
 								}
 							else
-								-- where in the sequence the model is comes from the part's script (pac_script.lua)
+								-- where in the sequence the model is comes from the part's script (script.lua)
 								animator = {Sequence = sequence, Playing = false, Loop = false}
 								values.Animate = true
 								values.AnimRate = sub_part.Rate or 1
@@ -1299,7 +1299,7 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 					local transform = {Scale = scale, Rotation = turn}
 
 					-- a proxy on its Size or Scale sizes the node that has the size, one on its Color, Alpha or
-					-- Brightness sets the tint (pac_script.lua). A model that is sized by its bones is left as it is
+					-- Brightness sets the tint (script.lua). A model that is sized by its bones is left as it is
 					if (proxied.size or proxied.scale) and not bone_scales and not merged then
 						local raw = part.Scale and vector(part.Scale) or Vec3(1, 1, 1)
 						values.ScaleNode = bone_rotation and guid .. "_scale" or model

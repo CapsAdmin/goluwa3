@@ -3,7 +3,7 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
 local units = import("goluwa/static_world/units.lua")
 local system = import("goluwa/system.lua")
-local pac_event = import("lua/source_loader/pac_event.lua")
+local pac_event = import("lua/pac3/event.lua")
 local pac_proxy = {}
 
 -- pac3 measures how far something moved in a tenth of a second, backwards (where it was less where it is), a

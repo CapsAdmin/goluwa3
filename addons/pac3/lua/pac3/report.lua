@@ -1,7 +1,7 @@
 local vfs = import("goluwa/vfs.lua")
-local pac_outfit = import("lua/source_loader/pac_outfit.lua")
+local pac_outfit = import("lua/pac3/outfit.lua")
 -- how much of pac3's example outfits the converter handles: pac_report.Print(path to pac3's examples.lua).
--- Run with: luajit glw lua 'import("addons/source_loader/lua/source_loader/pac_report.lua").Print(PATH) os.exit(0)'
+-- Run with: luajit glw lua 'import("addons/pac3/lua/pac3/report.lua").Print(PATH) os.exit(0)'
 -- (the lua command keeps the engine running after the code, and after an error in it, so end with os.exit)
 local pac_report = {}
 local env = {

@@ -31,7 +31,7 @@ META:GetSet("AnimPingPong", false)
 META:GetSet("AnimLoop", true)
 META:GetSet("AnimInvert", false)
 -- the events that hide the part while their condition holds, or while it does not with Invert, those of the parts
--- it is under first: {Event, Arguments, Operator, Invert} (pac_event.lua)
+-- it is under first: {Event, Arguments, Operator, Invert} (event.lua)
 META:GetSet(
 	"Events",
 	nil,
@@ -186,7 +186,7 @@ function META:UpdateJiggle(dt)
 end
 
 function META:UpdateEvents()
-	local pac_event = import("lua/source_loader/pac_event.lua")
+	local pac_event = import("lua/pac3/event.lua")
 	self.wearer = self.wearer or find_wearer(self.Owner)
 	self.event_memory = self.event_memory or {}
 	local state = pac_event.GetState(self.wearer)
@@ -213,7 +213,7 @@ function META:UpdateBones()
 
 	if not pose then return end
 
-	local pac_event = import("lua/source_loader/pac_event.lua")
+	local pac_event = import("lua/pac3/event.lua")
 	self.wearer = self.wearer or find_wearer(self.Owner)
 	self.bone_memory = self.bone_memory or {}
 	self.bones_shown = self.bones_shown or {}
@@ -261,7 +261,7 @@ function META:UpdateBones()
 
 	if not changed then return end
 
-	local scales, transforms = import("lua/source_loader/pac_outfit.lua").GetBonePose(self.Bones, self.bones_shown, self.bone_moves)
+	local scales, transforms = import("lua/pac3/outfit.lua").GetBonePose(self.Bones, self.bones_shown, self.bone_moves)
 	pose:SetBoneScales(scales)
 	pose:SetBoneTransforms(transforms)
 end
@@ -386,7 +386,7 @@ function META:UpdateAim()
 	transform:SetWorldMatrix(world)
 end
 
--- the runner of this part's proxies (pac_proxy.lua)
+-- the runner of this part's proxies (proxy.lua)
 -- how bright a sprite of full colour and opacity is
 local SPRITE_STRENGTH = 2
 local SPRITE_IGNORE_Z = {IgnoreZ = true}
@@ -435,7 +435,7 @@ end
 function META:UpdateSound()
 	local shown = not self.event_hidden
 	local position = Vec3(self.Owner.transform:GetWorldMatrix():GetTranslation())
-	self.sound = self.sound or import("lua/source_loader/pac_sound.lua").New(self.Sound)
+	self.sound = self.sound or import("lua/pac3/sound.lua").New(self.Sound)
 
 	if shown ~= self.sound_shown then
 		self.sound_shown = shown
@@ -457,7 +457,7 @@ end
 function META:GetProxyRunner()
 	if not self.proxy then
 		self.wearer = self.wearer or find_wearer(self.Owner)
-		self.proxy = import("lua/source_loader/pac_proxy.lua").New(self.Owner, self.wearer)
+		self.proxy = import("lua/pac3/proxy.lua").New(self.Owner, self.wearer)
 		self.compiled = self.proxy:Compile(self.Proxies or {})
 	end
 

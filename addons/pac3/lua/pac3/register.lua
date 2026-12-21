@@ -1,7 +1,7 @@
 local prefab = import("goluwa/entities/prefab.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local outfit_source = import("lua/outfit_source.lua")
-local pac_outfit = import("addons/source_loader/lua/source_loader/pac_outfit.lua")
+local pac_outfit = import("addons/pac3/lua/pac3/outfit.lua")
 -- a pac3 outfit as an outfit prefab: the Source player model of outfit_source with the outfit's parts on its bones
 local outfit_pac = {}
 -- pac3's names for the ways a player holds a weapon that are not what the sequences are named after
@@ -12,7 +12,7 @@ local objects = import("goluwa/objects/objects.lua")
 local META = objects.CreateTemplate("pac_wearer")
 META:StartStorable()
 -- what the wearer can be held in, in the order of the outfit: {Sequence = the arg of the "sequence" state} or
--- {Stance = the arg of the "stance" state}, each with the Events that hide it if any (pac_event.lua). The last
+-- {Stance = the arg of the "stance" state}, each with the Events that hide it if any (event.lua). The last
 -- of each kind that is shown is the one the wearer is in
 META:GetSet(
 	"Animations",
@@ -24,7 +24,7 @@ META:GetSet(
 				fields = {
 					{key = "Sequence", type = "string", optional = true},
 					{key = "Stance", type = "string", optional = true},
-					-- pac3 proxies that set where in the sequence the wearer is (pac_proxy.lua)
+					-- pac3 proxies that set where in the sequence the wearer is (proxy.lua)
 					{key = "Proxies", type = "table", optional = true},
 				},
 			},
@@ -63,7 +63,7 @@ function META:OnUpdate()
 
 	if not pose then return end
 
-	local pac_event = import("lua/source_loader/pac_event.lua")
+	local pac_event = import("lua/pac3/event.lua")
 	local state = pac_event.GetState(pose.Owner)
 	self.memories = self.memories or {}
 	local sequence, stance, proxies
@@ -85,7 +85,7 @@ function META:OnUpdate()
 	local offset
 
 	if proxies then
-		self.proxy = self.proxy or import("lua/source_loader/pac_proxy.lua").New(pose.Owner, pose.Owner)
+		self.proxy = self.proxy or import("lua/pac3/proxy.lua").New(pose.Owner, pose.Owner)
 		self.compiled = self.compiled or {}
 		self.compiled[proxies] = self.compiled[proxies] or self.proxy:Compile(proxies)
 		self.proxy:Track(import("goluwa/system.lua").GetFrameTime())
