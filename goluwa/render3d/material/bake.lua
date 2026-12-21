@@ -683,6 +683,7 @@ function material_bake.Apply(material, textures)
 	material:SetDerivedSpecularCavity(0)
 	material:SetDerivedSpecularRoughness(0)
 	material.baked = true
+	material:UpdateTinted()
 end
 
 local SKIPPED_VARIABLES = {Name = true, OriginalMaterial = true}

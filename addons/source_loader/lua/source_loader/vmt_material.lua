@@ -1514,6 +1514,20 @@ do
 			end
 		end
 
+		-- $color2 is what tints a model: a gamma colour. A TF2 item has its team or paint colour here, laid over the
+		-- parts of the texture its alpha marks ($blendtintbybasealpha)
+		if vmt.color2 then
+			local tint, color = vmt.color2, self.ColorMultiplier:Copy()
+
+			if typex(tint) == "vec3" then
+				color.r, color.g, color.b = color.r * tint.x ^ 2.2, color.g * tint.y ^ 2.2, color.b * tint.z ^ 2.2
+				self:SetColorMultiplier(color)
+			elseif typex(tint) == "color" then
+				color.r, color.g, color.b = color.r * tint.r ^ 2.2, color.g * tint.g ^ 2.2, color.b * tint.b ^ 2.2
+				self:SetColorMultiplier(color)
+			end
+		end
+
 		if typex(vmt.srgbtint) == "vec3" then
 			local tint, color = vmt.srgbtint, self.ColorMultiplier:Copy()
 			color.r, color.g, color.b = color.r * tint.x ^ 2.2, color.g * tint.y ^ 2.2, color.b * tint.z ^ 2.2

@@ -496,14 +496,32 @@ do
 		local variant = variants[key]
 
 		if not variant then
-			variant = self:Copy()
-			variant:SetName(self:GetName())
-			local color = self:GetColorMultiplier()
-			variant:SetColorMultiplier(Color(color.r * tint[1], color.g * tint[2], color.b * tint[3], color.a))
+			variant = Material.New()
+			variant.tint = {tint[1], tint[2], tint[3]}
 			variants[key] = variant
+			self:UpdateTinted(variant)
 		end
 
 		return variant
+	end
+
+	-- makes the tinted copies of this material what it is now. A copy is taken when the model is first drawn,
+	-- which is before a baked material has its textures
+	function Material:UpdateTinted(variant)
+		if not variant then
+			for _, variant in pairs(tinted_variants[self] or {}) do
+				self:UpdateTinted(variant)
+			end
+
+			return
+		end
+
+		local tint = variant.tint
+		variant:CopyFrom(self)
+		variant:SetName(self:GetName())
+		variant.baked = self.baked
+		local color = self:GetColorMultiplier()
+		variant:SetColorMultiplier(Color(color.r * tint[1], color.g * tint[2], color.b * tint[3], color.a))
 	end
 end
 

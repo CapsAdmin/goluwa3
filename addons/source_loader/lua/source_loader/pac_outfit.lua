@@ -243,6 +243,46 @@ do
 		return cache[path .. " bones"]
 	end
 
+	-- the bone a bone part of the model at path is on. pac3 puts one that names a bone the model lacks on the
+	-- model's first bone (a part left on "head" under a scanner sizes the scanner's body)
+	function pac_outfit.FindPartBone(path, friendly)
+		local bone, found = pac_outfit.FindBone(path, friendly)
+
+		if not found then
+			local names = pac_outfit.GetBoneNames(path)
+
+			if names and names[1] then return names[1], true end
+		end
+
+		return bone, found
+	end
+
+	-- the names of the bones under a bone of the model at path, all the way down
+	function pac_outfit.GetBoneDescendants(path, bone)
+		local out = {}
+
+		if not pac_outfit.GetBoneNames(path) then return out end
+
+		local skeleton = cache[path .. " skeleton"]
+
+		if not skeleton then return out end
+
+		local under = {}
+
+		for i = 0, skeleton.BoneCount - 1 do
+			local parent = skeleton.parents[i]
+
+			if skeleton.BoneNames[i + 1] == bone then
+				under[i] = false
+			elseif parent >= 0 and under[parent] ~= nil then
+				under[i] = true
+				out[#out + 1] = skeleton.BoneNames[i + 1]
+			end
+		end
+
+		return out
+	end
+
 	function get_turned_roots(path)
 		if not path:ends_with(".mdl") then return false end
 
@@ -663,9 +703,22 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 					local asked = model_path:lower()
 					model_path = pac_outfit.FindMovedPath(asked)
 					moved_item = model_path ~= asked and asked:find("^models/player/items/") ~= nil
+
+					-- a model from an addon that is not here is left out too, not drawn as an error. Without
+					-- a Source game mounted nothing is here, and nothing is left out
+					if
+						model_path:ends_with(".mdl") and
+						not vfs.IsFile(model_path)
+						and
+						vfs.IsFile("models/error.mdl")
+					then
+						list.insert(state.missing, model_path)
+						model_path = ""
+					end
 				end
 
-				if model_path ~= "" and (part.Size or 1) ~= 0 then
+				-- a model with no size or no opacity is not drawn: it is a marker for what is under it
+				if model_path ~= "" and (part.Size or 1) ~= 0 and (part.Alpha or 1) ~= 0 then
 					local scale = get_scale(part)
 					local raw_scale = part.Scale and vector(part.Scale) or Vec3(1, 1, 1)
 					local mirrored = raw_scale.x * raw_scale.y * raw_scale.z * (part.Size or 1) < 0
@@ -826,16 +879,23 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 						}
 					end
 
-					local shade = material and material.Color
+					-- a material part's Color2 (0 to 1) is what tints a model in Source, its Color does nothing there
+					local shade = material and material.Color2
 
 					if part.Color or part.Alpha or part.Brightness or shade then
 						local color = part.Color or {x = 255, y = 255, z = 255}
 						local brightness = part.Brightness or 1
-						shade = shade or {x = 255, y = 255, z = 255}
+						shade = shade or {x = 1, y = 1, z = 1}
+
+						-- Source takes these as gamma values, a material's colour is linear here
+						local function linear(value)
+							return math.clamp(math.max(value, 0) ^ 2.2, 0, 1)
+						end
+
 						visual.Tint = {
-							math.clamp(color.x / 255 * shade.x / 255 * brightness, 0, 1),
-							math.clamp(color.y / 255 * shade.y / 255 * brightness, 0, 1),
-							math.clamp(color.z / 255 * shade.z / 255 * brightness, 0, 1),
+							linear(color.x / 255 * shade.x * brightness),
+							linear(color.y / 255 * shade.y * brightness),
+							linear(color.z / 255 * shade.z * brightness),
 							part.Alpha or
 							1,
 						}
@@ -928,7 +988,7 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 					end
 
 					if px ~= 0 or py ~= 0 or pz ~= 0 or pitch ~= 0 or yaw ~= 0 or roll ~= 0 then
-						local bone = pac_outfit.FindBone(state.model_paths[target], part.Bone or "head")
+						local bone = pac_outfit.FindPartBone(state.model_paths[target], part.Bone or "head")
 						state.bone_moves[target] = state.bone_moves[target] or {}
 						local move = state.bone_moves[target][bone] or {0, 0, 0, 0, 0, 0}
 						state.bone_moves[target][bone] = {
@@ -944,11 +1004,30 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 
 				local scales = target and state.bone_scales[target]
 				local scale = get_scale(part)
+				-- a bone is not mirrored by a negative size, only what the whole model is
+				scale = Vec3(math.abs(scale.x), math.abs(scale.y), math.abs(scale.z))
 
 				if scales and not (scale.x == 1 and scale.y == 1 and scale.z == 1) then
-					local bone = pac_outfit.FindBone(state.model_paths[target], part.Bone or "head")
-					local old = scales[bone] or {1, 1, 1}
-					scales[bone] = {old[1] * scale.x, old[2] * scale.y, old[3] * scale.z}
+					local bone = pac_outfit.FindPartBone(state.model_paths[target], part.Bone or "head")
+					local sized = {bone}
+
+					-- ScaleChildren sizes the bones under it the same. With MoveChildrenToOrigin pac3 also
+					-- draws them in to where the bone is, inside what is skinned to it: they are not drawn
+					if part.ScaleChildren then
+						for _, name in ipairs(pac_outfit.GetBoneDescendants(state.model_paths[target], bone)) do
+							sized[#sized + 1] = name
+						end
+					end
+
+					for i, name in ipairs(sized) do
+						local old = scales[name] or {1, 1, 1}
+
+						if i > 1 and part.MoveChildrenToOrigin then
+							scales[name] = {0, 0, 0}
+						else
+							scales[name] = {old[1] * scale.x, old[2] * scale.y, old[3] * scale.z}
+						end
+					end
 				end
 
 				-- a bone of a model that follows a part sits where that part is
