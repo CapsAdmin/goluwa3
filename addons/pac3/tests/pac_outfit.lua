@@ -60,7 +60,7 @@ T.Test("a pac3 outfit keeps its attach points, offset frames and clip planes fro
 end)
 
 T.Test("the report says which parts of an outfit convert, which are dropped and what was not read of them", function()
-	local report = pac_outfit.Report(
+	local report = import("lua/pac3/report.lua").Report(
 		{
 			part(
 				{ClassName = "group", Name = "my outfit"},

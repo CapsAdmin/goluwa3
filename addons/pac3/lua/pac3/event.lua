@@ -267,4 +267,114 @@ do
 	end)
 end
 
+do
+	local is_met = pac_event.IsMet
+	local WEARER = {self = true, [""] = true}
+
+	-- the part nodes of an outfit that are not shown in state. The event parts hide them: an event hides the part it is under, or what is
+	-- under itself with AffectChildrenOnly, while its condition holds, or while it does not with Invert. An
+	-- event under an event is left out
+	function pac_event.GetHidden(root, state)
+		local hidden = {}
+
+		local function walk(node)
+			for _, child in ipairs(node.children or {}) do
+				local part = child.self
+
+				-- a part that is switched off, and a group worn by something else than the player (the things
+				-- it shoots, its vehicle)
+				if
+					part.Hide == true or
+					(
+						part.ClassName == "group" and
+						not WEARER[part.OwnerName or
+						"self"]
+					)
+				then
+					hidden[child] = true
+				end
+
+				if part.ClassName == "event" and not (node.self and node.self.ClassName == "event") then
+					local met = is_met(part, state)
+
+					if met ~= nil and met ~= (part.Invert == true) then
+						if part.AffectChildrenOnly then
+							for _, sub in ipairs(child.children or {}) do
+								hidden[sub] = true
+							end
+						elseif node.self then
+							hidden[node] = true
+						end
+					end
+				end
+
+				walk(child)
+			end
+		end
+
+		walk(root)
+		return hidden
+	end
+
+	-- what decides whether the part nodes of an outfit are shown while it is worn: the nodes that are never
+	-- shown (switched off, or worn by something else than the player), and for each node the events that hide
+	-- it, as {Event, Arguments, Operator, Invert}. GetHidden says the same for one state
+	function pac_event.GetEvents(root)
+		local off, events = {}, {}
+
+		local function add(node, part)
+			events[node] = events[node] or {}
+			list.insert(
+				events[node],
+				{
+					Event = part.Event,
+					Arguments = part.Arguments,
+					Operator = part.Operator,
+					Invert = part.Invert == true or nil,
+				}
+			)
+		end
+
+		local function walk(node)
+			for _, child in ipairs(node.children or {}) do
+				local part = child.self
+
+				if
+					part.Hide == true or
+					(
+						part.ClassName == "group" and
+						not WEARER[part.OwnerName or
+						"self"]
+					)
+				then
+					off[child] = true
+				end
+
+				if
+					part.ClassName == "event" and
+					part.Hide ~= true and
+					part.Event and
+					not (
+						node.self and
+						node.self.ClassName == "event"
+					)
+				then
+					if part.AffectChildrenOnly then
+						for _, sub in ipairs(child.children or {}) do
+							add(sub, part)
+						end
+					elseif node.self then
+						add(node, part)
+					end
+				end
+
+				walk(child)
+			end
+		end
+
+		walk(root)
+		return off, events
+	end
+end
+
 return pac_event

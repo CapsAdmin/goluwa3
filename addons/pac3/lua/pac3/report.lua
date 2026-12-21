@@ -114,7 +114,7 @@ function pac_report.Build(examples, defaults)
 	for name, data in pairs(examples) do
 		local outfit = {Name = name, Parts = 0, Converted = 0, Dropped = 0, Lost = 0, Whole = 0}
 
-		for _, entry in ipairs(pac_outfit.Report(data, {Parent = "root", Model = "model", Defaults = defaults})) do
+		for _, entry in ipairs(pac_report.Report(data, {Parent = "root", Model = "model", Defaults = defaults})) do
 			local class = result.Classes[entry.Class] or
 				{Parts = 0, Converted = 0, Dropped = 0, Lost = 0, Whole = 0}
 			result.Classes[entry.Class] = class
@@ -251,6 +251,113 @@ function pac_report.Print(path, pac3_core)
 	end
 
 	return result
+end
+
+-- what the editor keeps on a part, which says nothing about how it looks or behaves
+local BOOKKEEPING = {
+	ClassName = true,
+	Description = true,
+	EditorExpand = true,
+	GlobalID = true,
+	Name = true,
+	ParentName = true,
+	ParentUID = true,
+	UniqueID = true,
+}
+
+local function values_equal(a, b)
+	if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+
+	for key, value in pairs(a) do
+		if not values_equal(value, b[key]) then return false end
+	end
+
+	for key in pairs(b) do
+		if a[key] == nil then return false end
+	end
+
+	return true
+end
+
+-- what ToRecords does with every part of an outfit, found by watching what it reads: a list of
+-- {Class, Name, Status, Ignored}. Status is "converted", "dropped" (nothing converts its class) or "lost" (it was
+-- never looked at, which no part should be). Ignored are the properties of a converted part that were not read. options.Defaults maps a property name to the values it has when left alone, which are not listed
+function pac_report.Report(data, options)
+	options = options or {}
+	local defaults = options.Defaults or {}
+	local parts = {}
+
+	local function watch(node)
+		local out = {children = {}}
+
+		if node.self then
+			local read = {}
+			list.insert(parts, {raw = node.self, read = read})
+			out.self = setmetatable(
+				{},
+				{
+					__index = function(_, key)
+						read[key] = true
+						return node.self[key]
+					end,
+				}
+			)
+		end
+
+		for i, child in ipairs(node.children or (not node.self and node) or {}) do
+			out.children[i] = watch(child)
+		end
+
+		return out
+	end
+
+	pac_outfit.ToRecords(watch(data), options)
+	local report = {}
+
+	for i, part in ipairs(parts) do
+		local raw = part.raw
+		local entry = {Class = raw.ClassName or "?", Name = raw.Name, Ignored = {}}
+		-- what is looked at on every part does not make it a converted one
+		local only_asked = true
+
+		for key in pairs(part.read) do
+			if key ~= "ClassName" and key ~= "Hide" and key ~= "OwnerName" then
+				only_asked = false
+
+				break
+			end
+		end
+
+		if not next(part.read) then
+			entry.Status = "lost"
+		elseif only_asked then
+			entry.Status = "dropped"
+		else
+			entry.Status = "converted"
+
+			for key, value in pairs(raw) do
+				if not part.read[key] and not BOOKKEEPING[key] then
+					local is_default = false
+
+					for _, default in ipairs(defaults[key] or {}) do
+						if values_equal(value, default) then
+							is_default = true
+
+							break
+						end
+					end
+
+					if not is_default then list.insert(entry.Ignored, key) end
+				end
+			end
+
+			table.sort(entry.Ignored)
+		end
+
+		report[i] = entry
+	end
+
+	return report
 end
 
 return pac_report
