@@ -83,6 +83,8 @@ function Skeleton:CreateBoneOverrides()
 		local_data = Floats(count * 12),
 		model_set = ffi.new("uint8_t[?]", count),
 		model_data = Floats(count * 12),
+		scale_set = ffi.new("uint8_t[?]", count),
+		scale_data = Floats(count * 3),
 	}
 end
 
@@ -272,6 +274,16 @@ do
 			local a00, a01, a02, a03 = world[w], world[w + 1], world[w + 2], world[w + 3]
 			local a10, a11, a12, a13 = world[w + 4], world[w + 5], world[w + 6], world[w + 7]
 			local a20, a21, a22, a23 = world[w + 8], world[w + 9], world[w + 10], world[w + 11]
+
+			-- a bone's scale sizes what is skinned to it along the bone's own axes, from where the bone is. The
+			-- bones under it stay where they are
+			if overrides and overrides.scale_set[i] ~= 0 then
+				local s = overrides.scale_data + i * 3
+				a00, a10, a20 = a00 * s[0], a10 * s[0], a20 * s[0]
+				a01, a11, a21 = a01 * s[1], a11 * s[1], a21 * s[1]
+				a02, a12, a22 = a02 * s[2], a12 * s[2], a22 * s[2]
+			end
+
 			local b00, b01, b02, b03 = inverse_bind[w], inverse_bind[w + 1], inverse_bind[w + 2], inverse_bind[w + 3]
 			local b10, b11, b12, b13 = inverse_bind[w + 4], inverse_bind[w + 5], inverse_bind[w + 6], inverse_bind[w + 7]
 			local b20, b21, b22, b23 = inverse_bind[w + 8], inverse_bind[w + 9], inverse_bind[w + 10], inverse_bind[w + 11]

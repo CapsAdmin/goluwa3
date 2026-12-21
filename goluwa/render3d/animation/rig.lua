@@ -125,9 +125,13 @@ do
 	end
 
 	local function set_flag(overrides, flags, index, on)
-		local was = overrides.local_set[index] ~= 0 or overrides.model_set[index] ~= 0
+		local was = overrides.local_set[index] ~= 0 or
+			overrides.model_set[index] ~= 0 or
+			overrides.scale_set[index] ~= 0
 		flags[index] = on and 1 or 0
-		local now = overrides.local_set[index] ~= 0 or overrides.model_set[index] ~= 0
+		local now = overrides.local_set[index] ~= 0 or
+			overrides.model_set[index] ~= 0 or
+			overrides.scale_set[index] ~= 0
 		overrides.count = overrides.count + (now and 1 or 0) - (was and 1 or 0)
 	end
 
@@ -154,6 +158,23 @@ do
 		self.dirty = true
 	end
 
+	-- sizes what is skinned to a bone along the bone's own axes; nil or ones to stop
+	function Rig:SetBoneScale(name, x, y, z)
+		if self.held then return end
+
+		local index = get_index(self, name)
+		local overrides = self.overrides
+		local on = x ~= nil and not (x == 1 and y == 1 and z == 1)
+
+		if on then
+			local data = overrides.scale_data + index * 3
+			data[0], data[1], data[2] = x, y, z
+		end
+
+		set_flag(overrides, overrides.scale_set, index, on)
+		self.dirty = true
+	end
+
 	function Rig:ClearBone(name)
 		if self.held then return end
 
@@ -170,6 +191,7 @@ do
 		local overrides = self.overrides
 		ffi.fill(overrides.local_set, self.skeleton.BoneCount)
 		ffi.fill(overrides.model_set, self.skeleton.BoneCount)
+		ffi.fill(overrides.scale_set, self.skeleton.BoneCount)
 		overrides.count = 0
 		self.dirty = true
 	end

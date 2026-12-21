@@ -27,7 +27,7 @@ local function world(entity)
 	return Vec3(x, y, z)
 end
 
-T.Test3D("a pac3 outfit is worn on the bones of a gmod player model, an obj model turned from Source axes", function()
+T.Test3D("a pac3 outfit is worn on the bones of a gmod player model, an obj model turned from Source axes, a bone merged model on its skeleton", function()
 	steam.MountSourceGame("gmod")
 
 	if not vfs.IsFile(outfit_source.Model) then
@@ -53,6 +53,13 @@ T.Test3D("a pac3 outfit is worn on the bones of a gmod player model, an obj mode
 						Name = "glove",
 						Model = "http://example.com/gone.obj",
 						Bone = "right hand",
+					},
+					part{
+						ClassName = "model",
+						Name = "suit",
+						Model = "models/player/eli.mdl",
+						BoneMerge = true,
+						Position = {x = 0, y = 50, z = 0},
 					},
 				}
 			),
@@ -87,6 +94,19 @@ T.Test3D("a pac3 outfit is worn on the bones of a gmod player model, an obj mode
 	local tip = mesh.transform:GetWorldMatrix():TransformVector(Vec3(10, 0, 0))
 	local expected = hat.transform:GetWorldMatrix():TransformVector(Vec3(0, 0, -20 * units.meters))
 	T((tip - expected):GetLength())["<"](1e-4)
+	-- a bone merged model has its bones where the wearer's are, wherever its part is
+	local suit = character.prefab:GetNode("pac_suit_model")
+
+	T.WaitUntil(function()
+		return suit.animator and suit.animator:GetRig()
+	end, 30)
+
+	suit.bone_merge:OnLateUpdate()
+	local bone = "ValveBiped.Bip01_R_Hand"
+	local x, y, z = suit.animator:GetRig():GetBonePosition(bone)
+	local wx, wy, wz = model.animator:GetRig():GetBonePosition(bone)
+	T((Vec3(x, y, z) - Vec3(wx, wy, wz)):GetLength())["<"](1e-4)
+	T((world(suit) - world(model)):GetLength())["<"](1e-4)
 	character:Remove()
 	vfs.Delete(path)
 end)

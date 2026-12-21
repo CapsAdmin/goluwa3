@@ -80,7 +80,7 @@ T.Test("the report says which parts of an outfit convert, which are dropped and 
 	T(report[1].Status)["=="]("converted")
 	T(report[2].Status)["=="]("converted")
 	T(table.concat(report[2].Ignored, " "))["=="]("Fullbright")
-	T(report[3].Status)["=="]("dropped")
+	T(report[3].Status)["=="]("converted")
 	T(report[4].Status)["=="]("dropped")
 end)
 

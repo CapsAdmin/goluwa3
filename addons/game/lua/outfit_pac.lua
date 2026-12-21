@@ -27,6 +27,11 @@ function outfit_pac.Register(name, data, options)
 	-- an outfit that hides the player keeps the model for its bones and does not draw it
 	if info.HideOwner then model.components.model.Visible = false end
 
+	-- its bone parts that are not under a model size the player's bones
+	if next(info.OwnerBoneScales) then
+		model.components.bone_pose = {BoneScales = info.OwnerBoneScales}
+	end
+
 	for _, record in ipairs(records) do
 		definition.entities[#definition.entities + 1] = record
 	end

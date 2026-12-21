@@ -133,6 +133,67 @@ local function rotation(a)
 	return a and units.AnglesToEngine(a.p, a.y, a.r) or Quat(0, 0, 0, 1)
 end
 
+-- the bones of a Source model, when one of them is turned or moved from the model's own axes: an old outfit's
+-- Scale is along each bone's axes and not the model's
+local get_turned_roots
+
+do
+	local cache = {}
+
+	local function find(path)
+		local mdl = import("addons/source_loader/lua/model_decoders/mdl.lua")
+		local ok, skeleton = pcall(mdl.LoadSkeleton, (path:gsub("%.mdl$", "")))
+
+		if not ok or not skeleton then return false end
+
+		local roots = {}
+		local turned = false
+		local bind = skeleton.BindLocal
+
+		for i = 0, skeleton.BoneCount - 1 do
+			local o = i * 7
+			list.insert(roots, skeleton.BoneNames[i + 1])
+
+			if
+				math.abs(bind[o + 6]) < 0.9999 or
+				math.abs(bind[o]) + math.abs(bind[o + 1]) + math.abs(bind[o + 2]) > 1e-4
+			then
+				turned = true
+			end
+		end
+
+		cache[path .. " bones"] = roots
+		return turned and roots or false
+	end
+
+	-- the bone of the model at path that pac3 shows under a friendly name, or the player skeleton's bone of that
+	-- name when the model has none
+	function pac_outfit.FindBone(path, friendly)
+		if path and path:ends_with(".mdl") then
+			if cache[path] == nil then cache[path] = find(path) end
+
+			for _, name in ipairs(cache[path .. " bones"] or {}) do
+				if
+					name:lower() == friendly:lower() or
+					pac_outfit.GetFriendlyBoneName(name) == friendly:lower()
+				then
+					return name
+				end
+			end
+		end
+
+		return pac_outfit.GetBoneName(friendly)
+	end
+
+	function get_turned_roots(path)
+		if not path:ends_with(".mdl") then return false end
+
+		if cache[path] == nil then cache[path] = find(path) end
+
+		return cache[path]
+	end
+end
+
 local function get_scale(part)
 	local scale = part.Scale and units.ScaleToEngine(vector(part.Scale)) or Vec3(1, 1, 1)
 	local size = part.Size or 1
@@ -165,6 +226,127 @@ local function get_bone(part, default)
 	return bone
 end
 
+-- what the wearer is doing while nothing says otherwise: standing still on the ground with nothing in its hands.
+-- An event that asks about something that is not here is not decided, and hides nothing
+pac_outfit.DefaultState = {
+	weapon_class = "none",
+	speed = 0,
+	owner_velocity_length = 0,
+	is_in_noclip = false,
+	is_flashlight_on = false,
+	is_on_ground = true,
+	is_crouching = false,
+	is_voice_chatting = false,
+	is_under_water = false,
+	animation_event = false,
+	command = false,
+	say = false,
+	health_lost = false,
+	vehicle_class = "",
+	vehicle_model = "",
+	owner_health = 100,
+	owner_armor = 0,
+	sequence_name = "idle_all_01",
+}
+
+do
+	local compare = {
+		["equal"] = function(a, b)
+			return a == b
+		end,
+		["not equal"] = function(a, b)
+			return a ~= b
+		end,
+		["above"] = function(a, b)
+			return a > b
+		end,
+		["equal or above"] = function(a, b)
+			return a >= b
+		end,
+		["below"] = function(a, b)
+			return a < b
+		end,
+		["equal or below"] = function(a, b)
+			return a <= b
+		end,
+	}
+
+	-- whether an event part's condition holds in state, or nil when it cannot be told. The first of its
+	-- arguments is what the event's value is held against
+	local function is_met(part, state)
+		local value = state[part.Event]
+
+		if value == nil then return nil end
+
+		if type(value) == "boolean" then return value end
+
+		local argument = tostring(part.Arguments or ""):match("^(.-)@@") or tostring(part.Arguments or "")
+
+		if type(value) == "number" then
+			local number = tonumber(argument)
+			local test = compare[part.Operator or "equal"]
+
+			if not number or not test then return nil end
+
+			return test(value, number)
+		end
+
+		local test = compare[part.Operator or ""]
+
+		if test then return test(value:lower(), argument:lower()) end
+
+		-- find and find simple: the argument is somewhere in the value
+		return value:lower():find(argument:lower(), 1, true) ~= nil
+	end
+
+	local WEARER = {self = true, [""] = true}
+
+	-- the part nodes of an outfit that are not shown in state. The event parts hide them: an event hides the part it is under, or what is
+	-- under itself with AffectChildrenOnly, while its condition holds, or while it does not with Invert. An
+	-- event under an event is left out
+	function pac_outfit.GetHidden(root, state)
+		local hidden = {}
+
+		local function walk(node)
+			for _, child in ipairs(node.children or {}) do
+				local part = child.self
+
+				-- a part that is switched off, and a group worn by something else than the player (the things
+				-- it shoots, its vehicle)
+				if
+					part.Hide == true or
+					(
+						part.ClassName == "group" and
+						not WEARER[part.OwnerName or
+						"self"]
+					)
+				then
+					hidden[child] = true
+				end
+
+				if part.ClassName == "event" and not (node.self and node.self.ClassName == "event") then
+					local met = is_met(part, state)
+
+					if met ~= nil and met ~= (part.Invert == true) then
+						if part.AffectChildrenOnly then
+							for _, sub in ipairs(child.children or {}) do
+								hidden[sub] = true
+							end
+						elseif node.self then
+							hidden[node] = true
+						end
+					end
+				end
+
+				walk(child)
+			end
+		end
+
+		walk(root)
+		return hidden
+	end
+end
+
 -- frame_guid is where children of the parent part live, model_guid the model whose bones they can be on, if there
 -- is one: the parent's, or the wearer's for parts that are not under a model. default_bone is the bone a part
 -- that names none is on, which pac3 has as the head of the wearer
@@ -172,6 +354,9 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 	for _, child in ipairs(node.children or {}) do
 		local part = child.self
 		local class = part.ClassName
+		local hides = state.hidden[child]
+
+		if hides then state.hide = state.hide + 1 end
 
 		if class == "model" or class == "trail" or class == "light" or class == "group" then
 			state.count = state.count + 1
@@ -195,7 +380,8 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 				guid = guid,
 				parent = parent_guid,
 				properties = {Name = name},
-				components = {transform = transform},
+				-- a part an event hides is there but not shown, and so is everything under it
+				components = {transform = transform, visibility = state.hide > 0 and {Visible = false} or nil},
 			}
 			list.insert(state.records, record)
 			state.names[name] = state.names[name] or guid
@@ -241,7 +427,7 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 
 					if model_path == "" then list.insert(state.missing, url) end
 				else
-					model_path = model_path:lower()
+					model_path = pac_outfit.FindMovedPath(model_path:lower())
 				end
 
 				if model_path ~= "" and (part.Size or 1) ~= 0 then
@@ -255,6 +441,26 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 						turn = OBJ_ROTATION
 					end
 
+					-- old outfits were made when a model's Scale sized each of its bones along the bone's own axes.
+					-- Garry's Mod draws them along the model's axes since 2013, which is not how they were meant
+					-- to look (a hat's bone is seldom turned like the hat). The bones are scaled and the node is
+					-- not, unless options.BoneScale is false
+					local bone_scales
+					local roots = state.bone_scale and not part.BoneMerge and get_turned_roots(model_path:lower())
+
+					if roots and not (scale.x == 1 and scale.y == 1 and scale.z == 1) then
+						bone_scales = {}
+
+						for _, bone in ipairs(roots) do
+							bone_scales[bone] = {scale.x, scale.y, scale.z}
+						end
+
+						scale = Vec3(1, 1, 1)
+					end
+
+					-- its bone parts size the bones of this model
+					state.bone_scales[guid .. "_model"] = bone_scales or {}
+					state.model_paths[guid .. "_model"] = model_path:lower()
 					local planes = {}
 					local animator
 
@@ -285,7 +491,7 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 						not state.materials[part.Material] and
 						not part.Material:find("^https?://")
 					then
-						visual.MaterialOverridePath = "materials/" .. part.Material:lower() .. ".vmt"
+						visual.MaterialOverridePath = pac_outfit.FindMovedPath("materials/" .. part.Material:lower() .. ".vmt")
 					end
 
 					-- of a material part only its colour is used so far, with the model's own colour and brightness
@@ -297,25 +503,31 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 						local brightness = part.Brightness or 1
 						shade = shade or {x = 255, y = 255, z = 255}
 						visual.Tint = {
-							math.min(color.x / 255 * shade.x / 255 * brightness, 1),
-							math.min(color.y / 255 * shade.y / 255 * brightness, 1),
-							math.min(color.z / 255 * shade.z / 255 * brightness, 1),
+							math.clamp(color.x / 255 * shade.x / 255 * brightness, 0, 1),
+							math.clamp(color.y / 255 * shade.y / 255 * brightness, 0, 1),
+							math.clamp(color.z / 255 * shade.z / 255 * brightness, 0, 1),
 							part.Alpha or
 							1,
 						}
 					end
 
 					model = guid .. "_model"
+					-- a bone merged model takes the bones of the model it is on: it sits where that model does,
+					-- whatever the part's own place and size
+					local merged = part.BoneMerge and model_guid
 					list.insert(
 						state.records,
 						{
 							guid = model,
-							parent = frame,
+							parent = merged or frame,
 							properties = {Name = name .. " model"},
 							components = {
-								transform = {Scale = scale, Rotation = turn},
+								transform = merged and {} or {Scale = scale, Rotation = turn},
 								visual = visual,
 								animator = animator or {Playing = false},
+								bone_pose = {BoneScales = state.bone_scales[model]},
+								bone_merge = merged and {} or nil,
+								visibility = merged and state.hide > 0 and {Visible = false} or nil,
 							},
 						}
 					)
@@ -328,13 +540,27 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 			end
 		else
 			if class == "entity" then
-				state.hide_owner = state.hide_owner or part.Alpha == 0
+				state.hide_owner = state.hide_owner or part.Alpha == 0 or part.HideEntity == true
+			elseif class == "bone" and state.hide == 0 then
+				-- a bone part sizes what is skinned to a bone of the model it is under, or of the wearer. Where
+				-- it moves and turns the bone is not converted
+				local target = model_guid or state.wearer
+				local scales = target and state.bone_scales[target]
+				local scale = get_scale(part)
+
+				if scales and not (scale.x == 1 and scale.y == 1 and scale.z == 1) then
+					local bone = pac_outfit.FindBone(state.model_paths[target], part.Bone or "head")
+					local old = scales[bone] or {1, 1, 1}
+					scales[bone] = {old[1] * scale.x, old[2] * scale.y, old[3] * scale.z}
+				end
 			end
 
 			-- a part that is not converted is not in the way of what is under it, which is placed as if it were
 			-- under the part above
 			add_children(state, child, frame_guid, model_guid, default_bone)
 		end
+
+		if hides then state.hide = state.hide - 1 end
 	end
 end
 
@@ -363,6 +589,10 @@ function pac_outfit.ToRecords(data, options)
 		resolve = options.ResolveURL,
 		missing = {},
 		materials = {},
+		hide = 0,
+		bone_scales = {[options.Model or false] = {}},
+		model_paths = {},
+		bone_scale = options.BoneScale ~= false,
 	}
 	local root = data
 
@@ -399,12 +629,24 @@ function pac_outfit.ToRecords(data, options)
 	end
 
 	find_materials(root)
+	state.hidden = pac_outfit.GetHidden(root, options.State or pac_outfit.DefaultState)
 	add_children(state, root, options.Parent, options.Model, options.Model and "head")
+
+	-- a model none of whose bones are sized needs nothing for it
+	for _, record in ipairs(state.records) do
+		local bone_pose = record.components.bone_pose
+
+		if bone_pose and not next(bone_pose.BoneScales) then
+			record.components.bone_pose = nil
+		end
+	end
+
 	return state.records,
 	{
 		Nodes = state.names,
 		Models = state.models,
 		HideOwner = state.hide_owner == true,
+		OwnerBoneScales = options.Model and state.bone_scales[options.Model] or {},
 		Missing = state.missing,
 	}
 end
@@ -448,7 +690,70 @@ function pac_outfit.CreateResolver(directory)
 		end
 
 		local named = by_name[tail]
-		return named and #named == 1 and named[1] or nil
+
+		if not named then return nil end
+
+		if #named == 1 then return named[1] end
+
+		-- copies of one name: the one nearest the top of the folder, when only one is
+		local best, depth, tied
+
+		for _, found in ipairs(named) do
+			local _, slashes = found:gsub("/", "")
+
+			if not depth or slashes < depth then
+				best, depth, tied = found, slashes, false
+			elseif slashes == depth then
+				tied = true
+			end
+		end
+
+		return not tied and best or nil
+	end
+end
+
+do
+	local moved
+	-- files old outfits name that are gone, and what stands in for them
+	local REPLACED = {
+		["models/player/miku.mdl"] = "models/vocaloid/hatsune_miku_v3/hatsune_miku_v3_npc.mdl",
+	}
+
+	-- TF2 moved many of its item models and materials from (materials/)models/player/items/<class>/ into
+	-- (materials/)models/workshop/player/items/<class>/<item>/, sometimes under another class. Old outfits name
+	-- the old place: this gives the new one for a path that is not a file, or the path itself
+	function pac_outfit.FindMovedPath(path)
+		if vfs.IsFile(path) then return path end
+
+		if REPLACED[path] then return REPLACED[path] end
+
+		local kind, name = path:match("^(.-models/)player/items/.-([^/]+)$")
+
+		if not kind then return path end
+
+		if not moved then
+			moved = {}
+
+			for _, root in ipairs{"models/", "materials/models/"} do
+				local items = root .. "workshop/player/items/"
+
+				for _, class in ipairs(vfs.Find(items) or {}) do
+					for _, item in ipairs(vfs.Find(items .. class .. "/") or {}) do
+						for _, file in ipairs(vfs.Find(items .. class .. "/" .. item .. "/") or {}) do
+							local key = root .. file:lower()
+							moved[key] = moved[key] or items .. class .. "/" .. item .. "/" .. file
+						end
+					end
+				end
+			end
+		end
+
+		if moved[kind .. name] then return moved[kind .. name] end
+
+		-- an item that was one model became one for each class: dappertopper.mdl is dappertopper_soldier.mdl
+		local class = path:match("player/items/([^/]+)/")
+		local base, extension = name:match("^(.*)(%.[^.]+)$")
+		return class and base and moved[kind .. base .. "_" .. class .. extension] or path
 	end
 end
 
@@ -516,10 +821,20 @@ function pac_outfit.Report(data, options)
 	for i, part in ipairs(parts) do
 		local raw = part.raw
 		local entry = {Class = raw.ClassName or "?", Name = raw.Name, Ignored = {}}
+		-- what is looked at on every part does not make it a converted one
+		local only_asked = true
+
+		for key in pairs(part.read) do
+			if key ~= "ClassName" and key ~= "Hide" and key ~= "OwnerName" then
+				only_asked = false
+
+				break
+			end
+		end
 
 		if not next(part.read) then
 			entry.Status = "lost"
-		elseif part.read.ClassName and next(part.read, next(part.read)) == nil then
+		elseif only_asked then
 			entry.Status = "dropped"
 		else
 			entry.Status = "converted"

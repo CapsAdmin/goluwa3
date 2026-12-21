@@ -5,6 +5,11 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local Ang3 = import("goluwa/structs/ang3.lua")
 local BonePose = objects.CreateTemplate("bone_pose")
 BonePose.Is3D = true
+BonePose:StartStorable()
+-- bone name to {x, y, z}: the size of what is skinned to a bone along the bone's own axes. The bones under it
+-- stay where they are
+BonePose:GetSet("BoneScales", {})
+BonePose:EndStorable()
 
 function BonePose:Initialize()
 	self.positions = {}
@@ -23,10 +28,24 @@ function BonePose:GetBoneAngles(name)
 	return self.angles[name] or Ang3(0, 0, 0)
 end
 
+function BonePose:GetBoneScale(name)
+	local scale = self.BoneScales[name]
+	return scale and Vec3(scale[1], scale[2], scale[3]) or Vec3(1, 1, 1)
+end
+
 function BonePose:Apply(name)
+	local scale = self.BoneScales[name]
+
+	-- a scale can be set before the component is initialized, and for a bone the model does not have
+	if not self.rig or not self.rig.bone_indices[name:lower()] then return end
+
 	local position, angles = self.positions[name], self.angles[name]
 
-	if not self.rig then return end
+	if scale then
+		self.rig:SetBoneScale(name, scale[1], scale[2], scale[3])
+	else
+		self.rig:SetBoneScale(name)
+	end
 
 	if not (position or angles) then
 		self.rig:ClearBone(name)
@@ -64,6 +83,41 @@ function BonePose:SetBoneAngles(name, angles)
 	end
 end
 
+function BonePose:SetBoneScale(name, scale)
+	local scales = {}
+
+	for other, value in pairs(self.BoneScales) do
+		scales[other] = value
+	end
+
+	scales[name] = not (
+			scale.x == 1 and
+			scale.y == 1 and
+			scale.z == 1
+		) and
+		{scale.x, scale.y, scale.z} or
+		nil
+	self.BoneScales = scales
+	self:Apply(name)
+
+	if self.property_change_listeners then
+		objects.NotifyPropertyListeners(self, {var_name = "bone " .. name .. " scale"})
+	end
+end
+
+function BonePose:SetBoneScales(scales)
+	local old = self.BoneScales
+	self.BoneScales = scales or {}
+
+	for name in pairs(old) do
+		self:Apply(name)
+	end
+
+	for name in pairs(self.BoneScales) do
+		self:Apply(name)
+	end
+end
+
 function BonePose:ClearBones()
 	for name in pairs(self.positions) do
 		self:SetBonePosition(name, Vec3(0, 0, 0))
@@ -72,6 +126,8 @@ function BonePose:ClearBones()
 	for name in pairs(self.angles) do
 		self:SetBoneAngles(name, Ang3(0, 0, 0))
 	end
+
+	self:SetBoneScales({})
 end
 
 function BonePose:GetDynamicProperties()
@@ -98,6 +154,17 @@ function BonePose:GetDynamicProperties()
 			end,
 			set = function(bone_pose, value)
 				bone_pose:SetBoneAngles(name, value)
+			end,
+		}
+		out[#out + 1] = {
+			var_name = "bone " .. name .. " scale",
+			type = "vec3",
+			default = Vec3(1, 1, 1),
+			get = function(bone_pose)
+				return bone_pose:GetBoneScale(name)
+			end,
+			set = function(bone_pose, value)
+				bone_pose:SetBoneScale(name, value)
 			end,
 		}
 	end
@@ -143,6 +210,10 @@ function BonePose:Update()
 		end
 
 		for name in pairs(self.angles) do
+			self:Apply(name)
+		end
+
+		for name in pairs(self.BoneScales) do
 			self:Apply(name)
 		end
 	end
