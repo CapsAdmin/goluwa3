@@ -66,7 +66,7 @@ T.Test("the report says which parts of an outfit convert, which are dropped and 
 				{ClassName = "group", Name = "my outfit"},
 				{
 					part(
-						{ClassName = "model", Name = "hat", Fullbright = true, Translucent = false},
+						{ClassName = "model", Name = "hat", TextureFilter = 1, Translucent = false},
 						{
 							part({ClassName = "event", Event = "speed"}, {part{ClassName = "sound"}}),
 						}
@@ -79,7 +79,7 @@ T.Test("the report says which parts of an outfit convert, which are dropped and 
 	T(#report)["=="](4)
 	T(report[1].Status)["=="]("converted")
 	T(report[2].Status)["=="]("converted")
-	T(table.concat(report[2].Ignored, " "))["=="]("Fullbright")
+	T(table.concat(report[2].Ignored, " "))["=="]("TextureFilter")
 	T(report[3].Status)["=="]("converted")
 	T(report[4].Status)["=="]("dropped")
 end)

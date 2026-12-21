@@ -780,8 +780,9 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 					local raw_scale = part.Scale and vector(part.Scale) or Vec3(1, 1, 1)
 					local mirrored = raw_scale.x * raw_scale.y * raw_scale.z * (part.Size or 1) < 0
 					local turn
+					local is_obj = model_path:lower():ends_with(".obj")
 
-					if model_path:lower():ends_with(".obj") then
+					if is_obj then
 						local raw = part.Scale and vector(part.Scale) or Vec3(1, 1, 1)
 						local size = (part.Size or 1) * units.meters
 						scale = Vec3(raw.x * size, raw.y * size, raw.z * size)
@@ -892,10 +893,23 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 						ModelPath = model_path,
 						Skin = part.Skin or 0,
 						ClipPlanes = planes[1] and planes or nil,
-						-- a model mirrored by a negative scale is turned the right side out again. Garry's Mod
-						-- leaves that to the part's Invert, which is not followed: an obj is inside out there
-						-- without it and outfits set it for that too
-						FlipWinding = mirrored or nil,
+						-- Invert draws a model's back faces, the way Garry's Mod does: a model mirrored by a
+						-- negative scale is inside out there until it is set. An obj is not followed: it is inside
+						-- out there without Invert and outfits set it for that, so it is turned right side out
+						-- With DoubleFace both sides are drawn whatever Invert is, so it is right side out too
+						FlipWinding = (
+								(
+									is_obj or
+									part.DoubleFace
+								)
+								and
+								mirrored or
+								not is_obj and
+								not part.DoubleFace and
+								part.Invert == true
+							)
+							or
+							nil,
 					}
 					-- the model is drawn with the material part it names or, when it names none, a material part
 					-- under it
@@ -957,6 +971,13 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 							part.Alpha or
 							1,
 						}
+					end
+
+					-- DoubleFace draws both sides and Fullbright takes no light
+					if part.DoubleFace or part.Fullbright then
+						visual.Tint = visual.Tint or {1, 1, 1, 1}
+						visual.Tint.DoubleSided = part.DoubleFace and true or nil
+						visual.Tint.Unlit = part.Fullbright and true or nil
 					end
 
 					model = guid .. "_model"

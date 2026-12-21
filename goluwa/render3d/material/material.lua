@@ -492,12 +492,21 @@ do
 			tinted_variants[self] = variants
 		end
 
-		local key = tint[1] .. "," .. tint[2] .. "," .. tint[3]
+		local r, g, b = tint[1] or 1, tint[2] or 1, tint[3] or 1
+		local key = r .. "," .. g .. "," .. b .. (
+				tint.DoubleSided and
+				",double" or
+				""
+			) .. (
+				tint.Unlit and
+				",unlit" or
+				""
+			)
 		local variant = variants[key]
 
 		if not variant then
 			variant = Material.New()
-			variant.tint = {tint[1], tint[2], tint[3]}
+			variant.tint = {r, g, b, DoubleSided = tint.DoubleSided, Unlit = tint.Unlit}
 			variants[key] = variant
 			self:UpdateTinted(variant)
 		end
@@ -522,6 +531,10 @@ do
 		variant.baked = self.baked
 		local color = self:GetColorMultiplier()
 		variant:SetColorMultiplier(Color(color.r * tint[1], color.g * tint[2], color.b * tint[3], color.a))
+
+		if tint.DoubleSided then variant:SetDoubleSided(true) end
+
+		if tint.Unlit then variant:SetUnlit(true) end
 	end
 end
 

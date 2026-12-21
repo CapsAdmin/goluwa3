@@ -776,7 +776,13 @@ Visual:GetSet(
 	{
 		type = "table",
 		callback = "InvalidateRenderEntries",
-		shape = {fields = {{keys = {1, 2, 3, 4}, text = "Color", type = "color"}}},
+		shape = {
+			fields = {
+				{keys = {1, 2, 3, 4}, text = "Color", type = "color"},
+				{key = "DoubleSided", type = "boolean", optional = true},
+				{key = "Unlit", type = "boolean", optional = true},
+			},
+		},
 	}
 )
 -- how old the surface looks (0 new to 1 old) for materials with Grime; nil takes the model's own age
@@ -1751,7 +1757,8 @@ function Visual:GetWorldAABB()
 end
 
 -- Tint multiplies the material's ColorMultiplier, so a material with BlendTintByBaseAlpha is only tinted where its
--- base alpha says so
+-- base alpha says so. Its DoubleSided and Unlit make this visual's copy of the material that, whatever the
+-- material itself is
 function Visual:GetResolvedMaterial(entry)
 	if entry.polygon3d.LODBillboard then return entry.material end
 
