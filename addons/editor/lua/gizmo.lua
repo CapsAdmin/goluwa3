@@ -42,10 +42,12 @@ local ROTATION_SNAP_DEGREES = 5
 local ROTATION_TICK_DEGREES = 15
 local PIVOT_RESET_SECONDS = 0.35
 local MIN_SCALE_FACTOR = 1e-3
+local AXIS_FLIP_MARGIN = 0.05
 local hover_color = Color(1, 0.78, 0.12, 1)
 local plane_color = Color(0.85, 0.85, 0.85, 0.75)
 local box_color = Color(0.55, 0.55, 0.55, 0.9)
 local box_line_color = Color(0.8, 0.8, 0.8, 0.45)
+local hover_box_color = Color(0.25, 0.6, 1, 1)
 local BOX_DASH_PIXELS = 5
 local ring_color = Color(0.8, 0.8, 0.8, 0.6)
 local axis_colors = {
@@ -88,6 +90,7 @@ local state = {
 	callback_owner = nil,
 	state_changed = nil,
 	last_pivot_press = -math.huge,
+	axis_signs = {x = 1, y = 1, z = 1},
 }
 
 for _, name in ipairs(FEATURES) do
@@ -369,7 +372,22 @@ do -- pivot
 	end
 end
 
-local function get_entity_local_aabb(entity)
+-- an empty bounds is min > max, an unset one is infinite
+local function is_usable_aabb(aabb)
+	if not aabb then return false end
+
+	local size_x = aabb.max_x - aabb.min_x
+	local size_y = aabb.max_y - aabb.min_y
+	local size_z = aabb.max_z - aabb.min_z
+	local total = size_x + size_y + size_z
+	return size_x >= 0 and
+		size_y >= 0 and
+		size_z >= 0 and
+		total ~= math.huge and
+		total >= 1e-6
+end
+
+local function get_own_local_aabb(entity)
 	if entity.visual and entity.visual.GetAABB then
 		return entity.visual:GetAABB()
 	end
@@ -377,6 +395,79 @@ local function get_entity_local_aabb(entity)
 	if entity.transform.GetAABB then return entity.transform:GetAABB() end
 
 	return nil
+end
+
+local MAX_GROUP_BOUNDS = 300
+local group_bounds = setmetatable({}, {__mode = "k"})
+
+-- the bounds of everything visible under an entity that shows nothing itself, in that entity's space.
+-- Kept for the frame: the gizmo asks for it when updating and again when drawing
+local function get_group_local_aabb(entity)
+	local frame = system.GetFrameNumber()
+	local cached = group_bounds[entity]
+
+	if cached and cached.frame == frame then return cached.aabb end
+
+	local world_to_local = entity.transform:GetWorldMatrix():GetInverse()
+	local aabb = {
+		min_x = math.huge,
+		min_y = math.huge,
+		min_z = math.huge,
+		max_x = -math.huge,
+		max_y = -math.huge,
+		max_z = -math.huge,
+	}
+	local count = 0
+
+	for _, child in ipairs(entity:GetChildrenList()) do
+		local child_aabb = child.transform and
+			child.transform.Type == "transform_3d" and
+			child.visual and
+			get_own_local_aabb(child)
+
+		if is_usable_aabb(child_aabb) then
+			local matrix = child.transform:GetWorldMatrix()
+
+			for x = 0, 1 do
+				for y = 0, 1 do
+					for z = 0, 1 do
+						local point = world_to_local:TransformVector(
+							gizmo.TransformPoint(
+								matrix,
+								Vec3(
+									x == 0 and child_aabb.min_x or child_aabb.max_x,
+									y == 0 and child_aabb.min_y or child_aabb.max_y,
+									z == 0 and child_aabb.min_z or child_aabb.max_z
+								)
+							)
+						)
+						aabb.min_x = math.min(aabb.min_x, point.x)
+						aabb.min_y = math.min(aabb.min_y, point.y)
+						aabb.min_z = math.min(aabb.min_z, point.z)
+						aabb.max_x = math.max(aabb.max_x, point.x)
+						aabb.max_y = math.max(aabb.max_y, point.y)
+						aabb.max_z = math.max(aabb.max_z, point.z)
+					end
+				end
+			end
+
+			count = count + 1
+
+			if count >= MAX_GROUP_BOUNDS then break end
+		end
+	end
+
+	group_bounds[entity] = {frame = frame, aabb = aabb}
+	return aabb
+end
+
+local function get_entity_local_aabb(entity)
+	local aabb = get_own_local_aabb(entity)
+
+	if is_usable_aabb(aabb) then return aabb end
+
+	aabb = get_group_local_aabb(entity)
+	return is_usable_aabb(aabb) and aabb or nil
 end
 
 local function get_gizmo_scale(center)
@@ -588,23 +679,6 @@ local function get_box(entity, local_directions)
 
 	if not aabb then return nil end
 
-	local size_x = aabb.max_x - aabb.min_x
-	local size_y = aabb.max_y - aabb.min_y
-	local size_z = aabb.max_z - aabb.min_z
-
-	-- an empty bounds is min > max, an unset one is infinite
-	if
-		not (
-			size_x >= 0 and
-			size_y >= 0 and
-			size_z >= 0
-		) or
-		size_x + size_y + size_z == math.huge or
-		size_x + size_y + size_z < 1e-6
-	then
-		return nil
-	end
-
 	local matrix = entity.transform:GetWorldMatrix()
 	local min = transform_point(matrix, Vec3(aabb.min_x, aabb.min_y, aabb.min_z))
 	local max = transform_point(matrix, Vec3(aabb.max_x, aabb.max_y, aabb.max_z))
@@ -655,6 +729,15 @@ local function get_box(entity, local_directions)
 	return box
 end
 
+local function get_local_directions(entity)
+	local matrix = entity.transform:GetWorldMatrix()
+	return {
+		x = transform_direction(matrix, Vec3(1, 0, 0)),
+		y = transform_direction(matrix, Vec3(0, 1, 0)),
+		z = transform_direction(matrix, Vec3(0, 0, 1)),
+	}
+end
+
 local function get_gizmo_definition(entity)
 	if not is_gizmo_entity(entity) then return nil end
 
@@ -663,19 +746,32 @@ local function get_gizmo_definition(entity)
 
 	if not scale then return nil end
 
-	local matrix = entity.transform:GetWorldMatrix()
-	local local_directions = {
-		x = transform_direction(matrix, Vec3(1, 0, 0)),
-		y = transform_direction(matrix, Vec3(0, 1, 0)),
-		z = transform_direction(matrix, Vec3(0, 0, 1)),
-	}
+	local local_directions = get_local_directions(entity)
 	local features = state.features
+	local camera_vector = get_camera_vector(center)
+	local axes = get_gizmo_axes(entity)
+
+	-- each axis is drawn toward whichever side faces the camera, so the handles sit in the octant that is seen
+	-- from the front. A side is kept until the view is clearly past edge on, and for the length of a drag
+	for _, axis in ipairs(axes) do
+		local sign = state.axis_signs[axis.id]
+		local facing = axis.direction:GetDot(camera_vector)
+
+		if not state.active_drag and facing * sign < -AXIS_FLIP_MARGIN then
+			sign = -sign
+			state.axis_signs[axis.id] = sign
+		end
+
+		axis.direction = axis.direction * sign
+		axis.sign = sign
+	end
+
 	return {
 		entity = entity,
 		center = center,
 		scale = scale,
-		camera_vector = get_camera_vector(center),
-		axes = get_gizmo_axes(entity),
+		camera_vector = camera_vector,
+		axes = axes,
 		local_directions = local_directions,
 		box = (features.box_corners or features.box_faces) and get_box(entity, local_directions) or nil,
 	}
@@ -748,11 +844,12 @@ local function build_handles(def)
 					shaft(direction, shaft_length),
 					mesh_shape(
 						gizmo.GetConePolygon(),
+						-- the cone always points along the positive axis, so on a flipped arrow it points back at the gizmo
 						basis_matrix(
-							center + direction * shaft_length,
+							center + direction * (axis.sign > 0 and shaft_length or scale),
 							right * cone_radius,
 							up * cone_radius,
-							direction * -cone_length
+							direction * (-cone_length * axis.sign)
 						)
 					),
 				},
@@ -1272,8 +1369,10 @@ do -- drawing
 		end
 	end
 
-	local function draw_box_lines(box)
+	local function draw_box_lines(box, color, width)
 		local front = box:GetFrontFaces()
+		color = color or box_line_color
+		width = width or 1
 
 		for x = -1, 1, 2 do
 			for y = -1, 1, 2 do
@@ -1281,22 +1380,22 @@ do -- drawing
 				add_line(
 					box:GetPoint(-1, x, y),
 					box:GetPoint(1, x, y),
-					box_line_color,
-					1,
+					color,
+					width,
 					not (front.y[x] or front.z[y]) and BOX_DASH_PIXELS
 				)
 				add_line(
 					box:GetPoint(x, -1, y),
 					box:GetPoint(x, 1, y),
-					box_line_color,
-					1,
+					color,
+					width,
 					not (front.x[x] or front.z[y]) and BOX_DASH_PIXELS
 				)
 				add_line(
 					box:GetPoint(x, y, -1),
 					box:GetPoint(x, y, 1),
-					box_line_color,
-					1,
+					color,
+					width,
 					not (front.x[x] or front.y[y]) and BOX_DASH_PIXELS
 				)
 			end
@@ -1456,6 +1555,15 @@ do -- drawing
 		overlay.time = system.GetElapsedTime()
 
 		if state.gizmo_entity ~= nil and not state.hidden then draw_gizmo() end
+
+		local hover = state.hover_entity
+
+		-- the selected entity already shows its box with the gizmo
+		if hover and hover ~= state.gizmo_entity and is_gizmo_entity(hover) then
+			local box = get_box(hover, get_local_directions(hover))
+
+			if box then draw_box_lines(box, hover_box_color, 2) end
+		end
 	end
 
 	function gizmo.Draw2D()
@@ -1590,6 +1698,20 @@ function gizmo.GetHandles()
 	return def and build_handles(def) or {}
 end
 
+-- an entity whose bounds are outlined, as the thing a click would select
+function gizmo.SetHoverEntity(entity)
+	state.hover_entity = is_valid_entity(entity) and entity or nil
+end
+
+function gizmo.GetHoverEntity()
+	return state.hover_entity
+end
+
+-- whether the entity is something the gizmo can sit on, and so something worth selecting in the viewport
+function gizmo.CanEdit(entity)
+	return is_valid_entity(entity) and is_gizmo_entity(entity) or false
+end
+
 function gizmo.SetHidden(hidden)
 	state.hidden = hidden
 	state.hovered_handle = nil
@@ -1690,6 +1812,7 @@ function gizmo.GetStatus()
 		hovered_handle = state.hovered_handle,
 		active_drag = state.active_drag,
 		gizmo_entity = state.gizmo_entity,
+		hidden = state.hidden == true,
 	}
 end
 

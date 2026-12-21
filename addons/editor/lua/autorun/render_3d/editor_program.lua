@@ -21,8 +21,9 @@ desktop.RegisterProgram{
 			end,
 		}
 	end,
+	-- escape never closes the editor: it leaves play mode, or else clears the selection
 	OnEscape = function(window)
-		if window:IsPlaying() then window:SetPlaying(false) else window:OnClose() end
+		if window:IsPlaying() then window:SetPlaying(false) else window:Deselect() end
 
 		return true
 	end,

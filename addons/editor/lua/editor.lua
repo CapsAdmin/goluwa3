@@ -673,6 +673,49 @@ local Editor = react.Component(
 					sync_properties(|n|->n + 1)
 				end
 
+				function h.deselect()
+					Gizmo.EnableGizmo(nil)
+					prefab_tools.Watch(nil)
+					tree.current:DeselectEntity()
+					property_editor.current:SetObject(nil)
+					_G.SELECTED_OBJECT = nil
+				end
+
+				-- whether the mouse is over the scene itself, with no tool or handle that wants the click
+				function h.can_pick_in_viewport()
+					local hovered = MouseInput.GetHoveredObject()
+					local status = Gizmo.GetStatus()
+					return not (
+						f.playing or
+						picker.IsActive() or
+						system.GetWindow():GetMouseTrapped() or
+						(
+							hovered:IsValid() and
+							hovered ~= Panel.World
+						)
+						or
+						MouseInput.IsPressCapturedByUI() or
+						status.hidden or
+						status.active_drag or
+						status.hovered_handle or
+						brush_editor.IsBusy() or
+						terrain_editor.IsBusy()
+					)
+				end
+
+				-- the entity a click at this point selects: what the picker finds there, as the whole prefab or model it
+				-- belongs to. Nothing for the world itself and for 2d entities
+				function h.find_viewport_target(mouse_pos)
+					local entity = picker.find_3d_pick_target(mouse_pos)
+
+					if not (entity and entity:IsValid()) then return nil end
+
+					if entity.VisualOwner then entity = entity.VisualOwner.Owner end
+
+					entity = h.resolve_target(entity)
+					return Gizmo.CanEdit(entity) and entity or nil
+				end
+
 				function h.add_child_entity(entity, parent_entity, owner, name)
 					local world_position = get_spawn_position()
 					entity:SetParent(parent_entity)
@@ -1005,6 +1048,37 @@ local Editor = react.Component(
 				view:SetRotation(camera.GetRotation():Copy())
 				local position = camera.GetPosition()
 
+				-- outline what a click would select. Not while a button is held: that is a camera or gizmo drag
+				if h.can_pick_in_viewport() and not input.IsMouseDown("button_1") then
+					local mouse_pos = system.GetWindow():GetMousePosition()
+					local rotation = camera.GetRotation()
+					local last = f.hover_pick
+
+					-- the pick is a raycast through the scene, so it is only redone when the mouse or camera moved
+					if
+						not last or
+						(last.mouse - mouse_pos):GetLength() > 0 or
+						(last.position - position):GetLength() > 0 or
+						last.rotation.x ~= rotation.x or
+						last.rotation.y ~= rotation.y or
+						last.rotation.z ~= rotation.z or
+						last.rotation.w ~= rotation.w
+					then
+						last = {
+							mouse = mouse_pos:Copy(),
+							position = position:Copy(),
+							rotation = rotation:Copy(),
+							entity = h.find_viewport_target(mouse_pos),
+						}
+						f.hover_pick = last
+					end
+
+					Gizmo.SetHoverEntity(last.entity)
+				else
+					f.hover_pick = nil
+					Gizmo.SetHoverEntity(nil)
+				end
+
 				if not f.camera_position or (position - f.camera_position):GetLength() > 0.001 then
 					f.camera_position = position:Copy()
 					f.camera_moved = system.GetUnscaledElapsedTime()
@@ -1038,6 +1112,33 @@ local Editor = react.Component(
 		react.UseEvent(
 			"EntityTreeReparent",
 			|entity,old_parent,new_parent|->editor_history.RecordReparent(entity, old_parent, new_parent)
+		)
+		react.UseEvent(
+			"WindowMouseInput",
+			|_,button,press|-> do
+				if button ~= "button_1" then return end
+
+				local mouse_pos = system.GetWindow():GetMousePosition()
+
+				if press then
+					f.viewport_press = h.can_pick_in_viewport() and mouse_pos:Copy() or nil
+					return
+				end
+
+				local pressed_at = f.viewport_press
+				f.viewport_press = nil
+
+				-- a press that moved before its release was a camera drag, not a click
+				if not pressed_at or (mouse_pos - pressed_at):GetLength() > 4 then return end
+
+				local target = h.find_viewport_target(mouse_pos)
+
+				if target then
+					if target ~= tree.current:GetSelectedEntity() then h.set_selected_target(target) end
+				else
+					h.deselect()
+				end
+			end
 		)
 		react.UseEvent(
 			"KeyInput",
@@ -1139,6 +1240,7 @@ local Editor = react.Component(
 					highlight.SetEntity()
 					prefab_tools.Watch(nil)
 					prefab.SetEditing(nil)
+					Gizmo.SetHoverEntity(nil)
 					Gizmo.Clear()
 					render3d.GetCamera():SetViewport(Rect(0, 0, Panel.World.transform:GetSize().x, Panel.World.transform:GetSize().y))
 				end
@@ -1155,6 +1257,10 @@ local Editor = react.Component(
 
 				function entity:IsPlaying()
 					return f.playing == true
+				end
+
+				function entity:Deselect()
+					h.deselect()
 				end
 
 				camera.SetPosition(render3d.GetCamera():GetPosition():Copy())

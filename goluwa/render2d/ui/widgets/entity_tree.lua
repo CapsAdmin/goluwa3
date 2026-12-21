@@ -770,6 +770,12 @@ function META:SelectEntity(entity)
 	return self
 end
 
+function META:DeselectEntity()
+	self._selected_entity_guid = nil
+	self:SetSelectedKey(nil)
+	return self
+end
+
 function META:ExpandToEntity(entity)
 	if not entity or not entity:IsValid() then return self end
 
