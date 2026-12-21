@@ -163,6 +163,11 @@ function thread_pool.Update()
 	end
 end
 
+-- kept out of the JIT: a trace that starts in the loop looking for a free thread goes on, after the break, to
+-- index tables with a copy of the loop variable. LuaJIT then takes the loop's stop value from a stack slot the
+-- loop no longer owns to decide the array bounds check, and the stores in submit write outside their tables
+jit.off(thread_pool.Update)
+
 function thread_pool.Run(source, input, size, urgent)
 	assert(type(source) == "string", "thread_pool.Run requires a job source string")
 	local job = setmetatable({source = source, input = input, done = false}, job_meta)

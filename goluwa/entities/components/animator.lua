@@ -197,6 +197,20 @@ function Animator:Unbind()
 	self.clip = nil
 end
 
+-- a mesh under a model of its own further down belongs to that model and its skeleton. Skinning it here would
+-- pose it by the wrong bones and read bones this skeleton does not have
+local function is_under_nested_visual(entity, owner)
+	local current = entity:GetParent()
+
+	while current and current:IsValid() and current ~= owner do
+		if current.visual then return true end
+
+		current = current:GetParent()
+	end
+
+	return false
+end
+
 function Animator:Bind(skeleton)
 	self:Unbind()
 	self.skeleton = skeleton
@@ -215,7 +229,7 @@ function Animator:Bind(skeleton)
 	local model_extent = 0
 
 	for _, child in ipairs(self.Owner:GetChildrenList()) do
-		local primitive = child.visual_primitive
+		local primitive = not is_under_nested_visual(child, self.Owner) and child.visual_primitive
 		local polygon = primitive and primitive:GetPolygon3D()
 
 		if polygon and polygon.Skin then
@@ -232,7 +246,7 @@ function Animator:Bind(skeleton)
 	local min_margin = model_extent * MODEL_BOUNDS_MARGIN
 
 	for _, child in ipairs(self.Owner:GetChildrenList()) do
-		local primitive = child.visual_primitive
+		local primitive = not is_under_nested_visual(child, self.Owner) and child.visual_primitive
 		local polygon = primitive and primitive:GetPolygon3D()
 
 		if polygon and polygon.Skin then

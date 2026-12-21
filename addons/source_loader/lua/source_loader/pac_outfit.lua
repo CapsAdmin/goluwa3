@@ -177,12 +177,12 @@ do
 					name:lower() == friendly:lower() or
 					pac_outfit.GetFriendlyBoneName(name) == friendly:lower()
 				then
-					return name
+					return name, true
 				end
 			end
 		end
 
-		return pac_outfit.GetBoneName(friendly)
+		return pac_outfit.GetBoneName(friendly), false
 	end
 
 	-- the rotation and position of the one bone of a Source model that has no more, when it is turned or moved
@@ -400,7 +400,16 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 			local parent_guid = frame_guid
 			local bone = model_guid and get_bone(part, default_bone)
 
-			if bone then
+			if bone and state.model_paths[model_guid] then
+				-- under a model part the bone is one of that model's. pac3 puts a part that names a bone the
+				-- model does not have where the model is
+				local name, found = pac_outfit.FindBone(state.model_paths[model_guid], bone)
+
+				if found then
+					transform.Attachment = name
+					parent_guid = model_guid
+				end
+			elseif bone then
 				transform.Attachment = state.bones(bone)
 				parent_guid = model_guid
 			end
