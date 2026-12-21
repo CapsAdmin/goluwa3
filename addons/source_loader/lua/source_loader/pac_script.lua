@@ -1,0 +1,300 @@
+-- what pac3 parts do over time, as the source of a script component on the part's node: a part that aims at
+-- another part turns to face it, a jiggle part trails behind where it is held like a mass on a spring, and
+-- proxy parts set the node's angles or position from an expression
+return [=[
+local objects = import("goluwa/objects/objects.lua")
+local Vec3 = import("goluwa/structs/vec3.lua")
+local Matrix44 = import("goluwa/structs/matrix44.lua")
+local units = import("goluwa/static_world/units.lua")
+local META = objects.CreateTemplate("pac_part")
+META:StartStorable()
+-- the prefab node of the part this one faces, and the part's own angles, which pac3 adds to the facing
+META:GetSet("AimTarget", "")
+META:GetSet("AimPitch", 0)
+META:GetSet("AimYaw", 0)
+META:GetSet("AimRoll", 0)
+META:GetSet("Jiggle", false)
+META:GetSet("JiggleSpeed", 1)
+META:GetSet("JiggleStrain", 0.5)
+-- in Source units: nearer than this to where it is held the part stays where it is
+META:GetSet("JiggleStopRadius", 0)
+-- {Kind = "angles" or "position", Expression, Axis, Additive, ZeroEyePitch, Base = {a, b, c}}: a pac3 proxy
+-- expression gives up to three numbers (pitch, yaw, roll or x, y, z, in Source's terms), nil leaves one as it is
+META:GetSet("Proxies", nil, {type = "table"})
+META:EndStorable()
+-- pac3 steps the spring once a frame, and outfits were tuned at about this many frames a second
+local JIGGLE_RATE = 66
+
+function META:Initialize()
+	self:AddGlobalEvent("LateUpdate")
+end
+
+local function find_node(entity, id)
+	local top = entity
+
+	while top:GetParent():IsValid() and top:GetParent().prefab_node do
+		top = top:GetParent()
+	end
+
+	for _, child in ipairs(top:GetChildrenList()) do
+		if child.prefab_node == id then return child end
+	end
+end
+
+function META:UpdateJiggle(dt)
+	local transform = self.Owner.transform
+	self.held = self.held or transform:GetPosition():Copy()
+	local target = transform:GetParentWorldMatrix():TransformVector(self.held)
+
+	if not self.position then
+		self.position = target:Copy()
+		self.velocity = Vec3(0, 0, 0)
+	end
+
+	local stop = self.JiggleStopRadius * units.meters
+
+	if stop ~= 0 and (self.position - target):GetLength() < stop then
+		self.velocity = Vec3(0, 0, 0)
+	else
+		self.step = math.min((self.step or 0) + dt * JIGGLE_RATE, 8)
+
+		while self.step >= 1 do
+			self.step = self.step - 1
+			self.velocity = self.velocity + (target - self.position)
+			self.position = self.position + self.velocity * (self.JiggleSpeed / JIGGLE_RATE)
+			self.velocity = self.velocity * self.JiggleStrain
+		end
+	end
+
+	transform:SetPosition(transform:WorldToLocalPosition(self.position))
+end
+
+function META:UpdateAim()
+	if not (self.target and self.target:IsValid()) then
+		self.target = find_node(self.Owner, self.AimTarget)
+
+		if not self.target then return end
+	end
+
+	local transform = self.Owner.transform
+	local from = transform:GetWorldPosition()
+	local direction = units.PositionFromEngine(self.target.transform:GetWorldPosition() - from)
+	local flat = math.sqrt(direction.x * direction.x + direction.y * direction.y)
+
+	if flat < 1e-6 and math.abs(direction.z) < 1e-6 then return end
+
+	local pitch = math.deg(math.atan2(-direction.z, flat))
+	local yaw = math.deg(math.atan2(direction.y, direction.x))
+	local world = Matrix44():Identity()
+	world:SetRotation(units.AnglesToEngine(self.AimPitch + pitch, self.AimYaw + yaw, self.AimRoll))
+	world.m30, world.m31, world.m32 = from.x, from.y, from.z
+	transform:SetWorldMatrix(world)
+end
+
+-- pac3 measures how far something moved in a tenth of a second, backwards (where it was less where it is), a
+-- fifth of that, smoothed. Velocities in expressions are in those terms
+local function track(state, position, dt)
+	state.elapsed = (state.elapsed or 0) + dt
+
+	if not state.last then
+		state.last = position:Copy()
+		state.velocity = Vec3(0, 0, 0)
+		state.smooth = Vec3(0, 0, 0)
+	end
+
+	if state.elapsed >= 0.1 then
+		state.velocity = units.PositionFromEngine(state.last - position) * (0.1 / state.elapsed)
+		state.last = position:Copy()
+		state.elapsed = 0
+	end
+
+	state.smooth = state.smooth + (state.velocity - state.smooth) * math.min(dt * 10, 1)
+	return state.smooth / 5
+end
+
+local function get_axes(matrix)
+	-- Source's forward, right and up of a node, in Source's terms
+	local forward = units.PositionFromEngine(Vec3(-matrix.m20, -matrix.m21, -matrix.m22)):GetNormalized()
+	local right = units.PositionFromEngine(Vec3(matrix.m00, matrix.m01, matrix.m02)):GetNormalized()
+	local up = units.PositionFromEngine(Vec3(matrix.m10, matrix.m11, matrix.m12)):GetNormalized()
+	return forward, right, up
+end
+
+function META:CompileProxies()
+	local system = import("goluwa/system.lua")
+	local top = self.Owner
+
+	while top:GetParent():IsValid() and top:GetParent().prefab_node do
+		top = top:GetParent()
+	end
+
+	-- the wearer is what the outfit's prefab is on
+	local wearer = top:GetParent():IsValid() and top:GetParent() or top
+	local started = system.GetElapsedTime()
+	local current
+	local env = {
+		sin = math.sin,
+		cos = math.cos,
+		tan = math.tan,
+		abs = math.abs,
+		min = math.min,
+		max = math.max,
+		floor = math.floor,
+		ceil = math.ceil,
+		sqrt = math.sqrt,
+		exp = math.exp,
+		log = math.log,
+		pi = math.pi,
+		PI = math.pi,
+		rand = math.random,
+		randx = function(a, b)
+			return a + (b - a) * math.random()
+		end,
+		clamp = function(x, a, b)
+			return math.min(math.max(x, a or 0), b or 1)
+		end,
+		lerp = function(t, a, b)
+			return a + (b - a) * t
+		end,
+		time = system.GetElapsedTime,
+		timeex = function()
+			return system.GetElapsedTime() - started
+		end,
+	}
+
+	local function owner_axes()
+		local forward, right, up = get_axes(wearer.transform:GetWorldMatrix())
+
+		if current.ZeroEyePitch then
+			forward.z = 0
+			forward = forward:GetNormalized()
+		end
+
+		return forward, right, up
+	end
+
+	env.owner_velocity_length = function()
+		return self.owner_velocity:GetLength()
+	end
+	env.owner_velocity_forward = function()
+		return (owner_axes()):GetDot(self.owner_velocity)
+	end
+	env.owner_velocity_right = function()
+		local _, right = owner_axes()
+		return right:GetDot(self.owner_velocity)
+	end
+	env.owner_velocity_up = function()
+		local _, _, up = owner_axes()
+		return up:GetDot(self.owner_velocity)
+	end
+	env.parent_velocity_length = function()
+		return self.parent_velocity:GetLength()
+	end
+	env.parent_velocity_forward = function()
+		return -(get_axes(self.Owner.transform:GetWorldMatrix())):GetDot(self.parent_velocity)
+	end
+	env.parent_velocity_right = function()
+		local _, right = get_axes(self.Owner.transform:GetWorldMatrix())
+		return right:GetDot(self.parent_velocity)
+	end
+	env.parent_velocity_up = function()
+		local _, _, up = get_axes(self.Owner.transform:GetWorldMatrix())
+		return up:GetDot(self.parent_velocity)
+	end
+	self.wearer = wearer
+	self.owner_state, self.parent_state = {}, {}
+	self.compiled = {}
+
+	for _, proxy in ipairs(self.Proxies) do
+		-- an expression is Lua; one that uses something that is not here is left out
+		local chunk = loadstring("return " .. proxy.Expression, "=proxy")
+
+		if chunk then
+			setfenv(chunk, env)
+			self.compiled[#self.compiled + 1] = {
+				proxy = proxy,
+				run = function()
+					current = proxy
+					return pcall(chunk)
+				end,
+				sum = {0, 0, 0},
+			}
+		end
+	end
+end
+
+local AXES = {p = 1, pitch = 1, x = 1, y = 2, yaw = 2, r = 3, roll = 3, z = 3}
+
+function META:UpdateProxies(dt)
+	if not self.compiled then self:CompileProxies() end
+
+	local transform = self.Owner.transform
+	self.owner_velocity = track(self.owner_state, self.wearer.transform:GetWorldPosition(), dt)
+	self.parent_velocity = track(self.parent_state, transform:GetWorldPosition(), dt)
+	local angles, position
+
+	for _, entry in ipairs(self.compiled) do
+		local proxy = entry.proxy
+		local ok, x, y, z = entry.run()
+
+		if ok then
+			local result = {tonumber(x), tonumber(y), tonumber(z)}
+
+			if proxy.Additive then
+				for i = 1, 3 do
+					if result[i] then
+						entry.sum[i] = entry.sum[i] + result[i]
+						result[i] = entry.sum[i]
+					end
+				end
+			end
+
+			local value
+
+			if proxy.Kind == "angles" then
+				angles = angles or {proxy.Base[1], proxy.Base[2], proxy.Base[3]}
+				value = angles
+			else
+				position = position or {proxy.Base[1], proxy.Base[2], proxy.Base[3]}
+				value = position
+			end
+
+			-- on the y axis pac3 takes "y" as yaw for angles
+			local axis = AXES[proxy.Axis]
+
+			if axis then
+				value[axis] = result[1] or 0
+			else
+				for i = 1, 3 do
+					value[i] = result[i] or value[i]
+				end
+			end
+		end
+	end
+
+	if angles then
+		if self.AimTarget ~= "" then
+			self.AimPitch, self.AimYaw, self.AimRoll = angles[1], angles[2], angles[3]
+		else
+			transform:SetRotation(units.AnglesToEngine(angles[1], angles[2], angles[3]))
+		end
+	end
+
+	if position then
+		transform:SetPosition(units.PositionToEngine(Vec3(position[1], position[2], position[3])))
+		self.held = nil
+	end
+end
+
+function META:OnLateUpdate(dt)
+	dt = dt or 1 / JIGGLE_RATE
+
+	if self.Proxies then self:UpdateProxies(dt) end
+
+	if self.Jiggle then self:UpdateJiggle(dt) end
+
+	if self.AimTarget ~= "" then self:UpdateAim() end
+end
+
+return META:Register()
+]=]

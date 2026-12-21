@@ -1197,7 +1197,12 @@ function META:OnUpdate(dt)
 	if rest ~= animator:IsRest() then
 		animator:SetRest(rest)
 
-		if rest then rig:ClearBones() end
+		if rest then
+			rig:ClearBones()
+
+			-- the bones an outfit sizes, moves and turns stay as it has them
+			if animator.Owner.bone_pose then animator.Owner.bone_pose:Reapply() end
+		end
 	end
 
 	if rest then

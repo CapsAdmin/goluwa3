@@ -610,6 +610,28 @@ do
 		return out
 	end
 
+	-- the skin of the mesh being clipped: its vertices carry skin_index, the ones made where a plane cuts an
+	-- edge carry skin_weights (bone to weight) blended from the two ends
+	local clip_skin
+
+	local function get_skin_weights(vertex)
+		if vertex.skin_weights then return vertex.skin_weights end
+
+		local out = {}
+		local first = vertex.skin_index * 4
+
+		for k = first, first + 3 do
+			local weight = clip_skin.BoneWeights[k]
+
+			if weight > 0 then
+				local bone = clip_skin.BoneIndices[k]
+				out[bone] = (out[bone] or 0) + weight
+			end
+		end
+
+		return out
+	end
+
 	local function interpolate(a, b, t)
 		local out = {}
 
@@ -620,7 +642,56 @@ do
 
 		if out.normal then out.normal = out.normal:GetNormalized() end
 
+		if clip_skin then
+			local weights = {}
+
+			for bone, weight in pairs(get_skin_weights(a)) do
+				weights[bone] = weight * (1 - t)
+			end
+
+			for bone, weight in pairs(get_skin_weights(b)) do
+				weights[bone] = (weights[bone] or 0) + weight * t
+			end
+
+			out.skin_index = nil
+			out.skin_weights = weights
+		end
+
 		return out
+	end
+
+	-- the skin of a clipped mesh: for each of its vertices the four bones that weigh most
+	local function build_skin(vertices)
+		local count = #vertices
+		local indices = ffi.new(ffi.typeof(clip_skin.BoneIndices), count * 4)
+		local weights = ffi.new("float[?]", count * 4)
+
+		for i, vertex in ipairs(vertices) do
+			local sorted = {}
+
+			for bone, weight in pairs(get_skin_weights(vertex)) do
+				sorted[#sorted + 1] = {bone, weight}
+			end
+
+			table.sort(sorted, function(x, y)
+				return x[2] > y[2]
+			end)
+
+			local total = 0
+
+			for k = 1, math.min(#sorted, 4) do
+				total = total + sorted[k][2]
+			end
+
+			for k = 1, math.min(#sorted, 4) do
+				indices[(i - 1) * 4 + k - 1] = sorted[k][1]
+				weights[(i - 1) * 4 + k - 1] = total > 0 and sorted[k][2] / total or 0
+			end
+
+			if total == 0 then weights[(i - 1) * 4] = 1 end
+		end
+
+		return {BoneIndices = indices, BoneWeights = weights, Flexes = {}}
 	end
 
 	local function clip_polygon(polygon, plane)
@@ -631,8 +702,9 @@ do
 		for i = 1, count do
 			local a = polygon[i]
 			local b = polygon[i % count + 1]
-			local da = a.pos.x * nx + a.pos.y * ny + a.pos.z * nz - d
-			local db = b.pos.x * nx + b.pos.y * ny + b.pos.z * nz - d
+			local pa, pb = a.clip_pos or a.pos, b.clip_pos or b.pos
+			local da = pa.x * nx + pa.y * ny + pa.z * nz - d
+			local db = pb.x * nx + pb.y * ny + pb.z * nz - d
 
 			if da >= 0 then out[#out + 1] = a end
 
@@ -644,9 +716,39 @@ do
 		return out
 	end
 
-	-- planes are {x, y, z, d} in mesh space; the side where dot(normal, position) >= d is kept and crossing triangles are split
-	function Polygon3D:ClipToPlanes(planes)
+	-- planes are {x, y, z, d} in mesh space; the side where dot(normal, position) >= d is kept and crossing triangles are split.
+	-- A skinned mesh stays skinned, without its flexes. It is cut as it is bound or, with skin_matrices (twelve
+	-- floats a bone, as a rig has them), where those put its vertices: the planes then cut the model as it is posed.
+	-- With flip the triangles of the new mesh face the other way
+	function Polygon3D:ClipToPlanes(planes, skin_matrices, flip)
 		local vertices = self:GetVertices()
+		clip_skin = self.Skin
+
+		if clip_skin then
+			for i, vertex in ipairs(vertices) do
+				vertex.skin_index = i - 1
+
+				if skin_matrices then
+					local x, y, z = vertex.pos.x, vertex.pos.y, vertex.pos.z
+					local px, py, pz = 0, 0, 0
+
+					for k = (i - 1) * 4, (i - 1) * 4 + 3 do
+						local weight = clip_skin.BoneWeights[k]
+
+						if weight > 0 then
+							local o = clip_skin.BoneIndices[k] * 12
+							local m = skin_matrices
+							px = px + (m[o] * x + m[o + 1] * y + m[o + 2] * z + m[o + 3]) * weight
+							py = py + (m[o + 4] * x + m[o + 5] * y + m[o + 6] * z + m[o + 7]) * weight
+							pz = pz + (m[o + 8] * x + m[o + 9] * y + m[o + 10] * z + m[o + 11]) * weight
+						end
+					end
+
+					vertex.clip_pos = Vec3(px, py, pz)
+				end
+			end
+		end
+
 		local indices = self.indices
 		local copy = Polygon3D.New()
 		local changed = false
@@ -681,14 +783,25 @@ do
 
 			for i = 2, #polygon - 1 do
 				copy:AddVertex(polygon[1])
-				copy:AddVertex(polygon[i])
-				copy:AddVertex(polygon[i + 1])
+				copy:AddVertex(polygon[flip and i + 1 or i])
+				copy:AddVertex(polygon[flip and i or i + 1])
 			end
 		end
 
-		if not changed then return self end
+		if not changed and not flip then
+			clip_skin = nil
+			return self
+		end
 
-		if copy.i == 1 then return nil end
+		if copy.i == 1 then
+			clip_skin = nil
+			return nil
+		end
+
+		if clip_skin then
+			copy.Skin = build_skin(copy.Vertices)
+			clip_skin = nil
+		end
 
 		copy:SetMaterialSlot(self.MaterialSlot)
 		copy:SetLODLevel(self.LODLevel)

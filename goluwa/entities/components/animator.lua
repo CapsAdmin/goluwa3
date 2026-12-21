@@ -219,6 +219,7 @@ function Animator:Bind(skeleton)
 
 	if not skeleton then return end
 
+	self.posed = nil
 	self.pose = skeleton:NewPose()
 	self.clip_pose = skeleton:NewPose()
 	self.fade_pose = skeleton:NewPose()
@@ -593,7 +594,21 @@ function Animator:Animate(dt)
 
 	if pose_changed then rig:SetPose(self.pose) end
 
+	self.posed = self.posed or true
 	self:Refresh()
+end
+
+-- a model with clip planes has its skinned meshes cut where they are drawn: with the bones as the animator, a
+-- bone merge and bone_pose have left them. That is known an update after the model is first posed, the others
+-- write their bones after the animator. The meshes are skinned again after the cut
+function Animator:CutClips()
+	local visual = self.Owner.visual
+	local skeleton = self.skeleton
+	local matrices = self.rig.matrices
+	local planes = visual:ResolveClipPlanes(self.rig)
+	self:Unbind()
+	visual:CutPendingClips(matrices, planes)
+	self:Bind(skeleton)
 end
 
 function Animator:Refresh()
@@ -639,6 +654,14 @@ function Animator:OnFirstCreated()
 						local elapsed = animator.last_update and now - animator.last_update or dt
 						animator.last_update = now
 						animator:Animate(elapsed)
+
+						if visual.PendingClips then
+							if animator.posed == 2 then
+								animator:CutClips()
+							elseif animator.posed then
+								animator.posed = 2
+							end
+						end
 					elseif interval > Animator.LOD_SETTLE_INTERVAL then
 						animator:Settle()
 					end

@@ -3,12 +3,16 @@ local event = import("goluwa/event.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Ang3 = import("goluwa/structs/ang3.lua")
+local Quat = import("goluwa/structs/quat.lua")
 local BonePose = objects.CreateTemplate("bone_pose")
 BonePose.Is3D = true
 BonePose:StartStorable()
 -- bone name to {x, y, z}: the size of what is skinned to a bone along the bone's own axes. The bones under it
 -- stay where they are
 BonePose:GetSet("BoneScales", {})
+-- bone name to {x, y, z, qx, qy, qz, qw}: the bone moved and turned in its own space, with the bones under it.
+-- A position or angles set for the bone (SetBonePosition, SetBoneAngles) replace it
+BonePose:GetSet("BoneTransforms", {})
 BonePose:EndStorable()
 
 function BonePose:Initialize()
@@ -47,12 +51,19 @@ function BonePose:Apply(name)
 		self.rig:SetBoneScale(name)
 	end
 
-	if not (position or angles) then
+	local transform = self.BoneTransforms[name]
+
+	if not (position or angles or transform) then
 		self.rig:ClearBone(name)
 		return
 	end
 
 	local matrix = Matrix44()
+
+	if transform and not (position or angles) then
+		matrix:SetRotation(Quat(transform[4], transform[5], transform[6], transform[7]))
+		matrix:SetTranslation(transform[1], transform[2], transform[3])
+	end
 
 	if angles then matrix:SetAngles(angles) end
 
@@ -118,6 +129,19 @@ function BonePose:SetBoneScales(scales)
 	end
 end
 
+function BonePose:SetBoneTransforms(transforms)
+	local old = self.BoneTransforms
+	self.BoneTransforms = transforms or {}
+
+	for name in pairs(old) do
+		self:Apply(name)
+	end
+
+	for name in pairs(self.BoneTransforms) do
+		self:Apply(name)
+	end
+end
+
 function BonePose:ClearBones()
 	for name in pairs(self.positions) do
 		self:SetBonePosition(name, Vec3(0, 0, 0))
@@ -128,6 +152,7 @@ function BonePose:ClearBones()
 	end
 
 	self:SetBoneScales({})
+	self:SetBoneTransforms({})
 end
 
 function BonePose:GetDynamicProperties()
@@ -196,6 +221,25 @@ function BonePose:OnDeserialize(data)
 	end
 end
 
+-- puts every bone it has changed on another rig of the same skeleton
+function BonePose:ApplyToRig(rig)
+	local own = self.rig
+	self.rig = rig
+
+	for _, names in ipairs{self.positions, self.angles, self.BoneScales, self.BoneTransforms} do
+		for name in pairs(names) do
+			self:Apply(name)
+		end
+	end
+
+	self.rig = own
+end
+
+-- puts every bone it has changed on the rig again, after something else cleared the rig's bones
+function BonePose:Reapply()
+	self.rig = nil
+end
+
 function BonePose:Update()
 	local animator = self.Owner.animator
 	local rig = animator and animator.rig
@@ -214,6 +258,10 @@ function BonePose:Update()
 		end
 
 		for name in pairs(self.BoneScales) do
+			self:Apply(name)
+		end
+
+		for name in pairs(self.BoneTransforms) do
 			self:Apply(name)
 		end
 	end

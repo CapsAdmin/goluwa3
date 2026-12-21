@@ -736,6 +736,8 @@ Visual:GetSet("ClipBounds", nil, {type = "table"})
 Visual:GetSet("ClipKeepInside", false)
 -- {x, y, z, d} planes in the visual's local space, keeping the side the normal points to (pac3 clip parts)
 Visual:GetSet("ClipPlanes", nil, {type = "table", callback = "OnClipPlanesChanged"})
+-- the model's triangles face the other way: a model mirrored by a negative scale is drawn inside out without it
+Visual:GetSet("FlipWinding", false, {callback = "OnClipPlanesChanged"})
 Visual:GetSet("Tint", nil, {type = "table", callback = "InvalidateRenderEntries"})
 -- how old the surface looks (0 new to 1 old) for materials with Grime; nil takes the model's own age
 Visual:GetSet("Weathering", nil, {type = "number", callback = "InvalidateRenderEntries"})
@@ -844,9 +846,40 @@ do
 		return out
 	end
 
-	function Visual:ClipPrimitive(mesh, data)
-		if self.ClipPlanes then
-			mesh = mesh:ClipToPlanes(to_primitive_space(self.ClipPlanes, data))
+	-- the model's clip planes in the model's own space. A plane with a Bone is given in that bone's frame, as
+	-- {x, y, z, d, Bone = name, Scale = {x, y, z}}: it goes where rig has the bone, turned like it but not
+	-- sized with it, and Scale is the size of the node the model is on. Without a rig such planes are left out
+	function Visual:ResolveClipPlanes(rig)
+		local out = {}
+
+		for _, plane in ipairs(self.ClipPlanes or {}) do
+			if not plane.Bone then
+				out[#out + 1] = plane
+			elseif rig and rig.skeleton:GetBoneIndex(plane.Bone) then
+				local w = rig:GetBone(plane.Bone)
+				local x = Vec3(w.m00, w.m01, w.m02):GetNormalized()
+				local y = Vec3(w.m10, w.m11, w.m12):GetNormalized()
+				local z = Vec3(w.m20, w.m21, w.m22):GetNormalized()
+				local normal = x * plane[1] + y * plane[2] + z * plane[3]
+				local scale = plane.Scale and
+					Vec3(plane.Scale[1], plane.Scale[2], plane.Scale[3]) or
+					Vec3(1, 1, 1)
+				local sized = normal * scale
+				out[#out + 1] = {sized.x, sized.y, sized.z, plane[4] + sized:GetDot(Vec3(w.m30, w.m31, w.m32))}
+			end
+		end
+
+		return out
+	end
+
+	-- skin_matrices: see Polygon3D:ClipToPlanes. planes: from ResolveClipPlanes, when the model has a rig
+	function Visual:ClipPrimitive(mesh, data, skin_matrices, planes)
+		if self.ClipPlanes or self.FlipWinding then
+			mesh = mesh:ClipToPlanes(
+				to_primitive_space(planes or self:ResolveClipPlanes(), data),
+				skin_matrices,
+				self.FlipWinding
+			)
 
 			if not mesh then return end
 		end
@@ -856,6 +889,32 @@ do
 		end
 
 		return mesh
+	end
+end
+
+-- cuts the skinned meshes that were left whole while the model loaded. skin_matrices: see Polygon3D:ClipToPlanes
+function Visual:CutPendingClips(skin_matrices, planes)
+	local pending_clips = self.PendingClips
+	self.PendingClips = nil
+
+	for _, pending in ipairs(pending_clips or {}) do
+		if pending.primitive:IsValid() then
+			local clipped = self:ClipPrimitive(pending.mesh, pending.data, skin_matrices, planes)
+
+			if not clipped then
+				for i, primitive in ipairs(self.ModelPrimitives) do
+					if primitive == pending.primitive then
+						table.remove(self.ModelPrimitives, i)
+
+						break
+					end
+				end
+
+				pending.primitive.Owner:Remove()
+			elseif clipped ~= pending.mesh then
+				pending.primitive:SetPolygon3D(clipped)
+			end
+		end
 	end
 end
 
@@ -1217,6 +1276,10 @@ function Visual:SetModelPath(path)
 	end
 
 	local primitive_index = 0
+	-- the skinned meshes of a model with clip planes: they are cut once the skeleton is there, as the model is
+	-- drawn standing still with the bones its bone_pose sizes, moves and turns, not as it is bound
+	local pending_clips = {}
+	self.PendingClips = nil
 
 	model_loader.LoadModel(
 		path,
@@ -1227,6 +1290,13 @@ function Visual:SetModelPath(path)
 			end
 
 			self.Skeleton = data.skeleton
+
+			-- with an animator they are cut once it has posed the model, without one as they are bound
+			if pending_clips[1] then
+				self.PendingClips = pending_clips
+
+				if not self.Owner.animator then self:CutPendingClips() end
+			end
 
 			if data.skins then
 				self.ModelSkins = data.skins
@@ -1268,17 +1338,26 @@ function Visual:SetModelPath(path)
 				return
 			end
 
+			local pending = self.ClipPlanes and mesh.Skin and {mesh = mesh, data = data}
+
+			if not pending then
+				mesh = self:ClipPrimitive(mesh, data)
+
+				if not mesh then return end
+			end
+
 			primitive_index = primitive_index + 1
-			mesh = self:ClipPrimitive(mesh, data)
-
-			if not mesh then return end
-
 			local primitive_entity = self:CreatePrimitiveEntity(
 				mesh,
 				data.material,
 				((self.Owner and self.Owner.Name) or "visual") .. "_primitive_" .. primitive_index
 			)
 			self.ModelPrimitives[primitive_index] = primitive_entity.visual_primitive
+
+			if pending then
+				pending.primitive = primitive_entity.visual_primitive
+				pending_clips[#pending_clips + 1] = pending
+			end
 
 			if data.position then primitive_entity.transform:SetPosition(data.position) end
 

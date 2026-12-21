@@ -1,5 +1,6 @@
 local vfs = import("goluwa/vfs.lua")
 local units = import("goluwa/static_world/units.lua")
+local PART_SCRIPT = import("lua/source_loader/pac_script.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local Color = import("goluwa/structs/color.lua")
@@ -163,7 +164,32 @@ do
 		end
 
 		cache[path .. " bones"] = roots
+		cache[path .. " skeleton"] = skeleton
 		return turned and roots or false
+	end
+
+	-- what moving the bone of the model at path by a Source position, in the space of the bone above it, and
+	-- turning it by a Source angle is as a move and a turn in the bone's own space, as it is bound:
+	-- {x, y, z, qx, qy, qz, qw}. Nothing for a model without that bone
+	function pac_outfit.GetBoneMove(path, bone, x, y, z, pitch, yaw, roll)
+		if not (path and path:ends_with(".mdl")) then return end
+
+		if cache[path] == nil then cache[path] = find(path) end
+
+		local skeleton = cache[path .. " skeleton"]
+
+		if not skeleton then return end
+
+		for i = 0, skeleton.BoneCount - 1 do
+			if skeleton.BoneNames[i + 1]:lower() == bone:lower() then
+				local o = i * 7
+				local bind = skeleton.BindLocal
+				-- the skeleton's bones have the engine's axes, as the model does
+				local moved = Quat(bind[o + 3], bind[o + 4], bind[o + 5], bind[o + 6]):GetConjugated():VecMul(units.PositionToEngine(Vec3(x, y, z)))
+				local turned = units.AnglesToEngine(pitch, yaw, roll)
+				return {moved.x, moved.y, moved.z, turned.x, turned.y, turned.z, turned.w}
+			end
+		end
 	end
 
 	-- the bone of the model at path that pac3 shows under a friendly name, or the player skeleton's bone of that
@@ -231,8 +257,10 @@ local ITEM_BONE_ROTATION = Quat(0.5, 0.5, 0.5, 0.5)
 
 local function get_scale(part)
 	local scale = part.Scale and units.ScaleToEngine(vector(part.Scale)) or Vec3(1, 1, 1)
-	local size = part.Size or 1
-	return Vec3(math.abs(scale.x) * size, math.abs(scale.y) * size, math.abs(scale.z) * size)
+	-- OverallSize is from old outfits: pac3 no longer has it, it sized every bone of the model
+	local size = (part.Size or 1) * (part.OverallSize or 1)
+	-- a negative scale mirrors the model
+	return Vec3(scale.x * size, scale.y * size, scale.z * size)
 end
 
 -- a clip part keeps what is in front of it (its forward axis) on its parent model, one unit past its position.
@@ -382,8 +410,76 @@ do
 	end
 end
 
+-- the player models Garry's Mod knows by a short name ("gman" is models/player/gman_high.mdl), read from the
+-- game's own list
+local player_models
+
+local function get_player_models()
+	if not player_models then
+		player_models = {}
+		local source = vfs.Read("lua/includes/modules/player_manager.lua") or ""
+
+		for name, path in source:gmatch("AddPlayerModel%(%s*\"([^\"]+)\",%s*\"[^\"]*\",%s*\"([^\"]+)\"") do
+			player_models[name:lower()] = path:lower()
+		end
+	end
+
+	return player_models
+end
+
 -- the path a model is given to be drawn with a material made of definition (see pac_material.lua)
 pac_outfit.AddMaterial = import("lua/source_loader/pac_material.lua").Add
+-- the proxy parts under a part node that set one of variables, as the part script takes them: what is set,
+-- the expression (or the input alone), and the part's own value, which an expression can leave in place
+local PROXY_KINDS = {
+	Angles = "angles",
+	AngleOffset = "angles",
+	Position = "position",
+	PositionOffset = "position",
+}
+
+local function get_proxies(node, variables)
+	local out = {}
+
+	for _, child in ipairs(node.children or {}) do
+		local proxy = child.self
+
+		if proxy.ClassName == "proxy" and proxy.Hide ~= true then
+			for _, variable in ipairs(variables) do
+				if proxy.VariableName == variable then
+					local expression = proxy.Expression
+
+					if not expression or expression == "" then
+						expression = (proxy.Input or "time") .. "()"
+					end
+
+					local base = node.self[variable]
+					local angles = PROXY_KINDS[variable] == "angles"
+					list.insert(
+						out,
+						{
+							Kind = PROXY_KINDS[variable],
+							Expression = expression,
+							Axis = proxy.Axis or "",
+							Additive = proxy.Additive == true,
+							ZeroEyePitch = proxy.ZeroEyePitch == true,
+							Base = base and
+								(
+									angles and
+									{base.p, base.y, base.r} or
+									{base.x, base.y, base.z}
+								)
+								or
+								{0, 0, 0},
+						}
+					)
+				end
+			end
+		end
+	end
+
+	return out[1] and out or nil
+end
 
 -- frame_guid is where children of the parent part live, model_guid the model whose bones they can be on, if there
 -- the part another part names: several parts of an outfit can share a name (a marker "right foot" in two
@@ -424,7 +520,13 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 
 		if hides then state.hide = state.hide + 1 end
 
-		if class == "model" or class == "trail" or class == "light" or class == "group" then
+		if
+			class == "model" or
+			class == "trail" or
+			class == "light" or
+			class == "group" or
+			class == "jiggle"
+		then
 			state.count = state.count + 1
 			local name = part.Name or class
 			-- nodes are named after their part, so code finds them by name; a repeated name gets a number
@@ -456,6 +558,17 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 				end
 			end
 
+			-- a part on no bone ("none") is where the wearer stands, not where the group around it is
+			if
+				not bone and
+				part.Bone and
+				model_guid and
+				model_guid == state.wearer and
+				class ~= "group"
+			then
+				parent_guid = model_guid
+			end
+
 			local record = {
 				guid = guid,
 				parent = parent_guid,
@@ -466,6 +579,35 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 			list.insert(state.records, record)
 			state.names[name] = state.names[name] or guid
 			state.node_guids[child] = guid
+			-- what the part does over time is a script on its node (pac_script.lua)
+			local values = {}
+
+			if class == "jiggle" then
+				values.Jiggle = true
+				values.JiggleSpeed = part.Speed or 1
+				values.JiggleStrain = part.Strain or 0.5
+				values.JiggleStopRadius = part.StopRadius or 0
+			end
+
+			if part.AimPartName and part.AimPartName ~= "" then
+				local angles = part.Angles
+				values.AimPitch, values.AimYaw, values.AimRoll = angles and angles.p or 0, angles and angles.y or 0, angles and angles.r or 0
+				list.insert(state.aims, {values = values, node = child, name = part.AimPartName})
+			end
+
+			-- its proxy parts set its angles and position from an expression. Those on its offsets go on the
+			-- offset node
+			local proxies, offset_proxies = get_proxies(child, {"Angles", "Position"}), nil
+
+			if class == "model" then
+				offset_proxies = get_proxies(child, {"AngleOffset", "PositionOffset"})
+			end
+
+			if proxies then values.Proxies = proxies end
+
+			if next(values) then
+				record.components.script = {Source = PART_SCRIPT, Values = values}
+			end
 
 			if class == "light" then
 				record.components.light_point = {
@@ -483,7 +625,13 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 				-- children of a model part are placed from where its model is drawn: past the offsets, before the scale
 				local frame = guid
 
-				if not (is_zero(part.PositionOffset) and is_zero(part.AngleOffset)) then
+				if
+					offset_proxies or
+					not (
+						is_zero(part.PositionOffset) and
+						is_zero(part.AngleOffset)
+					)
+				then
 					frame = guid .. "_offset"
 					list.insert(
 						state.records,
@@ -493,6 +641,9 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 							properties = {Name = name .. " offset"},
 							components = {
 								transform = {Position = position(part.PositionOffset), Rotation = rotation(part.AngleOffset)},
+								script = offset_proxies and
+									{Source = PART_SCRIPT, Values = {Proxies = offset_proxies}} or
+									nil,
 							},
 						}
 					)
@@ -516,23 +667,31 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 
 				if model_path ~= "" and (part.Size or 1) ~= 0 then
 					local scale = get_scale(part)
+					local raw_scale = part.Scale and vector(part.Scale) or Vec3(1, 1, 1)
+					local mirrored = raw_scale.x * raw_scale.y * raw_scale.z * (part.Size or 1) < 0
 					local turn
 
 					if model_path:lower():ends_with(".obj") then
 						local raw = part.Scale and vector(part.Scale) or Vec3(1, 1, 1)
 						local size = (part.Size or 1) * units.meters
-						scale = Vec3(math.abs(raw.x) * size, math.abs(raw.y) * size, math.abs(raw.z) * size)
+						scale = Vec3(raw.x * size, raw.y * size, raw.z * size)
 						turn = OBJ_ROTATION
 					end
 
 					-- old outfits were made when a model's Scale sized each of its bones along the bone's own axes.
 					-- Garry's Mod draws them along the model's axes since 2013, which is not how they were meant
 					-- to look (a hat's bone is seldom turned like the hat). The bones are scaled and the node is
-					-- not, unless options.BoneScale is false
+					-- not, unless options.BoneScale is false. A Size alone has no axes to get wrong: the model is
+					-- then sized as a whole, from its origin, bones and all, as pac3 does it now. Sizing each bone
+					-- where it is would leave a model of many bones (a scanner) as long as it was, only thinner
 					local bone_scales
-					local roots = state.bone_scale and not part.BoneMerge and get_turned_roots(model_path:lower())
+					local even = math.abs(scale.x - scale.y) < 1e-6 and math.abs(scale.y - scale.z) < 1e-6
+					local roots = state.bone_scale and
+						not part.BoneMerge and
+						not even and
+						get_turned_roots(model_path:lower())
 
-					if roots and not (scale.x == 1 and scale.y == 1 and scale.z == 1) then
+					if roots then
 						bone_scales = {}
 
 						for _, bone in ipairs(roots) do
@@ -588,6 +747,26 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 								}
 							end
 
+							-- a clip on a bone the model has is held against that bone where it is drawn, not sized
+							-- with it. The model's own size is kept apart for the visual to put in
+							local clip_bone, own = nil, false
+
+							if not bone_rotation and not turn and model_path:lower():ends_with(".mdl") then
+								clip_bone, own = pac_outfit.FindBone(model_path:lower(), sub_part.Bone or "head")
+							end
+
+							if own and #(pac_outfit.GetBoneNames(model_path:lower()) or {}) > 1 then
+								local normal = rotation(sub_part.Angles):VecMul(FORWARD)
+								plane = {
+									normal.x,
+									normal.y,
+									normal.z,
+									normal:GetDot(position(sub_part.Position)) + units.meters,
+									Bone = clip_bone,
+									Scale = {scale.x, scale.y, scale.z},
+								}
+							end
+
 							list.insert(planes, plane)
 						elseif sub_part.ClassName == "animation" and sub_part.SequenceName then
 							animator = {
@@ -602,6 +781,10 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 						ModelPath = model_path,
 						Skin = part.Skin or 0,
 						ClipPlanes = planes[1] and planes or nil,
+						-- a model mirrored by a negative scale is turned the right side out again. Garry's Mod
+						-- leaves that to the part's Invert, which is not followed: an obj is inside out there
+						-- without it and outfits set it for that too
+						FlipWinding = mirrored or nil,
 					}
 					-- the model is drawn with the material part it names or, when it names none, a material part
 					-- under it
@@ -714,15 +897,51 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 
 				add_children(state, child, frame, model)
 			else
-				add_children(state, child, guid, state.wearer, state.wearer and "head")
+				if class == "jiggle" then
+					-- what is under a jiggle part is where the jiggle is, not on a bone
+					add_children(state, child, guid)
+				else
+					add_children(state, child, guid, state.wearer, state.wearer and "head")
+				end
 			end
 		else
 			if class == "entity" then
 				state.hide_owner = state.hide_owner or part.Alpha == 0 or part.HideEntity == true
 			elseif class == "bone" and state.hide == 0 then
-				-- a bone part sizes what is skinned to a bone of the model it is under, or of the wearer. Where
-				-- it moves and turns the bone is not converted
+				-- a bone part sizes what is skinned to a bone of the model it is under, or of the wearer, and
+				-- moves and turns the bone with what is under it. The parts of one bone add up
 				local target = model_guid or state.wearer
+				local followed = part.FollowPartName
+
+				if target and not (followed and followed ~= "") then
+					local px, py, pz, pitch, yaw, roll = 0, 0, 0, 0, 0, 0
+
+					for _, v in ipairs{part.Position, part.PositionOffset} do
+						px, py, pz = px + v.x, py + v.y, pz + v.z
+					end
+
+					-- one that looks where the eyes or another part are is left as it is
+					if not part.EyeAngles and not (part.AimPartName and part.AimPartName ~= "") then
+						for _, a in ipairs{part.Angles, part.AngleOffset} do
+							pitch, yaw, roll = pitch + a.p, yaw + a.y, roll + a.r
+						end
+					end
+
+					if px ~= 0 or py ~= 0 or pz ~= 0 or pitch ~= 0 or yaw ~= 0 or roll ~= 0 then
+						local bone = pac_outfit.FindBone(state.model_paths[target], part.Bone or "head")
+						state.bone_moves[target] = state.bone_moves[target] or {}
+						local move = state.bone_moves[target][bone] or {0, 0, 0, 0, 0, 0}
+						state.bone_moves[target][bone] = {
+							move[1] + px,
+							move[2] + py,
+							move[3] + pz,
+							move[4] + pitch,
+							move[5] + yaw,
+							move[6] + roll,
+						}
+					end
+				end
+
 				local scales = target and state.bone_scales[target]
 				local scale = get_scale(part)
 
@@ -786,6 +1005,8 @@ function pac_outfit.ToRecords(data, options)
 		parents = {},
 		node_guids = {},
 		follows = {},
+		aims = {},
+		bone_moves = {},
 		owner_size = 1,
 	}
 	local root = data
@@ -835,7 +1056,9 @@ function pac_outfit.ToRecords(data, options)
 				local model = part.Model:lower()
 
 				-- a player model is named by its short name too
-				if not model:find("/") then model = "models/player/" .. model end
+				if not model:find("/") then
+					model = get_player_models()[model] or "models/player/" .. model
+				end
 
 				if not model:find("^models/") then model = "models/" .. model end
 
@@ -889,12 +1112,34 @@ function pac_outfit.ToRecords(data, options)
 		end
 	end
 
-	-- a model none of whose bones are sized needs nothing for it
+	-- a part that aims at a part that is not there, or at the viewer, keeps its own angles
+	for _, aim in ipairs(state.aims) do
+		local target = find_named_part(state, aim.node, aim.name)
+		aim.values.AimTarget = target and state.node_guids[target] or nil
+	end
+
+	local function get_bone_transforms(model)
+		local out = {}
+
+		for bone, move in pairs(state.bone_moves[model] or {}) do
+			out[bone] = pac_outfit.GetBoneMove(state.model_paths[model], bone, unpack(move))
+		end
+
+		return out
+	end
+
+	-- a model none of whose bones are sized, moved or turned needs nothing for it
 	for _, record in ipairs(state.records) do
 		local bone_pose = record.components.bone_pose
 
-		if bone_pose and not next(bone_pose.BoneScales) then
-			record.components.bone_pose = nil
+		if bone_pose then
+			local transforms = get_bone_transforms(record.guid)
+
+			if next(transforms) then
+				bone_pose.BoneTransforms = transforms
+			elseif not next(bone_pose.BoneScales) then
+				record.components.bone_pose = nil
+			end
 		end
 	end
 
@@ -906,6 +1151,7 @@ function pac_outfit.ToRecords(data, options)
 		OwnerModel = state.owner_model,
 		OwnerSize = state.owner_size,
 		OwnerBoneScales = options.Model and state.bone_scales[options.Model] or {},
+		OwnerBoneTransforms = options.Model and get_bone_transforms(options.Model) or {},
 		Missing = state.missing,
 	}
 end
