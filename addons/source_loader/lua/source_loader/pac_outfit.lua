@@ -565,6 +565,30 @@ end
 
 -- is one: the parent's, or the wearer's for parts that are not under a model. default_bone is the bone a part
 -- that names none is on, which pac3 has as the head of the wearer
+-- pac3 sizes a model, or the player, and leaves what is on its bones where the bone is drawn and as large as it
+-- was made. The node takes the size back, so that it still follows whatever sizes the wearer as a whole
+local function keep_size(state, transform, model_guid)
+	local scale = state.node_scales[model_guid]
+
+	if model_guid == state.wearer then
+		scale = Vec3(state.owner_size, state.owner_size, state.owner_size)
+	end
+
+	if not scale or (scale.x == 1 and scale.y == 1 and scale.z == 1) then return end
+
+	if
+		scale.x > 0 and
+		math.abs(scale.x - scale.y) < 1e-6 and
+		math.abs(scale.y - scale.z) < 1e-6
+	then
+		transform.Position = transform.Position / scale.x
+		transform.Scale = Vec3(1 / scale.x, 1 / scale.x, 1 / scale.x)
+	else
+		-- a model sized unevenly or mirrored has no size to take back
+		transform.InheritScale = false
+	end
+end
+
 local function add_children(state, node, frame_guid, model_guid, default_bone)
 	for _, child in ipairs(node.children or {}) do
 		local part = child.self
@@ -600,17 +624,12 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 				if found then
 					transform.Attachment = name
 					parent_guid = model_guid
-					-- it is where the bone is drawn and as large as it was made, however the model is sized
-					transform.InheritScale = false
+					keep_size(state, transform, model_guid)
 				end
 			elseif bone then
 				transform.Attachment = state.bones(bone)
 				parent_guid = model_guid
-
-				-- pac3 sizes the wearer's skeleton and leaves what is on its bones as large as it was made
-				if model_guid == state.wearer and state.owner_size ~= 1 then
-					transform.InheritScale = false
-				end
+				keep_size(state, transform, model_guid)
 			end
 
 			-- a part on no bone ("none") is where the wearer stands, not where the group around it is
@@ -622,8 +641,7 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 				class ~= "group"
 			then
 				parent_guid = model_guid
-
-				if state.owner_size ~= 1 then transform.InheritScale = false end
+				keep_size(state, transform, model_guid)
 			end
 
 			local record = {
@@ -791,6 +809,7 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 					-- its bone parts size the bones of this model
 					state.bone_scales[guid .. "_model"] = bone_scales or {}
 					state.model_paths[guid .. "_model"] = model_path:lower()
+					state.node_scales[guid .. "_model"] = not (part.BoneMerge and model_guid) and scale or nil
 					local planes = {}
 					local animator
 
@@ -1104,6 +1123,7 @@ function pac_outfit.ToRecords(data, options)
 		aims = {},
 		bone_moves = {},
 		owner_size = 1,
+		node_scales = {},
 	}
 	local root = data
 
