@@ -624,6 +624,10 @@ function air_grid.Update(cmd)
 		end
 	end
 
+	-- the static world changed under the grid (it is being edited). Until its bricks are voxelized again and every
+	-- level's distance field is computed from them, the field still has the old walls
+	if all or boxes[1] then s.edit_serial = render.frame_serial end
+
 	local ring = render.frame_serial % RING + 1
 	local job_ptr = ffi.cast(int32_ptr_t, s.jobs[ring]:Map())
 	-- nothing gates the lookups around the camera until the grid is built, so a start or a teleport builds as fast as it can
@@ -657,7 +661,11 @@ function air_grid.Update(cmd)
 					local missing = not key or key[1] ~= x or key[2] ~= y or key[3] ~= z
 
 					if pass == 1 and missing or pass == 2 and not missing and info.dirty[slot] then
-						if missing then s.missing_serial = render.frame_serial end
+						if missing then
+							s.missing_serial = render.frame_serial
+						else
+							s.edit_serial = render.frame_serial
+						end
 
 						local o = count * 4
 						job_ptr[o], job_ptr[o + 1], job_ptr[o + 2], job_ptr[o + 3] = x, y, z, level
@@ -870,6 +878,24 @@ function air_grid.GetBlockLayout()
 	}
 end
 
+-- whether the distance field is older than the last change to the static world. The crack check reads the field,
+-- and with the old walls in it drops all light where something stood a moment ago, a black patch that trails
+-- whatever is dragged. It is off for those frames: light may leak through a seam meanwhile
+function air_grid.IsFieldStale()
+	local s = state
+
+	if not (s and s.edit_serial) then return false end
+
+	for level = 0, air_grid.LEVELS - 1 do
+		local field = s.field_levels[level]
+
+		if field.current == 0 or field.start_serial <= s.edit_serial then return true end
+	end
+
+	s.edit_serial = nil
+	return false
+end
+
 function air_grid.WriteBlock(block)
 	local ready = state and state.table_address ~= 0 and air_grid.enabled:Get()
 	block.air_grid_bits = ready and state.bits_address or 0
@@ -877,7 +903,7 @@ function air_grid.WriteBlock(block)
 	block.air_grid_table = ready and state.table_address or 0
 	block.air_grid_cell = cell:Get()
 	block.air_grid_probe_visibility = air_grid.probe_visibility:Get() and 1 or 0
-	block.air_grid_ray_check = ready and air_grid.ray_check:Get() and 1 or 0
+	block.air_grid_ray_check = ready and air_grid.ray_check:Get() and not air_grid.IsFieldStale() and 1 or 0
 	block.air_grid_ray_step = assert(ray_step:Get() > 0 and ray_step:Get(), "air_grid_ray_step must be above 0")
 	block.air_grid_ray_steps = ray_steps:Get()
 	block.air_grid_field_a = ready and state.field_addresses[1] or 0
