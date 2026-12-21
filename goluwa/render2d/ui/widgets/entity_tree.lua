@@ -1,5 +1,6 @@
 local Panel = import("goluwa/render2d/ui/panel.lua")
 local objects = import("goluwa/objects/objects.lua")
+local input = import("goluwa/input.lua")
 local event = import("goluwa/event.lua")
 local META = Panel:CreateTemplate("entity_tree")
 local Entity = import("goluwa/entities/entity.lua")
@@ -487,12 +488,28 @@ function META:OnCreate()
 
 	table.insert(
 		self._hierarchy_listeners,
-		event.AddListener("PostUpdate", self, process_hierarchy_queue)
+		event.AddListener("PostUpdate", self, function()
+			process_hierarchy_queue()
+
+			-- after the queue, which puts an entity that changed parent at the end of its new siblings
+			if self._order_dirty then
+				self._order_dirty = false
+				self:Refresh(true)
+			end
+		end)
 	)
 	table.insert(
 		self._hierarchy_listeners,
 		event.AddListener("PrefabInstanceChanged", self, function()
 			self:Refresh()
+		end)
+	)
+	-- the rows follow parents as they change, one at a time. A new place among the same siblings is not one of
+	-- those changes, so the rows are built again
+	table.insert(
+		self._hierarchy_listeners,
+		event.AddListener("EntityOrderChanged", self, function()
+			self._order_dirty = true
 		end)
 	)
 
@@ -665,11 +682,52 @@ function META.OnDrop(drop_info)
 	end
 
 	local old_parent = source_entity:GetParent()
+	-- dropped on the edge of a row, the entity goes before or after that row's entity among its siblings
+	local beside = drop_info.position ~= "inside" and
+		target_entity and
+		target_entity:IsValid() and
+		target_entity ~= source_entity and
+		target_entity:GetParent() == next_parent and
+		target_entity or
+		nil
 
-	if old_parent == next_parent then return false end
+	if old_parent == next_parent and not beside then return false end
 
-	source_entity:SetParent(next_parent)
-	event.Call("EntityTreeReparent", source_entity, old_parent, next_parent)
+	local old_index = source_entity:GetChildIndex()
+	-- the entity stays where it is in the world, shift keeps its place relative to its parent instead
+	local transform = source_entity.transform
+	local keep_world = transform and transform.SetWorldMatrix and not input.IsShiftDown()
+	local world = keep_world and transform:GetWorldMatrix():Copy()
+	local before = {index = old_index}
+
+	if transform and transform.SetWorldMatrix then
+		before.position = transform:GetPosition():Copy()
+		before.rotation = transform:GetRotation():Copy()
+		before.scale = transform:GetScale():Copy()
+		before.inherit_scale = transform:GetInheritScale()
+	end
+
+	if old_parent ~= next_parent then
+		source_entity:SetParent(next_parent)
+
+		if world then transform:SetWorldMatrix(world) end
+	end
+
+	if beside then
+		-- the index is counted with the entity taken out of the list, which is how it is moved
+		local index = beside:GetChildIndex()
+
+		if source_entity:GetChildIndex() < index then index = index - 1 end
+
+		source_entity:SetChildIndex(drop_info.position == "after" and index + 1 or index)
+		event.Call("EntityOrderChanged", source_entity)
+
+		if old_parent == next_parent and source_entity:GetChildIndex() == old_index then
+			return false
+		end
+	end
+
+	event.Call("EntityTreeReparent", source_entity, old_parent, next_parent, before)
 	return true
 end
 

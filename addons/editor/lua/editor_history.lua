@@ -245,30 +245,59 @@ function ops.RemoveEntity(entity)
 	}
 end
 
-function ops.RecordReparent(entity, old_parent, new_parent)
+-- before is where the entity was among its siblings, and its position, rotation and scale under the old parent
+-- when the move changed them to keep it in place in the world
+function ops.RecordReparent(entity, old_parent, new_parent, before)
 	local guid = entity:GetGUID()
+	local transform = entity.transform
+	local after = before and {index = entity:GetChildIndex()}
+
+	if after and before.position then
+		after.position = transform:GetPosition():Copy()
+		after.rotation = transform:GetRotation():Copy()
+		after.scale = transform:GetScale():Copy()
+		after.inherit_scale = transform:GetInheritScale()
+	end
+
 	local old_guid, new_guid = old_parent:GetGUID(), new_parent:GetGUID()
 	prefab.MarkStructureDirty(entity)
 	prefab.MarkStructureDirty(old_parent)
 	prefab.MarkStructureDirty(new_parent)
 
-	local function move(parent_guid, from_guid)
+	local function move(parent_guid, from_guid, placement)
 		local target = resolve_entity(guid)
 		local parent = resolve_entity(parent_guid)
 		prefab.MarkStructureDirty(target)
-		target:SetParent(parent)
+
+		if target:GetParent() ~= parent then target:SetParent(parent) end
+
+		if placement and placement.position then
+			target.transform:SetInheritScale(placement.inherit_scale)
+			target.transform:SetPosition(placement.position:Copy())
+			target.transform:SetRotation(placement.rotation:Copy())
+			target.transform:SetScale(placement.scale:Copy())
+		end
+
+		if placement and placement.index then
+			target:SetChildIndex(placement.index)
+			event.Call("EntityOrderChanged", target)
+		end
+
 		prefab.MarkStructureDirty(parent)
 		prefab.MarkStructureDirty(resolve_entity(from_guid))
 		select_entity(guid)
 	end
 
 	history:Push{
-		Name = "move " .. get_entity_label(entity) .. " to " .. get_entity_label(new_parent),
+		Name = old_parent == new_parent and
+			"reorder " .. get_entity_label(entity)
+			or
+			"move " .. get_entity_label(entity) .. " to " .. get_entity_label(new_parent),
 		Undo = function()
-			move(old_guid, new_guid)
+			move(old_guid, new_guid, before)
 		end,
 		Redo = function()
-			move(new_guid, old_guid)
+			move(new_guid, old_guid, after)
 		end,
 	}
 end

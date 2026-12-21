@@ -1167,7 +1167,7 @@ local Editor = react.Component(
 		react.UseEvent("PrefabInputsChanged", ||->sync_properties(|n|->n + 1))
 		react.UseEvent(
 			"EntityTreeReparent",
-			|entity,old_parent,new_parent|->editor_history.RecordReparent(entity, old_parent, new_parent)
+			|entity,old_parent,new_parent,before|->editor_history.RecordReparent(entity, old_parent, new_parent, before)
 		)
 		react.UseEvent(
 			"WindowMouseInput",

@@ -115,6 +115,10 @@ META:GetSet(
 		end,
 	}
 )
+-- off, the entity is placed in its parent's frame without the parent's scale: it follows the parent as it moves
+-- and turns but keeps its own size and shape. An entity turned against an unevenly scaled parent is sheared
+-- otherwise, which is how a reparent that keeps it in place in the world ends up turning this off
+META:GetSet("InheritScale", true, {callback = "InvalidateMatrices"})
 META:EndStorable()
 META:GetSet("OverridePosition", nil, {callback = "InvalidateMatrices"})
 META:GetSet("OverrideRotation", nil, {callback = "InvalidateMatrices"})
@@ -458,12 +462,35 @@ function META:GetAttachedBoneRotation()
 	return m:GetRotation()
 end
 
+-- the matrix with its three axes at unit length, into out
+local function without_scale(m, out)
+	ffi.copy(out, m, MATRIX_SIZE)
+
+	for row = 0, 2 do
+		local a, b, c = "m" .. row .. "0", "m" .. row .. "1", "m" .. row .. "2"
+		local length = math.sqrt(out[a] * out[a] + out[b] * out[b] + out[c] * out[c])
+
+		if length > 1e-12 then
+			out[a], out[b], out[c] = out[a] / length, out[b] / length, out[c] / length
+		end
+	end
+
+	return out
+end
+
+local scratch_unscaled = Matrix44()
+
 function META:GetParentWorldMatrix()
 	local parent = self.Owner:GetParent()
 
 	if not (parent:IsValid() and parent.transform) then return nil end
 
 	local parent_world = parent.transform:GetWorldMatrix()
+
+	if not self.InheritScale then
+		parent_world = without_scale(parent_world, Matrix44())
+	end
+
 	local bone = self:GetAttachedBone()
 
 	if not bone then return parent_world end
@@ -486,11 +513,114 @@ function META:WorldToLocalPosition(world_position)
 		return world_position:Copy()
 	end
 
-	if self.Attachment == "root" then
+	if self.Attachment == "root" and self.InheritScale then
 		return parent.transform:GetWorldMatrixInverse():TransformVector(world_position)
 	end
 
 	return self:GetParentWorldMatrix():GetInverse():TransformVector(world_position)
+end
+
+local function get_rows(m)
+	return Vec3(m.m00, m.m01, m.m02),
+	Vec3(m.m10, m.m11, m.m12),
+	Vec3(m.m20, m.m21, m.m22)
+end
+
+-- the rotation of a matrix whose axes are scaled, nil when one of them has no length or they are far from square
+local function get_matrix_rotation(m)
+	local x, y, z = get_rows(m)
+
+	if x:GetLength() < 1e-9 or y:GetLength() < 1e-9 or z:GetLength() < 1e-9 then
+		return nil
+	end
+
+	x = x:GetNormalized()
+	y = (y - x * y:GetDot(x)):GetNormalized()
+	local square_z = x:GetCross(y)
+	local rotation = Matrix44():Identity()
+	rotation.m00, rotation.m01, rotation.m02 = x.x, x.y, x.z
+	rotation.m10, rotation.m11, rotation.m12 = y.x, y.y, y.z
+	rotation.m20, rotation.m21, rotation.m22 = square_z.x, square_z.y, square_z.z
+	-- a mirrored frame is no rotation: the mirror is left to the scale
+	return rotation:GetRotation():GetNormalized(), square_z:GetDot(z) < 0
+end
+
+-- puts the transform where the matrix says in the world. Under a parent that is scaled unevenly and turned
+-- against it, a position, a rotation and a scale cannot do that (the result would be sheared), so there the
+-- entity stops inheriting its parent's scale
+function META:SetWorldMatrix(world)
+	-- with the parent's scale where that is exact, without it where it would shear the entity
+	self:SetInheritScale(true)
+
+	if self:FitWorldMatrix(world) then
+		local fitted = self:GetWorldMatrix()
+		local off, size = 0, 0
+
+		for row = 0, 2 do
+			for column = 0, 2 do
+				local field = "m" .. row .. column
+				off = math.max(off, math.abs(fitted[field] - world[field]))
+				size = math.max(size, math.abs(world[field]))
+			end
+		end
+
+		if off <= size * 1e-4 then return true end
+	end
+
+	self:SetInheritScale(false)
+	return self:FitWorldMatrix(world)
+end
+
+function META:FitWorldMatrix(world)
+	local parent = self.Owner:GetParent()
+	local parent_world = parent:IsValid() and parent.transform and self:GetParentWorldMatrix() or nil
+	local world_rotation, mirrored = get_matrix_rotation(world)
+
+	if not world_rotation then return false end
+
+	local rotation = world_rotation
+	local position = Vec3(world.m30, world.m31, world.m32)
+
+	if parent_world then
+		local parent_rotation = get_matrix_rotation(parent_world)
+
+		if not parent_rotation then return false end
+
+		rotation = (parent_rotation:GetConjugated() * world_rotation):GetNormalized()
+		position = parent_world:GetInverse():TransformVector(position)
+	end
+
+	-- where the local axes end up in the world with this rotation, to give each the length it had
+	local probe = Matrix44():Identity()
+	probe:SetRotation(rotation)
+
+	if parent_world then probe = probe:GetMultiplied(parent_world, Matrix44()) end
+
+	local wanted_x, wanted_y, wanted_z = get_rows(world)
+	local got_x, got_y, got_z = get_rows(probe)
+	local size = self.Size ~= 0 and self.Size or 1
+	local scale = Vec3(
+			wanted_x:GetLength() / math.max(got_x:GetLength(), 1e-9),
+			wanted_y:GetLength() / math.max(got_y:GetLength(), 1e-9),
+			wanted_z:GetLength() / math.max(got_z:GetLength(), 1e-9)
+		) / size
+
+	if mirrored then scale.z = -scale.z end
+
+	self.FromMatrix = nil
+	self:SetPosition(position)
+	self:SetRotation(rotation)
+	self:SetScale(scale)
+	return true
+end
+
+-- a new parent is a new place in the world
+function META:OnParent()
+	self:InvalidateMatrices()
+end
+
+function META:OnUnParent()
+	self:InvalidateMatrices()
 end
 
 function META:SetFrozen(frozen)
@@ -550,6 +680,10 @@ function META:GetWorldMatrix()
 
 		if parent.transform then
 			local parent_world = parent.transform:GetWorldMatrix()
+
+			if not self.InheritScale then
+				parent_world = without_scale(parent_world, scratch_unscaled)
+			end
 
 			if bone then
 				computed:GetMultiplied(bone, attachment_matrix)

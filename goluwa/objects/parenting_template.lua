@@ -71,6 +71,23 @@ return function(META)
 
 		META.SendToBottom = META.SendToBack
 
+		-- where the object is among its parent's children, 1 being the first. Nil without a parent
+		function META:GetChildIndex()
+			local parent = self:GetParent()
+
+			if not parent:IsValid() then return nil end
+
+			for i, child in ipairs(parent.Children) do
+				if child == self then return i end
+			end
+		end
+
+		function META:SetChildIndex(index)
+			local parent = self:GetParent()
+
+			if parent:IsValid() then move_child(parent, self, index) end
+		end
+
 		function META:SetChildOrder(pos)
 			self.ChildOrder = pos
 
