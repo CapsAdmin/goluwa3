@@ -109,7 +109,17 @@ local function find_wearer(entity)
 		top = top:GetParent()
 	end
 
-	return top:GetParent():IsValid() and top:GetParent() or top
+	local holder = top:GetParent():IsValid() and top:GetParent() or top
+	-- the outfit may be an entity of its own on the character
+	local node = holder
+
+	while node:IsValid() do
+		if node.character_pose then return node end
+
+		node = node:GetParent()
+	end
+
+	return holder
 end
 
 function META:UpdateJiggle(dt)
@@ -145,20 +155,7 @@ function META:UpdateEvents()
 	self.wearer = self.wearer or find_wearer(self.Owner)
 	self.event_memory = self.event_memory or {}
 	local state = pac_event.GetState(self.wearer)
-	local hide = false
-
-	for i, event in ipairs(self.Events) do
-		local memory = self.event_memory[i] or {}
-		self.event_memory[i] = memory
-
-		if hide then
-			-- what is hidden by an event before it starts over when it is shown again
-			pac_event.Reset(memory)
-		else
-			local met = pac_event.IsMet(event, state, memory)
-			hide = met ~= nil and met ~= (event.Invert == true)
-		end
-	end
+	local hide = pac_event.IsHidden(self.Events, state, self.event_memory)
 
 	if hide == self.event_hidden then return end
 

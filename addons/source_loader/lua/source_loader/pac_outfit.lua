@@ -1106,14 +1106,16 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 		else
 			if class == "entity" then
 				state.hide_owner = state.hide_owner or part.Alpha == 0 or part.HideEntity == true
-			elseif class == "animation" and state.hide == 0 and model_guid == state.wearer then
+			elseif class == "animation" and state.off_count == 0 and model_guid == state.wearer then
 				-- an animation part that is not under a model is the wearer's: a sequence it is held in, or the
-				-- way it holds a weapon. The last one shown is the one pac3 plays
+				-- way it holds a weapon. The last one shown is the one pac3 plays, and its events and those of
+				-- the parts it is under say when it is shown
 				local sequence = (part.SequenceName or ""):match("^[^;]*")
 				local hold = (part.WeaponHoldType or "none"):lower()
+				local animation
 
 				if sequence ~= "" then
-					state.owner_animation = {
+					animation = {
 						Sequence = sequence,
 						Rate = part.Rate or 1,
 						Offset = part.Offset or 0,
@@ -1124,7 +1126,21 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 						Invert = part.InvertFrames == true,
 					}
 				elseif hold ~= "none" and hold ~= "" then
-					state.owner_animation = {HoldType = hold}
+					animation = {HoldType = hold}
+				end
+
+				if animation then
+					if state.event_stack[1] then
+						animation.Events = {}
+
+						for _, events in ipairs(state.event_stack) do
+							for _, event in ipairs(events) do
+								list.insert(animation.Events, event)
+							end
+						end
+					end
+
+					list.insert(state.owner_animations, animation)
 				end
 			elseif class == "bone" and state.hide == 0 then
 				-- a bone part sizes what is skinned to a bone of the model it is under, or of the wearer, and
@@ -1242,6 +1258,7 @@ function pac_outfit.ToRecords(data, options)
 		materials = {},
 		hide = 0,
 		off_count = 0,
+		owner_animations = {},
 		event_stack = {},
 		bone_scales = {[options.Model or false] = {}},
 		model_paths = {},
@@ -1400,9 +1417,10 @@ function pac_outfit.ToRecords(data, options)
 		OwnerSize = state.owner_size,
 		OwnerBoneScales = options.Model and state.bone_scales[options.Model] or {},
 		OwnerBoneTransforms = options.Model and get_bone_transforms(options.Model) or {},
-		-- {Sequence, Rate, Offset, Min, Max, PingPong, Loop, Invert} or {HoldType} of the animation part the
-		-- wearer is in, nil without one
-		OwnerAnimation = state.owner_animation,
+		-- the animation parts the wearer can be in, in the order of the outfit: {Sequence, Rate, Offset, Min, Max,
+		-- PingPong, Loop, Invert} or {HoldType}, each with the Events that hide it (as on a part's script) if
+		-- any. The last one shown is the one played
+		OwnerAnimations = state.owner_animations,
 		Missing = state.missing,
 	}
 end

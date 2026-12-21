@@ -170,6 +170,27 @@ function pac_event.IsMet(part, state, memory)
 	return compare_string(part, value, argument)
 end
 
+-- whether a list of events, outermost first, hides what it is on in state. memories is a table kept for the
+-- list
+function pac_event.IsHidden(events, state, memories)
+	local hide = false
+
+	for i, event in ipairs(events) do
+		local memory = memories[i] or {}
+		memories[i] = memory
+
+		if hide then
+			-- what is hidden by an event before it starts over when it is shown again
+			pac_event.Reset(memory)
+		else
+			local met = pac_event.IsMet(event, state, memory)
+			hide = met ~= nil and met ~= (event.Invert == true)
+		end
+	end
+
+	return hide
+end
+
 local states = setmetatable({}, {__mode = "k"})
 
 -- what the wearer is doing now, for IsMet: the default state with what its components say. Made once a frame

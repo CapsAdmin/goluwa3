@@ -11,10 +11,24 @@ local WEARER_SCRIPT = [=[
 local objects = import("goluwa/objects/objects.lua")
 local META = objects.CreateTemplate("pac_wearer")
 META:StartStorable()
--- the arg of the "sequence" state, "" for none
-META:GetSet("Sequence", "")
--- the arg of the "stance" state, "" for none
-META:GetSet("Stance", "")
+-- what the wearer can be held in, in the order of the outfit: {Sequence = the arg of the "sequence" state} or
+-- {Stance = the arg of the "stance" state}, each with the Events that hide it if any (pac_event.lua). The last
+-- of each kind that is shown is the one the wearer is in
+META:GetSet(
+	"Animations",
+	nil,
+	{
+		type = "table",
+		shape = {
+			list = {
+				fields = {
+					{key = "Sequence", type = "string", optional = true},
+					{key = "Stance", type = "string", optional = true},
+				},
+			},
+		},
+	}
+)
 META:EndStorable()
 
 function META:Initialize()
@@ -32,17 +46,34 @@ local function find_pose(entity)
 end
 
 function META:Apply(sequence, stance)
-	local pose = find_pose(self.Owner)
+	local pose = self.pose or find_pose(self.Owner)
+	self.pose = pose
 
-	if not pose then return end
+	if not pose or not pose:IsValid() then return end
 
 	pose:SetState("sequence", sequence)
 	pose:SetState("stance", stance)
 end
 
 function META:OnUpdate()
-	local sequence = self.Sequence ~= "" and self.Sequence or nil
-	local stance = self.Stance ~= "" and self.Stance or nil
+	local pose = self.pose or find_pose(self.Owner)
+	self.pose = pose
+
+	if not pose then return end
+
+	local pac_event = import("lua/source_loader/pac_event.lua")
+	local state = pac_event.GetState(pose.Owner)
+	self.memories = self.memories or {}
+	local sequence, stance
+
+	for i, animation in ipairs(self.Animations or {}) do
+		self.memories[i] = self.memories[i] or {}
+
+		if not animation.Events or not pac_event.IsHidden(animation.Events, state, self.memories[i]) then
+			sequence = animation.Sequence or sequence
+			stance = animation.Stance or stance
+		end
+	end
 
 	if sequence == self.applied_sequence and stance == self.applied_stance and self.applied then return end
 
@@ -96,44 +127,50 @@ function outfit_pac.Register(name, data, options)
 	end
 
 	-- an animation part that is not under a model holds the wearer in a sequence, or in the stance of a weapon
-	local animation = info.OwnerAnimation
+	if info.OwnerAnimations[1] then
+		local animations = {}
 
-	if animation then
-		local values = {}
-
-		if animation.Sequence then
-			values.Sequence = table.concat(
-				{
-					animation.Sequence,
-					animation.Rate,
-					animation.Offset,
-					animation.Min,
-					animation.Max,
-					(
-						animation.PingPong and
-						"p" or
-						""
-					) .. (
-						animation.Loop and
-						"" or
-						"o"
-					) .. (
-						animation.Invert and
-						"i" or
-						""
+		for i, animation in ipairs(info.OwnerAnimations) do
+			if animation.Sequence then
+				animations[i] = {
+					Sequence = table.concat(
+						{
+							animation.Sequence,
+							animation.Rate,
+							animation.Offset,
+							animation.Min,
+							animation.Max,
+							(
+								animation.PingPong and
+								"p" or
+								""
+							) .. (
+								animation.Loop and
+								"" or
+								"o"
+							) .. (
+								animation.Invert and
+								"i" or
+								""
+							),
+						},
+						"|"
 					),
-				},
-				"|"
-			)
-		else
-			values.Stance = STANCES[animation.HoldType] or animation.HoldType
+					Events = animation.Events,
+				}
+			else
+				animations[i] = {
+					Stance = STANCES[animation.HoldType] or animation.HoldType,
+					Events = animation.Events,
+				}
+			end
 		end
 
 		definition.entities[#definition.entities + 1] = {
 			guid = "pac_wearer",
 			parent = convert.Parent,
 			properties = {},
-			components = {script = {Source = WEARER_SCRIPT, Values = values}},
+			components = {script = {Source = WEARER_SCRIPT, Values = {Animations = animations}}},
 		}
 	end
 

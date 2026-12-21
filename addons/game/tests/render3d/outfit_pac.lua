@@ -167,11 +167,13 @@ return objects.CreateTemplate("outfit_pac_probe"):Register()
 			),
 		}
 	)
-	local character = Entity.New{
-		transform = {},
-		character_pose = {},
-		weapon_holder = {},
+	-- worn as the game's players wear one: an entity of its own on the character
+	local character = Entity.New{transform = {}, character_pose = {}, weapon_holder = {}}
+	Entity.New{
+		Name = "outfit",
+		Parent = character,
 		prefab = {Path = "outfit_pac_event_test"},
+		visibility = {},
 	}
 	character.character_pose:SetRestPose(true)
 	local nodes = {}
