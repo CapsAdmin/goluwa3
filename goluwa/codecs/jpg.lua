@@ -220,14 +220,15 @@ local function decodeBaseline(state, component, zz)
 	end
 end
 
-local function decodeDCFirst(state, component, zz, successive)
+-- every scan decoder is called with the spectral range before the successive approximation bit
+local function decodeDCFirst(state, component, zz, _, _, successive)
 	local t = decodeHuffman(state, component.huffmanTableDC)
 	local diff = t == 0 and 0 or bit_lshift(receiveAndExtend(state, t), successive)
 	component.pred = component.pred + diff
 	zz[0] = component.pred
 end
 
-local function decodeDCSuccessive(state, component, zz, successive)
+local function decodeDCSuccessive(state, component, zz, _, _, successive)
 	zz[0] = bit_bor(zz[0], bit_lshift(readBit(state), successive))
 end
 
