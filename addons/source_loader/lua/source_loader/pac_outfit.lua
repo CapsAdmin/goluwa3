@@ -377,6 +377,34 @@ end
 pac_outfit.AddMaterial = import("lua/source_loader/pac_material.lua").Add
 
 -- frame_guid is where children of the parent part live, model_guid the model whose bones they can be on, if there
+-- the part another part names: several parts of an outfit can share a name (a marker "right foot" in two
+-- groups), so the one nearest in the tree is taken, the group the asking part is in before the groups around it
+local function find_named_part(state, from, name)
+	local function search(node, skip)
+		for _, child in ipairs(node.children or {}) do
+			if child ~= skip then
+				if child.self and child.self.Name == name and child.self.ClassName ~= "bone" then
+					return child
+				end
+
+				local found = search(child)
+
+				if found then return found end
+			end
+		end
+	end
+
+	local inner, outer = from, state.parents[from]
+
+	while outer do
+		local found = search(outer, inner)
+
+		if found then return found end
+
+		inner, outer = outer, state.parents[outer]
+	end
+end
+
 -- is one: the parent's, or the wearer's for parts that are not under a model. default_bone is the bone a part
 -- that names none is on, which pac3 has as the head of the wearer
 local function add_children(state, node, frame_guid, model_guid, default_bone)
@@ -423,6 +451,7 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 			}
 			list.insert(state.records, record)
 			state.names[name] = state.names[name] or guid
+			state.node_guids[child] = guid
 
 			if class == "light" then
 				record.components.light_point = {
@@ -677,6 +706,18 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 					local old = scales[bone] or {1, 1, 1}
 					scales[bone] = {old[1] * scale.x, old[2] * scale.y, old[3] * scale.z}
 				end
+
+				-- a bone of a model that follows a part sits where that part is
+				local followed = part.FollowPartName
+
+				if model_guid and state.model_paths[model_guid] and followed and followed ~= "" then
+					local bone, found = pac_outfit.FindBone(state.model_paths[model_guid], part.Bone or "head")
+					local target = find_named_part(state, child, followed)
+
+					if found and target then
+						list.insert(state.follows, {model = model_guid, bone = bone, node = target})
+					end
+				end
 			end
 
 			-- a part that is not converted is not in the way of what is under it, which is placed as if it were
@@ -717,6 +758,9 @@ function pac_outfit.ToRecords(data, options)
 		bone_scales = {[options.Model or false] = {}},
 		model_paths = {},
 		bone_scale = options.BoneScale ~= false,
+		parents = {},
+		node_guids = {},
+		follows = {},
 	}
 	local root = data
 
@@ -753,8 +797,35 @@ function pac_outfit.ToRecords(data, options)
 	end
 
 	find_materials(root)
+
+	local function find_parents(node)
+		for _, child in ipairs(node.children or {}) do
+			state.parents[child] = node
+			find_parents(child)
+		end
+	end
+
+	find_parents(root)
 	state.hidden = pac_outfit.GetHidden(root, options.State or pac_outfit.DefaultState)
 	add_children(state, root, options.Parent, options.Model, options.Model and "head")
+
+	-- bones that follow a part, now that every part has its node
+	if state.follows[1] then
+		local by_guid = {}
+
+		for _, record in ipairs(state.records) do
+			by_guid[record.guid] = record
+		end
+
+		for _, follow in ipairs(state.follows) do
+			local record, target = by_guid[follow.model], state.node_guids[follow.node]
+
+			if record and target then
+				record.components.bone_follow = record.components.bone_follow or {Targets = {}}
+				record.components.bone_follow.Targets[follow.bone] = target
+			end
+		end
+	end
 
 	-- a model none of whose bones are sized needs nothing for it
 	for _, record in ipairs(state.records) do
