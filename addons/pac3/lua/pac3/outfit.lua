@@ -3,6 +3,7 @@ local units = import("goluwa/static_world/units.lua")
 local PART_SCRIPT = import("lua/pac3/script.lua")
 local pac_event = import("lua/pac3/event.lua")
 local prop_data = import("lua/source_loader/prop_data.lua")
+local tuning = import("lua/pac3/tuning.lua")
 local pac_files = import("lua/pac3/files.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
@@ -429,8 +430,6 @@ local PROXY_DEFAULTS = {
 	Volume = {1},
 	Offset = {0},
 }
--- how loud a sound at volume 1 is, in dB SPL a meter away
-local SOUND_LEVEL = 70
 -- the parts that play a sound: "sound" plays a file of the game, the others a file from the web
 local SOUND_CLASSES = {sound = true, ogg = true, sound2 = true, webaudio = true}
 
@@ -486,7 +485,7 @@ local function get_sound(state, part)
 	local sound = {
 		Paths = paths,
 		Volume = math.min(math.max(part.Volume or 1, 0), legacy and 1 or 4),
-		Level = SOUND_LEVEL,
+		Level = tuning.SoundLevel,
 		Order = part.Sequential == true and "sequence" or "random",
 		Step = part.SequentialStep or 1,
 		Overlap = part.Overlapping == true,
@@ -662,9 +661,6 @@ local function get_events(state)
 	return out
 end
 
--- how bright a sprite of full colour and opacity is
-local SPRITE_STRENGTH = 2
-
 -- the sprite component of a sprite part, and what the part script's proxies start from: {Size, SizeX, SizeY (in
 -- Source units), red, green, blue (0 to 255), Alpha, the strength}. Its material is a Source one, which says
 -- itself whether it is seen through walls. Source's warp materials bend what is behind them instead, those are
@@ -682,12 +678,12 @@ local function get_sprite(state, part)
 		part.Color and part.Color.y or 255,
 		part.Color and part.Color.z or 255,
 		part.Alpha or 1,
-		SPRITE_STRENGTH,
+		tuning.SpriteStrength,
 	}
 	return {
 		Material = "materials/" .. path .. ".vmt",
 		Size = Vec2(units.LengthToEngine(base[1] * base[2]), units.LengthToEngine(base[1] * base[3])),
-		Color = Color(base[4] / 255, base[5] / 255, base[6] / 255, math.max(base[7], 0) * SPRITE_STRENGTH),
+		Color = Color(base[4] / 255, base[5] / 255, base[6] / 255, math.max(base[7], 0) * tuning.SpriteStrength),
 		IgnoreZ = part.IgnoreZ == true,
 	},
 	base
@@ -1596,7 +1592,7 @@ function pac_outfit.ToRecords(data, options)
 		used = {},
 		prefix = options.Prefix or "pac_",
 		bones = options.GetBoneName or pac_outfit.GetBoneName,
-		light_lumen = options.LightLumen or 20,
+		light_lumen = options.LightLumen or tuning.LightLumen,
 		wearer = options.Model,
 		resolve = options.ResolveURL,
 		missing = {},

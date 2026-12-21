@@ -1,6 +1,8 @@
--- what pac3 parts do over time, as the source of a script component on the part's node: a part that aims at
--- another part turns to face it, a jiggle part trails behind where it is held like a mass on a spring, and
--- proxy parts set the node's angles or position from an expression
+-- what pac3 parts do over time, as the source of a script component on the part's node: events show and hide
+-- the node, bone parts under an event pose the model's bones while they are shown, an animation part plays the
+-- model's sequence, and proxy parts set the node's angles and position and its model's, sprite's and sound's
+-- size, colour, pitch and volume from expressions. Facing, jiggling, sprites and sounds themselves are engine
+-- components on the node
 return [=[
 local objects = import("goluwa/objects/objects.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
@@ -279,12 +281,26 @@ function META:UpdateProxies()
 	end
 
 	if position then
-		transform:SetPosition(units.PositionToEngine(Vec3(position[1], position[2], position[3])))
-		self.held = nil
+		position = units.PositionToEngine(Vec3(position[1], position[2], position[3]))
+
+		-- a part that jiggles is held there
+		if self.Owner.spring_follow then
+			self.Owner.spring_follow:SetHeldPosition(position)
+		else
+			transform:SetPosition(position)
+		end
 	end
 
 	if values.anim_offset then self.AnimOffset = values.anim_offset[1] end
 
+	self:ApplySound(values)
+	self:ApplySprite(values)
+	self:ApplyScale(values)
+	self:ApplyTint(values)
+end
+
+-- the pitch and volume of the part's sound emitter
+function META:ApplySound(values)
 	local emitter = self.SoundLimits and self.Owner.sound_emitter
 
 	if emitter then
@@ -295,6 +311,10 @@ function META:UpdateProxies()
 		end
 	end
 
+end
+
+-- the size and colour of the part's sprite
+function META:ApplySprite(values)
 	local sprite = self.SpriteBase and self.Owner.sprite
 
 	if sprite then
@@ -311,6 +331,10 @@ function META:UpdateProxies()
 		sprite:SetColor(Color(color[1] / 255, color[2] / 255, color[3] / 255, math.max(alpha, 0) * base[8]))
 	end
 
+end
+
+-- the size of the part's model
+function META:ApplyScale(values)
 	if (values.size or values.scale) and self.ScaleNode ~= "" then
 		local node = find_node(self.Owner, self.ScaleNode)
 		local base = self.ScaleBase
@@ -327,6 +351,10 @@ function META:UpdateProxies()
 		end
 	end
 
+end
+
+-- the colour of the part's model, and whether it is there at all
+function META:ApplyTint(values)
 	if (values.color or values.alpha or values.brightness) and self.TintBase then
 		local node = find_node(self.Owner, tostring(self.Owner.prefab_node) .. "_model")
 		local base = self.TintBase

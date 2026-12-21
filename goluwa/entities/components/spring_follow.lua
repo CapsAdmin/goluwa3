@@ -21,6 +21,11 @@ function SpringFollow:Initialize()
 	self:AddGlobalEvent("LateUpdate")
 end
 
+-- moves where it is held, a place under its parent
+function SpringFollow:SetHeldPosition(position)
+	self.held = position:Copy()
+end
+
 function SpringFollow:OnLateUpdate(dt)
 	if not self.Enabled then return end
 
