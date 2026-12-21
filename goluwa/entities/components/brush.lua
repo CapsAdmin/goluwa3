@@ -12,6 +12,9 @@ local META = objects.CreateTemplate("brush")
 META:StartStorable()
 META:GetSet("Sides", nil, {Hidden = true})
 META:GetSet("Collide", true, {callback = "OnShapeChanged"})
+-- an edit that would leave the brush with more corners than this is refused: the cost of reshaping a brush grows
+-- very fast with its corner count, and a shape that keeps gaining corners is one that has gone wrong
+META:GetSet("MaxVertices", 64)
 META:EndStorable()
 local MATRIX_FIELDS = {}
 
@@ -31,6 +34,7 @@ function META:SetSides(value)
 end
 
 function META:OnShapeChanged()
+	self.corners = nil
 	self.polygons = nil
 	self.side_polygons = nil
 
@@ -130,12 +134,28 @@ function META:GetSidePolygon(index)
 	return self.side_polygons[index]
 end
 
+-- the corners of every side, false for a side that is clipped away entirely. Kept until the shape changes
+local function get_corners(self)
+	local cache = self.corners
+
+	if cache and cache.sides == self.sides then return cache end
+
+	cache = {sides = self.sides}
+
+	for i = 1, #self.sides do
+		cache[i] = brush_geometry.ClipSide(self.sides, i) or false
+	end
+
+	self.corners = cache
+	return cache
+end
+
 function META:GetSideCorners(index)
-	return brush_geometry.ClipSide(self.sides, index)
+	return get_corners(self)[index] or nil
 end
 
 function META:GetSideCenter(index)
-	local corners = brush_geometry.ClipSide(self.sides, index)
+	local corners = get_corners(self)[index]
 
 	if not corners then return self.sides[index].normal * self.sides[index].dist end
 
@@ -150,9 +170,10 @@ end
 
 function META:GetVisibleSideCount()
 	local count = 0
+	local corners = get_corners(self)
 
 	for i = 1, #self.sides do
-		if brush_geometry.ClipSide(self.sides, i) then count = count + 1 end
+		if corners[i] then count = count + 1 end
 	end
 
 	return count
@@ -164,11 +185,23 @@ function META:SetSideDist(index, dist)
 
 	if math.abs(dist - previous) < 0.0001 then return true end
 
+	local vertex_count = #self:GetVertices()
 	side.dist = dist
+	self.corners = nil
 
-	if self:GetVisibleSideCount() < 4 then
+	-- a side pushed out past where its neighbours meet has no face left, and neither has a brush with too few
+	if not self:GetSideCorners(index) or self:GetVisibleSideCount() < 4 then
 		side.dist = previous
+		self.corners = nil
 		return false
+	end
+
+	local new_count = #self:GetVertices()
+
+	if new_count > self.MaxVertices and new_count > vertex_count then
+		side.dist = previous
+		self.corners = nil
+		return false, "vertex_limit"
 	end
 
 	self:OnShapeChanged()
@@ -178,75 +211,81 @@ end
 do
 	local MERGE_DISTANCE = 0.05
 	local PLANE_EPSILON = 0.05
-	local MIN_CROSS_LENGTH = 0.01
+	-- how far off a plane a point may be and still count as on it when a shape is built around points. It is far
+	-- below the distance at which corners are merged: a side that misses one of its own corners by more than that
+	-- splits the corner into several, a little apart, and each reshape would then be built around more points
+	local HULL_EPSILON = 1e-5
+	-- three points make a plane unless they are in a line: the sine of the angle between them, and a floor on the
+	-- size of the triangle. Small triangles do count, a shape with one left out is no longer closed
+	local MIN_SINE = 1e-4
+	local SAME_PLANE_COSINE = 1 - 1e-9
+	local SAME_PLANE_DISTANCE = 1e-3
+	local MIN_CROSS_LENGTH = 1e-6
 
-	function META:GetVertices()
-		local sides = self.sides
-		local count = #sides
-		local nx, ny, nz, nd = {}, {}, {}, {}
-		local vertices = {}
+	local function add_vertices(vertices, corners)
+		for _, point in ipairs(corners) do
+			local found = false
 
-		for i, side in ipairs(sides) do
-			nx[i], ny[i], nz[i], nd[i] = side.normal.x, side.normal.y, side.normal.z, side.dist
-		end
+			for _, vertex in ipairs(vertices) do
+				if
+					math.abs(vertex.x - point.x) < MERGE_DISTANCE and
+					math.abs(vertex.y - point.y) < MERGE_DISTANCE and
+					math.abs(vertex.z - point.z) < MERGE_DISTANCE
+				then
+					found = true
 
-		for a = 1, count - 2 do
-			for b = a + 1, count - 1 do
-				local bcx, bcy, bcz
-
-				for c = b + 1, count do
-					bcx = ny[b] * nz[c] - nz[b] * ny[c]
-					bcy = nz[b] * nx[c] - nx[b] * nz[c]
-					bcz = nx[b] * ny[c] - ny[b] * nx[c]
-					local det = nx[a] * bcx + ny[a] * bcy + nz[a] * bcz
-
-					if math.abs(det) > 1e-6 then
-						local cax = ny[c] * nz[a] - nz[c] * ny[a]
-						local cay = nz[c] * nx[a] - nx[c] * nz[a]
-						local caz = nx[c] * ny[a] - ny[c] * nx[a]
-						local abx = ny[a] * nz[b] - nz[a] * ny[b]
-						local aby = nz[a] * nx[b] - nx[a] * nz[b]
-						local abz = nx[a] * ny[b] - ny[a] * nx[b]
-						local x = (nd[a] * bcx + nd[b] * cax + nd[c] * abx) / det
-						local y = (nd[a] * bcy + nd[b] * cay + nd[c] * aby) / det
-						local z = (nd[a] * bcz + nd[b] * caz + nd[c] * abz) / det
-						local inside = true
-
-						for k = 1, count do
-							if nx[k] * x + ny[k] * y + nz[k] * z - nd[k] > PLANE_EPSILON then
-								inside = false
-
-								break
-							end
-						end
-
-						if inside then
-							local found = false
-
-							for _, vertex in ipairs(vertices) do
-								if
-									math.abs(vertex.x - x) < MERGE_DISTANCE and
-									math.abs(vertex.y - y) < MERGE_DISTANCE and
-									math.abs(vertex.z - z) < MERGE_DISTANCE
-								then
-									found = true
-
-									break
-								end
-							end
-
-							if not found then list.insert(vertices, Vec3(x, y, z)) end
-						end
-					end
+					break
 				end
 			end
+
+			if not found then vertices[#vertices + 1] = point end
 		end
 
 		return vertices
 	end
 
+	-- the brush's corners: where its sides' outlines meet. They are read off the sides as they are clipped by each
+	-- other and not from where any three planes cross, since sides that are almost in one plane cross each other
+	-- anywhere on it, which would give corners in the middle of a face
+	function META:GetVertices()
+		local corners = get_corners(self)
+		local vertices = {}
+
+		for i = 1, #self.sides do
+			if corners[i] then add_vertices(vertices, corners[i]) end
+		end
+
+		return vertices
+	end
+
+	-- drops the sides that the others clip away entirely. Returns what is left and its corners
+	local function drop_hidden(sides)
+		local kept = {}
+		local vertices = {}
+
+		for i = 1, #sides do
+			local corners = brush_geometry.ClipSide(sides, i)
+
+			if corners then
+				kept[#kept + 1] = sides[i]
+				add_vertices(vertices, corners)
+			end
+		end
+
+		return kept, vertices
+	end
+
+	-- makes the brush the convex shape around the points. Returns false when they do not make a solid, and
+	-- false, "vertex_limit" when the shape would have more corners than MaxVertices
 	function META:RebuildFromPoints(points, templates, required)
+		-- points that would be merged into one corner afterwards are one point here as well
+		points = add_vertices({}, points)
 		local count = #points
+
+		if count > self.MaxVertices and count > #self:GetVertices() then
+			return false, "vertex_limit"
+		end
+
 		local sides = {}
 		local seen = {}
 		local on_plane = {}
@@ -259,28 +298,34 @@ do
 		for a = 1, count - 2 do
 			for b = a + 1, count - 1 do
 				local abx, aby, abz = xs[b] - xs[a], ys[b] - ys[a], zs[b] - zs[a]
+				local ab_length = math.sqrt(abx * abx + aby * aby + abz * abz)
 
 				for c = b + 1, count do
 					local acx, acy, acz = xs[c] - xs[a], ys[c] - ys[a], zs[c] - zs[a]
 					local nx, ny, nz = aby * acz - abz * acy, abz * acx - abx * acz, abx * acy - aby * acx
 					local length = math.sqrt(nx * nx + ny * ny + nz * nz)
 
-					if length > MIN_CROSS_LENGTH then
+					if
+						length > MIN_CROSS_LENGTH and
+						length > MIN_SINE * ab_length * math.sqrt(acx * acx + acy * acy + acz * acz)
+					then
 						nx, ny, nz = nx / length, ny / length, nz / length
 						local dist = nx * xs[a] + ny * ys[a] + nz * zs[a]
 						local above, below = false, false
 						local on_count = 0
+						local on_min, on_max = 0, 0
 
 						for k = 1, count do
 							local d = nx * xs[k] + ny * ys[k] + nz * zs[k] - dist
 
-							if d > PLANE_EPSILON then
+							if d > HULL_EPSILON then
 								above = true
-							elseif d < -PLANE_EPSILON then
+							elseif d < -HULL_EPSILON then
 								below = true
 							else
 								on_count = on_count + 1
 								on_plane[on_count] = k
+								on_min, on_max = math.min(on_min, d), math.max(on_max, d)
 							end
 
 							if above and below then break end
@@ -288,12 +333,27 @@ do
 
 						if not (above and below) and (above or below) then
 							local normal = Vec3(nx, ny, nz)
+							-- the plane is moved out to its outermost point, so it cuts none of them off
+							dist = dist + (above and on_min or on_max)
 
 							if above then normal, dist = normal * -1, -dist end
 
 							local key = table.concat(on_plane, ",", 1, on_count)
 							local duplicate = seen[key]
 							seen[key] = true
+
+							-- the same plane found again through other points of it, a hair off
+							for _, side in ipairs(sides) do
+								if duplicate then break end
+
+								if
+									side.normal:Dot(normal) > SAME_PLANE_COSINE and
+									math.abs(side.dist - dist) < SAME_PLANE_DISTANCE
+								then
+									duplicate = true
+									side.dist = math.max(side.dist, dist)
+								end
+							end
 
 							if not duplicate then
 								local template, best = templates[1], -math.huge
@@ -320,12 +380,21 @@ do
 			local touching = 0
 
 			for _, side in ipairs(sides) do
-				if math.abs(side.normal:Dot(point) - side.dist) < PLANE_EPSILON then
+				if math.abs(side.normal:Dot(point) - side.dist) < PLANE_EPSILON * 2 then
 					touching = touching + 1
 				end
 			end
 
 			if touching < 3 then return false end
+		end
+
+		local vertices
+		sides, vertices = drop_hidden(sides)
+
+		if #sides < 4 then return false end
+
+		if #vertices > self.MaxVertices and #vertices > #self:GetVertices() then
+			return false, "vertex_limit"
 		end
 
 		local changed = #sides ~= #self.sides
@@ -483,7 +552,7 @@ function META:Recenter()
 	local count = 0
 
 	for i = 1, #self.sides do
-		for _, point in ipairs(brush_geometry.ClipSide(self.sides, i) or {}) do
+		for _, point in ipairs(self:GetSideCorners(i) or {}) do
 			sum = sum + point
 			count = count + 1
 		end

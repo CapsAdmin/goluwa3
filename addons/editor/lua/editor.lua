@@ -673,7 +673,10 @@ local Editor = react.Component(
 					sync_properties(|n|->n + 1)
 				end
 
+				-- lets go of the selection. With a part of a brush selected (a face, an edge), that goes first
 				function h.deselect()
+					if brush_editor.ClearSelection() then return end
+
 					local selected = tree.current:GetSelectedEntity()
 					local parent = selected and selected:IsValid() and selected:GetParent()
 					f.select_context = parent and parent:IsValid() and parent or nil

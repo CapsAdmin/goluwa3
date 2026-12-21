@@ -1,32 +1,24 @@
-local Color = import("goluwa/structs/color.lua")
+local Vec2 = import("goluwa/structs/vec2.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local event = import("goluwa/event.lua")
 local input = import("goluwa/input.lua")
 local system = import("goluwa/system.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
-local debug_draw = import("goluwa/debug_draw.lua")
 local units = import("goluwa/static_world/units.lua")
 local Panel = import("goluwa/render2d/ui/panel.lua")
 local MouseInput = import("goluwa/render2d/ui/components/mouse_input.lua")
 local editor_history = import("lua/editor_history.lua")
+local theme = import("lua/gizmo_theme.lua")
 local brush_editor = {}
 local listener_key = "brush_editor"
-local HANDLE_PIXELS = 90
-local HANDLE_TIP_RADIUS_PIXELS = 7
-local HANDLE_PICK_PIXELS = 14
-local VERTEX_PICK_PIXELS = 10
-local EDGE_PICK_PIXELS = 6
-local VERTEX_RADIUS_PIXELS = 4
-local SNAP_SOURCE_UNITS = 8
-local SNAP_ROTATION = math.rad(15)
-local LINE_LIFETIME = 0.1
+-- sizes, colors and snapping come from the theme the editor's gizmos share
+local VERTEX_PICK_PIXELS = theme.POINT_PICK_PIXELS
+local EDGE_PICK_PIXELS = theme.LINE_PICK_PIXELS
+local SNAP_ROTATION = math.rad(theme.ROTATION_SNAP_DEGREES)
+local CLICK_PIXELS = 4
+local NOTICE_SECONDS = 2.5
 local WORLD_AXES = {x = Vec3(1, 0, 0), y = Vec3(0, 1, 0), z = Vec3(0, 0, 1)}
-local edge_color = Color(0.85, 0.9, 1, 0.9)
-local selected_color = Color(1, 0.6, 0.15, 1)
-local hovered_color = Color(1, 0.9, 0.4, 1)
-local vertex_color = Color(0.6, 0.8, 1, 1)
-local hovered_fill = Color(0.3, 0.75, 1, 0.18)
-local selected_fill = Color(1, 0.55, 0.15, 0.32)
+local colors = theme.colors
 local state = {
 	brush = nil,
 	faces = {},
@@ -35,10 +27,15 @@ local state = {
 	selected = nil,
 	selected_points = nil,
 	hovered = nil,
-	handle_hovered = false,
-	handle = nil,
+	-- a point or edge being dragged
 	drag = nil,
+	-- the selected face being dragged by the gizmo
+	face_drag = nil,
+	empty_press = nil,
+	notice = nil,
 }
+-- what the gizmo is given while a face is selected: an arrow along the face's normal and the rotation arcs
+local face_target = {axes = {}, move = {z = true}, rotate = true}
 
 local function is_ui_hovering()
 	local hovered = MouseInput.GetHoveredObject and MouseInput.GetHoveredObject() or NULL
@@ -86,15 +83,6 @@ local function distance_to_segment(point, a, b)
 		0
 	local x, y = a.x + dx * t, a.y + dy * t
 	return math.sqrt((point.x - x) ^ 2 + (point.y - y) ^ 2)
-end
-
-local function get_pixel_size(position)
-	local cam = render3d.GetCamera()
-	local depth = (position - cam:GetPosition()):GetDot(cam:GetRotation():GetForward())
-
-	if depth < 0.05 then return nil end
-
-	return 2 * math.tan(cam:GetFOV() / 2) * depth / cam.Viewport.h
 end
 
 local function find_nearest(points, point)
@@ -210,31 +198,23 @@ local function update_geometry()
 	state.faces, state.vertices, state.edges = faces, vertices, edges
 end
 
-local function update_handle()
-	state.handle = nil
-	local face = state.faces[state.selected]
+-- says why an edit was refused, next to the mouse for a moment
+local function refused(reason)
+	if reason ~= "vertex_limit" then return end
 
-	if not face then return end
-
-	local pixel_size = get_pixel_size(face.center)
-
-	if not pixel_size then return end
-
-	local length = pixel_size * HANDLE_PIXELS
-	local tip = face.center + face.normal * length
-	local start_screen = render3d.GetCamera():WorldPositionToScreenUnjittered(face.center)
-	local tip_screen = render3d.GetCamera():WorldPositionToScreenUnjittered(tip)
-
-	if not (start_screen and tip_screen) then return end
-
-	state.handle = {
-		start = face.center,
-		tip = tip,
-		length = length,
-		pixel_size = pixel_size,
-		start_screen = start_screen,
-		tip_screen = tip_screen,
+	state.notice = {
+		text = "brush is at its limit of " .. state.brush:GetMaxVertices() .. " corners, raise Max Vertices on the brush to go on",
+		time = system.GetElapsedTime(),
 	}
+end
+
+-- the snap grid of a move, in the brush's own units
+local function get_move_snap()
+	return theme.MOVE_SNAP / units.meters
+end
+
+local function snap(value, step)
+	return math.floor(value / step + 0.5) * step
 end
 
 local function find_side_through(points)
@@ -286,11 +266,8 @@ local function update_edit_drag(mouse_position)
 		if input.IsShiftDown() then
 			local reference = drag.start_points[drag.indices[1]]
 			local target = reference + delta
-			delta = Vec3(
-					math.floor(target.x / SNAP_SOURCE_UNITS + 0.5) * SNAP_SOURCE_UNITS,
-					math.floor(target.y / SNAP_SOURCE_UNITS + 0.5) * SNAP_SOURCE_UNITS,
-					math.floor(target.z / SNAP_SOURCE_UNITS + 0.5) * SNAP_SOURCE_UNITS
-				) - reference
+			local step = get_move_snap()
+			delta = Vec3(snap(target.x, step), snap(target.y, step), snap(target.z, step)) - reference
 		end
 
 		for _, index in ipairs(drag.indices) do
@@ -321,26 +298,104 @@ local function update_edit_drag(mouse_position)
 		end
 	end
 
-	if state.brush:RebuildFromPoints(points, drag.start_sides, moved) then
-		if drag.select_face then
-			state.selected = find_side_through(moved)
-		else
-			state.selected_points = moved
-		end
-	end
+	local ok, reason = state.brush:RebuildFromPoints(points, drag.start_sides, moved)
+
+	if ok then state.selected_points = moved else refused(reason) end
 end
 
-local function update_push_pull(mouse_position)
-	local drag = state.drag
-	local offset = (
-			mouse_position - drag.start_mouse
-		):GetDot(drag.screen_direction) / drag.screen_length * drag.world_length / units.meters
+-- the selected face as the gizmo's target: where it is and which way it faces. The other two axes lie in the
+-- face, the first along one of its edges
+local function update_face_target()
+	if state.face_drag and state.face_drag.kind == "rotate" then return end
 
-	if input.IsShiftDown() then
-		offset = math.floor(offset / SNAP_SOURCE_UNITS + 0.5) * SNAP_SOURCE_UNITS
+	local brush = state.brush
+	local side = state.selected and brush.sides[state.selected]
+	local corners = side and brush:GetSideCorners(state.selected)
+
+	if not corners then
+		if not state.face_drag then state.selected = nil end
+
+		return
 	end
 
-	state.brush:SetSideDist(drag.side, drag.start_dist + offset)
+	local normal = units.PlaneToEngine(side).normal
+	local along = units.PositionToEngine(corners[2]) - units.PositionToEngine(corners[1])
+	along = along - normal * along:GetDot(normal)
+
+	if along:GetLength() < 1e-6 then return end
+
+	along = along:GetNormalized()
+	face_target.center = units.PositionToEngine(brush:GetSideCenter(state.selected))
+	face_target.axes.x = along
+	face_target.axes.y = normal:GetCross(along):GetNormalized()
+	face_target.axes.z = normal
+end
+
+function face_target.BeginDrag(kind)
+	local brush = state.brush
+	local corners = state.selected and brush:GetSideCorners(state.selected)
+
+	if not corners then return false end
+
+	local start_points = brush:GetVertices()
+	local indices = {}
+
+	for i, corner in ipairs(corners) do
+		indices[i] = find_nearest(start_points, corner)
+	end
+
+	state.face_drag = {
+		kind = kind,
+		history_before = editor_history.CaptureBrush(brush),
+		side = state.selected,
+		start_dist = brush.sides[state.selected].dist,
+		start_points = start_points,
+		start_sides = brush.sides,
+		indices = indices,
+	}
+end
+
+-- the arrow pushes and pulls the face along its normal: the sides around it grow or shrink to meet it
+function face_target.Move(delta)
+	local drag = state.face_drag
+	local offset = delta:GetDot(face_target.axes.z) / units.meters
+	local _, reason = state.brush:SetSideDist(drag.side, drag.start_dist + offset)
+	refused(reason)
+end
+
+-- the arcs turn the face's corners about its middle, and the brush becomes the shape around the result
+function face_target.Rotate(rotation, center)
+	local drag = state.face_drag
+	local points = {}
+	local moved = {}
+
+	for i, point in ipairs(drag.start_points) do
+		points[i] = point
+	end
+
+	for _, index in ipairs(drag.indices) do
+		local offset = units.PositionToEngine(drag.start_points[index]) - center
+		points[index] = units.PositionFromEngine(center + rotation:VecMul(offset))
+		moved[#moved + 1] = points[index]
+	end
+
+	local ok, reason = state.brush:RebuildFromPoints(points, drag.start_sides, moved)
+
+	if ok then state.selected = find_side_through(moved) else refused(reason) end
+end
+
+function face_target.EndDrag()
+	local drag = state.face_drag
+	state.face_drag = nil
+
+	if not (drag and state.brush and state.brush.Owner:IsValid()) then return end
+
+	state.brush:Recenter()
+	editor_history.RecordBrush(
+		drag.kind == "move" and "push or pull face of" or "rotate face of",
+		state.brush,
+		drag.history_before
+	)
 end
 
 local function find_hovered(mouse_position)
@@ -389,92 +444,6 @@ local function find_hovered(mouse_position)
 	return best
 end
 
-local function draw_handles()
-	for i, vertex in ipairs(state.vertices) do
-		local pixel_size = get_pixel_size(vertex.world)
-
-		if vertex.front and pixel_size then
-			local hovered = state.hovered and
-				state.hovered.kind == "vertex" and
-				state.hovered.index == i
-			debug_draw.DrawSphere{
-				id = listener_key .. "_vertex_" .. i,
-				position = vertex.world,
-				radius = pixel_size * (hovered and VERTEX_RADIUS_PIXELS * 1.6 or VERTEX_RADIUS_PIXELS),
-				color = hovered and hovered_color or vertex_color,
-				time = LINE_LIFETIME,
-				ignore_z = true,
-			}
-		end
-	end
-
-	local hovered = state.hovered
-
-	if hovered and hovered.kind == "edge" then
-		local edge = state.edges[hovered.index]
-		debug_draw.DrawLine{
-			id = listener_key .. "_hovered_edge",
-			from = state.vertices[edge.a].world,
-			to = state.vertices[edge.b].world,
-			color = hovered_color,
-			width = 3,
-			time = LINE_LIFETIME,
-			ignore_z = true,
-		}
-	end
-
-	local points = state.selected_points
-
-	if points then
-		for i, point in ipairs(points) do
-			local world = units.PositionToEngine(point)
-			debug_draw.DrawSphere{
-				id = listener_key .. "_selected_point_" .. i,
-				position = world,
-				radius = (get_pixel_size(world) or 0) * VERTEX_RADIUS_PIXELS * 1.6,
-				color = selected_color,
-				time = LINE_LIFETIME,
-				ignore_z = true,
-			}
-		end
-
-		if #points == 2 then
-			debug_draw.DrawLine{
-				id = listener_key .. "_selected_edge",
-				from = units.PositionToEngine(points[1]),
-				to = units.PositionToEngine(points[2]),
-				color = selected_color,
-				width = 3,
-				time = LINE_LIFETIME,
-				ignore_z = true,
-			}
-		end
-	end
-
-	local handle = state.handle
-
-	if handle then
-		local color = (state.handle_hovered or state.drag) and hovered_color or selected_color
-		debug_draw.DrawLine{
-			id = listener_key .. "_handle_shaft",
-			from = handle.start,
-			to = handle.tip,
-			color = color,
-			width = 3,
-			time = LINE_LIFETIME,
-			ignore_z = true,
-		}
-		debug_draw.DrawSphere{
-			id = listener_key .. "_handle_tip",
-			position = handle.tip,
-			radius = handle.pixel_size * HANDLE_TIP_RADIUS_PIXELS,
-			color = color,
-			time = LINE_LIFETIME,
-			ignore_z = true,
-		}
-	end
-end
-
 local function update()
 	local brush = state.brush
 
@@ -487,81 +456,111 @@ local function update()
 
 	local mouse_position = system.GetWindow():GetMousePosition()
 
-	if state.drag then
-		if state.drag.kind == "push_pull" then
-			update_push_pull(mouse_position)
-		else
-			update_edit_drag(mouse_position)
-		end
-	end
+	if state.drag then update_edit_drag(mouse_position) end
 
 	update_geometry()
-	update_handle()
+	update_face_target()
 	state.hovered = nil
-	state.handle_hovered = false
 
-	if not state.drag and not is_ui_hovering() then
-		local handle = state.handle
-
-		if
-			handle and
-			(
-				(
-					mouse_position - handle.tip_screen
-				):GetLength() < HANDLE_PICK_PIXELS or
-				distance_to_segment(mouse_position, handle.start_screen, handle.tip_screen) < HANDLE_PICK_PIXELS / 2
-			)
-		then
-			state.handle_hovered = true
-		else
-			state.hovered = find_hovered(mouse_position)
-		end
+	if not (state.drag or state.face_drag) and not is_ui_hovering() then
+		state.hovered = find_hovered(mouse_position)
 	end
-
-	for i, face in pairs(state.faces) do
-		if face.front or i == state.selected then
-			local selected = i == state.selected
-			local count = #face.world
-
-			for k = 1, count do
-				debug_draw.DrawLine{
-					id = listener_key .. "_edge_" .. i .. "_" .. k,
-					from = face.world[k],
-					to = face.world[k % count + 1],
-					color = selected and selected_color or edge_color,
-					width = selected and 3 or 1,
-					time = LINE_LIFETIME,
-					ignore_z = true,
-				}
-			end
-		end
-	end
-
-	draw_handles()
 end
 
-local function draw_fills()
+local function draw()
 	local brush = state.brush
 
-	if not brush then return end
+	if not (brush and brush.Owner:IsValid()) then return end
+
+	local hovered = state.hovered
+
+	-- the outline, as the bounding box of an entity is drawn: what is behind the brush is dashed
+	for _, edge in ipairs(state.edges) do
+		theme.Line(
+			state.vertices[edge.a].world,
+			state.vertices[edge.b].world,
+			colors.outline,
+			theme.LINE_WIDTH,
+			not edge.front and theme.DASH_PIXELS
+		)
+	end
 
 	local matrix = brush.Owner.transform:GetWorldMatrix()
-	local hovered = state.hovered and state.hovered.kind == "face" and state.hovered.index
+	local hovered_face = hovered and
+		hovered.kind == "face" and
+		hovered.index ~= state.selected and
+		hovered.index
 
-	for _, entry in ipairs{{hovered, hovered_fill}, {state.selected, selected_fill}} do
+	for _, entry in ipairs{{hovered_face, colors.pick_fill}, {state.selected, colors.part_fill}} do
 		local polygon = entry[1] and brush:GetSidePolygon(entry[1])
 
 		if polygon then
-			debug_draw.DrawMesh{
-				id = listener_key .. "_fill_" .. entry[1],
-				polygon3d = polygon,
-				matrix = matrix,
-				color = entry[2],
-				draw_direct = true,
-				ignore_z = true,
-				translucent = true,
-				double_sided = true,
-			}
+			theme.Mesh(listener_key .. "_fill_" .. entry[1], polygon, matrix, entry[2])
+		end
+	end
+
+	local selected_face = state.faces[state.selected]
+
+	if selected_face then
+		local count = #selected_face.world
+
+		for k = 1, count do
+			theme.Line(selected_face.world[k], selected_face.world[k % count + 1], colors.part, theme.BOLD_LINE_WIDTH)
+		end
+	end
+
+	if hovered and hovered.kind == "edge" then
+		local edge = state.edges[hovered.index]
+		theme.Line(
+			state.vertices[edge.a].world,
+			state.vertices[edge.b].world,
+			colors.hover,
+			theme.BOLD_LINE_WIDTH
+		)
+	end
+
+	for i, vertex in ipairs(state.vertices) do
+		if vertex.front then
+			local lit = hovered and hovered.kind == "vertex" and hovered.index == i
+			theme.Cube(
+				listener_key .. "_vertex_" .. i,
+				vertex.world,
+				theme.POINT_SIZE,
+				lit and colors.hover or colors.handle
+			)
+		end
+	end
+
+	local points = state.selected_points
+
+	if points then
+		for i, point in ipairs(points) do
+			theme.Cube(
+				listener_key .. "_selected_point_" .. i,
+				units.PositionToEngine(point),
+				theme.POINT_SIZE,
+				state.drag and colors.hover or colors.part
+			)
+		end
+
+		if #points == 2 then
+			theme.Line(
+				units.PositionToEngine(points[1]),
+				units.PositionToEngine(points[2]),
+				state.drag and colors.hover or colors.part,
+				theme.BOLD_LINE_WIDTH
+			)
+		end
+	end
+
+	local notice = state.notice
+
+	if notice then
+		if system.GetElapsedTime() - notice.time > NOTICE_SECONDS then
+			state.notice = nil
+		else
+			local mouse_position = system.GetWindow():GetMousePosition()
+			theme.ScreenText(Vec2(mouse_position.x, mouse_position.y - 30), notice.text)
 		end
 	end
 end
@@ -571,17 +570,11 @@ local function end_drag()
 	state.drag = nil
 
 	if drag and state.brush.Owner:IsValid() then
-		editor_history.RecordBrush(
-			drag.kind == "push_pull" and
-				"push or pull face of" or
-				drag.kind .. " brush points of",
-			state.brush,
-			drag.history_before
-		)
+		editor_history.RecordBrush(drag.kind .. " brush points of", state.brush, drag.history_before)
 	end
 end
 
-local function begin_edit_drag(window, points, select_face)
+local function begin_edit_drag(window, points)
 	local mouse_position = window:GetMousePosition():Copy()
 	local start_points = state.brush:GetVertices()
 	local indices = {}
@@ -599,7 +592,6 @@ local function begin_edit_drag(window, points, select_face)
 		start_sides = state.brush.sides,
 		start_mouse = mouse_position,
 		indices = indices,
-		select_face = select_face,
 		moved = false,
 	}
 
@@ -646,6 +638,19 @@ local function mouse_input(window, button, press)
 	if button ~= "button_1" or not state.brush then return end
 
 	if not press then
+		local empty_press = state.empty_press
+		state.empty_press = nil
+
+		-- a click beside the brush lets go of the face or points, a drag there turned the camera
+		if
+			empty_press and
+			(
+				window:GetMousePosition() - empty_press
+			):GetLength() <= CLICK_PIXELS
+		then
+			brush_editor.ClearSelection()
+		end
+
 		if not state.drag then return end
 
 		state.brush:Recenter()
@@ -653,40 +658,21 @@ local function mouse_input(window, button, press)
 		return true
 	end
 
-	if is_ui_hovering() then return end
-
-	if state.handle_hovered then
-		local handle = state.handle
-		local axis = handle.tip_screen - handle.start_screen
-		local length = axis:GetLength()
-
-		if length < 1e-5 then return end
-
-		state.drag = {
-			history_before = editor_history.CaptureBrush(state.brush),
-			kind = "push_pull",
-			side = state.selected,
-			start_dist = state.brush.sides[state.selected].dist,
-			start_mouse = window:GetMousePosition():Copy(),
-			screen_direction = axis / length,
-			screen_length = length,
-			world_length = handle.length,
-		}
-		return true
-	end
+	if is_ui_hovering() or state.face_drag then return end
 
 	local hovered = state.hovered
 
 	if not hovered then
-		state.selected, state.selected_points = nil, nil
+		-- with a part selected the press is kept from the editor, which would deselect the brush itself
+		if state.selected or state.selected_points then
+			state.empty_press = window:GetMousePosition():Copy()
+			return true
+		end
+
 		return
 	end
 
 	if hovered.kind == "face" then
-		if hovered.index == state.selected and input.IsKeyDown("r") then
-			return begin_edit_drag(window, state.faces[hovered.index].corners, true)
-		end
-
 		state.selected, state.selected_points = hovered.index, nil
 		return
 	end
@@ -701,7 +687,7 @@ local function mouse_input(window, button, press)
 	end
 
 	state.selected, state.selected_points = nil, points
-	return begin_edit_drag(window, points, false)
+	return begin_edit_drag(window, points)
 end
 
 function brush_editor.SetEntity(entity)
@@ -710,24 +696,41 @@ function brush_editor.SetEntity(entity)
 	state.selected = nil
 	state.selected_points = nil
 	state.hovered = nil
-	state.handle_hovered = false
-	state.handle = nil
+	state.face_drag = nil
+	state.empty_press = nil
+	state.notice = nil
 	state.faces, state.vertices, state.edges = {}, {}, {}
 	state.brush = entity and entity.brush
 
 	if state.brush then state.brush:Activate() end
 end
 
+-- whether the brush editor wants the mouse: a drag is on, or it is over a point or an edge
 function brush_editor.IsBusy()
 	local hovered = state.hovered
 	return state.drag ~= nil or
-		state.handle_hovered or
+		state.face_drag ~= nil or
 		hovered ~= nil and
-		(
-			hovered.kind ~= "face" or
-			hovered.index == state.selected and
-			input.IsKeyDown("r")
-		)
+		hovered.kind ~= "face"
+end
+
+-- lets go of the selected face or points. Returns whether there was anything to let go of
+function brush_editor.ClearSelection()
+	if not (state.selected or state.selected_points) then return false end
+
+	state.selected, state.selected_points = nil, nil
+	return true
+end
+
+-- the selected face as a target for the gizmo, nil when no face is selected
+function brush_editor.GetGizmoTarget()
+	if not state.brush then return nil end
+
+	if state.face_drag or (state.selected and face_target.center) then
+		return face_target
+	end
+
+	return nil
 end
 
 function brush_editor.GetSelectedSide()
@@ -735,6 +738,6 @@ function brush_editor.GetSelectedSide()
 end
 
 event.AddListener("Update", listener_key, update)
-event.AddListener("Draw3DForwardOverlay", listener_key, draw_fills)
+event.AddListener("Draw3DForwardOverlay", listener_key, draw)
 event.AddListener("WindowMouseInput", listener_key, mouse_input, {priority = 100})
 return brush_editor

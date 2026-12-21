@@ -8,54 +8,48 @@ local Panel = import("goluwa/render2d/ui/panel.lua")
 local MouseInput = import("goluwa/render2d/ui/components/mouse_input.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local input = import("goluwa/input.lua")
-local render2d = import("goluwa/render2d/render2d.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local debug_draw = import("goluwa/debug_draw.lua")
 local orientation = import("goluwa/render3d/core/orientation.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local system = import("goluwa/system.lua")
+local theme = import("lua/gizmo_theme.lua")
 local brush_editor = import("lua/brush_editor.lua")
 local terrain_editor = import("lua/terrain_editor.lua")
 local editor_history = import("lua/editor_history.lua")
 local gizmo = {}
 local listener_key = "gui_gizmo_service"
--- every length below is a fraction of the gizmo scale, which is TARGET_AXIS_PIXELS on screen
-local TARGET_AXIS_PIXELS = 140
-local MIN_GIZMO_DEPTH = 0.05
+-- sizes and colors come from the theme the editor's gizmos share
+local TARGET_AXIS_PIXELS = theme.AXIS_PIXELS
 local CONE_SEGMENTS = 20
 local RING_SEGMENTS = 64
 local ARC_SEGMENTS = 16
 local DISC_SEGMENTS = 16
-local CONE_LENGTH = 0.2
-local CONE_RADIUS = 0.055
-local SHAFT_WIDTH = 0.014
-local ARC_RADIUS = 0.62
-local SPHERE_RADIUS = 0.035
-local PLANE_OFFSET = 0.2
-local PLANE_RADIUS = 0.05
-local VIEW_RING_RADIUS = 1.05
-local BOX_HANDLE_SIZE = 0.08
-local BOX_CORNER_SIZE = BOX_HANDLE_SIZE / 1.5
-local RING_HALF_WIDTH = 0.008
-local MOVE_SNAP = 0.25
-local ROTATION_SNAP_DEGREES = 5
-local ROTATION_TICK_DEGREES = 15
+local CONE_LENGTH = theme.CONE_LENGTH
+local CONE_RADIUS = theme.CONE_RADIUS
+local SHAFT_WIDTH = theme.SHAFT_WIDTH
+local ARC_RADIUS = theme.ARC_RADIUS
+local SPHERE_RADIUS = theme.SPHERE_RADIUS
+local PLANE_OFFSET = theme.PLANE_OFFSET
+local PLANE_RADIUS = theme.PLANE_RADIUS
+local VIEW_RING_RADIUS = theme.VIEW_RING_RADIUS
+local BOX_HANDLE_SIZE = theme.HANDLE_SIZE
+local BOX_CORNER_SIZE = theme.POINT_SIZE
+local RING_HALF_WIDTH = theme.RING_HALF_WIDTH
+local MOVE_SNAP = theme.MOVE_SNAP
+local ROTATION_SNAP_DEGREES = theme.ROTATION_SNAP_DEGREES
+local ROTATION_TICK_DEGREES = theme.ROTATION_TICK_DEGREES
 local PIVOT_RESET_SECONDS = 0.35
 local MIN_SCALE_FACTOR = 1e-3
 local AXIS_FLIP_MARGIN = 0.05
-local hover_color = Color(1, 0.78, 0.12, 1)
-local plane_color = Color(0.85, 0.85, 0.85, 0.75)
-local box_color = Color(0.55, 0.55, 0.55, 0.9)
-local box_line_color = Color(0.8, 0.8, 0.8, 0.45)
-local hover_box_color = Color(0.25, 0.6, 1, 1)
-local BOX_DASH_PIXELS = 5
-local ring_color = Color(0.8, 0.8, 0.8, 0.6)
-local axis_colors = {
-	x = Color(0.95, 0.32, 0.28, 1),
-	y = Color(0.30, 0.82, 0.34, 1),
-	z = Color(0.28, 0.56, 0.96, 1),
-	view = Color(0.6, 0.6, 0.6, 0.8),
-}
+local BOX_DASH_PIXELS = theme.DASH_PIXELS
+local hover_color = theme.colors.hover
+local plane_color = theme.colors.plane
+local box_color = theme.colors.handle
+local box_line_color = theme.colors.outline
+local hover_box_color = theme.colors.pick
+local ring_color = theme.colors.ring
+local axis_colors = theme.colors
 local FEATURES = {
 	"move_axes",
 	"move_planes",
@@ -99,8 +93,6 @@ end
 
 -- where the gizmo sits relative to its entity, in the entity's local space. Only the editor knows about it
 local pivot_offsets = setmetatable({}, {__mode = "k"})
--- lines and labels found while drawing the 3d part, drawn in the 2d pass of the same frame
-local overlay = {lines = {}, texts = {}, time = -math.huge}
 
 local function clamp(value, min_value, max_value)
 	return math.max(min_value, math.min(max_value, value))
@@ -278,14 +270,7 @@ do -- transforms
 	end
 
 	-- x, y and z become the matrix's axes, so a unit mesh can be stretched and sheared along any three directions
-	function gizmo.BasisMatrix(origin, x, y, z)
-		local m = Matrix44():Identity()
-		m.m00, m.m01, m.m02 = x.x, x.y, x.z
-		m.m10, m.m11, m.m12 = y.x, y.y, y.z
-		m.m20, m.m21, m.m22 = z.x, z.y, z.z
-		m.m30, m.m31, m.m32 = origin.x, origin.y, origin.z
-		return m
-	end
+	gizmo.BasisMatrix = theme.BasisMatrix
 
 	function gizmo.GetEntityWorldPosition(entity)
 		local x, y, z = entity.transform:GetWorldMatrix():GetTranslation()
@@ -469,20 +454,7 @@ local function get_entity_local_aabb(entity)
 	return is_usable_aabb(aabb) and aabb or nil
 end
 
-local function get_gizmo_scale(center)
-	local cam = render3d.GetCamera()
-	local viewport_height = cam.Viewport.h
-
-	if cam.OrthoMode then
-		return TARGET_AXIS_PIXELS * 2 * cam.OrthoHalfHeight / viewport_height
-	end
-
-	local depth = (center - cam:GetPosition()):GetDot(cam:GetRotation():GetForward())
-
-	if depth < MIN_GIZMO_DEPTH then return nil end
-
-	return TARGET_AXIS_PIXELS * 2 * math.tan(cam:GetFOV() / 2) * depth / viewport_height
-end
+local get_gizmo_scale = theme.GetScale
 
 -- two unit vectors at right angles to the direction and to each other
 local function get_perpendiculars(direction)
@@ -737,8 +709,58 @@ local function get_local_directions(entity)
 	}
 end
 
+-- a part of the selected entity that takes the gizmo over while it is selected, such as a face of a brush. It
+-- is a table that says where the gizmo sits and which handles it has, and is told what the drags do:
+--	center, axes = {x, y, z}	where the gizmo is and its three directions, in the world
+--	move = {z = true}		the axes that get an arrow
+--	rotate = true			whether it has the rotation arcs and the view ring
+--	BeginDrag(kind)			"move" or "rotate" is starting, false refuses it
+--	Move(delta)			the world vector the arrow has been dragged by since the drag began
+--	Rotate(rotation, center)	the turn since the drag began, as a quaternion about the center
+--	EndDrag()
+local function get_target()
+	if state.active_drag and state.active_drag.target then
+		return state.active_drag.target
+	end
+
+	return brush_editor.GetGizmoTarget()
+end
+
+local TARGET_FEATURES = {move_axes = true, rotate_arcs = true, rotate_view = true}
+
+local function get_target_definition(entity, target)
+	local center = target.center
+	local scale = get_gizmo_scale(center)
+
+	if not scale then return nil end
+
+	local camera_vector = get_camera_vector(center)
+	local axes = {}
+
+	for i, id in ipairs(AXIS_IDS) do
+		local direction = target.axes[id]
+		-- an arrow keeps its own direction, it says which way the part moves. The others turn to the camera
+		local sign = (target.move[id] or direction:GetDot(camera_vector) >= 0) and 1 or -1
+		axes[i] = {id = id, direction = direction * sign, sign = sign, color = axis_colors[id]}
+	end
+
+	return {
+		entity = entity,
+		target = target,
+		center = center,
+		scale = scale,
+		camera_vector = camera_vector,
+		axes = axes,
+		local_directions = target.axes,
+	}
+end
+
 local function get_gizmo_definition(entity)
 	if not is_gizmo_entity(entity) then return nil end
+
+	local target = get_target()
+
+	if target then return get_target_definition(entity, target) end
 
 	local center = gizmo.GetPivotWorldPosition(entity)
 	local scale = get_gizmo_scale(center)
@@ -795,7 +817,8 @@ end
 
 local function build_handles(def)
 	local handles = {}
-	local features = state.features
+	local target = def.target
+	local features = target and TARGET_FEATURES or state.features
 	local scale = def.scale
 	local center = def.center
 	local axes = def.axes
@@ -826,7 +849,7 @@ local function build_handles(def)
 		local a = axes[i % 3 + 1].direction
 		local b = axes[(i + 1) % 3 + 1].direction
 
-		if features.move_axes then
+		if features.move_axes and (not target or target.move[axis.id]) then
 			local right, up = get_perpendiculars(direction)
 			local cone_length = scale * CONE_LENGTH
 			local cone_radius = scale * CONE_RADIUS
@@ -877,7 +900,7 @@ local function build_handles(def)
 			}
 		end
 
-		if features.rotate_arcs then
+		if features.rotate_arcs and (not target or target.rotate) then
 			local radius = scale * ARC_RADIUS
 			add{
 				id = "rotate_" .. axis.id,
@@ -916,7 +939,7 @@ local function build_handles(def)
 		end
 	end
 
-	if features.rotate_view and input.IsAltDown() then
+	if features.rotate_view and input.IsAltDown() and (not target or target.rotate) then
 		local radius = scale * VIEW_RING_RADIUS
 		local right, up = get_perpendiculars(def.camera_vector)
 		add{
@@ -1149,11 +1172,19 @@ do -- drags
 			start_world_position = gizmo.GetEntityWorldPosition(entity),
 			start_scale = entity.transform:GetScale():Copy(),
 			local_directions = def.local_directions,
+			target = def.target,
 		}
+
+		if
+			drag.target and
+			drag.target.BeginDrag(handle.kind == "move" and "move" or "rotate") == false
+		then
+			return nil
+		end
 
 		if handle.kind == "move" then
 			drag.direction = handle.direction
-			drag.moves_pivot = input.IsControlDown()
+			drag.moves_pivot = not drag.target and input.IsControlDown()
 			return start_axis(drag, def.center, def.center + handle.direction * def.scale)
 		end
 
@@ -1238,7 +1269,9 @@ do -- drags
 				end
 			end
 
-			if drag.moves_pivot then
+			if drag.target then
+				drag.target.Move(delta)
+			elseif drag.moves_pivot then
 				gizmo.SetPivotWorldPosition(drag.entity, drag.center + delta)
 			else
 				gizmo.SetEntityWorldPosition(drag.entity, drag.start_world_position + delta)
@@ -1299,6 +1332,12 @@ do -- drags
 		end
 
 		local rotation = QuatFromAxis(drag.angle, drag.direction)
+
+		if drag.target then
+			drag.target.Rotate(rotation, drag.center)
+			return
+		end
+
 		gizmo.SetEntityWorldRotation(drag.entity, (rotation * drag.start_world_rotation):GetNormalized())
 		local offset = drag.start_world_position - drag.center
 
@@ -1311,7 +1350,9 @@ do -- drags
 		local drag = state.active_drag
 		state.active_drag = nil
 
-		if drag and not drag.moves_pivot and is_valid_entity(drag.entity) then
+		if drag and drag.target then
+			drag.target.EndDrag()
+		elseif drag and not drag.moves_pivot and is_valid_entity(drag.entity) then
 			local kind = drag.kind == "plane" and "move" or drag.kind == "box" and "scale" or drag.kind
 			editor_history.RecordTransform(kind, drag.entity, drag.history_before)
 		end
@@ -1328,26 +1369,11 @@ do -- drags
 end
 
 do -- drawing
-	local function add_line(from, to, color, width, dash)
-		overlay.lines[#overlay.lines + 1] = {from = from, to = to, color = color, width = width or 1, dash = dash}
-	end
-
-	-- x and y are screen pixels from the world position; the text is centered on that point
-	local function add_text(position, text, x, y)
-		overlay.texts[#overlay.texts + 1] = {position = position, text = text, x = x or 0, y = y or 0}
-	end
+	local add_line = theme.Line
+	local add_text = theme.Text
 
 	local function draw_shape(id, shape, color)
-		debug_draw.DrawMesh{
-			id = id,
-			polygon3d = shape.polygon,
-			matrix = shape.matrix,
-			color = color,
-			draw_direct = true,
-			ignore_z = true,
-			translucent = color.a < 1,
-			double_sided = true,
-		}
+		theme.Mesh(id, shape.polygon, shape.matrix, color)
 	end
 
 	local function draw_handle(handle, color)
@@ -1356,15 +1382,7 @@ do -- drawing
 		end
 
 		for i, sphere in ipairs(handle.spheres or {}) do
-			debug_draw.DrawSphere{
-				id = listener_key .. handle.id .. "sphere" .. i,
-				position = sphere.position,
-				radius = sphere.radius,
-				color = color,
-				draw_direct = true,
-				ignore_z = true,
-				translucent = color.a < 1,
-			}
+			theme.Sphere(listener_key .. handle.id .. "sphere" .. i, sphere.position, sphere.radius, color)
 		end
 	end
 
@@ -1424,10 +1442,10 @@ do -- drawing
 
 		if not lowest then return end
 
-		overlay.texts[#overlay.texts + 1] = {
-			screen = Vec2((left + right) * 0.5, lowest.y + 22),
-			text = string.format("%.2f x %.2f x %.2f", box.half.x * 2, box.half.y * 2, box.half.z * 2),
-		}
+		theme.ScreenText(
+			Vec2((left + right) * 0.5, lowest.y + 22),
+			string.format("%.2f x %.2f x %.2f", box.half.x * 2, box.half.y * 2, box.half.z * 2)
+		)
 	end
 
 	-- while rotating only the ring is shown: where the drag began, where it is now and the angle between
@@ -1524,7 +1542,10 @@ do -- drawing
 		if lit_box and def.box then draw_size_label(def.box) end
 
 		-- the pivot shows as a dot while it is being placed, and for as long as it is off the entity's origin
-		if
+		if def.target then
+
+		-- a part has no pivot of its own
+		elseif
 			(
 				not drag and
 				input.IsControlDown()
@@ -1549,10 +1570,6 @@ do -- drawing
 	end
 
 	function gizmo.Draw3D()
-		overlay.lines = {}
-		overlay.texts = {}
-		overlay.time = system.GetElapsedTime()
-
 		if state.gizmo_entity ~= nil and not state.hidden then draw_gizmo() end
 
 		local hover = state.hover_entity
@@ -1562,53 +1579,6 @@ do -- drawing
 			local box = get_box(hover, get_local_directions(hover))
 
 			if box then draw_box_lines(box, hover_box_color, 2) end
-		end
-	end
-
-	function gizmo.Draw2D()
-		-- nothing was collected this frame when the 3d pass did not run
-		if system.GetElapsedTime() - overlay.time > 0.25 then return end
-
-		local cam = render3d.GetCamera()
-		render2d.SetTexture(nil)
-
-		for _, line in ipairs(overlay.lines) do
-			local from, to = cam:WorldLineToScreenUnjittered(line.from, line.to)
-
-			if from then
-				local dx, dy = to.x - from.x, to.y - from.y
-				render2d.SetColor(line.color.r, line.color.g, line.color.b, line.color.a)
-				local length = math.sqrt(dx * dx + dy * dy)
-				local angle = math.atan2(dy, dx)
-
-				if line.dash and length > 0 then
-					-- equal dashes and gaps, starting and ending on a dash
-					local count = math.max(math.floor(length / (line.dash * 2)), 1)
-					local step = length / (count * 2 + 1)
-
-					for i = 0, count do
-						local t = i * 2 * step / length
-						render2d.DrawRectf(from.x + dx * t, from.y + dy * t, step, line.width, angle, 0, line.width / 2)
-					end
-				else
-					render2d.DrawRectf(from.x, from.y, length, line.width, angle, 0, line.width / 2)
-				end
-			end
-		end
-
-		for _, text in ipairs(overlay.texts) do
-			local screen = text.screen or cam:WorldPositionToScreenUnjittered(text.position, nil, nil, true)
-
-			if screen then
-				-- the block is placed by its top left corner and its width is only known after drawing
-				local width = #text.text * 6.5
-				debug_draw.DrawTextBlock(
-					{text.text},
-					screen.x + (text.x or 0) - width * 0.5,
-					screen.y + (text.y or 0) - 7,
-					{padding = 5, background_alpha = 0.6}
-				)
-			end
 		end
 	end
 end
@@ -1623,7 +1593,14 @@ local function handle_gizmo_mouse_input(button, press)
 
 		if not handle then return end
 
-		if input.IsControlDown() and (handle.kind == "move" or handle.kind == "plane") then
+		if
+			not handle.def.target and
+			input.IsControlDown() and
+			(
+				handle.kind == "move" or
+				handle.kind == "plane"
+			)
+		then
 			local now = system.GetElapsedTime()
 
 			-- a second ctrl click puts the pivot back on the entity
@@ -1641,7 +1618,10 @@ local function handle_gizmo_mouse_input(button, press)
 
 		if not drag then return end
 
-		drag.history_before = editor_history.CaptureTransform(drag.entity)
+		if not drag.target then
+			drag.history_before = editor_history.CaptureTransform(drag.entity)
+		end
+
 		state.active_drag = drag
 		state.hovered_handle = nil
 		notify_state_changed()
@@ -1857,7 +1837,6 @@ function gizmo.Clear(owner)
 end
 
 event.AddListener("Draw3DForwardOverlay", listener_key, gizmo.Draw3D)
-event.AddListener("Draw2D", listener_key .. "_2d", gizmo.Draw2D)
 event.AddListener("Update", listener_key .. "_update", update_hovered_handle)
 
 event.AddListener(
