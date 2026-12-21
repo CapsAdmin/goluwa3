@@ -387,12 +387,11 @@ local function is_usable_aabb(aabb)
 		total >= 1e-6
 end
 
+-- only what the entity shows counts: a transform's own bounds are a placeholder cube that says nothing about it
 local function get_own_local_aabb(entity)
 	if entity.visual and entity.visual.GetAABB then
 		return entity.visual:GetAABB()
 	end
-
-	if entity.transform.GetAABB then return entity.transform:GetAABB() end
 
 	return nil
 end
@@ -1705,6 +1704,25 @@ end
 
 function gizmo.GetHoverEntity()
 	return state.hover_entity
+end
+
+-- whether a world point is inside the entity's bounding box. False for an entity with no bounds
+function gizmo.IsPointInBounds(entity, point)
+	if not is_gizmo_entity(entity) then return false end
+
+	local box = get_box(entity, get_local_directions(entity))
+
+	if not box then return false end
+
+	local offset = point - box.center
+
+	for _, id in ipairs(AXIS_IDS) do
+		if math.abs(offset:GetDot(box.directions[id])) > box.half[id] then
+			return false
+		end
+	end
+
+	return true
 end
 
 -- whether the entity is something the gizmo can sit on, and so something worth selecting in the viewport

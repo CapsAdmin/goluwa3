@@ -674,6 +674,9 @@ local Editor = react.Component(
 				end
 
 				function h.deselect()
+					local selected = tree.current:GetSelectedEntity()
+					local parent = selected and selected:IsValid() and selected:GetParent()
+					f.select_context = parent and parent:IsValid() and parent or nil
 					Gizmo.EnableGizmo(nil)
 					prefab_tools.Watch(nil)
 					tree.current:DeselectEntity()
@@ -703,8 +706,12 @@ local Editor = react.Component(
 					)
 				end
 
-				-- the entity a click at this point selects: what the picker finds there, as the whole prefab or model it
-				-- belongs to. Nothing for the world itself and for 2d entities
+				-- the entity a click at this point selects. Nothing for the world itself and for 2d entities.
+				--
+				-- Groups come before their parts: the click goes to the outermost group around what was hit, and
+				-- clicking inside the selected group goes one level further in. A group that holds the current
+				-- selection is already "open", so its other parts are picked directly. A group the camera is
+				-- inside of (the scene, a room) is skipped: it is not something being looked at
 				function h.find_viewport_target(mouse_pos)
 					local entity = picker.find_3d_pick_target(mouse_pos)
 
@@ -713,7 +720,49 @@ local Editor = react.Component(
 					if entity.VisualOwner then entity = entity.VisualOwner.Owner end
 
 					entity = h.resolve_target(entity)
-					return Gizmo.CanEdit(entity) and entity or nil
+
+					if not Gizmo.CanEdit(entity) then return nil end
+
+					local chain = {entity}
+					local parent = entity:GetParent()
+
+					while parent:IsValid() and parent ~= Entity.World and Gizmo.CanEdit(parent) do
+						chain[#chain + 1] = parent
+						parent = parent:GetParent()
+					end
+
+					local selected = tree.current:GetSelectedEntity()
+
+					for i, link in ipairs(chain) do
+						if link == selected then return chain[i - 1] or link end
+					end
+
+					-- with nothing selected, the group the last selection was in stays open
+					local open = selected or f.select_context
+
+					if open and not open:IsValid() then open = nil end
+
+					local camera_position = camera.GetPosition()
+
+					for i = #chain, 2, -1 do
+						local link = chain[i]
+
+						if
+							not (
+								open and
+								(
+									open == link or
+									open:ContainsParent(link)
+								)
+							)
+							and
+							not Gizmo.IsPointInBounds(link, camera_position)
+						then
+							return link
+						end
+					end
+
+					return entity
 				end
 
 				function h.add_child_entity(entity, parent_entity, owner, name)
