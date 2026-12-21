@@ -156,7 +156,7 @@ return RenderPass.RegisterPass{
 						local input = render3d.GetRenderSize()
 						local state = frame_state
 						state.history_valid = (
-								not render3d.IsCameraCut() and
+								not render3d.IsAAHistoryDropped() and
 								state.last_frame == frame - 1 and
 								state.last_width == size.x and
 								state.last_height == size.y and

@@ -227,7 +227,7 @@ return RenderPass.RegisterPass{
 				inputs.output = output
 				inputs.jitter_x = jitter.x * inputs.render_width / viewport.w
 				inputs.jitter_y = jitter.y * inputs.render_height / viewport.h
-				inputs.reset = render3d.IsCameraCut()
+				inputs.reset = render3d.IsAAHistoryDropped()
 				inputs.motion_scale_x = -inputs.render_width
 				inputs.motion_scale_y = -inputs.render_height
 

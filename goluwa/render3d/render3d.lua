@@ -319,6 +319,17 @@ function render3d.IsCameraCut()
 	return render3d.camera_cut_frame == system.GetFrameNumber()
 end
 
+-- for a change that has no motion vectors to follow it (geometry reshaped in place): the anti-aliasing starts
+-- over from this frame, which shows as aliasing for a few frames instead of the old picture smeared over the new
+function render3d.DropAAHistory()
+	render3d.aa_history_drop_frame = system.GetFrameNumber()
+end
+
+function render3d.IsAAHistoryDropped()
+	return render3d.IsCameraCut() or
+		render3d.aa_history_drop_frame == system.GetFrameNumber()
+end
+
 function render3d.GetPreviousViewMatrix()
 	local context = render3d.GetActiveRenderContext()
 

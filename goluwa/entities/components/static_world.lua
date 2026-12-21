@@ -13,6 +13,7 @@ local file_path = import("goluwa/filesystem/path.lua")
 local system = import("goluwa/system.lua")
 local tasks = import("goluwa/tasks.lua")
 local timer = import("goluwa/timer.lua")
+local render3d = RENDER_3D and import("goluwa/render3d/render3d.lua")
 local VisibilityGroup = RENDER_3D and import("goluwa/entities/components/visibility_group.lua")
 local META = objects.CreateTemplate("static_world")
 META:StartStorable()
@@ -209,7 +210,14 @@ function META:MarkDirty(component)
 	self.edit_dirty[component] = true
 end
 
+-- static geometry writes no motion, so a change to it would smear its old shape over the new one. Geometry only
+-- changes while it is being edited, where a few frames of aliasing are the lesser evil
+local function geometry_changed()
+	if render3d then render3d.DropAAHistory() end
+end
+
 function META:BeginEdit(component, record)
+	geometry_changed()
 	local touched = {}
 	self:ReleaseSpans(record.spans, touched)
 	record.spans = {}
@@ -241,6 +249,7 @@ function META:CancelEdit(component, record)
 end
 
 function META:UpdateEdit(component, edit)
+	geometry_changed()
 	local record = self.records[component]
 	component:UpdateRecord(record)
 
@@ -677,6 +686,7 @@ function META:OnUpdate()
 end
 
 function META:Flush(now)
+	geometry_changed()
 	local touched = {}
 	local removed = self.removed
 	self.removed = {}
