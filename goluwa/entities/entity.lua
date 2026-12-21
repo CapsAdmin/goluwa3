@@ -64,6 +64,7 @@ function Entity.GetValidComponents()
 			valid_components.sprite = import("goluwa/entities/components/sprite.lua")
 		end
 
+		valid_components.sound_emitter = import("goluwa/entities/components/sound_emitter.lua")
 		valid_components.static_world = import("goluwa/entities/components/static_world.lua")
 		valid_components.brush = import("goluwa/entities/components/brush.lua")
 		valid_components.displacement = import("goluwa/entities/components/displacement.lua")

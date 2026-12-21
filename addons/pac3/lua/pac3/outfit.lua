@@ -428,10 +428,12 @@ local PROXY_DEFAULTS = {
 	Volume = {1},
 	Offset = {0},
 }
+-- how loud a sound at volume 1 is, in dB SPL a meter away
+local SOUND_LEVEL = 70
 -- the parts that play a sound: "sound" plays a file of the game, the others a file from the web
 local SOUND_CLASSES = {sound = true, ogg = true, sound2 = true, webaudio = true}
 
--- what the script of a sound part plays (sound.lua). A part names its sounds with ; between them, and a
+-- the sound emitter component of a sound part. A part names its sounds with ; between them, and a
 -- [from,to] in a name stands for one of each number. Sounds from the web that are not saved are left out
 local function get_sound(state, part)
 	local legacy = part.ClassName == "sound"
@@ -470,30 +472,33 @@ local function get_sound(state, part)
 
 	local sound = {
 		Paths = paths,
-		Volume = part.Volume or 1,
-		Sequential = part.Sequential == true,
-		SequentialStep = part.SequentialStep or 1,
-		Overlapping = part.Overlapping == true,
+		Volume = math.min(math.max(part.Volume or 1, 0), legacy and 1 or 4),
+		Level = SOUND_LEVEL,
+		Order = part.Sequential == true and "sequence" or "random",
+		Step = part.SequentialStep or 1,
+		Overlap = part.Overlapping == true,
 	}
+	-- for the part script's proxies: how many times the sound's own speed a pitch of 1 is, and the most its
+	-- volume is
+	local limits
 
 	if legacy then
 		-- its pitch is a share of 255 percent, and a random pitch between two percentages takes its place
-		sound.PitchScale = 2.55
+		limits = {2.55, 1}
 		sound.Pitch = (part.Pitch or 0.4) * 2.55
-		sound.MaxVolume = 1
 		sound.Loop = part.Loop == true
-		sound.OnHide = sound.Overlapping and "keep" or "stop"
+		sound.WhenHidden = sound.Overlap and "keep" or "stop"
 
 		if (part.MinPitch or 100) ~= (part.MaxPitch or 100) then
-			sound.RandomPitch = {(part.MinPitch or 100) / 100, (part.MaxPitch or 100) / 100}
+			sound.Pitch = 0
+			sound.PitchRange = Vec2((part.MinPitch or 100) / 100, (part.MaxPitch or 100) / 100)
 		end
 	else
-		sound.PitchScale = 1
+		limits = {1, 4}
 		sound.Pitch = part.Pitch or 1
-		sound.MaxVolume = 4
 		sound.Loop = part.PlayCount == 0 or part.Loop == true
 		-- one that does not loop and is told to stop when hidden rings out in pac3
-		sound.OnHide = part.PauseOnHide and
+		sound.WhenHidden = part.PauseOnHide and
 			"pause" or
 			(
 				sound.Loop or
@@ -504,12 +509,11 @@ local function get_sound(state, part)
 			"keep"
 
 		if (part.MinPitch or 0) ~= (part.MaxPitch or 0) then
-			sound.RandomPitch = {part.MinPitch or 0, part.MaxPitch or 0}
-			sound.RandomAdds = true
+			sound.PitchRange = Vec2(part.MinPitch or 0, part.MaxPitch or 0)
 		end
 	end
 
-	return sound
+	return sound, limits
 end
 
 local function get_proxies(node, variables)
@@ -1463,9 +1467,17 @@ local function add_node(state, child, frame_guid, model_guid, default_bone)
 		end
 	end
 
-	-- a sound is played by the script when the part is shown. Those played at every footstep are not
+	-- a sound is played by a sound emitter when the part is shown. Those played at every footstep are not
 	if SOUND_CLASSES[class] and state.off_count == 0 and not part.PlayOnFootstep then
-		values.Sound = get_sound(state, part)
+		local sound, limits = get_sound(state, part)
+		record.components.sound_emitter = sound
+
+		if sound and (proxied.pitch or proxied.volume) then
+			values.SoundLimits = limits
+
+			-- a pitch from a proxy takes the place of a legacy sound's random one
+			if proxied.pitch and limits[1] ~= 1 then sound.PitchRange = nil end
+		end
 	end
 
 	if next(values) then

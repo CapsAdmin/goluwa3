@@ -93,6 +93,10 @@ Source materials resolve an acoustic class separately from the render class (`AC
 
 `explosion.Generate(charge_kg, distance, sample_rate, seed)` returns a dry pressure signature at `distance` from a TNT equivalent charge (Friedlander shock with negative phase, fireball crackle, thump, debris), peak normalized, plus the shock overpressure in Pa (`GetBlast`, Kinney and Graham). Set its level from the overpressure with `SetNormalized(false)` and `SetReferenceDistance(distance)`. It contains no reverb or propagation; air, ground and room come from the engine.
 
+## Sound emitter component (`goluwa/entities/components/sound_emitter.lua`)
+
+Plays one of its `Paths` (`Order` random or sequence by `Step`) where its entity is when the entity is shown and `Enabled`, and stops, pauses or keeps it (`WhenHidden`) when the entity is hidden; a playing sound follows the entity and takes `Pitch` and `Volume` changes every frame. `Level` is the dB SPL a meter away of volume 1, `PitchRange` a pitch picked per play and added, `Loop`, `Overlap` (a new play leaves the last one ringing). It starts on the frame after it is made, so something that hides its entity on the first frame keeps it silent. `SoundEmitter.CreateSource(path)` is the one place that touches the audio engine; tests replace it.
+
 ## Game sounds (`addons/game/lua/`)
 
 - `impacts.lua`: `impacts.Fire` calls the `Impact` event; sounds listen to it, detectors only fire it. Footsteps come from foot plants (`source_pose`, `eye_pose`), with per model foot surface overrides in `foot_surfaces.lua`. Physics impacts come from the core `PhysicsImpact` event (`impacts.FirePhysics`, one event per side with the other body's surface), sliding and rolling from `PhysicsContact` (`impacts.FireContact`, the `Contact` event). Physics events carry reduced `Mass` and the sounding body's `Size`. See physics.md.

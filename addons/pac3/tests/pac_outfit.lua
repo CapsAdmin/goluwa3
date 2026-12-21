@@ -125,8 +125,7 @@ T.Test("parts worn by the player go on the bones of its model, and a part under 
 	T(by_name.aura.parent)["=="]("player")
 end)
 
-T.Test("a sound part plays one of its files when it is shown and stops, pauses or rings out when it is hidden", function()
-	local pac_sound = import("lua/pac3/sound.lua")
+T.Test("a sound part is a sound emitter of its game and saved web files", function()
 	local records = pac_outfit.ToRecords(
 		{
 			part(
@@ -172,11 +171,12 @@ T.Test("a sound part plays one of its files when it is shown and stops, pauses o
 			end,
 		}
 	)
-	local sounds = {}
+	local sounds, limits = {}, {}
 
 	for _, record in ipairs(records) do
 		local script = record.components.script
-		sounds[record.properties.Name] = script and script.Values.Sound
+		sounds[record.properties.Name] = record.components.sound_emitter
+		limits[record.properties.Name] = script and script.Values.SoundLimits
 	end
 
 	-- a game sound is a wav under sound/, one of each number of a range; sound scripts and mp3 are left out
@@ -184,64 +184,15 @@ T.Test("a sound part plays one of its files when it is shown and stops, pauses o
 		"sound/ambient/machines/zap1.wav sound/ambient/machines/zap2.wav sound/ambient/machines/zap3.wav sound/weapons/pistol/pistol_fire2.wav"
 	)
 	T(sounds.zap.Pitch)["=="](0.5 * 2.55)
-	T(sounds.zap.OnHide)["=="]("stop")
+	-- a game sound is no louder than 1
+	T(sounds.zap.Volume)["=="](1)
+	T(sounds.zap.WhenHidden)["=="]("stop")
+	T(limits.zap)["=="](nil)
 	T(table.concat(sounds.voice.Paths, " "))["=="]("pac3/assets/saved.ogg")
 	T(sounds.voice.Loop)["=="](true)
-	T(sounds.paused.OnHide)["=="]("pause")
+	-- the random pitch of a web sound is added to its pitch, which a proxy sets
+	T(sounds.voice.PitchRange.x)["=="](0.5)
+	T(limits.voice[1])["=="](1)
+	T(sounds.paused.WhenHidden)["=="]("pause")
 	T(sounds.steps)["=="](nil)
-	local calls = {}
-	local create = pac_sound.CreateSource
-	pac_sound.CreateSource = function(path)
-		local source = {path = path, set = {}}
-
-		for _, name in ipairs{
-			"SetLooping",
-			"SetPosition",
-			"SetPitch",
-			"SetGain",
-			"Play",
-			"Resume",
-			"Pause",
-			"Stop",
-		} do
-			source[name] = function(self, value)
-				self.set[name] = value == nil and true or value
-
-				if name == "Pause" then
-					self.paused = true
-				elseif name == "Resume" or name == "Play" or name == "Stop" then
-					self.paused = false
-				end
-
-				list.insert(calls, name)
-			end
-		end
-
-		function source:IsPaused()
-			return self.paused
-		end
-
-		function source:IsPlaying()
-			return true
-		end
-
-		return source
-	end
-	local position = import("goluwa/structs/vec3.lua")(1, 2, 3)
-	local voice = pac_sound.New(sounds.voice)
-	voice:Play(position)
-	-- the random pitch of a web sound is added to its pitch
-	T(math.abs(voice.current.set.SetPitch - 1.5) < 0.001)["=="](true)
-	T(voice.current.set.SetLooping)["=="](true)
-	voice:Update(position, 2)
-	T(math.abs(voice.current.set.SetPitch - 2.5) < 0.001)["=="](true)
-	voice:Hide()
-	T(calls[#calls])["=="]("Stop")
-	local paused = pac_sound.New(sounds.paused)
-	paused:Play(position)
-	paused:Hide()
-	T(calls[#calls])["=="]("Pause")
-	paused:Play(position)
-	T(calls[#calls])["=="]("Resume")
-	pac_sound.CreateSource = create
 end)
