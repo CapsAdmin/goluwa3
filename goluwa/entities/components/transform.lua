@@ -482,6 +482,7 @@ local function without_scale(m, out)
 end
 
 local scratch_unscaled = Matrix44()
+local scratch_bone = Matrix44()
 
 function META:GetParentWorldMatrix()
 	local parent = self.Owner:GetParent()
@@ -489,16 +490,16 @@ function META:GetParentWorldMatrix()
 	if not (parent:IsValid() and parent.transform) then return nil end
 
 	local parent_world = parent.transform:GetWorldMatrix()
+	local bone = self:GetAttachedBone()
 
+	if bone then parent_world = bone:GetMultiplied(parent_world, Matrix44()) end
+
+	-- without the parent's scale a node on a bone is still where the bone is drawn
 	if not self.InheritScale then
 		parent_world = without_scale(parent_world, Matrix44())
 	end
 
-	local bone = self:GetAttachedBone()
-
-	if not bone then return parent_world end
-
-	return bone:GetMultiplied(parent_world, Matrix44())
+	return parent_world
 end
 
 function META:GetParentOffset()
@@ -684,13 +685,20 @@ function META:GetWorldMatrix()
 		if parent.transform then
 			local parent_world = parent.transform:GetWorldMatrix()
 
-			if not self.InheritScale then
+			if not self.InheritScale and not bone then
 				parent_world = without_scale(parent_world, scratch_unscaled)
 			end
 
 			if bone then
-				computed:GetMultiplied(bone, attachment_matrix)
-				attachment_matrix:GetMultiplied(parent_world, scratch_world)
+				-- without the parent's scale a node on a bone is still where the bone is drawn, at its own size
+				if not self.InheritScale then
+					bone:GetMultiplied(parent_world, scratch_bone)
+					parent_world = without_scale(scratch_bone, scratch_unscaled)
+					computed:GetMultiplied(parent_world, scratch_world)
+				else
+					computed:GetMultiplied(bone, attachment_matrix)
+					attachment_matrix:GetMultiplied(parent_world, scratch_world)
+				end
 			else
 				computed:GetMultiplied(parent_world, scratch_world)
 			end

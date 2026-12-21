@@ -1020,7 +1020,8 @@ do
 			mask_in_albedo, mask_in_normal, mask_in_luminance = false, false, false
 			invert_mask = vmt.invertphongmask == 1
 
-			if vmt.phongexponenttexture then
+			-- some materials have a number here ("$phongexponenttexture" "1"), which names no texture
+			if type(vmt.phongexponenttexture) == "string" then
 				exponent_texture = vmt.phongexponenttexture
 			elseif vmt.basemapalphaphongmask == 1 then
 				mask_in_albedo = true
@@ -1030,7 +1031,19 @@ do
 				mask_in_normal = true
 			end
 
-			local ranges = vmt.phongfresnelranges or Vec3(0, 0.5, 1)
+			local ranges = vmt.phongfresnelranges
+
+			-- written without its brackets ("4 2 5") it is read as text
+			if type(ranges) == "string" then
+				local x, y, z = ranges:match("^%s*(%S+)%s+(%S+)%s+(%S+)")
+				ranges = tonumber(x) and
+					tonumber(y) and
+					tonumber(z) and
+					Vec3(tonumber(x), tonumber(y), tonumber(z))
+			end
+
+			if type(ranges) ~= "cdata" then ranges = Vec3(0, 0.5, 1) end
+
 			phong_metal = math.smoothstep(0.25, 0.5, ranges.x * boost) * math.smoothstep(0.3, 0.8, ranges.x / math.max(ranges.z, 0.001))
 
 			if vmt.phongtint then

@@ -208,6 +208,15 @@ do
 		if cache[key] then return cache[key][1], cache[key][2] end
 	end
 
+	-- the names of the bones of the Source model at path, nil when it cannot be read
+	function pac_outfit.GetBoneNames(path)
+		if not (path and path:ends_with(".mdl")) then return end
+
+		if cache[path] == nil then cache[path] = find(path) end
+
+		return cache[path .. " bones"]
+	end
+
 	function get_turned_roots(path)
 		if not path:ends_with(".mdl") then return false end
 
@@ -440,6 +449,11 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 			elseif bone then
 				transform.Attachment = state.bones(bone)
 				parent_guid = model_guid
+
+				-- pac3 sizes the wearer's skeleton and leaves what is on its bones as large as it was made
+				if model_guid == state.wearer and state.owner_size ~= 1 then
+					transform.InheritScale = false
+				end
 			end
 
 			local record = {
@@ -648,6 +662,16 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 					-- a bone merged model takes the bones of the model it is on: it sits where that model does,
 					-- whatever the part's own place and size
 					local merged = part.BoneMerge and model_guid
+
+					-- its size sizes what is skinned to each of its bones, where the bone is. An outfit wears a
+					-- whole character as a suit this way: the model made tiny, and bone parts under it that make
+					-- the calves or the pelvis large again
+					if merged and not (scale.x == 1 and scale.y == 1 and scale.z == 1) then
+						for _, bone in ipairs(pac_outfit.GetBoneNames(model_path:lower()) or {}) do
+							state.bone_scales[model][bone] = {scale.x, scale.y, scale.z}
+						end
+					end
+
 					local holder = frame
 					local transform = {Scale = scale, Rotation = turn}
 
@@ -679,7 +703,8 @@ local function add_children(state, node, frame_guid, model_guid, default_bone)
 								visual = visual,
 								animator = animator or {Playing = false},
 								bone_pose = {BoneScales = state.bone_scales[model]},
-								bone_merge = merged and {} or nil,
+								-- the bones only the merged model has are as near their parents as the model is small
+								bone_merge = merged and {Reach = math.max(scale.x, scale.y, scale.z)} or nil,
 								visibility = merged and state.hide > 0 and {Visible = false} or nil,
 							},
 						}
@@ -761,6 +786,7 @@ function pac_outfit.ToRecords(data, options)
 		parents = {},
 		node_guids = {},
 		follows = {},
+		owner_size = 1,
 	}
 	local root = data
 
@@ -797,6 +823,42 @@ function pac_outfit.ToRecords(data, options)
 	end
 
 	find_materials(root)
+
+	-- the entity part says what the wearer is: its model and its size
+	local function find_entity(node)
+		local part = node.self
+
+		if part and part.ClassName == "entity" then
+			state.owner_size = (part.Size or 1)
+
+			if part.Model and part.Model ~= "" then
+				local model = part.Model:lower()
+
+				-- a player model is named by its short name too
+				if not model:find("/") then model = "models/player/" .. model end
+
+				if not model:find("^models/") then model = "models/" .. model end
+
+				if not model:ends_with(".mdl") then model = model .. ".mdl" end
+
+				if vfs.IsFile(model) then state.owner_model = model end
+			end
+		end
+
+		for _, child in ipairs(node.children or {}) do
+			find_entity(child)
+		end
+	end
+
+	find_entity(root)
+
+	if options.Model then
+		state.model_paths[options.Model] = state.owner_model or
+			options.PlayerModel and
+			options.PlayerModel:lower()
+			or
+			nil
+	end
 
 	local function find_parents(node)
 		for _, child in ipairs(node.children or {}) do
@@ -841,6 +903,8 @@ function pac_outfit.ToRecords(data, options)
 		Nodes = state.names,
 		Models = state.models,
 		HideOwner = state.hide_owner == true,
+		OwnerModel = state.owner_model,
+		OwnerSize = state.owner_size,
 		OwnerBoneScales = options.Model and state.bone_scales[options.Model] or {},
 		Missing = state.missing,
 	}

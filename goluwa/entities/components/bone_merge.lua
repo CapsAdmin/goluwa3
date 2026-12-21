@@ -8,8 +8,28 @@ local BoneMerge = objects.CreateTemplate("bone_merge")
 BoneMerge.Is3D = true
 BoneMerge:StartStorable()
 BoneMerge:GetSet("Enabled", true)
+-- how far the bones the other model does not have sit from the nearest bone it does have, as a share of where
+-- the model has them: 1 leaves them in place, a small number draws them in (a merged model made tiny keeps its
+-- hair by its head instead of trailing it at full length)
+BoneMerge:GetSet("Reach", 1)
 BoneMerge:EndStorable()
 local bone = Matrix44()
+local placed = Matrix44()
+
+-- model space to bone space of a bone as it was bound, and back
+local function inverse_bind_matrix(skeleton, index)
+	local b = skeleton.InverseBind
+	local o = index * 12
+	local m = Matrix44()
+	m.m00, m.m10, m.m20, m.m30 = b[o], b[o + 1], b[o + 2], b[o + 3]
+	m.m01, m.m11, m.m21, m.m31 = b[o + 4], b[o + 5], b[o + 6], b[o + 7]
+	m.m02, m.m12, m.m22, m.m32 = b[o + 8], b[o + 9], b[o + 10], b[o + 11]
+	return m
+end
+
+local function bind_matrix(skeleton, index)
+	return inverse_bind_matrix(skeleton, index):GetInverse()
+end
 
 function BoneMerge:Initialize()
 	self:AddGlobalEvent("LateUpdate")
@@ -39,16 +59,59 @@ function BoneMerge:OnLateUpdate()
 	if self.rig ~= rig or self.source_rig ~= source_rig then
 		self.rig, self.source_rig = rig, source_rig
 		self.shared = {}
+		self.own = {}
+		local skeleton = rig.skeleton
+		local is_shared = {}
 
-		for _, name in ipairs(rig:GetBoneNames()) do
+		for i, name in ipairs(rig:GetBoneNames()) do
 			if source_rig.bone_indices[name:lower()] then
 				self.shared[#self.shared + 1] = name
+				is_shared[i - 1] = true
+			end
+		end
+
+		-- a bone of its own is kept where it was bound from the nearest bone up its parents that is shared
+		for i, name in ipairs(rig:GetBoneNames()) do
+			local index = i - 1
+
+			if not is_shared[index] then
+				local anchor = skeleton.parents[index]
+
+				while anchor >= 0 and not is_shared[anchor] do
+					anchor = skeleton.parents[anchor]
+				end
+
+				if anchor >= 0 then
+					local offset = bind_matrix(skeleton, index):GetMultiplied(inverse_bind_matrix(skeleton, anchor), Matrix44())
+					self.own[#self.own + 1] = {
+						name = name,
+						anchor = rig:GetBoneNames()[anchor + 1],
+						offset = offset,
+						x = offset.m30,
+						y = offset.m31,
+						z = offset.m32,
+					}
+				end
 			end
 		end
 	end
 
 	for _, name in ipairs(self.shared) do
 		rig:SetBone(name, source_rig:GetBone(name, bone), "model")
+	end
+
+	if self.Reach ~= 1 then
+		local reach = self.Reach
+
+		for _, own in ipairs(self.own) do
+			local offset = own.offset
+			offset.m30, offset.m31, offset.m32 = own.x * reach, own.y * reach, own.z * reach
+			rig:SetBone(
+				own.name,
+				offset:GetMultiplied(source_rig:GetBone(own.anchor, bone), placed),
+				"model"
+			)
+		end
 	end
 
 	animator:Refresh()
@@ -58,6 +121,10 @@ function BoneMerge:OnRemove()
 	if self.rig and self.shared then
 		for _, name in ipairs(self.shared) do
 			self.rig:ClearBone(name)
+		end
+
+		for _, own in ipairs(self.own) do
+			self.rig:ClearBone(own.name)
 		end
 	end
 end
