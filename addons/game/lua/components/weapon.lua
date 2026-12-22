@@ -103,6 +103,9 @@ function META:ApplyReplacement()
 		node.transform:SetRotation(entry.Rotation)
 		node.transform:SetScale(entry.Scale)
 		node.model:SetModelPath(entry.Path)
+		-- the material is the stand in's: the model that takes its place has its own, which changes of a material
+		-- without one picked would be drawn in place of
+		node.model:SetMaterialConfig(nil)
 		prefab.Unsuppress()
 	end
 end
