@@ -72,6 +72,9 @@ T.Test2D("a tree with one root can show it as a header with what is under it at 
 	T(guides.level)["=="](1)
 	T(guides.continuations[1])["=="](true)
 	T(guides.continuations[2])["=="](nil)
+	-- only the rows right under the header have a line up to it
+	T(tree:get_guide_meta(tree._row_infos.a.meta).joined)["=="](true)
+	T(guides.joined)["=="](false)
 	-- with a second root it is a tree as usual
 	items[2] = {Key = "other", Text = "other"}
 	tree:SetItems(items)

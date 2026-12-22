@@ -82,6 +82,8 @@ function META:get_guide_meta(meta)
 		is_last = meta.is_last,
 		parent_key = meta.parent_key,
 		continuations = continuations,
+		-- the rows right under the header have a line up to it
+		joined = meta.level == 1,
 	}
 end
 
@@ -1024,7 +1026,9 @@ function META:materialize_row(row_info)
 			self:make_toggle_placeholder(guide_meta)
 	end
 
-	if node.Icon then
+	if self:is_header(node) then
+		row_children[#row_children + 1] = self:make_header_icon(node, path, key, has_children)
+	elseif node.Icon then
 		row_children[#row_children + 1] = self:make_icon(node, path, key)
 	end
 
@@ -1456,6 +1460,60 @@ do
 					)
 
 					if dimmed then render2d.PopAlphaMultiplier() end
+				end,
+			},
+		}
+	end
+
+	-- the header root's icon sits in the column the toggles under it are in, with a line from it down to them
+	function META:make_header_icon(node, path, key, has_children)
+		local tree = self
+		local icon_size = theme.active:GetSize("icon")
+		local toggle_size = self:GetToggleSize()
+		return Panel.New{
+			IsInternal = true,
+			Name = "TreeHeaderIcon",
+			transform = {Size = Vec2(math.max(toggle_size, icon_size), toggle_size)},
+			mouse_input = {IgnoreMouseInput = true},
+			style = true,
+			visual = {
+				OnDraw = function(self)
+					local size = self.Owner.transform:GetSize()
+					local line = theme.active:GetSize("line")
+					local center_x = math.floor(toggle_size / 2)
+					local center_y = math.floor(size.y / 2)
+					local line_top = center_y
+					local name = node.Icon
+
+					if type(name) == "function" then name = name(node, true) end
+
+					if name then
+						local x = center_x - math.floor(icon_size / 2)
+						local y = center_y - math.floor(icon_size / 2)
+						render2d.PushMatrix(x, y)
+						theme.active:DrawIcon(
+							name,
+							Vec2(icon_size, icon_size),
+							{
+								color = theme.active:ResolveColor(node.IconColor or self.Owner.style:GetResolvedForegroundColor(), "text"),
+							}
+						)
+						render2d.PopMatrix()
+						line_top = y + icon_size + line
+					end
+
+					if has_children and line_top < size.y then
+						render2d.DrawShape{
+							x = 0,
+							y = 0,
+							w = size.x,
+							h = size.y,
+							color = theme.active:GetColor(tree.LineColor or "border"),
+							texture = false,
+							int = true,
+							layers = {{x = center_x, y = line_top, w = line, h = size.y - line_top}},
+						}
+					end
 				end,
 			},
 		}

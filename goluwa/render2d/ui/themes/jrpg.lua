@@ -735,7 +735,8 @@ function JRPGTheme:DrawTreeGuideLines(size, meta, opts)
 		end
 	end
 
-	if meta.level > 0 then
+	-- joined: a row at the left edge under a header root has a line up to it
+	if meta.level > 0 or meta.joined then
 		render2d.DrawShape{
 			x = center_x,
 			y = 0,
