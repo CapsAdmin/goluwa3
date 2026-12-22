@@ -943,6 +943,13 @@ function META:expand_to_key(nodes, parent_path, target_key)
 	return false
 end
 
+-- a node is dimmed when the tree's owner says so or when the node does (IsDimmed(node), asked at every draw)
+function META:is_dimmed(node, path, key)
+	if self.OnIsNodeDimmed(node, path, key) then return true end
+
+	return node.IsDimmed ~= nil and node.IsDimmed(node) ~= nil
+end
+
 function META:materialize_row(row_info)
 	local tree = self
 	local node = row_info.node
@@ -979,9 +986,25 @@ function META:materialize_row(row_info)
 		if custom_panel then row_children[#row_children + 1] = custom_panel end
 	end
 
+	-- a small icon after the label that says something about the node's state: Mark(node) gives its name (and
+	-- colour) at every draw, nil for none
+	if node.Mark then
+		row_children[#row_children + 1] = self:make_mark(node, path, key)
+	end
+
 	local row = Panel.New{
 		IsInternal = true,
 		Name = "TreeRowBody",
+		-- Tooltip on a node is text or a function(node) that gives it when the row is hovered, nil for none
+		Tooltip = node.Tooltip and
+			(
+				type(node.Tooltip) == "function" and
+				function()
+					return node.Tooltip(node)
+				end or
+				node.Tooltip
+			) or
+			nil,
 		transform = true,
 		layout = {
 			Direction = "x",
@@ -1314,7 +1337,7 @@ do
 					theme.active:Draw(self.Owner)
 
 					if row_info.text and row_info.text:IsValid() then
-						row_info.text.visual:SetDrawAlpha(tree.OnIsNodeDimmed(node, path, key) and DIMMED_ALPHA or 1)
+						row_info.text.visual:SetDrawAlpha(tree:is_dimmed(node, path, key) and DIMMED_ALPHA or 1)
 					end
 				end,
 			},
@@ -1368,7 +1391,7 @@ do
 						name = name(node, tree:is_expanded(node, path, key, tree:has_children(node, path)))
 					end
 
-					local dimmed = tree.OnIsNodeDimmed(node, path, key)
+					local dimmed = tree:is_dimmed(node, path, key)
 
 					if dimmed then render2d.PushAlphaMultiplier(DIMMED_ALPHA) end
 
@@ -1381,6 +1404,37 @@ do
 					)
 
 					if dimmed then render2d.PopAlphaMultiplier() end
+				end,
+			},
+		}
+	end
+
+	function META:make_mark(node, path, key)
+		local size = theme.active:GetSize("icon")
+		return Panel.New{
+			IsInternal = true,
+			Name = "TreeMark",
+			transform = {Size = Vec2(size, size)},
+			layout = {
+				SelfAlignmentY = "center",
+				GrowWidth = 0,
+				FitWidth = false,
+			},
+			mouse_input = {IgnoreMouseInput = true},
+			style = true,
+			visual = {
+				OnDraw = function(self)
+					local name, color = node.Mark(node)
+
+					if not name then return end
+
+					render2d.PushAlphaMultiplier(DIMMED_ALPHA)
+					theme.active:DrawIcon(
+						name,
+						self.Owner.transform:GetSize(),
+						{color = theme.active:ResolveColor(color or self.Owner.style:GetResolvedForegroundColor(), "text")}
+					)
+					render2d.PopAlphaMultiplier()
 				end,
 			},
 		}

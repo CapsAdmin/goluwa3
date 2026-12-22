@@ -81,3 +81,10 @@ Mouse input is driven by pointers (`components/mouse_input.lua`): each root pane
 ## Gallery and tests
 
 The gallery (`luajit glw --2d --background --exit-on-error lua "import('addons/ui_gallery/lua/gallery_browser.lua')()"`) is the showcase: each file in `addons/ui_gallery/lua/gallery/` returns `{Name, Section, Order, View}`; build pages from `gallery_kit.lua` and spacing tokens only. `test/tests/panel/gallery.lua` builds every page in every theme; `test/tests/panel/construction.lua` covers the construction pipeline. To drive the UI like a user, see [mcp.md](mcp.md).
+
+## What a row of the entity tree shows
+
+- An entity's row has the icon and colour of the component that says most about it (`ENTITY_ICON_ORDER` in `goluwa/render2d/ui/widgets/entity_tree.lua`). The icon and colour per component type are in `component_icons` there; a component template can say its own with `Icon` and `IconColor`. Colours are theme colour names by family: geometry blue, lights yellow, sound green, effects brown, behaviour purple, plain nodes `text_disabled`.
+- An entity with nothing but a transform is a folder when it has children. An entity whose model is on a child sets the stored entity property `Kind = "model"` (any component type name) and gets that type's icon; the pac3 converter does this for model parts.
+- A hidden entity's row is dimmed. The one that is hidden itself also has a crossed eye after its name; one hidden only by something above it does not. Hovering the row says why, from `visibility:GetReasonsHidden()`. All three are read at draw time, so the tree is not rebuilt when visibility changes.
+- The base tree takes these per node: `IsDimmed(node)`, `Mark(node)` → icon name and colour, `Tooltip` (text or `function(node)`).

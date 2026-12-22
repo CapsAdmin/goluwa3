@@ -63,3 +63,31 @@ T.Test3D("Entity tree lists the material of a shape under it", function()
 	tree:Remove()
 	root:Remove()
 end)
+
+T.Test2D("Entity tree rows say what an entity is and whether it is hidden", function()
+	local root = Entity.New{Name = "tree_look_root", transform = {}}
+	local folder = Entity.New{Name = "folder", Parent = root, transform = {}, visibility = {}}
+	local sound = Entity.New{Name = "sound", Parent = folder, transform = {}, sound_emitter = {}}
+	local part = Entity.New{Name = "part", Kind = "model", Parent = folder, transform = {}}
+	local tree = EntityTree{RootEntities = {root}}
+	tree:ExpandToEntity(sound)
+	tree:Refresh(true)
+	local folder_node = tree:GetItems()[1].Children[1]
+	local sound_node, part_node = folder_node.Children[1], folder_node.Children[2]
+	T(folder_node.Icon)["=="]("folder")
+	T(sound_node.Icon)["=="]("sound")
+	T(sound_node.IconColor)["=="]("green")
+	-- an entity whose model is on a child says it is a model
+	T(part_node.Icon)["=="]("cube")
+	T(folder_node.IsDimmed(folder_node))["=="](nil)
+	folder.visibility:AddHider("test")
+	-- the hidden one is dimmed and marked, what is under it only dimmed, and both say why
+	T(folder_node.IsDimmed(folder_node))["=="]("self")
+	T(folder_node.Mark(folder_node))["=="]("eye_off")
+	T(folder_node.Tooltip(folder_node))["=="]("hidden: test")
+	T(sound_node.IsDimmed(sound_node))["=="]("parent")
+	T(sound_node.Mark(sound_node))["=="](nil)
+	T(sound_node.Tooltip(sound_node))["=="]("hidden with folder: test")
+	tree:Remove()
+	root:Remove()
+end)

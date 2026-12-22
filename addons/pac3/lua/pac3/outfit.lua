@@ -926,6 +926,8 @@ local function add_model(state, child, node, model_guid)
 	local part = child.self
 	local guid, name, record, values = node.guid, node.name, node.record, node.values
 	local proxied, offset_proxies = node.proxied, node.offset_proxies
+	-- the part's node holds the model on a child: lists show the node as a model
+	record.properties.Kind = "model"
 	-- children of a model part are placed from where its model is drawn: past the offsets, before the scale
 	local frame = guid
 

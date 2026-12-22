@@ -9,6 +9,18 @@ function BaseEntity:__tostring2()
 end
 
 objects.ParentingTemplate(BaseEntity)
+BaseEntity:StartStorable()
+-- what the entity is, for lists that show it, when its own components do not say: the name of a component type
+-- ("model" for an entity whose model is on a child). Nothing else reads it
+BaseEntity:GetSet("Kind", "")
+BaseEntity:EndStorable()
+
+-- a template with stored properties of its own does not get those of every object (Name, Description): an
+-- entity has both
+for i, info in ipairs(objects.GetStorableVariables(objects.base_metatable)) do
+	list.insert(BaseEntity.storable_variables, i, info)
+end
+
 BaseEntity:GetSet("Transient", nil, {type = "boolean"})
 
 function BaseEntity:GetTransient()

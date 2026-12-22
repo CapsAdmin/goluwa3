@@ -6,35 +6,46 @@ local META = Panel:CreateTemplate("entity_tree")
 local Entity = import("goluwa/entities/entity.lua")
 META.Base = import("goluwa/render2d/ui/widgets/tree.lua")
 META.debug = false
+-- what a component looks like in the tree: {icon, colour}. Colours are by family, so a row says what it is at
+-- a glance: geometry blue, lights yellow, sound green, effects brown, behaviour purple. A component can say its
+-- own with Icon and IconColor on its template, and so can the component a script defines
 local component_icons = {
-	transform = "move",
-	network = "world",
-	model = "cube",
-	visual = "cube",
-	visual_primitive = "cube",
-	static_mesh = "cube",
-	static_world = "cube",
-	brush = "cube",
-	displacement = "cube",
-	decal = "image",
-	prefab = "layers",
-	script = "code",
-	light = "light",
-	light_point = "light",
-	light_spot = "light",
-	source_light = "light",
-	light_sun = "sun",
-	light_directional = "sun",
-	atmosphere_controller = "sun",
-	water_volume = "water",
-	fluid_volume = "water",
-	particle_emitter = "sparkle",
-	particle_emitter_gpu = "sparkle",
-	particle_emitter_cpu = "sparkle",
-	spawn_point = "spawn",
-	rigid_body = "physics",
-	animator = "play",
-	visibility_group = "eye",
+	transform = {"move"},
+	network = {"world"},
+	model = {"cube", "blue"},
+	visual = {"cube", "blue"},
+	visual_primitive = {"cube", "blue"},
+	static_mesh = {"cube", "blue"},
+	static_world = {"cube", "blue"},
+	brush = {"cube", "blue"},
+	displacement = {"cube", "blue"},
+	terrain = {"cube", "blue"},
+	decal = {"image", "brown"},
+	prefab = {"layers", "prefab"},
+	script = {"code", "purple"},
+	light = {"light", "yellow"},
+	light_point = {"light", "yellow"},
+	light_spot = {"light", "yellow"},
+	source_light = {"light", "yellow"},
+	light_sun = {"sun", "yellow"},
+	light_directional = {"sun", "yellow"},
+	atmosphere_controller = {"sun", "yellow"},
+	water_volume = {"water", "blue"},
+	fluid_volume = {"water", "blue"},
+	particle_emitter = {"sparkle", "brown"},
+	particle_emitter_gpu = {"sparkle", "brown"},
+	particle_emitter_cpu = {"sparkle", "brown"},
+	sprite = {"star", "brown"},
+	sound_emitter = {"sound", "green"},
+	spawn_point = {"spawn"},
+	rigid_body = {"physics", "brown"},
+	animator = {"play", "purple"},
+	look_at = {"target", "purple"},
+	spring_follow = {"spring", "purple"},
+	bone_follow = {"bone", "purple"},
+	bone_merge = {"bone", "purple"},
+	bone_pose = {"bone", "purple"},
+	visibility_group = {"eye"},
 }
 local ENTITY_ICON_ORDER = {
 	"prefab",
@@ -49,6 +60,8 @@ local ENTITY_ICON_ORDER = {
 	"fluid_volume",
 	"particle_emitter_gpu",
 	"particle_emitter_cpu",
+	"sprite",
+	"sound_emitter",
 	"model",
 	"visual",
 	"visual_primitive",
@@ -58,28 +71,112 @@ local ENTITY_ICON_ORDER = {
 	"decal",
 	"animator",
 	"rigid_body",
-	"script",
+	"spring_follow",
+	"look_at",
 }
 
+-- the icon and colour of a component type
 function META.GetComponentIcon(name)
-	return component_icons[name]
+	local meta = Entity.GetValidComponents()[name]
+
+	if meta and meta.Icon then return meta.Icon, meta.IconColor end
+
+	local style = component_icons[name] or component_icons[tostring(name):match("^([^:]+)")]
+
+	if style then return style[1], style[2] end
 end
 
+-- the icon and colour of an entity: those of the component that says most about what it is
 local function get_entity_icon(entity)
 	if entity == Entity.World then return "world" end
 
 	if entity == Panel.World then return "layout" end
 
 	for _, name in ipairs(ENTITY_ICON_ORDER) do
-		if entity:HasComponent(name) then return component_icons[name] end
+		if entity:HasComponent(name) then return META.GetComponentIcon(name) end
+	end
+
+	-- one that says what it is when its own components do not (its model is on a child)
+	local kind = entity.GetKind and entity:GetKind() or ""
+
+	if kind ~= "" then
+		local icon, color = META.GetComponentIcon(kind)
+
+		if icon then return icon, color end
 	end
 
 	if entity.transform and entity.transform.Is2D then return "layout" end
 
-	return "entity"
+	-- one with nothing of its own that holds others is a folder, whatever scripts it has
+	if entity:HasChildren() then return "folder", "text_disabled" end
+
+	-- one that only has scripts looks like what its first script says it is
+	local script = entity.script
+
+	if script then
+		local meta = script.class and script.class.meta
+
+		if meta and meta.Icon then return meta.Icon, meta.IconColor or "purple" end
+
+		return META.GetComponentIcon("script")
+	end
+
+	return "entity", "text_disabled"
 end
 
-local function get_entity_label(entity)
+-- why an entity is not shown, read when a row is drawn so the tree follows it without being rebuilt: "self"
+-- when it is hidden itself, "parent" when something above it is
+local function get_hidden(node)
+	local entity = node.Entity
+
+	if not entity or not entity:IsValid() or not entity.visibility_hidden then return nil end
+
+	if entity.visibility and entity.visibility:IsSelfHidden() then return "self" end
+
+	return "parent"
+end
+
+local get_entity_label
+
+-- says why a hidden entity is hidden, itself first and then each thing above it that hides it
+local function get_hidden_tooltip(node)
+	if not get_hidden(node) then return nil end
+
+	local entity = node.Entity
+	local reasons = entity.visibility and entity.visibility:GetReasonsHidden()
+	local lines = {}
+
+	for _, other in ipairs{entity, unpack(entity:GetParentList())} do
+		local reason = reasons and reasons[other]
+
+		if not reason and other ~= entity and other.visibility and other.visibility:IsSelfHidden() then
+			reason = other.visibility:GetReasonsHidden()[other]
+		end
+
+		if reason then
+			lines[#lines + 1] = (
+					other == entity and
+					"hidden"
+					or
+					("hidden with " .. get_entity_label(other))
+				) .. ": " .. (
+					reason ~= "" and
+					reason or
+					"invisible"
+				)
+		end
+	end
+
+	if not lines[1] then return "hidden with something above it" end
+
+	return table.concat(lines, "\n")
+end
+
+local function get_hidden_mark(node)
+	if get_hidden(node) == "self" then return "eye_off" end
+end
+
+function get_entity_label(entity)
 	local name = entity:GetName()
 	local key = entity:GetKey()
 	local base = name ~= "" and name or (key ~= "" and key or entity.Type or "entity")
@@ -280,15 +377,15 @@ function build_entity_node(entity, expanded_keys, filter_callback, show_virtual,
 		Entity = entity,
 		Key = guid,
 		Text = get_entity_label(entity),
-		Icon = get_entity_icon(entity),
 		HasChildren = has_children,
 		Children = children,
 		SharedInstance = entity.prefab_owner ~= nil,
+		-- a hidden entity is dimmed, and marked when it is the one that is hidden
+		IsDimmed = get_hidden,
+		Mark = get_hidden_mark,
+		Tooltip = get_hidden_tooltip,
 	}
-
-	if entity.prefab and entity.prefab.definition then
-		node.IconColor = "prefab"
-	end
+	node.Icon, node.IconColor = get_entity_icon(entity)
 
 	return node
 end
@@ -1196,7 +1293,8 @@ function META:build_nearby_node()
 				Entity = entity,
 				Key = "nearby/" .. entity:GetGUID(),
 				Text = string.format("%s  (%.1f m)", get_entity_label(entity), info.distance),
-				Icon = get_entity_icon(entity),
+				Icon = (get_entity_icon(entity)),
+				IconColor = select(2, get_entity_icon(entity)),
 				HasChildren = false,
 				Children = {},
 			}
