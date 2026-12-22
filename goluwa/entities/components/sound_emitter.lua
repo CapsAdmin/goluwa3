@@ -24,6 +24,8 @@ SoundEmitter:GetSet("Loop", false)
 -- a new play leaves the last one playing
 SoundEmitter:GetSet("Overlap", false)
 SoundEmitter:GetSet("WhenHidden", "stop", {enums = {"stop", "pause", "keep"}})
+-- what starts it: its entity being shown, or only something that tells it to play (SoundEmitter:Play)
+SoundEmitter:GetSet("Trigger", "shown", {enums = {"shown", "call"}})
 SoundEmitter:EndStorable()
 local REFERENCE_DISTANCE = 2
 
@@ -144,7 +146,7 @@ function SoundEmitter:OnLateUpdate()
 		self.shown = shown
 
 		if shown then
-			self:Play()
+			if self.Trigger == "shown" then self:Play() end
 		elseif self.current then
 			if self.WhenHidden == "pause" then
 				self.current:Pause()

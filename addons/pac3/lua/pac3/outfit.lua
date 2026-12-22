@@ -1660,10 +1660,15 @@ local function add_node(state, child, frame_guid, model_guid, default_bone)
 		end
 	end
 
-	-- a sound is played by a sound emitter when the part is shown. Those played at every footstep are not
-	if SOUND_CLASSES[class] and state.off_count == 0 and not part.PlayOnFootstep then
+	-- a sound is played by a sound emitter when the part is shown, or at every footstep of the wearer
+	if SOUND_CLASSES[class] and state.off_count == 0 then
 		local sound, limits = get_sound(state, part)
 		record.components.sound_emitter = sound
+
+		if sound and part.PlayOnFootstep then
+			sound.Trigger = "call"
+			record.components.footsteps = {}
+		end
 
 		if sound and (proxied.pitch or proxied.volume) then
 			values.SoundLimits = limits
@@ -1736,6 +1741,7 @@ function add_children(state, node, frame_guid, model_guid, default_bone)
 		else
 			if class == "entity" then
 				state.hide_owner = state.hide_owner or part.Alpha == 0 or part.HideEntity == true
+				state.mute_footsteps = state.mute_footsteps or part.MuteFootsteps == true
 
 				-- the wearer is drawn with the entity part's material, colour and brightness, as a model part is
 				if state.off_count == 0 and not state.owner_visual then
@@ -2004,6 +2010,8 @@ function pac_outfit.ToRecords(data, options)
 		Models = state.models,
 		HideOwner = state.hide_owner == true,
 		OwnerModel = state.owner_model,
+		-- the wearer's own footstep sounds are not played
+		MuteFootsteps = state.mute_footsteps == true,
 		-- what the wearer's model is drawn with: {MaterialOverridePath, Tint} of a visual, nil when as it is
 		OwnerVisual = state.owner_visual,
 		OwnerSize = state.owner_size,

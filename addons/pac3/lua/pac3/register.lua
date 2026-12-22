@@ -44,6 +44,8 @@ function outfit_pac.Register(name, data, options)
 		model.components.model[key] = value
 	end
 
+	if info.MuteFootsteps then model.components.footsteps = {Mute = true} end
+
 	-- an outfit that hides the player keeps the model for its bones and does not draw it
 	if info.HideOwner then model.components.model.Visible = false end
 

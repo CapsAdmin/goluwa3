@@ -1,11 +1,15 @@
 local event = import("goluwa/event.lua")
 local sounds = import("lua/sounds.lua")
 local sound_profiles = import("lua/sound_profiles.lua")
+local footsteps = import("lua/components/footsteps.lua")
 local LOUD_SPEED = 3
 local QUIET = 0.15
 
 event.AddListener("Impact", "footsteps", function(info)
 	if not info.Foot then return end
+
+	-- an outfit can play sounds of its own at a step and silence the step's
+	if footsteps.Step(info.Entity) then return end
 
 	local voice = info.Entity.npc_sounds
 
