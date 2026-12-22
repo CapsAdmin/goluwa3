@@ -536,6 +536,15 @@ local MATERIAL_GLSL = [[
 						if (!DisplayReferred) unlit_emission *= effect_exposure_gain(lighting_data.exposure_compensation_tex, color_model.ExposureCompensation);
 
 						t.additive_emission = unlit_emission + overlay_emissive * alpha * (VertexTint ? in_vertex_color.a : 1.0) * get_pre_exposure();
+
+						// the empty corners of a glow would take most of the fragment pool when it is drawn large
+						if (all(t.additive_emission <= float3(0.0))) {
+							set_color(float4(0.0));
+							set_motion(float4(0.0));
+							set_additive(float4(0.0));
+							set_modulate(float4(1.0));
+							return false;
+						}
 					}
 
 					if (VertexTint && !Additive) {
