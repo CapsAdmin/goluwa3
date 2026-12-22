@@ -714,6 +714,9 @@ local Editor = react.Component(
 
 				function h.set_selected_target(target)
 					target = h.resolve_target(target)
+					-- what was just added to a prefab belongs to it only once that is written back, and only then is it
+					-- listed in the tree of the prefab being edited and are its edits written back too
+					prefab.Flush()
 
 					if not f.transient and target:IsRuntime() then h.set_transient(true) end
 
@@ -820,16 +823,15 @@ local Editor = react.Component(
 					return entity
 				end
 
+				-- it goes at the origin of the entity it is put under, and in front of the camera directly under the
+				-- world, as a part does
 				function h.add_child_entity(entity, parent_entity, owner, name)
-					local world_position = get_spawn_position()
 					entity:SetParent(parent_entity)
 
 					if owner then entity:SetOwnedBy(owner) end
 
-					if parent_entity.transform then
-						entity.transform:SetPosition(parent_entity.transform:GetWorldMatrixInverse():TransformVector(world_position))
-					else
-						entity.transform:SetPosition(world_position)
+					if parent_entity == Entity.World or not parent_entity.transform then
+						entity.transform:SetPosition(get_spawn_position())
 					end
 
 					editor_history.RecordCreate("create " .. name, entity)
