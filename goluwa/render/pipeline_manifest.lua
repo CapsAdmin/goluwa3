@@ -7,6 +7,12 @@ pipeline_manifest.entries = pipeline_manifest.entries or {}
 pipeline_manifest.session = pipeline_manifest.session or {}
 local path
 local dirty = false
+local encoded = {}
+
+local function set_dirty(name)
+	encoded[name] = nil
+	dirty = true
+end
 
 local function get_entry(name)
 	local entry = pipeline_manifest.entries[name]
@@ -24,14 +30,40 @@ function pipeline_manifest.Load(file_path)
 	local data = fs.read_file(path)
 	pipeline_manifest.entries = data and codec.Decode("luadata", data) or {}
 	pipeline_manifest.session = {}
+	encoded = {}
 	dirty = false
+end
+
+-- encoding thousands of entries takes longer than a frame, so it can be done a bit at a time before Save; returns
+-- true when nothing is left to encode
+function pipeline_manifest.Encode(seconds)
+	if not dirty then return true end
+
+	local stop = system.GetTime() + seconds
+
+	for name, entry in pairs(pipeline_manifest.entries) do
+		if not encoded[name] then
+			encoded[name] = codec.Encode("luadata", {[name] = entry})
+
+			if system.GetTime() > stop then return false end
+		end
+	end
+
+	return true
 end
 
 function pipeline_manifest.Save()
 	if not dirty or not path then return end
 
+	pipeline_manifest.Encode(math.huge)
 	dirty = false
-	local data = codec.Encode("luadata", pipeline_manifest.entries)
+	local lines = {}
+
+	for _, text in pairs(encoded) do
+		lines[#lines + 1] = text
+	end
+
+	local data = table.concat(lines, "\n")
 
 	if jit.os == "Windows" then
 		assert(fs.write_file(path, data))
@@ -59,17 +91,17 @@ function pipeline_manifest.Record(kind, name, shaders, milliseconds)
 	entry.last_milliseconds = milliseconds
 	entry.cold_milliseconds = math.max(entry.cold_milliseconds or 0, milliseconds)
 	pipeline_manifest.session[name] = true
-	dirty = true
+	set_dirty(name)
 end
 
 function pipeline_manifest.SetRecipe(name, recipe)
 	get_entry(name).recipe = recipe
-	dirty = true
+	set_dirty(name)
 end
 
 function pipeline_manifest.Remove(name)
 	pipeline_manifest.entries[name] = nil
-	dirty = true
+	set_dirty(name)
 end
 
 function pipeline_manifest.IsCompiledThisSession(name)

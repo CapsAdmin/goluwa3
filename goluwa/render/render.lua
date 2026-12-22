@@ -248,6 +248,7 @@ function render.Shutdown()
 end
 
 local MANIFEST_SAVE_SECONDS = 5
+local MANIFEST_ENCODE_SECONDS = 0.0005
 
 local function start_saving_pipeline_manifest()
 	local saved_time = system.GetTime()
@@ -255,7 +256,12 @@ local function start_saving_pipeline_manifest()
 	event.AddListener("Update", "save_pipeline_manifest", function()
 		local time = system.GetTime()
 
-		if time - saved_time < MANIFEST_SAVE_SECONDS then return end
+		if
+			time - saved_time < MANIFEST_SAVE_SECONDS or
+			not pipeline_manifest.Encode(MANIFEST_ENCODE_SECONDS)
+		then
+			return
+		end
 
 		saved_time = time
 		pipeline_manifest.Save()
