@@ -5,6 +5,9 @@ local track = import("goluwa/math/track.lua")
 local sprites = import("goluwa/render3d/vfx/sprites.lua")
 local vfx = import("goluwa/render3d/vfx/vfx.lua")
 local emitter_data = import("goluwa/render3d/vfx/emitter_data.lua")
+local data_files = import("goluwa/data_files.lua")
+local ribbons = import("goluwa/render3d/vfx/blade_ribbons.lua")
+local screen_fields = import("goluwa/render3d/post/screen_fields.lua")
 local system = import("goluwa/system.lua")
 local clips = {}
 local definitions = {}
@@ -16,6 +19,13 @@ clips.Scripts = {}
 
 function clips.RegisterScript(name, script)
 	clips.Scripts[name] = script
+end
+
+clips.EventTypes = {}
+
+-- what an event with this key does: make(entry) returns the function that gets the clip's params
+function clips.RegisterEvent(key, make)
+	clips.EventTypes[key] = make
 end
 
 clips.RegisterScript("entity", {
@@ -66,6 +76,8 @@ end
 
 local EXPRESSION_KEYS = {
 	"Alpha",
+	"Length",
+	"Width",
 	"Radius",
 	"Brightness",
 	"Scale",
@@ -399,6 +411,202 @@ do
 	LAYERS.emitter = EMITTER
 end
 
+local function get_color(value, p)
+	if value == nil then return p.color end
+
+	if type(value) == "string" then return p[value] end
+
+	return value
+end
+
+do
+	local RIBBON = {}
+
+	function RIBBON.Setup(layer, p, state)
+		local config = table.shallow_copy(layer)
+		config.Color = get_color(layer.Color, p)
+		config.EndColor = layer.EndColor and get_color(layer.EndColor, p)
+		config.CoreColor = layer.CoreColor and get_color(layer.CoreColor, p) or nil
+		config.ExposureCompensation = layer.ExposureCompensation or vfx.exposure_compensation.trails
+
+		if layer.ScaleBy then config.Strength = config.Strength * p[layer.ScaleBy] end
+
+		state.ribbon = ribbons.Acquire(config)
+		state.from, state.to = unpack(layer.Reach or {0, 1})
+		state.base, state.tip = Vec3(), Vec3()
+	end
+
+	function RIBBON.Update(layer, p, v, state)
+		if v.release < 1 then
+			if not state.finished then
+				state.finished = true
+				state.ribbon:Finish()
+			end
+
+			return
+		end
+
+		local base, tip = p.base, p.tip
+		local dx, dy, dz = tip.x - base.x, tip.y - base.y, tip.z - base.z
+		state.base:Set(base.x + dx * state.from, base.y + dy * state.from, base.z + dz * state.from)
+		state.tip:Set(base.x + dx * state.to, base.y + dy * state.to, base.z + dz * state.to)
+		state.ribbon:Push(state.base, state.tip, p.center, layer.Alpha and get(layer.Alpha, p, v) or 1)
+	end
+
+	function RIBBON.Remove(layer, p, state)
+		if not state.finished then state.ribbon:Finish() end
+	end
+
+	LAYERS.blade_ribbon = RIBBON
+end
+
+do
+	local STREAK = {}
+
+	function STREAK.Setup(layer, p, state)
+		state.batch = sprites.GetBatch(layer.Texture and vfx.GetTexture(layer.Texture), layer.Extra)
+		local color = get_color(layer.Color, p)
+		state.color = layer.Tint and
+			WHITE:GetLerped(layer.Tint, Color(color.r or color[1], color.g or color[2], color.b or color[3], 1)) or
+			color
+	end
+
+	function STREAK.Update(layer, p, v, state)
+		local alpha = get(layer.Alpha, p, v)
+
+		if alpha <= 0.002 then return end
+
+		local scale = layer.ScaleBy and p[layer.ScaleBy] or 1
+		local brightness = get(layer.Brightness, p, v)
+		local along, position, color = p[layer.Along], p.position, state.color
+		state.batch:AddStreak(
+			position.x,
+			position.y + (layer.Lift or 0),
+			position.z,
+			along.x,
+			along.y,
+			along.z,
+			get(layer.Length, p, v) * scale,
+			get(layer.Width, p, v) * scale,
+			(color.r or color[1]) * brightness,
+			(color.g or color[2]) * brightness,
+			(color.b or color[3]) * brightness,
+			alpha
+		)
+	end
+
+	function STREAK.Remove() end
+
+	LAYERS.streak = STREAK
+end
+
+-- a sweep of light in the frame of the clip: its plane holds forward and what Roll turns right into around it, the angle
+-- 0 is to the right and 90 forward. Cut lays it along the clip's cut instead, from 180 to 0 the way the blade went
+clips.RegisterEvent("Arc", function(entry)
+	local arc = entry.Arc
+	local count = arc.Count or 1
+	local jitter = arc.Jitter or {}
+	local offset = arc.Offset or {0, 0, 0}
+	local speed = arc.Speed
+	return function(p)
+		if entry.When and not p[entry.When] then return end
+
+		local size = (arc.ScaleBy and p[arc.ScaleBy] or 1)
+		local forward, right = p.forward, p.right
+		local cut = arc.Cut and p.cut
+
+		for i = 1, count do
+			local config = table.shallow_copy(arc)
+			local scale = size * (1 + math.randomf(-1, 1) * (jitter.Scale or 0))
+			local roll = math.rad(
+				(
+						arc.Roll or
+						0
+					) + (
+						arc.RollStep or
+						0
+					) * (
+						i - 1
+					) + math.randomf(-1, 1) * (
+						jitter.Roll or
+						0
+					)
+			)
+			local pitch = math.rad((arc.Pitch or 0) + math.randomf(-1, 1) * (jitter.Pitch or 0))
+			local shift = math.randomf(-1, 1) * (jitter.Angle or 0)
+
+			if cut then
+				roll = roll + math.atan2(cut.y, cut.x * right.x + cut.z * right.z)
+			end
+
+			local c, s = math.cos(roll), math.sin(roll)
+			local across = Vec3(right.x * c, s, right.z * c)
+			local normal = across:GetCross(forward)
+			local ahead = forward * math.cos(pitch) + normal * math.sin(pitch)
+			local spread = jitter.Offset or 0
+			local ox, oy, oz = offset[1] * size + math.randomf(-spread, spread),
+			offset[2] * size + math.randomf(-spread, spread),
+			offset[3] * size + math.randomf(-spread, spread)
+			local from = p[arc.At or "position"]
+			local position = Vec3(
+				from.x + right.x * ox + forward.x * oz,
+				from.y + oy + forward.y * oz,
+				from.z + right.z * ox + forward.z * oz
+			)
+			config.Color = get_color(arc.Color, p)
+			config.EndColor = arc.EndColor and get_color(arc.EndColor, p)
+			config.CoreColor = arc.CoreColor and get_color(arc.CoreColor, p) or nil
+			config.ExposureCompensation = arc.ExposureCompensation or vfx.exposure_compensation.trails
+			config.From = (arc.From or 170) + shift
+			config.To = (arc.To or 10) + shift
+			config.Delay = (
+					arc.Delay or
+					0
+				) + (
+					arc.DelayStep or
+					0
+				) * (
+					i - 1
+				) + math.random() * (
+					jitter.Delay or
+					0
+				)
+			config.Spread = (arc.Spread or 0) * size
+			local inner, outer = arc.Inner or 0.6, arc.Outer or 1
+			config.Inner = type(inner) == "table" and
+				{inner[1] * scale, inner[2] * scale} or
+				inner * scale
+			config.Outer = type(outer) == "table" and
+				{outer[1] * scale, outer[2] * scale} or
+				outer * scale
+
+			if speed then
+				config.Velocity = right * speed[1] + UP * speed[2] + forward * speed[3]
+			else
+				config.Velocity = nil
+			end
+
+			ribbons.Arc(config, position, across, ahead)
+		end
+	end
+end)
+
+clips.RegisterEvent("Field", function(entry)
+	return function(p)
+		if entry.When and not p[entry.When] then return end
+
+		local config = table.shallow_copy(entry.Field)
+		config.Position = p[entry.At or "position"]
+		local scale = entry.ScaleBy and p[entry.ScaleBy] or 1
+
+		for _, key in ipairs{"Ring", "Zoom", "Blur", "Aberration", "Haze"} do
+			if config[key] then config[key] = config[key] * scale end
+		end
+
+		screen_fields.Add(config)
+	end
+end)
+
 function clips.FollowEntity(p)
 	if p.entity:IsValid() then
 		local position = p.entity.transform:GetPosition()
@@ -414,9 +622,12 @@ end
 
 local function make_emitter_event(key, entry)
 	local count, direction, when, inputs_map = entry.Count, entry.Direction, entry.When, entry.Inputs
+	local at = entry.At or "position"
+	local get_count = type(count) == "string" and compile(count, "p")
 	return function(p)
 		if when and not p[when] then return end
 
+		local count = get_count and math.floor(get_count(p)) or count
 		local inputs
 
 		if inputs_map then
@@ -427,7 +638,7 @@ local function make_emitter_event(key, entry)
 			end
 		end
 
-		emitter_data.Burst(key, p.position, p[direction], count, inputs)
+		emitter_data.Burst(key, p[at], p[direction], count, inputs)
 	end
 end
 
@@ -490,7 +701,11 @@ function clips.Define(name, source)
 	end
 
 	for key, debris in pairs(definition.Debris or {}) do
-		vfx.DefineDebris(key, debris.Material, debris.Emitter)
+		vfx.DefineDebris(
+			key,
+			data_files.Realize(table.copy(debris.Material)),
+			data_files.Realize(table.copy(debris.Emitter))
+		)
 	end
 
 	for i, entry in ipairs(definition.Events or {}) do
@@ -511,6 +726,14 @@ function clips.Define(name, source)
 			entry = {entry[1], make_flash_event(entry)}
 		elseif entry.Call then
 			entry = {entry[1], resolve_script(entry.Call).Event}
+		else
+			for key, make in pairs(clips.EventTypes) do
+				if entry[key] then
+					entry = {entry[1], make(entry)}
+
+					break
+				end
+			end
 		end
 
 		events[i] = entry
