@@ -38,6 +38,24 @@ function META:OnClose()
 	self:Remove()
 end
 
+-- what the close button does, OnClose is called when the theme is done showing it
+function META:RequestClose()
+	if self._closing then return end
+
+	self._closing = true
+	-- nothing in it can be used anymore
+	local ignored = self.mouse_input:GetIgnoreMouseInput()
+	self.mouse_input:SetIgnoreMouseInput(true)
+
+	theme.active:OnWindowClosing(self, function()
+		if not self:IsValid() then return end
+
+		self._closing = false
+		self.mouse_input:SetIgnoreMouseInput(ignored)
+		self.OnClose(self)
+	end)
+end
+
 local function on_header_draw(header)
 	theme.active:Draw(header)
 end
@@ -83,7 +101,7 @@ local header_buttons = {
 	{Prop = "Pinnable", Icon = "pin", Action = "TogglePin"},
 	{Prop = "Minimizable", Icon = "minimize", Action = "Minimize"},
 	{Prop = "Maximizable", Icon = "maximize", Action = "ToggleMaximize"},
-	{Prop = "Closable", Icon = "close", Action = "OnClose"},
+	{Prop = "Closable", Icon = "close", Action = "RequestClose"},
 }
 
 function META.PropDefaults()
@@ -270,11 +288,16 @@ function META:IsMaximized()
 end
 
 function META:Minimize()
-	if self._minimized then return self end
+	if self._minimized or self._closing then return self end
 
 	self._minimized = true
-	self.visual:SetVisible(false)
 	Dock.GetInstance():AddItem(self, self.Title, restore_from_dock)
+
+	theme.active:OnWindowMinimized(self, function()
+		-- it can be restored before the theme is done
+		if self:IsValid() and self._minimized then self.visual:SetVisible(false) end
+	end)
+
 	return self
 end
 
@@ -291,7 +314,7 @@ function META:Restore()
 		Dock.GetInstance():RemoveItem(self)
 		self.visual:SetVisible(true)
 		self:BringToFront()
-		theme.active:OnWindowShown(self)
+		theme.active:OnWindowShown(self, true)
 	else
 		self.snappable:Unsnap()
 	end
@@ -305,10 +328,12 @@ function META:ToggleMaximize()
 	return self:Maximize()
 end
 
-function META:OnSnapChanged(zone)
+function META:OnSnapChanged(zone, old_position, old_size)
 	local icon = self._header_icons.maximize
 
 	if icon then icon:SetIcon(zone == "maximize" and "restore" or "maximize") end
+
+	if old_position then theme.active:OnWindowMoved(self, old_position, old_size) end
 end
 
 return META:Register()

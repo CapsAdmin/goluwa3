@@ -827,14 +827,15 @@ function META:OnDraw()
 
 		for i = visible_start, visible_stop do
 			local y = ly + (i - 1) * vertical_step + oy
+			local line = theme.active:GetDrawnLine(self.Owner, lines[i] or "")
 			local display_line = self.wrap_layout_info and
 				self.wrap_layout_info.display_lines and
 				self.wrap_layout_info.display_lines[i]
 
 			if display_line and display_line.justified then
-				font:DrawText(lines[i] or "", lx + ox, y, 0, nil, nil, display_line.extra_per_space)
+				font:DrawText(line, lx + ox, y, 0, nil, nil, display_line.extra_per_space)
 			else
-				font:DrawText(lines[i] or "", lx + ox, y, 0)
+				font:DrawText(line, lx + ox, y, 0)
 			end
 		end
 

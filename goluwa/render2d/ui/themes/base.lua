@@ -381,6 +381,14 @@ function BaseTheme:GetTextShadow(foreground)
 	return nil
 end
 
+-- the characters a line of a text panel is drawn with, only for looks. it is still measured and edited as it is
+function BaseTheme:GetDrawnLine(pnl, line)
+	return line
+end
+
+-- a panel did not accept what was done to it, like a number field a word or a disabled button a click
+function BaseTheme:OnRejected(pnl) end
+
 function BaseTheme:DrawRoundRect(x, y, w, h, radius, color, alpha_multiplier)
 	render2d.DrawShape{
 		x = x,
@@ -1850,7 +1858,7 @@ function BaseTheme:Draw(pnl)
 	elseif name == "clickable" then
 		return self:DrawButton(pnl.transform:GetTotalSize(), pnl:GetState(), pnl)
 	elseif name == "slider" then
-		return self:DrawSlider(pnl.transform:GetSize(), pnl:GetState())
+		return self:DrawSlider(pnl.transform:GetSize(), pnl:GetState(), pnl)
 	elseif name == "tab_bar" then
 		return self:DrawTabBar(pnl.transform:GetSize())
 	elseif name == "progress_bar" then
@@ -2072,8 +2080,22 @@ function BaseTheme:GetEmphasis(pnl)
 	return ROLE_EMPHASIS[pnl.ThemeName or pnl.Name] or 0
 end
 
--- a window was made or brought back from the dock
-function BaseTheme:OnWindowShown(window) end
+-- a window was made, or brought back from the dock when restored is true
+function BaseTheme:OnWindowShown(window, restored) end
+
+-- the user closes a window, done closes it. it can be called later, but always has to be. the window may still be there
+-- after it, if it is only hidden or did not want to close
+function BaseTheme:OnWindowClosing(window, done)
+	done()
+end
+
+-- a window went to the dock, done hides it and can be called later
+function BaseTheme:OnWindowMinimized(window, done)
+	done()
+end
+
+-- a window was maximized, snapped to a side or restored from that, and was at this position with this size before
+function BaseTheme:OnWindowMoved(window, position, size) end
 
 -- before a whole tree of panels is drawn, for what is the same for all of them
 function BaseTheme:OnDrawTree(root) end

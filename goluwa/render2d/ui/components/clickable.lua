@@ -16,8 +16,17 @@ function META:Initialize()
 	self:AddLocalListener("OnKeyInput", self.OnKeyInput)
 end
 
+local theme
+
 function META:OnMouseInput(button, press, pos)
-	if self.Disabled then return end
+	if self.Disabled then
+		if button == "button_1" and press then
+			theme = theme or import("goluwa/render2d/ui/theme.lua")
+			theme.active:OnRejected(self.Owner)
+		end
+
+		return
+	end
 
 	if button == "button_1" then
 		if press then

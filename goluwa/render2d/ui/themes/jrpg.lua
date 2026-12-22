@@ -4,6 +4,7 @@ local Rect = import("goluwa/structs/rect.lua")
 local Ang3 = import("goluwa/structs/ang3.lua")
 local render2d = import("goluwa/render2d/render2d.lua")
 local system = import("goluwa/system.lua")
+local utf8 = import("goluwa/string/utf8.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local objects = import("goluwa/objects/objects.lua")
 local BaseTheme = import("./base.lua")
@@ -243,6 +244,10 @@ function JRPGTheme:Initialize()
 	self.drawn_trees = 0
 	-- what Fade keeps of the panels it was asked for
 	self.fades = setmetatable({}, {__mode = "k"})
+	-- what is happening to panels right now, see Scramble, Glitch and DrawChange
+	self.scrambles = setmetatable({}, {__mode = "k"})
+	self.glitches = setmetatable({}, {__mode = "k"})
+	self.changes = setmetatable({}, {__mode = "k"})
 	self.GlowLineTexture = assets.GetTexture(
 		"textures/render/glow_line.lua",
 		{
@@ -270,9 +275,9 @@ function JRPGTheme:Initialize()
 			width = 512,
 			height = 256,
 			stops = {
-				{pos = 0.0, color = Color.FromHex("#070d1b")},
-				{pos = 0.6, color = Color.FromHex("#0e1a33")},
-				{pos = 1.0, color = Color.FromHex("#19305a")},
+				{pos = 0.0, color = Color.FromHex("#060b17")},
+				{pos = 0.6, color = Color.FromHex("#0b162b")},
+				{pos = 1.0, color = Color.FromHex("#14284b")},
 			},
 		}
 		self.MenuRowFade = render2d.CreateGradient{
@@ -713,7 +718,9 @@ do
 	local SOLID = 0.66
 	local BEND = 30
 	local BEND_WIDTH = 14
-	local COATING = 0.8
+	local COATING = 0.4
+	-- what is seen through the glass is darker
+	local GLASS_COLOR = Color(0.78, 0.78, 0.78, 1)
 
 	-- before anything of a panel is drawn. returns if what is behind it can be seen and how solid its own color is then
 	function JRPGTheme:PrepareGlass(w, h, reuse)
@@ -736,7 +743,7 @@ do
 				h = h,
 				shape = "chamfered",
 				border_radius = cuts,
-				color = WHITE,
+				color = GLASS_COLOR,
 				int = true,
 			},
 			BEND * settings.glass,
@@ -953,29 +960,137 @@ do
 		window.visual:SetOpacity(value)
 	end
 
-	-- a line of light that opens into the window
-	function JRPGTheme:OnWindowShown(window)
+	local function get_offset(window)
+		return window.transform:GetDrawPositionOffset()
+	end
+
+	local function set_offset(value, window)
+		window.transform:SetDrawPositionOffset(value)
+	end
+
+	local CLOSE_TIME = 0.2
+	local MINIMIZE_TIME = 0.26
+	local MOVE_TIME = 0.24
+	local DOCK_SCALE = Vec2(0.12, 0.04)
+
+	-- a new animation of a window takes over from the one that runs, from where it is
+	local function animate_window(window, scale, offset, opacity, time, interpolation, callback)
+		window.animation:Animate{
+			id = "window_scale",
+			get = get_draw_scale,
+			set = set_draw_scale,
+			to = scale,
+			time = time,
+			interpolation = interpolation,
+			callback = callback,
+		}
+		window.animation:Animate{
+			id = "window_offset",
+			get = get_offset,
+			set = set_offset,
+			to = offset,
+			time = time,
+			interpolation = interpolation,
+		}
+		window.animation:Animate{
+			id = "window_opacity",
+			get = get_opacity,
+			set = set_opacity,
+			to = opacity,
+			time = time,
+			interpolation = opacity == 1 and "outExpo" or "inCubic",
+		}
+	end
+
+	-- as it is when nothing happens to it. it can be shown again by something that knows nothing of the animations
+	local function reset_window(window)
+		window.jrpg_closing = nil
+
+		for _, id in ipairs{"window_scale", "window_offset", "window_opacity"} do
+			window.animation:StopAnimations(id)
+		end
+
+		window.transform:SetDrawScaleOffset(Vec2(1, 1))
+		window.transform:SetDrawPositionOffset(Vec2(0, 0))
+		window.visual:SetOpacity(1)
+	end
+
+	-- from the middle of the window to the middle of the bottom edge, where the dock is
+	local function get_dock_offset(window)
+		local transform = window.transform
+		local space = window:GetParent().transform:GetSize()
+		local center = transform:GetPosition() + transform:GetSize() / 2
+		return Vec2(space.x / 2, space.y) - center
+	end
+
+	-- a line of light that opens into the window, or the window comes up from the dock
+	function JRPGTheme:OnWindowShown(window, restored)
+		reset_window(window)
+
 		if settings.motion == "off" then return end
 
 		self.fades[window] = nil
-		window.transform:SetDrawScaleOffset(Vec2(0.92, 0.02))
+
+		if restored then
+			window.transform:SetDrawScaleOffset(DOCK_SCALE:Copy())
+			window.transform:SetDrawPositionOffset(get_dock_offset(window))
+		else
+			window.transform:SetDrawScaleOffset(Vec2(0.92, 0.02))
+		end
+
 		window.visual:SetOpacity(0.01)
+		animate_window(window, Vec2(1, 1), Vec2(0, 0), 1, OPEN_TIME, "outExpo")
+	end
+
+	-- like a screen that is turned off, the window falls together to a line of light that shrinks away to the middle
+	function JRPGTheme:OnWindowClosing(window, done)
+		if settings.motion == "off" then return done() end
+
+		window.jrpg_closing = true
+		window.animation:StopAnimations()
 		window.animation:Animate{
-			id = "window_shown_scale",
+			id = "window_scale",
 			get = get_draw_scale,
 			set = set_draw_scale,
-			to = Vec2(1, 1),
-			time = OPEN_TIME,
-			interpolation = "outExpo",
+			to = {Vec2(1, 0.012), Vec2(0.01, 0.006)},
+			time = CLOSE_TIME,
+			interpolation = "inOutSine",
+			callback = function()
+				done()
+
+				if window:IsValid() then reset_window(window) end
+			end,
 		}
-		window.animation:Animate{
-			id = "window_shown_opacity",
-			get = get_opacity,
-			set = set_opacity,
-			to = 1,
-			time = OPEN_TIME * 0.5,
-			interpolation = "outSine",
-		}
+	end
+
+	-- shrinks into the dock
+	function JRPGTheme:OnWindowMinimized(window, done)
+		if settings.motion == "off" then return done() end
+
+		animate_window(
+			window,
+			DOCK_SCALE:Copy(),
+			get_dock_offset(window),
+			0.01,
+			MINIMIZE_TIME,
+			"outCubic",
+			function()
+				done()
+				reset_window(window)
+			end
+		)
+	end
+
+	-- grows or shrinks from where it was, and the lights run around it when it is there
+	function JRPGTheme:OnWindowMoved(window, position, size)
+		if settings.motion == "off" then return end
+
+		local transform = window.transform
+		local new_size = transform:GetSize()
+		transform:SetDrawScaleOffset(Vec2(size.x / new_size.x, size.y / new_size.y))
+		transform:SetDrawPositionOffset(position + size / 2 - transform:GetPosition() - new_size / 2)
+		animate_window(window, Vec2(1, 1), Vec2(0, 0), 1, MOVE_TIME, "outCubic")
+		window.jrpg_front_time = system.GetUnscaledElapsedTime()
 	end
 
 	-- 0 to 1, how much a window is the one in front
@@ -1014,6 +1129,14 @@ do
 		local glass, solid = self:PrepareGlass(size.x, size.y, self:GetWindowRank(window) >= GLASS_RANK)
 		window.jrpg_solid = solid
 		self:UpdateLag(window)
+
+		-- the title is decoded when the window opens
+		if not window.jrpg_decoded then
+			window.jrpg_decoded = true
+
+			if window._title then self:Scramble(window._title, 0.5) end
+		end
+
 		self:DrawPlateShadow(
 			0,
 			0,
@@ -1050,9 +1173,9 @@ do
 			size.y,
 			cuts,
 			{
-				{color = Color.FromHex("#0a1428"), alpha = window and window.jrpg_solid or 1},
-				{color = accent, alpha = 0.10 + 0.24 * focus, texture = self.ButtonFadeOut},
-				{color = accent, alpha = 0.08 + 0.08 * focus, texture = self.FadeDown},
+				{color = Color.FromHex("#081020"), alpha = window and window.jrpg_solid or 1},
+				{color = accent, alpha = 0.05 + 0.13 * focus, texture = self.ButtonFadeOut},
+				{color = accent, alpha = 0.04 + 0.04 * focus, texture = self.FadeDown},
 			}
 		)
 	end
@@ -1063,7 +1186,7 @@ do
 		local gold = self:GetColor("gold")
 		local length = math.floor(w * (0.2 + 0.3 * focus))
 		render2d.SetTexture(nil)
-		set_color(self:GetColor("border"):GetLerped(focus * 0.6, self:GetColor("primary")), 1)
+		set_color(self:GetColor("border"):GetLerped(focus * 0.35, self:GetColor("primary")), 1)
 		render2d.DrawRect(1, -1, w - 2, 1)
 		set_color(gold, 0.5 + 0.5 * focus)
 		render2d.SetTexture(self.ButtonFadeOut)
@@ -1075,7 +1198,7 @@ do
 		if cycle and cycle < 0.5 and focus > 0.01 then
 			local x = w * cycle * 2
 			local half = math.min(60, x, w - x)
-			self:PushGlow(WHITE, focus)
+			self:PushGlow(WHITE, focus * 0.5)
 			self:DrawGlowLine(x - half, -0.5, x + half, -0.5, 9)
 			self:PopGlow()
 		end
@@ -1126,7 +1249,7 @@ do
 				w = w,
 				h = h,
 				color = accent,
-				alpha = i == 1 and 0.22 or 0.09,
+				alpha = i == 1 and 0.11 or 0.045,
 				texture = window.Ornament == "dial" and self.Dial or self.DotFade,
 				color_uv = {x = 1 - (w + x) / 320, y = 1 - (h + y) / 200, w = 1 - x / 320, h = 1 - y / 200},
 				int = true,
@@ -1146,7 +1269,7 @@ do
 			w = size.x - 2,
 			h = size.y - 1,
 			color = BLACK,
-			alpha = focus,
+			alpha = focus * 0.5,
 			texture = self.Dots,
 			color_uv = {
 				x = right - (size.x - 1) / tile,
@@ -1179,6 +1302,7 @@ do
 				},
 			}
 		)
+
 		if settings.decoration then
 			local focus = get_focus(self, window)
 			draw_dots(self, size, window, focus)
@@ -1265,9 +1389,24 @@ do
 			{{color = border:GetLerped(focus * 0.55, accent), outline_width = -1}}
 		)
 		self:PopLight()
-		draw_coated_border(self, window, w, h, cuts, 0.15 + 0.3 * focus)
+		draw_coated_border(self, window, w, h, cuts, 0.08 + 0.15 * focus)
 
 		if window then draw_handoff(self, window, w, h, cuts) end
+
+		-- a closing window gets brighter the flatter it is
+		if window and window.jrpg_closing then
+			local flat = 1 - window.transform:GetDrawScaleOffset().y
+			render2d.PushBlendPreset("additive")
+			self:DrawPlate(
+				0,
+				0,
+				w,
+				h,
+				cuts,
+				{{color = accent:GetLerped(flat * 0.6, WHITE), alpha = flat ^ 4 * 0.9}}
+			)
+			render2d.PopBlendMode()
+		end
 
 		-- the light of the opening window goes down over it once
 		if window then
@@ -1314,6 +1453,174 @@ do
 	end
 end
 
+local function button_cuts(size)
+	local cut = math.floor(math.min(size.y * 0.28, size.x * 0.28, 8))
+	return {cut, 0, cut, 0}, cut
+end
+
+do
+	local GLYPHS = "ABCDEFGHJKLNPRSTUVXYZ0123456789#/<>+="
+	-- about as wide as what they stand for
+	local SMALL_GLYPHS = "abcdeghknopqrsuvxyz"
+	local STEPS = 30
+
+	-- the same for the same numbers, so that a frame that is drawn twice looks the same
+	local function noise(a, b)
+		return math.sin(a * 12.9898 + b * 78.233) * 43758.5453 % 1
+	end
+
+	-- the characters of a text panel are random at first and fall in place from the left
+	function JRPGTheme:Scramble(text_panel, seconds)
+		if settings.motion == "off" then return end
+
+		self.scrambles[text_panel] = {time = system.GetUnscaledElapsedTime(), seconds = seconds}
+	end
+
+	function JRPGTheme:GetDrawnLine(pnl, line)
+		local scramble = self.scrambles[pnl]
+
+		if not scramble then return line end
+
+		local elapsed = system.GetUnscaledElapsedTime() - scramble.time
+
+		if elapsed >= scramble.seconds or pnl.text:GetEditable() then
+			self.scrambles[pnl] = nil
+			return line
+		end
+
+		local step = math.floor(elapsed * STEPS)
+		local characters = utf8.to_list(line)
+		local done = math.floor(elapsed / scramble.seconds * (#characters + 1))
+
+		for i = done + 1, #characters do
+			if characters[i] ~= " " then
+				local glyphs = characters[i]:find("%l") and SMALL_GLYPHS or GLYPHS
+				local index = math.floor(noise(step, i) * #glyphs) + 1
+				characters[i] = glyphs:sub(index, index)
+			end
+		end
+
+		return table.concat(characters)
+	end
+
+	local GLITCH_TIME = 0.35
+
+	local function scramble_texts(self, pnl)
+		if pnl.text then self:Scramble(pnl, GLITCH_TIME * 0.8) end
+
+		for _, child in ipairs(pnl:GetChildren()) do
+			scramble_texts(self, child)
+		end
+	end
+
+	function JRPGTheme:Glitch(pnl)
+		self.glitches[pnl] = system.GetUnscaledElapsedTime()
+		scramble_texts(self, pnl)
+	end
+
+	function JRPGTheme:OnRejected(pnl)
+		self:Glitch(pnl)
+	end
+
+	-- a red flash with torn strips of red and cyan
+	function JRPGTheme:DrawGlitch(size, pnl)
+		local start = self.glitches[pnl]
+
+		if not start then return end
+
+		local time = (system.GetUnscaledElapsedTime() - start) / GLITCH_TIME
+
+		if time >= 1 then
+			self.glitches[pnl] = nil
+			return
+		end
+
+		local w, h = size.x, size.y
+		local negative = self:GetColor("negative")
+		local left = settings.motion == "off" and 1 or 1 - time
+		local cuts = pnl.ThemeName == "clickable" and button_cuts(size) or 0
+		self:DrawPlate(
+			0,
+			0,
+			w,
+			h,
+			cuts,
+			{
+				{color = negative, alpha = 0.25 * left},
+				{color = negative, alpha = left, outline_width = -1},
+			}
+		)
+		render2d.SetTexture(nil)
+
+		if settings.motion ~= "full" then return end
+
+		local step = math.floor(time * GLITCH_TIME * STEPS)
+		local cyan = self:GetColor("primary")
+		render2d.PushBlendPreset("additive")
+
+		-- a small one is still readable
+		for i = 1, math.clamp(math.floor(w / 40), 2, 5) do
+			local strip = math.floor(1 + noise(step, i) * math.min(h * 0.2, 5))
+			local length = w * (0.15 + 0.5 * noise(step, i + 10))
+			local x = math.floor((w - length) * noise(step, i + 20))
+			local y = math.floor((h - strip) * noise(step, i + 30))
+			set_color(i % 2 == 0 and cyan or negative, 0.55 * left)
+			render2d.DrawRect(x, y, math.floor(length), strip)
+		end
+
+		render2d.PopBlendMode()
+	end
+end
+
+do
+	local CHANGE_TIME = 0.9
+
+	-- a field whose value changed since it was last drawn is gold for a moment, whoever changed it. a value that never
+	-- rests is only lit the first time, and one that changed while it was not on the screen is not
+	function JRPGTheme:DrawChange(size, pnl)
+		local now = system.GetUnscaledElapsedTime()
+		local value = pnl:GetValue()
+		local change = self.changes[pnl]
+
+		if not change then
+			self.changes[pnl] = {value = value, drawn = now, changed = -math.huge, lit = -math.huge}
+			return
+		end
+
+		local seen = now - change.drawn < 0.5
+		change.drawn = now
+
+		if value ~= change.value then
+			if seen and (now - change.changed > CHANGE_TIME or pnl:IsDragging()) then
+				change.lit = now
+			end
+
+			change.value = value
+			change.changed = now
+		end
+
+		local left = 1 - (now - change.lit) / CHANGE_TIME
+
+		if left <= 0 or settings.motion == "off" or pnl:IsEditing() then return end
+
+		local gold = self:GetColor("gold")
+		render2d.DrawShape{
+			x = 0,
+			y = 0,
+			w = size.x,
+			h = size.y,
+			color = gold,
+			alpha = 0.3 * left * left,
+			texture = self.ButtonFadeOut,
+			int = true,
+		}
+		-- the line under it shrinks away
+		render2d.SetTexture(nil)
+		set_color(gold, math.min(left * 2, 1))
+		render2d.DrawRect(0, size.y - 1, math.floor(size.x * left * left), 1)
+	end
+end
+
 function JRPGTheme:Draw(pnl)
 	local name = pnl.ThemeName or pnl.Name
 
@@ -1343,7 +1650,13 @@ function JRPGTheme:Draw(pnl)
 		return self:DrawCollapsibleHeader(pnl.transform:GetTotalSize(), pnl:GetState(), pnl)
 	end
 
-	return self.BaseClass.Draw(self, pnl)
+	self.BaseClass.Draw(self, pnl)
+
+	if pnl:GetState("theme_role") == "property_value" then
+		self:DrawChange(pnl.transform:GetTotalSize(), pnl)
+	end
+
+	self:DrawGlitch(pnl.transform:GetTotalSize(), pnl)
 end
 
 function JRPGTheme:DrawPost(pnl)
@@ -1816,11 +2129,6 @@ function JRPGTheme:DrawPressFlash(size, state, pnl, cuts, accent)
 	render2d.PopBlendMode()
 end
 
-local function button_cuts(size, state)
-	local cut = math.floor(math.min(size.y * 0.28, size.x * 0.28, 8))
-	return {cut, 0, cut, 0}, cut
-end
-
 -- once for every time the mouse enters
 function JRPGTheme:DrawHoverSheen(size, state, pnl, cuts)
 	if state.disabled or not state.hovered then
@@ -1842,7 +2150,7 @@ function JRPGTheme:DrawFilledButton(size, state, pnl)
 	local w, h = size.x, size.y
 	local accent = self:GetColor(state.button_color or "primary")
 	local alpha = state.disabled and 0.35 or 1
-	local cuts, cut = button_cuts(size, state)
+	local cuts, cut = button_cuts(size)
 	local glow = state.disabled and 0 or anim.glow_alpha
 	local active = self:Fade(pnl, "active", state.active and not state.disabled and 1 or 0, 14)
 	local lit = math.max(glow, active * 0.75)
@@ -1884,7 +2192,7 @@ function JRPGTheme:DrawOutlineButton(size, state, pnl)
 	local w, h = size.x, size.y
 	local accent = self:GetColor(state.button_color or "primary")
 	local alpha = state.disabled and 0.35 or 1
-	local cuts, cut = button_cuts(size, state)
+	local cuts, cut = button_cuts(size)
 	local glow = state.disabled and 0 or anim.glow_alpha
 	local active = self:Fade(pnl, "active", state.active and not state.disabled and 1 or 0, 14)
 	local lit = math.max(glow, active)
@@ -1923,7 +2231,7 @@ function JRPGTheme:DrawTextButton(size, state, pnl)
 	local w, h = size.x, size.y
 	local accent = self:GetColor(state.button_color or "primary")
 	local alpha = state.disabled and 0.35 or 1
-	local cuts = button_cuts(size, state)
+	local cuts = button_cuts(size)
 	local glow = state.disabled and 0 or anim.glow_alpha
 	local active = self:Fade(pnl, "active", state.active and not state.disabled and 1 or 0, 14)
 	local lit = math.max(glow, active)
@@ -1955,6 +2263,15 @@ function JRPGTheme:DrawTextButton(size, state, pnl)
 end
 
 function JRPGTheme:DrawButton(size, state, pnl)
+	-- what can't be taken back is felt when it is clicked
+	if pnl and state.button_color == "negative" then
+		if pnl.jrpg_pressed and not state.pressed and state.hovered and not state.disabled then
+			self:Glitch(pnl)
+		end
+
+		pnl.jrpg_pressed = state.pressed
+	end
+
 	if state.mode == "menu" then
 		return self:DrawMenuButton(size, state, pnl)
 	elseif state.mode == "tab" then
@@ -2307,7 +2624,28 @@ do
 		end
 	end
 
-	function JRPGTheme:DrawSlider(size, state)
+	-- a value that jumps leaves a streak that catches up with it
+	local function draw_trail(self, pnl, x, y, w, h, fill)
+		local trail = self:Fade(pnl, "trail", fill, 6)
+		local from, to = math.min(trail, fill), math.max(trail, fill)
+
+		if to - from < 1 then return end
+
+		local color = self:GetColor("gold")
+		local vertical = h > w
+		render2d.DrawShape{
+			x = vertical and x or x + from,
+			y = vertical and y + from or y,
+			w = vertical and w or to - from,
+			h = vertical and to - from or h,
+			color = color,
+			alpha = 0.9,
+			texture = false,
+			int = true,
+		}
+	end
+
+	function JRPGTheme:DrawSlider(size, state, pnl)
 		local anim = state.anim or {glow_alpha = 0, knob_scale = 1}
 		-- the slider maps the mouse with the same size
 		local knob = self:GetSize("M")
@@ -2330,6 +2668,7 @@ do
 				self.ChargeH,
 				anim.glow_alpha
 			)
+			draw_trail(self, pnl, knob / 2, y, length, thickness, fill)
 			draw_knob(self, anim, accent, knob / 2 + fill, size.y / 2)
 		elseif mode == "vertical" then
 			local length = size.y - knob
@@ -2346,6 +2685,7 @@ do
 				self.ChargeV,
 				anim.glow_alpha
 			)
+			draw_trail(self, pnl, x, knob / 2, thickness, length, fill)
 			draw_knob(self, anim, accent, size.x / 2, knob / 2 + fill)
 		elseif mode == "2d" then
 			local px = (state.value.x or 0) * size.x

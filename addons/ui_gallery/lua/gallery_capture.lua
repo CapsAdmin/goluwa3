@@ -200,6 +200,28 @@ add("window_opening", Vec2(420, 260), function(scene)
 	scene.film(8, 3)
 end)
 
+add("window_actions", Vec2(760, 460), function(scene)
+	mount(text_window("STATUS", Vec2(80, 60), Vec2(380, 240), ui.Text{Text = "Level 42"}))
+	scene.settle()
+	local window = driver.FindOne{type = "panel_window"}
+	window:Maximize()
+	driver.WaitFrames(1)
+	scene.film(4, 3, "maximize")
+	scene.settle()
+	window:Restore()
+	driver.WaitFrames(1)
+	scene.film(4, 3, "unmaximize")
+	scene.settle()
+	window:Minimize()
+	scene.film(6, 2, "minimize")
+	scene.settle()
+	window:Restore()
+	scene.film(4, 3, "restore")
+	scene.settle()
+	window:RequestClose()
+	scene.film(7, 2, "close")
+end)
+
 add("desktop", SCENE, function(scene)
 	desktop.Show(true)
 	scene.settle()
@@ -329,6 +351,38 @@ add("checkbox_toggle", Vec2(200, 60), function(scene)
 	scene.settle()
 	driver.Click(driver.GetCenter(driver.FindOne{type = "panel_checkbox"}))
 	scene.film(8, 2)
+end)
+
+-- values that change, a word in a number field, a click on a disabled button and one on a destructive one
+add("value_changed", Vec2(420, 220), function(scene)
+	local number = react.Element(import("goluwa/render2d/ui/widgets/properties/number.lua"))
+	mount(ui.Window{Title = "EVENTS", Position = Vec2(20, 20), Size = Vec2(380, 180)}{
+		ui.Column{layout = {ChildGap = "S", GrowWidth = 1, AlignmentX = "stretch"}}{
+			ui.Slider{Value = 0.2, layout = {GrowWidth = 1}},
+			number{Value = 12, layout = {GrowWidth = 1}},
+			number{Value = 34, layout = {GrowWidth = 1}},
+			ui.Row{layout = {ChildGap = "S"}}{
+				ui.Button{Text = "Disabled", Disabled = true},
+				ui.Button{Text = "Delete", ButtonColor = "negative"},
+			},
+		},
+	})
+	scene.settle()
+	local fields = driver.Find{type = "panel_property_number"}
+	driver.FindOne{type = "panel_slider"}:SetValue(0.8)
+	fields[1]:SetValue(99)
+	scene.film(5, 5, "changed")
+	scene.settle()
+	fields[2]:BeginEdit()
+	fields[2]._text.text:SetText("potion")
+	fields[2]:EndEdit(true)
+	scene.film(5, 4, "rejected")
+	scene.settle()
+	driver.Click(driver.GetCenter(driver.FindOne{type = "panel_button", text = "Disabled"}))
+	scene.film(3, 4, "disabled")
+	scene.settle()
+	driver.Click(driver.GetCenter(driver.FindOne{type = "panel_button", text = "Delete"}))
+	scene.film(3, 4, "delete")
 end)
 
 add("idle_motion", Vec2(420, 220), function(scene)

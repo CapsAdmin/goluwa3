@@ -1,5 +1,6 @@
 local T = import("test/environment.lua")
 local Panel = import("goluwa/render2d/ui/panel.lua")
+local animations = import("goluwa/animations.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
@@ -135,6 +136,26 @@ T.Test2D("window forwards children to its content and removes itself on close", 
 	T(window:IsValid())["=="](false)
 end)
 
+T.Test2D("the close button calls OnClose once, and a window that stays open can be used again", function()
+	local closed = 0
+	local window = Window{
+		Title = "Stay",
+		OnClose = function()
+			closed = closed + 1
+		end,
+	}
+	window:RequestClose()
+	window:RequestClose()
+	animations.Update(1, window)
+	T(closed)["=="](1)
+	T(window.mouse_input:GetIgnoreMouseInput())["=="](false)
+	T(window.transform:GetDrawScaleOffset().y)["=="](1)
+	window:RequestClose()
+	animations.Update(1, window)
+	T(closed)["=="](2)
+	window:Remove()
+end)
+
 T.Test2D("window maximizes, snaps to halves, restores and aligns to siblings", function()
 	local a = Window{Title = "A", Size = Vec2(300, 200), Position = Vec2(50, 60)}
 	local b = Window{Title = "B", Size = Vec2(250, 200), Position = Vec2(500, 100)}
@@ -163,6 +184,8 @@ T.Test2D("window minimizes into the dock and restores from it", function()
 	local dock = Dock.GetInstance()
 	window:Minimize()
 	T(window:IsMinimized())["=="](true)
+	-- the theme can animate it before it is hidden
+	animations.Update(1, window)
 	T(window.visual:GetVisible())["=="](false)
 	T(dock:HasItem(window))["=="](true)
 	dock:ActivateItem(window)

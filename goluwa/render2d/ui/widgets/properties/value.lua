@@ -246,6 +246,10 @@ function META:end_editing(commit)
 		local parsed = self.ParseValue(self._text.text:GetText(), self.Value, self)
 
 		if parsed ~= nil then next_value = parsed end
+
+		local _, accepted = self:DecodeValue(self._text.text:GetText())
+
+		if not accepted then theme.active:OnRejected(self) end
 	end
 
 	self._text.text:SetEditable(false)

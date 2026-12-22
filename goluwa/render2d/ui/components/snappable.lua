@@ -91,32 +91,46 @@ function META:Snap(name)
 	end
 
 	local pos, size = self:GetZoneRect(zone)
+	local old_pos, old_size
+
+	-- not when it only follows the size of the container
+	if self.snapped_zone ~= name then
+		old_pos, old_size = transform:GetPosition():Copy(), transform:GetSize():Copy()
+	end
+
 	transform:SetPosition(pos)
 	transform:SetSize(size)
 	self.snapped_zone = name
 	self.snapped_pos = transform:GetPosition():Copy()
 	self.snapped_size = transform:GetSize():Copy()
 	self.snapped_container_size = self:GetContainer().transform:GetSize():Copy()
-	self.Owner:CallLocalEvent("OnSnapChanged", name)
+	self.Owner:CallLocalEvent("OnSnapChanged", name, old_pos, old_size)
 end
 
-function META:ClearSnap()
+function META:ClearSnap(old_pos, old_size)
 	self.snapped_zone = nil
 	self.snapped_pos = nil
 	self.snapped_size = nil
 	self.restore_pos = nil
 	self.restore_size = nil
 	self:RemoveEvent("PreUpdate")
-	self.Owner:CallLocalEvent("OnSnapChanged", nil)
+	self.Owner:CallLocalEvent("OnSnapChanged", nil, old_pos, old_size)
 end
 
-function META:Unsnap()
+-- dragged is when it is pulled off, it is at the mouse then and doesn't come from where it was
+function META:Unsnap(dragged)
 	if not self.snapped_zone then return end
 
 	local transform = self.Owner.transform
+	local old_pos, old_size
+
+	if not dragged then
+		old_pos, old_size = transform:GetPosition():Copy(), transform:GetSize():Copy()
+	end
+
 	transform:SetPosition(self.restore_pos)
 	transform:SetSize(self.restore_size)
-	self:ClearSnap()
+	self:ClearSnap(old_pos, old_size)
 end
 
 function META:OnPreUpdate()
@@ -227,7 +241,7 @@ function META:HandleDrag(draggable, delta, mouse_pos)
 		local window_mouse = transform:GlobalToLocal(mouse_pos)
 		local fraction_x = window_mouse.x / transform:GetSize().x
 		local restore_size = self.restore_size
-		self:Unsnap()
+		self:Unsnap(true)
 		transform:SetPosition(Vec2(local_mouse.x - fraction_x * restore_size.x, local_mouse.y - window_mouse.y))
 		draggable:Rebase()
 		return true
