@@ -66,6 +66,55 @@ T.Test("An outfit that is not the player's own is edited as the one without a na
 	outfit.Wear(outfit.DefaultName)
 end)
 
+T.Test("An outfit is renamed, and changes that were never saved are brought back from its backup", function()
+	local name = outfit.Copy(outfit.DefaultName, outfit.CustomFolder .. "test rename")
+	local renamed = outfit.Rename(name, outfit.CustomFolder .. "test renamed")
+	T(outfit.Exists(name))["=="](false)
+	T(vfs.IsFile(prefab.GetPath(renamed)))["=="](true)
+	T(prefab.HasBackup(renamed))["=="](false)
+	-- what a run that ended with changes left behind
+	local changed = prefab.Decode(vfs.Read(prefab.GetPath(renamed)))
+	changed.entities[2].components.transform.Size = 4
+	local backup = prefab.GetBackupPath(renamed)
+	vfs.CreateDirectoriesFromPath("os:" .. backup)
+	vfs.Write(backup, prefab.Encode(changed))
+	T(prefab.HasBackup(renamed))["=="](true)
+	prefab.RestoreBackup(renamed)
+	T(prefab.Get(renamed).unsaved)["=="](true)
+	T(prefab.Get(renamed).entities[2].components.transform.Size)["=="](4)
+	-- they are the changes it has now, not ones to bring back
+	T(prefab.HasBackup(renamed))["=="](false)
+	outfit.Delete(renamed)
+end)
+
+T.Test("The game starts in the autoload outfit, which another outfit is saved over, and in the default one without it", function()
+	local had = vfs.Read(prefab.GetPath(outfit.AutoloadName))
+	local kept = outfit.GetLocalName()
+
+	if had then outfit.Delete(outfit.AutoloadName) end
+
+	outfit.SetLocal(nil)
+	T(outfit.GetLocalName())["=="](outfit.DefaultName)
+	local name = outfit.Copy(outfit.DefaultName, outfit.CustomFolder .. "test autoload")
+	outfit.Wear(name)
+	T(outfit.SaveAs(name, outfit.AutoloadName))["=="](outfit.AutoloadName)
+	T(outfit.GetLocalName())["=="](outfit.AutoloadName)
+	-- what is put on lasts until the game is closed
+	outfit.Wear(name)
+	T(outfit.GetLocalName())["=="](name)
+	outfit.SetLocal(nil)
+	T(outfit.GetLocalName())["=="](outfit.AutoloadName)
+	outfit.Delete(name)
+	outfit.Delete(outfit.AutoloadName)
+
+	if had then
+		vfs.Write(prefab.GetPath(outfit.AutoloadName), had)
+		import("goluwa/assets.lua").InvalidateIndex("prefabs")
+	end
+
+	outfit.SetLocal(kept ~= outfit.AutoloadName and kept or nil)
+end)
+
 T.Test("Outfit names of other players are valid prefab names", function()
 	T(outfit.GetName("127.0.0.1:5000"))["=="]("outfit_127.0.0.1_5000")
 end)

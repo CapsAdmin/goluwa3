@@ -22,7 +22,7 @@ local function get_load_items(pick)
 	local root = {folders = {}, order = {}, entries = {}}
 
 	for name in pairs(names) do
-		if name:sub(1, #outfit.Folder) == outfit.Folder and not outfit.IsDraft(name) then
+		if name:sub(1, #outfit.Folder) == outfit.Folder and outfit.IsListed(name) then
 			local folder = root
 			local rest = name:sub(#outfit.Folder + 1)
 
@@ -80,6 +80,74 @@ local function get_load_items(pick)
 	return to_items(root, true)
 end
 
+local HEAD_CAMERA = {
+	{"cl_outfit_head_camera", "follow the eyes"},
+	{"cl_outfit_head_vertical", "follow them up and down"},
+	{"cl_outfit_head_smoothing", "smoothing (seconds)"},
+	{"cl_outfit_head_near", "near plane (meters)"},
+}
+
+-- a small window with how the view follows the head of the outfit that is worn
+local function open_head_camera()
+	local Vec2 = import("goluwa/structs/vec2.lua")
+	local react = import("goluwa/render2d/ui/react.lua")
+	local pvars = import("goluwa/cli/pvars.lua")
+	local pvar_node = import("goluwa/render2d/ui/pvar_node.lua")
+	local Window = react.Element(import("goluwa/render2d/ui/widgets/window.lua"))
+	local PropertyEditor = react.Element(import("goluwa/render2d/ui/widgets/property_editor.lua"))
+	local infos = pvars.GetAll()
+	local children = {}
+
+	for _, entry in ipairs(HEAD_CAMERA) do
+		local key = entry[1]
+		local node = pvar_node.Build(infos[key], function(value)
+			pvars.Set(key, value)
+		end)
+		node.Text = entry[2]
+		children[#children + 1] = node
+	end
+
+	react.OpenWindow(
+		"OutfitHeadCamera",
+		react.Component(function()
+			return Window{
+				Title = "HEAD CAMERA",
+				Size = Vec2(460, 220),
+				Position = Vec2(420, 80),
+				Padding = "S",
+				layout = {FitHeight = false, FitWidth = false},
+			}{
+				PropertyEditor{
+					Items = {{Key = "head camera", Text = "head camera", Children = children}},
+					layout = {GrowWidth = 1},
+				},
+			}
+		end),
+		{}
+	)
+end
+
+-- what VIEW has for the outfit that is worn and edited
+local function get_view_items()
+	local pvars = import("goluwa/cli/pvars.lua")
+	local on = pvars.Get("cl_outfit_head_camera")
+	return {
+		{
+			Text = "Head camera" .. (on and " (on)" or " (off)"),
+			Icon = "eye",
+			Tooltip = "the view follows the eyes of the outfit instead of the eye point of the capsule",
+			OnClick = function()
+				pvars.Set("cl_outfit_head_camera", not on)
+			end,
+		},
+		{
+			Text = "Head camera settings",
+			Icon = "settings",
+			OnClick = open_head_camera,
+		},
+	}
+end
+
 -- asks for a name and saves the outfit that is worn under it, which is then the one that is worn and edited
 local function save_as()
 	local editor_history = import("lua/editor_history.lua")
@@ -119,6 +187,17 @@ local function get_file_items()
 			OnClick = save_as,
 		},
 		{
+			Text = "Save as autoload",
+			Icon = "save",
+			Disabled = name == outfit.AutoloadName,
+			Tooltip = "save what is here as the outfit you start the game in, over the one that was, and go on with that one",
+			OnClick = function()
+				prefab.Flush()
+				outfit.SaveAs(name, outfit.AutoloadName)
+				editor_history.Barrier("the outfit was saved as the autoload outfit")
+			end,
+		},
+		{
 			Text = "Load",
 			Icon = "folder_open",
 			Tooltip = "wear and edit another outfit, one that is not yours as an outfit without a name",
@@ -127,6 +206,17 @@ local function get_file_items()
 					prefab.Flush()
 					outfit.Wear(outfit.GetEditable(picked, true))
 					editor_history.Barrier("another outfit was loaded")
+				end)
+			end,
+		},
+		{
+			Text = "Restore unsaved changes",
+			Icon = "undo",
+			Disabled = not prefab.HasBackup(name),
+			Tooltip = "bring back what was changed and never saved the last time this outfit was edited",
+			OnClick = function()
+				editor_history.EditPrefab("restore unsaved changes", name, function()
+					prefab.RestoreBackup(name)
 				end)
 			end,
 		},
@@ -198,6 +288,41 @@ local function get_actions(entry, browser)
 		end,
 	}
 
+	if outfit.IsCustom(name) and not outfit.IsDraft(name) then
+		actions[#actions + 1] = {
+			Text = "Rename",
+			Icon = "edit",
+			OnClick = function()
+				import("lua/name_prompt.lua"){
+					Title = "RENAME OUTFIT",
+					Text = name:match("[^/]+$"),
+					Hint = "outfit name",
+					Validate = function(text)
+						if outfit.Exists(outfit.GetCustomName(text)) then
+							return "an outfit named " .. text .. " already exists"
+						end
+					end,
+					OnSubmit = function(text)
+						prefab.Flush()
+						outfit.Rename(name, outfit.GetCustomName(text))
+						browser.refresh()
+					end,
+				}
+			end,
+		}
+	end
+
+	if outfit.IsCustom(name) and prefab.HasBackup(name) then
+		actions[#actions + 1] = {
+			Text = "Restore unsaved changes",
+			Icon = "undo",
+			OnClick = function()
+				prefab.RestoreBackup(name)
+				edit(name)
+			end,
+		}
+	end
+
 	if outfit.IsCustom(name) then
 		actions[#actions + 1] = {
 			Text = "Delete",
@@ -244,6 +369,7 @@ desktop.RegisterProgram{
 				Kind = "prefab",
 				Title = "OUTFIT EDITOR",
 				GetFileItems = get_file_items,
+				GetViewItems = get_view_items,
 				SaveText = "Save",
 				-- an outfit without a name is asked for one in place of being written as it is
 				OnSave = function()

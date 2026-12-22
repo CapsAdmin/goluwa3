@@ -369,7 +369,10 @@ do
 		end
 
 		for virtual_path, virtual_asset in pairs(assets.virtual_assets) do
-			if virtual_asset.category == category.name then
+			if
+				virtual_asset.category == category.name and
+				assets.IsVirtualAssetAvailable(virtual_asset)
+			then
 				add_entry(
 					index,
 					category,
@@ -409,6 +412,8 @@ do
 		local index = assets.indexes[virtual_asset.category]
 
 		if not index then return end
+
+		if not assets.IsVirtualAssetAvailable(virtual_asset) then return end
 
 		local category = assets.categories[virtual_asset.category]
 		local entry = make_entry(category, virtual_asset.path, nil, virtual_asset.kind, nil, "virtual")
@@ -563,6 +568,12 @@ do
 	end
 end
 
+-- whether a virtual asset is listed: one can be there but need something that is not, such as a game that is
+-- not mounted. It is asked when the list is made, which is again when something is mounted
+function assets.IsVirtualAssetAvailable(virtual_asset)
+	return not virtual_asset.available or virtual_asset.available() == true
+end
+
 function assets.RegisterVirtualAsset(path, config)
 	if type(config) == "function" then config = {load = config} end
 
@@ -583,6 +594,8 @@ function assets.RegisterVirtualAsset(path, config)
 		load = config.load,
 		-- false for one that gets no picture in the asset browser
 		preview = config.preview,
+		-- a function that says whether it is listed now, for one that needs something that may not be there
+		available = config.available,
 	}
 	assets.virtual_assets[path] = virtual_asset
 	assets.IndexVirtualAsset(virtual_asset)

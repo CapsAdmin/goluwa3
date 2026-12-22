@@ -494,6 +494,16 @@ local function make_menu_items(h)
 			Text = "VIEW",
 			Items = function()
 				local items = view_menu_items(h)
+
+				-- what the document itself has to show: an outfit has how the view follows its head
+				if f.document.GetViewItems then
+					items[#items + 1] = MenuSpacer{}
+
+					for _, item in ipairs(to_menu_items(f.document.GetViewItems())) do
+						items[#items + 1] = item
+					end
+				end
+
 				items[#items + 1] = MenuSpacer{}
 				items[#items + 1] = MenuItem{
 					Text = "Show nearby" .. (f.nearby and " (on)" or " (off)"),

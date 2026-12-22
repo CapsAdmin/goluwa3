@@ -16,13 +16,11 @@ outfit.CustomFolder = "outfits/custom/"
 outfit.DefaultName = "outfits/default"
 -- the one outfit of the player's own that has no name yet: what an outfit that is not theirs is loaded into
 outfit.DraftName = outfit.CustomFolder .. "untitled"
-local selected = pvars.Setup2{
-	key = "cl_outfit",
-	category = "Game",
-	group = "Player",
-	default = outfit.DefaultName,
-	help = "prefab used as your player outfit, one under outfits/: outfits/default is the generated eye, outfits/source/ has the source player models and outfits/custom/ your own",
-}
+-- the outfit the local player has on when the game starts: the one of their own by this name, which is saved
+-- over like any other. Without it they start in the default one
+outfit.AutoloadName = outfit.CustomFolder .. "autoload"
+-- what the local player wears now, which lasts until the game is closed
+local worn
 local head_camera = pvars.Setup2{
 	key = "cl_outfit_head_camera",
 	category = "Game",
@@ -64,9 +62,10 @@ function outfit.GetHeadCamera()
 	return head_camera:Get(), head_vertical:Get(), head_smoothing:Get()
 end
 
--- the outfit the local player wears, the default one when what they chose is not there (anymore)
+-- the outfit the local player wears: what they put on since the game started, before that the autoload outfit,
+-- and the default one when that is not there (anymore)
 function outfit.GetLocalName()
-	local name = selected:Get()
+	local name = worn or outfit.AutoloadName
 
 	-- the outfit of a source model is there once its game is mounted
 	if not outfit.Exists(name) then outfit_source.Register() end
@@ -74,6 +73,11 @@ function outfit.GetLocalName()
 	if not outfit.Exists(name) then return outfit.DefaultName end
 
 	return name
+end
+
+-- what the local player wears from now on, without telling anyone
+function outfit.SetLocal(name)
+	worn = name
 end
 
 function outfit.IsCustom(name)
@@ -186,11 +190,11 @@ function outfit.Exists(name)
 		assets.virtual_assets[assets.categories.prefabs.get_path(name)] ~= nil
 end
 
--- makes the local player wear the prefab name from now on. This is also when other players get to see it as it is
+-- makes the local player wear the prefab name until the game is closed. This is also when other players get to see it as it is
 -- now: what is changed in it after that stays with the local player until it is worn again
 function outfit.Wear(name)
 	prefab.Get(name)
-	selected:Set(name)
+	worn = name
 	event.Call("OutfitWorn", name)
 end
 
@@ -241,6 +245,7 @@ function outfit.SaveAs(name, new_name)
 		return name
 	end
 
+	-- the one that was there by that name is written over
 	outfit.Copy(name, new_name)
 	outfit.Wear(new_name)
 
@@ -252,6 +257,28 @@ function outfit.SaveAs(name, new_name)
 	end
 
 	return new_name
+end
+
+-- gives an outfit of the player's own another name. It is saved as it is now, and stays worn when it was
+function outfit.Rename(name, new_name)
+	assert(
+		outfit.IsCustom(name) and outfit.IsCustom(new_name),
+		"an outfit of the player's own is renamed"
+	)
+	assert(not outfit.Exists(new_name), "an outfit named " .. new_name .. " already exists")
+	local was_worn = outfit.GetLocalName() == name
+	outfit.Copy(name, new_name)
+
+	if was_worn then outfit.Wear(new_name) end
+
+	outfit.Delete(name)
+	return new_name
+end
+
+-- whether an outfit is offered where outfits are listed: one that needs a game that is not mounted is not
+function outfit.IsListed(name)
+	local listed = assets.virtual_assets[assets.categories.prefabs.get_path(name)]
+	return not listed or assets.IsVirtualAssetAvailable(listed)
 end
 
 -- makes a saved copy of an outfit among the player's own, which is one they can change, and returns its name
@@ -467,7 +494,7 @@ end
 function outfit.Delete(name)
 	assert(outfit.IsCustom(name), "only an outfit of the player's own is deleted")
 
-	if selected:Get() == name then outfit.Wear(outfit.DefaultName) end
+	if outfit.GetLocalName() == name then outfit.Wear(outfit.DefaultName) end
 
 	vfs.Delete(prefab.GetPath(name))
 	vfs.Delete(prefab.GetBackupPath(name))
@@ -506,8 +533,6 @@ do
 	for from, to in pairs(renamed) do
 		prefab.Rename(from, to)
 	end
-
-	if renamed[selected:Get()] then selected:Set(renamed[selected:Get()]) end
 end
 
 return outfit

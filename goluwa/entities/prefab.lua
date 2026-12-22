@@ -194,6 +194,23 @@ function prefab.Revert(name)
 	event.Call("PrefabUnsaved", definition)
 end
 
+-- whether there are changes to a prefab that were never saved and are not the ones it has now: what was
+-- written a little after each change, in a run that ended before they were saved or dropped
+function prefab.HasBackup(name)
+	local definition = prefab.definitions[name]
+
+	if definition and definition.unsaved then return false end
+
+	return vfs.IsFile(prefab.GetBackupPath(name))
+end
+
+-- brings those changes back as changes that are not saved
+function prefab.RestoreBackup(name)
+	local str = assert(vfs.Read(prefab.GetBackupPath(name)), "prefab " .. name .. " has no backup")
+	prefab.Get(name)
+	prefab.Restore(name, prefab.Decode(str))
+end
+
 function prefab.WithDefaults(definition, values)
 	local inputs = copy_value(definition.inputs)
 

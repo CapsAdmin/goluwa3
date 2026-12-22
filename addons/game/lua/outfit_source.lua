@@ -1,6 +1,7 @@
 local prefab = import("goluwa/entities/prefab.lua")
 local steam = import("goluwa/steam/steam.lua")
 local vfs = import("goluwa/vfs.lua")
+local assets = import("goluwa/assets.lua")
 local outfit_source = {}
 outfit_source.Models = {
 	"models/player/zombie_classic.mdl",
@@ -67,6 +68,13 @@ function outfit_source.Register()
 			-- what is worn is a source player model: it is sized with the character and the view can follow its eyes
 			definition.info = {Source = true}
 			prefab.Register(name, definition).builtin = true
+			local listed = assets.virtual_assets[assets.categories.prefabs.get_path(name)]
+
+			-- a model of gmod is drawn once that is mounted: its outfit can be worn before, but is not offered
+			if listed and not model:find("%.vmdl_c$") then
+				listed.available = outfit_source.IsAvailable
+				assets.InvalidateIndex("prefabs")
+			end
 		end
 	end
 end

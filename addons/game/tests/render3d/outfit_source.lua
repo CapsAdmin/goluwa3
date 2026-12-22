@@ -26,7 +26,7 @@ T.Test3D("the source outfit animates a gmod player model from the movement of th
 		return T.Unavailable("gmod content not mounted")
 	end
 
-	pvars.SetSession("cl_outfit", outfit_source.GetName(outfit_source.Model))
+	outfit.SetLocal(outfit_source.GetName(outfit_source.Model))
 	local player = Entity.New{transform = {Position = Vec3(0, 0, 0)}, player_avatar = {}, character_pose = {}}
 	local model
 
@@ -140,7 +140,7 @@ T.Test3D("the source outfit animates a gmod player model from the movement of th
 	model.source_pose:OnUpdate(1 / 60)
 	T(player.character_pose.airborne)["=="](false)
 	player:Remove()
-	pvars.SetSession("cl_outfit", "outfits/default")
+	outfit.SetLocal("outfits/default")
 end)
 
 T.Test3D("an alyx character walks and runs on the gmod clips retargeted onto its rig", function()
@@ -155,8 +155,8 @@ T.Test3D("an alyx character walks and runs on the gmod clips retargeted onto its
 		return T.Unavailable("gmod and alyx content not mounted")
 	end
 
-	pvars.SetSession("cl_outfit", outfit_source.GetName(outfit_source.Model))
-	pvars.SetSession("cl_outfit", outfit_source.GetName(eli))
+	outfit.SetLocal(outfit_source.GetName(outfit_source.Model))
+	outfit.SetLocal(outfit_source.GetName(eli))
 	local player = Entity.New{transform = {Position = Vec3(0, 0, 0)}, player_avatar = {}, character_pose = {}}
 	local model
 
@@ -197,7 +197,7 @@ T.Test3D("an alyx character walks and runs on the gmod clips retargeted onto its
 	T(animator:GetSequence())["=="]("run_all_01")
 	T(math.abs(select(2, animator:GetRig():GetBonePosition("pelvis")) - 0.7) < 0.1)["=="](true)
 	player:Remove()
-	pvars.SetSession("cl_outfit", "outfits/default")
+	outfit.SetLocal("outfits/default")
 end)
 
 T.Test3D("the head camera of the source outfit follows the head bone and stays within two capsule radii", function()
@@ -207,7 +207,7 @@ T.Test3D("the head camera of the source outfit follows the head bone and stays w
 		return T.Unavailable("gmod content not mounted")
 	end
 
-	pvars.SetSession("cl_outfit", outfit_source.GetName(outfit_source.Model))
+	outfit.SetLocal(outfit_source.GetName(outfit_source.Model))
 	pvars.SetSession("cl_outfit_head_smoothing", 0)
 	local player = Entity.New{
 		transform = {Position = Vec3(0, 0, 0)},
@@ -287,7 +287,7 @@ T.Test3D("the head camera of the source outfit follows the head bone and stays w
 	T(avatar:GetHeadOffset():Distance(target) > 0.03)["=="](true)
 	pvars.SetSession("cl_outfit_head_smoothing", 0.05)
 	player:Remove()
-	pvars.SetSession("cl_outfit", "outfits/default")
+	outfit.SetLocal("outfits/default")
 end)
 
 T.Test3D("a source outfit speaks from a mouth in front of its head, facing where the head looks", function()
@@ -298,7 +298,7 @@ T.Test3D("a source outfit speaks from a mouth in front of its head, facing where
 	end
 
 	import("addons/game/lua/autorun/audio/voice.lua")
-	pvars.SetSession("cl_outfit", outfit_source.GetName(outfit_source.Model))
+	outfit.SetLocal(outfit_source.GetName(outfit_source.Model))
 	local sway_pitch, sway_yaw = pose_variation.SwayPitch, pose_variation.SwayYaw
 	pose_variation.SwayPitch = 0
 	pose_variation.SwayYaw = 0
@@ -345,7 +345,7 @@ T.Test3D("a source outfit speaks from a mouth in front of its head, facing where
 	T(direction:GetDot(Quat(0, 0, 0, 1):RotateYaw(math.rad(90)):GetForward()))[">"](math.cos(math.rad(8)))
 	player:Remove()
 	pose_variation.SwayPitch, pose_variation.SwayYaw = sway_pitch, sway_yaw
-	pvars.SetSession("cl_outfit", "outfits/default")
+	outfit.SetLocal("outfits/default")
 end)
 
 T.Test3D("source animations of two players on different frame histories sit on the same cycle of the shared distance", function()
@@ -355,7 +355,7 @@ T.Test3D("source animations of two players on different frame histories sit on t
 		return T.Unavailable("gmod content not mounted")
 	end
 
-	pvars.SetSession("cl_outfit", outfit_source.GetName(outfit_source.Model))
+	outfit.SetLocal(outfit_source.GetName(outfit_source.Model))
 	local players, models = {}, {}
 
 	for i = 1, 2 do
@@ -422,7 +422,7 @@ T.Test3D("source animations of two players on different frame histories sit on t
 		players[i]:Remove()
 	end
 
-	pvars.SetSession("cl_outfit", "outfits/default")
+	outfit.SetLocal("outfits/default")
 end)
 
 T.Test3D("the source rig sinks by the gap between the origin and the ground so the feet stand on it", function()
@@ -432,7 +432,7 @@ T.Test3D("the source rig sinks by the gap between the origin and the ground so t
 		return T.Unavailable("gmod content not mounted")
 	end
 
-	pvars.SetSession("cl_outfit", outfit_source.GetName(outfit_source.Model))
+	outfit.SetLocal(outfit_source.GetName(outfit_source.Model))
 
 	if not physics.instance then physics.Initialize() end
 
@@ -494,7 +494,7 @@ T.Test3D("the source rig sinks by the gap between the origin and the ground so t
 	player:Remove()
 	ground:Remove()
 	physics.ResetState()
-	pvars.SetSession("cl_outfit", "outfits/default")
+	outfit.SetLocal("outfits/default")
 end)
 
 T.Test3D("source models without a head or a foot bone still pose, mirror and ragdoll", function()
@@ -505,11 +505,11 @@ T.Test3D("source models without a head or a foot bone still pose, mirror and rag
 	end
 
 	local biped = import("lua/biped.lua")
-	pvars.SetSession("cl_outfit", outfit_source.GetName(outfit_source.Model))
+	outfit.SetLocal(outfit_source.GetName(outfit_source.Model))
 	local checked = {}
 
 	for _, path in ipairs({"models/player/zombie_classic.mdl", "models/player/eli.mdl"}) do
-		pvars.SetSession("cl_outfit", outfit_source.GetName(path))
+		outfit.SetLocal(outfit_source.GetName(path))
 		local player = Entity.New{
 			transform = {Position = Vec3(0, 0, 0)},
 			player_avatar = {},
@@ -560,7 +560,7 @@ T.Test3D("source models without a head or a foot bone still pose, mirror and rag
 	end
 
 	T(table.has_value(checked["models/player/zombie_classic.mdl"], "head") ~= nil)["=="](true)
-	pvars.SetSession("cl_outfit", "outfits/default")
+	outfit.SetLocal("outfits/default")
 end)
 
 T.Test3D("citizen jump clips are added to player models with a matching bind pose only", function()
@@ -616,7 +616,7 @@ T.Test3D("the source outfit eases its arms into a weapon and between two weapons
 		return T.Unavailable("gmod content not mounted")
 	end
 
-	pvars.SetSession("cl_outfit", outfit_source.GetName(outfit_source.Model))
+	outfit.SetLocal(outfit_source.GetName(outfit_source.Model))
 	local player = Entity.New{
 		transform = {Position = Vec3(0, 0, 0)},
 		player_avatar = {},
@@ -672,7 +672,7 @@ T.Test3D("the source outfit eases its arms into a weapon and between two weapons
 	T(held:Distance(second) > 0.1)["=="](true)
 	T(middle:Distance(held) > 0.005 and middle:Distance(second) > 0.02)["=="](true)
 	player:Remove()
-	pvars.SetSession("cl_outfit", "outfits/default")
+	outfit.SetLocal("outfits/default")
 end)
 
 T.Test3D("landing from a sprint jump does not raise the weapon arms for a moment", function()
@@ -682,7 +682,7 @@ T.Test3D("landing from a sprint jump does not raise the weapon arms for a moment
 		return T.Unavailable("gmod content not mounted")
 	end
 
-	pvars.SetSession("cl_outfit", outfit_source.GetName(outfit_source.Model))
+	outfit.SetLocal(outfit_source.GetName(outfit_source.Model))
 	local player = Entity.New{
 		transform = {Position = Vec3(0, 0, 0)},
 		player_avatar = {},
@@ -738,7 +738,7 @@ T.Test3D("landing from a sprint jump does not raise the weapon arms for a moment
 
 	T(highest)["<"](0.01)
 	player:Remove()
-	pvars.SetSession("cl_outfit", "outfits/default")
+	outfit.SetLocal("outfits/default")
 end)
 
 T.Test3D("a swimming player plays the swim clips of its stance instead of falling, faster as it swims faster", function()
@@ -748,7 +748,7 @@ T.Test3D("a swimming player plays the swim clips of its stance instead of fallin
 		return T.Unavailable("gmod content not mounted")
 	end
 
-	pvars.SetSession("cl_outfit", outfit_source.GetName(outfit_source.Model))
+	outfit.SetLocal(outfit_source.GetName(outfit_source.Model))
 	local player = Entity.New{
 		transform = {Position = Vec3(0, 0, 0)},
 		player_avatar = {},
@@ -831,5 +831,5 @@ T.Test3D("a swimming player plays the swim clips of its stance instead of fallin
 	step(1, true, 2, 0)
 	T(animator:GetSequence())["=="]("swimming_pistol")
 	player:Remove()
-	pvars.SetSession("cl_outfit", "outfits/default")
+	outfit.SetLocal("outfits/default")
 end)
