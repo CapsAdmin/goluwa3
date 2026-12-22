@@ -156,7 +156,7 @@ function fonts.GetSystemFonts()
 	return found_fonts
 end
 
-function fonts.GetDefaultSystemFontPath()
+local function find_default_system_font()
 	local function path_exists(path)
 		if not path or path == "" then return false end
 
@@ -272,6 +272,14 @@ function fonts.GetDefaultSystemFontPath()
 			end
 		end
 	end
+end
+
+local default_system_font
+
+-- asking fontconfig starts a program, which takes longer than a frame
+function fonts.GetDefaultSystemFontPath()
+	default_system_font = default_system_font or find_default_system_font()
+	return default_system_font
 end
 
 do
