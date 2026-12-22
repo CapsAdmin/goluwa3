@@ -68,7 +68,7 @@ T.Test("the report says which parts of an outfit convert, which are dropped and 
 					part(
 						{ClassName = "model", Name = "hat", TextureFilter = 1, Translucent = false},
 						{
-							part({ClassName = "event", Event = "speed"}, {part{ClassName = "particles"}}),
+							part({ClassName = "event", Event = "speed"}, {part{ClassName = "effect"}}),
 						}
 					),
 				}

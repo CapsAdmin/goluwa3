@@ -861,6 +861,83 @@ local function get_light(state, part)
 	}
 end
 
+-- a particles part as a gpu particle emitter. The basics: how many, for how long, how fast and how widely they
+-- are thrown, their size, colour and alpha over their life, gravity, air resistance, spin and the sprite of their
+-- Source material. nil for one with nothing to draw. Not done: particles that follow the part, FireOnce (none are made), collision, 3D particles,
+-- lengths, position spread, animated textures and brownian motion
+local UP_TO_FORWARD = QuatFromAxis(-math.pi / 2, Vec3(1, 0, 0))
+-- pac3 makes the particles of a part with no delay once a frame
+local FRAME = 1 / 60
+
+local function get_particles(part)
+	local life = math.clamp(part.DieTime or 3, 0.01, 50)
+	local count = math.clamp(part.NumberParticles or 1, 0, 100)
+	local rate = part.FireOnce and 0 or math.min(count / math.max(part.FireDelay or 0.2, FRAME), 5000)
+	local spread = part.Spread or 0.1
+	local gravity = part.Gravity or {x = 0, y = 0, z = -50}
+	local roll = math.deg(part.RollDelta or 0)
+	local from, to = part.Color1 or {x = 255, y = 255, z = 255}, part.Color2 or {x = 255, y = 255, z = 255}
+
+	local function color(c, alpha)
+		return {(c.x / 255) ^ 2.2, (c.y / 255) ^ 2.2, (c.z / 255) ^ 2.2, math.clamp(alpha / 255, 0, 1)}
+	end
+
+	local function keys(c)
+		return {{0, color(c, part.StartAlpha or 255)}, {1, color(c, part.EndAlpha or 0)}}
+	end
+
+	local emitter = {
+		Rate = rate,
+		MaxParticles = math.clamp(math.ceil(rate * life * 1.2) + math.ceil(count), 1, 16384),
+		Lifetime = {life, life},
+		-- a particle is thrown ahead of the part and as much as Spread to any side of that
+		Spread = math.min(math.deg(math.atan(spread)) * 2, 180),
+		Speed = math.clamp(units.LengthToEngine(math.abs(part.Velocity or 250)), 0, 100),
+		GravityScale = math.clamp(-units.LengthToEngine(gravity.z) / 9.81, -5, 5),
+		Drag = math.clamp(part.AirResistance or 5, 0, 20),
+		-- Source sizes are from the middle of the sprite to its edge
+		Size = {
+			Keys = {
+				{0, math.clamp(units.LengthToEngine(part.StartSize or 2) * 2, 0, 10)},
+				{1, math.clamp(units.LengthToEngine(part.EndSize or 20) * 2, 0, 10)},
+			},
+		},
+		Color = {Keys = keys(from), MaxKeys = part.RandomColor and keys(to) or nil},
+		Spin = roll ~= 0 and
+			{math.clamp(-roll, -720, 720), math.clamp(roll, -720, 720)} or
+			nil,
+	}
+
+	if part.FireDuration and part.FireDuration > 0 then
+		emitter.Loop = false
+		emitter.Duration = math.min(part.FireDuration, 3600)
+	end
+
+	-- what they look like is the texture of their material, which adds its light to what is behind it when the
+	-- material or the part says so and is lit like smoke otherwise
+	local name = (part.Material or "effects/slime1"):lower():gsub("\\", "/"):gsub("%.vmt$", "")
+	local ok, pcf = pcall(import, "lua/pcf.lua")
+	local look = ok and not name:find("^https?://") and pcf.GetMaterial(name .. ".vmt") or nil
+	local text = (vfs.Read("materials/" .. name .. ".vmt") or ""):lower()
+	local shader = text:match("^%s*\"?([%w_]+)")
+
+	-- one that bends what is behind it (heat haze) has nothing to draw here
+	if shader == "refract" then return nil end
+
+	-- a Sprite material's texture is light on black
+	local additive = part.Additive == true or (look and look.additive) or shader == "sprite" or false
+
+	if look then
+		emitter.Shader = "sprite"
+		emitter.ShaderParams = {Sprite = look.texture}
+	end
+
+	emitter.Lit = not additive
+	emitter.AlphaFromColor = additive or nil
+	emitter.Emissive = additive and 60000 * math.min(look and look.overbright or 1, 2) or 0
+	return emitter
+end
+
 -- the file a model part is drawn with ("" when it is not here, which is noted in state.missing), and whether it
 -- stands in for a TF2 item that moved
 local function find_model(state, part)
@@ -1748,6 +1825,7 @@ function add_children(state, node, frame_guid, model_guid, default_bone)
 			class == "beam" or
 			class == "light" or
 			class == "sprite" or
+			class == "particles" or
 			SOUND_CLASSES[class] or
 			class == "group" or
 			class == "jiggle"
@@ -1761,6 +1839,13 @@ function add_children(state, node, frame_guid, model_guid, default_bone)
 			elseif class == "model" then
 				add_model(state, child, made, model_guid)
 			else
+				if class == "particles" and state.off_count == 0 then
+					made.record.components.particle_emitter_gpu = get_particles(part)
+					-- an emitter throws its particles up, a particles part ahead
+					local transform = made.record.components.transform
+					transform.Rotation = (transform.Rotation or Quat(0, 0, 0, 1)) * UP_TO_FORWARD
+				end
+
 				if class == "beam" and state.off_count == 0 then
 					made.record.components.beam = get_beam(part)
 					list.insert(state.beams, {node = child, record = made.record})
