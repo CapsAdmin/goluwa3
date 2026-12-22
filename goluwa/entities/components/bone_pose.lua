@@ -310,16 +310,18 @@ end
 
 -- puts every bone it has changed on the rig again, after something else cleared the rig's bones
 function BonePose:Reapply()
-	self.rig = nil
+	self.reapply = true
 end
 
 function BonePose:Update()
 	local animator = self.Owner.animator
 	local rig = animator and animator.rig
+	local changed = rig ~= self.rig
 
-	if rig == self.rig then return end
+	if not (changed or self.reapply) then return end
 
 	self.rig = rig
+	self.reapply = nil
 
 	if rig then
 		for name in pairs(self.entries) do
@@ -335,7 +337,11 @@ function BonePose:Update()
 		end
 	end
 
-	objects.NotifyPropertyListeners(self, {var_name = "DynamicProperties"})
+	-- the bones there are to choose from are another model's. Not when the bones were only put back, which
+	-- something that poses the model does every frame: whoever shows the properties makes its rows again
+	if changed then
+		objects.NotifyPropertyListeners(self, {var_name = "DynamicProperties"})
+	end
 end
 
 function BonePose:OnFirstCreated()

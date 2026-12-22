@@ -334,13 +334,21 @@ pac_outfit.DefaultState = pac_event.DefaultState
 -- the source of the script the parts of an outfit run
 
 -- bone sizes ({x, y, z} by bone) and moves ({x, y, z, qx, qy, qz, qw} by bone) as the entries of a bone_pose's
--- Bones, which is what the editor shows: one a bone, by name
-function pac_outfit.ToBoneEntries(scales, transforms)
+-- Bones, which is what the editor shows: one a bone, by name. With named, only the bones in it get an entry,
+-- the ones a bone part is on, and the sizes of the others are returned as well: the size of the model itself
+-- and of the bones under a bone part that sizes them with it are on every bone, and are not something to edit
+-- a bone at a time
+function pac_outfit.ToBoneEntries(scales, transforms, named)
 	local names, seen = {}, {}
+	local others = {}
+
+	for bone, scale in pairs(scales or {}) do
+		if named and not named[bone] then others[bone] = scale end
+	end
 
 	for _, map in ipairs{scales or {}, transforms or {}} do
 		for bone in pairs(map) do
-			if not seen[bone] then
+			if not seen[bone] and not others[bone] then
 				seen[bone] = true
 				names[#names + 1] = bone
 			end
@@ -350,22 +358,35 @@ function pac_outfit.ToBoneEntries(scales, transforms)
 	table.sort(names)
 	local entries = {}
 
-	for i, bone in ipairs(names) do
+	local function differs(values, rest)
+		for i = 1, 3 do
+			if math.abs(values[i] - rest) > 1e-6 then return true end
+		end
+
+		return false
+	end
+
+	-- a bone that is its own size, where it is and turned as it is has no entry
+	for _, bone in ipairs(names) do
 		local entry = {Bone = bone}
 		local scale, move = scales and scales[bone], transforms and transforms[bone]
 
-		if scale then entry.Scale = {scale[1], scale[2], scale[3]} end
+		if scale and differs(scale, 1) then entry.Scale = {scale[1], scale[2], scale[3]} end
 
 		if move then
 			local angles = Quat(move[4], move[5], move[6], move[7]):GetAngles()
-			entry.Position = {move[1], move[2], move[3]}
-			entry.Angles = {math.deg(angles.x), math.deg(angles.y), math.deg(angles.z)}
+			local position = {move[1], move[2], move[3]}
+			angles = {math.deg(angles.x), math.deg(angles.y), math.deg(angles.z)}
+
+			if differs(position, 0) then entry.Position = position end
+
+			if differs(angles, 0) then entry.Angles = angles end
 		end
 
-		entries[i] = entry
+		if entry.Scale or entry.Position or entry.Angles then entries[#entries + 1] = entry end
 	end
 
-	return entries
+	return entries, others
 end
 
 -- the BoneScales and BoneTransforms of a model whose bone parts follow events. bones is {Model = its path,
@@ -1320,6 +1341,8 @@ local function add_bone(state, child, model_guid)
 			end
 		elseif px ~= 0 or py ~= 0 or pz ~= 0 or pitch ~= 0 or yaw ~= 0 or roll ~= 0 then
 			local bone = pac_outfit.FindPartBone(state.model_paths[target], part.Bone or "head")
+			state.bone_named[target] = state.bone_named[target] or {}
+			state.bone_named[target][bone] = true
 			state.bone_moves[target] = state.bone_moves[target] or {}
 			local moves = live and live.Moves or state.bone_moves[target]
 			local move = moves[bone] or {0, 0, 0, 0, 0, 0}
@@ -1342,6 +1365,8 @@ local function add_bone(state, child, model_guid)
 	if scales and not (scale.x == 1 and scale.y == 1 and scale.z == 1) then
 		local bone = pac_outfit.FindPartBone(state.model_paths[target], part.Bone or "head")
 		local sized = {bone}
+		state.bone_named[target] = state.bone_named[target] or {}
+		state.bone_named[target][bone] = true
 
 		-- ScaleChildren sizes the bones under it the same. With MoveChildrenToOrigin pac3 also
 		-- draws them in to where the bone is, inside what is skinned to it: they are not drawn
@@ -1657,6 +1682,8 @@ function pac_outfit.ToRecords(data, options)
 		follows = {},
 		aims = {},
 		bone_moves = {},
+		-- by model, the bones a bone part is on
+		bone_named = {},
 		bone_live = {},
 		owner_size = 1,
 		node_scales = {},
@@ -1820,8 +1847,13 @@ function pac_outfit.ToRecords(data, options)
 				-- the script sizes, moves and turns the bones as its events say
 				bone_pose.BoneTransforms = next(transforms) and transforms or nil
 			elseif next(transforms) or next(bone_pose.BoneScales) then
-				bone_pose.Bones = pac_outfit.ToBoneEntries(bone_pose.BoneScales, transforms)
-				bone_pose.BoneScales = nil
+				local entries, others = pac_outfit.ToBoneEntries(bone_pose.BoneScales, transforms, state.bone_named[record.guid] or {})
+				bone_pose.Bones = entries[1] and entries or nil
+				bone_pose.BoneScales = next(others) and others or nil
+
+				if not (bone_pose.Bones or bone_pose.BoneScales) then
+					record.components.bone_pose = nil
+				end
 			else
 				record.components.bone_pose = nil
 			end
@@ -1841,6 +1873,7 @@ function pac_outfit.ToRecords(data, options)
 		OwnerModel = state.owner_model,
 		OwnerSize = state.owner_size,
 		OwnerBoneScales = options.Model and state.bone_scales[options.Model] or {},
+		OwnerBoneNamed = options.Model and state.bone_named[options.Model] or {},
 		OwnerBoneTransforms = options.Model and get_bone_transforms(options.Model) or {},
 		-- the wearer's bone parts that events hide, the Bones value of the bones script on its model
 		-- (scripts.lua), nil without any

@@ -136,6 +136,21 @@ T.Test3D("bone_pose moves the bones of an animated entity by name", function()
 	bone_pose:ClearBones()
 	T(math.abs(arm_height() - 1))["<"](1e-5)
 	T(#bone_pose:GetBones())["=="](0)
+	-- putting the bones back after something cleared them is not news to whoever shows the properties
+	bone_pose:SetBones{{Bone = "arm", Position = {0, 0.25, 0}}}
+	local told = 0
+	local remove = bone_pose:AddPropertyListener(function(_, key)
+		if key == "DynamicProperties" then told = told + 1 end
+	end)
+	animator:GetRig():ClearBones()
+	bone_pose:Reapply()
+	bone_pose:Update()
+	T(math.abs(arm_height() - 1.25))["<"](1e-5)
+	T(told)["=="](0)
+
+	if type(remove) == "function" then remove() end
+
+	bone_pose:ClearBones()
 	-- entries an entity is made with are there once it is
 	local made = Entity.New{Name = "posed_made", transform = {}, bone_pose = {Bones = {{Bone = "arm", Scale = {2, 2, 2}}}}}
 	T(made.bone_pose:GetBoneEntry("arm") ~= nil)["=="](true)

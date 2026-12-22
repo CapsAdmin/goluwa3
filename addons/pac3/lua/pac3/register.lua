@@ -45,9 +45,14 @@ function outfit_pac.Register(name, data, options)
 	if info.OwnerBones then
 		model.components.bone_pose = {BoneScales = info.OwnerBoneScales, BoneTransforms = info.OwnerBoneTransforms}
 	elseif next(info.OwnerBoneScales) or next(info.OwnerBoneTransforms) then
-		model.components.bone_pose = {
-			Bones = import("lua/pac3/outfit.lua").ToBoneEntries(info.OwnerBoneScales, info.OwnerBoneTransforms),
-		}
+		local entries, others = import("lua/pac3/outfit.lua").ToBoneEntries(info.OwnerBoneScales, info.OwnerBoneTransforms, info.OwnerBoneNamed)
+
+		if entries[1] or next(others) then
+			model.components.bone_pose = {
+				Bones = entries[1] and entries or nil,
+				BoneScales = next(others) and others or nil,
+			}
+		end
 	end
 
 	-- and the ones under an event do while they are shown
