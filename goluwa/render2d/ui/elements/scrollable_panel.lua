@@ -772,11 +772,43 @@ function META:update_scrollbar_axis(axis, state, scroll, content_size, view_size
 	end
 end
 
+-- keeps the place the panel is scrolled to while its content is taken away and built again: until the content
+-- is long enough again the panel scrolls as far as it can, then goes back to where it was. Scrolling it in
+-- the meantime, or HOLD_TIME going by, lets go
+local HOLD_TIME = 1
+
+function META:HoldScroll()
+	local scroll = self.Viewport.transform:GetScroll():Copy()
+	local held = self.held_scroll
+
+	-- held already: where it was is still what is wanted, not where the shorter content has put it
+	if held and held.last.x == scroll.x and held.last.y == scroll.y then
+		held.time = system.GetElapsedTime()
+		return
+	end
+
+	self.held_scroll = {want = scroll, last = scroll:Copy(), time = system.GetElapsedTime()}
+end
+
 function META:clamp_scroll_to_bounds(content_size, view_size)
 	local state = self:compute_scrollbar_state(content_size, view_size)
 	local effective_view_size = Vec2(state.available_w, state.available_h)
 	local scroll = self.Viewport.transform:GetScroll():Copy()
 	local next_scroll = scroll:Copy()
+	local held = self.held_scroll
+
+	if held then
+		if
+			held.last.x ~= scroll.x or
+			held.last.y ~= scroll.y or
+			system.GetElapsedTime() - held.time > HOLD_TIME
+		then
+			held = nil
+			self.held_scroll = nil
+		else
+			next_scroll = held.want:Copy()
+		end
+	end
 	local max_scroll_x = math.max(0, (content_size and content_size.x or 0) - effective_view_size.x)
 	local max_scroll_y = math.max(0, (content_size and content_size.y or 0) - effective_view_size.y)
 
@@ -793,6 +825,15 @@ function META:clamp_scroll_to_bounds(content_size, view_size)
 	end
 
 	local changed = next_scroll.x ~= scroll.x or next_scroll.y ~= scroll.y
+
+	if held then
+		-- before the scroll is set: that lays the panel out and comes back here
+		held.last = next_scroll:Copy()
+
+		if changed and next_scroll.x == held.want.x and next_scroll.y == held.want.y then
+			self.held_scroll = nil
+		end
+	end
 
 	if changed then self.Viewport.transform:SetScroll(next_scroll) end
 

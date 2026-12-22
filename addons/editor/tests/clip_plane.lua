@@ -52,8 +52,9 @@ T.Test3D("the gizmo on a clip plane moves it along its normal and turns it where
 	local delta = Vec3(0.3, -0.2, 0.5)
 	target.BeginDrag("move")
 	target.Move(delta)
-	-- the model is not cut again until the drag ends
-	T(math.abs(visual:GetClipPlanes()[1][4] - d))["<"](1e-5)
+	-- the model is cut as the plane is dragged
+	local during_normal, during_point = clip_editor.GetWorldPlane(visual, 1)
+	T(math.abs(during_normal:GetDot(during_point - point) - delta:GetDot(normal)))["<"](1e-5)
 	target.EndDrag()
 	local moved_normal, moved_point = clip_editor.GetWorldPlane(visual, 1)
 	T((moved_normal - normal):GetLength())["<"](1e-5)

@@ -1,7 +1,7 @@
 -- moves and turns one clip plane of the selected entity's model with the gizmo. The plane is named from the
 -- property panel (a button on the plane's entry in ClipPlanes), is drawn as a square with a line to the side
--- that is kept, and a drag moves it along its normal or turns it about where the gizmo sits. The model is cut
--- anew when the drag ends, not while it lasts: cutting is a reload of the model
+-- that is kept, and a drag moves it along its normal or turns it about where the gizmo sits, cutting the model
+-- as it goes
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
 local event = import("goluwa/event.lua")
@@ -190,6 +190,8 @@ function clip_editor.GetActive()
 end
 
 function clip_editor.Clear()
+	if drag and drag.component:IsValid() then drag.component:ReleaseSkinnedClips() end
+
 	active, drag = nil, nil
 	remove_draws()
 end
@@ -214,6 +216,11 @@ end
 
 local target = {move = {z = true}, rotate = true}
 
+-- the model is cut by the plane as it is dragged
+local function apply_drag()
+	clip_editor.SetWorldPlane(active.component, active.index, drag.normal, drag.point)
+end
+
 function target.BeginDrag()
 	if not is_valid() then return false end
 
@@ -228,30 +235,37 @@ function target.BeginDrag()
 		start_normal = normal,
 		start_point = point,
 		planes = active.component:GetClipPlanes(),
+		component = active.component,
 	}
+	-- what of the model is skinned is cut when the drag ends, the rest as it goes
+	active.component.HoldSkinnedClips = true
 end
 
 function target.Move(delta)
 	if not drag then return end
 
 	drag.point = drag.start_point + drag.start_normal * delta:GetDot(drag.start_normal)
+	apply_drag()
 end
 
 function target.Rotate(rotation)
 	if not drag then return end
 
 	drag.normal = rotation:VecMul(drag.start_normal):GetNormalized()
+	apply_drag()
 end
 
 function target.EndDrag()
 	local done = drag
 	drag = nil
 
+	if done and done.component:IsValid() then done.component:ReleaseSkinnedClips() end
+
 	if not (done and is_valid()) then return end
 
-	local planes = clip_editor.SetWorldPlane(active.component, active.index, done.normal, done.point)
+	local planes = active.component:GetClipPlanes()
 
-	if planes then
+	if planes ~= done.planes then
 		editor_history.RecordProperty(active.component, {var_name = "ClipPlanes"}, done.planes, planes)
 	end
 end

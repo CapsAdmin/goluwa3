@@ -320,6 +320,10 @@ function BonePose:Update()
 
 	if not (changed or self.reapply) then return end
 
+	-- a model that is skinned anew (its clip planes changed) has a new rig with the bones it had
+	local skeleton = rig and rig.skeleton or nil
+	local other_bones = skeleton ~= self.rig_skeleton
+	self.rig_skeleton = skeleton
 	self.rig = rig
 	self.reapply = nil
 
@@ -339,7 +343,7 @@ function BonePose:Update()
 
 	-- the bones there are to choose from are another model's. Not when the bones were only put back, which
 	-- something that poses the model does every frame: whoever shows the properties makes its rows again
-	if changed then
+	if other_bones then
 		objects.NotifyPropertyListeners(self, {var_name = "DynamicProperties"})
 	end
 end

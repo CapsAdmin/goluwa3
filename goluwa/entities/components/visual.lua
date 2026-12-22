@@ -889,8 +889,16 @@ function Visual:SetClipBounds(values)
 	end
 end
 
+-- a model that was loaded with clip planes keeps its meshes as they were before the cut (ClipSources), so new
+-- planes cut them again where they are instead of loading the model anew
 function Visual:OnClipPlanesChanged()
-	if self.ModelPath ~= "" then self:SetModelPath(self.ModelPath) end
+	if self.ModelPath == "" then return end
+
+	if self.ClipPlanes and self.ClipSources and not self.Loading then
+		self:RecutClips()
+	else
+		self:SetModelPath(self.ModelPath)
+	end
 end
 
 do
@@ -962,30 +970,98 @@ do
 	end
 end
 
--- cuts the skinned meshes that were left whole while the model loaded. skin_matrices: see Polygon3D:ClipToPlanes
+-- the primitive of a mesh of the model, placed as the model's file has it
+function Visual:AddModelPrimitive(mesh, data)
+	local index = #self.ModelPrimitives + 1
+	local primitive_entity = self:CreatePrimitiveEntity(
+		mesh,
+		data.material,
+		((self.Owner and self.Owner.Name) or "visual") .. "_primitive_" .. index
+	)
+	self.ModelPrimitives[index] = primitive_entity.visual_primitive
+
+	if data.position then primitive_entity.transform:SetPosition(data.position) end
+
+	if data.rotation then primitive_entity.transform:SetRotation(data.rotation) end
+
+	if data.scale then primitive_entity.transform:SetScale(data.scale) end
+
+	return primitive_entity.visual_primitive
+end
+
+-- cuts a mesh of the model from what it was before any cut: its primitive gets the new mesh, goes away when
+-- nothing of it is kept and is made when something is again
+function Visual:CutClipSource(source, skin_matrices, planes)
+	local clipped = self:ClipPrimitive(source.mesh, source.data, skin_matrices, planes)
+	local primitive = source.primitive
+
+	if primitive and not primitive:IsValid() then primitive = nil end
+
+	if not clipped then
+		if primitive then
+			for i, other in ipairs(self.ModelPrimitives) do
+				if other == primitive then
+					table.remove(self.ModelPrimitives, i)
+
+					break
+				end
+			end
+
+			primitive.Owner:Remove()
+		end
+
+		source.primitive = nil
+	elseif primitive then
+		if primitive:GetPolygon3D() ~= clipped then primitive:SetPolygon3D(clipped) end
+	else
+		source.primitive = self:AddModelPrimitive(clipped, source.data)
+	end
+end
+
+-- cuts the skinned meshes that were left whole while the model loaded, or that have new planes.
+-- skin_matrices: see Polygon3D:ClipToPlanes
 function Visual:CutPendingClips(skin_matrices, planes)
 	local pending_clips = self.PendingClips
 	self.PendingClips = nil
 
-	for _, pending in ipairs(pending_clips or {}) do
-		if pending.primitive:IsValid() then
-			local clipped = self:ClipPrimitive(pending.mesh, pending.data, skin_matrices, planes)
+	for _, source in ipairs(pending_clips or {}) do
+		self:CutClipSource(source, skin_matrices, planes)
+	end
+end
 
-			if not clipped then
-				for i, primitive in ipairs(self.ModelPrimitives) do
-					if primitive == pending.primitive then
-						table.remove(self.ModelPrimitives, i)
+function Visual:ReleaseSkinnedClips()
+	self.HoldSkinnedClips = nil
+	self.PendingClips = self.HeldClips or self.PendingClips
+	self.HeldClips = nil
+end
 
-						break
-					end
-				end
+-- cuts the model again with the planes it has now
+function Visual:RecutClips()
+	local skinned = {}
 
-				pending.primitive.Owner:Remove()
-			elseif clipped ~= pending.mesh then
-				pending.primitive:SetPolygon3D(clipped)
-			end
+	for _, source in ipairs(self.ClipSources or {}) do
+		if source.skinned then
+			skinned[#skinned + 1] = source
+		else
+			self:CutClipSource(source)
 		end
 	end
+
+	-- a skinned mesh is cut by the animator in its next update, where it has the bones, and skinned anew: too
+	-- slow to do on every step of a drag, so while HoldSkinnedClips is set they wait for ReleaseSkinnedClips
+	if skinned[1] then
+		if not self.Owner.animator then
+			self.PendingClips = skinned
+			self:CutPendingClips()
+		elseif self.HoldSkinnedClips then
+			self.HeldClips = skinned
+		else
+			self.PendingClips = skinned
+		end
+	end
+
+	self:BuildAABB()
+	self:InvalidateRenderEntries()
 end
 
 function Visual:LoadMaterialOverride()
@@ -1345,11 +1421,12 @@ function Visual:SetModelPath(path)
 		return
 	end
 
-	local primitive_index = 0
 	-- the skinned meshes of a model with clip planes: they are cut once the skeleton is there, as the model is
 	-- drawn standing still with the bones its bone_pose sizes, moves and turns, not as it is bound
 	local pending_clips = {}
+	local clip_sources = self.ClipPlanes and {} or nil
 	self.PendingClips = nil
+	self.ClipSources = nil
 
 	model_loader.LoadModel(
 		path,
@@ -1360,6 +1437,7 @@ function Visual:SetModelPath(path)
 			end
 
 			self.Skeleton = data.skeleton
+			self.ClipSources = clip_sources
 
 			-- with an animator they are cut once it has posed the model, without one as they are bound
 			if pending_clips[1] then
@@ -1408,32 +1486,23 @@ function Visual:SetModelPath(path)
 				return
 			end
 
-			local pending = self.ClipPlanes and mesh.Skin and {mesh = mesh, data = data}
+			local source = clip_sources and {mesh = mesh, data = data, skinned = mesh.Skin and true or false}
 
-			if not pending then
+			if source then clip_sources[#clip_sources + 1] = source end
+
+			if not (source and source.skinned) then
 				mesh = self:ClipPrimitive(mesh, data)
 
 				if not mesh then return end
 			end
 
-			primitive_index = primitive_index + 1
-			local primitive_entity = self:CreatePrimitiveEntity(
-				mesh,
-				data.material,
-				((self.Owner and self.Owner.Name) or "visual") .. "_primitive_" .. primitive_index
-			)
-			self.ModelPrimitives[primitive_index] = primitive_entity.visual_primitive
+			local primitive = self:AddModelPrimitive(mesh, data)
 
-			if pending then
-				pending.primitive = primitive_entity.visual_primitive
-				pending_clips[#pending_clips + 1] = pending
+			if source then
+				source.primitive = primitive
+
+				if source.skinned then pending_clips[#pending_clips + 1] = source end
 			end
-
-			if data.position then primitive_entity.transform:SetPosition(data.position) end
-
-			if data.rotation then primitive_entity.transform:SetRotation(data.rotation) end
-
-			if data.scale then primitive_entity.transform:SetScale(data.scale) end
 		end,
 		function(err)
 			if not self:IsValid() or self.LoadGeneration ~= load_generation then

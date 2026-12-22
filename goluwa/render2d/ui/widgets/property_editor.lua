@@ -1429,7 +1429,23 @@ function META:update_tabs(items)
 	return active
 end
 
+-- the panel this one is scrolled in, if any
+local function find_scroll_panel(panel)
+	local parent = panel:GetParent()
+
+	while parent and parent:IsValid() do
+		if parent.HoldScroll then return parent end
+
+		parent = parent:GetParent()
+	end
+end
+
 function META:rebuild_categories()
+	-- the rows are built anew, which leaves nothing to scroll for a moment: the place is kept
+	local scroll_panel = find_scroll_panel(self)
+
+	if scroll_panel then scroll_panel:HoldScroll() end
+
 	self._row_infos = {}
 	self._category_refs = {}
 	self._category_key_columns = {}

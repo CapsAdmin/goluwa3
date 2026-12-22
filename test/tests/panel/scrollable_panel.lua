@@ -706,3 +706,61 @@ T.Test2D("the resize border of a panel is outside it, so a scrollbar at its edge
 	window_panel:Remove()
 	Panel.World = old_world
 end)
+
+T.Test2D("scrollable panel that holds its scroll is back where it was when its content is built again", function()
+	local old_world, world = create_world()
+	local panel = ScrollablePanel{ScrollX = false, ScrollY = true}
+	panel:SetParent(world)
+	panel.transform:SetSize(Vec2(200, 300))
+
+	local function add(height)
+		local child = Panel.New{
+			transform = true,
+			layout = {GrowWidth = 1, MinSize = Vec2(0, height), MaxSize = Vec2(0, height)},
+		}
+		panel:AddChild(child)
+		return child
+	end
+
+	local function settle()
+		for _ = 1, 3 do
+			panel.layout:UpdateLayout()
+			world.visual:DrawRecursive()
+		end
+	end
+
+	local child = add(1000)
+	settle()
+	panel.Viewport.transform:SetScroll(Vec2(0, 400))
+	settle()
+	T(panel.Viewport.transform:GetScroll().y)["=="](400)
+	-- the content is taken away and comes back a piece at a time
+	panel:HoldScroll()
+	child:Remove()
+	child = add(100)
+	settle()
+	T(panel.Viewport.transform:GetScroll().y)["=="](0)
+	local second = add(500)
+	settle()
+	T(panel.Viewport.transform:GetScroll().y)["=="](300)
+	local third = add(400)
+	settle()
+	T(panel.Viewport.transform:GetScroll().y)["=="](400)
+	-- and it is let go of: shorter content now scrolls it up for good
+	third:Remove()
+	settle()
+	add(400)
+	settle()
+	T(panel.Viewport.transform:GetScroll().y)["=="](300)
+	-- scrolling while it is held lets go as well
+	panel:HoldScroll()
+	second:Remove()
+	settle()
+	panel.Viewport.transform:SetScroll(Vec2(0, 50))
+	settle()
+	add(500)
+	settle()
+	T(panel.Viewport.transform:GetScroll().y)["=="](50)
+	panel:Remove()
+	Panel.World = old_world
+end)
