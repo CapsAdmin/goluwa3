@@ -1736,6 +1736,14 @@ function add_children(state, node, frame_guid, model_guid, default_bone)
 		else
 			if class == "entity" then
 				state.hide_owner = state.hide_owner or part.Alpha == 0 or part.HideEntity == true
+
+				-- the wearer is drawn with the entity part's material, colour and brightness, as a model part is
+				if state.off_count == 0 and not state.owner_visual then
+					local visual = {}
+					set_tint(part, set_material(state, child, visual), visual)
+
+					if next(visual) then state.owner_visual = visual end
+				end
 			elseif class == "animation" and state.off_count == 0 and model_guid == state.wearer then
 				add_wearer_animation(state, child)
 			elseif class == "bone" and state.off_count == 0 then
@@ -1996,6 +2004,8 @@ function pac_outfit.ToRecords(data, options)
 		Models = state.models,
 		HideOwner = state.hide_owner == true,
 		OwnerModel = state.owner_model,
+		-- what the wearer's model is drawn with: {MaterialOverridePath, Tint} of a visual, nil when as it is
+		OwnerVisual = state.owner_visual,
 		OwnerSize = state.owner_size,
 		OwnerBoneScales = options.Model and state.bone_scales[options.Model] or {},
 		OwnerBoneNamed = options.Model and state.bone_named[options.Model] or {},

@@ -39,6 +39,11 @@ function outfit_pac.Register(name, data, options)
 		model.components.transform.Scale = Vec3(info.OwnerSize, info.OwnerSize, info.OwnerSize)
 	end
 
+	-- the entity part's material and colour are the player's
+	for key, value in pairs(info.OwnerVisual or {}) do
+		model.components.model[key] = value
+	end
+
 	-- an outfit that hides the player keeps the model for its bones and does not draw it
 	if info.HideOwner then model.components.model.Visible = false end
 

@@ -11,6 +11,10 @@ META:GetSet("ModelOptions", nil, {callback = "Rebuild"})
 META:GetSet("MaterialConfig", nil, {callback = "OnMaterialChanged"})
 -- false keeps the model loaded and animated without drawing it, for one that is only there for its bones
 META:GetSet("Visible", true, {callback = "OnVisibleChanged"})
+-- the material every part of the model is drawn with in place of its own, and what its colour is multiplied
+-- by: the visual's properties of these names, for a model that is not a record of its own visual
+META:GetSet("MaterialOverridePath", "", {callback = "OnLookChanged", asset = "materials"})
+META:GetSet("Tint", nil, {callback = "OnLookChanged"})
 META:EndStorable()
 META:GetSet("Material", nil, {callback = "OnMaterialChanged"})
 
@@ -45,6 +49,19 @@ function META:Rebuild()
 
 	visual:SetVisible(self.Visible)
 	visual:SetModelPath(self.ModelPath)
+	self:OnLookChanged()
+end
+
+function META:OnLookChanged()
+	local visual = self.Owner.visual
+
+	if not (self.initialized and visual) then return end
+
+	if visual:GetMaterialOverridePath() ~= self.MaterialOverridePath then
+		visual:SetMaterialOverridePath(self.MaterialOverridePath)
+	end
+
+	if self.Tint or visual:GetTint() then visual:SetTint(self.Tint) end
 end
 
 function META:OnVisibleChanged()
