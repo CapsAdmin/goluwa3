@@ -355,6 +355,18 @@ local function get_bone(part, default)
 	return bone
 end
 
+-- pac3's bones that are not bones but where the wearer aims, and which way a part on one faces (the game's
+-- aim_point component). The ones that only hit the world or props hit everything here
+local AIM_BONES = {
+	["hitpos"] = "normal",
+	["hit position"] = "normal",
+	["hitpos_world_props"] = "normal",
+	["hitpos_world"] = "normal",
+	["hitpos_world_noang"] = "none",
+	["hitpos_ent_ang"] = "aim",
+	["hitpos_ent_ang_zero_pitch"] = "level",
+}
+
 -- see event.lua
 pac_outfit.DefaultState = pac_event.DefaultState
 
@@ -1510,6 +1522,7 @@ local function add_node(state, child, frame_guid, model_guid, default_bone)
 	-- plain node where the wearer stands, and what is in it stays under it. A node on a bone of the wearer is
 	-- there whatever plain nodes it is under (a transform finds the bone of the model further up)
 	local on_wearer = model_guid ~= nil and model_guid == state.wearer
+	local aim_point
 	local in_folder = on_wearer and state.folders[frame_guid]
 	-- what a node on the wearer is under: its folder, the wearer's model without one
 	local wearer_parent = in_folder and frame_guid or model_guid
@@ -1518,6 +1531,15 @@ local function add_node(state, child, frame_guid, model_guid, default_bone)
 		transform = {}
 		parent_guid = wearer_parent
 		state.folders[guid] = true
+		bone = nil
+	elseif bone and AIM_BONES[bone:lower()] then
+		aim_point = {
+			Facing = AIM_BONES[bone:lower()],
+			Offset = transform.Position,
+			OffsetRotation = transform.Rotation,
+		}
+		transform = {}
+		parent_guid = on_wearer and wearer_parent or model_guid
 		bone = nil
 	elseif bone and state.model_paths[model_guid] then
 		-- under a model part the bone is one of that model's. pac3 puts a part that names a bone the
@@ -1536,7 +1558,7 @@ local function add_node(state, child, frame_guid, model_guid, default_bone)
 	end
 
 	-- a part on no bone ("none") is where the wearer stands, not where the group around it is
-	if not bone and part.Bone and on_wearer and class ~= "group" then
+	if not bone and part.Bone and on_wearer and class ~= "group" and not aim_point then
 		parent_guid = wearer_parent
 		keep_size(state, transform, model_guid)
 	end
@@ -1556,6 +1578,7 @@ local function add_node(state, child, frame_guid, model_guid, default_bone)
 				nil,
 		},
 	}
+	record.components.aim_point = aim_point
 	list.insert(state.records, record)
 	state.names[name] = state.names[name] or guid
 	state.node_guids[child] = guid
@@ -1566,7 +1589,8 @@ local function add_node(state, child, frame_guid, model_guid, default_bone)
 		values.Events = get_events(state)
 	end
 
-	if class == "jiggle" then
+	-- one that jiggles neither where it is nor how it is turned only holds what is under it
+	if class == "jiggle" and (part.JigglePosition ~= false or part.JiggleAngle ~= false) then
 		record.components.spring_follow = {
 			Speed = part.Speed or 1,
 			Strain = part.Strain or 0.5,

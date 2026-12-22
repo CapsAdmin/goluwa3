@@ -197,5 +197,6 @@ T.Test("a sound part is a sound emitter of its game and saved web files", functi
 	T(sounds.voice.PitchRange.x)["=="](0.5)
 	T(limits.voice[1])["=="](1)
 	T(sounds.paused.WhenHidden)["=="]("pause")
-	T(sounds.steps)["=="](nil)
+	-- one that plays on footsteps only plays when told to
+	T(sounds.steps.Trigger)["=="]("call")
 end)
