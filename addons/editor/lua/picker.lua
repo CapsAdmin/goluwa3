@@ -493,18 +493,28 @@ end
 
 local function update_bones()
 	local transform = session.opts.transform
+	local points
 
-	if not (transform:IsValid() and transform.Owner:IsValid()) then
-		return picker.Stop()
+	-- opts.get_points gives the points to pick from in place of those a transform can hang on, nothing once
+	-- what they are of is gone, and opts.current is the name that is picked now
+	if session.opts.get_points then
+		points = session.opts.get_points()
+
+		if not points then return picker.Stop() end
+	else
+		if not (transform:IsValid() and transform.Owner:IsValid()) then
+			return picker.Stop()
+		end
+
+		points = picker.GetBonePoints(transform)
 	end
 
 	local camera = render3d.GetCamera()
 	local width, height = render2d.GetSize()
-	local points = picker.GetBonePoints(transform)
 	local hovered = not is_over_panel() and
 		picker.FindBonePoint(points, picker.GetPickPosition(), camera, width, height) or
 		nil
-	local current = transform:GetAttachment()
+	local current = session.opts.current or transform and transform:GetAttachment()
 	local origin = camera:GetPosition()
 	remove_bone_draws(session)
 	session.bone_hovered = hovered and hovered.Name or nil

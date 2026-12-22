@@ -1211,6 +1211,10 @@ function META:build_item_group(list, item, index, path, level, is_last)
 		}
 	end
 
+	for _, button in ipairs(item.HeaderButtons or {}) do
+		buttons[#buttons + 1] = button
+	end
+
 	local group = Collapsible{
 		Editor = self,
 		CategoryKey = item.Key,

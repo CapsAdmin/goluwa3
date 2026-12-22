@@ -1,6 +1,13 @@
 local event = import("goluwa/event.lua")
 local assets = import("goluwa/assets.lua")
 
+-- something in the property panel asks for a part of what it shows to be edited in the scene
+event.AddListener("EditObjectPart", "editor", function(what, options)
+	if what == "bone" then
+		import("lua/bone_editor.lua").SetActive(options.target, options.bone, options.toggle)
+	end
+end)
+
 event.AddListener("PickObject", "picker", function(what, callback, options)
 	local picker = import("lua/picker.lua")
 
@@ -17,6 +24,21 @@ event.AddListener("PickObject", "picker", function(what, callback, options)
 	elseif what == "bone" then
 		if picker.IsActive() then picker.Stop() end
 
-		picker.Start{mode = "bone", transform = options.target, on_pick = callback}
+		local target = options.target
+
+		-- something that has bones of its own to pick from says where they are; a transform is picked a bone
+		-- to hang on
+		if target.GetBonePoints then
+			picker.Start{
+				mode = "bone",
+				current = options.current,
+				get_points = function()
+					return target:IsValid() and target:GetBonePoints() or nil
+				end,
+				on_pick = callback,
+			}
+		else
+			picker.Start{mode = "bone", transform = target, on_pick = callback}
+		end
 	end
 end)

@@ -25,6 +25,7 @@ BonePose:GetSet(
 					{
 						key = "Bone",
 						type = "enum",
+						pick = "bone",
 						enums = function(bone_pose)
 							return bone_pose.GetBoneNames and bone_pose:GetBoneNames() or {}
 						end,
@@ -37,6 +38,41 @@ BonePose:GetSet(
 			},
 			label = function(entry)
 				return entry.Bone and entry.Bone ~= "" and entry.Bone or "no bone"
+			end,
+			-- an entry's bone can be moved and turned in the scene, by whatever edits scenes
+			item_buttons = function(bone_pose, entry)
+				if not entry.Bone or entry.Bone == "" then return nil end
+
+				return {
+					{
+						Icon = "move",
+						Tooltip = "move and turn this bone in the scene",
+						OnClick = function()
+							event.Call("EditObjectPart", "bone", {target = bone_pose, bone = entry.Bone, toggle = true})
+							return true
+						end,
+					},
+				}
+			end,
+			-- a new entry is for the bone that is picked in the scene, when there is something to pick with
+			add = function(bone_pose, insert)
+				local listeners = event.active and event.active.PickObject
+
+				if not (listeners and listeners[1]) or not bone_pose:GetBonePoints()[1] then
+					return false
+				end
+
+				event.Call(
+					"PickObject",
+					"bone",
+					function(name)
+						if not bone_pose:IsValid() or bone_pose:FindBoneEntry(name) then return end
+
+						insert({Bone = name})
+						event.Call("EditObjectPart", "bone", {target = bone_pose, bone = name})
+					end,
+					{target = bone_pose}
+				)
 			end,
 		},
 	}
@@ -54,6 +90,28 @@ end
 
 function BonePose:GetBoneNames()
 	return self.rig and self.rig:GetBoneNames() or {}
+end
+
+-- where each bone is in the world, as {Name, Position}, for picking one in the scene
+function BonePose:GetBonePoints()
+	local points = {}
+	local animator = self.Owner.animator
+	local transform = self.Owner.transform
+
+	if not (animator and transform and self.rig) then return points end
+
+	local world = transform:GetWorldMatrix()
+
+	for _, name in ipairs(self:GetBoneNames()) do
+		local bone = animator:GetBoneMatrix(name)
+
+		if bone then
+			local x, y, z = bone:GetMultiplied(world):GetTranslation()
+			points[#points + 1] = {Name = name, Position = Vec3(x, y, z)}
+		end
+	end
+
+	return points
 end
 
 local function is_value(v, rest)

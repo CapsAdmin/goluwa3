@@ -9,13 +9,20 @@
 --                                         default            what the field is in a new record
 --                                         optional = true    it can be absent, and is until it is edited
 --                                         enums              a list, or function(target) that returns one
+--                                         pick = "bone"      it can be picked in the scene, which is asked for
+--                                                            with the PickObject event as for a property
 --   {list = shape, default = item,     an array of that shape. default is what a new item is (a record's
---    label = function(item, i)}         defaults otherwise), label names an item's header
+--    label = function(item, i),        defaults otherwise), label names an item's header. add asks for the
+--    add = function(target, insert)}    new item some other way and calls insert(item) when it has it, or
+--                                       returns false for a new item as usual. item_buttons gives the
+--    item_buttons = function(target,    buttons of an item's header, {Icon, Tooltip, OnClick}
+--      item, i)
 --   {map = shape, keys = function(target)}  a table of that shape by name, keys lists the names there can be
 -- A table property without a shape is a row of Lua source.
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 local shape = {}
+local event = import("goluwa/event.lua")
 local DEFAULTS = {
 	number = 0,
 	integer = 0,
@@ -199,6 +206,29 @@ local function build_leaf(context, field, record, path, text, parent_spec)
 		write_field(field, record, value)
 		return context.commit(false)
 	end
+
+	if field.pick then
+		node.RowButtons = {
+			{
+				Icon = "target",
+				Tooltip = "pick in the scene",
+				OnClick = function()
+					event.Call(
+						"PickObject",
+						field.pick,
+						function(value)
+							if read_field(field, record) == value then return end
+
+							node.OnChange(node, value)
+							-- the row and its header show the old value until they are made again
+							context.commit(true)
+						end,
+						{target = context.target, current = read_field(field, record)}
+					)
+				end,
+			},
+		}
+	end
 	return node
 end
 
@@ -242,6 +272,7 @@ local function build_list(context, spec, container, key, path, text)
 				Text = spec.label and spec.label(list[i], i) or "item",
 				Collapsed = true,
 				Children = build_children(context, item_spec, list, i, path .. "/" .. i),
+				HeaderButtons = spec.item_buttons and spec.item_buttons(context.target, list[i], i) or nil,
 			}
 		end
 	end
@@ -253,7 +284,30 @@ local function build_list(context, spec, container, key, path, text)
 
 	node.Actions = {
 		Add = function()
-			insert(#list + 1)
+			local asked = spec.add and
+				spec.add(context.target, function(item)
+					-- the item can come long after it was asked for: it goes in the list as it is then
+					if context.refresh and container == context.holder then
+						context.refresh()
+						list = container[key] or {}
+						container[key] = list
+					end
+
+					local made = new_value(item_spec)
+
+					if type(made) == "table" and type(item) == "table" then
+						for k, v in pairs(item) do
+							made[k] = v
+						end
+					elseif item ~= nil then
+						made = item
+					end
+
+					list[#list + 1] = made
+					context.commit(true)
+				end)
+
+			if asked == false or not spec.add then insert(#list + 1) end
 		end,
 		Insert = insert,
 		Duplicate = function(index)
@@ -386,7 +440,13 @@ function shape.BuildNode(spec, options)
 
 	if type(holder.value) == "table" then holder.value = table.copy(holder.value) end
 
-	local context = {target = options.target}
+	local context = {target = options.target, holder = holder}
+
+	function context.refresh()
+		holder.value = options.get()
+
+		if type(holder.value) == "table" then holder.value = table.copy(holder.value) end
+	end
 
 	function context.commit(restructure)
 		local value = holder.value

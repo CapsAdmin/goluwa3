@@ -15,6 +15,7 @@ local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local system = import("goluwa/system.lua")
 local theme = import("lua/gizmo_theme.lua")
 local brush_editor = import("lua/brush_editor.lua")
+local bone_editor = import("lua/bone_editor.lua")
 local terrain_editor = import("lua/terrain_editor.lua")
 local editor_history = import("lua/editor_history.lua")
 local gizmo = {}
@@ -718,12 +719,12 @@ end
 --	Move(delta)			the world vector the arrow has been dragged by since the drag began
 --	Rotate(rotation, center)	the turn since the drag began, as a quaternion about the center
 --	EndDrag()
-local function get_target()
+local function get_target(entity)
 	if state.active_drag and state.active_drag.target then
 		return state.active_drag.target
 	end
 
-	return brush_editor.GetGizmoTarget()
+	return brush_editor.GetGizmoTarget() or bone_editor.GetGizmoTarget(entity)
 end
 
 local TARGET_FEATURES = {move_axes = true, rotate_arcs = true, rotate_view = true}
@@ -758,7 +759,7 @@ end
 local function get_gizmo_definition(entity)
 	if not is_gizmo_entity(entity) then return nil end
 
-	local target = get_target()
+	local target = get_target(entity)
 
 	if target then return get_target_definition(entity, target) end
 
