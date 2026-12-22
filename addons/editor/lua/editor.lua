@@ -1999,8 +1999,13 @@ local Editor = react.Component(
 					if entity and entity:IsValid() and entity.prefab and entity.prefab.definition then
 						h.set_stack({entity})
 						h.set_selected_target(entity)
-						-- it is looked at from its front, all of it in view
-						local center, radius = get_focus_bounds(entity)
+						-- the first one is looked at from its front, all of it in view. The camera is left where it was
+						-- put for one that takes its place, such as another outfit that is loaded
+						local center, radius
+
+						if not f.viewed_document then center, radius = get_focus_bounds(entity) end
+
+						f.viewed_document = true
 
 						if center then
 							camera.ViewFromFront(center, camera.GetFramingDistance(radius), entity.transform:GetWorldRotation())

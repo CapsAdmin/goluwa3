@@ -144,7 +144,11 @@ function LookAt:OnLateUpdate()
 	local world = Matrix44():Identity()
 	world:SetRotation(units.AnglesToEngine(angles.x + pitch, angles.y + yaw, angles.z))
 	world.m30, world.m31, world.m32 = from.x, from.y, from.z
+	-- only turned: where it is stays what it was given. Taken back from the world it would be kept from a frame
+	-- where what it is on was not yet where it belongs, such as the frame an outfit is put on in
+	local position = transform:GetPosition():Copy()
 	transform:SetWorldMatrix(world)
+	transform:SetPosition(position)
 end
 
 return LookAt:Register()
