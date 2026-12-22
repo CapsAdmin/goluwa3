@@ -141,6 +141,8 @@ Material:GetSet("Dithered", false, {callback = "InvalidateFlags"})
 Material:GetSet("AlphaCutoff", 0.5, {callback = "InvalidateColor", requires = "AlphaTest"})
 Material:GetSet("Additive", false, {callback = "InvalidateFlags"})
 Material:GetSet("VertexTint", false, {callback = "InvalidateFlags"})
+-- its colour is one that paint takes the place of (a visual's Tint with Paint)
+Material:GetSet("Paintable", false)
 Material:GetSet("SimpleLighting", false, {callback = "InvalidateFlags"})
 Material:GetSet("Modulate", false, {callback = "InvalidateFlags"})
 Material:GetSet("DisplayReferred", false, {callback = "InvalidateFlags"})
@@ -502,15 +504,15 @@ do
 				",unlit" or
 				""
 			) .. (
-				tint.Replace and
-				",replace" or
+				tint.Paint and
+				",paint" or
 				""
 			)
 		local variant = variants[key]
 
 		if not variant then
 			variant = Material.New()
-			variant.tint = {r, g, b, DoubleSided = tint.DoubleSided, Unlit = tint.Unlit, Replace = tint.Replace}
+			variant.tint = {r, g, b, DoubleSided = tint.DoubleSided, Unlit = tint.Unlit, Paint = tint.Paint}
 			variants[key] = variant
 			self:UpdateTinted(variant)
 		end
@@ -535,8 +537,11 @@ do
 		variant.baked = self.baked
 		local color = self:GetColorMultiplier()
 
-		if tint.Replace then
-			variant:SetColorMultiplier(Color(tint[1], tint[2], tint[3], color.a))
+		if tint.Paint then
+			-- paint takes the place of the colour of a material that takes paint, and leaves any other as it is
+			if self.Paintable then
+				variant:SetColorMultiplier(Color(tint[1], tint[2], tint[3], color.a))
+			end
 		else
 			variant:SetColorMultiplier(Color(color.r * tint[1], color.g * tint[2], color.b * tint[3], color.a))
 		end

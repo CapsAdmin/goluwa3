@@ -1690,6 +1690,11 @@ do
 			self:SetColorMultiplier(color)
 		end
 
+		-- a Team Fortress 2 item's material that takes paint has the proxy that hands it the paint's colour
+		if vmt.source_text and vmt.source_text:lower():find("itemtintcolor", 1, true) then
+			self:SetPaintable(true)
+		end
+
 		material_proxies.Attach(self, vmt.source_text)
 		self.source_meta = {
 			engine = "source",
