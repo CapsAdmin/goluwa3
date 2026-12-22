@@ -4,7 +4,7 @@ Shaders are Slang compiled by `goluwa/bindings/slang.lua` (located by `render/sl
 
 ## Entry points
 
-Compute, vertex and fragment code writes a plain `void main()`. `render/shader_entry.lua` renames it and generates the real entry point when the pipeline is created (`ComputePipeline` and `GraphicsPipeline`, so hand built pipelines get it too). The generated `main` takes the builtins the code mentions as parameters, copies them into `static` globals with engine names, calls the user's main and writes the outputs back:
+Compute, vertex and fragment code writes a plain `void main()`. `render/shader_entry.lua` renames it and generates the real entry point when the pipeline is created (`ComputePipeline` and `GraphicsPipeline`, so hand built pipelines get it too). The generated `main` takes the builtins the code mentions as parameters, copies them into `static` globals with engine names, calls the user's main and writes the outputs back. A stitched source is 60 to 300 KB, so search and rewrite it with `render/shader_text.lua` (`Find`, `Replace`, `FindWord`, `ReplaceWord`: plain text first, the pattern only where it is found), never with a bare `gsub` or a `%f` pattern, which costs milliseconds each:
 
 - compute: `thread_id`, `workgroup_id`, `workgroup_thread_id`, `workgroup_thread_index`, `workgroup_count`, `workgroup_size` (from `LocalSize`). A compute pipeline used as ray generation gets `thread_id` from `DispatchRaysIndex()`.
 - vertex: `vertex_id`, `instance_id` (GLSL's `gl_InstanceIndex`, base instance included), `draw_id`, and the output `clip_position`.

@@ -1,5 +1,6 @@
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local glsl_meta = import("goluwa/render/glsl_metadata.lua")
+local shader_text = import("goluwa/render/shader_text.lua")
 local ffi = require("ffi")
 local render3d = import("goluwa/render3d/render3d.lua")
 local Material = import("goluwa/render3d/material/material.lua")
@@ -2463,8 +2464,11 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 
 	if not mip_bias then return glsl end
 
-	return (
-		glsl:gsub("%f[%w_]sample_texture_bias(%b())", function(args)
+	glsl = shader_text.Replace(
+		glsl,
+		"sample_texture_bias",
+		"%f[%w_]sample_texture_bias(%b())",
+		function(args)
 			local inner = args:sub(2, -2)
 			local depth = 0
 			local commas = {}
@@ -2482,9 +2486,15 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 			end
 
 			return "sample_texture_bias(" .. inner:sub(1, commas[2]) .. " (" .. inner:sub(commas[2] + 1) .. ") + " .. camera_block_name .. ".mip_bias)"
-		end):gsub("%f[%w_]sample_texture(%b())", function(args)
+		end
+	)
+	return shader_text.Replace(
+		glsl,
+		"sample_texture",
+		"%f[%w_]sample_texture(%b())",
+		function(args)
 			return "sample_texture_bias(" .. args:sub(2, -2) .. ", " .. camera_block_name .. ".mip_bias)"
-		end)
+		end
 	)
 end
 

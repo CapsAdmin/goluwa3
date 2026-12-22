@@ -9,6 +9,7 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local model_pipeline = import("goluwa/render3d/gbuffer/model_pipeline.lua")
 local shader_features = import("goluwa/render3d/gbuffer/shader_features.lua")
 local pipeline_manifest = import("goluwa/render/pipeline_manifest.lua")
+local shader_text = import("goluwa/render/shader_text.lua")
 local pipeline_registry = import("goluwa/render/pipeline_registry.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local visibility = {}
@@ -333,12 +334,12 @@ do
 			)
 		end
 
-		table.insert(
-			lines,
-			strip_locations(vertex.CustomDeclarations) .. "\n" .. (
-					vertex.Shader:gsub("void main%(%)", "void visibility_vertex_main()"):gsub("%f[%w_]vertex_id%f[^%w_]", "visibility_vertex_index"):gsub("%f[%w_]instance_id%f[^%w_]", "visibility_instance_index"):gsub("%f[%w_]draw_id%f[^%w_]", "visibility_draw_id"):gsub("%f[%w_]clip_position%f[^%w_]", "visibility_clip")
-				)
-		)
+		local vertex_shader = shader_text.Replace(vertex.Shader, "void main()", "void main%(%)", "void visibility_vertex_main()")
+		vertex_shader = shader_text.ReplaceWord(vertex_shader, "vertex_id", "visibility_vertex_index")
+		vertex_shader = shader_text.ReplaceWord(vertex_shader, "instance_id", "visibility_instance_index")
+		vertex_shader = shader_text.ReplaceWord(vertex_shader, "draw_id", "visibility_draw_id")
+		vertex_shader = shader_text.ReplaceWord(vertex_shader, "clip_position", "visibility_clip")
+		table.insert(lines, strip_locations(vertex.CustomDeclarations) .. "\n" .. vertex_shader)
 		table.insert(lines, JOBS_HEADER .. build_job_glsl(kind))
 		return table.concat(lines, "\n")
 	end
@@ -421,12 +422,11 @@ do
 			lines,
 			"#undef model\n#undef terrain_model\n" .. strip_locations(fragment_declarations)
 		)
-		table.insert(
-			lines,
-			(
-				fragment.Shader:gsub("void main%(%)", "void visibility_fragment_main()"):gsub("%f[%w_]frag_position%f[^%w_]", "visibility_frag_coord"):gsub("%f[%w_]front_facing%f[^%w_]", "visibility_front_facing"):gsub("discard%s*;", "{}")
-			)
-		)
+		local fragment_shader = shader_text.Replace(fragment.Shader, "void main()", "void main%(%)", "void visibility_fragment_main()")
+		fragment_shader = shader_text.ReplaceWord(fragment_shader, "frag_position", "visibility_frag_coord")
+		fragment_shader = shader_text.ReplaceWord(fragment_shader, "front_facing", "visibility_front_facing")
+		fragment_shader = shader_text.Replace(fragment_shader, "discard", "discard%s*;", "{}")
+		table.insert(lines, fragment_shader)
 
 		if animated and kinds[kind].merge_second_bin then
 			local stores_by_vertex = {}
