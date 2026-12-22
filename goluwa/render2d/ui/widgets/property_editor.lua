@@ -472,6 +472,17 @@ function META:GetSelectedKey()
 	return self._selected_key
 end
 
+-- marks the row of a property as the selected one and lights it for a moment, to point it out
+function META:PointOutKey(key, seconds)
+	local info = self._row_infos[key]
+
+	if not info then return nil end
+
+	self:sync_selection(key)
+	info.flash_until = system.GetUnscaledElapsedTime() + (seconds or 1.2)
+	return info.panel
+end
+
 function META:GetPanelForKey(key)
 	local info = self._row_infos[key]
 	return info and info.panel or nil

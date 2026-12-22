@@ -1066,6 +1066,62 @@ local Editor = react.Component(
 					h.set_selected_target(entity)
 				end
 
+				-- after an undo or redo the editor shows what it was about, as a text editor puts the cursor where
+				-- the undone change was: it steps into the prefabs it was in then, selects the entity and, for a
+				-- property, shows its row. The camera is left where it is
+				function h.show_focus(focus, direction)
+					local entity = objects.GetObjectByGUID(focus[direction])
+
+					if not entity:IsValid() or not entity.component_map then return end
+
+					-- what is not in this document is left alone
+					local roots = get_document_roots(f.document)
+					local root = entity:GetRoot()
+					local inside = false
+
+					for _, candidate in ipairs(roots) do
+						if candidate == root or candidate == entity then inside = true end
+					end
+
+					if not inside then return end
+
+					if focus.stack then
+						local stack = {}
+
+						for i, guid in ipairs(focus.stack) do
+							stack[i] = objects.GetObjectByGUID(guid)
+
+							if not stack[i]:IsValid() then
+								stack = nil
+
+								break
+							end
+						end
+
+						-- opened on a prefab, the one it was opened on stays the first
+						if stack and f.document.GetEntity and stack[1] ~= f.stack[1] then stack = nil end
+
+						if stack then
+							local same = #stack == #f.stack
+
+							for i = 1, #stack do
+								if stack[i] ~= f.stack[i] then same = false end
+							end
+
+							if not same then h.set_stack(stack) end
+						end
+					end
+
+					f.focus_property = focus.property and
+						focus.component and
+						(
+							focus[direction] .. "/" .. focus.component .. "/" .. focus.property
+						)
+						or
+						nil
+					h.set_selected_target(entity)
+				end
+
 				function h.exit_prefab_edit()
 					local stack = {table.unpack(f.stack)}
 
@@ -1254,6 +1310,16 @@ local Editor = react.Component(
 					end
 				end
 
+				if f.scroll_to_property then
+					local pending = f.scroll_to_property
+					local row = property_editor.current:GetPanelForKey(pending.key)
+					pending.frames = pending.frames - 1
+
+					if not row or pending.frames <= 0 then f.scroll_to_property = nil end
+
+					if row then property_scroll.current:ScrollChildIntoView(row, 24) end
+				end
+
 				local focused = objects:GetFocusedObject()
 				local hovered = MouseInput.GetHoveredObject()
 				local gizmo_status = Gizmo.GetStatus()
@@ -1349,11 +1415,29 @@ local Editor = react.Component(
 					property_editor.current:SetObject(target)
 					property_editor.current:ExpandAll()
 					tree.current:UnblockMutations()
+					local key = f.focus_property
+					f.focus_property = nil
+
+					-- the row of the property an undo or redo was about is marked and brought into view
+
+					-- the rows were only just made and are not laid out yet, so the row is brought into view over
+					-- the next frames, once they are
+					if key and property_editor.current:PointOutKey(key) then
+						f.scroll_to_property = {key = key, frames = 3}
+					end
 				end
 			end,
 			{sync}
 		)
 		react.UseEvent("EditorSelect", |target|->h.set_selected_target(target))
+		react.UseEvent(
+			"HistoryApplied",
+			|applied,entry,direction|-> do
+				if applied == history and entry.Focus then
+					h.show_focus(entry.Focus, direction)
+				end
+			end
+		)
 		-- the player is let out of its rest pose when the editor goes away
 		react.UseEffect(||->||->h.set_rest_pose(false), {})
 		react.UseEvent("PrefabInputsChanged", ||->sync_properties(|n|->n + 1))
@@ -1627,6 +1711,21 @@ local Editor = react.Component(
 				camera.SetPosition(render3d.GetCamera():GetPosition():Copy())
 				camera.SetRotation(render3d.GetCamera():GetRotation():Copy())
 				camera.SetBaseFOV(render3d.GetCamera():GetFOV())
+
+				-- the prefabs stepped into are kept with each history entry, to step into them again on undo
+				function editor_history.GetStack()
+					if not window.current or not window.current:IsValid() then return nil end
+
+					local guids = {}
+
+					for i, stacked in ipairs(f.stack) do
+						if not stacked:IsValid() then return nil end
+
+						guids[i] = stacked:GetGUID()
+					end
+
+					return guids
+				end
 				tree.current:CollapseOwnerGroup(Entity.World, Entity.World)
 
 				if not props.SelectedEntityGUID then

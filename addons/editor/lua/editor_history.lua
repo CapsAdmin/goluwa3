@@ -58,6 +58,19 @@ local function select_entity(guid)
 	event.Call("EditorSelect", resolve_entity(guid))
 end
 
+-- what an entry is about, for the editor to show after it is undone or redone: the entity (another one each way
+-- when the entry makes or removes it), the component and property of a property edit, and the prefabs the editor
+-- had stepped into
+local function focus(undo_guid, redo_guid, component, property)
+	return {
+		undo = undo_guid,
+		redo = redo_guid or undo_guid,
+		component = component,
+		property = property,
+		stack = ops.GetStack and ops.GetStack() or nil,
+	}
+end
+
 local function get_entity_label(object)
 	local entity = object.component_map and object or object.Owner
 
@@ -91,6 +104,8 @@ local function restore(snap)
 	local roots = scene.Deserialize(snap.data, parent)
 	roots[1].Transient = snap.transient
 	prefab.MarkStructureDirty(roots[1])
+	-- what is brought back belongs to no prefab yet: the one its parent is in is the one that takes it in
+	prefab.MarkStructureDirty(parent)
 	return roots[1]
 end
 
@@ -133,6 +148,7 @@ function ops.RecordProperty(target, info, old_value, new_value, set)
 				ref.component or
 				""
 			) .. "/" .. var_name,
+		Focus = ref.guid and focus(ref.guid, nil, ref.component, var_name) or nil,
 		Undo = function()
 			if ref.guid then select_entity(ref.guid) end
 
@@ -156,12 +172,12 @@ end
 function ops.AddComponent(entity, name)
 	local guid = entity:GetGUID()
 	local component
-
 	-- another one of a type that can be there several times gets a name of its own
 	component, name = entity:AddComponent(name)
 	prefab.MarkStructureDirty(entity)
 	history:Push{
 		Name = "add " .. name .. " to " .. get_entity_label(entity),
+		Focus = focus(guid),
 		Undo = function()
 			select_entity(guid)
 			local target = resolve_entity(guid)
@@ -191,6 +207,7 @@ function ops.RemoveComponent(entity, name)
 	prefab.MarkStructureDirty(entity)
 	history:Push{
 		Name = "remove " .. name .. " from " .. get_entity_label(entity),
+		Focus = focus(guid),
 		Undo = function()
 			select_entity(guid)
 			local target = resolve_entity(guid)
@@ -217,6 +234,7 @@ function ops.RecordCreate(name, entity)
 	prefab.MarkStructureDirty(entity:GetParent())
 	history:Push{
 		Name = name,
+		Focus = focus(snap.parent, guid),
 		Undo = function()
 			local target = resolve_entity(guid)
 			snap = snapshot(target)
@@ -238,6 +256,7 @@ function ops.RemoveEntity(entity)
 	remove(guid)
 	history:Push{
 		Name = "remove " .. get_entity_label(entity),
+		Focus = focus(guid, snap.parent),
 		Undo = function()
 			event.Call("EditorSelect", restore(snap))
 		end,
@@ -296,6 +315,7 @@ function ops.RecordReparent(entity, old_parent, new_parent, before)
 			"reorder " .. get_entity_label(entity)
 			or
 			"move " .. get_entity_label(entity) .. " to " .. get_entity_label(new_parent),
+		Focus = focus(guid),
 		Undo = function()
 			move(old_guid, new_guid, before)
 		end,
@@ -318,6 +338,7 @@ function ops.ReplaceEntity(name, entity, edit)
 
 	history:Push{
 		Name = name,
+		Focus = focus(guid),
 		Undo = function()
 			replace(before)
 		end,
@@ -374,6 +395,7 @@ function ops.RecordTransform(name, entity, before)
 
 	history:Push{
 		Name = name .. " " .. get_entity_label(entity),
+		Focus = focus(guid),
 		Undo = function()
 			apply(before)
 		end,
@@ -413,6 +435,7 @@ function ops.RecordBrush(name, brush, before)
 
 	history:Push{
 		Name = name .. " " .. get_entity_label(entity),
+		Focus = focus(guid),
 		Undo = function()
 			apply(before)
 		end,

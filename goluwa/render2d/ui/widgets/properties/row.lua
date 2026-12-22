@@ -1,5 +1,6 @@
 local Panel = import("goluwa/render2d/ui/panel.lua")
 local theme = import("goluwa/render2d/ui/theme.lua")
+local system = import("goluwa/system.lua")
 local META = Panel:CreateTemplate("property_row")
 META.CMP.transform = {}
 META.CMP.layout = {
@@ -32,6 +33,26 @@ function META:OnDraw()
 	self:SetState("alternate", self.Alternate)
 	self:SetState("hovered", info.is_hovered)
 	theme.active:Draw(self)
+
+	-- a row that was pointed out (the property an undo was about) is lit for a moment
+	if info.flash_until then
+		local left = info.flash_until - system.GetUnscaledElapsedTime()
+
+		if left <= 0 then
+			info.flash_until = nil
+		else
+			local size = self.transform:GetSize()
+			theme.active:DrawRoundRect(
+				0,
+				0,
+				size.x,
+				size.y,
+				0,
+				theme.active:GetColor("primary"),
+				math.min(left, 1) * 0.45
+			)
+		end
+	end
 
 	if self.Selectable then
 		local node = info.node

@@ -89,6 +89,8 @@ function History:End()
 
 	self:Push{
 		Name = self.group_name,
+		-- what the last of them was about is what the group is about
+		Focus = group[#group].Focus,
 		Undo = function()
 			for i = #group, 1, -1 do
 				group[i].Undo()
@@ -122,6 +124,7 @@ function History:Undo()
 
 	if not ok then error(err, 0) end
 
+	event.Call("HistoryApplied", self, entry, "undo")
 	return true
 end
 
@@ -137,6 +140,7 @@ function History:Redo()
 
 	if not ok then error(err, 0) end
 
+	event.Call("HistoryApplied", self, entry, "redo")
 	return true
 end
 
