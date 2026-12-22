@@ -199,7 +199,8 @@ function desktop.Open(name)
 		program.OnHidden(program.Window)
 	end
 
-	if program.Interactive then desktop.Hide() end
+	-- a program that is worked in takes the place of the desktop, but for one that is there to look at it
+	if program.Interactive and not program.KeepDesktop then desktop.Hide() end
 
 	program.OnOpen()
 end

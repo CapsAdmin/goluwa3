@@ -288,6 +288,13 @@ local INSTANCE_BADGE = {
 	HideWithTabs = true,
 	Tooltip = "Only this instance has this, not the prefab",
 }
+local PLACED_BADGE = {
+	Text = "this instance",
+	Color = "text_on_accent",
+	Tab = "Instance",
+	HideWithTabs = true,
+	Tooltip = "This instance's own, kept in the prefab that is edited",
+}
 local PREFAB_BADGE = {
 	Text = "prefab",
 	Color = "text_on_accent",
@@ -295,6 +302,24 @@ local PREFAB_BADGE = {
 	HideWithTabs = true,
 	Tooltip = "The prefab this entity is an instance of",
 }
+
+-- whether a prefab cannot be put in the one that is edited: itself, or one that is known to have it inside.
+-- What an asset browser that picks a prefab leaves out
+function tools.WouldNestItself(entry)
+	local editing = prefab.editing
+
+	if not editing or entry.category ~= "prefabs" then return false end
+
+	local name = prefab.GetAssetName(entry)
+
+	if name == editing.Path then return true end
+
+	-- one that was never loaded is not loaded to find out
+	if not prefab.definitions[name] then return false end
+
+	local ok, dependencies = pcall(prefab.GetDependencies, name)
+	return ok and dependencies[editing.Path] == true
+end
 
 function tools.GetCategoryBadge(object, name)
 	local entity = object.component_map and object or object.Owner
@@ -318,6 +343,9 @@ function tools.GetCategoryBadge(object, name)
 	if not is_nested_instance then return end
 
 	if name == "prefab" then return PREFAB_BADGE end
+
+	-- where the instance is and what else is its own is with the prefab it is an instance of
+	if prefab.IsInstanceComponent(name) then return PLACED_BADGE end
 
 	if prefab.GetOwner(object) then return SHARED_BADGE end
 

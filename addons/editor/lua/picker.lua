@@ -687,6 +687,8 @@ function picker.PickAsset(category, current_value, callback)
 	import("lua/asset_browser.lua"){
 		Key = "AssetPicker",
 		PickerCategory = category,
+		-- a prefab is not put inside itself
+		Exclude = category == "prefabs" and import("lua/prefab_tools.lua").WouldNestItself or nil,
 		SelectedPath = selected,
 		OnPick = function(entry)
 			callback(config.get_value and config.get_value(entry) or entry.path)

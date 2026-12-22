@@ -569,6 +569,9 @@ local function draw_item(item, index, x, y, w, h, selected, hovered)
 			(
 				"%d assets"
 			):format(item.folder.count) or
+			-- the end of the folder says the most
+			item.folder_hint and
+			colors.font:ElideText(item.folder_hint, width) or
 			item.extension:sub(2)
 	end
 
@@ -631,7 +634,50 @@ local function draw_item(item, index, x, y, w, h, selected, hovered)
 	)
 end
 
-local function list_items(category, index, folder, query, recursive, cache)
+-- the folder of an asset as it is said under its name where assets of several folders are listed together
+local function get_folder_hint(entry, folder)
+	local dir = entry.dir_path or ""
+
+	if dir:lower() == folder.path:lower() then return nil end
+
+	local hint = dir:sub(#folder.path + 1):gsub("/$", "")
+
+	if hint == "" then return nil end
+
+	return hint
+end
+
+local list_all_items
+
+local function list_items(category, index, folder, query, recursive, cache, exclude)
+	local items = list_all_items(category, index, folder, query, recursive, cache)
+	local listed_together = recursive or query:match("%S") ~= nil
+
+	if exclude then
+		local kept = {}
+
+		for _, item in ipairs(items) do
+			if item.is_folder or not exclude(item) then kept[#kept + 1] = item end
+		end
+
+		items = kept
+	end
+
+	for _, item in ipairs(items) do
+		if not item.is_folder then
+			local hint = listed_together and get_folder_hint(item, folder) or nil
+
+			if item.folder_hint ~= hint then
+				item.folder_hint = hint
+				item.label_width = nil
+			end
+		end
+	end
+
+	return items
+end
+
+function list_all_items(category, index, folder, query, recursive, cache)
 	query = query:match("^%s*(.-)%s*$")
 	local items
 
@@ -1660,7 +1706,7 @@ local AssetBrowser = react.Component(
 		-- a browser opened on a folder calls its top by that folder
 		local root_label = props.RootPath and root.name or nil
 		local items = react.UseMemo(
-			||->list_items(category, index, folder, applied_query, recursive, search.current),
+			||->list_items(category, index, folder, applied_query, recursive, search.current, props.Exclude),
 			{category, index, index.version, folder, applied_query, recursive}
 		)
 		local sound_nodes = react.UseMemo(
@@ -2018,6 +2064,7 @@ return function(props)
 			SelectedPath = props.SelectedPath,
 			ComponentTarget = props.ComponentTarget,
 			OnPick = props.OnPick,
+			Exclude = props.Exclude,
 		}
 	)
 end

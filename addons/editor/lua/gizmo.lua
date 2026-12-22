@@ -8,6 +8,7 @@ local Panel = import("goluwa/render2d/ui/panel.lua")
 local MouseInput = import("goluwa/render2d/ui/components/mouse_input.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local input = import("goluwa/input.lua")
+local pvars = import("goluwa/cli/pvars.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local debug_draw = import("goluwa/debug_draw.lua")
 local orientation = import("goluwa/render3d/core/orientation.lua")
@@ -40,6 +41,42 @@ local BOX_CORNER_SIZE = theme.POINT_SIZE
 local RING_HALF_WIDTH = theme.RING_HALF_WIDTH
 local MOVE_SNAP = theme.MOVE_SNAP
 local ROTATION_SNAP_DEGREES = theme.ROTATION_SNAP_DEGREES
+-- the grids a drag keeps to: with a size every move or turn is a step of it, without one (0) only while shift is
+-- held, in the steps above
+local grids = pvars.Setup2{
+	key = "editor_grid_position",
+	category = "Editor",
+	group = "Gizmo",
+	default = 0,
+	min = 0,
+	help = "the step in meters the gizmo moves things by, 0 for none",
+}
+local angle_grid = pvars.Setup2{
+	key = "editor_grid_angle",
+	category = "Editor",
+	group = "Gizmo",
+	default = 0,
+	min = 0,
+	help = "the step in degrees the gizmo turns things by, 0 for none",
+}
+
+-- the step a move keeps to now, nil for none
+local function get_move_step()
+	local size = grids:Get()
+
+	if size > 0 then return size end
+
+	return input.IsShiftDown() and MOVE_SNAP or nil
+end
+
+local function get_angle_step()
+	local size = angle_grid:Get()
+
+	if size > 0 then return size end
+
+	return input.IsShiftDown() and ROTATION_SNAP_DEGREES or nil
+end
+
 local ROTATION_TICK_DEGREES = theme.ROTATION_TICK_DEGREES
 local PIVOT_RESET_SECONDS = 0.35
 local MIN_SCALE_FACTOR = 1e-3
@@ -1264,8 +1301,9 @@ do -- drags
 
 			if drag.kind == "move" then
 				local offset = get_axis_offset(drag, mouse_pos)
+				local step = get_move_step()
 
-				if shift then offset = round_to(offset, MOVE_SNAP) end
+				if step then offset = round_to(offset, step) end
 
 				delta = drag.direction * offset
 			else
@@ -1275,9 +1313,10 @@ do -- drags
 				if not hit then return end
 
 				delta = hit - drag.start_hit
+				local step = get_move_step()
 
-				if shift then
-					delta = drag.a * round_to(delta:GetDot(drag.a), MOVE_SNAP) + drag.b * round_to(delta:GetDot(drag.b), MOVE_SNAP)
+				if step then
+					delta = drag.a * round_to(delta:GetDot(drag.a), step) + drag.b * round_to(delta:GetDot(drag.b), step)
 				end
 			end
 
@@ -1338,9 +1377,10 @@ do -- drags
 		drag.last_raw_angle = raw_angle
 		drag.total_angle = drag.total_angle + step
 		drag.angle = drag.total_angle
+		local angle_step = get_angle_step()
 
-		if shift then
-			drag.angle = math.rad(round_to(math.deg(drag.total_angle), ROTATION_SNAP_DEGREES))
+		if angle_step then
+			drag.angle = math.rad(round_to(math.deg(drag.total_angle), angle_step))
 		end
 
 		local rotation = QuatFromAxis(drag.angle, drag.direction)
@@ -1551,7 +1591,7 @@ do -- drawing
 			)
 		end
 
-		local tick = math.rad(input.IsShiftDown() and ROTATION_SNAP_DEGREES or ROTATION_TICK_DEGREES)
+		local tick = math.rad(get_angle_step() or ROTATION_TICK_DEGREES)
 
 		for i = 0, math.floor(math.pi * 2 / tick + 0.5) - 1 do
 			local angle = start_angle + i * tick
@@ -1804,6 +1844,15 @@ end
 
 function gizmo.DisableGizmo()
 	return gizmo.EnableGizmo(nil)
+end
+
+-- the size of the grid moves ("position", meters) or turns ("angle", degrees) keep to, 0 for none
+function gizmo.GetGrid(kind)
+	return (kind == "angle" and angle_grid or grids):Get()
+end
+
+function gizmo.SetGrid(kind, size)
+	(kind == "angle" and angle_grid or grids):Set(size)
 end
 
 function gizmo.GetFeatureNames()

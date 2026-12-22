@@ -819,6 +819,12 @@ function prefab.GetComponentName(object)
 	return nil, entity
 end
 
+-- whether a component of the root of an instance is the instance's own and not the prefab's: where it is, what
+-- it is an instance of, how it is sent and moved
+function prefab.IsInstanceComponent(name)
+	return INSTANCE_COMPONENTS[name] == true
+end
+
 function prefab.GetOwner(object)
 	local name, entity = prefab.GetComponentName(object)
 

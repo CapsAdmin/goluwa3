@@ -41,6 +41,7 @@ local players = import("goluwa/network/players.lua")
 local network = import("goluwa/network/network.lua")
 local scene_sync = import("goluwa/network/scene_sync.lua")
 local name_prompt = import("lua/name_prompt.lua")
+local part_tools = import("lua/part_tools.lua")
 local AssetBrowser = import("lua/asset_browser.lua")
 local vfs = import("goluwa/vfs.lua")
 local View = import("goluwa/render3d/core/view.lua")
@@ -242,6 +243,78 @@ local function view_menu_items(h)
 	}
 end
 
+-- the tools of the TOOLS menu, done to what is selected in the editor whose handlers are given
+-- does a tool to each of the given entities as one step of the history. The tool is given the
+-- entity and what to set a property with
+local function run_tool(name, entities, tool)
+	editor_history.Begin(name)
+
+	for _, entity in ipairs(entities) do
+		if entity:IsValid() then tool(entity, editor_history.SetProperty) end
+	end
+
+	editor_history.End()
+end
+
+local function scale_selection(h)
+	local roots = h.get_selection_roots()
+
+	name_prompt{
+		Title = "SCALE THIS AND CHILDREN",
+		Text = "1",
+		Hint = "how many times larger",
+		Validate = function(text)
+			local factor = tonumber(text)
+
+			if not factor or factor <= 0 then return "a number above 0" end
+		end,
+		OnSubmit = function(text)
+			local factor = tonumber(text)
+
+			run_tool("scale by " .. text, roots, function(entity, set)
+				part_tools.Scale(entity, factor, set)
+			end)
+		end,
+	}
+end
+
+local function mirror_selection(h, axis)
+	run_tool("mirror along " .. axis, h.get_selection_roots(), function(entity, set)
+		part_tools.Mirror(entity, axis, set)
+	end)
+end
+
+local function clone_and_mirror_selection(h, axis)
+	editor_history.Begin("clone and mirror along " .. axis)
+	local clones = h.clone_entities(h.get_changeable_roots())
+
+	run_tool("mirror", clones, function(entity, set)
+		part_tools.Mirror(entity, axis, set)
+	end)
+
+	editor_history.End()
+end
+
+local function round_selection(h)
+	run_tool("round numbers", h.get_selection_roots(), function(entity, set)
+		part_tools.RoundNumbers(entity, set)
+	end)
+end
+
+-- the bones of the model that is selected, or that what is selected is on, are all listed among the
+-- bones it changes
+local function populate_bones(h)
+	local boned = part_tools.FindBoned(h.get_selection_roots()[1])
+
+	if not boned then return end
+
+	editor_history.Begin("populate " .. boned:GetName() .. " with bones")
+	local bone_pose = editor_history.EnsureComponent(boned, "bone_pose")
+	part_tools.PopulateBones(boned, bone_pose, editor_history.SetProperty)
+	editor_history.End()
+	h.set_selected_target(boned)
+end
+
 local function make_menu_items(h)
 	local f = h.f
 	return {
@@ -393,7 +466,7 @@ local function make_menu_items(h)
 					MenuItem{
 						Text = "Cut (ctrl + x)",
 						Icon = "move",
-						Disabled = not h.get_selection()[1],
+						Disabled = not h.get_changeable_roots()[1],
 						OnClick = h.cut_selection,
 					},
 					MenuItem{
@@ -405,7 +478,7 @@ local function make_menu_items(h)
 					MenuItem{
 						Text = "Clone",
 						Icon = "copy",
-						Disabled = not h.get_selection()[1],
+						Disabled = not h.get_changeable_roots()[1],
 						OnClick = function()
 							h.clone_entities(h.get_selection_roots())
 						end,
@@ -413,7 +486,7 @@ local function make_menu_items(h)
 					MenuItem{
 						Text = "Delete (delete)",
 						Icon = "trash",
-						Disabled = not h.get_selection()[1],
+						Disabled = not h.get_changeable_roots()[1],
 						OnClick = function()
 							h.remove_entities(h.get_selection_roots())
 						end,
@@ -438,6 +511,77 @@ local function make_menu_items(h)
 			end,
 		},
 		{
+			Text = "TOOLS",
+			Items = function()
+				local selected = h.get_selection_roots()
+				local none = not selected[1]
+				local changeable = h.get_changeable_roots()
+
+				local function axis_items(run)
+					local items = {}
+
+					for i, axis in ipairs{"x", "y", "z"} do
+						items[i] = MenuItem{
+							Text = "along " .. axis,
+							OnClick = function()
+								run(axis)
+							end,
+						}
+					end
+
+					return items
+				end
+
+				return {
+					MenuItem{
+						Text = "Scale this and children",
+						Icon = "scale",
+						Disabled = none,
+						OnClick = function()
+							scale_selection(h)
+						end,
+					},
+					MenuItem{
+						Text = "Mirror this and children",
+						Icon = "transform",
+						Disabled = none,
+						Items = function()
+							return axis_items(function(axis)
+								mirror_selection(h, axis)
+							end)
+						end,
+					},
+					MenuItem{
+						Text = "Clone and mirror this and children",
+						Icon = "copy",
+						Disabled = not changeable[1],
+						Items = function()
+							return axis_items(function(axis)
+								clone_and_mirror_selection(h, axis)
+							end)
+						end,
+					},
+					MenuSpacer{},
+					MenuItem{
+						Text = "Round numbers",
+						Icon = "edit",
+						Disabled = none,
+						OnClick = function()
+							round_selection(h)
+						end,
+					},
+					MenuItem{
+						Text = "Populate with bones",
+						Icon = "entity",
+						Disabled = not (selected[1] and part_tools.FindBoned(selected[1])),
+						OnClick = function()
+							populate_bones(h)
+						end,
+					},
+				}
+			end,
+		},
+		{
 			Text = "GIZMO",
 			Items = function()
 				local function add_gizmo_menu_item(icon, label, setter, value, current)
@@ -448,6 +592,33 @@ local function make_menu_items(h)
 						Icon = icon,
 						OnClick = function()
 							setter(value)
+						end,
+					}
+				end
+
+				-- the sizes a grid can have, with the one it has marked. Without one, shift still snaps
+				local function add_grid_menu(label, kind, sizes, unit)
+					local current = Gizmo.GetGrid(kind)
+					return MenuItem{
+						Text = label .. (current > 0 and (" (" .. current .. unit .. ")") or " (off)"),
+						Icon = "grid",
+						Items = function()
+							local items = {}
+
+							for i, size in ipairs(sizes) do
+								local text = size == 0 and "off" or (size .. unit)
+
+								if size == current then text = text .. " (active)" end
+
+								items[i] = MenuItem{
+									Text = text,
+									OnClick = function()
+										Gizmo.SetGrid(kind, size)
+									end,
+								}
+							end
+
+							return items
 						end,
 					}
 				end
@@ -475,6 +646,9 @@ local function make_menu_items(h)
 					add_gizmo_feature_item("scale_axes", "Scale spheres"),
 					add_gizmo_feature_item("box_corners", "Box corners"),
 					add_gizmo_feature_item("box_faces", "Box faces"),
+					MenuSpacer{},
+					add_grid_menu("Position grid", "position", {0, 0.01, 0.05, 0.1, 0.25, 0.5, 1}, " m"),
+					add_grid_menu("Angle grid", "angle", {0, 1, 5, 15, 45, 90}, "°"),
 					MenuSpacer{},
 					MenuItem{
 						Text = "Reset pivot",
@@ -992,6 +1166,18 @@ local Editor = react.Component(
 					h.set_selection(selection)
 				end
 
+				-- what of the selection can be cut, cloned and removed: not what the editor is opened on or has
+				-- stepped into, which is what all the rest is in
+				function h.get_changeable_roots()
+					local roots = {}
+
+					for _, entity in ipairs(h.get_selection_roots()) do
+						if h.can_cut(entity) then roots[#roots + 1] = entity end
+					end
+
+					return roots
+				end
+
 				function h.clone_entities(roots)
 					local editing = f.stack[#f.stack]
 					local clones = {}
@@ -1014,6 +1200,8 @@ local Editor = react.Component(
 					if roots[2] then editor_history.End() end
 
 					if clones[1] then h.set_selection(clones) end
+
+					return clones
 				end
 
 				function h.can_paste_into_selected()
@@ -1349,6 +1537,7 @@ local Editor = react.Component(
 					AssetBrowser{
 						Key = "AssetPicker",
 						PickerCategory = "prefabs",
+						Exclude = prefab_tools.WouldNestItself,
 						OnPick = function(asset)
 							local entity = Entity.New{Name = asset.name, prefab = {Path = prefab.GetAssetName(asset)}}
 							entity:SetTransient(false)
@@ -1702,6 +1891,8 @@ local Editor = react.Component(
 						entity and
 						entity.prefab and
 						entity.prefab.definition and
+						-- a built in prefab stays as it is
+						not entity.prefab.definition.builtin and
 						entity ~= f.stack[#f.stack]
 					then
 						h.enter_prefab_edit(entity)
@@ -2258,7 +2449,8 @@ local Editor = react.Component(
 				end
 				tree.current:CollapseOwnerGroup(Entity.World, Entity.World)
 
-				if not props.SelectedEntityGUID then
+				-- the 2D world starts with nothing selected: what is near the camera is not in it
+				if not props.SelectedEntityGUID and f.document.Kind ~= "ui" then
 					local initial = event.Call("EditorInitialSelection")
 
 					if initial then

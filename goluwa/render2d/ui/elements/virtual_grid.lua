@@ -11,7 +11,7 @@ META:GetSet("CellAspect", 1)
 META:GetSet("ExtraHeight", 32)
 META:GetSet("Gap", 8)
 META:GetSet("ContentPadding", 8)
-META:GetSet("DoubleClickTime", 0.3)
+META:GetSet("DoubleClickTime", 0.5)
 META:GetSet("StretchCells", true)
 META:GetSet("KeepScroll", false)
 META:EndStorable()
@@ -218,10 +218,12 @@ function META:find_index(item)
 end
 
 function META:SetItems(items, keep_scroll)
+	-- the same items given again leave a click that may become a double click as it is
+	if items ~= self._items then self._last_click_index = nil end
+
 	self._items = items
 	self._selected_index = self:find_index(self._wanted_item)
 	self._hovered_index = nil
-	self._last_click_index = nil
 	self._laid_out_count = -1
 
 	if not self.Viewport then return self end

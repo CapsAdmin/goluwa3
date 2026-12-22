@@ -7,6 +7,8 @@ desktop.RegisterProgram{
 	Icon = "layers",
 	Positioned = true,
 	Interactive = true,
+	-- the desktop is among what is looked at
+	KeepDesktop = true,
 	Create = function()
 		system.GetWindow():SetMouseTrapped(true)
 		Panel.World:RemoveKeyed("EditorMenuBarContextMenu")
