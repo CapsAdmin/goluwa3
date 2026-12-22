@@ -386,6 +386,8 @@ function META:OnCreate()
 	META.BaseClass.OnCreate(self)
 	self:update_metrics()
 	self._collapsed_state = {}
+	self._quat_rows = {}
+	self._typed_rotations = {}
 	self._category_refs = {}
 	self._category_key_columns = {}
 	self._category_dividers = {}
@@ -1571,6 +1573,50 @@ do
 		return out
 	end
 
+	-- a rotation is kept as a quaternion and shown as pitch, yaw and roll in degrees. The angles that were typed
+	-- are what the row keeps showing for as long as the rotation is still the one they made, since the same
+	-- rotation read back can come out as other angles
+	local function quat_to_degrees(q)
+		local ang = q:GetAngles()
+		return Vec3(math.deg(ang.x), math.deg(ang.y), math.deg(ang.z))
+	end
+
+	local function degrees_to_quat(v)
+		return Quat():SetAngles(Ang3(math.rad(v.x), math.rad(v.y), math.rad(v.z)))
+	end
+
+	local function is_same_rotation(a, b)
+		return math.abs(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w) > 0.999999
+	end
+
+	local function show_as_degrees(editor, node_key, target, get_value)
+		-- kept on the editor so the typed angles are still shown after its rows are built again
+		local function get_typed()
+			local typed = editor._typed_rotations[node_key]
+
+			if typed and typed.target == target then return typed end
+		end
+
+		return function()
+			local q = get_value()
+
+			if q == nil then return nil end
+
+			local typed = get_typed()
+
+			if typed and is_same_rotation(q, typed.quat) then return typed.degrees:Copy() end
+
+			editor._typed_rotations[node_key] = nil
+			return quat_to_degrees(q)
+		end,
+		function(degrees)
+			local typed = {target = target, degrees = Vec3(degrees.x, degrees.y, degrees.z)}
+			typed.quat = degrees_to_quat(typed.degrees)
+			editor._typed_rotations[node_key] = typed
+			return typed.quat:Copy()
+		end
+	end
+
 	local function build_property_node(editor, target, category_key, category_name, info)
 		if info.type == "action" then
 			return {
@@ -1650,6 +1696,37 @@ do
 
 		local requires = info.requires
 		local badge = editor.OnGetPropertyBadge(target, info)
+		local node_key = category_key .. "/" .. (info.key or info.var_name)
+		local context_actions = build_context_actions(editor, info, target)
+		local shown_value = get_value
+		local from_shown
+		local default = info.copy and info.copy() or info.default
+
+		if node_type == "quat" then
+			local as_quat = editor._quat_rows[node_key]
+
+			if not as_quat then
+				node_type = "vec3"
+				shown_value, from_shown = show_as_degrees(editor, node_key, target, get_value)
+
+				if default ~= nil then default = quat_to_degrees(default) end
+			end
+
+			context_actions = context_actions or {}
+			context_actions[#context_actions + 1] = {
+				Text = as_quat and "Show as degrees" or "Show as quaternion",
+				OnClick = function()
+					editor._quat_rows[node_key] = not as_quat or nil
+
+					timer.Delay(0, function()
+						if editor:IsValid() and is_valid_object(editor._object) then
+							editor:SetObject(editor._object)
+						end
+					end)
+				end,
+			}
+		end
+
 		local node = {
 			Type = node_type,
 			IsEnabled = info.ReadOnly and
@@ -1668,18 +1745,18 @@ do
 
 					return true
 				end,
-			Key = category_key .. "/" .. (info.key or info.var_name),
+			Key = node_key,
 			Text = info.var_name,
-			Value = get_value(),
-			Default = info.copy and info.copy() or info.default,
-			GetValue = get_value,
+			Value = shown_value(),
+			Default = default,
+			GetValue = shown_value,
 			Min = info.min,
 			Max = info.max,
 			ShowSlider = info.slider,
 			Multiline = info.multiline,
 			AssetCategory = info.asset,
 			CodeLanguage = info.code,
-			ContextActions = build_context_actions(editor, info, target),
+			ContextActions = context_actions,
 			Badge = badge,
 			LabelColor = badge and badge.Color,
 			Description = badge and badge.Tooltip,
@@ -1756,6 +1833,8 @@ do
 			if node_type == "integer" or info.validate == "integer" then
 				next_value = math.floor((tonumber(next_value) or 0) + 0.5)
 			end
+
+			if from_shown then next_value = from_shown(next_value) end
 
 			local old_value = get_value()
 
