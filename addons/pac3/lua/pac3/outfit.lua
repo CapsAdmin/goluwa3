@@ -25,12 +25,10 @@ end
 
 local OBJ_ROTATION_INVERSE = OBJ_ROTATION:GetConjugated()
 local DEFAULT_MODEL = "models/dav0r/hoverball.mdl"
-
 -- see files.lua
 pac_outfit.Load = pac_files.Load
 pac_outfit.CreateResolver = pac_files.CreateResolver
 pac_outfit.FindMovedPath = pac_files.FindMovedPath
-
 -- pac3 names bones by a friendly form of their name: "right hand" for ValveBiped.Bip01_R_Hand, "head" for
 -- ValveBiped.Bip01_Head1. These are its replacements, in its order
 local BONE_REPLACEMENTS = {
@@ -228,6 +226,18 @@ do
 		if cache[key] then return cache[key][1], cache[key][2] end
 	end
 
+	-- the first sequence of the Source model at path, which is the one Garry's Mod has a model in that no
+	-- animation part plays: often not its idle (a dropship's engines point down in its first and back in idle)
+	function pac_outfit.GetFirstSequence(path)
+		if not (path and path:ends_with(".mdl")) then return end
+
+		if cache[path] == nil then cache[path] = find(path) end
+
+		local skeleton = cache[path .. " skeleton"]
+		local clip = skeleton and skeleton.Clips and skeleton.Clips[1]
+		return clip and clip.Name or nil
+	end
+
 	-- the names of the bones of the Source model at path, nil when it cannot be read
 	function pac_outfit.GetBoneNames(path)
 		if not (path and path:ends_with(".mdl")) then return end
@@ -331,8 +341,8 @@ end
 
 -- see event.lua
 pac_outfit.DefaultState = pac_event.DefaultState
--- the source of the script the parts of an outfit run
 
+-- the source of the script the parts of an outfit run
 -- bone sizes ({x, y, z} by bone) and moves ({x, y, z, qx, qy, qz, qw} by bone) as the entries of a bone_pose's
 -- Bones, which is what the editor shows: one a bone, by name. With named, only the bones in it get an entry,
 -- the ones a bone part is on, and the sizes of the others are returned as well: the size of the model itself
@@ -371,7 +381,9 @@ function pac_outfit.ToBoneEntries(scales, transforms, named)
 		local entry = {Bone = bone}
 		local scale, move = scales and scales[bone], transforms and transforms[bone]
 
-		if scale and differs(scale, 1) then entry.Scale = {scale[1], scale[2], scale[3]} end
+		if scale and differs(scale, 1) then
+			entry.Scale = {scale[1], scale[2], scale[3]}
+		end
 
 		if move then
 			local angles = Quat(move[4], move[5], move[6], move[7]):GetAngles()
@@ -383,7 +395,9 @@ function pac_outfit.ToBoneEntries(scales, transforms, named)
 			if differs(angles, 0) then entry.Angles = angles end
 		end
 
-		if entry.Scale or entry.Position or entry.Angles then entries[#entries + 1] = entry end
+		if entry.Scale or entry.Position or entry.Angles then
+			entries[#entries + 1] = entry
+		end
 	end
 
 	return entries, others
@@ -434,7 +448,6 @@ end
 
 pac_outfit.GetHidden = pac_event.GetHidden
 pac_outfit.GetEvents = pac_event.GetEvents
-
 -- the player models Garry's Mod knows by a short name ("gman" is models/player/gman_high.mdl), read from the
 -- game's own list
 local player_models
@@ -517,11 +530,14 @@ local function get_sound(state, part)
 			else
 				-- Source's sound characters in front of a name say how to play it, they are not part of it
 				name = name:lower():gsub("\\", "/"):gsub("^[%*#@><%^%)}%$!%?]+", ""):gsub("^/+", "")
-
 				-- a name that is not a file is that of a sound script, which names files
 				local files = {name}
 
-				if not name:find("%.%w+$") or not name:find("/", 1, true) and not vfs.IsFile("sound/" .. name) then
+				if
+					not name:find("%.%w+$") or
+					not name:find("/", 1, true) and
+					not vfs.IsFile("sound/" .. name)
+				then
 					local script = prop_data.GetSounds(name)
 					files = script and script.Waves or {}
 				end
@@ -729,19 +745,34 @@ local function get_sprite(state, part)
 	if state.off_count > 0 or path:find("warp", 1, true) then return nil end
 
 	local base = {
-		part.Size or 1,
-		part.SizeX or 1,
-		part.SizeY or 1,
-		part.Color and part.Color.x or 255,
-		part.Color and part.Color.y or 255,
-		part.Color and part.Color.z or 255,
-		part.Alpha or 1,
+		part.Size or
+		1,
+		part.SizeX or
+		1,
+		part.SizeY or
+		1,
+		part.Color and
+		part.Color.x or
+		255,
+		part.Color and
+		part.Color.y or
+		255,
+		part.Color and
+		part.Color.z or
+		255,
+		part.Alpha or
+		1,
 		tuning.SpriteStrength,
 	}
 	return {
 		Material = "materials/" .. path .. ".vmt",
 		Size = Vec2(units.LengthToEngine(base[1] * base[2]), units.LengthToEngine(base[1] * base[3])),
-		Color = Color(base[4] / 255, base[5] / 255, base[6] / 255, math.max(base[7], 0) * tuning.SpriteStrength),
+		Color = Color(
+			base[4] / 255,
+			base[5] / 255,
+			base[6] / 255,
+			math.max(base[7], 0) * tuning.SpriteStrength
+		),
 		IgnoreZ = part.IgnoreZ == true,
 	},
 	base
@@ -976,7 +1007,6 @@ local function get_model_animation(sub, values)
 	return animator, scripted
 end
 
-
 -- what a model part has under its node: an offset node, a scale node and the model itself, as it needs them
 local function add_model(state, child, node, model_guid)
 	local part = child.self
@@ -1146,9 +1176,7 @@ local function add_model(state, child, node, model_guid)
 				nil,
 		}
 		local material = set_material(state, child, visual)
-
 		set_tint(part, material, visual)
-
 		model = guid .. "_model"
 		-- a bone merged model takes the bones of the model it is on: it sits where that model does,
 		-- whatever the part's own place and size
@@ -1219,7 +1247,8 @@ local function add_model(state, child, node, model_guid)
 				components = {
 					transform = merged and {} or transform,
 					visual = visual,
-					animator = animator or {Playing = false},
+					animator = animator or
+						{Playing = false, Sequence = pac_outfit.GetFirstSequence(model_path:lower())},
 					bone_pose = {BoneScales = state.bone_scales[model]},
 					-- the bones only the merged model has are as near their parents as the model is small
 					bone_merge = merged and {Reach = math.max(scale.x, scale.y, scale.z)} or nil,
@@ -1303,7 +1332,6 @@ local function add_bone(state, child, model_guid)
 
 	if (state.event_stack[1] or proxied[1]) and target and state.bone_scales[target] then
 		live = {Events = get_events(state), Scales = {}, Moves = {}}
-
 		state.bone_live[target] = state.bone_live[target] or {}
 		list.insert(state.bone_live[target], live)
 	end
@@ -1472,7 +1500,9 @@ local function add_node(state, child, frame_guid, model_guid, default_bone)
 	-- what the part does over time is a script on its node (script.lua)
 	local values = {}
 
-	if state.event_stack[1] and state.off_count == 0 then values.Events = get_events(state) end
+	if state.event_stack[1] and state.off_count == 0 then
+		values.Events = get_events(state)
+	end
 
 	if class == "jiggle" then
 		record.components.spring_follow = {
@@ -1513,7 +1543,13 @@ local function add_node(state, child, frame_guid, model_guid, default_bone)
 		if not aim_at then
 			list.insert(
 				state.aims,
-				{look_at = look_at, record = record, node = child, name = aim_name, look = part.EyeAngles}
+				{
+					look_at = look_at,
+					record = record,
+					node = child,
+					name = aim_name,
+					look = part.EyeAngles,
+				}
 			)
 		end
 	end
@@ -1548,7 +1584,16 @@ local function add_node(state, child, frame_guid, model_guid, default_bone)
 		local sprite, base = get_sprite(state, part)
 		record.components.sprite = sprite
 
-		if sprite and (proxied.size or proxied.size_x or proxied.size_y or proxied.color or proxied.alpha) then
+		if
+			sprite and
+			(
+				proxied.size or
+				proxied.size_x or
+				proxied.size_y or
+				proxied.color or
+				proxied.alpha
+			)
+		then
 			values.SpriteBase = base
 		end
 	end
