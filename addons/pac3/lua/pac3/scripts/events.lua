@@ -27,6 +27,22 @@ META:GetSet(
 	}
 )
 META:EndStorable()
+-- what lists that show the part's node draw for this script and say it does
+META.Icon = "bolt"
+
+function META:Describe()
+	return pac_part.Brief(self.Events or {}, function(event)
+		local text = (event.Invert and "show while " or "hide while ") .. tostring(event.Event)
+
+		if event.Operator then text = text .. " " .. event.Operator end
+
+		if event.Arguments and event.Arguments ~= "" then
+			text = text .. " " .. event.Arguments:gsub("@@", " ")
+		end
+
+		return text
+	end)
+end
 
 function META:Initialize()
 	self:AddGlobalEvent("LateUpdate")

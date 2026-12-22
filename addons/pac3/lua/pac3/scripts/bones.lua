@@ -9,6 +9,30 @@ META:StartStorable()
 -- and the ones that are always there add up to
 META:GetSet("Bones", nil, {type = "table"})
 META:EndStorable()
+META.Icon = "bone"
+
+function META:Describe()
+	local names, seen = {}, {}
+
+	for _, key in ipairs{"Scales", "Moves"} do
+		for bone in pairs(self.Bones and self.Bones[key] or {}) do
+			if not seen[bone] then
+				seen[bone] = true
+				names[#names + 1] = tostring(bone)
+			end
+		end
+	end
+
+	for _, part in ipairs(self.Bones and self.Bones.Parts or {}) do
+		if part.Bone and not seen[part.Bone] then
+			seen[part.Bone] = true
+			names[#names + 1] = tostring(part.Bone)
+		end
+	end
+
+	table.sort(names)
+	return "sizes or moves " .. pac_part.Brief(names, tostring)
+end
 
 function META:Initialize()
 	self:AddGlobalEvent("LateUpdate")

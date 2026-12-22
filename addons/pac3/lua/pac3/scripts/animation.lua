@@ -17,6 +17,11 @@ META:GetSet("Invert", false)
 -- proxies on the animation part's Offset
 pac_part.DeclareProxies(META, {"anim_offset"})
 META:EndStorable()
+META.Icon = "play"
+
+function META:Describe()
+	return "plays its model's sequence at " .. tostring(self.Rate) .. " times its speed"
+end
 
 function META:Initialize()
 	self:AddGlobalEvent("LateUpdate")

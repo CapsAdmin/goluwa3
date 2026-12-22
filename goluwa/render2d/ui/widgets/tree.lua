@@ -1042,6 +1042,11 @@ function META:materialize_row(row_info)
 		if custom_panel then row_children[#row_children + 1] = custom_panel end
 	end
 
+	-- small icons after the label for what else the node has: Badges is a list of {Icon, Color}
+	for _, badge in ipairs(node.Badges or {}) do
+		row_children[#row_children + 1] = self:make_badge(node, path, key, badge)
+	end
+
 	-- a small icon after the label that says something about the node's state: Mark(node) gives its name (and
 	-- colour) at every draw, nil for none
 	if node.Mark then
@@ -1514,6 +1519,36 @@ do
 							layers = {{x = center_x, y = line_top, w = line, h = size.y - line_top}},
 						}
 					end
+				end,
+			},
+		}
+	end
+
+	function META:make_badge(node, path, key, badge)
+		local tree = self
+		local size = math.floor(theme.active:GetSize("icon") * 0.85)
+		return Panel.New{
+			IsInternal = true,
+			Name = "TreeBadge",
+			transform = {Size = Vec2(size, size)},
+			layout = {
+				SelfAlignmentY = "center",
+				GrowWidth = 0,
+				FitWidth = false,
+			},
+			mouse_input = {IgnoreMouseInput = true},
+			style = true,
+			visual = {
+				OnDraw = function(self)
+					render2d.PushAlphaMultiplier(tree:is_dimmed(node, path, key) and DIMMED_ALPHA * 0.8 or 0.8)
+					theme.active:DrawIcon(
+						badge.Icon,
+						self.Owner.transform:GetSize(),
+						{
+							color = theme.active:ResolveColor(badge.Color or self.Owner.style:GetResolvedForegroundColor(), "text"),
+						}
+					)
+					render2d.PopAlphaMultiplier()
 				end,
 			},
 		}

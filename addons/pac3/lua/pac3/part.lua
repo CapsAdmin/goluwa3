@@ -70,7 +70,37 @@ end
 -- {Kind = what is set, Expression, Axis, Additive, ZeroEyePitch, Base = {a, b, c} or {a}}: a pac3 proxy
 -- expression (one without is written out as one: its function of its input, between its Min and Max) gives up
 -- to three numbers (pitch, yaw, roll or x, y, z, in Source's terms), nil leaves one as it is
+-- a short line for lists that show what a script does: the first few of its items, and how many more
+function pac_part.Brief(items, describe)
+	local out = {}
+
+	for i = 1, math.min(#items, 3) do
+		out[i] = describe(items[i])
+	end
+
+	if #items > 3 then out[4] = (#items - 3) .. " more" end
+
+	return table.concat(out, ", ")
+end
+
+local function describe_proxy(proxy)
+	return tostring(proxy.Kind) .. (
+			proxy.Axis and
+			proxy.Axis ~= "" and
+			("." .. proxy.Axis)
+			or
+			""
+		) .. " = " .. tostring(proxy.Expression)
+end
+
 function pac_part.DeclareProxies(META, kinds)
+	META.Icon = META.Icon or "wave"
+
+	META.Describe = META.Describe or
+		function(self)
+			return pac_part.Brief(self.Proxies or {}, describe_proxy)
+		end
+
 	META:GetSet(
 		"Proxies",
 		nil,

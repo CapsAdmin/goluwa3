@@ -86,14 +86,23 @@ function META.GetComponentIcon(name)
 	if style then return style[1], style[2] end
 end
 
--- the icon and colour of an entity: those of the component that says most about what it is
+-- the class a script component defines, which can say its own Icon, IconColor and Describe()
+local function get_script_meta(component)
+	return component and component.class and component.class.meta
+end
+
+-- the icon and colour of an entity: those of the component that says most about what it is, and that
+-- component's name when one gave them
 local function get_entity_icon(entity)
 	if entity == Entity.World then return "world" end
 
 	if entity == Panel.World then return "layout" end
 
 	for _, name in ipairs(ENTITY_ICON_ORDER) do
-		if entity:HasComponent(name) then return META.GetComponentIcon(name) end
+		if entity:HasComponent(name) then
+			local icon, color = META.GetComponentIcon(name)
+			return icon, color, name
+		end
 	end
 
 	-- one that says what it is when its own components do not (its model is on a child)
@@ -114,14 +123,78 @@ local function get_entity_icon(entity)
 	local script = entity.script
 
 	if script then
-		local meta = script.class and script.class.meta
+		local meta = get_script_meta(script)
+		local name = entity:GetComponentName(script)
 
-		if meta and meta.Icon then return meta.Icon, meta.IconColor or "purple" end
+		if meta and meta.Icon then return meta.Icon, meta.IconColor or "purple", name end
 
-		return META.GetComponentIcon("script")
+		local icon, color = META.GetComponentIcon("script")
+		return icon, color, name
 	end
 
 	return "entity", "text_disabled"
+end
+
+-- components that say nothing about what an entity does that its icon or another badge does not: every
+-- animated model has an animator
+local NO_BADGE = {transform = true, network = true, visibility = true, prefab = true, animator = true}
+
+-- what else an entity has besides what its icon shows, its scripts and behaviours, as badges after its name:
+-- {Icon, Color, Items = {{Label, Component}}}, one badge per icon, none for the icon the entity already has
+local function get_entity_badges(entity)
+	if not entity.component_map then return nil end
+
+	local shown_icon, _, shown = get_entity_icon(entity)
+	local by_icon = {}
+	local names = {}
+
+	for name in pairs(entity.component_map) do
+		if name ~= shown and not NO_BADGE[name] then names[#names + 1] = name end
+	end
+
+	table.sort(names)
+	local badges = {}
+
+	for _, name in ipairs(names) do
+		local component = entity.component_map[name]
+		local icon, color = META.GetComponentIcon(name)
+		local label = name
+		local meta = get_script_meta(component)
+
+		if meta then
+			icon, color = meta.Icon or icon, meta.IconColor or color
+			label = meta.Type or name
+		end
+
+		if icon and icon ~= shown_icon then
+			local badge = by_icon[icon]
+
+			if not badge then
+				badge = {Icon = icon, Color = color, Items = {}}
+				by_icon[icon] = badge
+				badges[#badges + 1] = badge
+			end
+
+			badge.Items[#badge.Items + 1] = {Label = label, Component = component}
+		end
+	end
+
+	return badges[1] and badges or nil
+end
+
+-- what a badge's component says it does: Describe() on the component, or on the component its script defines
+local function describe_badge(badge)
+	local component = badge.Component
+
+	if not component or not component.IsValid or not component:IsValid() then return nil end
+
+	local target = component.instance or component
+
+	if type(target.Describe) ~= "function" then return nil end
+
+	local ok, text = pcall(target.Describe, target)
+
+	if ok and type(text) == "string" and text ~= "" then return text end
 end
 
 -- why an entity is not shown, read when a row is drawn so the tree follows it without being rebuilt: "self"
@@ -138,8 +211,28 @@ end
 
 local get_entity_label
 
+local get_hidden_tooltip
+
+-- what hovering an entity's row says: what each badge is and does, then why the entity is hidden
+local function get_entity_tooltip(node)
+	local lines = {}
+
+	for _, badge in ipairs(node.Badges or {}) do
+		for _, item in ipairs(badge.Items) do
+			local text = describe_badge(item)
+			lines[#lines + 1] = text and (item.Label .. ": " .. text) or item.Label
+		end
+	end
+
+	lines[#lines + 1] = get_hidden_tooltip(node)
+
+	if not lines[1] then return nil end
+
+	return table.concat(lines, "\n")
+end
+
 -- says why a hidden entity is hidden, itself first and then each thing above it that hides it
-local function get_hidden_tooltip(node)
+function get_hidden_tooltip(node)
 	if not get_hidden(node) then return nil end
 
 	local entity = node.Entity
@@ -383,7 +476,8 @@ function build_entity_node(entity, expanded_keys, filter_callback, show_virtual,
 		-- a hidden entity is dimmed, and marked when it is the one that is hidden
 		IsDimmed = get_hidden,
 		Mark = get_hidden_mark,
-		Tooltip = get_hidden_tooltip,
+		Tooltip = get_entity_tooltip,
+		Badges = get_entity_badges(entity),
 	}
 	node.Icon, node.IconColor = get_entity_icon(entity)
 

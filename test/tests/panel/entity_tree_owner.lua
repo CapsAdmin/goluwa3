@@ -67,7 +67,21 @@ end)
 T.Test2D("Entity tree rows say what an entity is and whether it is hidden", function()
 	local root = Entity.New{Name = "tree_look_root", transform = {}}
 	local folder = Entity.New{Name = "folder", Parent = root, transform = {}, visibility = {}}
-	local sound = Entity.New{Name = "sound", Parent = folder, transform = {}, sound_emitter = {}}
+	local sound = Entity.New{
+		Name = "sound",
+		Parent = folder,
+		transform = {},
+		sound_emitter = {},
+		look_at = {},
+		script = {
+			Source = [[
+				local META = import("goluwa/objects/objects.lua").CreateTemplate("tree_badge_script")
+				META.Icon = "bolt"
+				function META:Describe() return "does a thing" end
+				return META:Register()
+			]],
+		},
+	}
 	local part = Entity.New{Name = "part", Kind = "model", Parent = folder, transform = {}}
 	local tree = EntityTree{RootEntities = {root}}
 	tree:ExpandToEntity(sound)
@@ -77,6 +91,12 @@ T.Test2D("Entity tree rows say what an entity is and whether it is hidden", func
 	T(folder_node.Icon)["=="]("folder")
 	T(sound_node.Icon)["=="]("sound")
 	T(sound_node.IconColor)["=="]("green")
+	-- what else it has is after its name, a script with the icon it says, and hovering says what each does
+	T(#sound_node.Badges)["=="](2)
+	T(sound_node.Badges[1].Icon)["=="]("target")
+	T(sound_node.Badges[2].Icon)["=="]("bolt")
+	T(sound_node.Tooltip(sound_node))["=="]("look_at\ntree_badge_script: does a thing")
+	T(part_node.Badges)["=="](nil)
 	-- an entity whose model is on a child says it is a model
 	T(part_node.Icon)["=="]("cube")
 	T(folder_node.IsDimmed(folder_node))["=="](nil)
@@ -87,7 +107,7 @@ T.Test2D("Entity tree rows say what an entity is and whether it is hidden", func
 	T(folder_node.Tooltip(folder_node))["=="]("hidden: test")
 	T(sound_node.IsDimmed(sound_node))["=="]("parent")
 	T(sound_node.Mark(sound_node))["=="](nil)
-	T(sound_node.Tooltip(sound_node))["=="]("hidden with folder: test")
+	T(sound_node.Tooltip(sound_node):match("[^\n]+$"))["=="]("hidden with folder: test")
 	tree:Remove()
 	root:Remove()
 end)
