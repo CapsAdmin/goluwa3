@@ -1,4 +1,5 @@
 local objects = import("goluwa/objects/objects.lua")
+local prefab = import("goluwa/entities/prefab.lua")
 local clip_redirect = import("lua/clip_redirect.lua")
 local biped = import("lua/biped.lua")
 local rig_profiles = import("lua/rig_profiles.lua")
@@ -891,7 +892,6 @@ do
 		local prev = weapon and self.prev_r ~= nil
 		local idle = self.idle_bones
 		local before = self.prev_bones
-
 		-- the bones an outfit moves and turns are read as it has them
 		local outfit_bones = self.Owner.bone_pose
 
@@ -1167,7 +1167,6 @@ end
 
 function META:UpdateCreatureLegs(rig, pose, dt)
 	local bones = self.bones
-
 	local outfit_bones = self.Owner.bone_pose
 
 	for _, name in ipairs(aim_pose.Bones) do
@@ -1208,7 +1207,15 @@ local function copy_to_armature(rig, host, model_scale)
 	end
 end
 
+-- what it plays, how fast and where the eyes look is what the character is doing and not something that was set:
+-- none of it is written to the prefab the model is in
 function META:OnUpdate(dt)
+	prefab.Suppress()
+	self:Drive(dt)
+	prefab.Unsuppress()
+end
+
+function META:Drive(dt)
 	local owner = self.Owner
 	local animator = owner.animator
 	local rig = animator and animator:GetRig()
