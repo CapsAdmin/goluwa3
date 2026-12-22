@@ -1125,13 +1125,15 @@ do
 		local position = Vec3(-o[1] * SCALE, o[2] * SCALE, -o[0] * SCALE)
 		local rotation = Quat(-o[13], o[14], -o[12], o[15])
 		local moved_rotation, moved_position = get_root_offset(path)
+		local name = main.bone_names[1]
 
 		if moved_rotation then
 			return moved_rotation * rotation,
-			moved_rotation:VecMul(position) + moved_position
+			moved_rotation:VecMul(position) + moved_position,
+			name
 		end
 
-		return rotation, position
+		return rotation, position, name
 	end
 end
 
@@ -1536,8 +1538,19 @@ function mdl_decoder.LoadSkeleton(path)
 	return load_skeleton(path, {})
 end
 
--- the rotation and position, in the model as it is drawn, of the bone of a model that has only one; nothing for
--- a model with more (LoadSkeleton has those). Such a model is not skinned, but its bone still has its own axes
+-- the skeleton with its bones where the model is drawn when nothing animates it: the bind pose, moved to the
+-- first frame of the first sequence where the model is (see rebase_to_default_pose). Not for a ragdoll
+function mdl_decoder.LoadDrawnSkeleton(path)
+	local skeleton = load_skeleton(path, {})
+
+	if skeleton then rebase_to_default_pose(path, skeleton) end
+
+	return skeleton
+end
+
+-- the rotation and position, in the model as it is drawn, of the bone of a model that has only one, and the
+-- bone's name; nothing for a model with more (LoadSkeleton has those). Such a model is not skinned, but its bone
+-- still has its own axes
 function mdl_decoder.GetSingleBone(path)
 	return get_single_bone(path)
 end

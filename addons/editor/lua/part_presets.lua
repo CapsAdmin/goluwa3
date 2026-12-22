@@ -3,6 +3,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local prefab = import("goluwa/entities/prefab.lua")
+local event = import("goluwa/event.lua")
 -- a part is something added to an entity in one pick: a prefab whose info says Part = true, with a Label, an Icon,
 -- a Category and an Order within it. Adding one builds the prefab and unpacks it at once, so what is added is plain
 -- entities and not an instance. info.Pick = {Category, Component, Property} asks for an asset first and sets it,
@@ -184,11 +185,11 @@ function presets.GetAttachment(parent)
 
 		if armature then
 			for _, name in ipairs(armature:GetBoneNames()) do
-				if name == HEAD then return HEAD end
+				if name == HEAD then return HEAD, armature end
 			end
 
 			for _, name in ipairs(armature:GetSocketNames()) do
-				if name == HEAD then return HEAD end
+				if name == HEAD then return HEAD, armature end
 			end
 
 			return nil
@@ -202,6 +203,30 @@ function presets.GetAttachment(parent)
 	end
 
 	return nil
+end
+
+-- the socket of a character that is where its head is and faces forward with y up, which the head itself need
+-- not: the bone of a model has the axes its maker gave it
+local UPRIGHT = {[HEAD] = "mouth"}
+
+-- puts a model that was made to be worn on the head where it is worn: whoever reads the model says where that is
+-- (GetModelWornFit gives what it is worn on, and how it is turned and moved on a head that faces forward with y
+-- up). Without that the model is left at the head's origin, turned as the head's bone is
+function presets.Fit(entity, attachment, armature, asset)
+	local worn_on, rotation, position = event.Call("GetModelWornFit", asset)
+
+	if worn_on ~= attachment then return false end
+
+	local upright = armature:GetSocketRotation(UPRIGHT[attachment])
+
+	if upright then
+		rotation = upright * rotation
+		position = upright:VecMul(position)
+	end
+
+	entity.transform:SetRotation(rotation)
+	entity.transform:SetPosition(position)
+	return true
 end
 
 -- points the property a part's info.Link names at its other entity: by the name that entity has as a node once
@@ -248,7 +273,7 @@ function presets.Create(name, parent, asset)
 
 	if info.Link then link_nodes(entity, info.Link) end
 
-	local attachment = presets.GetAttachment(parent)
+	local attachment, armature = presets.GetAttachment(parent)
 	entity:SetParent(parent)
 
 	if attachment then entity.transform:SetAttachment(attachment) end
@@ -256,6 +281,10 @@ function presets.Create(name, parent, asset)
 	if asset then
 		local component = entity[info.Pick.Component]
 		component["Set" .. info.Pick.Property](component, info.Pick.List and {asset} or asset)
+
+		if attachment and not info.Pick.List then
+			presets.Fit(entity, attachment, armature, asset)
+		end
 	end
 
 	return entity, attachment ~= nil

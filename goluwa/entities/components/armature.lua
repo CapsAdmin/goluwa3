@@ -103,8 +103,14 @@ function META:SetSocket(name, bone, offset, rotation)
 
 	if offset then matrix:SetTranslation(offset.x, offset.y, offset.z) end
 
-	self.sockets[name] = {bone = bone, matrix = matrix}
+	self.sockets[name] = {bone = bone, matrix = matrix, rotation = rotation}
 	table.clear(self.matrices)
+end
+
+-- how a socket is turned in the frame of its bone, nothing for one that is not turned and for what is no socket
+function META:GetSocketRotation(name)
+	local socket = self.sockets[name]
+	return socket and socket.rotation or nil
 end
 
 function META:GetSocketNames()
