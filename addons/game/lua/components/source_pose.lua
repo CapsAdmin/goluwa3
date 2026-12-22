@@ -888,8 +888,11 @@ do
 		local idle = self.idle_bones
 		local before = self.prev_bones
 
+		-- the bones an outfit moves and turns are read as it has them
+		local outfit_bones = self.Owner.bone_pose
+
 		for _, name in ipairs(aim_pose.Bones) do
-			biped.ClearBone(rig, name)
+			biped.ClearBone(rig, name, outfit_bones)
 		end
 
 		biped.ReadBones(rig, bones)
@@ -1151,8 +1154,10 @@ end
 function META:UpdateCreatureLegs(rig, pose, dt)
 	local bones = self.bones
 
+	local outfit_bones = self.Owner.bone_pose
+
 	for _, name in ipairs(aim_pose.Bones) do
-		biped.ClearBone(rig, name)
+		biped.ClearBone(rig, name, outfit_bones)
 	end
 
 	if self.character.health:IsDead() then return end

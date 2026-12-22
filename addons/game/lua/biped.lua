@@ -450,9 +450,14 @@ function biped.WriteBone(rig, name, matrix)
 	rig:SetBone(profile.Bones[name], matrix, "model")
 end
 
-function biped.ClearBone(rig, name)
+-- bone_pose: the component that sizes, moves and turns bones of this rig (an outfit's), which keeps what it does
+-- to the bone
+function biped.ClearBone(rig, name, bone_pose)
 	if biped.HasBone(rig, name) then
-		rig:ClearBone(rig_profiles.Get(rig.skeleton).Bones[name])
+		local source = rig_profiles.Get(rig.skeleton).Bones[name]
+		rig:ClearBone(source)
+
+		if bone_pose then bone_pose:Restore(source) end
 	end
 end
 

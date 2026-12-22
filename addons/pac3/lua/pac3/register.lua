@@ -20,7 +20,8 @@ function outfit_pac.Register(name, data, options)
 		model.components.model.ModelPath = options.PlayerModel
 	end
 
-	local convert = {Parent = "root", Model = model.guid}
+	-- the model the outfit is worn on says where its bones are, which a bone part that moves one needs
+	local convert = {Parent = "root", Model = model.guid, PlayerModel = model.components.model.ModelPath}
 
 	for key, value in pairs(options) do
 		convert[key] = value

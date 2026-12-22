@@ -189,6 +189,7 @@ end
 function BonePose:SetBones(bones)
 	local old = self.entries or {}
 	self.Bones = bones or {}
+	self.restore_names = nil
 	self.entries = {}
 
 	-- the first entry of a bone is the one that counts
@@ -306,6 +307,34 @@ function BonePose:ApplyToRig(rig)
 	end
 
 	self.rig = own
+end
+
+-- puts one bone it moves or turns on the rig again, after something else cleared that bone (by the rig's name
+-- for it, in any case)
+function BonePose:Restore(name)
+	local lookup = self.restore_names
+
+	if not lookup or self.restore_rig ~= self.rig then
+		lookup = {}
+		self.restore_names, self.restore_rig = lookup, self.rig
+	end
+
+	local own = lookup[name]
+
+	if own == nil then
+		own = false
+		local lower = name:lower()
+
+		for _, names in ipairs{self.entries, self.BoneTransforms} do
+			for candidate in pairs(names) do
+				if candidate:lower() == lower then own = candidate end
+			end
+		end
+
+		lookup[name] = own
+	end
+
+	if own then self:Apply(own) end
 end
 
 -- puts every bone it has changed on the rig again, after something else cleared the rig's bones
