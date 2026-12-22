@@ -359,8 +359,7 @@ function META:AddNode(node, parent_key)
 				depth = depth + 1
 			end
 
-			local last_idx = tonumber(current.path:match("[^/]+$")) or 1
-			continuations[depth] = last_idx ~= #self:get_children(current.node, current.path)
+			continuations[depth] = not (current.meta and current.meta.is_last)
 			current = current.parent_key and self._row_infos[current.parent_key] or nil
 		end
 	end
@@ -445,6 +444,16 @@ function META:refresh_branch_children(parent_key)
 	end
 
 	local insert_index = parent_index + 1
+	-- the lines of the levels above go on past these rows as they do past the parent's, and the parent's own
+	-- level goes on when it has a sibling after it
+	local parent_meta = parent_info.meta or {}
+	local continuations = table.shallow_copy(parent_meta.continuations or {})
+
+	for i = 1, level do
+		if continuations[i] == nil then continuations[i] = false end
+	end
+
+	continuations[level + 1] = not parent_meta.is_last
 
 	for child_index, child in ipairs(children) do
 		local meta = {
@@ -452,7 +461,7 @@ function META:refresh_branch_children(parent_key)
 			index = child_index,
 			is_last = child_index == #children,
 			parent_key = parent_key,
-			continuations = {},
+			continuations = continuations,
 		}
 		insert_index = self:add_node(child, meta, parent_info.path, insert_index) or insert_index
 	end
