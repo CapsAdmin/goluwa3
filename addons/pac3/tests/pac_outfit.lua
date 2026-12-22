@@ -114,15 +114,18 @@ T.Test("parts worn by the player go on the bones of its model, and a part under 
 		by_name[record.properties.Name] = record
 	end
 
-	T(by_name.hat.parent)["=="]("player")
+	-- the group is a plain node where the wearer stands, and what is in it stays under it, on its bone
+	T(by_name["my outfit"].parent)["=="]("player")
+	T(by_name["my outfit"].components.transform.Attachment)["=="](nil)
+	T(by_name.hat.parent)["=="]("pac_my outfit")
 	T(by_name.hat.components.transform.Attachment)["=="]("ValveBiped.Bip01_Head1")
 	-- under a model a part that names no bone sits at that model's origin
 	T(by_name.feather.components.transform.Attachment)["=="](nil)
-	T(by_name.glove.parent)["=="]("player")
+	T(by_name.glove.parent)["=="]("pac_my outfit")
 	T(by_name.glove.components.transform.Attachment)["=="]("ValveBiped.Bip01_R_Hand")
 	T(by_name.aura.components.transform.Attachment)["=="](nil)
 	-- a part on no bone is at the wearer's origin
-	T(by_name.aura.parent)["=="]("player")
+	T(by_name.aura.parent)["=="]("pac_my outfit")
 end)
 
 T.Test("a sound part is a sound emitter of its game and saved web files", function()

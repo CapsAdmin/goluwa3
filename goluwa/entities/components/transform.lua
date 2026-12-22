@@ -446,7 +446,33 @@ function META:GetAttachedBone()
 	end
 
 	local armature = find_armature(self.Owner)
-	return armature and armature:GetBoneMatrix(self.Attachment) or nil
+	local bone = armature and armature:GetBoneMatrix(self.Attachment)
+
+	if bone then return bone end
+
+	-- and last a bone of the nearest animated model further up: a node can be under plain entities that group
+	-- it and still be on a bone of the model they are all under. The second value is that model's transform,
+	-- which the bone is in the space of instead of the parent's
+	local above = self.Owner:GetParent()
+
+	if not above:IsValid() then return nil end
+
+	above = above:GetParent()
+
+	while above:IsValid() do
+		local animator = above.animator
+
+		if animator and above.transform then
+			self.attached_bone_matrix = self.attached_bone_matrix or Matrix44()
+			local bone = animator:GetBoneMatrix(self.Attachment, self.attached_bone_matrix)
+
+			if bone then return bone, above.transform end
+		end
+
+		above = above:GetParent()
+	end
+
+	return nil
 end
 
 function META:GetAttachedBoneRotation()
@@ -490,7 +516,9 @@ function META:GetParentWorldMatrix()
 	if not (parent:IsValid() and parent.transform) then return nil end
 
 	local parent_world = parent.transform:GetWorldMatrix()
-	local bone = self:GetAttachedBone()
+	local bone, bone_space = self:GetAttachedBone()
+
+	if bone_space then parent_world = bone_space:GetWorldMatrix() end
 
 	if bone then parent_world = bone:GetMultiplied(parent_world, Matrix44()) end
 
@@ -663,7 +691,7 @@ function META:GetWorldMatrix()
 	end
 
 	local frame = system.GetFrameNumber()
-	local bone = self:GetAttachedBone()
+	local bone, bone_space = self:GetAttachedBone()
 
 	if
 		self.WorldMatrix and
@@ -683,7 +711,7 @@ function META:GetWorldMatrix()
 		local parent = self.Owner:GetParent()
 
 		if parent.transform then
-			local parent_world = parent.transform:GetWorldMatrix()
+			local parent_world = (bone_space or parent.transform):GetWorldMatrix()
 
 			if not self.InheritScale and not bone then
 				parent_world = without_scale(parent_world, scratch_unscaled)

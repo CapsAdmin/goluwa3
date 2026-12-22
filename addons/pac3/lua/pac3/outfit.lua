@@ -1354,32 +1354,38 @@ local function add_node(state, child, frame_guid, model_guid, default_bone)
 	local transform = {Position = position(part.Position), Rotation = rotation(part.Angles)}
 	local parent_guid = frame_guid
 	local bone = model_guid and get_bone(part, default_bone)
+	-- the tree keeps the outfit's shape where it can: a group at the wearer's level, or in such a group, is a
+	-- plain node where the wearer stands, and what is in it stays under it. A node on a bone of the wearer is
+	-- there whatever plain nodes it is under (a transform finds the bone of the model further up)
+	local on_wearer = model_guid ~= nil and model_guid == state.wearer
+	local in_folder = on_wearer and state.folders[frame_guid]
+	-- what a node on the wearer is under: its folder, the wearer's model without one
+	local wearer_parent = in_folder and frame_guid or model_guid
 
-	if bone and state.model_paths[model_guid] then
+	if class == "group" and on_wearer and (in_folder or frame_guid == state.top) then
+		transform = {}
+		parent_guid = wearer_parent
+		state.folders[guid] = true
+		bone = nil
+	elseif bone and state.model_paths[model_guid] then
 		-- under a model part the bone is one of that model's. pac3 puts a part that names a bone the
 		-- model does not have where the model is
 		local name, found = pac_outfit.FindBone(state.model_paths[model_guid], bone)
 
 		if found then
 			transform.Attachment = name
-			parent_guid = model_guid
+			parent_guid = on_wearer and wearer_parent or model_guid
 			keep_size(state, transform, model_guid)
 		end
 	elseif bone then
 		transform.Attachment = state.bones(bone)
-		parent_guid = model_guid
+		parent_guid = on_wearer and wearer_parent or model_guid
 		keep_size(state, transform, model_guid)
 	end
 
 	-- a part on no bone ("none") is where the wearer stands, not where the group around it is
-	if
-		not bone and
-		part.Bone and
-		model_guid and
-		model_guid == state.wearer and
-		class ~= "group"
-	then
-		parent_guid = model_guid
+	if not bone and part.Bone and on_wearer and class ~= "group" then
+		parent_guid = wearer_parent
 		keep_size(state, transform, model_guid)
 	end
 
@@ -1596,6 +1602,9 @@ function pac_outfit.ToRecords(data, options)
 		bones = options.GetBoneName or pac_outfit.GetBoneName,
 		light_lumen = options.LightLumen or tuning.LightLumen,
 		wearer = options.Model,
+		-- what the outfit is put under, and its groups that are plain nodes where the wearer stands
+		top = options.Parent,
+		folders = {},
 		resolve = options.ResolveURL,
 		missing = {},
 		materials = {},
