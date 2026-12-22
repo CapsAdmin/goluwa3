@@ -10,11 +10,11 @@ prefab.definitions = prefab.definitions or {}
 local prefabs_category = assets.categories.prefabs
 local ROOT = "root"
 local VERSION = 1
-local SAVE_DELAY = 0.5
+local BACKUP_DELAY = 5
 local INSTANCE_COMPONENTS = {transform = true, prefab = true, network = true, rigid_body = true}
 local dirty = {}
 local dirty_properties = {}
-local pending_saves = {}
+local pending_backups = {}
 local building = 0
 local previewing = false
 local PREVIEW_COMPONENTS = {transform = true, model = true, visual = true, prefab = true}
@@ -135,12 +135,60 @@ function prefab.GetDirectory()
 end
 
 local function check_name(name)
-	assert(name:find("^[%w_%-%. ]+$"), "invalid prefab name: " .. name)
+	-- a name is a path of folders and the prefab in them
+	for part in (name .. "/"):gmatch("(.-)/") do
+		assert(part:find("^[%w_%-%. ]+$") and not part:find("^%.+$"), "invalid prefab name: " .. name)
+	end
 end
 
 function prefab.GetPath(name)
 	check_name(name)
 	return prefab.GetDirectory() .. name .. ".prefab"
+end
+
+-- where a prefab with changes that are not saved is written now and then, so that they are not lost with the
+-- program. It is not a prefab that is listed, and it goes away when the prefab is saved
+function prefab.GetBackupPath(name)
+	check_name(name)
+	return vfs.GetStorageDirectory("storage") .. "backups/prefabs/" .. name .. ".prefab"
+end
+
+-- a prefab that is a file is only written when it is saved: a change to it is kept until then, and a backup of it
+-- is written a little later
+local function mark_unsaved(definition)
+	if not definition.saved then return end
+
+	definition.unsaved = true
+	pending_backups[definition] = system.GetElapsedTime() + BACKUP_DELAY
+	event.Call("PrefabUnsaved", definition)
+end
+
+-- the names of the prefabs with changes that are not saved
+function prefab.GetUnsaved()
+	local names = {}
+
+	for name, definition in pairs(prefab.definitions) do
+		if definition.unsaved then names[#names + 1] = name end
+	end
+
+	table.sort(names)
+	return names
+end
+
+-- drops the changes of a prefab that are not saved: it is what its file is again
+function prefab.Revert(name)
+	local definition = prefab.definitions[name]
+
+	if not (definition and definition.unsaved) then return end
+
+	local str = assert(vfs.Read(prefabs_category.get_path(name)), "prefab " .. name .. " has no file")
+	prefab.Register(name, prefab.Decode(str))
+	definition.unsaved = nil
+	pending_backups[definition] = nil
+	vfs.Delete(prefab.GetBackupPath(name))
+	event.Call("PrefabChanged", definition)
+	event.Call("PrefabInputsChanged", definition)
+	event.Call("PrefabUnsaved", definition)
 end
 
 function prefab.WithDefaults(definition, values)
@@ -232,10 +280,19 @@ function prefab.Find(filter)
 	return names
 end
 
+-- a prefab that got another name is still found by the one it had, which is what saved scenes and prefabs know
+prefab.renamed = {}
+
+function prefab.Rename(old, new)
+	prefab.renamed[old] = new
+end
+
 function prefab.Get(name)
 	local definition = prefab.definitions[name]
 
 	if definition then return definition end
+
+	if prefab.renamed[name] then return prefab.Get(prefab.renamed[name]) end
 
 	check_name(name)
 	-- one that is listed as an asset but is only made when it is first asked for
@@ -265,6 +322,10 @@ function prefab.Save(name)
 	end
 
 	definition.saved = true
+	definition.unsaved = nil
+	pending_backups[definition] = nil
+	vfs.Delete(prefab.GetBackupPath(name))
+	event.Call("PrefabUnsaved", definition)
 	assets.UnregisterVirtualAsset(prefabs_category.get_path(name))
 	assets.InvalidateIndex("prefabs")
 	return path
@@ -281,10 +342,15 @@ end
 function prefab.Restore(name, snapshot)
 	local definition = prefab.Register(name, copy_value(snapshot))
 
-	if definition.saved then prefab.Save(name) end
+	mark_unsaved(definition)
 
 	event.Call("PrefabChanged", definition)
 	event.Call("PrefabInputsChanged", definition)
+end
+
+-- the name of the prefab an entry of the asset index is
+function prefab.GetAssetName(entry)
+	return prefabs_category.get_value(entry)
 end
 
 function prefab.GetNames()
@@ -295,7 +361,7 @@ function prefab.GetNames()
 	end
 
 	for _, entry in ipairs(assets.Enumerate("prefabs")) do
-		names[entry.name] = true
+		names[prefab.GetAssetName(entry)] = true
 	end
 
 	local out = {}
@@ -348,7 +414,7 @@ function prefab.AddInput(name, input)
 		objects.NotifyPropertyListeners(component, {var_name = "DynamicProperties"})
 	end
 
-	if definition.saved then prefab.Save(name) end
+	mark_unsaved(definition)
 
 	event.Call("PrefabChanged", definition)
 	event.Call("PrefabInputsChanged", definition)
@@ -383,7 +449,7 @@ function prefab.RemoveInput(name, input_name)
 		objects.NotifyPropertyListeners(component, {var_name = "DynamicProperties"})
 	end
 
-	if definition.saved then prefab.Save(name) end
+	mark_unsaved(definition)
 
 	event.Call("PrefabChanged", definition)
 	event.Call("PrefabInputsChanged", definition)
@@ -409,7 +475,7 @@ function prefab.AddTarget(name, input_name, target)
 				objects.NotifyPropertyListeners(component, {var_name = "DynamicProperties"})
 			end
 
-			if definition.saved then prefab.Save(name) end
+			mark_unsaved(definition)
 
 			event.Call("PrefabChanged", definition)
 			event.Call("PrefabInputsChanged", definition)
@@ -480,7 +546,7 @@ function prefab.Unlink(name, node, component_name, property, key)
 		objects.NotifyPropertyListeners(component, {var_name = "DynamicProperties"})
 	end
 
-	if definition.saved then prefab.Save(name) end
+	mark_unsaved(definition)
 
 	event.Call("PrefabChanged", definition)
 	event.Call("PrefabInputsChanged", definition)
@@ -503,7 +569,7 @@ function prefab.SetInputDefault(name, input_name, value)
 
 			definition.revision = definition.revision + 1
 
-			if definition.saved then prefab.Save(name) end
+			mark_unsaved(definition)
 
 			event.Call("PrefabChanged", definition)
 			event.Call("PrefabInputsChanged", definition)
@@ -961,9 +1027,7 @@ function prefab.Commit(component)
 		if other ~= component then prefab.Sync(other) end
 	end
 
-	if definition.saved then
-		pending_saves[definition] = system.GetElapsedTime() + SAVE_DELAY
-	end
+	mark_unsaved(definition)
 
 	event.Call("PrefabChanged", definition)
 	return true
@@ -1115,9 +1179,7 @@ function prefab.CommitProperties(component, edited)
 		if other ~= component then prefab.Sync(other) end
 	end
 
-	if definition.saved then
-		pending_saves[definition] = system.GetElapsedTime() + SAVE_DELAY
-	end
+	mark_unsaved(definition)
 
 	event.Call("PrefabChanged", definition)
 	return true
@@ -1146,13 +1208,20 @@ end
 event.AddListener("Update", "prefab_commit", function()
 	prefab.Flush()
 
-	if next(pending_saves) ~= nil then
+	if next(pending_backups) ~= nil then
 		local now = system.GetElapsedTime()
 
-		for definition, due in pairs(pending_saves) do
+		for definition, due in pairs(pending_backups) do
 			if now >= due then
-				pending_saves[definition] = nil
-				prefab.Save(definition.name)
+				pending_backups[definition] = nil
+
+				if definition.unsaved then
+					local path = prefab.GetBackupPath(definition.name)
+
+					if vfs.CreateDirectoriesFromPath("os:" .. path) then
+						vfs.Write(path, prefab.Encode(definition))
+					end
+				end
 			end
 		end
 	end
@@ -1211,6 +1280,7 @@ function prefab.Describe(name)
 		dependencies = dependencies,
 		instances = instances,
 		saved = definition.saved == true,
+		unsaved = definition.unsaved == true,
 		builtin = definition.builtin == true,
 	}
 end

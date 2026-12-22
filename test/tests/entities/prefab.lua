@@ -555,3 +555,28 @@ T.Test("Prefab info describes a definition, survives encoding and finds it by it
 	T(prefab.Decode(prefab.Encode(prefab.Get("test_info_bait"))).info.Label)["=="]("Bait")
 	T(prefab.Decode(prefab.Encode(prefab.Get("test_info_none"))).info)["=="](nil)
 end)
+
+T.Test("A prefab is named by the folders it is in and is listed there as an asset", function()
+	local name = "test_prefab_folder/inner/thing"
+	register(name)
+	T(prefab.Get(name).name)["=="](name)
+	local found
+
+	for _, entry in ipairs(assets.Enumerate("prefabs", {prefix = "prefabs/test_prefab_folder/inner/"})) do
+		if prefab.GetAssetName(entry) == name then found = entry end
+	end
+
+	T(found ~= nil)["=="](true)
+	T(found.name)["=="]("thing")
+	prefab.Save(name)
+	T(vfs.IsFile(prefab.GetPath(name)))["=="](true)
+	prefab.definitions[name] = nil
+	T(prefab.Get(name).saved)["=="](true)
+	T(pcall(prefab.Register, "test_prefab_folder/../thing", {entities = {{guid = "root", components = {}}}}))["=="](false)
+	prefab.Rename("test_prefab_old_name", name)
+	T(prefab.Get("test_prefab_old_name"))["=="](prefab.Get(name))
+	prefab.renamed.test_prefab_old_name = nil
+	prefab.definitions[name] = nil
+	vfs.Delete(prefab.GetPath(name))
+	assets.InvalidateIndex("prefabs")
+end)

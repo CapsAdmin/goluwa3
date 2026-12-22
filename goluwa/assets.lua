@@ -901,11 +901,9 @@ assets.RegisterCategory(
 		roots = {"prefabs/"},
 		extensions = {".prefab"},
 		load = false,
-		accepts = function(lower_path)
-			return not lower_path:find("/", #"prefabs/" + 1, true)
-		end,
+		-- a prefab is named by where it is under prefabs/, folders included
 		get_value = function(entry)
-			return entry.name
+			return entry.path:sub(#entry.root + 1, -#".prefab" - 1)
 		end,
 		get_path = function(value)
 			return "prefabs/" .. value .. ".prefab"
