@@ -618,7 +618,7 @@ local RENDER_TEXTURES = {
 	"retro_noise",
 	"dot_fade",
 	"dots",
-	"motes",
+	"holo",
 	"dial",
 }
 

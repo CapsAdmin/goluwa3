@@ -184,8 +184,9 @@ function render2d.PrepareBackdrop(x, y, w, h, sigma, reuse)
 end
 
 -- a DrawShape filled with what PrepareBackdrop made ready. bend is how far what is behind moves at the border, like
--- behind thick glass, and bend_width how far in from the border it does
-function render2d.DrawBackdrop(sigma, shape, bend, bend_width)
+-- behind thick glass, and bend_width how far in from the border it does. coating is 0 to 1, how much the glass
+-- colors what is seen through it, between cyan and violet by where it is on the screen and where the light is
+function render2d.DrawBackdrop(sigma, shape, bend, bend_width, coating)
 	if not current.texture then return end
 
 	render2d.PushTexture(current.texture)
@@ -194,7 +195,9 @@ function render2d.DrawBackdrop(sigma, shape, bend, bend_width)
 	render2d.PushBackdropSigma(sigma)
 	render2d.PushLightStrength(bend or 0)
 	render2d.PushBevelWidth(bend and bend_width or 0)
+	render2d.PushLightShininess(coating or 0)
 	render2d.DrawShape(shape)
+	render2d.PopLightShininess()
 	render2d.PopBevelWidth()
 	render2d.PopLightStrength()
 	render2d.PopBackdropSigma()

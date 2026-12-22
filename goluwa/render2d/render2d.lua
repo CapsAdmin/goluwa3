@@ -1088,16 +1088,28 @@ function render2d.Initialize()
 				// towards the middle of the shape in pixels, and how close to the border it is, 0 to 1
 				static float3 backdrop_bend = float3(0.0);
 
+				// what a thin coating lets through, about as bright as without it. the glass gets thinner at the border, so
+				// the colors are closer together there
+				float3 get_backdrop_coating() {
+					if (shape.light_shininess <= 0.0) return float3(1.0);
+
+					float2 p = (frag_position.xy - draw.light_position.xy * 0.45) / 900.0;
+					float t = p.x + p.y * 0.8 + 0.09 * sin(6.2831853 * (p.x * 1.7 - p.y)) + backdrop_bend.z * backdrop_bend.z * 0.7;
+					float violet = 0.5 - 0.5 * cos(6.2831853 * t);
+					float3 color = lerp(float3(0.45, 1.10, 1.35), float3(1.25, 0.70, 1.60), violet);
+					return lerp(float3(1.0), color, shape.light_shininess);
+				}
+
 				float4 sample_backdrop() {
 					float2 pixel = frag_position.xy;
 
-					if (backdrop_bend.z <= 0.0) return float4(read_backdrop(pixel, draw.backdrop_sigma), 1.0);
+					if (backdrop_bend.z <= 0.0) return float4(read_backdrop(pixel, draw.backdrop_sigma) * get_backdrop_coating(), 1.0);
 
 					// like the rounded border of thick glass: less blurred, and every color is bent a little differently
 					float sigma = lerp(draw.backdrop_sigma, draw.backdrop_sigma * 0.25, backdrop_bend.z);
 					// the border gathers light, so it is seen through a tint too
 					float gather = 1.0 + 1.6 * backdrop_bend.z * backdrop_bend.z;
-					return float4(gather, gather, gather, 1.0) * float4(
+					return float4(gather * get_backdrop_coating(), 1.0) * float4(
 						read_backdrop(pixel + backdrop_bend.xy * 0.8, sigma).r,
 						read_backdrop(pixel + backdrop_bend.xy, sigma).g,
 						read_backdrop(pixel + backdrop_bend.xy * 1.2, sigma).b,

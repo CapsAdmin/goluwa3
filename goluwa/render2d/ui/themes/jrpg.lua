@@ -55,7 +55,7 @@ do
 		"decoration",
 		{
 			default = true,
-			help = "the dots in windows and what floats over them, the lines of the property grid and the shadow under windows",
+			help = "the dots in windows, the lines of the property grid and the shadow under windows",
 		}
 	)
 	setup(
@@ -235,7 +235,7 @@ function JRPGTheme:Initialize()
 	self.DotFade = assets.GetTexture("textures/render/dot_fade.lua")
 	self.Dial = assets.GetTexture("textures/render/dial.lua")
 	self.Dots = assets.GetTexture("textures/render/dots.lua")
-	self.Motes = assets.GetTexture("textures/render/motes.lua")
+	self.Holo = assets.GetTexture("textures/render/holo.lua")
 	-- the light over the tree of panels that is being drawn, from OnDrawTree
 	self.light = {x = 0, y = 0, w = 1, h = 1}
 	-- the order of the windows of a parent, sorted out once for every time a tree is drawn
@@ -713,6 +713,7 @@ do
 	local SOLID = 0.66
 	local BEND = 30
 	local BEND_WIDTH = 14
+	local COATING = 0.8
 
 	-- before anything of a panel is drawn. returns if what is behind it can be seen and how solid its own color is then
 	function JRPGTheme:PrepareGlass(w, h, reuse)
@@ -739,7 +740,8 @@ do
 				int = true,
 			},
 			BEND * settings.glass,
-			BEND_WIDTH
+			BEND_WIDTH,
+			COATING * settings.glass
 		)
 	end
 end
@@ -1055,27 +1057,56 @@ do
 		)
 	end
 
-	-- the line between the header and the content, drawn over both. the bright start of it under the title grows when
-	-- the window comes to the front
+	-- the line between the header and the content, drawn over both. it is gold under the title, further when the window
+	-- comes to the front
 	local function draw_title_line(self, w, focus)
 		local gold = self:GetColor("gold")
-		local length = math.floor(w * (0.12 + 0.2 * focus))
+		local length = math.floor(w * (0.2 + 0.3 * focus))
 		render2d.SetTexture(nil)
 		set_color(self:GetColor("border"):GetLerped(focus * 0.6, self:GetColor("primary")), 1)
 		render2d.DrawRect(1, -1, w - 2, 1)
 		set_color(gold, 0.5 + 0.5 * focus)
-		render2d.DrawRect(1, -2, length, 2)
-		self:DrawDiamond(length, -1, 6)
+		render2d.SetTexture(self.ButtonFadeOut)
+		render2d.DrawRect(1, -1, length, 1)
+		render2d.SetTexture(nil)
 		local cycle = self:GetCycle(5)
 
 		-- a glint that runs along the line, with a pause between two of them
 		if cycle and cycle < 0.5 and focus > 0.01 then
-			local x = length + (w - length) * cycle * 2
+			local x = w * cycle * 2
 			local half = math.min(60, x, w - x)
 			self:PushGlow(WHITE, focus)
 			self:DrawGlowLine(x - half, -0.5, x + half, -0.5, 9)
 			self:PopGlow()
 		end
+	end
+
+	local HOLO_SIZE = 1100
+
+	-- the border has the colors of the coating of the glass. they lie still on the screen and slide with the light, so a
+	-- window that is dragged goes through them
+	local function draw_coated_border(self, window, w, h, cuts, alpha)
+		alpha = alpha * settings.glass
+
+		if not window or alpha < 0.005 then return end
+
+		local look_x, look_y = self:GetLook(window)
+		local world = window.transform:GetWorldMatrix()
+		local x = world.m30 / HOLO_SIZE - look_x * 0.22
+		local y = -world.m31 / HOLO_SIZE + look_y * 0.22
+		render2d.PushBlendPreset("additive")
+		render2d.DrawShape{
+			x = 0,
+			y = 0,
+			w = w,
+			h = h,
+			shape = "chamfered",
+			border_radius = cuts,
+			int = true,
+			color_uv = {x = x, y = y - h / HOLO_SIZE, w = x + w / HOLO_SIZE, h = y},
+			layers = {{color = WHITE, alpha = alpha, texture = self.Holo, outline_width = -1}},
+		}
+		render2d.PopBlendMode()
 	end
 
 	-- the dots are under the glass, the far layer is weaker and slides further
@@ -1129,78 +1160,6 @@ do
 		render2d.PopBlendMode()
 	end
 
-	-- sheets of specks at different distances. they rise at speeds of their own and sway apart, so the whole never
-	-- looks the same twice
-	local MOTES = {
-		{
-			scale = 1,
-			speed = 11,
-			sway = 14,
-			sway_speed = 0.21,
-			color = "primary",
-			alpha = 0.6,
-		},
-		{
-			scale = 0.73,
-			speed = 6,
-			sway = -10,
-			sway_speed = 0.13,
-			color = "primary",
-			alpha = 0.4,
-		},
-		{
-			scale = 0.56,
-			speed = 3.5,
-			sway = 8,
-			sway_speed = 0.17,
-			color = "gold",
-			alpha = 0.35,
-		},
-	}
-
-	-- specks that rise slowly behind the content of the window in front
-	local function draw_motes(self, size, window, focus)
-		if settings.motion ~= "full" or focus < 0.01 or settings.glow == 0 then
-			return
-		end
-
-		local time = system.GetUnscaledElapsedTime()
-		local look_x, look_y = self:GetLook(window)
-		local lag_x, lag_y = self:GetLag(window)
-		local tile = self.Motes:GetWidth()
-		render2d.PushBlendPreset("additive")
-
-		for i, sheet in ipairs(MOTES) do
-			local width = tile * sheet.scale
-			local slide = 12 * sheet.scale * settings.depth
-			local left = (
-					look_x * slide - lag_x * sheet.scale * 1.5 + math.sin(time * sheet.sway_speed + i * 2) * sheet.sway
-				) / width + i * 0.37
-			local top = i * 0.29 - (
-					time * sheet.speed - look_y * slide - lag_y * sheet.scale * 1.5
-				) / width % 1
-			render2d.DrawShape{
-				x = 1,
-				y = 0,
-				w = size.x - 2,
-				h = size.y - 1,
-				color = self:GetColor(sheet.color),
-				-- each one gets brighter and weaker in its own time
-				alpha = sheet.alpha * self:GetPulse(5 + i * 2, 0.25, i * 0.3) * focus * settings.glow,
-				texture = self.Motes,
-				color_uv = {
-					x = left,
-					y = top - (size.y - 1) / width,
-					w = left + (size.x - 2) / width,
-					h = top,
-				},
-				int = true,
-			}
-		end
-
-		render2d.PopBlendMode()
-	end
-
 	function JRPGTheme:DrawWindowContent(size, content)
 		local window = content.Window
 		local bottom = get_bottom_cut(content)
@@ -1220,11 +1179,9 @@ do
 				},
 			}
 		)
-
 		if settings.decoration then
 			local focus = get_focus(self, window)
 			draw_dots(self, size, window, focus)
-			draw_motes(self, size, window, focus)
 		end
 	end
 
@@ -1308,6 +1265,7 @@ do
 			{{color = border:GetLerped(focus * 0.55, accent), outline_width = -1}}
 		)
 		self:PopLight()
+		draw_coated_border(self, window, w, h, cuts, 0.15 + 0.3 * focus)
 
 		if window then draw_handoff(self, window, w, h, cuts) end
 
