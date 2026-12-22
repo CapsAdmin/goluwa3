@@ -872,14 +872,28 @@ local FRAME = 1 / 60
 local function get_particles(part)
 	local life = math.clamp(part.DieTime or 3, 0.01, 50)
 	local count = math.clamp(part.NumberParticles or 1, 0, 100)
-	local rate = part.FireOnce and 0 or math.min(count / math.max(part.FireDelay or 0.2, FRAME), 5000)
+	local rate = part.FireOnce and
+		0 or
+		math.min(count / math.max(part.FireDelay or 0.2, FRAME), 5000)
 	local spread = part.Spread or 0.1
 	local gravity = part.Gravity or {x = 0, y = 0, z = -50}
 	local roll = math.deg(part.RollDelta or 0)
-	local from, to = part.Color1 or {x = 255, y = 255, z = 255}, part.Color2 or {x = 255, y = 255, z = 255}
+	local from, to = part.Color1 or {x = 255, y = 255, z = 255},
+	part.Color2 or {x = 255, y = 255, z = 255}
 
 	local function color(c, alpha)
-		return {(c.x / 255) ^ 2.2, (c.y / 255) ^ 2.2, (c.z / 255) ^ 2.2, math.clamp(alpha / 255, 0, 1)}
+		return {
+			(
+				c.x / 255
+			) ^ 2.2,
+			(
+				c.y / 255
+			) ^ 2.2,
+			(
+				c.z / 255
+			) ^ 2.2,
+			math.clamp(alpha / 255, 0, 1),
+		}
 	end
 
 	local function keys(c)
@@ -908,7 +922,6 @@ local function get_particles(part)
 			{math.clamp(-roll, -720, 720), math.clamp(roll, -720, 720)} or
 			nil,
 	}
-
 	-- a particle with a length is a streak along the way it flies
 	local first, last = part.StartLength or 0, part.EndLength or 0
 
@@ -1018,10 +1031,11 @@ local function set_material(state, child, visual)
 	end
 
 	if texture and texture ~= "" then
-		visual.MaterialOverridePath = pac_outfit.AddMaterial{
-			Texture = texture,
+		-- a picture as the colour of a plain surface, which is a material that is all changes
+		visual.MaterialConfig = {
+			AlbedoTexture = texture,
 			-- pac3 draws a model that is not fully opaque with its texture's alpha
-			AlphaTest = (part.Alpha or 1) < 1 or part.Translucent == true,
+			AlphaTest = ((part.Alpha or 1) < 1 or part.Translucent == true) or nil,
 		}
 	end
 
@@ -2184,7 +2198,7 @@ function pac_outfit.ToRecords(data, options)
 		OwnerModel = state.owner_model,
 		-- the wearer's own footstep sounds are not played
 		MuteFootsteps = state.mute_footsteps == true,
-		-- what the wearer's model is drawn with: {MaterialOverridePath, Tint} of a visual, nil when as it is
+		-- what the wearer's model is drawn with: {MaterialOverridePath, MaterialConfig, Tint} of a visual, nil when as it is
 		OwnerVisual = state.owner_visual,
 		OwnerSize = state.owner_size,
 		OwnerBoneScales = options.Model and state.bone_scales[options.Model] or {},

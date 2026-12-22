@@ -421,47 +421,66 @@ end
 function Material.New(config)
 	local self = Material:CreateObject()
 
-	if config then
-		local shared = config.Shared
+	if config then self:ApplyConfig(config) end
 
-		if config.Color and config.Albedo then
-			error("Color and Albedo both set the albedo", 2)
-		end
+	return self
+end
 
-		if config.ColorMultiplier and (config.Color or is_color(config.Albedo)) then
-			error("Color and ColorMultiplier both set the color", 2)
-		end
+local SRGB_TEXTURES = {AlbedoTexture = true, Albedo2Texture = true, EmissiveTexture = true}
 
-		for key, value in pairs(config) do
-			if key == "Color" then key = "Albedo" end
+-- sets what a config names: a property by its name, a texture property also by the path of its picture, and the
+-- short names Color, Albedo, Roughness, Metallic and so on, which are the multiplier for a number or a colour and
+-- the texture otherwise
+function Material:ApplyConfig(config)
+	local shared = config.Shared
 
-			if key ~= "Shared" then
-				local multiplier = key == "Albedo" and "ColorMultiplier" or key .. "Multiplier"
-				local current = self[multiplier]
+	if config.Color and config.Albedo then
+		error("Color and Albedo both set the albedo", 2)
+	end
 
-				if
-					self["Set" .. key .. "Texture"] and
-					current ~= nil and
-					(
-						type(value) == "number" and
-						type(current) == "number" or
-						is_color(value) and
-						is_color(current)
-					)
-				then
-					self["Set" .. multiplier](self, value)
-				elseif self["Set" .. key .. "Texture"] then
-					self["Set" .. key .. "Texture"](self, Material.ResolveTexture(value, shared))
-				elseif self["Set" .. key] then
-					self["Set" .. key](self, value)
-				else
-					error("unknown material key: " .. tostring(key), 2)
-				end
+	if config.ColorMultiplier and (config.Color or is_color(config.Albedo)) then
+		error("Color and ColorMultiplier both set the color", 2)
+	end
+
+	for key, value in pairs(config) do
+		if key == "Color" then key = "Albedo" end
+
+		if key ~= "Shared" then
+			local multiplier = key == "Albedo" and "ColorMultiplier" or key .. "Multiplier"
+			local current = self[multiplier]
+
+			if
+				self["Set" .. key .. "Texture"] and
+				current ~= nil and
+				(
+					type(value) == "number" and
+					type(current) == "number" or
+					is_color(value) and
+					is_color(current)
+				)
+			then
+				self["Set" .. multiplier](self, value)
+			elseif self["Set" .. key .. "Texture"] then
+				self["Set" .. key .. "Texture"](self, Material.ResolveTexture(value, shared))
+			elseif type(value) == "string" and key:ends_with("Texture") and self["Set" .. key] then
+				-- a picture by its path
+				self["Set" .. key](
+					self,
+					value ~= "" and
+						(
+							SRGB_TEXTURES[key] and
+							Material.SRGBTexture or
+							Material.LinearTexture
+						)(value) or
+						nil
+				)
+			elseif self["Set" .. key] then
+				self["Set" .. key](self, value)
+			else
+				error("unknown material key: " .. tostring(key), 2)
 			end
 		end
 	end
-
-	return self
 end
 
 function Material:CopyFrom(source)

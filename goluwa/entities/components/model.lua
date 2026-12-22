@@ -7,9 +7,12 @@ META.Network = {
 }
 META:StartStorable()
 META:GetSet("ModelPath", "", {callback = "Rebuild", asset = "models"})
--- what a generated model (a .lua one) is made from and drawn with: the generator's options by name, and the
--- properties of its material. They are edited as the rows GetDynamicProperties gives, not as tables
+-- what a generated model (a .lua one) is made from: the generator's options by name
 META:GetSet("ModelOptions", nil, {callback = "OnOptionsChanged", Hidden = true})
+-- what is changed of the material the model is drawn with, as a material is made from (Material:ApplyConfig):
+-- of the one at MaterialOverridePath, which is left as it is, or of the plain material of a generated model.
+-- Without either it is the whole of a plain material that every part of the model is drawn with.
+-- Both are edited as the rows GetDynamicProperties gives, not as tables
 META:GetSet("MaterialConfig", nil, {callback = "OnMaterialChanged", Hidden = true})
 -- false keeps the model loaded and animated without drawing it, for one that is only there for its bones
 META:GetSet("Visible", true, {callback = "OnVisibleChanged"})
@@ -60,8 +63,8 @@ function META:Rebuild()
 
 	local visual = self.Owner:AddComponent("visual")
 
-	if self.ModelPath:ends_with(".lua") then
-		self.material = import("goluwa/render3d/material/material.lua").FromConfig(self.Material or self.MaterialConfig)
+	if self:IsGenerated() then
+		self.material = import("goluwa/render3d/material/material.lua").FromConfig(self.Material or self:GetOwnMaterialConfig())
 		visual:SetDefaultMaterial(self.material)
 		visual:SetModelConfig(self.ModelOptions)
 	end
@@ -82,20 +85,6 @@ function META:IsGenerated()
 end
 
 do
-	local Color = import("goluwa/structs/color.lua")
-	local MATERIAL = {
-		{key = "Color", type = "color", default = Color(1, 1, 1, 1)},
-		{
-			key = "Roughness",
-			type = "number",
-			default = 0.6,
-			min = 0,
-			max = 1,
-			slider = true,
-		},
-		{key = "Metallic", type = "number", default = 0, min = 0, max = 1, slider = true},
-	}
-
 	-- a row for one key of a table property, which is made anew with the key changed
 	local function row(property, category, field)
 		return {
@@ -127,12 +116,26 @@ do
 		}
 	end
 
-	-- a generated model's rows: what its generator says it is made from (the options of the file's table,
-	-- {key, type, default, min, max}), or its options as a table when it says nothing, and its material
-	function META:GetDynamicProperties()
-		if not self:IsGenerated() then return {} end
+	local function add_material_rows(self, out)
+		if not self:HasEditableMaterial() then return out end
 
+		local rows = import("goluwa/render3d/material/config_rows.lua").Build(self, "MaterialConfig", self.GetMaterialBase)
+
+		for _, info in ipairs(rows) do
+			out[#out + 1] = info
+		end
+
+		return out
+	end
+
+	-- a generated model's rows for what its generator says it is made from (the options of the file's table,
+	-- {key, type, default, min, max}), or its options as a table when it says nothing, and the rows of the
+	-- material of a model that has one to change
+	function META:GetDynamicProperties()
 		local out = {}
+
+		if not self:IsGenerated() then return add_material_rows(self, out) end
+
 		local ok, entry = pcall(import("goluwa/assets.lua").GetModel, self.ModelPath)
 		local options = ok and entry and entry.value and entry.value.options
 
@@ -154,11 +157,7 @@ do
 			}
 		end
 
-		for _, field in ipairs(MATERIAL) do
-			out[#out + 1] = row("MaterialConfig", "material", field)
-		end
-
-		return out
+		return add_material_rows(self, out)
 	end
 end
 
@@ -181,7 +180,13 @@ function META:OnLookChanged()
 
 	if visual:GetMaterialOverridePath() ~= self.MaterialOverridePath then
 		visual:SetMaterialOverridePath(self.MaterialOverridePath)
+		self:OnMaterialChanged()
+		objects.NotifyPropertyListeners(self, {var_name = "DynamicProperties"})
 	end
+
+	local config = self:GetOverrideMaterialConfig()
+
+	if visual:GetMaterialConfig() ~= config then visual:SetMaterialConfig(config) end
 
 	if self.Tint or visual:GetTint() then visual:SetTint(self.Tint) end
 end
@@ -190,11 +195,62 @@ function META:OnVisibleChanged()
 	if self.Owner.visual then self.Owner.visual:SetVisible(self.Visible) end
 end
 
-function META:OnMaterialChanged()
-	if not (self.initialized and self.material) then return end
+-- the changes are those of a generated model's own plain material while nothing else is picked for it
+function META:GetOwnMaterialConfig()
+	if self:IsGenerated() and self.MaterialOverridePath == "" then
+		return self.MaterialConfig
+	end
 
-	self.material = import("goluwa/render3d/material/material.lua").FromConfig(self.Material or self.MaterialConfig)
-	self.Owner.visual:SetDefaultMaterial(self.material)
+	return nil
+end
+
+-- and otherwise those of what the visual is drawn with in place of the model's materials
+function META:GetOverrideMaterialConfig()
+	if self:IsGenerated() and self.MaterialOverridePath == "" then return nil end
+
+	return self.MaterialConfig
+end
+
+function META:OnMaterialChanged()
+	local visual = self.Owner.visual
+
+	if not (self.initialized and visual) then return end
+
+	local had = self.has_material_rows
+	self.has_material_rows = self:HasEditableMaterial()
+
+	if had ~= nil and had ~= self.has_material_rows then
+		objects.NotifyPropertyListeners(self, {var_name = "DynamicProperties"})
+	end
+
+	if self.material then
+		self.material = import("goluwa/render3d/material/material.lua").FromConfig(self.Material or self:GetOwnMaterialConfig())
+		visual:SetDefaultMaterial(self.material)
+	end
+
+	local config = self:GetOverrideMaterialConfig()
+
+	if visual:GetMaterialConfig() ~= config then visual:SetMaterialConfig(config) end
+end
+
+-- whether the material can be changed here: a generated model's plain one, the one material picked for it, or
+-- changes that make one
+function META:HasEditableMaterial()
+	if self:IsGenerated() or self.MaterialConfig then return true end
+
+	if self.MaterialOverridePath == "" then return false end
+
+	local visual = self.Owner.visual
+	return not visual or not RENDER_3D or visual:GetMaterialBase() ~= nil
+end
+
+-- the material the changes are made to, nil for a plain one
+function META:GetMaterialBase()
+	local visual = self.Owner.visual
+
+	if self.MaterialOverridePath == "" or not visual then return nil end
+
+	return visual:GetMaterialBase()
 end
 
 function META:OnRemove()

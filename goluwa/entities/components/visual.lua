@@ -823,6 +823,14 @@ Visual:GetSet(
 	"",
 	{callback = "LoadMaterialOverride", asset = "materials"}
 )
+-- what is changed of the material it is drawn with, as a material is made from (Material:ApplyConfig): the
+-- material at MaterialOverridePath is left as it is and a copy with these set is drawn. Without a path this is
+-- the whole of a plain material. It is edited as the rows GetDynamicProperties gives
+Visual:GetSet(
+	"MaterialConfig",
+	nil,
+	{type = "table", Hidden = true, callback = "LoadMaterialOverride"}
+)
 Visual:EndStorable()
 Visual:GetSet("MaterialOverride", nil)
 Visual:GetSet("DefaultMaterial", nil, {callback = "InvalidateRenderEntries"})
@@ -861,6 +869,7 @@ do
 		ModelConfig = true,
 		Tint = true,
 		MaterialOverridePath = true,
+		MaterialConfig = true,
 		Visible = true,
 	}
 
@@ -1099,23 +1108,81 @@ function Visual:RecutClips()
 	self:InvalidateRenderEntries()
 end
 
+-- the one material at MaterialOverridePath, nil without a path and for a path that is one material a slot
+function Visual:GetMaterialBase()
+	if self.MaterialOverridePath == "" or not render.IsInitialized() then
+		return nil
+	end
+
+	local ok, slots, material = pcall(Material.GetOverrideFromPath, self.MaterialOverridePath)
+
+	if ok and not slots then return material end
+
+	return nil
+end
+
+-- whether the material can be changed here: there is one material to change, or changes that make one
+function Visual:HasEditableMaterial()
+	if self.MaterialConfig then return true end
+
+	if self.MaterialOverridePath == "" then return false end
+
+	return not render.IsInitialized() or self:GetMaterialBase() ~= nil
+end
+
 function Visual:LoadMaterialOverride()
+	-- another material has other rows, and so has one that can or cannot be changed
+	local rows = self.MaterialOverridePath .. (self:HasEditableMaterial() and "+" or "")
+
+	if self.material_rows ~= rows then
+		local had = self.material_rows
+		self.material_rows = rows
+
+		if had then
+			objects.NotifyPropertyListeners(self, {var_name = "DynamicProperties"})
+		end
+	end
+
 	-- without a renderer (headless tests) there is nothing to draw it with
 	if not render.IsInitialized() then return end
 
+	local config = self.MaterialConfig
+
 	if self.MaterialOverridePath == "" then
-		self:SetMaterialOverride(nil)
 		self:SetMaterialSlotOverrides(nil)
+
+		if config then
+			self.changed_material = Material.FromConfig(config)
+			self:SetMaterialOverride(self.changed_material)
+		else
+			self.changed_material = nil
+			self:SetMaterialOverride(nil)
+		end
+
 		return
 	end
 
 	local slots, material = Material.GetOverrideFromPath(self.MaterialOverridePath)
 
 	if slots then
+		self.changed_material = nil
 		self:SetMaterialSlotOverrides(slots)
+	elseif config then
+		-- the material is shared with whatever else names it, so the changes are made to a copy
+		self.changed_material = material:Copy()
+		self.changed_material:ApplyConfig(config)
+		self:SetMaterialOverride(self.changed_material)
 	else
+		self.changed_material = nil
 		self:SetMaterialOverride(material)
 	end
+end
+
+-- the material's rows, for a visual that is not a model's: a model has them itself
+function Visual:GetDynamicProperties()
+	if self.Owner.model or not self:HasEditableMaterial() then return {} end
+
+	return import("goluwa/render3d/material/config_rows.lua").Build(self, "MaterialConfig", self.GetMaterialBase)
 end
 
 function Visual:SetMaterialOverride(material)
