@@ -19,6 +19,12 @@ T.Test("A part added to a character goes on its head, one added to a part on its
 	T(model:GetName())["=="]("box")
 	T(model.model:GetModelPath())["=="]("models/box.lua")
 	T(model.transform:GetAttachment())["=="]("root")
+	-- a part of two entities names its other one, and a picked file is the one entry of a list
+	local beam = part_presets.Create("parts/beam", plain)
+	T(beam.beam:GetTarget())["=="](beam:GetChildren()[1]:GetGUID())
+	T(beam:GetChildren()[1]:GetTransient())["=="](false)
+	local sound = part_presets.Create("parts/sound", plain, "sound/a.wav")
+	T(sound.sound_emitter:GetPaths()[1])["=="]("sound/a.wav")
 
 	for _, preset in ipairs(part_presets.GetList()) do
 		local part = part_presets.Create(preset.Name, plain)

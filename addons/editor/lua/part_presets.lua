@@ -1,9 +1,13 @@
 local Color = import("goluwa/structs/color.lua")
+local Vec3 = import("goluwa/structs/vec3.lua")
+local Vec2 = import("goluwa/structs/vec2.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local prefab = import("goluwa/entities/prefab.lua")
 -- a part is something added to an entity in one pick: a prefab whose info says Part = true, with a Label, an Icon,
 -- a Category and an Order within it. Adding one builds the prefab and unpacks it at once, so what is added is plain
--- entities and not an instance. info.Pick = {Category, Component, Property} asks for an asset first and sets it
+-- entities and not an instance. info.Pick = {Category, Component, Property} asks for an asset first and sets it,
+-- as the one entry of a list with List. info.Link = {Component, Property, Node} sets a property of the part to
+-- another of its entities, the one named Node, for a part made of more than one
 local presets = {}
 local HEAD = "head"
 local SCRIPT = [[
@@ -64,6 +68,65 @@ local builtin = {
 				},
 			},
 		},
+	},
+	["parts/spot_light"] = {
+		info = {Label = "spot light", Icon = "power", Category = "effects", Order = 3},
+		entities = {
+			{
+				guid = "root",
+				components = {
+					light_spot = {Lumen = 800, Range = 10, InnerCone = 15, OuterCone = 30, OcclusionMap = false},
+				},
+			},
+		},
+	},
+	["parts/sprite"] = {
+		info = {Label = "sprite", Icon = "image", Category = "effects", Order = 4},
+		entities = {{guid = "root", components = {sprite = {Size = Vec2(0.15, 0.15)}}}},
+	},
+	-- a strip from the part to its end, which is moved to where the strip should go
+	["parts/beam"] = {
+		info = {
+			Label = "beam",
+			Icon = "minus",
+			Category = "effects",
+			Order = 5,
+			Link = {Component = "beam", Property = "Target", Node = "end"},
+		},
+		entities = {
+			{guid = "root", components = {beam = {Width = 0.02, Bend = 0}}},
+			{
+				guid = "end",
+				parent = "root",
+				properties = {Name = "end"},
+				components = {transform = {Position = Vec3(0, 0.5, 0)}},
+			},
+		},
+	},
+	["parts/sound"] = {
+		info = {
+			Label = "sound",
+			Icon = "play",
+			Category = "effects",
+			Order = 6,
+			Pick = {
+				Category = "sounds",
+				Component = "sound_emitter",
+				Property = "Paths",
+				List = true,
+			},
+		},
+		entities = {{guid = "root", components = {sound_emitter = {Loop = true}}}},
+	},
+	-- what is put under it swings behind it like a weight on a spring
+	["parts/jiggle"] = {
+		info = {Label = "jiggle", Icon = "move", Category = "behaviour", Order = 2},
+		entities = {{guid = "root", components = {spring_follow = {Speed = 1, Strain = 0.5}}}},
+	},
+	-- what is put under it faces the camera
+	["parts/look_at"] = {
+		info = {Label = "look at", Icon = "eye", Category = "behaviour", Order = 3},
+		entities = {{guid = "root", components = {look_at = {At = "camera"}}}},
 	},
 	["parts/script"] = {
 		info = {Label = "script", Icon = "code", Category = "behaviour", Order = 1},
@@ -141,6 +204,27 @@ function presets.GetAttachment(parent)
 	return nil
 end
 
+-- points the property a part's info.Link names at its other entity: by the name that entity has as a node once
+-- the part is taken into a prefab, which is the one its entity has
+local function link_nodes(entity, link)
+	local function find(parent)
+		for _, child in ipairs(parent:GetChildren()) do
+			if child:GetName() == link.Node then return child end
+
+			local found = find(child)
+
+			if found then return found end
+		end
+	end
+
+	local target = find(entity)
+
+	if not target then return end
+
+	local component = entity[link.Component]
+	component["Set" .. link.Property](component, target:GetGUID())
+end
+
 -- adds the part under parent, at the parent's origin or on the head of its character, and returns it and whether
 -- it was put on a bone. asset is the path picked for a part with info.Pick
 function presets.Create(name, parent, asset)
@@ -149,15 +233,29 @@ function presets.Create(name, parent, asset)
 		Name = asset and asset:match("([^/]+)%.[^/.]+$") or info.Label or name,
 		prefab = {Path = name},
 	}
-	entity:SetTransient(false)
 	prefab.Unpack(entity)
+
+	-- all of a part is kept, not only its first entity
+	local function keep(node)
+		node:SetTransient(false)
+
+		for _, child in ipairs(node:GetChildren()) do
+			keep(child)
+		end
+	end
+
+	keep(entity)
+
+	if info.Link then link_nodes(entity, info.Link) end
+
 	local attachment = presets.GetAttachment(parent)
 	entity:SetParent(parent)
 
 	if attachment then entity.transform:SetAttachment(attachment) end
 
 	if asset then
-		entity[info.Pick.Component]["Set" .. info.Pick.Property](entity[info.Pick.Component], asset)
+		local component = entity[info.Pick.Component]
+		component["Set" .. info.Pick.Property](component, info.Pick.List and {asset} or asset)
 	end
 
 	return entity, attachment ~= nil

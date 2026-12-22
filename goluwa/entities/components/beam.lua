@@ -69,7 +69,8 @@ function Beam:OnRemove()
 	self:RemoveRibbon()
 end
 
-function Beam:GetTarget()
+-- the entity it ends at
+function Beam:GetTargetEntity()
 	if not (self.target and self.target:IsValid()) then
 		local instance = self.Owner.prefab_owner or self.Owner.prefab
 		self.target = instance and self.Target ~= "" and instance:GetNode(self.Target) or nil
@@ -109,7 +110,7 @@ end
 
 -- where the strip's middle is at each of its points, and how wide it is there: (count, widths)
 function Beam:GetPoints(out, widths)
-	local target = self:GetTarget()
+	local target = self:GetTargetEntity()
 
 	if not target then return nil end
 

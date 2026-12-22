@@ -862,7 +862,9 @@ do
 				and
 				not scene.IsTransientEntity(child, true)
 			then
-				capture_entity(state, child, child.prefab_node or objects.GenerateGUID(), id)
+				-- a new node is named as its entity is, so what is brought back by an undo is the same node and
+				-- what names it still finds it
+				capture_entity(state, child, child.prefab_node or child:GetGUID(), id)
 			end
 		end
 	end

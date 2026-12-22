@@ -172,7 +172,9 @@ local function serialize_record(entity, guid, parent_guid, include_owned)
 	return record
 end
 
-local function serialize_entity(entity, parent_guid, out)
+-- within is the prefab instance the first entity is a node of: its other nodes under it are written with it, while
+-- the nodes of an instance are otherwise left to the prefab
+local function serialize_entity(entity, parent_guid, out, within)
 	local record = serialize_record(entity, entity:GetGUID(), parent_guid)
 	out[#out + 1] = record
 	local generated = get_generated_children(entity)
@@ -185,9 +187,12 @@ local function serialize_entity(entity, parent_guid, out)
 				generated[child]
 			)
 			and
-			not child.prefab_owner
+			(
+				not child.prefab_owner or
+				child.prefab_owner == within
+			)
 		then
-			serialize_entity(child, record.guid, out)
+			serialize_entity(child, record.guid, out, within)
 		end
 	end
 end
@@ -203,7 +208,7 @@ function scene.SerializeEntities(entities)
 
 	for _, entity in ipairs(entities) do
 		if not is_transient_entity(entity) then
-			serialize_entity(entity, nil, records)
+			serialize_entity(entity, nil, records, entity.prefab_owner)
 		end
 	end
 
