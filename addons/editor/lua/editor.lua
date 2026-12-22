@@ -1023,7 +1023,8 @@ local Editor = react.Component(
 					if left:IsValid() then h.set_selected_target(left) end
 				end
 
-				function h.set_playing(value)
+				-- shown: the editor stays on screen while the game has the controls, to watch it while moving around
+				function h.set_playing(value, shown)
 					if f.playing == value then return end
 
 					f.playing = value
@@ -1037,7 +1038,7 @@ local Editor = react.Component(
 						Gizmo.EnableGizmo(f.playing_selection)
 					end
 
-					window.current.visual:SetVisible(not value)
+					window.current.visual:SetVisible(not value or shown == true)
 					set_playing(value)
 					event.Call("EditorControlsChanged", value)
 				end
@@ -1370,6 +1371,12 @@ local Editor = react.Component(
 					return true
 				end
 
+				-- alt + e gives the game the controls as ctrl + e does and leaves the editor shown
+				if press and key == "e" and input.IsAltDown() then
+					h.set_playing(not f.playing, true)
+					return true
+				end
+
 				if press and key == "f2" and not f.playing then
 					local entity = tree.current:GetSelectedEntity()
 
@@ -1475,8 +1482,8 @@ local Editor = react.Component(
 			||-> do
 				local entity = window.current
 
-				function entity:SetPlaying(value)
-					h.set_playing(value)
+				function entity:SetPlaying(value, shown)
+					h.set_playing(value, shown)
 				end
 
 				function entity:IsPlaying()
