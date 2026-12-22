@@ -116,6 +116,10 @@ function vfs.Delete(path, a, b, c, d, e, f)
 
 	if abs_path then
 		local ok, err = os.remove(abs_path)
+
+		-- what was asked about the file this frame no longer holds
+		if ok then vfs.ClearCallCache() end
+
 		return ok, err
 	end
 
