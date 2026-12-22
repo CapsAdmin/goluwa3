@@ -1,4 +1,5 @@
 local event = import("goluwa/event.lua")
+local prefab = import("goluwa/entities/prefab.lua")
 local outfit = import("lua/outfit.lua")
 
 -- any prefab in the editor's asset browser can be put on as the player's outfit
@@ -9,7 +10,7 @@ event.AddListener("EditorAssetActions", "outfit_wear", function(entry, actions)
 		Text = "Wear as outfit",
 		Icon = "arrow_right",
 		OnClick = function()
-			outfit.Wear(entry.name)
+			outfit.Wear(prefab.GetAssetName(entry))
 		end,
 	}
 end)

@@ -150,7 +150,8 @@ function outfit_pac.Mount()
 			if vfs.IsDirectory(outfit_pac.OutfitDirectory .. path) then
 				walk(path .. "/")
 			elseif file:lower():ends_with(".txt") then
-				local name = ("pac " .. path:sub(1, -5)):gsub("/", " "):gsub("[^%w_%-%. ]", "_")
+				-- an outfit among the others, in the folders its file is in
+				local name = ("outfits/pac3/" .. path:sub(1, -5)):gsub("[^%w_%-%. /]", "_"):gsub("/%.+", "/_")
 				local asset_path = assets.categories.prefabs.get_path(name)
 
 				if not prefab.definitions[name] and not assets.virtual_assets[asset_path] then

@@ -108,17 +108,10 @@ if CLIENT and not SERVER then
 		outfit_due = 0
 	end)
 
-	event.AddListener("PrefabChanged", "network_players_outfit", function(definition)
-		if network.IsConnected() and definition.name == outfit.GetLocalName() then
-			outfit_due = system.GetElapsedTime() + OUTFIT_PUSH_DELAY
-		end
-	end)
-
-	-- the unique id is only known once the server has created the local client
-	event.AddListener("PersistentVariableChanged", "network_players_outfit", function(key)
-		if network.IsConnected() and (key == "cl_outfit" or key == "cl_outfit_model") then
-			outfit_due = system.GetElapsedTime() + OUTFIT_PUSH_DELAY
-		end
+	-- others get the outfit as it is when it is put on: what is changed in it after that is not sent until it is put
+	-- on again
+	event.AddListener("OutfitWorn", "network_players_outfit", function()
+		if network.IsConnected() then outfit_due = system.GetElapsedTime() + OUTFIT_PUSH_DELAY end
 	end)
 
 	event.AddListener("Update", "network_players_outfit", function()
@@ -129,8 +122,7 @@ if CLIENT and not SERVER then
 		if uid == "unconnected" then return end
 
 		outfit_due = nil
-		local name, inputs = outfit.LoadLocal()
-		scene_sync.PushPrefab(name, outfit.GetName(uid), inputs)
+		scene_sync.PushPrefab(outfit.LoadLocal(), outfit.GetName(uid))
 	end)
 end
 

@@ -2,27 +2,24 @@ local prefab = import("goluwa/entities/prefab.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local assets = import("goluwa/assets.lua")
 local vfs = import("goluwa/vfs.lua")
+local event = import("goluwa/event.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local outfit_source = import("lua/outfit_source.lua")
 local eye_pose = import("lua/eye_pose.lua")
 local FORWARD = import("goluwa/render3d/core/orientation.lua").FORWARD_VECTOR
 local outfit = {}
-outfit.CustomName = "player_outfit"
-outfit.DefaultName = "player_outfit_default"
+-- outfits are the prefabs under this folder: the built in ones, which stay as they are, and the player's own, which
+-- are copies they edit
+outfit.Folder = "outfits/"
+outfit.CustomFolder = "outfits/custom/"
+outfit.DefaultName = "outfits/default"
 local selected = pvars.Setup2{
 	key = "cl_outfit",
 	category = "Game",
 	group = "Player",
-	default = outfit.CustomName,
-	help = "prefab used as your player outfit: player_outfit is the editable custom one, player_outfit_default the generated eye, player_outfit_source a source player model",
-}
-local selected_model = pvars.Setup2{
-	key = "cl_outfit_model",
-	category = "Game",
-	group = "Player",
-	default = outfit_source.Model,
-	help = "source player model used when cl_outfit is player_outfit_source",
+	default = outfit.DefaultName,
+	help = "prefab used as your player outfit, one under outfits/: outfits/default is the generated eye, outfits/source/ has the source player models and outfits/custom/ your own",
 }
 local head_camera = pvars.Setup2{
 	key = "cl_outfit_head_camera",
@@ -65,14 +62,20 @@ function outfit.GetHeadCamera()
 	return head_camera:Get(), head_vertical:Get(), head_smoothing:Get()
 end
 
+-- the outfit the local player wears, the default one when what they chose is not there (anymore)
 function outfit.GetLocalName()
-	return selected:Get()
+	local name = selected:Get()
+
+	-- the outfit of a source model is there once its game is mounted
+	if not outfit.Exists(name) then outfit_source.Register() end
+
+	if not outfit.Exists(name) then return outfit.DefaultName end
+
+	return name
 end
 
-function outfit.GetLocalInputs()
-	if selected:Get() == outfit_source.Name then
-		return {Model = selected_model:Get()}
-	end
+function outfit.IsCustom(name)
+	return name:starts_with(outfit.CustomFolder)
 end
 
 outfit.EyeScript = [=[
@@ -181,10 +184,42 @@ function outfit.Exists(name)
 		assets.virtual_assets[assets.categories.prefabs.get_path(name)] ~= nil
 end
 
--- makes the local player wear the prefab name from now on
+-- makes the local player wear the prefab name from now on. This is also when other players get to see it as it is
+-- now: what is changed in it after that stays with the local player until it is worn again
 function outfit.Wear(name)
 	prefab.Get(name)
 	selected:Set(name)
+	event.Call("OutfitWorn", name)
+end
+
+-- a name under the player's own outfits that nothing has yet, base or base followed by a number
+function outfit.GetFreeName(base)
+	base = base:match("[^/]+$")
+	local name, n = outfit.CustomFolder .. base, 2
+
+	while outfit.Exists(name) do
+		name = outfit.CustomFolder .. base .. " " .. n
+		n = n + 1
+	end
+
+	return name
+end
+
+-- makes a saved copy of an outfit among the player's own, which is one they can change, and returns its name
+function outfit.Copy(name, new_name)
+	local source = prefab.Get(name)
+	new_name = new_name or outfit.GetFreeName(name)
+	local definition = prefab.Register(
+		new_name,
+		{
+			inputs = prefab.CopyValue(source.inputs),
+			entities = prefab.CopyValue(source.entities),
+			info = prefab.CopyValue(source.info),
+		}
+	)
+	definition.local_only = true
+	prefab.Save(new_name)
+	return new_name
 end
 
 function outfit.GetDefault()
@@ -292,23 +327,54 @@ function outfit.GetDefault()
 		}
 	end
 
-	return {inputs = {}, entities = entities}
+	-- it sizes its own parts to the character
+	return {inputs = {}, entities = entities, info = {Label = "eye"}}
 end
 
-function outfit.Ensure(name)
-	if not outfit.Exists(name) then
-		prefab.Register(name, outfit.GetDefault())
-		prefab.Save(name)
-	end
+-- removes one of the player's own outfits for good. Worn, the default one is worn instead
+function outfit.Delete(name)
+	assert(outfit.IsCustom(name), "only an outfit of the player's own is deleted")
 
-	prefab.Get(name).local_only = true
+	if selected:Get() == name then outfit.Wear(outfit.DefaultName) end
+
+	vfs.Delete(prefab.GetPath(name))
+	vfs.Delete(prefab.GetBackupPath(name))
+	prefab.definitions[name] = nil
+	assets.InvalidateIndex("prefabs")
 end
 
 function outfit.LoadLocal()
 	local name = outfit.GetLocalName()
-	outfit.Ensure(name)
-	return name, outfit.GetLocalInputs()
+	local definition = prefab.Get(name)
+
+	if outfit.IsCustom(name) then definition.local_only = true end
+
+	return name
 end
 
 prefab.Register(outfit.DefaultName, outfit.GetDefault()).builtin = true
+
+-- the one custom outfit there used to be, and the names outfits used to have
+do
+	local old = prefab.GetDirectory() .. "player_outfit.prefab"
+	local new = prefab.GetPath(outfit.CustomFolder .. "player_outfit")
+
+	if vfs.IsFile(old) and not vfs.IsFile(new) then
+		vfs.CreateDirectoriesFromPath("os:" .. new)
+		vfs.Write(new, vfs.Read(old))
+		vfs.Delete(old)
+	end
+
+	local renamed = {
+		player_outfit = outfit.CustomFolder .. "player_outfit",
+		player_outfit_default = outfit.DefaultName,
+		player_outfit_source = outfit_source.GetName(outfit_source.Model),
+	}
+
+	for from, to in pairs(renamed) do
+		prefab.Rename(from, to)
+	end
+
+	if renamed[selected:Get()] then selected:Set(renamed[selected:Get()]) end
+end
 return outfit

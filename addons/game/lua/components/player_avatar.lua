@@ -4,7 +4,7 @@ local Entity = import("goluwa/entities/entity.lua")
 local prefab = import("goluwa/entities/prefab.lua")
 local outfit = import("lua/outfit.lua")
 local character_scale = import("lua/character_scale.lua")
-local outfit_source = import("lua/outfit_source.lua")
+import("lua/outfit_source.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local biped = import("lua/biped.lua")
 local rig_profiles = import("lua/rig_profiles.lua")
@@ -170,7 +170,7 @@ function META:UpdateHeadOffset(dt)
 	local x, y, z = 0, 0, 0
 	local rig = active and
 		owner.player_input and
-		self.outfit_name == outfit_source.Name and
+		self.outfit_source and
 		self:GetEyeRig()
 	self.head_camera_active = rig and true or false
 
@@ -217,19 +217,17 @@ end
 
 function META:UpdateOutfit()
 	local network = self.Owner.network
-	local name, inputs
+	local name
 
 	if self.Outfit then
 		name = self.Outfit
 	elseif network and not network.linked then
 		name = outfit.GetName(network:GetNetworkOwner())
 	else
-		name, inputs = outfit.LoadLocal()
+		name = outfit.LoadLocal()
 	end
 
-	local model = inputs and inputs.Model
-
-	if self.outfit and (self.outfit_name ~= name or self.outfit_model ~= model) then
+	if self.outfit and self.outfit_name ~= name then
 		self.outfit:Remove()
 		self.outfit = nil
 	end
@@ -242,16 +240,17 @@ function META:UpdateOutfit()
 		self.outfit = Entity.New{
 			Name = "outfit",
 			Parent = self.Owner,
-			prefab = {Inputs = inputs, Path = name},
+			prefab = {Path = name},
 			visibility = {},
 		}
 		self.outfit_name = name
-		self.outfit_model = model
 	elseif self.outfit_revision == definition.revision then
 		return
 	end
 
 	self.outfit_revision = definition.revision
+	-- a source player model is sized with the character and the view can follow its eyes
+	self.outfit_source = definition.info.Source == true
 	self.outfit_scale = nil
 	self:ApplyFirstPerson()
 end
@@ -259,7 +258,7 @@ end
 function META:UpdateOutfitScale()
 	local scale = character_scale.Get(self.Owner)
 
-	if self.outfit_scale == scale or self.outfit_name ~= outfit_source.Name then
+	if self.outfit_scale == scale or not self.outfit_source then
 		return
 	end
 

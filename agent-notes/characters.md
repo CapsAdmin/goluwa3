@@ -28,6 +28,7 @@ Tests live in `addons/game/tests/entities/` (`character_pose.lua`, `aim_pose.lua
 - `lua/faces.lua`: flex expressions on Source rigs.
 - `ragdoll`, `ragdoll_part` (components), `lua/knockout_pose.lua`, `lua/model_profile.lua`: body parts, limpness, death and knockouts.
 - `player_avatar` (component): the player's outfit, first person hiding and the head camera.
+- Outfits (`addons/game/lua/outfit.lua`) are the prefabs under `outfits/`: `outfits/default` (the eye), `outfits/source/<model>` and `outfits/alyx/<model>` (one built in per Source player model, `outfit_source.lua`, marked `info.Source` so it is sized with the character and the view can follow its eyes), `outfits/pac3/...` (converted pac3 outfits) and `outfits/custom/<name>` (the player's own, saved, `local_only`). Built in ones are read only: `outfit.Copy(name)` makes a custom copy, `outfit.Wear(name)` puts one on, `outfit.Delete(name)` removes a custom one. The Outfit window is the asset browser opened on `prefabs/outfits/` with Wear, Edit, Copy and edit and Delete; the Outfit editor is the editor opened on the worn outfit (`addons/game/lua/autorun/render_3d/outfit_program.lua`).
 - `lua/character_scale.lua`: `Get(entity)` reads a character's scale where its movement may be missing (clients have no movement for npcs or remote players).
 
 ## Commands, view and aim
@@ -83,7 +84,7 @@ Movement hooks moves use, all on `character_movement`:
 ## First person and the head camera
 
 - In first person the outfit stays shown and only its head is `ViewHidden` (still in reflections and shadows). Source outfits hide the primitives weighted to the head bone (`player_avatar:ApplyFirstPerson`). `HidesPlayer` weapons (the camera) hide the whole outfit while held in first person.
-- Head camera (`cl_outfit_head_camera` and related pvars, set in the Outfit window): with a Source outfit that has eyeballs, `player_avatar` measures the rig's eye position against the capsule eye point and writes it into the command's `head`. Gameplay (weapon origins, use, teleport, npc sight) reads `character_movement:GetViewOffset()` (eye offset plus the clamped command head); placing the capsule from an eye position uses `GetEyeOffset()`. The camera itself runs `player_avatar:UpdateHeadOffset` in `OnLateUpdate`, after the rig is posed, so the first person view sits on the current frame's eyes. Dead or limp characters have no head camera.
+- Head camera (`cl_outfit_head_camera` and related pvars, set in the Pvars window): with a Source outfit that has eyeballs, `player_avatar` measures the rig's eye position against the capsule eye point and writes it into the command's `head`. Gameplay (weapon origins, use, teleport, npc sight) reads `character_movement:GetViewOffset()` (eye offset plus the clamped command head); placing the capsule from an eye position uses `GetEyeOffset()`. The camera itself runs `player_avatar:UpdateHeadOffset` in `OnLateUpdate`, after the rig is posed, so the first person view sits on the current frame's eyes. Dead or limp characters have no head camera.
 
 ## Scale
 

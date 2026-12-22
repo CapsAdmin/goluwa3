@@ -12,7 +12,12 @@ outfit_source.Models = {
 	"models/characters/alyx/alyx.vmdl_c",
 }
 outfit_source.Model = outfit_source.Models[3]
-outfit_source.Name = "player_outfit_source"
+
+-- the name of the outfit of a model: outfits/source/kleiner, outfits/alyx/eli
+function outfit_source.GetName(model)
+	local name = model:match("([^/]+)%.[^.]+$"):gsub("[^%w_%-%. ]", "_")
+	return (model:find("%.vmdl_c$") and "outfits/alyx/" or "outfits/source/") .. name
+end
 
 function outfit_source.IsAvailable()
 	return steam.IsSourceGameMounted("gmod") == true
@@ -22,18 +27,14 @@ function outfit_source.IsModelAvailable(model)
 	return not model:find("%.vmdl_c$") or vfs.IsFile(model)
 end
 
-function outfit_source.GetLabel(model)
-	local name = model:match("([^/]+)%.[^.]+$")
-	return model:find("%.vmdl_c$") and name .. " (alyx)" or name
-end
-
-function outfit_source.GetDefinition()
+function outfit_source.GetDefinition(model)
+	model = model or outfit_source.Model
 	return {
 		inputs = {
 			{
 				Name = "Model",
 				Type = "string",
-				Default = outfit_source.Model,
+				Default = model,
 				Targets = {{Node = "model", Component = "model", Property = "ModelPath"}},
 			},
 		},
@@ -45,7 +46,7 @@ function outfit_source.GetDefinition()
 				properties = {Name = "model"},
 				components = {
 					transform = {},
-					model = {ModelPath = outfit_source.Model},
+					model = {ModelPath = model},
 					animator = {},
 					eyes = {AutoBlink = true},
 					source_pose = {Profile = "gmod_player", Mirror = true},
@@ -55,5 +56,20 @@ function outfit_source.GetDefinition()
 	}
 end
 
-prefab.Register(outfit_source.Name, outfit_source.GetDefinition()).builtin = true
+-- one built in outfit for each of the models. Those of gmod are always there, as its files are only mounted later,
+-- and the others once their file is, so this is asked again when outfits are listed
+function outfit_source.Register()
+	for _, model in ipairs(outfit_source.Models) do
+		local name = outfit_source.GetName(model)
+
+		if not prefab.definitions[name] and outfit_source.IsModelAvailable(model) then
+			local definition = outfit_source.GetDefinition(model)
+			-- what is worn is a source player model: it is sized with the character and the view can follow its eyes
+			definition.info = {Source = true}
+			prefab.Register(name, definition).builtin = true
+		end
+	end
+end
+
+outfit_source.Register()
 return outfit_source
