@@ -240,6 +240,16 @@ do
 	function META.GetAngles(q, seq)
 		if not seq then
 			local x, y, z, w = q.x, q.y, q.z, q.w
+			local sin_pitch = 2.0 * (w * x - y * z)
+
+			-- looking straight up or down, yaw and roll turn about the same axis and the terms below that tell
+			-- them apart are both nothing: all of it is yaw then, what is left when the pitch is taken out
+			if math.abs(sin_pitch) > 0.999999 then
+				local pitch = sin_pitch > 0 and math.pi / 2 or -math.pi / 2
+				local yawed = q * CTOR():SetAngles(Ang3(pitch, 0, 0)):GetConjugated()
+				return Ang3(pitch, yawed:GetAngles().y, 0)
+			end
+
 			local pitch = math.asin(math.max(-1, math.min(1, 2.0 * (w * x - y * z))))
 			local yaw = math.atan2(2.0 * (w * y + x * z), w * w - x * x - y * y + z * z)
 			local roll = math.atan2(2.0 * (w * z + x * y), w * w - x * x + y * y - z * z)

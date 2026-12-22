@@ -42,8 +42,12 @@ function outfit_pac.Register(name, data, options)
 	if info.HideOwner then model.components.model.Visible = false end
 
 	-- its bone parts that are not under a model size, move and turn the player's bones
-	if next(info.OwnerBoneScales) or next(info.OwnerBoneTransforms) then
+	if info.OwnerBones then
 		model.components.bone_pose = {BoneScales = info.OwnerBoneScales, BoneTransforms = info.OwnerBoneTransforms}
+	elseif next(info.OwnerBoneScales) or next(info.OwnerBoneTransforms) then
+		model.components.bone_pose = {
+			Bones = import("lua/pac3/outfit.lua").ToBoneEntries(info.OwnerBoneScales, info.OwnerBoneTransforms),
+		}
 	end
 
 	-- and the ones under an event do while they are shown

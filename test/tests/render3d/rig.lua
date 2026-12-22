@@ -106,22 +106,40 @@ T.Test3D("bone_pose moves the bones of an animated entity by name", function()
 	entity.visual.Skeleton = skeleton
 	local animator = entity:AddComponent("animator")
 	local bone_pose = entity:AddComponent("bone_pose")
-	T(#bone_pose:GetDynamicProperties())["=="](0)
+	T(#bone_pose:GetBoneNames())["=="](0)
 	animator:Bind(skeleton)
 	bone_pose:Update()
-	local properties = bone_pose:GetDynamicProperties()
-	T(#properties)["=="](4)
-	T(properties[1].var_name)["=="]("bone root position")
-	properties[3].set(bone_pose, Vec3(0, 0.25, 0))
-	T(properties[3].get(bone_pose).y)["=="](0.25)
-	T(math.abs(select(2, animator:GetRig():GetBone("arm"):GetTranslation()) - 1.25))["<"](1e-5)
+	T(#bone_pose:GetBoneNames())["=="](2)
+
+	local function arm_height()
+		return select(2, animator:GetRig():GetBone("arm"):GetTranslation())
+	end
+
+	-- the bones it changes are a list, one entry a bone
+	bone_pose:SetBones{{Bone = "arm", Position = {0, 0.25, 0}}}
+	T(bone_pose:GetBonePosition("arm").y)["=="](0.25)
+	T(math.abs(arm_height() - 1.25))["<"](1e-5)
 	animator:Bind(skeleton)
 	bone_pose:Update()
-	T(math.abs(select(2, animator:GetRig():GetBone("arm"):GetTranslation()) - 1.25))["<"](1e-5)
+	T(math.abs(arm_height() - 1.25))["<"](1e-5)
+	-- an entry that is off leaves the bone alone, and so does taking it out of the list
+	bone_pose:SetBones{{Bone = "arm", Position = {0, 0.25, 0}, Enabled = false}}
+	T(math.abs(arm_height() - 1))["<"](1e-5)
+	-- what something drives is under what the list says
+	bone_pose:SetBoneTransforms{arm = {0, 0.5, 0, 0, 0, 0, 1}}
+	T(math.abs(arm_height() - 1.5))["<"](1e-5)
+	bone_pose:SetBonePosition("arm", Vec3(0, 0.25, 0))
+	T(#bone_pose:GetBones())["=="](1)
+	T(bone_pose:GetBones()[1].Enabled)["=="](false)
+	bone_pose:SetBones{{Bone = "arm", Position = {0, 0.25, 0}}}
+	T(math.abs(arm_height() - 1.25))["<"](1e-5)
 	bone_pose:ClearBones()
-	T(math.abs(select(2, animator:GetRig():GetBone("arm"):GetTranslation()) - 1))["<"](1e-5)
-	local saved = bone_pose:OnSerialize()
-	T(next(saved.positions))["=="](nil)
+	T(math.abs(arm_height() - 1))["<"](1e-5)
+	T(#bone_pose:GetBones())["=="](0)
+	-- entries an entity is made with are there once it is
+	local made = Entity.New{Name = "posed_made", transform = {}, bone_pose = {Bones = {{Bone = "arm", Scale = {2, 2, 2}}}}}
+	T(made.bone_pose:GetBoneEntry("arm") ~= nil)["=="](true)
+	made:Remove()
 	animator:Unbind()
 	entity:Remove()
 end)

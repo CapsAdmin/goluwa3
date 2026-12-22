@@ -7,44 +7,95 @@ local Quat = import("goluwa/structs/quat.lua")
 local BonePose = objects.CreateTemplate("bone_pose")
 BonePose.Is3D = true
 BonePose:StartStorable()
--- bone name to {x, y, z}: the size of what is skinned to a bone along the bone's own axes. The bones under it
--- stay where they are
--- the editor shows these two as a row for each bone (GetDynamicProperties)
+-- the bones that are changed from how the model or its animation has them, one entry a bone:
+--   Bone      its name
+--   Position  {x, y, z} it is moved by in its own space, in meters, with the bones under it
+--   Angles    {pitch, yaw, roll} it is turned by in its own space, in degrees, with the bones under it
+--   Scale     {x, y, z} the size of what is skinned to it along its own axes. The bones under it stay
+--   Enabled   false leaves the bone as it is without the entry being removed
+-- This is what the editor shows and edits
+BonePose:GetSet(
+	"Bones",
+	{},
+	{
+		type = "table",
+		shape = {
+			list = {
+				fields = {
+					{
+						key = "Bone",
+						type = "enum",
+						enums = function(bone_pose)
+							return bone_pose.GetBoneNames and bone_pose:GetBoneNames() or {}
+						end,
+					},
+					{key = "Position", type = "vec3"},
+					{key = "Angles", type = "vec3"},
+					{key = "Scale", type = "vec3", default = {1, 1, 1}},
+					{key = "Enabled", type = "boolean", default = true},
+				},
+			},
+			label = function(entry)
+				return entry.Bone and entry.Bone ~= "" and entry.Bone or "no bone"
+			end,
+		},
+	}
+)
+-- what something else drives while it runs, under what Bones says: bone name to {x, y, z} sizes, and bone name
+-- to {x, y, z, qx, qy, qz, qw} moves and turns. A bone that Bones moves, turns or sizes is not driven
 BonePose:GetSet("BoneScales", {}, {Hidden = true})
--- bone name to {x, y, z, qx, qy, qz, qw}: the bone moved and turned in its own space, with the bones under it.
--- A position or angles set for the bone (SetBonePosition, SetBoneAngles) replace it
 BonePose:GetSet("BoneTransforms", {}, {Hidden = true})
 BonePose:EndStorable()
 
 function BonePose:Initialize()
-	self.positions = {}
-	self.angles = {}
+	-- Bones can have been set before this
+	self.entries = self.entries or {}
 end
 
 function BonePose:GetBoneNames()
 	return self.rig and self.rig:GetBoneNames() or {}
 end
 
-function BonePose:GetBonePosition(name)
-	return self.positions[name] or Vec3(0, 0, 0)
+local function is_value(v, rest)
+	return v and not (v[1] == rest and v[2] == rest and v[3] == rest)
 end
 
+-- the entry of a bone that is on, and where it is in the list
+function BonePose:GetBoneEntry(name)
+	return self.entries and self.entries[name]
+end
+
+function BonePose:FindBoneEntry(name)
+	for i, entry in ipairs(self.Bones) do
+		if entry.Bone == name then return entry, i end
+	end
+end
+
+function BonePose:GetBonePosition(name)
+	local entry = self:FindBoneEntry(name)
+	local v = entry and entry.Position
+	return v and Vec3(v[1], v[2], v[3]) or Vec3(0, 0, 0)
+end
+
+-- in degrees
 function BonePose:GetBoneAngles(name)
-	return self.angles[name] or Ang3(0, 0, 0)
+	local entry = self:FindBoneEntry(name)
+	local v = entry and entry.Angles
+	return v and Vec3(v[1], v[2], v[3]) or Vec3(0, 0, 0)
 end
 
 function BonePose:GetBoneScale(name)
-	local scale = self.BoneScales[name]
-	return scale and Vec3(scale[1], scale[2], scale[3]) or Vec3(1, 1, 1)
+	local entry = self:FindBoneEntry(name)
+	local v = entry and entry.Scale or self.BoneScales[name]
+	return v and Vec3(v[1], v[2], v[3]) or Vec3(1, 1, 1)
 end
 
 function BonePose:Apply(name)
-	local scale = self.BoneScales[name]
-
-	-- a scale can be set before the component is initialized, and for a bone the model does not have
+	-- a bone can be set before the component is initialized, and for a bone the model does not have
 	if not self.rig or not self.rig.bone_indices[name:lower()] then return end
 
-	local position, angles = self.positions[name], self.angles[name]
+	local entry = self.entries[name]
+	local scale = entry and is_value(entry.Scale, 1) and entry.Scale or self.BoneScales[name]
 
 	if scale then
 		self.rig:SetBoneScale(name, scale[1], scale[2], scale[3])
@@ -52,6 +103,8 @@ function BonePose:Apply(name)
 		self.rig:SetBoneScale(name)
 	end
 
+	local position = entry and is_value(entry.Position, 0) and entry.Position
+	local angles = entry and is_value(entry.Angles, 0) and entry.Angles
 	local transform = self.BoneTransforms[name]
 
 	if not (position or angles or transform) then
@@ -61,60 +114,83 @@ function BonePose:Apply(name)
 
 	local matrix = Matrix44()
 
-	if transform and not (position or angles) then
+	if position or angles then
+		if angles then
+			matrix:SetAngles(Ang3(math.rad(angles[1]), math.rad(angles[2]), math.rad(angles[3])))
+		end
+
+		if position then matrix:SetTranslation(position[1], position[2], position[3]) end
+	else
 		matrix:SetRotation(Quat(transform[4], transform[5], transform[6], transform[7]))
 		matrix:SetTranslation(transform[1], transform[2], transform[3])
 	end
 
-	if angles then matrix:SetAngles(angles) end
-
-	if position then matrix:SetTranslation(position.x, position.y, position.z) end
-
 	self.rig:SetBone(name, matrix, "local")
 end
 
-local function is_zero(v)
-	return v.x == 0 and v.y == 0 and v.z == 0
+function BonePose:SetBones(bones)
+	local old = self.entries or {}
+	self.Bones = bones or {}
+	self.entries = {}
+
+	-- the first entry of a bone is the one that counts
+	for _, entry in ipairs(self.Bones) do
+		if
+			entry.Enabled ~= false and
+			type(entry.Bone) == "string" and
+			entry.Bone ~= "" and
+			not self.entries[entry.Bone]
+		then
+			self.entries[entry.Bone] = entry
+		end
+	end
+
+	for name in pairs(old) do
+		if not self.entries[name] then self:Apply(name) end
+	end
+
+	for name in pairs(self.entries) do
+		self:Apply(name)
+	end
+end
+
+-- sets one thing of a bone's entry, which is added when the bone has none
+function BonePose:SetBoneValue(name, key, value)
+	local bones = table.copy(self.Bones)
+	local entry
+
+	for _, other in ipairs(bones) do
+		if other.Bone == name then
+			entry = other
+
+			break
+		end
+	end
+
+	if not entry then
+		entry = {Bone = name}
+		bones[#bones + 1] = entry
+	end
+
+	entry[key] = value
+	self:SetBones(bones)
+
+	if self.property_change_listeners then
+		objects.NotifyPropertyListeners(self, {var_name = "Bones"})
+	end
 end
 
 function BonePose:SetBonePosition(name, position)
-	self.positions[name] = not is_zero(position) and position:Copy() or nil
-	self:Apply(name)
-
-	if self.property_change_listeners then
-		objects.NotifyPropertyListeners(self, {var_name = "bone " .. name .. " position"})
-	end
+	self:SetBoneValue(name, "Position", {position.x, position.y, position.z})
 end
 
+-- in degrees
 function BonePose:SetBoneAngles(name, angles)
-	self.angles[name] = not is_zero(angles) and Ang3(angles.x, angles.y, angles.z) or nil
-	self:Apply(name)
-
-	if self.property_change_listeners then
-		objects.NotifyPropertyListeners(self, {var_name = "bone " .. name .. " angles"})
-	end
+	self:SetBoneValue(name, "Angles", {angles.x, angles.y, angles.z})
 end
 
 function BonePose:SetBoneScale(name, scale)
-	local scales = {}
-
-	for other, value in pairs(self.BoneScales) do
-		scales[other] = value
-	end
-
-	scales[name] = not (
-			scale.x == 1 and
-			scale.y == 1 and
-			scale.z == 1
-		) and
-		{scale.x, scale.y, scale.z} or
-		nil
-	self.BoneScales = scales
-	self:Apply(name)
-
-	if self.property_change_listeners then
-		objects.NotifyPropertyListeners(self, {var_name = "bone " .. name .. " scale"})
-	end
+	self:SetBoneValue(name, "Scale", {scale.x, scale.y, scale.z})
 end
 
 function BonePose:SetBoneScales(scales)
@@ -144,81 +220,19 @@ function BonePose:SetBoneTransforms(transforms)
 end
 
 function BonePose:ClearBones()
-	for name in pairs(self.positions) do
-		self:SetBonePosition(name, Vec3(0, 0, 0))
-	end
-
-	for name in pairs(self.angles) do
-		self:SetBoneAngles(name, Ang3(0, 0, 0))
-	end
-
+	self:SetBones({})
 	self:SetBoneScales({})
 	self:SetBoneTransforms({})
 end
 
-function BonePose:GetDynamicProperties()
-	local out = {}
-
-	for _, name in ipairs(self:GetBoneNames()) do
-		out[#out + 1] = {
-			var_name = "bone " .. name .. " position",
-			type = "vec3",
-			default = Vec3(0, 0, 0),
-			get = function(bone_pose)
-				return bone_pose:GetBonePosition(name)
-			end,
-			set = function(bone_pose, value)
-				bone_pose:SetBonePosition(name, value)
-			end,
-		}
-		out[#out + 1] = {
-			var_name = "bone " .. name .. " angles",
-			type = "ang3",
-			default = Ang3(0, 0, 0),
-			get = function(bone_pose)
-				return bone_pose:GetBoneAngles(name)
-			end,
-			set = function(bone_pose, value)
-				bone_pose:SetBoneAngles(name, value)
-			end,
-		}
-		out[#out + 1] = {
-			var_name = "bone " .. name .. " scale",
-			type = "vec3",
-			default = Vec3(1, 1, 1),
-			get = function(bone_pose)
-				return bone_pose:GetBoneScale(name)
-			end,
-			set = function(bone_pose, value)
-				bone_pose:SetBoneScale(name, value)
-			end,
-		}
-	end
-
-	return out
-end
-
-function BonePose:OnSerialize()
-	local positions, angles = {}, {}
-
-	for name, v in pairs(self.positions) do
-		positions[name] = {v.x, v.y, v.z}
-	end
-
-	for name, v in pairs(self.angles) do
-		angles[name] = {v.x, v.y, v.z}
-	end
-
-	return {positions = positions, angles = angles}
-end
-
+-- scenes saved before Bones was a list kept the moves and turns of bones apart from the properties
 function BonePose:OnDeserialize(data)
 	for name, v in pairs(data and data.positions or {}) do
 		self:SetBonePosition(name, Vec3(v[1], v[2], v[3]))
 	end
 
 	for name, v in pairs(data and data.angles or {}) do
-		self:SetBoneAngles(name, Ang3(v[1], v[2], v[3]))
+		self:SetBoneAngles(name, Vec3(math.deg(v[1]), math.deg(v[2]), math.deg(v[3])))
 	end
 end
 
@@ -227,7 +241,7 @@ function BonePose:ApplyToRig(rig)
 	local own = self.rig
 	self.rig = rig
 
-	for _, names in ipairs{self.positions, self.angles, self.BoneScales, self.BoneTransforms} do
+	for _, names in ipairs{self.entries, self.BoneScales, self.BoneTransforms} do
 		for name in pairs(names) do
 			self:Apply(name)
 		end
@@ -250,11 +264,7 @@ function BonePose:Update()
 	self.rig = rig
 
 	if rig then
-		for name in pairs(self.positions) do
-			self:Apply(name)
-		end
-
-		for name in pairs(self.angles) do
+		for name in pairs(self.entries) do
 			self:Apply(name)
 		end
 

@@ -333,6 +333,41 @@ end
 pac_outfit.DefaultState = pac_event.DefaultState
 -- the source of the script the parts of an outfit run
 
+-- bone sizes ({x, y, z} by bone) and moves ({x, y, z, qx, qy, qz, qw} by bone) as the entries of a bone_pose's
+-- Bones, which is what the editor shows: one a bone, by name
+function pac_outfit.ToBoneEntries(scales, transforms)
+	local names, seen = {}, {}
+
+	for _, map in ipairs{scales or {}, transforms or {}} do
+		for bone in pairs(map) do
+			if not seen[bone] then
+				seen[bone] = true
+				names[#names + 1] = bone
+			end
+		end
+	end
+
+	table.sort(names)
+	local entries = {}
+
+	for i, bone in ipairs(names) do
+		local entry = {Bone = bone}
+		local scale, move = scales and scales[bone], transforms and transforms[bone]
+
+		if scale then entry.Scale = {scale[1], scale[2], scale[3]} end
+
+		if move then
+			local angles = Quat(move[4], move[5], move[6], move[7]):GetAngles()
+			entry.Position = {move[1], move[2], move[3]}
+			entry.Angles = {math.deg(angles.x), math.deg(angles.y), math.deg(angles.z)}
+		end
+
+		entries[i] = entry
+	end
+
+	return entries
+end
+
 -- the BoneScales and BoneTransforms of a model whose bone parts follow events. bones is {Model = its path,
 -- Scales = bone to {x, y, z} and Moves = bone to {x, y, z, pitch, yaw, roll} of the parts that are always
 -- there, Parts = {{Events, Scales, Moves}} of the ones events hide or proxies move (those also have Bone, Rest
@@ -1781,9 +1816,13 @@ function pac_outfit.ToRecords(data, options)
 				record.components.script.Values.Bones = live
 			end
 
-			if next(transforms) then
-				bone_pose.BoneTransforms = transforms
-			elseif not next(bone_pose.BoneScales) and not live then
+			if live then
+				-- the script sizes, moves and turns the bones as its events say
+				bone_pose.BoneTransforms = next(transforms) and transforms or nil
+			elseif next(transforms) or next(bone_pose.BoneScales) then
+				bone_pose.Bones = pac_outfit.ToBoneEntries(bone_pose.BoneScales, transforms)
+				bone_pose.BoneScales = nil
+			else
 				record.components.bone_pose = nil
 			end
 		end
