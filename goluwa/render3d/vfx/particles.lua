@@ -877,7 +877,9 @@ local function get_vertex_glsl(layer)
 				out_radiance = p.radiance;
 				out_alpha = system.coverage_scale * p.visibility;
 				out_shape = float3((p.spare & 2u) != 0u ? -sprite_across : sprite_across, sprite_along, (p.spare & 8u) != 0u ? -2.0 : -1.0);
-				out_motion = get_particle_screen_motion(sprite_position, sprite_position - p.velocity * particle_draw.dt);
+				// a streak as long as it moves is its own motion blur: blurring it again smears it into a flat patch
+				float moved = p.sprite.y < 0.0 && (p.spare & 16u) == 0u ? 0.0 : particle_draw.dt;
+				out_motion = get_particle_screen_motion(sprite_position, sprite_position - p.velocity * moved);
 				out_sprite = float2(abs(p.sprite.y) - 1.0, p.sprite.z);
 				out_streak = float4(0.0);
 				clip_position = mul(float4(sprite_position, 1.0), mul(particle_draw.view, get_particle_projection()));
