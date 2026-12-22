@@ -49,7 +49,9 @@ function outfit_pac.Register(name, data, options)
 	-- and the ones under an event do while they are shown
 	if info.OwnerBones then
 		model.components.bone_pose = model.components.bone_pose or {}
-		model.components.script = {Source = pac_outfit.PartScript, Values = {Bones = info.OwnerBones}}
+		local pac_scripts = import("lua/pac3/scripts.lua")
+		model.components.script = {Source = pac_scripts.Pending, Values = {Bones = info.OwnerBones}}
+		pac_scripts.Assemble(model.components)
 	end
 
 	-- an animation part that is not under a model holds the wearer in a sequence, or in the stance of a weapon
@@ -97,7 +99,7 @@ function outfit_pac.Register(name, data, options)
 			guid = "pac_wearer",
 			parent = convert.Parent,
 			properties = {},
-			components = {script = {Source = WEARER_SCRIPT, Values = {Animations = animations}}},
+			components = {["script:pac_wearer"] = {Source = WEARER_SCRIPT, Values = {Animations = animations}}},
 		}
 	end
 

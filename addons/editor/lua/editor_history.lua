@@ -155,7 +155,10 @@ end
 
 function ops.AddComponent(entity, name)
 	local guid = entity:GetGUID()
-	local component = entity:AddComponent(name)
+	local component
+
+	-- another one of a type that can be there several times gets a name of its own
+	component, name = entity:AddComponent(name)
 	prefab.MarkStructureDirty(entity)
 	history:Push{
 		Name = "add " .. name .. " to " .. get_entity_label(entity),

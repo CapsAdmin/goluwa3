@@ -148,7 +148,7 @@ local function sync_component_assets(target, hide_present)
 	end
 
 	for name, meta in pairs(target and target:GetValidComponents() or Entity.GetValidComponents()) do
-		if not (hide_present and target:HasComponent(name)) then
+		if not (hide_present and target:HasComponent(name) and not meta.Multiple) then
 			assets.RegisterVirtualAsset(
 				assets.categories.components.get_path(name),
 				{
@@ -1358,7 +1358,10 @@ local AssetDetails = react.Component(
 			entry.category == "components" and
 			not props.Picking and
 			target and
-			not target:HasComponent(entry.name)
+			(
+				not target:HasComponent(entry.name) or
+				Entity.GetValidComponents()[entry.name].Multiple
+			)
 		then
 			actions[#actions + 1] = Button{
 				Key = "use",

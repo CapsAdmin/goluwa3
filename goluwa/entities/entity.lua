@@ -13,6 +13,14 @@ local valid_components = setmetatable(
 				rawset(self, name, meta)
 				return meta
 			end
+
+			-- an entity can have several components of a type that says Multiple: the first is under the type's
+			-- name and the others under "type:label", which is their name everywhere a component is named (on
+			-- the entity, in its component_map, in records)
+			local type_name = type(name) == "string" and name:match("^([^:]+):.")
+			local meta = type_name and self[type_name]
+
+			if meta and meta.Multiple then return meta end
 		end,
 	}
 )

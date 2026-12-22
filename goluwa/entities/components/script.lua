@@ -1,6 +1,9 @@
 local objects = import("goluwa/objects/objects.lua")
 local prefab = import("goluwa/entities/prefab.lua")
 local META = objects.CreateTemplate("script")
+-- an entity can have several scripts: the first is entity.script and the others "script:label", each also
+-- under the name of the component its source defines
+META.Multiple = true
 META.Network = {
 	Source = {"string", 0.5, "reliable"},
 	Values = {"table", 0.5, "reliable"},

@@ -224,10 +224,12 @@ if SERVER then
 		local stripped = false
 
 		for _, record in ipairs(records) do
-			if record.components.script then
-				record.components.script = nil
-				stripped = true
-				wlog("%s sent a script component, sv_client_scripts is off so it was removed", sender)
+			for name in pairs(record.components) do
+				if name == "script" or name:starts_with("script:") then
+					record.components[name] = nil
+					stripped = true
+					wlog("%s sent a script component, sv_client_scripts is off so it was removed", sender)
+				end
 			end
 		end
 

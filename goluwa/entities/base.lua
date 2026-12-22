@@ -665,12 +665,33 @@ end
 function BaseEntity:AddComponent(name, tbl, skip_init)
 	local valid_components = self.GetValidComponents()
 	local meta = valid_components[name]
+
+	-- another one of a type that can be there several times gets a name of its own
+	if meta and meta.Multiple and self.component_map[name] then
+		local type_name = name:match("^([^:]+)")
+		local i = 2
+
+		while self.component_map[type_name .. ":" .. i] do
+			i = i + 1
+		end
+
+		name = type_name .. ":" .. i
+	end
+
 	local component = self:CreateSubObject(meta)
 	self[name] = component
+	-- entity.<type> is the first of a type that can be there several times, whatever its own name
+	local type_name = meta and meta.Multiple and name:match("^([^:]+)")
+
+	if type_name and self[type_name] == nil then self[type_name] = component end
+
 	local ok, err = pcall(apply_component_props, self, component, tbl)
 
 	if not ok then
 		self[name] = nil
+
+		if type_name and self[type_name] == component then self[type_name] = nil end
+
 		component:Remove()
 		error(err, 0)
 	end
@@ -690,17 +711,31 @@ function BaseEntity:AddComponent(name, tbl, skip_init)
 	end
 
 	self:NotifyWorldEvent("OnEntityComponentChanged", "added", name, component)
-	return component
+	return component, name
 end
 
 function BaseEntity:RemoveComponent(name)
-	local component = self[name]
+	local component = self.component_map[name] or self[name]
 
 	if not component then return end
 
 	component:Remove()
 	self[name] = nil
 	self.component_map[name] = nil
+	local type_name = name:match("^([^:]+)")
+
+	-- entity.<type> is the next of its type that is left
+	if self[type_name] == component or type_name == name then
+		self[type_name] = nil
+
+		for _, other in ipairs(self.component_list) do
+			if other ~= component and other.Type == type_name then
+				self[type_name] = other
+
+				break
+			end
+		end
+	end
 
 	for i, other in ipairs(self.component_list) do
 		if other == component then
@@ -727,8 +762,25 @@ function BaseEntity:HasComponent(name)
 	return self.component_map[name] ~= nil
 end
 
-function BaseEntity:GetComponents()
-	return self.component_list
+-- every component in the order they were added, or those of one type (a type that can be there several times:
+-- the one under the type's name and the ones under "type:label")
+function BaseEntity:GetComponents(type_name)
+	if not type_name then return self.component_list end
+
+	local out = {}
+
+	for _, component in ipairs(self.component_list or {}) do
+		if component.Type == type_name then out[#out + 1] = component end
+	end
+
+	return out
+end
+
+-- the name a component is under on this entity
+function BaseEntity:GetComponentName(component)
+	for name, other in pairs(self.component_map) do
+		if other == component then return name end
+	end
 end
 
 function BaseEntity:GetKeyed(key)

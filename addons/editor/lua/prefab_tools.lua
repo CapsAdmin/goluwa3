@@ -294,7 +294,7 @@ function tools.GetCategoryBadge(object, name)
 		entity.prefab and
 		entity.prefab_owner
 
-	if name == "script" and object.Error then
+	if (name == "script" or name:starts_with("script:")) and object.Error then
 		return {
 			Text = "error",
 			Color = "text_on_accent",

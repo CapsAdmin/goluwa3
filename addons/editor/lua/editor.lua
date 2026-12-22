@@ -1448,7 +1448,9 @@ local Editor = react.Component(
 								end
 							end
 
-							if name == "prefab" or name == "script" then tree.current:Refresh() end
+							if name == "prefab" or name == "script" or name:starts_with("script:") then
+								tree.current:Refresh()
+							end
 						end
 					)
 				end

@@ -174,9 +174,9 @@ T.Test("a sound part is a sound emitter of its game and saved web files", functi
 	local sounds, limits = {}, {}
 
 	for _, record in ipairs(records) do
-		local script = record.components.script
+		local script = record.components["script:pac_sound_proxy"]
 		sounds[record.properties.Name] = record.components.sound_emitter
-		limits[record.properties.Name] = script and script.Values.SoundLimits
+		limits[record.properties.Name] = script and script.Values.Limits
 	end
 
 	-- a game sound is a wav under sound/, one of each number of a range; sound scripts and mp3 are left out

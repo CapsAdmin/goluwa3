@@ -1798,7 +1798,9 @@ do
 			end
 
 			table.sort(categories, function(a, b)
-				local rank_a, rank_b = order[a.name] or math.huge, order[b.name] or math.huge
+				-- "script:label" is another script, ranked with the first
+				local rank_a = order[a.name] or order[a.name:match("^[^:]+")] or math.huge
+				local rank_b = order[b.name] or order[b.name:match("^[^:]+")] or math.huge
 
 				if rank_a ~= rank_b then return rank_a < rank_b end
 

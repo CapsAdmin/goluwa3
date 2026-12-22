@@ -1176,9 +1176,11 @@ function prefab.Describe(name)
 	for _, record in ipairs(definition.entities) do
 		for component_name in pairs(record.components) do
 			used[component_name] = true
-		end
 
-		if record.components.script then scripts = scripts + 1 end
+			if component_name == "script" or component_name:starts_with("script:") then
+				scripts = scripts + 1
+			end
+		end
 	end
 
 	local components = {}

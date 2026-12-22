@@ -1,6 +1,9 @@
 local vfs = import("goluwa/vfs.lua")
 local units = import("goluwa/static_world/units.lua")
-local PART_SCRIPT = import("lua/pac3/script.lua")
+local pac_scripts = import("lua/pac3/scripts.lua")
+-- what a part does over time is gathered as the Values of one script, which is split into the scripts it needs
+-- at the end (scripts.lua)
+local PART_SCRIPT = pac_scripts.Pending
 local pac_event = import("lua/pac3/event.lua")
 local prop_data = import("lua/source_loader/prop_data.lua")
 local tuning = import("lua/pac3/tuning.lua")
@@ -329,7 +332,6 @@ end
 -- see event.lua
 pac_outfit.DefaultState = pac_event.DefaultState
 -- the source of the script the parts of an outfit run
-pac_outfit.PartScript = PART_SCRIPT
 
 -- the BoneScales and BoneTransforms of a model whose bone parts follow events. bones is {Model = its path,
 -- Scales = bone to {x, y, z} and Moves = bone to {x, y, z, pitch, yaw, roll} of the parts that are always
@@ -1776,6 +1778,11 @@ function pac_outfit.ToRecords(data, options)
 		end
 	end
 
+	-- what each part does over time becomes the scripts it needs
+	for _, record in ipairs(state.records) do
+		pac_scripts.Assemble(record.components)
+	end
+
 	return state.records,
 	{
 		Nodes = state.names,
@@ -1785,8 +1792,8 @@ function pac_outfit.ToRecords(data, options)
 		OwnerSize = state.owner_size,
 		OwnerBoneScales = options.Model and state.bone_scales[options.Model] or {},
 		OwnerBoneTransforms = options.Model and get_bone_transforms(options.Model) or {},
-		-- the wearer's bone parts that events hide, the Bones value of a part script on its model
-		-- (PartScript), nil without any
+		-- the wearer's bone parts that events hide, the Bones value of the bones script on its model
+		-- (scripts.lua), nil without any
 		OwnerBones = options.Model and get_live_bones(options.Model) or nil,
 		-- the animation parts the wearer can be in, in the order of the outfit: {Sequence, Rate, Offset, Min, Max,
 		-- PingPong, Loop, Invert} or {HoldType}, each with the Events that hide it (as on a part's script) if

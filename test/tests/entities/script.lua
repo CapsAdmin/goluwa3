@@ -238,6 +238,67 @@ T.Test("A hidden property of a script gets its value and is not listed", functio
 	entity:Remove()
 end)
 
+T.Test("An entity can have several scripts, each under the name of its own component", function()
+	local first = component("test_script_multi_a", "META:StartStorable() META:GetSet('Speed', 1) META:EndStorable()")
+	local second = component("test_script_multi_b", "META:StartStorable() META:GetSet('Label', 'x') META:EndStorable()")
+	local entity = Entity.New{
+		transform = {},
+		script = {Source = first, Values = {Speed = 3}},
+		["script:label"] = {Source = second, Values = {Label = "y"}},
+	}
+	T(entity.test_script_multi_a:GetSpeed())["=="](3)
+	T(entity.test_script_multi_b:GetLabel())["=="]("y")
+	T(entity.script.instance)["=="](entity.test_script_multi_a)
+	T(#entity:GetComponents("script"))["=="](2)
+	T(entity:GetComponentName(entity.test_script_multi_b.ScriptComponent))["=="]("script:label")
+	-- one more without a label gets the next free name
+	local third, name = entity:AddComponent("script")
+	T(name)["=="]("script:2")
+	T(entity.script.instance)["=="](entity.test_script_multi_a)
+	entity:RemoveComponent(name)
+	T(#entity:GetComponents("script"))["=="](2)
+	-- a transform is not a type that can be there twice
+	T(pcall(entity.AddComponent, entity, "transform:2"))["=="](false)
+	entity:SetTransient(false)
+	local data = scene.SerializeEntities({entity})
+	entity:Remove()
+	local roots = scene.Apply(data)
+	T(roots[1].test_script_multi_a:GetSpeed())["=="](3)
+	T(roots[1].test_script_multi_b:GetLabel())["=="]("y")
+	roots[1]:RemoveComponent("script")
+	T(roots[1].test_script_multi_a)["=="](nil)
+	T(roots[1].test_script_multi_b:GetLabel())["=="]("y")
+	roots[1]:Remove()
+end)
+
+T.Test("A prefab node can have several scripts", function()
+	local first = component("test_script_multi_c", "META:StartStorable() META:GetSet('Speed', 1) META:EndStorable()")
+	local second = component("test_script_multi_d", "META:StartStorable() META:GetSet('Label', 'x') META:EndStorable()")
+	prefab.Register(
+		"test_script_multi",
+		{
+			entities = {
+				{guid = "root", properties = {}, components = {transform = {}}},
+				{
+					guid = "child",
+					parent = "root",
+					properties = {},
+					components = {
+						transform = {},
+						script = {Source = first, Values = {Speed = 4}},
+						["script:other"] = {Source = second, Values = {Label = "z"}},
+					},
+				},
+			},
+		}
+	)
+	local root = Entity.New{prefab = {Path = "test_script_multi"}}
+	local child = root.prefab:GetNode("child")
+	T(child.test_script_multi_c:GetSpeed())["=="](4)
+	T(child.test_script_multi_d:GetLabel())["=="]("z")
+	root:Remove()
+end)
+
 T.Test("Scripts with the same source share one class until the last is gone", function()
 	local source = component("test_script_shared", "function META:Hello() return 1 end")
 	local a = Entity.New{script = {Source = source}}

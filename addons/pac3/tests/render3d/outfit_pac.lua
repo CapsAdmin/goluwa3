@@ -179,7 +179,7 @@ return objects.CreateTemplate("outfit_pac_probe"):Register()
 	local nodes = {}
 
 	for _, child in ipairs(character:GetChildrenList()) do
-		if child.script and child.script.instance and child.script.instance.Events then
+		if child.pac_events then
 			nodes[child:GetName()] = child
 		end
 	end
@@ -189,7 +189,7 @@ return objects.CreateTemplate("outfit_pac_probe"):Register()
 		local out = {}
 
 		for _, name in ipairs{"armed", "quiet"} do
-			nodes[name].script.instance:UpdateEvents()
+			nodes[name].pac_events:Update()
 			out[#out + 1] = nodes[name].visibility_hidden and "hidden" or "shown"
 		end
 
