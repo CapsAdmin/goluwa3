@@ -1,0 +1,523 @@
+-- building blocks for sounds that are made ahead of time (audio/generated.lua): each adds a layer to a stereo buffer. A
+-- layer is rendered on its own and brought to the same loudness (its loudest 20 ms at an RMS of 1), so its Gain in dB is
+-- how it sits in the mix whatever it is made of. Nothing here is a bare oscillator: tones are resonators that noise
+-- excites or partials that never line up, which is what tells a struck or blown thing from a synthesizer
+local ffi = require("ffi")
+local bit = require("bit")
+local dsp = import("goluwa/audio/dsp.lua")
+local generated = import("goluwa/audio/generated.lua")
+local synth = {}
+synth.SAMPLE_RATE = 44100
+local RATE = synth.SAMPLE_RATE
+local PI = math.pi
+local float_array = ffi.typeof("float[?]")
+local int_box = ffi.typeof("int32_t[1]")
+local bxor, lshift, rshift = bit.bxor, bit.lshift, bit.rshift
+local tick = generated.Tick
+local CONTROL = 16
+local LOUDNESS_WINDOW = math.floor(0.02 * RATE)
+
+-- white noise from -1 to 1
+local function noise(state)
+	local x = state[0]
+	x = bxor(x, lshift(x, 13))
+	x = bxor(x, rshift(x, 17))
+	x = bxor(x, lshift(x, 5))
+	state[0] = x
+	return x * 4.6566128e-10
+end
+
+local META = {}
+META.__index = META
+
+function synth.New(seconds, seed)
+	local frames = math.floor(seconds * RATE)
+	local random = int_box(seed * 7919 + 12345)
+
+	for _ = 1, 8 do
+		noise(random)
+	end
+
+	return setmetatable(
+		{
+			left = float_array(frames),
+			right = float_array(frames),
+			frames = frames,
+			random = random,
+		},
+		META
+	)
+end
+
+function META:Random(from, to)
+	return from + (to - from) * (noise(self.random) * 0.5 + 0.5)
+end
+
+-- a number, or {from, to} to pick from
+function META:Pick(value)
+	if type(value) == "table" then return self:Random(value[1], value[2]) end
+
+	return value
+end
+
+local function db(gain)
+	return 10 ^ (gain / 20)
+end
+
+local function pan_gains(pan)
+	local angle = (pan + 1) * PI / 4
+	return math.cos(angle) * 1.4142, math.sin(angle) * 1.4142
+end
+
+-- a bell from 0 through 1 at peak back to 0, sharpness above 1 narrows it
+local function bell(t, peak, sharpness)
+	local x = t < peak and t / peak or (1 - t) / (1 - peak)
+	return (x * x * (3 - 2 * x)) ^ sharpness
+end
+
+function META:AddLayer(options, seconds, render)
+	local start = math.floor((options.At or 0) * RATE)
+	local frames = math.min(math.floor(seconds * RATE), self.frames - start)
+	local left, right = float_array(frames), float_array(frames)
+	render(left, right, frames)
+	local loudest, energy = 0, 0
+
+	for i = 0, frames - 1 do
+		tick()
+		energy = energy + left[i] * left[i] + right[i] * right[i]
+
+		if i >= LOUDNESS_WINDOW then
+			local j = i - LOUDNESS_WINDOW
+			energy = energy - left[j] * left[j] - right[j] * right[j]
+		end
+
+		if energy > loudest then loudest = energy end
+	end
+
+	local gain = db(options.Gain or 0) / math.sqrt(loudest / LOUDNESS_WINDOW / 2)
+	local out_left, out_right = self.left, self.right
+
+	for i = 0, frames - 1 do
+		tick()
+		out_left[start + i] = out_left[start + i] + left[i] * gain
+		out_right[start + i] = out_right[start + i] + right[i] * gain
+	end
+end
+
+-- air moved by something that passes: noise through a band whose middle goes From, Through and To (Hz) as it comes closest
+-- Q, Peak (when it is closest, 0 to 1), Sharpness of the pass, Flutter (0 to 1) of the turbulence, Pan = {from, to}
+function META:Whoosh(options)
+	local random = self.random
+	local peak, sharpness = options.Peak or 0.45, options.Sharpness or 1.5
+	local from, through, to = math.log(options.From), math.log(options.Through), math.log(options.To)
+	local k = 1 / (options.Q or 1)
+	local flutter = options.Flutter or 0.3
+	local pan = options.Pan or {0, 0}
+	local width = options.Width or 0.5
+
+	self:AddLayer(options, options.Time, function(left, right, frames)
+		local a1, a2, a3 = 0, 0, 0
+		local l1, l2, l3, l4, r1, r2, r3, r4 = 0, 0, 0, 0, 0, 0, 0, 0
+		local wobble, wobble_slow = 0, 0
+		local wobble_k = 1 - math.exp(-2 * PI * 28 / RATE)
+		local amplitude, gain_left, gain_right = 0, 1, 1
+
+		for i = 0, frames - 1 do
+			tick()
+			wobble = wobble + (noise(random) - wobble) * wobble_k
+			wobble_slow = wobble_slow + (wobble - wobble_slow) * wobble_k
+
+			if i % CONTROL == 0 then
+				local t = i / frames
+				local near = bell(t, peak, 1)
+				local side = t < peak and from or to
+				local f = math.exp(side + (through - side) * near + wobble_slow * flutter * 14)
+				local g = math.tan(PI * math.min(f, RATE * 0.42) / RATE)
+				a1 = 1 / (1 + g * (g + k))
+				a2 = g * a1
+				a3 = g * a2
+				amplitude = near ^ sharpness * math.max(1 + wobble_slow * flutter * 22, 0.05)
+				gain_left, gain_right = pan_gains(pan[1] + (pan[2] - pan[1]) * t)
+			end
+
+			local shared = noise(random)
+			local x = (shared + (noise(random) - shared) * width)
+			local v3 = x - l2
+			local v1 = a1 * l1 + a2 * v3
+			local v2 = l2 + a2 * l1 + a3 * v3
+			l1, l2 = 2 * v1 - l1, 2 * v2 - l2
+			v3 = v1 * k - l4
+			local w1 = a1 * l3 + a2 * v3
+			local w2 = l4 + a2 * l3 + a3 * v3
+			l3, l4 = 2 * w1 - l3, 2 * w2 - l4
+			left[i] = w1 * k * amplitude * gain_left
+			x = (shared + (noise(random) - shared) * width)
+			v3 = x - r2
+			v1 = a1 * r1 + a2 * v3
+			v2 = r2 + a2 * r1 + a3 * v3
+			r1, r2 = 2 * v1 - r1, 2 * v2 - r2
+			v3 = v1 * k - r4
+			w1 = a1 * r3 + a2 * v3
+			w2 = r4 + a2 * r3 + a3 * v3
+			r3, r4 = 2 * w1 - r3, 2 * w2 - r4
+			right[i] = w1 * k * amplitude * gain_right
+		end
+	end)
+end
+
+-- what makes a free bar of metal sound like one: how its modes stand to the lowest
+synth.BAR = {1, 2.756, 5.404, 8.933, 13.344, 18.64, 24.81}
+synth.PLATE = {1, 1.52, 2.09, 2.68, 3.39, 4.11, 4.98, 5.72, 6.81, 7.93, 9.36, 11.1}
+synth.GLASS = {1, 2.32, 4.25, 6.63, 9.38, 12.9}
+
+-- something struck: resonators set off by a few milliseconds of noise. Ratios of Frequency, each mode a beating pair,
+-- Decay (seconds to -60 dB of the lowest), Damping (how much faster the high ones die), Strike (ms), Bright (0 to 1), Bend
+-- (how much higher it starts)
+function META:Struck(options)
+	local random = self.random
+	local frequency = self:Pick(options.Frequency)
+	local decay = options.Decay
+	local bend = options.Bend or 0
+	local strike = math.floor((options.Strike or 2) * 0.001 * RATE)
+	local bright = options.Bright or 0.6
+	local damping = options.Damping or 0.6
+	local ratios = options.Ratios or synth.BAR
+	local spread = options.Spread or 0.6
+
+	self:AddLayer(options, options.Time or decay * 1.1, function(left, right, frames)
+		local burst = float_array(strike)
+
+		for i = 0, strike - 1 do
+			burst[i] = noise(random) * math.sin(PI * (i + 0.5) / strike)
+		end
+
+		for index, ratio in ipairs(ratios) do
+			for pair = 1, 2 do
+				local f = frequency * ratio * (
+						1 + self:Random(-0.012, 0.012) + (
+							pair - 1
+						) * self:Random(0.0006, 0.004)
+					)
+
+				if f < RATE * 0.42 then
+					local seconds = decay / ratio ^ damping * self:Random(0.7, 1.25)
+					local r = 10 ^ (-3 / (seconds * RATE))
+					local gain = bright ^ (index - 1) * self:Random(0.5, 1) * (1 - r * r) ^ 0.25
+					local gain_left, gain_right = pan_gains(self:Random(-spread, spread))
+					local length = math.min(frames, math.floor(seconds * 1.15 * RATE) + strike)
+					local x, y = 0, 0
+					local c, s = 0, 0
+
+					for i = 0, length - 1 do
+						tick()
+
+						if i % CONTROL == 0 then
+							local w = 2 * PI * f * (1 + bend * math.exp(-i / (0.03 * RATE))) / RATE
+							c, s = r * math.cos(w), r * math.sin(w)
+						end
+
+						local nx = x * c - y * s
+						y = x * s + y * c
+						x = nx
+
+						if i < strike then x = x + burst[i] * gain end
+
+						left[i] = left[i] + y * gain_left
+						right[i] = right[i] + y * gain_right
+					end
+				end
+			end
+		end
+	end)
+end
+
+-- a breath through pipes of glass: noise through very narrow bands at Notes (Hz), swelling to Peak and gone at the end.
+-- Bandwidth in Hz, Glide (how much they rise to the end, 0.1 is 10 percent), Overtones each note has
+function META:Air(options)
+	local random = self.random
+	local peak, sharpness = options.Peak or 0.4, options.Sharpness or 1.3
+	local glide = options.Glide or 0
+	local bandwidth = options.Bandwidth or 9
+
+	self:AddLayer(options, options.Time, function(left, right, frames)
+		for _, note in ipairs(options.Notes) do
+			for overtone = 1, options.Overtones or 3 do
+				for side = 1, 2 do
+					local out = side == 1 and left or right
+					local f = note * overtone * (1 + self:Random(-0.005, 0.005))
+
+					if f < RATE * 0.4 then
+						local r = math.exp(-PI * bandwidth * overtone ^ 0.5 / RATE)
+						local gain = overtone ^ -1.1 * math.sqrt(1 - r) * self:Random(0.6, 1)
+						local drift, drift_rate = self:Random(0, 6.28), self:Random(2, 5.5)
+						local x, y = 0, 0
+						local c, s, amplitude = 0, 0, 0
+
+						for i = 0, frames - 1 do
+							tick()
+
+							if i % CONTROL == 0 then
+								local t = i / frames
+								local w = 2 * PI * f * (
+										1 + glide * t + 0.003 * math.sin(drift + drift_rate * i / RATE * 6.28)
+									) / RATE
+								c, s = r * math.cos(w), r * math.sin(w)
+								amplitude = bell(t, peak, sharpness) * gain
+							end
+
+							local nx = x * c - y * s + noise(random)
+							y = x * s + y * c
+							x = nx
+							out[i] = out[i] + y * amplitude
+						end
+					end
+				end
+			end
+		end
+	end)
+end
+
+-- a cloud of tiny chimes: Count of them over Time, most of them early when Early is above 1, at Notes in any octave between
+-- Low and High (Hz), Ring = {shortest, longest} seconds each, Rise = how much higher the late ones are
+function META:Shimmer(options)
+	local notes = options.Notes
+	local ring = options.Ring or {0.08, 0.5}
+	local low, high = options.Low or 1500, options.High or 9000
+	local rise = options.Rise or 0
+
+	self:AddLayer(options, options.Time + ring[2], function(left, right, frames)
+		for _ = 1, options.Count do
+			local at = self:Random(0, 1) ^ (options.Early or 1)
+			local target = low * (high / low) ^ self:Random(0, 1) * 2 ^ (rise * (at - 0.5))
+			local note = notes[math.floor(self:Random(1, #notes + 0.999))]
+			local f = note * 2 ^ math.floor(math.log(target / note) / math.log(2) + 0.5) * (
+					1 + self:Random(-0.008, 0.008)
+				)
+			local start = math.floor(at * options.Time * RATE)
+			local seconds = ring[1] * (ring[2] / ring[1]) ^ self:Random(0, 1)
+			local level = self:Random(0.15, 1) ^ 1.5 * (low / f) ^ 0.35
+			local gain_left, gain_right = pan_gains(self:Random(-0.9, 0.9))
+			local onset = math.floor(self:Random(0.0008, 0.006) * RATE)
+
+			for index, ratio in ipairs(synth.GLASS) do
+				local partial = f * ratio * (1 + self:Random(-0.01, 0.01))
+
+				if index <= 4 and partial < RATE * 0.42 then
+					local length = math.min(math.floor(seconds / index ^ 0.8 * RATE), frames - start)
+					local r = 10 ^ (-3 / math.max(length, 1))
+					local w = 2 * PI * partial / RATE
+					local c, s = r * math.cos(w), r * math.sin(w)
+					local phase = self:Random(0, 6.28)
+					local x, y = math.cos(phase) * level * 0.42 ^ (index - 1),
+					math.sin(phase) * level * 0.42 ^ (index - 1)
+
+					for i = 0, length - 1 do
+						tick()
+						local nx = x * c - y * s
+						y = x * s + y * c
+						x = nx
+						local value = i < onset and y * i / onset or y
+						left[start + i] = left[start + i] + value * gain_left
+						right[start + i] = right[start + i] + value * gain_right
+					end
+				end
+			end
+		end
+	end)
+end
+
+-- weight: a membrane whose pitch falls From to To (Hz) in Drop seconds, driven into saturation, over the low noise of what
+-- it moves
+function META:Thump(options)
+	local random = self.random
+	local decay, drop = options.Decay or 0.3, options.Drop or 0.05
+	local drive, dirt = options.Drive or 2, options.Dirt or 0.5
+
+	self:AddLayer(options, options.Time or decay * 3, function(left, right, frames)
+		local phase = 0
+		local low, lower = 0, 0
+		local cut = 1 - math.exp(-2 * PI * (options.From * 1.8) / RATE)
+
+		for i = 0, frames - 1 do
+			tick()
+			local t = i / RATE
+			phase = phase + 2 * PI * (
+					options.To + (
+						options.From - options.To
+					) * math.exp(-t / drop)
+				) / RATE
+			low = low + (noise(random) - low) * cut
+			lower = lower + (low - lower) * cut
+			local envelope = (1 - math.exp(-t / 0.0015)) * math.exp(-t / decay)
+			local rough = lower * dirt * 7 * math.exp(-t / (decay * 0.6))
+			local value = math.tanh((math.sin(phase) * (1 - dirt * 0.4) + rough) * envelope * drive) * envelope ^ 0.3
+			left[i], right[i] = value, value
+		end
+	end)
+end
+
+-- things that snap: Count bursts of noise over Time, Early like Shimmer's, each of Length = {shortest, longest} ms in a band
+-- of its own between Low and High (Hz)
+function META:Crackle(options)
+	local random = self.random
+	local length = options.Length or {0.3, 3}
+	local low, high = options.Low or 1500, options.High or 9000
+	local k = 1 / (options.Q or 1.5)
+
+	self:AddLayer(options, options.Time + length[2] * 0.008, function(left, right, frames)
+		for _ = 1, options.Count do
+			local at = self:Random(0, 1) ^ (options.Early or 2)
+			local start = math.floor(at * options.Time * RATE)
+			local decay = length[1] * (length[2] / length[1]) ^ self:Random(0, 1) * 0.001 * RATE
+			local f = low * (high / low) ^ self:Random(0, 1)
+			local g = math.tan(PI * f / RATE)
+			local a1 = 1 / (1 + g * (g + k))
+			local a2 = g * a1
+			local a3 = g * a2
+			local level = self:Random(0, 1) ^ 2.5 * (1 - at * 0.6)
+			local gain_left, gain_right = pan_gains(self:Random(-0.8, 0.8))
+			local s1, s2 = 0, 0
+
+			for i = 0, math.min(math.floor(decay * 7), frames - start) - 1 do
+				tick()
+				local x = noise(random) * math.exp(-i / decay) * math.min(i / 6, 1)
+				local v3 = x - s2
+				local v1 = a1 * s1 + a2 * v3
+				local v2 = s2 + a2 * s1 + a3 * v3
+				s1, s2 = 2 * v1 - s1, 2 * v2 - s2
+				left[start + i] = left[start + i] + v1 * k * level * gain_left
+				right[start + i] = right[start + i] + v1 * k * level * gain_right
+			end
+		end
+	end)
+end
+
+-- a short echo of itself that feeds back and slides, From, Through and To in ms: the hollow edge of something charged
+function META:Comb(options)
+	local size = 4096
+	local mask = size - 1
+	local feedback, mix = options.Feedback or 0.6, options.Mix or 0.4
+	local peak = options.Peak or 0.5
+	local from, through, to = math.log(options.From), math.log(options.Through), math.log(options.To)
+
+	for side = 1, 2 do
+		local data = side == 1 and self.left or self.right
+		local line = float_array(size)
+		local damped = 0
+
+		for i = 0, self.frames - 1 do
+			tick()
+			local t = i / self.frames
+			local near = bell(t, peak, 1)
+			local away = t < peak and from or to
+			local delay = math.exp(away + (through - away) * near) * (
+					side == 1 and
+					1 or
+					1.07
+				) * 0.001 * RATE
+			local echo = dsp.ReadLinear(line, mask, i - delay)
+			damped = damped + (echo - damped) * 0.55
+			line[bit.band(i, mask)] = data[i] + damped * feedback
+			data[i] = data[i] * (1 - mix) + echo * mix
+		end
+	end
+end
+
+function META:Reverse()
+	for _, data in ipairs{self.left, self.right} do
+		for i = 0, math.floor(self.frames / 2) - 1 do
+			local j = self.frames - 1 - i
+			data[i], data[j] = data[j], data[i]
+		end
+	end
+end
+
+function META:Mix(other, at, gain)
+	local start = math.floor((at or 0) * RATE)
+	gain = db(gain or 0)
+
+	for i = 0, math.min(other.frames, self.frames - start) - 1 do
+		tick()
+		self.left[start + i] = self.left[start + i] + other.left[i] * gain
+		self.right[start + i] = self.right[start + i] + other.right[i] * gain
+	end
+end
+
+-- a large bright space of its own that what is in the buffer rings out in, T60 = {low, mid, high}
+function META:Reverb(options)
+	local BLOCK = 512
+	local reverb = dsp.CreateReverb(RATE)
+	local input, output = float_array(BLOCK), float_array(BLOCK * 2)
+	local gain = db(options.Gain or -12)
+	local left, right = self.left, self.right
+
+	for start = 0, self.frames - 1, BLOCK do
+		local frames = math.min(BLOCK, self.frames - start)
+		ffi.fill(input, BLOCK * 4)
+		ffi.fill(output, BLOCK * 8)
+
+		for i = 0, frames - 1 do
+			tick()
+			input[i] = (left[start + i] + right[start + i]) * 0.5
+		end
+
+		dsp.ProcessReverb(
+			reverb,
+			input,
+			output,
+			BLOCK,
+			RATE,
+			options.T60[1],
+			options.T60[2],
+			options.T60[3],
+			options.Predelay or 0.012,
+			options.Scale or 1.5,
+			0.9,
+			0,
+			1,
+			1,
+			0,
+			0
+		)
+
+		for i = 0, frames - 1 do
+			tick()
+			left[start + i] = left[start + i] + output[i * 2] * gain
+			right[start + i] = right[start + i] + output[i * 2 + 1] * gain
+		end
+	end
+end
+
+-- the finished samples: without rumble below HighPass (Hz), leaned into by Drive, at peak 0.9 and faded out over the last Fade
+-- of it
+function META:Finish(options)
+	local left, right, frames = self.left, self.right, self.frames
+	local out = float_array(frames * 2)
+	local cut = 1 - math.exp(-2 * PI * (options.HighPass or 28) / RATE)
+	local low_left, low_right = 0, 0
+	local peak = 0
+
+	for i = 0, frames - 1 do
+		tick()
+		low_left = low_left + (left[i] - low_left) * cut
+		low_right = low_right + (right[i] - low_right) * cut
+		left[i], right[i] = left[i] - low_left, right[i] - low_right
+		peak = math.max(peak, math.abs(left[i]), math.abs(right[i]))
+	end
+
+	local drive = options.Drive or 1
+	local scale = 0.9 / math.tanh(drive)
+	local fade = math.floor(frames * (options.Fade or 0.3))
+
+	for i = 0, frames - 1 do
+		tick()
+		local tail = math.min((frames - 1 - i) / fade, 1)
+		tail = tail * tail * (3 - 2 * tail) * scale
+		out[i * 2] = math.tanh(left[i] / peak * drive) * tail
+		out[i * 2 + 1] = math.tanh(right[i] / peak * drive) * tail
+	end
+
+	return out, frames
+end
+
+return synth

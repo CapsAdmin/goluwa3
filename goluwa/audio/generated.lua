@@ -6,6 +6,7 @@ local fs = import("goluwa/filesystem/fs.lua")
 local assets = import("goluwa/assets.lua")
 local source_version = import("goluwa/source_version.lua")
 local event = import("goluwa/event.lua")
+local system = import("goluwa/system.lua")
 local generated = {}
 generated.CACHE_DIRECTORY = "storage/cache/sounds/"
 generated.entries = generated.entries or {}
@@ -134,6 +135,68 @@ function generated.Unregister(path)
 	generated.entries[path] = nil
 	just_built[path] = nil
 	event.Call("GeneratedSoundChanged", path)
+end
+
+do
+	-- seconds of every frame that go to making queued sounds
+	local BUDGET = 0.003
+	local TICKS = 2048
+	local queue = {}
+	local running
+	local deadline = math.huge
+	local work = 0
+
+	-- a make that runs in the queue calls this in its loops, which gives the frame back when it has had its share
+	function generated.Tick()
+		work = work + 1
+
+		if work >= TICKS then
+			work = 0
+
+			if system.GetTime() > deadline then coroutine.yield() end
+		end
+	end
+
+	local function update()
+		if not running then
+			local job = table.remove(queue, 1)
+
+			if not job then return event.destroy_tag end
+
+			if generated.IsCached(job.path) then
+				job.on_ready(job.path)
+				return
+			end
+
+			running = {
+				job = job,
+				co = coroutine.create(function()
+					generated.Build(job.path)
+				end),
+			}
+		end
+
+		deadline = system.GetTime() + BUDGET
+		local ok, err = coroutine.resume(running.co)
+		deadline = math.huge
+
+		if not ok then
+			running = nil
+			error(err, 0)
+		end
+
+		if coroutine.status(running.co) == "dead" then
+			running.job.on_ready(running.job.path)
+			running = nil
+		end
+	end
+
+	-- on_ready(path) runs once the sound is in the cache: at once in the next frame when it already is, else after it was
+	-- made over as many frames as it takes
+	function generated.Queue(path, on_ready)
+		queue[#queue + 1] = {path = path, on_ready = on_ready}
+		event.AddListener("Update", "generated_sounds", update)
+	end
 end
 
 function generated.IsGenerated(path)
