@@ -1611,17 +1611,19 @@ function draw.SetWaitForVariants(wait)
 	wait_for_variants = wait
 end
 
+local function request_variant(name, variant)
+	if wait_for_variants then render3d.GetPipelineVariant(name, variant):Wait() end
+
+	return render3d.RequestPipelineVariant(name, variant)
+end
+
 local function is_variant_ready(kind, variant)
 	if variant == kind.full then return true end
 
 	local ready = true
 
 	for _, name in ipairs(kind.names) do
-		local pipeline = render3d.GetPipelineVariant(name, variant)
-
-		if wait_for_variants then pipeline:Wait() end
-
-		if not render3d.IsPipelineReady(pipeline) then ready = false end
+		if not request_variant(name, variant) then ready = false end
 	end
 
 	return ready
@@ -1647,12 +1649,10 @@ do
 
 		if bits == 0 or not render3d.HasPipelineVariants(name) then return lean end
 
-		local pipeline = render3d.GetPipelineVariant(name, bits)
-
-		if wait_for_variants then pipeline:Wait() end
+		local pipeline = request_variant(name, bits)
 
 		if
-			render3d.IsPipelineReady(pipeline) and
+			pipeline and
 			(
 				not prepared or
 				pipeline.prepared_frame == system.GetFrameNumber()
@@ -1669,16 +1669,12 @@ do
 	-- them, and through lean_bits until that has compiled; nil while neither is ready
 	function draw.GetGroupPipeline(name, shape, bits, lean_bits)
 		render3d = render3d or import("goluwa/render3d/render3d.lua")
-		local pipeline = render3d.GetPipelineVariant(name, draw.GetVariant(shape, bits))
+		local pipeline = request_variant(name, draw.GetVariant(shape, bits))
 
-		if wait_for_variants then pipeline:Wait() end
-
-		if render3d.IsPipelineReady(pipeline) then return pipeline end
+		if pipeline then return pipeline end
 
 		unsettled_frame = system.GetFrameNumber()
-		pipeline = render3d.GetPipelineVariant(name, draw.GetVariant(shape, lean_bits))
-
-		if render3d.IsPipelineReady(pipeline) then return pipeline end
+		return render3d.RequestPipelineVariant(name, draw.GetVariant(shape, lean_bits))
 	end
 end
 

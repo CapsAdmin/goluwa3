@@ -1388,12 +1388,9 @@ local function select_pipelines()
 		local pipeline
 
 		if visibility.enabled then
-			local ids = render3d.GetPipelineVariant(tessellation.name, draw.GetVariant(draw.SHAPE_IDS, wanted))
+			local ids = render3d.RequestPipelineVariant(tessellation.name, draw.GetVariant(draw.SHAPE_IDS, wanted))
 
-			if
-				render3d.IsPipelineReady(ids) and
-				visibility.IsResolveReady(visibility.KIND_TESSELLATION, wanted)
-			then
+			if ids and visibility.IsResolveReady(visibility.KIND_TESSELLATION, wanted) then
 				pipeline = ids
 			end
 		end

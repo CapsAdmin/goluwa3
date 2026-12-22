@@ -906,7 +906,9 @@ do
 		bits = visibility.GetBitsIndex(bits)
 
 		for bin = kind * VARIANTS * 2 + bits, kind * VARIANTS * 2 + (kinds[kind].second_bin_defines and VARIANTS or 0) + bits, VARIANTS do
-			if not render3d.IsPipelineReady(get_resolve_pipeline(bin)) then return false end
+			local pipeline = resolves[bin] or render3d.BuildInShare(get_resolve_pipeline, bin)
+
+			if not pipeline or not render3d.IsPipelineReady(pipeline) then return false end
 		end
 
 		return true

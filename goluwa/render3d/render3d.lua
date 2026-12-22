@@ -953,6 +953,39 @@ function render3d.GetPipelineVariant(name, variant)
 	return bundle.variants[name][variant] or create_pipeline_variant(bundle, name, variant)
 end
 
+do
+	local BUILD_SHARE = 0.25
+	local build_frame = -1
+	local build_seconds = 0
+
+	-- writing a pipeline's source takes milliseconds of this thread before other threads compile it, so a pipeline that
+	-- something else can stand in for is built through this: nil once building took its share of the frame
+	function render3d.BuildInShare(build, ...)
+		local frame = system.GetFrameNumber()
+
+		if frame ~= build_frame then
+			build_frame = frame
+			build_seconds = 0
+		end
+
+		if build_seconds > system.GetUnscaledFrameTime() * BUILD_SHARE then return end
+
+		local start = system.GetTime()
+		local pipeline = build(...)
+		build_seconds = build_seconds + system.GetTime() - start
+		return pipeline
+	end
+end
+
+-- the variant once it has compiled, nil until then
+function render3d.RequestPipelineVariant(name, variant)
+	local bundle = bundle_of_pipelines[render3d.pipelines]
+	local pipeline = bundle.variants[name][variant] or
+		render3d.BuildInShare(create_pipeline_variant, bundle, name, variant)
+
+	if pipeline and render3d.IsPipelineReady(pipeline) then return pipeline end
+end
+
 function render3d.IsPipelineReady(pipeline)
 	return not pipeline.pipeline or pipeline.pipeline.pipeline:IsReady()
 end
