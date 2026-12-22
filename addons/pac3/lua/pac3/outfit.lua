@@ -686,6 +686,15 @@ end
 -- frame_guid is where children of the parent part live, model_guid the model whose bones they can be on, if there
 -- the part another part names: several parts of an outfit can share a name (a marker "right foot" in two
 -- groups), so the one nearest in the tree is taken, the group the asking part is in before the groups around it
+-- the part with this UniqueID, of those that have a node
+local function find_part_by_id(state, id)
+	if not id or id == "" then return nil end
+
+	for node in pairs(state.node_guids) do
+		if node.self.UniqueID == id then return node end
+	end
+end
+
 local function find_named_part(state, from, name)
 	local function search(node, skip)
 		for _, child in ipairs(node.children or {}) do
@@ -792,6 +801,40 @@ local function get_sprite(state, part)
 		IgnoreZ = part.IgnoreZ == true,
 	},
 	base
+end
+
+-- the beam component of a beam part: a strip from the part to its end point part, which is found when every
+-- part has its node
+local function get_beam(part)
+	local path = (part.Material or "cable/rope"):lower():gsub("\\", "/"):gsub("%.vmt$", "")
+	local from, to = part.StartColor, part.EndColor
+	return {
+		Material = pac_outfit.FindMovedPath("materials/" .. path .. ".vmt"),
+		Width = units.LengthToEngine(part.Width or 1),
+		WidthBend = units.LengthToEngine(part.WidthBend or 0),
+		WidthBendSize = part.WidthBendSize or 1,
+		StartWidth = part.StartWidthMultiplier or 1,
+		EndWidth = part.EndWidthMultiplier or 1,
+		WidthPower = part.WidthMorphPower or 1,
+		Bend = units.LengthToEngine(part.Bend or 10),
+		Frequency = part.Frequency or 1,
+		Resolution = math.clamp(part.Resolution or 16, 1, 256),
+		TextureStretch = part.TextureStretch or 1,
+		TextureScroll = part.TextureScroll or 0,
+		ScrollRate = part.ScrollRate or 0,
+		StartColor = Color(
+			(from and from.x or 255) / 255,
+			(from and from.y or 255) / 255,
+			(from and from.z or 255) / 255,
+			part.StartAlpha or 1
+		),
+		EndColor = Color(
+			(to and to.x or 255) / 255,
+			(to and to.y or 255) / 255,
+			(to and to.z or 255) / 255,
+			part.EndAlpha or 1
+		),
+	}
 end
 
 local function get_light(state, part)
@@ -1662,6 +1705,7 @@ function add_children(state, node, frame_guid, model_guid, default_bone)
 		if
 			class == "model" or
 			class == "trail" or
+			class == "beam" or
 			class == "light" or
 			class == "sprite" or
 			SOUND_CLASSES[class] or
@@ -1677,6 +1721,11 @@ function add_children(state, node, frame_guid, model_guid, default_bone)
 			elseif class == "model" then
 				add_model(state, child, made, model_guid)
 			else
+				if class == "beam" and state.off_count == 0 then
+					made.record.components.beam = get_beam(part)
+					list.insert(state.beams, {node = child, record = made.record})
+				end
+
 				if class == "jiggle" then
 					-- what is under a jiggle part is where the jiggle is, not on a bone
 					add_children(state, child, guid)
@@ -1745,6 +1794,7 @@ function pac_outfit.ToRecords(data, options)
 		node_guids = {},
 		follows = {},
 		aims = {},
+		beams = {},
 		bone_moves = {},
 		-- by model, the bones a bone part is on
 		bone_named = {},
@@ -1854,6 +1904,17 @@ function pac_outfit.ToRecords(data, options)
 				record.components.bone_follow.Targets[follow.bone] = target
 			end
 		end
+	end
+
+	-- a beam ends at the part its end point names, by id before by name as names repeat. One without is left out
+	for _, made in ipairs(state.beams) do
+		local part = made.node.self
+		local target = find_part_by_id(state, part.EndPointUID) or
+			find_named_part(state, made.node, part.EndPointName or "")
+		local beam = made.record.components.beam
+		beam.Target = target and state.node_guids[target] or nil
+
+		if not beam.Target then made.record.components.beam = nil end
 	end
 
 	-- a part that aims at a part that is not there keeps its own angles, or looks where the wearer does

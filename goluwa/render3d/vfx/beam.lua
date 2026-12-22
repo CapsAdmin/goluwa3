@@ -250,6 +250,12 @@ function Beam:SetTint(r, g, b, a)
 	self.tint_dirty = true
 end
 
+-- the tint at its last point, when it is not the same all the way
+function Beam:SetTintEnd(r, g, b, a)
+	self.tint_end = self.tint_end or {}
+	self.tint_end[1], self.tint_end[2], self.tint_end[3], self.tint_end[4] = r, g, b, a
+end
+
 function Beam:ApplyTint()
 	local floats = self.floats
 	local r, g, b, a = self.tint_r, self.tint_g, self.tint_b, self.tint_a
@@ -333,11 +339,22 @@ do
 		tint_b,
 		tint_a,
 		end_fade,
-		by_length
+		by_length,
+		tint_end
 	)
+		local r, g, b, a = tint_r, tint_g, tint_b, tint_a
+
 		for i = 0, count - 1 do
 			local w = i * 8
 			local v = (by_length and work[w + 7] or i / (count - 1)) * uv_scale + uv_offset
+
+			if tint_end then
+				local t = i / (count - 1)
+				tint_r = r + (tint_end[1] - r) * t
+				tint_g = g + (tint_end[2] - g) * t
+				tint_b = b + (tint_end[3] - b) * t
+				tint_a = a + (tint_end[4] - a) * t
+			end
 			local nx, ny, nz = work[w + 3], work[w + 4], work[w + 5]
 			local alpha = end_fade > 0 and
 				tint_a * smooth_ramp(v / end_fade) * smooth_ramp((1 - v) / end_fade)
@@ -470,7 +487,8 @@ do
 			self.tint_b,
 			self.tint_a,
 			self.EndFade,
-			by_length
+			by_length,
+			self.tint_end
 		)
 		write_bounds(self, floats, count)
 	end
