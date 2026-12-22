@@ -78,7 +78,7 @@ local SLANG_JOB = [[
 	local spirv_cache = import("goluwa/render/vulkan/internal/spirv_cache.lua")
 	local get_time = import("goluwa/bindings/time.lua")
 	local start = get_time()
-	local data, size, waited = spirv_cache.Compile(input.path, input.keyed_source, input.glsl, input.type, input.capabilities)
+	local data, size, waited = spirv_cache.Compile(input.path, input.glsl, input.type, input.capabilities)
 	return {milliseconds = (get_time() - start) * 1000, waited = waited}, ffi.string(data, size)
 ]]
 
@@ -177,8 +177,7 @@ local function get_or_create_cached_module(device, glsl, type, name)
 
 	dump_glsl(glsl, type, name)
 	local capabilities = device.ray_reorder == "nv" and NV_REORDER_CAPABILITIES or nil
-	local keyed_source = capabilities and capabilities[1] .. "\0" .. glsl or glsl
-	local path = spirv_cache.GetPath(keyed_source, type)
+	local path = spirv_cache.GetPath(glsl, type, capabilities)
 	record = {
 		ptr = VkShaderModuleBox(),
 		device = device,
@@ -189,7 +188,7 @@ local function get_or_create_cached_module(device, glsl, type, name)
 		path = path,
 	}
 	type_cache[glsl] = record
-	local spirv_data, spirv_size = spirv_cache.Load(path, keyed_source)
+	local spirv_data, spirv_size = spirv_cache.Load(path, glsl, capabilities)
 
 	if spirv_data then
 		record.spirv = spirv_data
@@ -213,7 +212,6 @@ local function get_or_create_cached_module(device, glsl, type, name)
 		{
 			library = slang.library_path,
 			path = path,
-			keyed_source = keyed_source,
 			glsl = glsl,
 			type = type,
 			capabilities = capabilities,

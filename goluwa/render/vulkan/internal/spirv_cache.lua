@@ -8,7 +8,6 @@ local shaders_disk_cache_dir = "./storage/cache/shaders/"
 local shaders_disk_cache_dir_ready = false
 local CACHE_MAGIC = "GLWSPV01"
 local CACHE_HEADER = ffi.typeof("struct { char magic[8]; uint32_t spirv_size; uint32_t glsl_size; }")
-local CACHE_HEADER_PTR = ffi.typeof("const $ *", CACHE_HEADER)
 local CACHE_HEADER_SIZE = ffi.sizeof(CACHE_HEADER)
 local SPIRV_MAGIC = 0x07230203
 
@@ -19,7 +18,8 @@ local function ensure_disk_cache_dir()
 	shaders_disk_cache_dir_ready = true
 end
 
-local function get_source_key(glsl)
+-- slang emits the EXT reorder instructions unless told otherwise, so what it was told is part of the source's key
+local function get_key_prefix(capabilities)
 	return slang.identity .. (
 			slang.debug_info and
 			":debug" or
@@ -28,22 +28,30 @@ local function get_source_key(glsl)
 			slang.optimization_level == 0 and
 			"" or
 			":O" .. slang.optimization_level
-		) .. "\0" .. glsl
+		) .. "\0" .. (
+			capabilities and
+			capabilities[1] .. "\0" or
+			""
+		)
 end
 
-function spirv_cache.GetPath(glsl, shader_type)
-	local key = shader_type .. "|" .. get_source_key(glsl)
-	return shaders_disk_cache_dir .. crypto.CRC32(key) .. "_" .. #key .. ".spv"
+local function get_crc(str, previous)
+	return crypto.CRC32Bytes(ffi.cast("const uint8_t *", str), #str, previous)
 end
 
-function spirv_cache.Load(path, glsl)
-	if not fs.is_file(path) then return nil, "not cached" end
+function spirv_cache.GetPath(glsl, shader_type, capabilities)
+	local prefix = shader_type .. "|" .. get_key_prefix(capabilities)
+	return shaders_disk_cache_dir .. get_crc(glsl, get_crc(prefix)) .. "_" .. #prefix + #glsl .. ".spv"
+end
 
-	local data = fs.read_file(path)
+local function read_cached(file, glsl, capabilities)
+	local size = file:seek("end")
+	file:seek("set")
 
-	if not data or #data < CACHE_HEADER_SIZE then return nil, "file is truncated" end
+	if size < CACHE_HEADER_SIZE then return nil, "file is truncated" end
 
-	local header = ffi.cast(CACHE_HEADER_PTR, data)
+	local header = ffi.new(CACHE_HEADER)
+	ffi.copy(header, file:read(CACHE_HEADER_SIZE), CACHE_HEADER_SIZE)
 
 	if ffi.string(header.magic, 8) ~= CACHE_MAGIC then
 		return nil, "unknown format"
@@ -52,7 +60,7 @@ function spirv_cache.Load(path, glsl)
 	local spirv_size = header.spirv_size
 	local glsl_size = header.glsl_size
 
-	if #data ~= CACHE_HEADER_SIZE + spirv_size + glsl_size then
+	if size ~= CACHE_HEADER_SIZE + spirv_size + glsl_size then
 		return nil, "file is truncated"
 	end
 
@@ -60,24 +68,35 @@ function spirv_cache.Load(path, glsl)
 		return nil, "invalid spir-v size"
 	end
 
-	local source_key = get_source_key(glsl)
+	local spirv = file:read(spirv_size)
+	local prefix = get_key_prefix(capabilities)
 
+	-- the source is read apart from its prefix, so what is read is the string that is already in memory
 	if
-		glsl_size ~= #source_key or
-		data:sub(CACHE_HEADER_SIZE + spirv_size + 1) ~= source_key
+		glsl_size ~= #prefix + #glsl or
+		file:read(#prefix) ~= prefix or
+		file:read(#glsl) ~= glsl
 	then
 		return nil,
 		"made from other source or by another slang, a hash collision or a stale file"
 	end
 
-	local copy = ffi.new("uint8_t[?]", spirv_size)
-	ffi.copy(copy, ffi.cast("const uint8_t *", data) + CACHE_HEADER_SIZE, spirv_size)
-
-	if ffi.cast("const uint32_t *", copy)[0] ~= SPIRV_MAGIC then
+	if ffi.cast("const uint32_t *", spirv)[0] ~= SPIRV_MAGIC then
 		return nil, "invalid spir-v"
 	end
 
-	return copy, spirv_size
+	return spirv, spirv_size
+end
+
+-- the spir-v as a string and its size, or nil and why not
+function spirv_cache.Load(path, glsl, capabilities)
+	local file = fs.is_file(path) and io.open(path, "rb")
+
+	if not file then return nil, "not cached" end
+
+	local spirv, spirv_size = read_cached(file, glsl, capabilities)
+	file:close()
+	return spirv, spirv_size
 end
 
 local legacy_removed = false
@@ -101,17 +120,18 @@ end
 
 -- written to a temporary file and renamed, so a reader (another process, a test worker) never
 -- sees half a file
-local function save_disk_cache(path, glsl, spirv_data, spirv_size)
+local function save_disk_cache(path, glsl, capabilities, spirv_data, spirv_size)
 	ensure_disk_cache_dir()
 	remove_legacy_files()
+	local prefix = get_key_prefix(capabilities)
 	local header = CACHE_HEADER()
 	ffi.copy(header.magic, CACHE_MAGIC, 8)
 	header.spirv_size = spirv_size
-	header.glsl_size = #get_source_key(glsl)
+	header.glsl_size = #prefix + #glsl
 	local temp_path = path .. "." .. tostring(spirv_data):gsub("%W", "") .. ".tmp"
 	local ok = fs.write_file(
 		temp_path,
-		ffi.string(header, CACHE_HEADER_SIZE) .. ffi.string(spirv_data, spirv_size) .. get_source_key(glsl)
+		ffi.string(header, CACHE_HEADER_SIZE) .. ffi.string(spirv_data, spirv_size) .. prefix .. glsl
 	)
 
 	if ok and os.rename(temp_path, path) then return end
@@ -123,14 +143,14 @@ end
 -- first takes a lock directory next to the cache file and the others wait for the file; a lock left by a crash goes stale
 local LOCK_STALE_SECONDS = 60
 
-function spirv_cache.Compile(path, keyed_source, glsl, type, capabilities)
+function spirv_cache.Compile(path, glsl, type, capabilities)
 	ensure_disk_cache_dir()
 	local lock = path .. ".lock"
 	local waited
 
 	while true do
 		if fs.create_directory(lock) then
-			local spirv_data, spirv_size = spirv_cache.Load(path, keyed_source)
+			local spirv_data, spirv_size = spirv_cache.Load(path, glsl, capabilities)
 
 			if spirv_data then
 				fs.remove_directory(lock)
@@ -139,7 +159,9 @@ function spirv_cache.Compile(path, keyed_source, glsl, type, capabilities)
 
 			local ok, compiled_data, compiled_size = pcall(slang.compile, glsl, type, capabilities)
 
-			if ok then save_disk_cache(path, keyed_source, compiled_data, compiled_size) end
+			if ok then
+				save_disk_cache(path, glsl, capabilities, compiled_data, compiled_size)
+			end
 
 			fs.remove_directory(lock)
 
@@ -148,7 +170,7 @@ function spirv_cache.Compile(path, keyed_source, glsl, type, capabilities)
 			return compiled_data, compiled_size
 		end
 
-		local spirv_data, spirv_size = spirv_cache.Load(path, keyed_source)
+		local spirv_data, spirv_size = spirv_cache.Load(path, glsl, capabilities)
 
 		if spirv_data then return spirv_data, spirv_size, waited or 0 end
 

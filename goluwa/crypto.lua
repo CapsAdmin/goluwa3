@@ -1,3 +1,4 @@
+local ffi = require("ffi")
 local crypto = {}
 
 do
@@ -269,31 +270,52 @@ do
 		if cache[val] then return cache[val] end
 
 		local str = tostring(val)
-		local count = string.len(str)
-		local crc = 2 ^ 32 - 1
-		local i = 1
-
-		while count > 0 do
-			local byte = string.byte(str, i)
-			crc = xor(rshift(crc, 8), CRC32[xor(band(crc, 0xFF), byte) + 1])
-			i = i + 1
-			count = count - 1
-		end
-
-		crc = xor(crc, 0xFFFFFFFF)
-
-		-- dirty hack for bitop return number < 0
-		if crc < 0 then crc = crc + 2 ^ 32 end
-
-		cache[val] = tostring(crc)
+		cache[val] = tostring(crypto.CRC32Bytes(ffi.cast("const uint8_t *", str), #str))
 		return cache[val]
 	end
 
-	function crypto.CRC32Bytes(ptr, len)
-		local crc = 0xFFFFFFFF
+	-- entry [n][byte] is the crc of that byte followed by n zero bytes, which lets eight bytes be looked up at once
+	local tables = ffi.new("uint32_t[8][256]")
 
-		for i = 0, len - 1 do
-			crc = xor(rshift(crc, 8), CRC32[xor(band(crc, 0xFF), ptr[i]) + 1])
+	for byte = 0, 255 do
+		tables[0][byte] = CRC32[byte + 1]
+	end
+
+	for n = 1, 7 do
+		for byte = 0, 255 do
+			local crc = tables[n - 1][byte]
+			tables[n][byte] = xor(rshift(crc, 8), tables[0][band(crc, 0xFF)])
+		end
+	end
+
+	-- previous is the checksum of what comes before these bytes
+	function crypto.CRC32Bytes(ptr, len, previous)
+		local crc = xor(previous or 0, 0xFFFFFFFF)
+		local i = 0
+
+		while i + 8 <= len do
+			crc = xor(
+				crc,
+				ptr[i],
+				lshift(ptr[i + 1], 8),
+				lshift(ptr[i + 2], 16),
+				lshift(ptr[i + 3], 24)
+			)
+			crc = xor(
+				tables[7][band(crc, 0xFF)],
+				tables[6][band(rshift(crc, 8), 0xFF)],
+				tables[5][band(rshift(crc, 16), 0xFF)],
+				tables[4][rshift(crc, 24)],
+				tables[3][ptr[i + 4]],
+				tables[2][ptr[i + 5]],
+				tables[1][ptr[i + 6]],
+				tables[0][ptr[i + 7]]
+			)
+			i = i + 8
+		end
+
+		for i = i, len - 1 do
+			crc = xor(rshift(crc, 8), tables[0][band(xor(crc, ptr[i]), 0xFF)])
 		end
 
 		return xor(crc, 0xFFFFFFFF) % 4294967296
