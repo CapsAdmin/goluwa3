@@ -22,7 +22,7 @@ local function get_load_items(pick)
 	local root = {folders = {}, order = {}, entries = {}}
 
 	for name in pairs(names) do
-		if name:sub(1, #outfit.Folder) == outfit.Folder then
+		if name:sub(1, #outfit.Folder) == outfit.Folder and not outfit.IsDraft(name) then
 			local folder = root
 			local rest = name:sub(#outfit.Folder + 1)
 
@@ -80,29 +80,52 @@ local function get_load_items(pick)
 	return to_items(root, true)
 end
 
+-- asks for a name and saves the outfit that is worn under it, which is then the one that is worn and edited
+local function save_as()
+	local editor_history = import("lua/editor_history.lua")
+	local name = outfit.GetLocalName()
+	local base = prefab.Get(name).info.Base
+	import("lua/name_prompt.lua"){
+		Title = "SAVE OUTFIT AS",
+		-- an outfit without a name is offered the name of what it was made from
+		Text = (outfit.IsDraft(name) and base or name):match("[^/]+$"),
+		Hint = "outfit name",
+		Validate = function(text)
+			local new_name = outfit.GetCustomName(text)
+
+			if outfit.IsDraft(new_name) then return "that is the outfit without a name" end
+
+			if new_name ~= name and outfit.Exists(new_name) then
+				return "an outfit named " .. text .. " already exists"
+			end
+		end,
+		OnSubmit = function(text)
+			prefab.Flush()
+			outfit.SaveAs(name, outfit.GetCustomName(text))
+			editor_history.Barrier("the outfit was saved under another name")
+		end,
+	}
+end
+
 -- what FILE has for the outfit that is worn and edited
 local function get_file_items()
 	local editor_history = import("lua/editor_history.lua")
 	local name = outfit.GetLocalName()
 	return {
 		{
-			Text = "Save as copy",
+			Text = "Save as",
 			Icon = "copy",
-			Tooltip = "save what is here as a new outfit and go on with that one",
-			OnClick = function()
-				prefab.Flush()
-				outfit.Wear(outfit.Copy(name))
-				editor_history.Barrier("the outfit was saved as a copy")
-			end,
+			Tooltip = "save what is here as an outfit with another name and go on with that one",
+			OnClick = save_as,
 		},
 		{
 			Text = "Load",
 			Icon = "folder_open",
-			Tooltip = "wear and edit another outfit, a built in one as a copy",
+			Tooltip = "wear and edit another outfit, one that is not yours as an outfit without a name",
 			Items = function()
 				return get_load_items(function(picked)
 					prefab.Flush()
-					outfit.Wear(outfit.IsCustom(picked) and picked or outfit.Copy(picked))
+					outfit.Wear(outfit.GetEditable(picked, true))
 					editor_history.Barrier("another outfit was loaded")
 				end)
 			end,
@@ -119,7 +142,7 @@ local function get_file_items()
 		{
 			Text = "Clear",
 			Icon = "trash",
-			Tooltip = "take everything off but the model the outfit is built on",
+			Tooltip = "take everything off but the body the outfit is built on",
 			Items = {
 				{
 					Text = "OK",
@@ -221,6 +244,14 @@ desktop.RegisterProgram{
 				Kind = "prefab",
 				Title = "OUTFIT EDITOR",
 				GetFileItems = get_file_items,
+				SaveText = "Save",
+				-- an outfit without a name is asked for one in place of being written as it is
+				OnSave = function()
+					if outfit.IsDraft(outfit.GetLocalName()) then
+						save_as()
+						return false
+					end
+				end,
 				GetEntity = function()
 					local player = players.GetLocal()
 					local avatar = player and player:IsValid() and player.player_avatar

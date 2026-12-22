@@ -257,11 +257,12 @@ local function make_menu_items(h)
 						end,
 					},
 					MenuItem{
-						Text = #prefab.GetUnsaved() > 0 and
+						Text = f.document.SaveText or
+							#prefab.GetUnsaved() > 0 and
 							("save prefabs (" .. table.concat(prefab.GetUnsaved(), ", ") .. ")") or
 							"save prefabs",
 						Icon = "save",
-						Disabled = #prefab.GetUnsaved() == 0,
+						Disabled = #prefab.GetUnsaved() == 0 and not f.document.OnSave,
 						Tooltip = "write the prefabs that were changed to their files (ctrl + s)",
 						OnClick = h.save_prefabs,
 					},
@@ -1748,6 +1749,9 @@ local Editor = react.Component(
 				-- changes to prefabs are kept until they are saved: this writes them to their files
 				function h.save_prefabs()
 					prefab.Flush()
+
+					-- the document saves itself another way, such as by asking for a name first
+					if f.document.OnSave and f.document.OnSave() == false then return end
 
 					for _, name in ipairs(prefab.GetUnsaved()) do
 						prefab.Save(name)

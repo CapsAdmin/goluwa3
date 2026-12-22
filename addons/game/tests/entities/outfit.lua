@@ -47,6 +47,25 @@ T.Test("A change to a saved prefab waits to be saved and can be dropped", functi
 	outfit.Delete(name)
 end)
 
+T.Test("An outfit that is not the player's own is edited as the one without a name until it is saved as one", function()
+	local draft = outfit.GetEditable(outfit.DefaultName)
+	T(draft)["=="](outfit.DraftName)
+	T(outfit.IsDraft(draft))["=="](true)
+	T(prefab.Get(draft).info.Base)["=="](outfit.DefaultName)
+	-- it is gone on with, not copied again
+	T(outfit.GetEditable(outfit.DefaultName))["=="](draft)
+	local name = outfit.SaveAs(draft, outfit.GetCustomName("test named"))
+	T(name)["=="](outfit.CustomFolder .. "test named")
+	T(outfit.Exists(draft))["=="](false)
+	T(vfs.IsFile(prefab.GetPath(name)))["=="](true)
+	T(outfit.GetEditable(name))["=="](name)
+	-- cleared, an outfit with no body of its own is the default one
+	outfit.Clear(name)
+	T(#prefab.Get(name).entities)["=="](#prefab.Get(outfit.DefaultName).entities)
+	outfit.Delete(name)
+	outfit.Wear(outfit.DefaultName)
+end)
+
 T.Test("Outfit names of other players are valid prefab names", function()
 	T(outfit.GetName("127.0.0.1:5000"))["=="]("outfit_127.0.0.1_5000")
 end)
