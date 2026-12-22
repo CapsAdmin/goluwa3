@@ -97,6 +97,8 @@ function Beam:GetRibbon()
 
 	material = material or Material.New{Roughness = 0.8, Metallic = 0}
 	material:SetDoubleSided(true)
+	-- the strip's own colours, from StartColor to EndColor, tint it
+	material:SetVertexTint(true)
 	self.ribbon = import("goluwa/render3d/vfx/beam.lua").New{
 		Points = self:GetPieces() + 1,
 		Ribbon = true,
