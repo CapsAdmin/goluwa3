@@ -366,7 +366,6 @@ local AIM_BONES = {
 	["hitpos_ent_ang"] = "aim",
 	["hitpos_ent_ang_zero_pitch"] = "level",
 }
-
 -- see event.lua
 pac_outfit.DefaultState = pac_event.DefaultState
 
@@ -952,16 +951,19 @@ local function set_tint(part, material, visual)
 
 		-- Source takes these as gamma values, a material's colour is linear here
 		local function linear(value)
-			return math.clamp(math.max(value, 0) ^ 2.2, 0, 1)
+			return math.max(value, 0) ^ 2.2
 		end
 
-		visual.Tint = {
-			linear(color.x / 255 * shade.x * brightness),
-			linear(color.y / 255 * shade.y * brightness),
-			linear(color.z / 255 * shade.z * brightness),
-			part.Alpha or
-			1,
-		}
+		local r = linear(color.x / 255 * shade.x * brightness)
+		local g = linear(color.y / 255 * shade.y * brightness)
+		local b = linear(color.z / 255 * shade.z * brightness)
+		-- a surface gives back no more light than falls on it: a colour made brighter than white is as bright
+		-- as it can be with its hue, not cut off a channel at a time, which washes it out
+		local most = math.max(r, g, b)
+
+		if most > 1 then r, g, b = r / most, g / most, b / most end
+
+		visual.Tint = {r, g, b, part.Alpha or 1}
 	end
 
 	-- DoubleFace draws both sides and Fullbright takes no light
