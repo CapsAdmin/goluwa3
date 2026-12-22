@@ -3,8 +3,13 @@ local assets = import("goluwa/assets.lua")
 
 -- something in the property panel asks for a part of what it shows to be edited in the scene
 event.AddListener("EditObjectPart", "editor", function(what, options)
+	-- the gizmo is on one part at a time
 	if what == "bone" then
+		import("lua/clip_editor.lua").Clear()
 		import("lua/bone_editor.lua").SetActive(options.target, options.bone, options.toggle)
+	elseif what == "clip_plane" then
+		import("lua/bone_editor.lua").Clear()
+		import("lua/clip_editor.lua").SetActive(options.target, options.index, options.toggle)
 	end
 end)
 

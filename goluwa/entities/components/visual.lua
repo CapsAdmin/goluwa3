@@ -765,6 +765,30 @@ Visual:GetSet(
 			label = function(plane)
 				return plane.Bone and "plane on " .. plane.Bone or "plane"
 			end,
+			item_buttons = function(visual, plane, index, edit)
+				return {
+					{
+						Icon = "rotate",
+						Tooltip = "keep the other side",
+						OnClick = function()
+							edit(function(item)
+								for i = 1, 4 do
+									item[i] = -(item[i] or 0)
+								end
+							end)
+							return true
+						end,
+					},
+					{
+						Icon = "move",
+						Tooltip = "move and turn this plane in the scene",
+						OnClick = function()
+							event.Call("EditObjectPart", "clip_plane", {target = visual, index = index, toggle = true})
+							return true
+						end,
+					},
+				}
+			end,
 		},
 	}
 )

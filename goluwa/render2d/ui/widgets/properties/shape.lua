@@ -15,8 +15,8 @@
 --    label = function(item, i),        defaults otherwise), label names an item's header. add asks for the
 --    add = function(target, insert)}    new item some other way and calls insert(item) when it has it, or
 --                                       returns false for a new item as usual. item_buttons gives the
---    item_buttons = function(target,    buttons of an item's header, {Icon, Tooltip, OnClick}
---      item, i)
+--    item_buttons = function(target,    buttons of an item's header, {Icon, Tooltip, OnClick}. edit(change)
+--      item, i, edit)                   calls change(item) and sets the property to the list with that item
 --   {map = shape, keys = function(target)}  a table of that shape by name, keys lists the names there can be
 -- A table property without a shape is a row of Lua source.
 local Vec3 = import("goluwa/structs/vec3.lua")
@@ -272,7 +272,12 @@ local function build_list(context, spec, container, key, path, text)
 				Text = spec.label and spec.label(list[i], i) or "item",
 				Collapsed = true,
 				Children = build_children(context, item_spec, list, i, path .. "/" .. i),
-				HeaderButtons = spec.item_buttons and spec.item_buttons(context.target, list[i], i) or nil,
+				HeaderButtons = spec.item_buttons and
+					spec.item_buttons(context.target, list[i], i, function(change)
+						change(list[i])
+						context.commit(true)
+					end) or
+					nil,
 			}
 		end
 	end

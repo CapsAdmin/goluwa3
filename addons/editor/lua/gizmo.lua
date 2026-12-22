@@ -16,6 +16,7 @@ local system = import("goluwa/system.lua")
 local theme = import("lua/gizmo_theme.lua")
 local brush_editor = import("lua/brush_editor.lua")
 local bone_editor = import("lua/bone_editor.lua")
+local clip_editor = import("lua/clip_editor.lua")
 local terrain_editor = import("lua/terrain_editor.lua")
 local editor_history = import("lua/editor_history.lua")
 local gizmo = {}
@@ -724,7 +725,9 @@ local function get_target(entity)
 		return state.active_drag.target
 	end
 
-	return brush_editor.GetGizmoTarget() or bone_editor.GetGizmoTarget(entity)
+	return brush_editor.GetGizmoTarget() or
+		bone_editor.GetGizmoTarget(entity) or
+		clip_editor.GetGizmoTarget(entity)
 end
 
 local TARGET_FEATURES = {move_axes = true, rotate_arcs = true, rotate_view = true}
