@@ -858,8 +858,11 @@ local function get_vertex_glsl(layer)
 					float3 in_view_plane = p.velocity - view_basis[2] * dot(p.velocity, view_basis[2]);
 					float flat_speed = length(in_view_plane);
 					float3 streak_dir = flat_speed > 1e-4 ? in_view_plane / flat_speed : view_basis[1];
-					float streak_length = p.width + flat_speed * p.sprite.x;
-					float3 streak_center = head - streak_dir * (streak_length - p.width) * 0.5;
+					// a streak is as long as it moves in sprite.x seconds, or sprite.x meters along the way it moves
+					float streak_reach = (p.spare & 16u) != 0u ? p.sprite.x * flat_speed / max(length(p.velocity), 1e-4) : flat_speed * p.sprite.x;
+					float streak_length = p.width + streak_reach;
+					// one that is as long as it moves trails behind the particle, one with a length of its own reaches ahead of it
+					float3 streak_center = head + streak_dir * (streak_length - p.width) * ((p.spare & 16u) != 0u ? 0.5 : -0.5);
 					sprite_position = streak_center + streak_dir * sprite_along * streak_length * 0.5 + cross(view_basis[2], streak_dir) * sprite_across * p.width * 0.5;
 				} else {
 					float sprite_cos = cos(p.sprite.x);

@@ -864,7 +864,7 @@ end
 -- a particles part as a gpu particle emitter. The basics: how many, for how long, how fast and how widely they
 -- are thrown, their size, colour and alpha over their life, gravity, air resistance, spin and the sprite of their
 -- Source material. nil for one with nothing to draw. Not done: particles that follow the part, FireOnce (none are made), collision, 3D particles,
--- lengths, position spread, animated textures and brownian motion
+-- position spread, animated textures and brownian motion
 local UP_TO_FORWARD = QuatFromAxis(-math.pi / 2, Vec3(1, 0, 0))
 -- pac3 makes the particles of a part with no delay once a frame
 local FRAME = 1 / 60
@@ -890,8 +890,9 @@ local function get_particles(part)
 		Rate = rate,
 		MaxParticles = math.clamp(math.ceil(rate * life * 1.2) + math.ceil(count), 1, 16384),
 		Lifetime = {life, life},
-		-- a particle is thrown ahead of the part and as much as Spread to any side of that
-		Spread = math.min(math.deg(math.atan(spread)) * 2, 180),
+		-- a particle is thrown ahead of the part and as much as Spread to any side of that, so a small one is a
+		-- narrow cone and one well over 1 is every way
+		Spread = math.min(math.deg(math.atan(math.abs(spread))) * (1 + math.min(math.abs(spread), 1)), 180),
 		Speed = math.clamp(units.LengthToEngine(math.abs(part.Velocity or 250)), 0, 100),
 		GravityScale = math.clamp(-units.LengthToEngine(gravity.z) / 9.81, -5, 5),
 		Drag = math.clamp(part.AirResistance or 5, 0, 20),
@@ -907,6 +908,16 @@ local function get_particles(part)
 			{math.clamp(-roll, -720, 720), math.clamp(roll, -720, 720)} or
 			nil,
 	}
+
+	-- a particle with a length is a streak along the way it flies
+	local first, last = part.StartLength or 0, part.EndLength or 0
+
+	if first ~= 0 or last ~= 0 then
+		emitter.Length = {
+			math.clamp(units.LengthToEngine(math.abs(first)), 0, 100),
+			math.clamp(units.LengthToEngine(math.abs(last)), 0, 100),
+		}
+	end
 
 	if part.FireDuration and part.FireDuration > 0 then
 		emitter.Loop = false

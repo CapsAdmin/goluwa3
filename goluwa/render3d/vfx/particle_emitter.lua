@@ -192,6 +192,9 @@ particle_emitter.gpu = {
 	{"Sequence", 0, range_value(0, 4096), "Look", "range"},
 	{"Flatten", 0, ranged(0, 1), "Shape"},
 	{"Stretch", 0, ranged(0, 2), "Look"},
+	-- meters: a sprite is a streak this long along the way it moves, however fast. {first, last} goes from the
+	-- one to the other over the particle's life
+	{"Length", 0, range_value(0, 100), "Look"},
 	{"Spin", 0, range_value(-720, 720), "Look", "range"},
 	{"Collision", "none", particle_emitter.GPU_COLLISIONS, "Collision"},
 }

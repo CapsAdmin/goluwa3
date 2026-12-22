@@ -328,6 +328,8 @@ gpu.system = particles.Register{
 				{"spin_min", "float"},
 				{"spin_max", "float"},
 				{"stretch", "float"},
+				{"length_start", "float"},
+				{"length_end", "float"},
 				{"swirl", "float"},
 				{"min_speed", "float"},
 				{"flip_random", "float"},
@@ -452,6 +454,14 @@ gpu.system = particles.Register{
 			local spin_min, spin_max = particle_emitter.GetRange(emitter.Spin)
 			entry.spin_min, entry.spin_max = math.rad(spin_min), math.rad(spin_max)
 			entry.stretch = emitter.Stretch
+			local length = emitter.Length
+
+			if type(length) == "table" then
+				entry.length_start, entry.length_end = length[1], length[2]
+			else
+				entry.length_start, entry.length_end = length, length
+			end
+
 			entry.swirl = emitter.Swirl
 			entry.min_speed = emitter.MinSpeed
 			entry.flip_random = emitter.FlipRandom
@@ -563,7 +573,10 @@ gpu.system = particles.Register{
 		p.width = emitter_size_at(e, index, p, 0.0);
 		p.user.y = slot;
 		p.user.z = uint(e.uid);
-		p.sprite = e.stretch > 0.0 ? float4(e.stretch, -float(e.sprite_slot), 0.0, 1.0) : float4(r.x * 6.2831853, float(e.sprite_slot), 0.0, 1.0);
+		bool has_length = e.length_start > 0.0 || e.length_end > 0.0;
+		p.sprite = (e.stretch > 0.0 || has_length) ? float4(has_length ? e.length_start : e.stretch, -float(e.sprite_slot), 0.0, 1.0) : float4(r.x * 6.2831853, float(e.sprite_slot), 0.0, 1.0);
+
+		if (has_length) p.spare |= 16u;
 
 		if (e.flip_random > 0.0 && pcg3d_unorm(uint3(index, generation, uint(e.seed) + 86028121u)).x < e.flip_random) p.spare |= 2u;
 
@@ -585,6 +598,8 @@ gpu.system = particles.Register{
 		float3 random_a = emitter_random_a(e, index, p);
 		float3 random_b = emitter_random_b(e, index, p);
 		p.width = emitter_curve_size(slot, t, random_a.y) * p.sprite.w;
+
+		if ((p.spare & 16u) != 0u) p.sprite.x = lerp(e.length_start, e.length_end, t);
 
 		if (p.sprite.y > 0.0 && (e.spin_min != 0.0 || e.spin_max != 0.0)) {
 			p.sprite.x += lerp(e.spin_min, e.spin_max, random_a.x) * dt;
