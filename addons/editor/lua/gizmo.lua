@@ -87,6 +87,9 @@ local state = {
 	state_changed = nil,
 	last_pivot_press = -math.huge,
 	axis_signs = {x = 1, y = 1, z = 1},
+	-- the other selected entities: their boxes are drawn, and they are carried along when the gizmo's entity is
+	-- moved, turned or scaled
+	companions = {},
 }
 
 for _, name in ipairs(FEATURES) do
@@ -1363,10 +1366,66 @@ do -- drags
 			drag.target.EndDrag()
 		elseif drag and not drag.moves_pivot and is_valid_entity(drag.entity) then
 			local kind = drag.kind == "plane" and "move" or drag.kind == "box" and "scale" or drag.kind
-			editor_history.RecordTransform(kind, drag.entity, drag.history_before)
+
+			if drag.companions and drag.companions[1] then
+				-- one step in the history for all of them
+				editor_history.Begin(kind .. " " .. (#drag.companions + 1) .. " entities")
+
+				for _, companion in ipairs(drag.companions) do
+					if is_valid_entity(companion.entity) then
+						editor_history.RecordTransform(kind, companion.entity, companion.history_before)
+					end
+				end
+
+				-- last, as what the step is about
+				editor_history.RecordTransform(kind, drag.entity, drag.history_before)
+				editor_history.End()
+			else
+				editor_history.RecordTransform(kind, drag.entity, drag.history_before)
+			end
 		end
 	end
 
+	-- where each companion is relative to the dragged entity when a drag begins
+	local function capture_companions(drag)
+		drag.companions = {}
+
+		if drag.target or drag.moves_pivot then return end
+
+		local inverse = drag.entity.transform:GetWorldMatrix():GetInverse()
+
+		for _, entity in ipairs(state.companions) do
+			if
+				is_valid_entity(entity) and
+				entity ~= drag.entity and
+				entity.transform and
+				not entity.transform.Is2D
+			then
+				drag.companions[#drag.companions + 1] = {
+					entity = entity,
+					relative = entity.transform:GetWorldMatrix():GetMultiplied(inverse, Matrix44()),
+					history_before = editor_history.CaptureTransform(entity),
+				}
+			end
+		end
+	end
+
+	local function carry_companions(drag)
+		if not (drag and drag.companions and drag.companions[1]) then return end
+
+		if not is_valid_entity(drag.entity) then return end
+
+		local world = drag.entity.transform:GetWorldMatrix()
+
+		for _, companion in ipairs(drag.companions) do
+			if is_valid_entity(companion.entity) then
+				companion.entity.transform:FitWorldMatrix(companion.relative:GetMultiplied(world, Matrix44()))
+			end
+		end
+	end
+
+	gizmo.CaptureCompanions = capture_companions
+	gizmo.CarryCompanions = carry_companions
 	gizmo.EndDrag = end_drag
 
 	function gizmo.FinishDrag()
@@ -1581,6 +1640,18 @@ do -- drawing
 	function gizmo.Draw3D()
 		if state.gizmo_entity ~= nil and not state.hidden then draw_gizmo() end
 
+		for _, companion in ipairs(state.companions) do
+			if
+				companion ~= state.gizmo_entity and
+				is_valid_entity(companion) and
+				is_gizmo_entity(companion)
+			then
+				local box = get_box(companion, get_local_directions(companion))
+
+				if box then draw_box_lines(box) end
+			end
+		end
+
 		local hover = state.hover_entity
 
 		-- the selected entity already shows its box with the gizmo
@@ -1631,6 +1702,7 @@ local function handle_gizmo_mouse_input(button, press)
 			drag.history_before = editor_history.CaptureTransform(drag.entity)
 		end
 
+		gizmo.CaptureCompanions(drag)
 		state.active_drag = drag
 		state.hovered_handle = nil
 		notify_state_changed()
@@ -1646,6 +1718,7 @@ end
 local function update_hovered_handle()
 	if state.active_drag then
 		gizmo.UpdateDrag()
+		gizmo.CarryCompanions(state.active_drag)
 		return
 	end
 
@@ -1684,6 +1757,11 @@ end
 function gizmo.GetHandles()
 	local def = get_gizmo_definition(state.gizmo_entity)
 	return def and build_handles(def) or {}
+end
+
+-- the entities selected along with the gizmo's own
+function gizmo.SetCompanions(entities)
+	state.companions = entities or {}
 end
 
 -- an entity whose bounds are outlined, as the thing a click would select

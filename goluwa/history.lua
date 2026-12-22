@@ -61,12 +61,14 @@ function History:Push(entry)
 	notify(self)
 end
 
-function History:Begin(name)
+-- with a key, a group pushed right after one with the same key becomes one entry with it, as single entries do
+function History:Begin(name, key)
 	self.depth = self.depth + 1
 
 	if self.depth == 1 then
 		self.group = {}
 		self.group_name = name
+		self.group_key = key
 	end
 end
 
@@ -82,15 +84,18 @@ function History:End()
 
 	if #group == 1 then
 		group[1].Name = self.group_name
-		group[1].Key = nil
+		group[1].Key = self.group_key
 		self:Push(group[1])
 		return
 	end
 
 	self:Push{
 		Name = self.group_name,
-		-- what the last of them was about is what the group is about
-		Focus = group[#group].Focus,
+		Key = self.group_key,
+		-- what the last of them was about is what the group is about, with what the others were about beside it
+		Focus = group[#group].Focus and
+			setmetatable({group = group}, {__index = group[#group].Focus}) or
+			nil,
 		Undo = function()
 			for i = #group, 1, -1 do
 				group[i].Undo()

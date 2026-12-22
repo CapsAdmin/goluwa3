@@ -154,7 +154,11 @@ end
 
 local function find_model_path_under(entity, depth)
 	for _, child in ipairs(entity:GetChildren()) do
-		local path = get_own_model_path(child) or (depth > 1 and find_model_path_under(child, depth - 1))
+		local path = get_own_model_path(child) or
+			(
+				depth > 1 and
+				find_model_path_under(child, depth - 1)
+			)
 
 		if path then return path end
 	end
@@ -213,7 +217,13 @@ end
 
 -- components that say nothing about what an entity does that its icon or another badge does not: every
 -- animated model has an animator
-local NO_BADGE = {transform = true, network = true, visibility = true, prefab = true, animator = true}
+local NO_BADGE = {
+	transform = true,
+	network = true,
+	visibility = true,
+	prefab = true,
+	animator = true,
+}
 
 -- what else an entity has besides what its icon shows, its scripts and behaviours, as badges after its name:
 -- {Icon, Color, Items = {{Label, Component}}}, one badge per icon, none for the icon the entity already has
@@ -262,7 +272,9 @@ end
 local function describe_badge(badge)
 	local component = badge.Component
 
-	if not component or not component.IsValid or not component:IsValid() then return nil end
+	if not component or not component.IsValid or not component:IsValid() then
+		return nil
+	end
 
 	local target = component.instance or component
 
@@ -278,7 +290,9 @@ end
 local function get_hidden(node)
 	local entity = node.Entity
 
-	if not entity or not entity:IsValid() or not entity.visibility_hidden then return nil end
+	if not entity or not entity:IsValid() or not entity.visibility_hidden then
+		return nil
+	end
 
 	if entity.visibility and entity.visibility:IsSelfHidden() then return "self" end
 
@@ -286,7 +300,6 @@ local function get_hidden(node)
 end
 
 local get_entity_label
-
 local get_hidden_tooltip
 
 -- what hovering an entity's row says: what each badge is and does, then why the entity is hidden
@@ -318,16 +331,22 @@ function get_hidden_tooltip(node)
 	for _, other in ipairs{entity, unpack(entity:GetParentList())} do
 		local reason = reasons and reasons[other]
 
-		if not reason and other ~= entity and other.visibility and other.visibility:IsSelfHidden() then
+		if
+			not reason and
+			other ~= entity and
+			other.visibility and
+			other.visibility:IsSelfHidden()
+		then
 			reason = other.visibility:GetReasonsHidden()[other]
 		end
 
 		if reason then
 			lines[#lines + 1] = (
 					other == entity and
-					"hidden"
-					or
-					("hidden with " .. get_entity_label(other))
+					"hidden" or
+					(
+						"hidden with " .. get_entity_label(other)
+					)
 				) .. ": " .. (
 					reason ~= "" and
 					reason or
@@ -1085,6 +1104,36 @@ function META:GetSelectedEntity()
 	if not self._selected_entity_guid then return nil end
 
 	return objects.GetObjectByGUID(self._selected_entity_guid)
+end
+
+-- every selected entity, the one GetSelectedEntity gives first
+function META:GetSelectedEntities()
+	local entities = {}
+	local primary = self:GetSelectedEntity()
+
+	if primary and primary:IsValid() then entities[1] = primary end
+
+	for _, key in ipairs(self:GetSelectedKeys()) do
+		local entity = objects.GetObjectByGUID(key)
+
+		if entity:IsValid() and entity ~= primary and entity.component_map then
+			entities[#entities + 1] = entity
+		end
+	end
+
+	return entities
+end
+
+function META:SetSelectedEntities(entities)
+	local keys = {}
+
+	for i, entity in ipairs(entities) do
+		keys[i] = entity:GetGUID()
+	end
+
+	self._selected_entity_guid = keys[1]
+	self:SetSelectedKeys(keys)
+	return self
 end
 
 function META:GetSelectedEntityGUID()

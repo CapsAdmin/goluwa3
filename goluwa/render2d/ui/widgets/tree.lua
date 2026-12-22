@@ -4,6 +4,7 @@ local system = import("goluwa/system.lua")
 local Text = import("goluwa/render2d/ui/elements/text.lua")
 local theme = import("goluwa/render2d/ui/theme.lua")
 local render2d = import("goluwa/render2d/render2d.lua")
+local input = import("goluwa/input.lua")
 local DIMMED_ALPHA = 0.45
 local META = Panel:CreateTemplate("tree")
 META.CMP.transform = {}
@@ -25,6 +26,9 @@ META:GetSet("BoxSize", nil)
 META:GetSet("CustomPanelPosition", "before_label")
 META:GetSet("LabelGrow", nil)
 META:GetSet("ToggleOnRowClick", false)
+-- with this, a click with ctrl held adds a row to the selection or takes it out, and one with shift held selects
+-- all rows from the last one clicked to this one. The row selected last stays the one GetSelectedKey gives
+META:GetSet("MultiSelect", false)
 META:GetSet("DoubleClickTime", 0.3)
 META:GetSet("AnimationTime", 0.18)
 META:GetSet("DragThreshold", nil)
@@ -60,13 +64,23 @@ end
 
 -- whether this node is the one root that is shown as a header
 function META:is_header(node)
-	return self.FlattenSingleRoot and self._items and #self._items == 1 and self._items[1] == node
+	return self.FlattenSingleRoot and
+		self._items and
+		#self._items == 1 and
+		self._items[1] == node
 end
 
 -- what a row's guide lines are drawn from: the row's own place in the tree, or one level up when the root is
 -- a header
 function META:get_guide_meta(meta)
-	if not (self.FlattenSingleRoot and self._items and #self._items == 1) or meta.level == 0 then
+	if
+		not (
+			self.FlattenSingleRoot and
+			self._items and
+			#self._items == 1
+		) or
+		meta.level == 0
+	then
 		return meta
 	end
 
@@ -172,6 +186,8 @@ function META.OnIsNodeDimmed(node, path, key) end
 
 function META.OnSelect() end
 
+function META.OnSelectionChanged() end
+
 function META.OnToggle() end
 
 function META.OnDrop() end
@@ -216,11 +232,131 @@ function META:SetSelectedKey(key)
 	local previous_key = self._selected_key
 	self._selected_key = key
 
+	-- a row outside of what is selected becomes the only one selected
+	if self._selection and not (key and self._selection[key]) then
+		self:clear_selection_set()
+	end
+
 	if not self._ready then return self end
 
 	self:refresh_row_text(self._row_infos[previous_key])
 	self:refresh_row_text(self._row_infos[key])
 	return self
+end
+
+-- every selected key, the one GetSelectedKey gives first
+function META:GetSelectedKeys()
+	local keys = {}
+
+	if self._selected_key then keys[1] = self._selected_key end
+
+	if self._selection then
+		for _, key in ipairs(self._row_order) do
+			if self._selection[key] and key ~= self._selected_key then
+				keys[#keys + 1] = key
+			end
+		end
+	end
+
+	return keys
+end
+
+function META:SetSelectedKeys(keys)
+	self._selection = nil
+
+	if keys[2] then
+		self._selection = {}
+
+		for _, key in ipairs(keys) do
+			self._selection[key] = true
+		end
+	end
+
+	self._selected_key = keys[1]
+	self:refresh_selection()
+	return self
+end
+
+function META:clear_selection_set()
+	if not self._selection then return end
+
+	self._selection = nil
+	self:refresh_selection()
+end
+
+function META:refresh_selection()
+	if not self._ready then return end
+
+	for _, info in pairs(self._row_infos) do
+		self:refresh_row_text(info)
+	end
+end
+
+-- a click with ctrl or shift held, see MultiSelect
+function META:select_with_modifier(node, path, key, range)
+	local selection = self._selection or {}
+	self._selection = selection
+
+	if self._selected_key then selection[self._selected_key] = true end
+
+	local anchor = self._anchor_key or self._selected_key
+
+	if range and anchor and self._row_infos[anchor] then
+		for selected in pairs(selection) do
+			selection[selected] = nil
+		end
+
+		local inside = false
+
+		for _, row_key in ipairs(self._row_order) do
+			local edge = row_key == anchor or row_key == key
+			local info = self._row_infos[row_key]
+
+			if
+				(
+					edge or
+					inside
+				)
+				and
+				info and
+				not info.node.Disabled and
+				not self:is_header(info.node)
+			then
+				selection[row_key] = true
+			end
+
+			if edge then
+				if inside or anchor == key then break end
+
+				inside = true
+			end
+		end
+
+		selection[key] = true
+		self:set_selected(node, path, key)
+	elseif selection[key] and next(selection, next(selection)) ~= nil then
+		-- taken out of the selection. When it was the one selected last, another one is
+		selection[key] = nil
+
+		if key == self._selected_key then
+			for _, row_key in ipairs(self._row_order) do
+				local info = selection[row_key] and self._row_infos[row_key]
+
+				if info then
+					self:set_selected(info.node, info.path, info.key)
+
+					break
+				end
+			end
+		end
+	else
+		selection[key] = true
+		self._anchor_key = key
+		self:set_selected(node, path, key)
+	end
+
+	self:refresh_selection()
+	self.OnSelectionChanged(self:GetSelectedKeys())
 end
 
 function META:GetSelectedKey()
@@ -589,6 +725,8 @@ function META:get_key(node, path)
 end
 
 function META:is_selected(node, path, key)
+	if self._selection and self._selection[key] then return true end
+
 	return self._selected_key ~= nil and self._selected_key == key
 end
 
@@ -768,6 +906,21 @@ function META:begin_drag(row_info)
 	self._drag_state.active = false
 	self._drag_state.source_key = row_info.key
 	self._drag_state.drop_info = nil
+
+	-- with ctrl or shift held the click that follows decides what is selected, and one of several selected rows
+	-- stays one of them until then
+	if
+		self.MultiSelect and
+		(
+			input.IsControlDown() or
+			input.IsShiftDown() or
+			self._selection and
+			self._selection[row_info.key]
+		)
+	then
+		return
+	end
+
 	self:set_selected(row_info.node, row_info.path, row_info.key)
 end
 
@@ -1064,7 +1217,8 @@ function META:materialize_row(row_info)
 					return node.Tooltip(node)
 				end or
 				node.Tooltip
-			) or
+			)
+			or
 			nil,
 		transform = true,
 		layout = {
@@ -1111,7 +1265,17 @@ function META:materialize_row(row_info)
 				tree._row_click_times[key] = now
 			end
 
+			if tree.MultiSelect and (input.IsControlDown() or input.IsShiftDown()) then
+				tree:select_with_modifier(node, path, key, input.IsShiftDown())
+				return true
+			end
+
+			local had_several = tree._selection ~= nil
+			tree:clear_selection_set()
+			tree._anchor_key = key
 			tree:set_selected(node, path, key)
+
+			if had_several then tree.OnSelectionChanged(tree:GetSelectedKeys()) end
 
 			if is_double_click and tree.OnNodeDoubleClick(node, key, path) then
 				return true
@@ -1129,7 +1293,15 @@ function META:materialize_row(row_info)
 		OnRightClick = function(self)
 			if node.Disabled then return end
 
-			tree:set_selected(node, path, key)
+			-- a right click on one of several selected rows is about all of them
+			if not (tree._selection and tree._selection[key]) then
+				local had_several = tree._selection ~= nil
+				tree:clear_selection_set()
+				tree:set_selected(node, path, key)
+
+				if had_several then tree.OnSelectionChanged(tree:GetSelectedKeys()) end
+			end
+
 			return tree.OnNodeContextMenu(node, key, path, row_info, self.Owner)
 		end,
 	}(row_children)
@@ -1581,7 +1753,9 @@ do
 					theme.active:DrawIcon(
 						name,
 						self.Owner.transform:GetSize(),
-						{color = theme.active:ResolveColor(color or self.Owner.style:GetResolvedForegroundColor(), "text")}
+						{
+							color = theme.active:ResolveColor(color or self.Owner.style:GetResolvedForegroundColor(), "text"),
+						}
 					)
 					render2d.PopAlphaMultiplier()
 				end,

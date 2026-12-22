@@ -63,18 +63,29 @@ local function on_property_changed(object, var_name, _, _, info)
 	if info and info.storable then prefab.MarkDirty(object, var_name) end
 end
 
-function tools.Watch(target)
-	for i = #removers, 1, -1 do
-		removers[i]()
-		removers[i] = nil
+local function watch(target)
+	if not (target and target:IsValid() and (target.prefab_owner or target.prefab)) then
+		return
 	end
-
-	if not (target and (target.prefab_owner or target.prefab)) then return end
 
 	removers[#removers + 1] = target:AddPropertyListener(on_property_changed, "prefab_editor")
 
 	for _, component in ipairs(target.component_list) do
 		removers[#removers + 1] = component:AddPropertyListener(on_property_changed, "prefab_editor")
+	end
+end
+
+-- more is the other selected entities, edited along with the target
+function tools.Watch(target, more)
+	for i = #removers, 1, -1 do
+		removers[i]()
+		removers[i] = nil
+	end
+
+	watch(target)
+
+	for _, other in ipairs(more or {}) do
+		watch(other)
 	end
 end
 

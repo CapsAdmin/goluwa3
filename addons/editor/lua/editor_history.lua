@@ -118,8 +118,8 @@ local function remove(guid)
 	if parent:IsValid() then prefab.MarkStructureDirty(parent) end
 end
 
-function ops.Begin(name)
-	history:Begin(name)
+function ops.Begin(name, key)
+	history:Begin(name, key)
 end
 
 function ops.End()

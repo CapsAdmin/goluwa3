@@ -229,6 +229,7 @@ local function build_leaf(context, field, record, path, text, parent_spec)
 			},
 		}
 	end
+
 	return node
 end
 
@@ -273,10 +274,15 @@ local function build_list(context, spec, container, key, path, text)
 				Collapsed = true,
 				Children = build_children(context, item_spec, list, i, path .. "/" .. i),
 				HeaderButtons = spec.item_buttons and
-					spec.item_buttons(context.target, list[i], i, function(change)
-						change(list[i])
-						context.commit(true)
-					end) or
+					spec.item_buttons(
+						context.target,
+						list[i],
+						i,
+						function(change)
+							change(list[i])
+							context.commit(true)
+						end
+					) or
 					nil,
 			}
 		end
@@ -489,12 +495,38 @@ end
 -- the node of a table property without a shape: its Lua source, set when it reads as a table or as nothing
 function shape.BuildSourceNode(options)
 	local value = options.get()
+	local ok, source = true, ""
+
+	if value ~= nil then ok, source = pcall(to_lua, value) end
+
+	-- a table holding something that has no source form, such as a vector, is shown as it prints and left alone
+	if not ok then
+		local parts = {}
+
+		for key, held in pairs(value) do
+			parts[#parts + 1] = tostring(key) .. " = " .. tostring(held)
+		end
+
+		table.sort(parts)
+		return {
+			Key = options.key,
+			Text = options.text,
+			Type = "string",
+			Value = "{" .. table.concat(parts, ", ") .. "}",
+			ReadOnly = true,
+			Description = options.description,
+			OnChange = function()
+				return false
+			end,
+		}
+	end
+
 	return {
 		Key = options.key,
 		Text = options.text,
 		Type = "code",
 		CodeLanguage = "lua",
-		Value = value == nil and "" or to_lua(value),
+		Value = source,
 		Description = options.description,
 		OnChange = function(_, text)
 			text = tostring(text or "")

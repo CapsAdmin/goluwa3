@@ -1,3 +1,4 @@
+local ffi = require("ffi")
 local Rect = import("goluwa/structs/rect.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
@@ -157,6 +158,33 @@ end
 
 local function can_edit_components(entity)
 	return entity ~= Entity.World and entity ~= Panel.World and not entity:GetSingleton()
+end
+
+-- the value another entity gets when a property was changed from old to new on the first: of a value with several
+-- parts only the parts that changed are taken over, anything else is the new value whole
+local function merge_changed_parts(old_value, new_value, other_value)
+	if
+		type(old_value) ~= "cdata" or
+		type(new_value) ~= "cdata" or
+		type(other_value) ~= "cdata" or
+		not new_value.Unpack or
+		ffi.typeof(old_value) ~= ffi.typeof(new_value) or
+		ffi.typeof(other_value) ~= ffi.typeof(new_value) or
+		-- the parts of a rotation mean nothing one at a time
+		new_value.GetConjugated
+	then
+		return type(new_value) == "cdata" and new_value:Copy() or new_value
+	end
+
+	local old_parts = {old_value:Unpack()}
+	local new_parts = {new_value:Unpack()}
+	local parts = {other_value:Unpack()}
+
+	for i = 1, #new_parts do
+		if old_parts[i] ~= new_parts[i] then parts[i] = new_parts[i] end
+	end
+
+	return ffi.typeof(new_value)(unpack(parts))
 end
 
 local function rest_pose_item(h)
@@ -548,7 +576,7 @@ local function open_node_menu(node, h, in_view)
 				Text = "Cut",
 				Icon = "move",
 				OnClick = function()
-					f.cut = entity
+					h.cut_selection()
 				end,
 			} or
 			nil,
@@ -601,9 +629,25 @@ local function open_node_menu(node, h, in_view)
 				Text = "Clone",
 				Icon = "copy",
 				OnClick = function()
-					local clone = scene.Clone(entity)
-					editor_history.RecordCreate("clone " .. entity:GetName(), clone)
-					h.set_selected_target(clone)
+					local roots = h.get_selection_roots()
+
+					if not (roots[2] and list.has_value(roots, entity)) then roots = {entity} end
+
+					local clones = {}
+
+					if roots[2] then editor_history.Begin("clone " .. #roots .. " entities") end
+
+					for _, source in ipairs(roots) do
+						if source:GetRoot() == Entity.World and not scene.IsTransientEntity(source) then
+							local clone = scene.Clone(source)
+							editor_history.RecordCreate("clone " .. source:GetName(), clone)
+							clones[#clones + 1] = clone
+						end
+					end
+
+					if roots[2] then editor_history.End() end
+
+					h.set_selection(clones)
 				end,
 			} or
 			nil,
@@ -642,17 +686,11 @@ local function open_node_menu(node, h, in_view)
 				Text = "Remove",
 				Icon = "trash",
 				OnClick = function()
-					local parent = entity:GetParent()
+					local roots = h.get_selection_roots()
 
-					if parent:IsValid() then h.set_selected_target(parent) end
+					if not list.has_value(roots, entity) then roots = {entity} end
 
-					if entity:GetRoot() == Entity.World then
-						editor_history.RemoveEntity(entity)
-					else
-						entity:Remove()
-						prefab.MarkStructureDirty(parent)
-						editor_history.Barrier("a 2D panel was removed")
-					end
+					h.remove_entities(roots)
 				end,
 			} or
 			nil,
@@ -755,6 +793,229 @@ local Editor = react.Component(
 					return target
 				end
 
+				-- every selected entity, the one the gizmo and the properties are on first
+				function h.get_selection()
+					local selection = {}
+
+					for _, entity in ipairs(tree.current:GetSelectedEntities()) do
+						if entity:IsValid() then selection[#selection + 1] = entity end
+					end
+
+					return selection
+				end
+
+				-- the selected entities that are not inside another selected one: what an action on the selection
+				-- is done to, since what is inside goes along
+				function h.get_selection_roots()
+					local selection = h.get_selection()
+					local roots = {}
+
+					for _, entity in ipairs(selection) do
+						local inside = false
+
+						for _, other in ipairs(selection) do
+							if other ~= entity and entity:ContainsParent(other) then inside = true end
+						end
+
+						if not inside then roots[#roots + 1] = entity end
+					end
+
+					return roots
+				end
+
+				-- the gizmo, the prefab watch and the properties follow what is selected along with the first
+				function h.sync_selection()
+					local selection = h.get_selection()
+					local roots = h.get_selection_roots()
+					local primary = table.remove(selection, 1)
+					local companions = {}
+
+					for _, entity in ipairs(roots) do
+						if entity ~= primary and not (primary and entity:ContainsParent(primary)) then
+							companions[#companions + 1] = entity
+						end
+					end
+
+					Gizmo.SetCompanions(companions)
+					prefab_tools.Watch(primary, selection)
+					sync_properties(|n|->n + 1)
+				end
+
+				function h.set_selection(entities)
+					if not entities[1] then return h.deselect() end
+
+					h.set_selected_target(entities[1])
+					local resolved = {}
+
+					for _, entity in ipairs(entities) do
+						entity = h.resolve_target(entity)
+
+						if not list.has_value(resolved, entity) then
+							resolved[#resolved + 1] = entity
+						end
+					end
+
+					tree.current:SetSelectedEntities(resolved)
+					h.sync_selection()
+				end
+
+				-- a ctrl click on something in the view adds it to the selection or takes it out
+				function h.toggle_selected(target)
+					target = h.resolve_target(target)
+					local selection = h.get_selection()
+					local index = list.get_index(selection, target)
+
+					if index then
+						table.remove(selection, index)
+					else
+						table.insert(selection, 1, target)
+					end
+
+					h.set_selection(selection)
+				end
+
+				-- removes the entities and what is in them as one step in the history
+				function h.remove_entities(entities)
+					local editing = f.stack[#f.stack]
+					local removable = {}
+
+					for _, entity in ipairs(entities) do
+						if entity:IsValid() and can_edit_components(entity) and entity ~= editing then
+							removable[#removable + 1] = entity
+						end
+					end
+
+					if not removable[1] then return false end
+
+					local parent = removable[1]:GetParent()
+
+					if removable[2] then
+						editor_history.Begin("remove " .. #removable .. " entities")
+					end
+
+					local cleared = false
+
+					for _, entity in ipairs(removable) do
+						if entity:GetRoot() == Entity.World then
+							editor_history.RemoveEntity(entity)
+						else
+							local entity_parent = entity:GetParent()
+							entity:Remove()
+							prefab.MarkStructureDirty(entity_parent)
+							cleared = true
+						end
+					end
+
+					if removable[2] then editor_history.End() end
+
+					if cleared then editor_history.Barrier("a 2D panel was removed") end
+
+					if parent:IsValid() then
+						h.set_selected_target(parent)
+					else
+						h.deselect()
+					end
+
+					return true
+				end
+
+				-- a property edited on the first selected entity is set on the others that have it too. Of a
+				-- value with several parts (a position, a colour) only the parts that changed are, so entities
+				-- moved along one axis keep where they are on the others
+				function h.on_property_edited(target, info, old_value, new_value, set)
+					local selection = h.get_selection()
+					local primary = table.remove(selection, 1)
+
+					if not selection[1] or not primary then
+						return editor_history.RecordProperty(target, info, old_value, new_value, set)
+					end
+
+					local component_name
+
+					if target ~= primary then
+						for name, component in pairs(primary.component_map) do
+							if component == target then component_name = name end
+						end
+
+						if not component_name then
+							return editor_history.RecordProperty(target, info, old_value, new_value, set)
+						end
+					end
+
+					editor_history.Begin(
+						info.var_name .. " of " .. (#selection + 1) .. " entities",
+						"selection/" .. primary:GetGUID() .. "/" .. (component_name or "") .. "/" .. info.var_name
+					)
+
+					for _, entity in ipairs(selection) do
+						local other = component_name and entity.component_map[component_name] or
+							not component_name and
+							entity
+
+						if other then
+							local ok, before = pcall(objects.GetProperty, other, info.var_name)
+
+							if ok and before ~= nil then
+								local value = merge_changed_parts(old_value, new_value, before)
+								before = type(before) == "cdata" and before:Copy() or before
+
+								if pcall(objects.SetProperty, other, info.var_name, value) then
+									editor_history.RecordProperty(other, info, before, objects.GetProperty(other, info.var_name))
+								end
+							end
+						end
+					end
+
+					-- last, as what the step is about
+					editor_history.RecordProperty(target, info, old_value, new_value, set)
+					editor_history.End()
+				end
+
+				-- a property that is not the same on everything selected says so
+				function h.get_property_badge(object, info)
+					local badge = prefab_tools.GetPropertyBadge(object, info)
+
+					if badge then return badge end
+
+					local selection = h.get_selection()
+					local primary = table.remove(selection, 1)
+
+					if not selection[1] or not primary then return end
+
+					local component_name
+
+					if object ~= primary then
+						for name, component in pairs(primary.component_map) do
+							if component == object then component_name = name end
+						end
+
+						if not component_name then return end
+					end
+
+					local ok, value = pcall(objects.GetProperty, object, info.var_name)
+
+					if not ok then return end
+
+					for _, entity in ipairs(selection) do
+						local other = component_name and entity.component_map[component_name] or
+							not component_name and
+							entity
+						local other_ok, other_value
+
+						if other then
+							other_ok, other_value = pcall(objects.GetProperty, other, info.var_name)
+						end
+
+						if other_ok and not scene.ValuesEqual(value, other_value) then
+							return {
+								Text = "mixed",
+								Color = "neutral",
+								Tooltip = "Not the same on everything selected. Changing it here sets it on all of them",
+							}
+						end
+					end
+				end
+
 				function h.set_selected_target(target)
 					target = h.resolve_target(target)
 
@@ -772,11 +1033,10 @@ local Editor = react.Component(
 					if not f.transient and target:IsRuntime() then h.set_transient(true) end
 
 					Gizmo.EnableGizmo(target)
-					prefab_tools.Watch(target)
 					tree.current:SelectEntity(target)
 					tree.current:ExpandToEntity(target)
 					tree.current:EnsureEntityVisible(target)
-					sync_properties(|n|->n + 1)
+					h.sync_selection()
 				end
 
 				-- lets go of the selection. With a part of a brush selected (a face, an edge), that goes first
@@ -787,6 +1047,7 @@ local Editor = react.Component(
 					local parent = selected and selected:IsValid() and selected:GetParent()
 					f.select_context = parent and parent:IsValid() and parent or nil
 					Gizmo.EnableGizmo(nil)
+					Gizmo.SetCompanions(nil)
 					prefab_tools.Watch(nil)
 					tree.current:DeselectEntity()
 					property_editor.current:SetObject(nil)
@@ -993,6 +1254,24 @@ local Editor = react.Component(
 					return can_edit_components(entity) and entity ~= f.stack[#f.stack]
 				end
 
+				-- what is selected is what is cut: the first one, and with it the others that can be
+				function h.cut_selection()
+					local roots = h.get_selection_roots()
+					f.cut = nil
+					f.cut_more = nil
+
+					for _, entity in ipairs(roots) do
+						if entity:GetRoot() == Entity.World and h.can_cut(entity) then
+							if not f.cut then
+								f.cut = entity
+							else
+								f.cut_more = f.cut_more or {}
+								f.cut_more[#f.cut_more + 1] = entity
+							end
+						end
+					end
+				end
+
 				function h.can_paste(target)
 					local cut = f.cut
 
@@ -1004,7 +1283,32 @@ local Editor = react.Component(
 					return target == root or target:GetRoot() == root
 				end
 
+				-- what was cut along with the first goes to the same place, as one step in the history
 				function h.paste_into(target, owner)
+					local more = f.cut_more or {}
+					f.cut_more = nil
+
+					if not more[1] then return h.paste_one(target, owner) end
+
+					local pasted = {f.cut}
+					editor_history.Begin("move " .. (#more + 1) .. " entities")
+					h.paste_one(target, owner)
+
+					for _, entity in ipairs(more) do
+						f.cut = entity
+
+						if entity:IsValid() and h.can_paste(target) then
+							h.paste_one(target, owner)
+							pasted[#pasted + 1] = entity
+						end
+					end
+
+					f.cut = nil
+					editor_history.End()
+					h.set_selection(pasted)
+				end
+
+				function h.paste_one(target, owner)
 					if not h.can_paste(target) then return end
 
 					local entity = f.cut
@@ -1120,6 +1424,26 @@ local Editor = react.Component(
 						or
 						nil
 					h.set_selected_target(entity)
+
+					-- a step that was about several entities selects them all again
+					if focus.group then
+						local entities = {entity}
+
+						for _, entry in ipairs(focus.group) do
+							local other = entry.Focus and objects.GetObjectByGUID(entry.Focus[direction])
+
+							if
+								other and
+								other:IsValid() and
+								other.component_map and
+								not list.has_value(entities, other)
+							then
+								entities[#entities + 1] = other
+							end
+						end
+
+						if entities[2] then h.set_selection(entities) end
+					end
 				end
 
 				function h.exit_prefab_edit()
@@ -1178,9 +1502,12 @@ local Editor = react.Component(
 				function h.on_select(node, key)
 					local target = node and (node.Entity or node.Object) or objects.GetObjectByGUID(key)
 					Gizmo.EnableGizmo(target)
-					prefab_tools.Watch(target)
-					sync_properties(|n|->n + 1)
+					h.sync_selection()
 					_G.SELECTED_OBJECT = target
+				end
+
+				function h.on_selection_changed()
+					h.sync_selection()
 				end
 
 				function h.on_hover(node, key, path, row_info, hovered)
@@ -1188,7 +1515,12 @@ local Editor = react.Component(
 				end
 
 				function h.is_dimmed(node)
-					return f.cut ~= nil and node.Entity == f.cut
+					return f.cut ~= nil and
+						(
+							node.Entity == f.cut or
+							f.cut_more and
+							list.has_value(f.cut_more, node.Entity)
+						)
 				end
 
 				function h.on_double_click(node)
@@ -1540,9 +1872,13 @@ local Editor = react.Component(
 
 				local target = h.find_viewport_target(mouse_pos)
 
-				if target then
-					if target ~= tree.current:GetSelectedEntity() then h.set_selected_target(target) end
-				else
+				if target and input.IsControlDown() then
+					h.toggle_selected(target)
+				elseif target then
+					if target ~= tree.current:GetSelectedEntity() or h.get_selection()[2] then
+						h.set_selected_target(target)
+					end
+				elseif not input.IsControlDown() then
 					h.deselect()
 				end
 			end
@@ -1559,6 +1895,25 @@ local Editor = react.Component(
 				if press and key == "e" and input.IsAltDown() then
 					h.set_playing(not f.playing, true)
 					return true
+				end
+
+				-- delete removes what is selected, unless a field is being typed into
+				if press and key == "delete" and not f.playing and not Gizmo.GetStatus().active_drag then
+					local focused = objects:GetFocusedObject()
+
+					if
+						not (
+							focused:IsValid() and
+							(
+								focused.text ~= nil or
+								focused.Name == "TextEdit"
+							)
+						)
+						and
+						h.remove_entities(h.get_selection_roots())
+					then
+						return true
+					end
 				end
 
 				-- r puts the zoom back, unless it is being typed into a field
@@ -1620,7 +1975,7 @@ local Editor = react.Component(
 					local entity = tree.current:GetSelectedEntity()
 
 					if entity and entity:GetRoot() == Entity.World and h.can_cut(entity) then
-						f.cut = entity
+						h.cut_selection()
 						return true
 					end
 				end
@@ -1824,7 +2179,9 @@ local Editor = react.Component(
 							FlattenSingleRoot = true,
 							FilterCallback = h.filter,
 							layout = {GrowWidth = 1, FitHeight = true},
+							MultiSelect = true,
 							OnSelect = h.on_select,
+							OnSelectionChanged = h.on_selection_changed,
 							OnNodeHover = h.on_hover,
 							OnIsNodeDimmed = h.is_dimmed,
 							OnNodeDoubleClick = h.on_double_click,
@@ -1852,12 +2209,12 @@ local Editor = react.Component(
 					}{
 						PropertyEditor{
 							Ref = property_editor,
-							OnPropertyEdited = editor_history.RecordProperty,
+							OnPropertyEdited = h.on_property_edited,
 							CategoryOrder = COMPONENT_ORDER,
 							OnContextActions = prefab_tools.GetPropertyActions,
 							OnCategoryContextMenu = h.on_category_menu,
 							OnGetCategoryBadge = prefab_tools.GetCategoryBadge,
-							OnGetPropertyBadge = prefab_tools.GetPropertyBadge,
+							OnGetPropertyBadge = h.get_property_badge,
 							layout = {
 								GrowWidth = 1,
 								GrowHeight = 1,
