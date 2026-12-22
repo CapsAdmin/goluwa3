@@ -33,9 +33,10 @@ end
 local function get_bone_frame(component, plane)
 	local rig = get_rig(component)
 
-	if not (rig and rig.skeleton:GetBoneIndex(plane.Bone)) then return nil end
+	local w = rig and component:GetClipBoneMatrix(rig, plane.Bone)
 
-	local w = rig:GetBone(plane.Bone)
+	if not w then return nil end
+
 	return {
 		x = Vec3(w.m00, w.m01, w.m02):GetNormalized(),
 		y = Vec3(w.m10, w.m11, w.m12):GetNormalized(),

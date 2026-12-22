@@ -924,6 +924,22 @@ do
 		return out
 	end
 
+	local ATTACHMENT_BONE = Matrix44()
+
+	-- where rig has the bone a clip plane is held against, in the model's space: a bone of the skeleton or one
+	-- of its attachment points (Merasmus has a "head" point and no bone of that name). Nil without it
+	function Visual:GetClipBoneMatrix(rig, name)
+		local skeleton = rig.skeleton
+
+		if skeleton:GetBoneIndex(name) then return rig:GetBone(name) end
+
+		local attachment = skeleton.Attachments and skeleton.Attachments[name:lower()]
+
+		if not attachment then return nil end
+
+		return attachment.matrix:GetMultiplied(rig:GetBone(attachment.bone, ATTACHMENT_BONE))
+	end
+
 	-- the model's clip planes in the model's own space. A plane with a Bone is given in that bone's frame, as
 	-- {x, y, z, d, Bone = name, Scale = {x, y, z}}: it goes where rig has the bone, turned like it but not
 	-- sized with it, and Scale is the size of the node the model is on. Without a rig such planes are left out
@@ -933,8 +949,8 @@ do
 		for _, plane in ipairs(self.ClipPlanes or {}) do
 			if not plane.Bone then
 				out[#out + 1] = plane
-			elseif rig and rig.skeleton:GetBoneIndex(plane.Bone) then
-				local w = rig:GetBone(plane.Bone)
+			elseif rig and self:GetClipBoneMatrix(rig, plane.Bone) then
+				local w = self:GetClipBoneMatrix(rig, plane.Bone)
 				local x = Vec3(w.m00, w.m01, w.m02):GetNormalized()
 				local y = Vec3(w.m10, w.m11, w.m12):GetNormalized()
 				local z = Vec3(w.m20, w.m21, w.m22):GetNormalized()
