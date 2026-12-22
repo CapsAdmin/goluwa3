@@ -313,6 +313,22 @@ local function get_scale(part)
 	return Vec3(scale.x * size, scale.y * size, scale.z * size)
 end
 
+-- Garry's Mod makes a bone's scale one unit long when it is longer than 32 (ManipulateBoneScale), the size of
+-- the model counted in. Outfits lean on it: the android's thrusters are the ankles of a dropship sized 0.025
+-- with those bones sized 1010, which would be fifty metres across and is a good metre. node_scale: the size
+-- of the model's node, which the bone has on top of its own
+local function limit_bone_scale(scale, node_scale)
+	local nx = node_scale and math.abs(node_scale.x) or 1
+	local ny = node_scale and math.abs(node_scale.y) or 1
+	local nz = node_scale and math.abs(node_scale.z) or 1
+	local x, y, z = scale[1] * nx, scale[2] * ny, scale[3] * nz
+	local length = math.sqrt(x * x + y * y + z * z)
+
+	if length <= 32 or nx == 0 or ny == 0 or nz == 0 then return scale end
+
+	return {x / length / nx, y / length / ny, z / length / nz}
+end
+
 -- a clip part keeps what is in front of it (its forward axis) on its parent model, one unit past its position.
 -- the plane is in the frame the model's children live in, scaled into the model's mesh space
 -- the plane is in the frame the model's children live in, turned (for an obj) and scaled into the model's mesh space
@@ -1410,7 +1426,10 @@ local function add_bone(state, child, model_guid)
 			if i > 1 and part.MoveChildrenToOrigin then
 				scales[name] = {0, 0, 0}
 			else
-				scales[name] = {old[1] * scale.x, old[2] * scale.y, old[3] * scale.z}
+				scales[name] = limit_bone_scale(
+					{old[1] * scale.x, old[2] * scale.y, old[3] * scale.z},
+					state.node_scales[target]
+				)
 			end
 		end
 	end
