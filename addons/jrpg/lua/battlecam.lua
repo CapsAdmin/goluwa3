@@ -8,6 +8,9 @@ local camera_shots = import("lua/camera_shots.lua")
 local movesets = import("lua/movesets.lua")
 local orientation = import("goluwa/render3d/core/orientation.lua")
 local event = import("goluwa/event.lua")
+local usercmd = import("goluwa/network/usercmd.lua")
+local usable = import("lua/components/usable.lua")
+local inventory_menu = import("lua/inventory_menu.lua")
 local raycast = RENDER_3D and import("goluwa/render3d/core/raycast.lua")
 local render3d = RENDER_3D and import("goluwa/render3d/render3d.lua")
 local U = import("goluwa/static_world/units.lua").meters
@@ -69,6 +72,7 @@ local state = {
 	walking = false,
 	owner = nil,
 	look_center = nil,
+	use_captured = false,
 }
 local pivot = Vec3()
 local target_point = Vec3()
@@ -113,9 +117,44 @@ end
 local pending_target
 
 event.AddListener("KeyInput", "battlecam_target", function(key, press)
+	if key == "e" and not press then state.use_captured = false end
+
 	if not enabled or not press then return end
 
-	if key == "insert" or key == "tab" then
+	if key == "e" then
+		local owner = state.owner
+
+		if
+			camera_modes.GetActive() ~= battlecam or
+			not owner or
+			not owner:IsValid()
+			or
+			inventory_menu.IsOpen()
+		then
+			return
+		end
+
+		local player_input = owner.player_input
+
+		if
+			not player_input.mouse_trapped or
+			not player_input:IsReceivingInput()
+			or
+			owner.health:IsDead() or
+			owner.character_movement:IsSeated() or
+			owner.character_pose:IsHolding()
+		then
+			return
+		end
+
+		local target = targeting.Get()
+		local found = usable.Find(owner)
+
+		if found and (not target or found.Owner == target.Owner) then return end
+
+		pending_target = "enemy"
+		state.use_captured = target ~= nil
+	elseif key == "insert" or key == "tab" then
 		pending_target = "toggle"
 	elseif key == "home" or key == "right" then
 		pending_target = 1
@@ -270,6 +309,8 @@ function battlecam.Update(owner, eye, view_offset, aim, aim_fov, velocity, dt)
 	if pending_target then
 		if pending_target == "toggle" then
 			targeting.Toggle(owner, pivot, state.rotation)
+		elseif pending_target == "enemy" then
+			targeting.Toggle(owner, pivot, state.rotation, targeting.IsEnemy)
 		else
 			targeting.Scroll(owner, pivot, state.rotation, pending_target)
 		end
@@ -470,7 +511,13 @@ function battlecam.ApplyMovement(player_input, dt, attacking)
 end
 
 function battlecam.AdjustCommand(cmd)
-	if not (enabled and state.walking) then return end
+	if not enabled then return end
+
+	if state.use_captured then
+		cmd.buttons = bit.band(cmd.buttons, bit.bnot(usercmd.BUTTON.USE))
+	end
+
+	if not state.walking then return end
 
 	cmd.forward = math.min(math.sqrt(cmd.forward * cmd.forward + cmd.side * cmd.side), 1)
 	cmd.side = 0

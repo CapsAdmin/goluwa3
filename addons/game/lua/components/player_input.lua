@@ -275,9 +275,9 @@ function META:BuildCommand(cmd)
 		if input.IsKeyDown("f") then buttons = bit.bor(buttons, BUTTON.ATTACK3) end
 	end
 
+	cmd.buttons = buttons
 	third_person.AdjustCommand(cmd)
 	camera_modes.AdjustCommand(cmd)
-	cmd.buttons = buttons
 	cmd.scroll = self.scroll_accum
 	cmd.rotate_x = self.rotate_accum.x
 	cmd.rotate_y = self.rotate_accum.y

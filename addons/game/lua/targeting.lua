@@ -80,13 +80,22 @@ local function get_visible_offset(body, owner, from)
 	if not hit or hit.entity == body.Owner then return to_body end
 end
 
-function targeting.Find(owner, from, camera_rotation)
+function targeting.IsEnemy(body, owner)
+	local agent = body.Owner.ai_controller
+	return agent ~= nil and agent:IsHostileTo(owner)
+end
+
+function targeting.Find(owner, from, camera_rotation, filter)
 	local forward = camera_rotation:VecMul(FORWARD)
 	local right = camera_rotation:VecMul(RIGHT)
 	local found = {}
 
 	for _, body in ipairs(physics.QueryBodiesInRadius(from, MAX_DISTANCE, nearby_bodies)) do
-		local to_body = get_visible_offset(body, owner, from)
+		local to_body = (
+				not filter or
+				filter(body, owner)
+			) and
+			get_visible_offset(body, owner, from)
 
 		if to_body then
 			found[#found + 1] = {
@@ -108,8 +117,8 @@ function targeting.HasAny(owner, from)
 	return false
 end
 
-function targeting.Scroll(owner, from, camera_rotation, delta)
-	local found = targeting.Find(owner, from, camera_rotation)
+function targeting.Scroll(owner, from, camera_rotation, delta, filter)
+	local found = targeting.Find(owner, from, camera_rotation, filter)
 
 	if #found == 0 then return end
 
@@ -141,11 +150,11 @@ function targeting.Scroll(owner, from, camera_rotation, delta)
 	target = found[index].body
 end
 
-function targeting.Toggle(owner, from, camera_rotation)
+function targeting.Toggle(owner, from, camera_rotation, filter)
 	if target then
 		target = nil
 	else
-		targeting.Scroll(owner, from, camera_rotation, 0)
+		targeting.Scroll(owner, from, camera_rotation, 0, filter)
 	end
 end
 
