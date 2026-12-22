@@ -610,6 +610,9 @@ local function build_render_config(self, load_op)
 	render_config.stencil_image_view = self:GetDepthImageView()
 	render_config.clear_depth = 1.0
 	render_config.clear_stencil = 0
+	-- the pass can be paused
+	render_config.depth_store = true
+	render_config.stencil_store = true
 
 	if load_op then render_config.load_op = load_op end
 
@@ -939,6 +942,35 @@ function ImageRenderTarget:EndFrame()
 			self:RebuildFramebuffers()
 		end
 	end
+end
+
+-- the image can be read between these two, what is in it and in the depth buffer is kept. nil when it cannot be
+-- paused: with frame generation the ui is on a layer of its own without the scene, and a multisampled one is not
+-- resolved until the pass ends
+function ImageRenderTarget:PauseRendering(cmd)
+	if
+		cmd ~= self.frame_cmd or
+		not cmd.is_rendering or
+		self.ui_layer or
+		self.samples ~= "1"
+	then
+		return nil
+	end
+
+	cmd:EndRendering()
+	return self:GetImage()
+end
+
+function ImageRenderTarget:ResumeRendering(cmd)
+	local extent = self:GetExtent()
+	cmd:PipelineBarrier{
+		srcStage = "late_fragment_tests",
+		dstStage = {"early_fragment_tests", "late_fragment_tests"},
+		memoryBarrier = true,
+	}
+	cmd:BeginRendering(build_render_config(self, "load"))
+	cmd:SetViewport(0, 0, extent.width, extent.height, 0, 1)
+	cmd:SetScissor(0, 0, extent.width, extent.height)
 end
 
 function ImageRenderTarget:Capture()

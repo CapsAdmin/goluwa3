@@ -7,6 +7,7 @@ local Rect = import("goluwa/structs/rect.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
 local render = import("goluwa/render/render.lua")
 local render_stats = import("goluwa/render/stats.lua")
+local blur = import("goluwa/render/blur.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local event = import("goluwa/event.lua")
 local VertexBuffer = import("goluwa/render/vertex_buffer.lua")
@@ -46,6 +47,9 @@ local fragment_draw_constant_fields = {
 	{"color_uv_rotation", "float"},
 	{"light_color", "vec3"},
 	{"ambient_color", "vec3"},
+	-- x, y in pixels of the target and how far the point light reaches, 0 when there is none
+	{"light_position", "vec3"},
+	{"backdrop_sigma", "float"},
 }
 local fragment_shape_constant_fields = {
 	{"border_radius", "vec4"},
@@ -343,7 +347,10 @@ local rect_batch_fragment_passthrough_fields = {
 		type = "vec4",
 		format = "r32g32b32a32_sfloat",
 		fragment_values = {
+			{"shape.bevel_width", "batch_bevel_width", "in_batch_shape_state.x"},
+			{"shape.light_angle", "batch_light_angle", "in_batch_shape_state.y"},
 			{"draw.flags", {"int", "batch_flags"}, "int(round(in_batch_shape_state.z))"},
+			{"shape.light_shininess", "batch_light_shininess", "in_batch_shape_state.w"},
 		},
 	},
 	snapshot_passthrough(
@@ -680,6 +687,34 @@ end
 render2d.batch_counters = new_batch_counters()
 render2d.last_batch_counters = new_batch_counters()
 
+-- the light values that are not in the instance data: every lit rect of a segment has the same ones
+local function is_same_light(a, b)
+	return a == b or
+		(
+			a.bevel_height == b.bevel_height and
+			a.light_position[0] == b.light_position[0] and
+			a.light_position[1] == b.light_position[1] and
+			a.light_position[2] == b.light_position[2] and
+			a.light_color[0] == b.light_color[0] and
+			a.light_color[1] == b.light_color[1] and
+			a.light_color[2] == b.light_color[2] and
+			a.ambient_color[0] == b.ambient_color[0] and
+			a.ambient_color[1] == b.ambient_color[1] and
+			a.ambient_color[2] == b.ambient_color[2]
+		)
+end
+
+local function apply_segment_light(light)
+	local constants = render2d.state.render.fragment.constants
+	constants.bevel_height = light.bevel_height
+
+	for i = 0, 2 do
+		constants.light_color[i] = light.light_color[i]
+		constants.ambient_color[i] = light.ambient_color[i]
+		constants.light_position[i] = light.light_position[i]
+	end
+end
+
 local function write_rect_batch_instance(vertex, entry)
 	local state = entry.state
 	local snapshot = state.rect_state_snapshot
@@ -711,10 +746,10 @@ local function write_rect_batch_instance(vertex, entry)
 	out[2] = scale_x
 	out[3] = scale_y
 	out = vertex.batch_shape_state
-	out[0] = 0
-	out[1] = 0
+	out[0] = snapshot.bevel_width
+	out[1] = snapshot.light_angle
 	out[2] = snapshot.flags
-	out[3] = 0
+	out[3] = snapshot.light_shininess
 	local border_radius = snapshot.border_radius
 	out = vertex.batch_border_radius
 	out[0] = border_radius[0]
@@ -820,6 +855,9 @@ function render2d.FlushBatches(reason)
 
 			instance_buffer:Upload()
 			render2d.RestoreRectDrawState(first.state)
+
+			if segment.light then apply_segment_light(segment.light) end
+
 			render2d.shader_override = render2d.rect_batch_pipeline
 			sync_pipeline_state(true)
 			render2d.rect_mesh:BindInstanced(render.GetCommandBuffer(), {instance_buffer}, 0)
@@ -1040,7 +1078,14 @@ function render2d.Initialize()
 					render.target:RequiresManualGamma() and
 					1 or
 					0
-				) .. "\n" .. [[
+				) .. "\n" .. blur.GLSL .. [[
+				// what is behind the shape, from a pyramid of half the size of the target
+				float4 sample_backdrop() {
+					float2 size = float2(texture_size(TEXTURE(draw.texture_index), 0));
+					float4 color = blur_sample_sigma(TEXTURE(draw.texture_index), frag_position.xy * 0.5 / size, draw.backdrop_sigma * 0.5, size);
+					return float4(color.rgb, 1.0);
+				}
+
 				float sd_rect(float2 coords) {
 
 					float2 quad_size = shape.rect_size;
@@ -1143,7 +1188,7 @@ function render2d.Initialize()
 					float2 q = ap - b;
 					float sx = step(0.0, p.x);
 					float sy = step(0.0, p.y);
-					float rad = lerp(lerp(r.z, r.x, sx), lerp(r.w, r.y, sx), sy);
+					float rad = lerp(lerp(r.w, r.y, sx), lerp(r.z, r.x, sx), sy);
 					float e = q.x + q.y + rad;
 					float h = clamp(0.5 * (q.y - q.x + rad), 0.0, rad);
 					float seg = length(float2(q.x + h, q.y + rad - h)) * sign(e);
@@ -1376,7 +1421,7 @@ function render2d.Initialize()
 					float4 color = in_color * draw.global_color;
 
 					if (draw.texture_index >= 0) {
-						float4 tex = apply_swizzle(sample_texture(TEXTURE(draw.texture_index), uv));
+						float4 tex = FLAGS_BACKDROP != 0 ? sample_backdrop() : apply_swizzle(sample_texture(TEXTURE(draw.texture_index), uv));
 
 						if (FLAGS_LINEAR_TEXTURE != 0) {
 							#if GAMMA_BLEND
@@ -1469,6 +1514,24 @@ function render2d.Initialize()
 						lit_color += light_color * spec;
 
 						out_color.rgb *= lit_color;
+					}
+
+					// light from a point over the ui, added to what is there so that dark surfaces catch it. the slope is
+					// only at the edge, a pixel further in than the bevel has the light on its flat surface left
+					if (FLAGS_POINT_LIGHT != 0) {
+						float2 inward = float2(ddx(d), ddy(d));
+						float2 to_light = draw.light_position.xy - frag_position.xy;
+						float light_distance = length(to_light);
+						float reach = clamp(1.0 - light_distance / max(draw.light_position.z, 1e-3), 0.0, 1.0);
+
+						if (reach > 0.0) {
+							float slope = 1.0 - smoothstep(0.0, max(shape.bevel_width * get_sdf_screen_scale(), 1e-3), max(d, 0.0));
+							float facing = max(dot(inward, -to_light) / max(length(inward) * light_distance, 1e-3), 0.0);
+							float amount = slope * (0.25 + 0.75 * facing) + 0.05;
+							// for a point light this is its strength
+							amount *= reach * reach * shape.light_angle;
+							out_color.rgb += srgb_to_working(draw.light_color) * amount;
+						}
 					}
 
 					#if DUAL_SOURCE
@@ -1681,6 +1744,7 @@ function render2d.Initialize()
 
 	render2d.state.runtime.pipeline_state.dirty = true
 	import("goluwa/render2d/render2d_extensions.lua")
+	import("goluwa/render2d/backdrop.lua")
 end
 
 function render2d.ResetState()
@@ -1723,6 +1787,10 @@ function render2d.ResetState()
 	render2d.SetLightColor(1.0, 1.0, 1.0)
 	render2d.SetAmbientColor(0.3, 0.3, 0.3)
 	render2d.SetLighting(false)
+	render2d.SetPointLight(false)
+	render2d.SetBackdropMode(false)
+	render2d.SetBackdropSigma(0)
+	render2d.SetLightPosition(0, 0, 0)
 end
 
 do
@@ -1823,6 +1891,8 @@ do
 				},
 			},
 			{name = "LIGHTING"},
+			{name = "POINT_LIGHT"},
+			{name = "BACKDROP"},
 			{
 				name = "SHAPE",
 				label = "shape mode",
@@ -1892,6 +1962,8 @@ do
 	end)
 
 	define_flag_property("Lighting", "LIGHTING", bool_value_filter)
+	define_flag_property("PointLight", "POINT_LIGHT", bool_value_filter)
+	define_flag_property("BackdropMode", "BACKDROP", bool_value_filter)
 
 	define_flag_property("ShapeMode", "SHAPE", function(value)
 		if type(value) == "string" then return value end
@@ -1915,9 +1987,19 @@ do
 	define_scalar_property("BevelWidth", "bevel_width")
 	define_scalar_property("BevelHeight", "bevel_height")
 	define_scalar_property("LightAngle", "light_angle")
+	-- a shape is lit from an angle or by the point light, both values are in the same field
+	define_scalar_property("LightStrength", "light_angle")
 	define_scalar_property("LightShininess", "light_shininess")
+	define_scalar_property("BackdropSigma", "backdrop_sigma", next_batch_rect_version)
 	define_color3_property("LightColor", "light_color")
 	define_color3_property("AmbientColor", "ambient_color")
+
+	-- where the light of SetPointLight is, in the current 2d space. once for a whole target, not per shape
+	function render2d.SetLightPosition(x, y, reach)
+		local position = render2d.state.render.fragment.constants.light_position
+		position[0], position[1] = render2d.GetWorldMatrix():TransformVectorUnpacked(x, y, 0)
+		position[2] = reach or 0
+	end
 
 	function render2d.SetOutlineWidth(width)
 		render2d.state.render.fragment.constants.outline_width = width or 0
@@ -2020,6 +2102,15 @@ do
 	end
 
 	utility.MakePushPopFunction(render2d, "AlphaMultiplier", 1)
+
+	do
+		local push = render2d.PushAlphaMultiplier
+
+		-- nests, so what a faded panel draws faded itself is not brought back to full
+		function render2d.PushAlphaMultiplier(a)
+			push(a * render2d.state.render.fragment.alpha_multiplier)
+		end
+	end
 
 	function render2d.SetTexture(tex)
 		render2d.state.render.textures.texture = tex
@@ -2788,7 +2879,22 @@ do
 		return render2d.state.render.options.computed_margin
 	end
 
-	utility.MakePushPopFunction(render2d, "Margin", 1)
+	-- not MakePushPopFunction, GetMargin is never nil and popping it would leave every later shape with that margin
+	local margin_stack = {}
+	local margin_depth = 0
+
+	function render2d.PushMargin(margin)
+		margin_depth = margin_depth + 1
+		margin_stack[margin_depth] = render2d.state.render.options.margin_override or false
+		render2d.SetMargin(margin)
+	end
+
+	function render2d.PopMargin()
+		if margin_depth < 1 then error("stack underflow", 2) end
+
+		render2d.SetMargin(margin_stack[margin_depth] or nil)
+		margin_depth = margin_depth - 1
+	end
 end
 
 local compute_rect_key
@@ -2817,7 +2923,8 @@ do
 			scratch[21 + i] = snapshot.scissor[i]
 		end
 
-		return rect_key_interner:intern_scalars(scratch, 24)
+		scratch[25] = snapshot.backdrop_sigma
+		return rect_key_interner:intern_scalars(scratch, 25)
 	end
 end
 
@@ -2916,17 +3023,25 @@ local function queue_rect_draw(use_float, x, y, w, h, a, ox, oy, max_m)
 	local batch_state = render2d.state.runtime.batch.state
 	local segments = batch_state.segments
 	local segment = segments[#segments]
+	local light = (render2d.GetLighting() or render2d.GetPointLight()) and state.rect_state_snapshot or nil
 
 	if
 		segment and
 		segment.kind == "rect" and
-		segment.key_hash == render2d.state.runtime.batch.rect_key
+		segment.key_hash == render2d.state.runtime.batch.rect_key and
+		(
+			not light or
+			not segment.light or
+			is_same_light(segment.light, light)
+		)
 	then
 		segment.entries[#segment.entries + 1] = entry
+		segment.light = segment.light or light
 	else
 		segments[#segments + 1] = {
 			kind = "rect",
 			key_hash = render2d.state.runtime.batch.rect_key,
+			light = light,
 			entries = {entry},
 		}
 	end
@@ -3067,6 +3182,7 @@ event.AddListener("PostDraw", "render2d", function(dt)
 	local cmd = render.GetCommandBuffer()
 	gpu_timing.BeginScope(cmd, "render2d")
 	render2d.BindPipeline()
+	render2d.BeginBackdrops(cmd, render.target)
 	event.Call("PreDraw2D", dt)
 	-- what is drawn in 2D about the 3D world (debug shapes and labels, the handles of the editor's gizmo): over
 	-- the scene and under the hud and every window
@@ -3109,7 +3225,8 @@ end
 do
 	local saved_constants = RectDrawState()
 
-	function render2d.DrawToFramebuffer(cmd, fb, draw)
+	-- backdrop: shapes can show what is drawn behind them blurred, for a target that is opaque
+	function render2d.DrawToFramebuffer(cmd, fb, draw, backdrop)
 		local width, height = fb.width, fb.height
 		local state = render2d.state.render
 		local scissor = state.pipeline.scissor
@@ -3136,8 +3253,10 @@ do
 		render2d.SetSwizzleMode("none")
 		render2d.PushMatrix()
 		render2d.LoadIdentity()
+		local saved_backdrop = render2d.BeginBackdrops(cmd, backdrop and fb or nil)
 		draw()
 		render2d.FlushBatches("draw_to_texture")
+		render2d.EndBackdrops(saved_backdrop)
 		render2d.PopMatrix()
 		render2d.PopSwizzleMode()
 		render2d.RestoreBatchState(saved_batch)
@@ -3164,7 +3283,7 @@ function render2d.DrawToTexture(width, height, draw)
 	local cmd = render.GetCommandPool():AllocateCommandBuffer()
 	local slot = render2d.state.runtime.frame.next_rect_batch_instance_buffer_slot
 	cmd:Begin()
-	render2d.DrawToFramebuffer(cmd, fb, draw)
+	render2d.DrawToFramebuffer(cmd, fb, draw, true)
 	cmd:End()
 	render.SubmitAndWait(cmd)
 	cmd:Remove()

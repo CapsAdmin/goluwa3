@@ -1750,18 +1750,20 @@ function CommandBuffer:BlitImage(config)
 	dstSubresource.layerCount = config.dst_layer_count or 1
 	local region = vulkan.vk.VkImageBlit()
 	region.srcSubresource = srcSubresource
-	region.srcOffsets[0].x = 0
-	region.srcOffsets[0].y = 0
+	local src_x, src_y = config.src_x or 0, config.src_y or 0
+	local dst_x, dst_y = config.dst_x or 0, config.dst_y or 0
+	region.srcOffsets[0].x = src_x
+	region.srcOffsets[0].y = src_y
 	region.srcOffsets[0].z = 0
-	region.srcOffsets[1].x = config.src_width
-	region.srcOffsets[1].y = config.src_height
+	region.srcOffsets[1].x = src_x + config.src_width
+	region.srcOffsets[1].y = src_y + config.src_height
 	region.srcOffsets[1].z = config.src_depth or 1
 	region.dstSubresource = dstSubresource
-	region.dstOffsets[0].x = 0
-	region.dstOffsets[0].y = 0
+	region.dstOffsets[0].x = dst_x
+	region.dstOffsets[0].y = dst_y
 	region.dstOffsets[0].z = 0
-	region.dstOffsets[1].x = config.dst_width
-	region.dstOffsets[1].y = config.dst_height
+	region.dstOffsets[1].x = dst_x + config.dst_width
+	region.dstOffsets[1].y = dst_y + config.dst_height
 	region.dstOffsets[1].z = config.dst_depth or 1
 	vulkan.lib.vkCmdBlitImage(
 		self.ptr[0],

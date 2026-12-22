@@ -2727,7 +2727,7 @@ do
 			local color = self.SelectionColor
 			render2d.SetTexture()
 			render2d.SetColor(color.r, color.g, color.b)
-			render2d.SetAlphaMultiplier(color.a)
+			render2d.PushAlphaMultiplier(color.a)
 			render2d.PushBorderRadius(2)
 			local line, left, right, top, bottom
 			local band_count = 0
@@ -2789,7 +2789,7 @@ do
 			end
 
 			render2d.PopBorderRadius()
-			render2d.SetAlphaMultiplier(1)
+			render2d.PopAlphaMultiplier()
 
 			if self.Editable and self.select_stop then
 				self:DrawLineHighlight(self.select_stop.y)

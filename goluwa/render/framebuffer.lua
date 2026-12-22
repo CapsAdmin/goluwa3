@@ -289,6 +289,20 @@ function Framebuffer:End(cmd)
 	end
 end
 
+-- the color can be read between these two and is kept, nil when it cannot be paused
+function Framebuffer:PauseRendering(cmd)
+	if not cmd.is_rendering or self.depth_texture or self.samples ~= "1" then
+		return nil
+	end
+
+	cmd:EndRendering()
+	return self.color_texture:GetImage()
+end
+
+function Framebuffer:ResumeRendering(cmd)
+	self:Begin(cmd, "load")
+end
+
 function Framebuffer:GetAttachment(key)
 	if type(key) == "number" then return self.color_textures[key] end
 

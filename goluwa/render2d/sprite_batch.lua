@@ -23,9 +23,11 @@ end
 function META:Flush()
 	render2d.PushTexture(self.last_tex)
 	render2d.PushColor(1, 1, 1, 1)
-	render2d.PushAlphaMultiplier(1, 1, 1, 1)
+	-- the alpha multiplier is in the vertex colors already
+	local alpha_multiplier = render2d.GetAlphaMultiplier()
+	render2d.SetAlphaMultiplier(1)
 	self:Draw()
-	render2d.PopAlphaMultiplier()
+	render2d.SetAlphaMultiplier(alpha_multiplier)
 	render2d.PopColor()
 	render2d.PopTexture()
 	self.last_tex = render2d.GetTexture()

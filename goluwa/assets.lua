@@ -616,6 +616,10 @@ local RENDER_TEXTURES = {
 	"metal_frame",
 	"retro_checker",
 	"retro_noise",
+	"dot_fade",
+	"dots",
+	"motes",
+	"dial",
 }
 
 -- the generated textures render passes read by path, `textures/render/<name>.lua`

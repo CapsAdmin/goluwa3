@@ -289,16 +289,18 @@ local function build_down(storage_format, edge_define, format, edge)
 		DescriptorSetCount = DESCRIPTOR_RING,
 		StorageImages = {{Name = "out_level", Format = storage_format, Access = "writeonly"}},
 		SampledImages = {{Name = "source"}},
-		Block = {{"lod", "float"}, {"exact", "vec2"}},
+		Block = {{"origin", "vec2"}, {"exact", "vec2"}, {"lod", "float"}},
 		Write = function(self, block)
 			block.lod = self.blur_lod
 			block.exact[0] = self.blur_exact_x
 			block.exact[1] = self.blur_exact_y
+			block.origin[0] = self.blur_origin_x or 0
+			block.origin[1] = self.blur_origin_y or 0
 			return block
 		end,
 		Shader = edge_define .. store_glsl(format) .. blur.GLSL .. [[
 		void main() {
-			int2 p = int2(thread_id.xy);
+			int2 p = int2(thread_id.xy) + int2(compute.origin);
 
 			if (any((p >= image_size(out_level)))) return;
 
@@ -673,7 +675,8 @@ function Pyramid:GetCascadeTexture()
 	return self.cascade
 end
 
-function Pyramid:Downsample(cmd, first_level)
+-- with a region (x, y, w, h in source pixels) only the texels that depend on it are written
+function Pyramid:Downsample(cmd, first_level, region)
 	local pipeline = get_down_pipeline(self.format, self.edge)
 
 	for level = first_level + 1, self.levels do
@@ -683,9 +686,22 @@ function Pyramid:Downsample(cmd, first_level)
 		bind_sampled(pipeline, slot, "source", self.texture:GetView(), self.sampler)
 		bind_storage(pipeline, slot, "out_level", self:GetStorageView(level))
 		local w, h = self:GetLevelSize(level)
-		pipeline:DispatchForSize(cmd, w, h, 1, slot)
+
+		if region then
+			local scale = 2 ^ level
+			local x = math.max(math.floor(region.x / scale) - 1, 0)
+			local y = math.max(math.floor(region.y / scale) - 1, 0)
+			w = math.min(math.ceil((region.x + region.w) / scale) + 1, w) - x
+			h = math.min(math.ceil((region.y + region.h) / scale) + 1, h) - y
+			pipeline.blur_origin_x, pipeline.blur_origin_y = x, y
+		end
+
+		if w > 0 and h > 0 then pipeline:DispatchForSize(cmd, w, h, 1, slot) end
+
 		barrier(cmd)
 	end
+
+	pipeline.blur_origin_x, pipeline.blur_origin_y = 0, 0
 end
 
 function Pyramid:Build(cmd, source)
