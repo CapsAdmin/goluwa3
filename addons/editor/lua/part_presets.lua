@@ -19,11 +19,11 @@ function META:OnUpdate(dt) end
 return META:Register()
 ]]
 local builtin = {
-	part_group = {
+	["parts/group"] = {
 		info = {Label = "group", Icon = "entity", Category = "general", Order = 1},
 		entities = {{guid = "root", components = {}}},
 	},
-	part_model = {
+	["parts/model"] = {
 		info = {
 			Label = "model",
 			Icon = "cube",
@@ -33,7 +33,7 @@ local builtin = {
 		},
 		entities = {{guid = "root", components = {model = {}}}},
 	},
-	part_light = {
+	["parts/light"] = {
 		info = {Label = "light", Icon = "power", Category = "effects", Order = 1},
 		entities = {
 			{
@@ -42,7 +42,7 @@ local builtin = {
 			},
 		},
 	},
-	part_particles = {
+	["parts/particles"] = {
 		info = {Label = "particles", Icon = "palette", Category = "effects", Order = 2},
 		entities = {
 			{
@@ -65,7 +65,7 @@ local builtin = {
 			},
 		},
 	},
-	part_script = {
+	["parts/script"] = {
 		info = {Label = "script", Icon = "code", Category = "behaviour", Order = 1},
 		entities = {{guid = "root", components = {script = {Source = SCRIPT}}}},
 	},
@@ -75,6 +75,8 @@ local CATEGORY_ORDER = {general = 1, effects = 2, behaviour = 3}
 for name, data in pairs(builtin) do
 	data.info.Part = true
 	prefab.Register(name, data).builtin = true
+	-- the name it had before prefabs were in folders
+	prefab.Rename("part_" .. name:match("[^/]+$"), name)
 end
 
 -- the parts there are, as {Name, Info}, sorted by category and then by order within it

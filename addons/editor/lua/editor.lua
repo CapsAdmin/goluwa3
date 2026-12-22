@@ -185,6 +185,23 @@ local function make_menu_items(h)
 						end,
 					},
 					MenuItem{
+						Text = #prefab.GetUnsaved() > 0 and
+							("save prefabs (" .. table.concat(prefab.GetUnsaved(), ", ") .. ")") or
+							"save prefabs",
+						Icon = "save",
+						Disabled = #prefab.GetUnsaved() == 0,
+						Tooltip = "write the prefabs that were changed to their files (ctrl + s)",
+						OnClick = h.save_prefabs,
+					},
+					MenuItem{
+						Text = "revert prefabs",
+						Icon = "undo",
+						Disabled = #prefab.GetUnsaved() == 0,
+						Tooltip = "drop the changes to prefabs that are not saved",
+						OnClick = h.revert_prefabs,
+					},
+					f.document.Kind == "scene" and
+					MenuItem{
 						Text = "save scene",
 						Icon = "save",
 						OnClick = function()
@@ -223,7 +240,9 @@ local function make_menu_items(h)
 								end,
 							}
 						end,
-					},
+					} or
+					nil,
+					f.document.Kind == "scene" and
 					MenuItem{
 						Text = "load scene",
 						Icon = "folder_open",
@@ -246,7 +265,8 @@ local function make_menu_items(h)
 
 							return items
 						end,
-					},
+					} or
+					nil,
 				}
 			end,
 		},
@@ -484,6 +504,8 @@ local function open_node_menu(node, h, in_view)
 			MenuSpacer{} or
 			nil,
 			is_edit_root and
+			-- the prefab the editor was opened on is not left
+			not (f.document.GetEntity and #f.stack <= 1) and
 			MenuItem{
 				Text = "Exit prefab",
 				Icon = "arrow_left",
@@ -492,9 +514,11 @@ local function open_node_menu(node, h, in_view)
 				end,
 			} or
 			nil,
+			-- a built in prefab stays as it is: it is edited as a copy
 			not is_edit_root and
 			entity.prefab and
 			entity.prefab.definition and
+			not entity.prefab.definition.builtin and
 			MenuItem{
 				Text = "Edit prefab",
 				Icon = "layers",
@@ -667,8 +691,20 @@ local CornerButton = react.Component(
 		}
 	end
 )
+-- what the editor is opened on decides what it shows. A scene is the 3D world. A prefab is one instance of it, such
+-- as the outfit the player wears: its nodes are all there is, with no way out to the scene around it. The ui is the
+-- 2D world, to look at what is on screen
+local SCENE = {Kind = "scene", Title = "SCENE EDITOR"}
+
+local function get_document_roots(document)
+	if document.Kind == "ui" then return {Panel.World}, {[Panel.World] = "2D World"} end
+
+	return {Entity.World}, {[Entity.World] = "3D World"}
+end
+
 local Editor = react.Component(
 	|props|-> do
+		local document = props.Document or SCENE
 		local window = react.UseRef()
 		local tree = react.UseRef()
 		local tree_scroll = react.UseRef()
@@ -680,6 +716,7 @@ local Editor = react.Component(
 			nearby = false,
 			nearby_dirty = true,
 			scene_save_options = {},
+			document = document,
 		}
 		local edit_stack, set_edit_stack = react.UseState({})
 		local playing, set_playing = react.UseState(false)
@@ -714,6 +751,14 @@ local Editor = react.Component(
 
 				function h.set_selected_target(target)
 					target = h.resolve_target(target)
+
+					-- opened on a prefab, what is around it is not there to select
+					if f.document.GetEntity then
+						local base = f.stack[1]
+
+						if not base or (target ~= base and not target:ContainsParent(base)) then return end
+					end
+
 					-- what was just added to a prefab belongs to it only once that is written back, and only then is it
 					-- listed in the tree of the prefab being edited and are its edits written back too
 					prefab.Flush()
@@ -866,7 +911,7 @@ local Editor = react.Component(
 						Key = "AssetPicker",
 						PickerCategory = "prefabs",
 						OnPick = function(asset)
-							local entity = Entity.New{Name = asset.name, prefab = {Path = asset.name}}
+							local entity = Entity.New{Name = asset.name, prefab = {Path = prefab.GetAssetName(asset)}}
 							entity:SetTransient(false)
 							h.add_child_entity(entity, parent_entity, owner, asset.name)
 						end,
@@ -999,9 +1044,10 @@ local Editor = react.Component(
 						tree.current:SetRootLabels{[editing] = editing:GetName()}
 						tree.current:SetRootEntities({editing})
 					else
+						local roots, labels = get_document_roots(f.document)
 						tree.current:SetGroupByOwner(true)
-						tree.current:SetRootLabels{[Entity.World] = "3D World", [Panel.World] = "2D World"}
-						tree.current:SetRootEntities{Entity.World, Panel.World}
+						tree.current:SetRootLabels(labels)
+						tree.current:SetRootEntities(roots)
 					end
 
 					tree.current:ExpandRoots()
@@ -1016,6 +1062,10 @@ local Editor = react.Component(
 
 				function h.exit_prefab_edit()
 					local stack = {table.unpack(f.stack)}
+
+					-- the prefab the editor was opened on is not left
+					if f.document.GetEntity and #stack <= 1 then return end
+
 					local left = table.remove(stack)
 
 					if not left then return end
@@ -1132,9 +1182,32 @@ local Editor = react.Component(
 				end
 
 				function h.on_breadcrumb(index)
+					-- opened on a prefab, the first crumb is that prefab and not the scene
+					if f.document.GetEntity then index = index + 1 end
+
 					while #f.stack >= index do
 						h.exit_prefab_edit()
 					end
+				end
+
+				-- changes to prefabs are kept until they are saved: this writes them to their files
+				function h.save_prefabs()
+					prefab.Flush()
+
+					for _, name in ipairs(prefab.GetUnsaved()) do
+						prefab.Save(name)
+						logf("saved prefab %s\n", name)
+					end
+				end
+
+				function h.revert_prefabs()
+					prefab.Flush()
+
+					for _, name in ipairs(prefab.GetUnsaved()) do
+						prefab.Revert(name)
+					end
+
+					editor_history.Barrier("prefabs were reverted")
 				end
 
 				h.menu_items = make_menu_items(h)
@@ -1156,6 +1229,23 @@ local Editor = react.Component(
 					end
 
 					if #pruned ~= #stack then h.set_stack(pruned) end
+				end
+
+				-- opened on a prefab, the instance of it that is there now is what is edited: it is another when what
+				-- has it made it again
+				if f.document.GetEntity and not f.stack[1] then
+					local entity = f.document.GetEntity()
+
+					if entity and entity:IsValid() and entity.prefab and entity.prefab.definition then
+						h.set_stack({entity})
+						h.set_selected_target(entity)
+						-- it is looked at from its front, all of it in view
+						local center, radius = get_focus_bounds(entity)
+
+						if center then
+							camera.ViewFromFront(center, math.max(radius * 2.2, 2), entity.transform:GetWorldRotation())
+						end
+					end
 				end
 
 				local focused = objects:GetFocusedObject()
@@ -1427,6 +1517,11 @@ local Editor = react.Component(
 					end
 				end
 
+				if key == "s" then
+					h.save_prefabs()
+					return true
+				end
+
 				if key == "z" and not input.IsShiftDown() then
 					history:Undo()
 					return true
@@ -1523,17 +1618,20 @@ local Editor = react.Component(
 		local names = {}
 
 		if edit_stack[1] then
-			names[1] = "scene"
+			if not document.GetEntity then names[1] = "scene" end
 
-			for i, entity in ipairs(edit_stack) do
-				names[i + 1] = entity.prefab.Path
+			for _, entity in ipairs(edit_stack) do
+				names[#names + 1] = entity.prefab.Path
 			end
 		end
+
+		-- a star in the title says there are changes to prefabs that are not saved
+		local unsaved = react.UsePoll(||->prefab.GetUnsaved()[1] ~= nil)
 
 		return Window{
 			Ref = window,
 			RequestMouse = props.RequestMouse,
-			Title = "ENTITY EDITOR",
+			Title = (document.Title or "EDITOR") .. (unsaved and " *" or ""),
 			Name = "entity editor",
 			Size = size,
 			Position = Vec2(0, 0),
@@ -1584,8 +1682,8 @@ local Editor = react.Component(
 					}{
 						EntityTree{
 							Ref = tree,
-							RootEntities = {Entity.World, Panel.World},
-							RootLabels = {[Entity.World] = "3D World", [Panel.World] = "2D World"},
+							RootEntities = (get_document_roots(document)),
+							RootLabels = select(2, get_document_roots(document)),
 							SelectedKey = props.SelectedEntityGUID,
 							ShowVirtualChildren = true,
 							GroupByOwner = true,
@@ -1684,14 +1782,23 @@ local Editor = react.Component(
 		}
 	end
 )
+-- one editor at a time has the gizmo, the camera and the prefab that is edited: opening it on something else closes
+-- the one that is open
+local open
+
 return function(props)
-	return react.OpenWindow(
+	if open and open:IsValid() and open.editor_key ~= props.Key then open:Remove() end
+
+	open = react.OpenWindow(
 		props.Key,
 		Editor,
 		{
 			RequestMouse = props.RequestMouse,
 			SelectedEntityGUID = props.SelectedEntityGUID,
 			OnClose = props.OnClose,
+			Document = props.Document,
 		}
 	)
+	open.editor_key = props.Key
+	return open
 end

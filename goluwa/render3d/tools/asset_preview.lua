@@ -70,9 +70,9 @@ do
 		local source = entry.lower_path
 
 		if entry.category == "prefabs" then
-			local names = {entry.name}
+			local names = {prefab.GetAssetName(entry)}
 
-			for name in pairs(prefab.GetDependencies(entry.name)) do
+			for name in pairs(prefab.GetDependencies(prefab.GetAssetName(entry))) do
 				names[#names + 1] = name
 			end
 
@@ -553,7 +553,7 @@ local function step_prefab(state, now, budget)
 
 		if loading.model_count >= previews.MAX_LOADING then return false end
 
-		local ok, entity, visuals = pcall(previews.CreatePrefabEntity, entry.name, entry.inputs)
+		local ok, entity, visuals = pcall(previews.CreatePrefabEntity, prefab.GetAssetName(entry), entry.inputs)
 
 		if not ok then
 			fail(state, entity)

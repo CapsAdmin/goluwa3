@@ -233,7 +233,7 @@ function asset_info.Get(entry, material)
 	sections[#sections + 1] = preview_section
 
 	if entry.category == "prefabs" then
-		local ok, info = pcall(prefab.Describe, entry.name)
+		local ok, info = pcall(prefab.Describe, prefab.GetAssetName(entry))
 		local prefab_section = {title = "prefab", rows = {}}
 		local rows = prefab_section.rows
 

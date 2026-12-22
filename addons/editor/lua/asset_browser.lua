@@ -1,4 +1,5 @@
 local players = import("goluwa/network/players.lua")
+local prefab = import("goluwa/entities/prefab.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Rect = import("goluwa/structs/rect.lua")
 local Color = import("goluwa/structs/color.lua")
@@ -206,7 +207,7 @@ local function apply_material(target, entry)
 end
 
 local function place_prefab(entry)
-	local entity = prefab_tools.Place(entry.name)
+	local entity = prefab_tools.Place(prefab.GetAssetName(entry))
 	event.Call("EditorSelect", entity)
 	return entity
 end
@@ -310,6 +311,15 @@ local function activate_item(item, api)
 
 	if api.picking then return api.pick(item) end
 
+	-- a browser opened with its own actions does the first of them
+	if api.actions then
+		local first = api.actions(item, api)[1]
+
+		if first then first.OnClick() end
+
+		return
+	end
+
 	if item.category == "sounds" then
 		audio_preview.Play(get_sound_value(item))
 		return
@@ -351,6 +361,29 @@ local function open_context_menu(item, api)
 	end
 
 	local entry = item
+
+	if api.actions then
+		local items = {}
+
+		for i, action in ipairs(api.actions(entry, api)) do
+			items[i] = extra_menu_item(action)
+		end
+
+		items[#items + 1] = MenuItem{
+			Text = "Copy name",
+			Icon = "copy",
+			OnClick = function()
+				clipboard.Set(prefab.GetAssetName(entry))
+			end,
+		}
+		Panel.OpenContextMenu({
+			OnClose = function(self)
+				self:Remove()
+			end,
+		}, items)
+		return
+	end
+
 	local extra = get_extra_actions(entry)
 	Panel.OpenContextMenu(
 		{
@@ -467,7 +500,7 @@ local function open_context_menu(item, api)
 				Text = "Use as prefab of selected instance",
 				Icon = "arrow_right",
 				OnClick = function()
-					editor_history.SetProperty(get_selected_instance().prefab, "Path", entry.name)
+					editor_history.SetProperty(get_selected_instance().prefab, "Path", prefab.GetAssetName(entry))
 				end,
 			} or
 			nil,
@@ -755,10 +788,10 @@ local function ensure_children(node)
 	return true
 end
 
-local function make_root_node(category, root)
+local function make_root_node(category, root, label)
 	local node = {
 		Key = category,
-		Text = ("%s  (%d)"):format(category, root.count),
+		Text = ("%s  (%d)"):format(label or category, root.count),
 		Icon = CATEGORY_ICONS[category] or "folder",
 		Folder = root,
 		Chain = {[root] = true},
@@ -820,7 +853,7 @@ local FolderTree = react.Component(
 		local expanded = react.UseRef({})
 		local items = react.UseMemo(
 			||-> do
-				local root_node = make_root_node(props.Category, props.Root)
+				local root_node = make_root_node(props.Category, props.Root, props.RootLabel)
 				expanded.current[root_node.Key] = true
 				return {root_node}
 			end,
@@ -889,7 +922,7 @@ local Breadcrumb = react.Component(
 				layout = {FitWidth = true, FitHeight = true},
 			}{
 				Text{
-					Text = crumb == root and props.Category or crumb.name,
+					Text = crumb == root and (props.RootLabel or props.Category) or crumb.name,
 					Font = i == #chain and "body_strong S" or "body S",
 					IgnoreMouseInput = true,
 				},
@@ -956,7 +989,7 @@ local function start_detail_preview(entry)
 			Padding = 1.1,
 		}
 	elseif entry.category == "prefabs" and RENDER_3D then
-		detail.entity, detail.visuals = previews.CreatePrefabEntity(entry.name)
+		detail.entity, detail.visuals = previews.CreatePrefabEntity(prefab.GetAssetName(entry))
 		detail.owns_entity = true
 		detail.preview = ModelPreview.New{
 			Width = DETAIL_PREVIEW_SIZE,
@@ -1373,6 +1406,16 @@ local AssetDetails = react.Component(
 					update(|n|->n + 1)
 				end,
 			}
+		elseif props.Actions then
+			for i, action in ipairs(props.Actions(entry, props.Api)) do
+				actions[#actions + 1] = Button{
+					Key = "own" .. i,
+					Text = action.Text,
+					Icon = action.Icon or "arrow_right",
+					Mode = i > 1 and "outline" or nil,
+					OnClick = action.OnClick,
+				}
+			end
 		elseif entry.category == "prefabs" then
 			actions[#actions + 1] = Button{
 				Key = "place",
@@ -1398,7 +1441,7 @@ local AssetDetails = react.Component(
 					Text = "Use on selected",
 					Icon = "arrow_right",
 					Mode = "outline",
-					OnClick = ||->editor_history.SetProperty(get_selected_instance().prefab, "Path", entry.name),
+					OnClick = ||->editor_history.SetProperty(get_selected_instance().prefab, "Path", prefab.GetAssetName(entry)),
 				}
 			end
 		end
@@ -1502,7 +1545,7 @@ local function select_picked(api, value, extra)
 
 	if category == "prefabs" then
 		return select_asset("prefabs", function(entry)
-			return entry.name == extra
+			return prefab.GetAssetName(entry) == extra
 		end)
 	end
 
@@ -1557,7 +1600,10 @@ end
 
 local AssetBrowser = react.Component(
 	|props|-> do
-		local categories = react.UseMemo(||->props.PickerCategory ? {props.PickerCategory} : DEFAULT_CATEGORIES, {})
+		local categories = react.UseMemo(
+			||->props.PickerCategory ? {props.PickerCategory} : (props.Categories ?? DEFAULT_CATEGORIES),
+			{}
+		)
 		local picking = props.OnPick ~= nil
 		local api = react.UseRef({}).current
 		local window = react.UseRef()
@@ -1598,7 +1644,8 @@ local AssetBrowser = react.Component(
 		local index = react.UseMemo(||->assets.GetIndex(category), {category, refresh})
 		local root = react.UseMemo(
 			||-> do
-				local top = index.root
+				-- a browser opened on a folder has that as the top
+				local top = props.RootPath and index.folders[props.RootPath:lower()] or index.root
 
 				while #top.entries == 0 and #top.folders == 1 do
 					top = top.folders[1]
@@ -1608,7 +1655,10 @@ local AssetBrowser = react.Component(
 			end,
 			{index}
 		)
-		local folder = folder_state ?? root
+		-- the index is made again when assets come and go: the folder that was open is found in the new one by its path
+		local folder = folder_state and index.folders[folder_state.path:lower()] or root
+		-- a browser opened on a folder calls its top by that folder
+		local root_label = props.RootPath and root.name or nil
 		local items = react.UseMemo(
 			||->list_items(category, index, folder, applied_query, recursive, search.current),
 			{category, index, index.version, folder, applied_query, recursive}
@@ -1663,6 +1713,12 @@ local AssetBrowser = react.Component(
 			if props.OnPick(entry) ~= false then close() end
 		end
 		api.picking = picking
+		api.actions = props.Actions
+		-- lists what is there now, after assets were added or removed: what was selected may be gone
+		api.refresh = ||-> do
+			set_selected_item(nil)
+			set_refresh(|n|->n + 1)
+		end
 		api.pick = pick
 		api.navigate = navigate
 		api.change_category = change_category
@@ -1715,7 +1771,16 @@ local AssetBrowser = react.Component(
 
 		if selected then
 			details = ErrorBoundary{Key = selected.path, Fallback = detail_error}{
-				AssetDetails{Entry = selected, View = view, Picking = picking, OnPick = pick},
+				AssetDetails{
+					Entry = selected,
+					View = view,
+					Picking = picking,
+					OnPick = pick,
+					Actions = props.Actions,
+					Api = api,
+					-- what an action did can change what the next ones are
+					Refresh = refresh,
+				},
 			}
 		else
 			details = Column{
@@ -1739,7 +1804,7 @@ local AssetBrowser = react.Component(
 
 		return ViewerWindow{
 			Ref = window,
-			Title = picking and ("PICK " .. categories[1]:upper()) or "ASSET BROWSER",
+			Title = props.Title or picking and ("PICK " .. categories[1]:upper()) or "ASSET BROWSER",
 			Size = WINDOW_SIZE,
 			layout = {FitHeight = false, FitWidth = false},
 		}{
@@ -1842,6 +1907,7 @@ local AssetBrowser = react.Component(
 							Index = index,
 							Category = category,
 							Root = root,
+							RootLabel = root_label,
 							Folder = folder,
 							OnNavigate = navigate,
 						},
@@ -1855,7 +1921,13 @@ local AssetBrowser = react.Component(
 							ChildGap = 4,
 						},
 					}{
-						Breadcrumb{Category = category, Root = root, Folder = folder, OnNavigate = navigate},
+						Breadcrumb{
+							Category = category,
+							Root = root,
+							RootLabel = root_label,
+							Folder = folder,
+							OnNavigate = navigate,
+						},
 						Row{
 							layout = {
 								GrowWidth = 1,
@@ -1939,6 +2011,10 @@ return function(props)
 		AssetBrowser,
 		{
 			PickerCategory = props.PickerCategory,
+			Categories = props.Categories,
+			RootPath = props.RootPath,
+			Title = props.Title,
+			Actions = props.Actions,
 			SelectedPath = props.SelectedPath,
 			ComponentTarget = props.ComponentTarget,
 			OnPick = props.OnPick,

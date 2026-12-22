@@ -79,7 +79,7 @@ function tools.Watch(target)
 end
 
 function tools.Place(name)
-	local entity = Entity.New{Name = name, prefab = {Path = name}}
+	local entity = Entity.New{Name = name:match("[^/]+$"), prefab = {Path = name}}
 	entity:SetTransient(false)
 	entity.transform:SetPosition(camera.GetPosition() + camera.GetRotation():GetForward() * PLACE_DISTANCE)
 	editor_history.RecordCreate("place " .. name, entity)
