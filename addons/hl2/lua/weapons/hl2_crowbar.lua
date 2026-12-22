@@ -30,9 +30,8 @@ local META = hl2_gun.Melee(
 	objects.CreateTemplate("weapon_hl2_crowbar"),
 	{
 		Damage = 25,
-		Range = 1.5,
-		MissDelay = 0.4,
-		HitDelay = 0.5,
+		Length = 0.47,
+		Delay = 0.5,
 		SwingSounds = {"weapons/iceaxe/iceaxe_swing1.wav"},
 		HitSounds = {"weapons/crowbar/crowbar_impact1.wav", "weapons/crowbar/crowbar_impact2.wav"},
 		FleshSounds = {

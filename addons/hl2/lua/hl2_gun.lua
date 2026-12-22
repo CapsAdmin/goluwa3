@@ -1,5 +1,6 @@
 local bullets = import("lua/bullets.lua")
 local hl2 = import("lua/hl2.lua")
+local hl2_swing = import("lua/hl2_swing.lua")
 local sounds = import("lua/sounds.lua")
 local damage = import("lua/damage.lua")
 local weapon_effects = import("lua/weapon_effects.lua")
@@ -53,30 +54,47 @@ function hl2_gun.Gun(META, config)
 	return META
 end
 
+-- hits what the weapon runs into on its way down, not what is in front when the button is pressed
 function hl2_gun.Melee(META, config)
 	META:GetSet("Damage", config.Damage)
-	META:GetSet("Range", config.Range or 1.5)
 	META:GetSet("Impulse", config.Impulse or 8)
 
-	function META:OnWeaponPrimary(cmd)
+	function META:OnWeaponPrimary()
 		local character = self.Owner:GetParent()
-		local forward = cmd.aim:GetForward()
 		local pose = character.character_pose
 
-		if pose then pose:PlayAction("hl2_swing", 0.5) end
+		if pose then pose:PlayAction(hl2_swing.Action, hl2_swing.Duration) end
 
-		local hit = damage.Sweep(hl2.GetEye(character), forward * self.Range, character, 0.08)
+		sounds.EmitRandom(self.Owner, config.SwingSounds, 70)
+		self.swing = hl2_swing.Start(character, config.Length)
+		return config.Delay
+	end
 
-		if not hit then
-			sounds.EmitRandom(self.Owner, config.SwingSounds, 70)
-			return config.MissDelay
-		end
+	function META:OnWeaponThink(dt, cmd)
+		if not self.swing then return end
 
-		local force = forward * self.Impulse
-		local victim = hl2.DealHit(
+		local going = hl2_swing.Update(
+			self.swing,
+			dt,
+			cmd.aim,
+			function(hit, direction, victim)
+				self:Strike(hit, direction, victim)
+			end
+		)
+
+		if not going then self.swing = nil end
+	end
+
+	function META:OnWeaponHolster()
+		self.swing = nil
+	end
+
+	function META:Strike(hit, direction, victim)
+		local force = direction * self.Impulse
+		hl2.DealHit(
 			hit,
 			{
-				Attacker = character,
+				Attacker = self.Owner:GetParent(),
 				Inflictor = self.Owner,
 				Damage = self.Damage * self.Owner.weapon:GetDamageScale(),
 				Type = config.DamageType or "generic",
@@ -91,10 +109,6 @@ function hl2_gun.Melee(META, config)
 		weapon_effects.Hit(self.Owner, hit.point, hit.normal, force)
 		local paths = victim and config.FleshSounds or config.HitSounds
 		sounds.EmitAt(hit.point, paths[math.random(#paths)], 80, math.randomf(0.95, 1.05), nil)
-
-		if config.OnHit then config.OnHit(self, hit) end
-
-		return config.HitDelay
 	end
 
 	return META

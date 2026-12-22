@@ -30,6 +30,10 @@ The holder thinks every equipped weapon on the authority with the buttons `holde
 
 `weapon:StartReload` plays the action `weapon:GetReloadAnimation()` names (`lua/animations/reload.lua`) for as long as the reload takes; stopping a reload or putting the weapon away rewinds it.
 
+## Half-Life 2 melee
+
+The crowbar and stunstick hit what they run into on the way down, not what is in front when the button is pressed (`addons/hl2/lua/hl2_swing.lua`, used by `hl2_gun.Melee`). A path of the hand and the tip through gmod's `range_melee`, measured from the drawn character, is swept every tick on the authority (which may not pose characters), turned with the aim. Each victim is hit once a swing; anything without health stops it. A change of the swing's clip or duration needs a new path. The jrpg swords do not trace their blade: a `hit` event checks a cone and `blade_base`/`blade_tip` are for the trail.
+
 ## Bullets and effects
 
 - `bullets.Fire{...}` (`lua/bullets.lua`) traces pellets, deals damage and pushes bodies on the authority and plays effects wherever it runs, so a predicting client calls it from `OnWeaponPredictPrimary` too. Without `Weapon` (turrets, creatures) it fires from `Origin` with no muzzle flash, damage unscaled, and the effects go out as the replicated `weapon_effects.Shot`.

@@ -3,22 +3,11 @@ local commands = import("goluwa/cli/commands.lua")
 local message = import("goluwa/network/message.lua")
 local network = import("goluwa/network/network.lua")
 local weapons = import("lua/weapons.lua")
-local animations = import("lua/animations.lua")
+import("lua/hl2_swing.lua")
 local weapon_effects = import("lua/weapon_effects.lua")
 local weapon_categories = import("lua/weapon_categories.lua")
 local players = import("goluwa/network/players.lua")
 weapon_categories.Register{Name = "hl2", Icon = "pistol", Label = "HL2", Color = Color(1, 0.55, 0.1, 1)}
--- what gmod plays for the melee hold type. A body without the clip swings its aim
-animations.Register(
-	"hl2_swing",
-	{
-		Kind = "action",
-		FadeIn = 0.06,
-		Exit = 0.12,
-		Layer = {Clip = "range_melee", Keys = {{0, 0}, {1, 1, ease = "linear"}}},
-		AimKeys = {{0, 0, 0}, {0.2, 0.15, 0.7}, {0.5, -0.2, -0.45}, {1, 0, 0}},
-	}
-)
 weapon_effects.RegisterMuzzle(
 	"hl2_pistol",
 	{

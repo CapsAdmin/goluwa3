@@ -30,11 +30,10 @@ local META = hl2_gun.Melee(
 	objects.CreateTemplate("weapon_hl2_stunstick"),
 	{
 		Damage = 40,
-		Range = 1.4,
+		Length = 0.35,
 		Impulse = 6,
 		DamageType = "lightning",
-		MissDelay = 0.8,
-		HitDelay = 0.8,
+		Delay = 0.8,
 		SwingSounds = {"weapons/stunstick/stunstick_swing1.wav", "weapons/stunstick/stunstick_swing2.wav"},
 		HitSounds = {"weapons/stunstick/stunstick_impact1.wav", "weapons/stunstick/stunstick_impact2.wav"},
 		FleshSounds = {"weapons/stunstick/stunstick_fleshhit1.wav", "weapons/stunstick/stunstick_fleshhit2.wav"},
