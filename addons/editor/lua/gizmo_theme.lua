@@ -254,5 +254,5 @@ local function draw_2d()
 	texts = {}
 end
 
-event.AddListener("Draw2D", "gizmo_theme", draw_2d)
+event.AddListener("DrawDebug2D", "gizmo_theme", draw_2d)
 return theme

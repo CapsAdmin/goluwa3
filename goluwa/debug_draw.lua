@@ -676,7 +676,7 @@ event.AddListener("Draw3DForwardOverlay", "debug_draw_draw_3d_overlay", function
 	draw_shape_entries()
 end)
 
-event.AddListener("Draw2D", "debug_draw_draw_2d", function()
+event.AddListener("DrawDebug2D", "debug_draw_draw_2d", function()
 	draw_2d_entries()
 end)
 

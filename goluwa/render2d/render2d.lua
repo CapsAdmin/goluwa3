@@ -3068,6 +3068,9 @@ event.AddListener("PostDraw", "render2d", function(dt)
 	gpu_timing.BeginScope(cmd, "render2d")
 	render2d.BindPipeline()
 	event.Call("PreDraw2D", dt)
+	-- what is drawn in 2D about the 3D world (debug shapes and labels, the handles of the editor's gizmo): over
+	-- the scene and under the hud and every window
+	event.Call("DrawDebug2D", dt)
 
 	if not next(hud_hiders) then event.Call("DrawHUD", dt) end
 

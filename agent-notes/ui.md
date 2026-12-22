@@ -50,6 +50,7 @@ Every distinct (font, size, weight) is its own font object whose glyphs are rast
 ## Desktop, HUD, menus
 
 - `desktop.RegisterBackdrop` replaces the dimmed scene behind the desktop; `desktop.RegisterProgram{Content = Component}` registers a window-less react program.
+- `event.Call("DrawDebug2D", dt)` is the first 2D pass: what is drawn in 2D about the 3D world (`debug_draw` text and 2D shapes, the editor gizmo's handles and labels) goes there, so it is over the scene and under the hud and every window.
 - `event.Call("DrawHUD", dt)` draws before Draw2D and is skipped while `render2d.SetHudHidden(reason, hidden)` has any reason set.
 - Load window (`goluwa/render2d/ui/load_window.lua`) only talks to `goluwa/loaders.lua` (see animation-and-source.md).
 - Spawn menu: `addons/sandbox/lua/spawnmenu.lua` (hold `q`), model catalog in `model_catalog.lua` and `model_families.lua`. Tab hosts that fill a parent need `FitHeight = false` on every column/row between them and a `Splitter` or grid, otherwise they collapse.
