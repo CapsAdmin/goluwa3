@@ -94,6 +94,8 @@ local ARM_BONES = {
 	"forearm_l",
 	"hand_l",
 }
+local RIGHT_ARM = {"upperarm_r", "forearm_r", "hand_r"}
+local LEFT_ARM = {"upperarm_l", "forearm_l", "hand_l"}
 local native_speeds = setmetatable({}, {__mode = "k"})
 local DONOR_GET_UP = "models/kleiner"
 local ALYX_CLIP_DONORS = {male = "models/player/kleiner", female = "models/player/alyx"}
@@ -841,7 +843,9 @@ do
 	end
 
 	function META:MirrorBones(rig, armature, pose, dt)
-		local scale = character_scale.Get(pose.Owner)
+		-- the model can have a size of its own under the character (an outfit that sizes its wearer), which the
+		-- armature does not have
+		local scale = character_scale.Get(pose.Owner) * self.Owner.transform:GetScale().y
 		local holder = pose.Owner.weapon_holder
 		local right = holder and holder:GetPosedWeapon("right") or false
 		local left = holder and holder:GetPosedWeapon("left") or false
@@ -914,6 +918,16 @@ do
 		end
 
 		aim_pose.Apply(bones, pose, weapon_r, weapon_l)
+
+		-- an arm solved onto a weapon has lost what the outfit does to it. It is put back, so the weapon, which
+		-- is drawn in the hand, goes where the outfit has the hand (only what is seen: aiming is not changed)
+		if outfit_bones and weapon then
+			if weapon_r then biped.ApplyBoneOffsets(rig, bones, RIGHT_ARM, outfit_bones) end
+
+			if weapon_l or weapon_r and weapon_r:IsTwoHanded() then
+				biped.ApplyBoneOffsets(rig, bones, LEFT_ARM, outfit_bones)
+			end
+		end
 
 		if prev then
 			aim_pose.Apply(before, pose, get_weapon(self.prev_r), get_weapon(self.prev_l))
@@ -1180,8 +1194,8 @@ function META:UpdateCreatureLegs(rig, pose, dt)
 end
 
 -- puts the host's armature where the rig's bones are
-local function copy_to_armature(rig, host)
-	local scale = character_scale.Get(host)
+local function copy_to_armature(rig, host, model_scale)
+	local scale = character_scale.Get(host) * model_scale
 
 	for name in pairs(biped.SourceBones) do
 		if biped.HasBone(rig, name) then
@@ -1237,7 +1251,7 @@ function META:OnUpdate(dt)
 	end
 
 	if rest then
-		if host then copy_to_armature(rig, host) end
+		if host then copy_to_armature(rig, host, owner.transform:GetScale().y) end
 
 		return
 	end
@@ -1255,7 +1269,7 @@ function META:OnUpdate(dt)
 		ragdoll:DriveKnockout(rig, animator, dt)
 		animator:Refresh()
 
-		if host then copy_to_armature(rig, host) end
+		if host then copy_to_armature(rig, host, owner.transform:GetScale().y) end
 	end
 
 	if not (ragdoll and ragdoll.Limp) then

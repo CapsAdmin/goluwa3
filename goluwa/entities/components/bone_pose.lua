@@ -148,6 +148,30 @@ function BonePose:GetBoneScale(name)
 	return v and Vec3(v[1], v[2], v[3]) or Vec3(1, 1, 1)
 end
 
+function BonePose:GetOffsetMatrix(name)
+	local entry = self.entries[name]
+	local position = entry and is_value(entry.Position, 0) and entry.Position
+	local angles = entry and is_value(entry.Angles, 0) and entry.Angles
+	local transform = self.BoneTransforms[name]
+
+	if not (position or angles or transform) then return nil end
+
+	local matrix = Matrix44()
+
+	if position or angles then
+		if angles then
+			matrix:SetAngles(Ang3(math.rad(angles[1]), math.rad(angles[2]), math.rad(angles[3])))
+		end
+
+		if position then matrix:SetTranslation(position[1], position[2], position[3]) end
+	else
+		matrix:SetRotation(Quat(transform[4], transform[5], transform[6], transform[7]))
+		matrix:SetTranslation(transform[1], transform[2], transform[3])
+	end
+
+	return matrix
+end
+
 function BonePose:Apply(name)
 	-- a bone can be set before the component is initialized, and for a bone the model does not have
 	if not self.rig or not self.rig.bone_indices[name:lower()] then return end
@@ -161,26 +185,11 @@ function BonePose:Apply(name)
 		self.rig:SetBoneScale(name)
 	end
 
-	local position = entry and is_value(entry.Position, 0) and entry.Position
-	local angles = entry and is_value(entry.Angles, 0) and entry.Angles
-	local transform = self.BoneTransforms[name]
+	local matrix = self:GetOffsetMatrix(name)
 
-	if not (position or angles or transform) then
+	if not matrix then
 		self.rig:ClearBone(name)
 		return
-	end
-
-	local matrix = Matrix44()
-
-	if position or angles then
-		if angles then
-			matrix:SetAngles(Ang3(math.rad(angles[1]), math.rad(angles[2]), math.rad(angles[3])))
-		end
-
-		if position then matrix:SetTranslation(position[1], position[2], position[3]) end
-	else
-		matrix:SetRotation(Quat(transform[4], transform[5], transform[6], transform[7]))
-		matrix:SetTranslation(transform[1], transform[2], transform[3])
 	end
 
 	self.rig:SetBone(name, matrix, "local")
@@ -312,6 +321,13 @@ end
 -- puts one bone it moves or turns on the rig again, after something else cleared that bone (by the rig's name
 -- for it, in any case)
 function BonePose:Restore(name)
+	local own = self:FindOwnName(name)
+
+	if own then self:Apply(own) end
+end
+
+-- its name for a bone it moves or turns, by the rig's name for it in any case
+function BonePose:FindOwnName(name)
 	local lookup = self.restore_names
 
 	if not lookup or self.restore_rig ~= self.rig then
@@ -334,7 +350,13 @@ function BonePose:Restore(name)
 		lookup[name] = own
 	end
 
-	if own then self:Apply(own) end
+	return own or nil
+end
+
+-- how it moves and turns a bone in the bone's own frame, nil when it does neither
+function BonePose:GetBoneOffset(name)
+	local own = self:FindOwnName(name)
+	return own and self:GetOffsetMatrix(own) or nil
 end
 
 -- puts every bone it has changed on the rig again, after something else cleared the rig's bones

@@ -461,6 +461,81 @@ function biped.ClearBone(rig, name, bone_pose)
 	end
 end
 
+do
+	local raw = {Matrix44():Identity(), Matrix44():Identity(), Matrix44():Identity()}
+	local made = {Matrix44():Identity(), Matrix44():Identity(), Matrix44():Identity()}
+	local inverse = Matrix44():Identity()
+	local relative = Matrix44():Identity()
+	local offsets = {}
+
+	-- puts how an outfit moves and turns the bones of a chain (an arm: upper arm, forearm, hand) on top of bones
+	-- that were solved without it, as Source does to an animation: each bone is turned and moved in its own
+	-- frame and carries what is below it. The first bone keeps where it is, which the solve took from the outfit
+	function biped.ApplyBoneOffsets(rig, bones, chain, bone_pose)
+		local profile = rig_profiles.Get(rig.skeleton)
+		local any = false
+
+		for i, name in ipairs(chain) do
+			local source = profile.Bones[name]
+			offsets[i] = source and bones[name] and bone_pose:GetBoneOffset(source) or false
+			any = any or offsets[i] ~= false
+		end
+
+		if not any then return false end
+
+		for i, name in ipairs(chain) do
+			if not bones[name] then return false end
+
+			for _, field in ipairs(MATRIX_FIELDS) do
+				raw[i][field] = bones[name][field]
+			end
+
+			local frame = profile.Frames[name]
+
+			if frame then apply_fix(raw[i], frame.unfix) end
+		end
+
+		for i, name in ipairs(chain) do
+			local out = made[i]
+
+			if i == 1 then
+				for _, field in ipairs(MATRIX_FIELDS) do
+					out[field] = raw[1][field]
+				end
+			else
+				raw[i - 1]:GetInverse(inverse)
+				raw[i]:GetMultiplied(inverse, relative)
+				relative:GetMultiplied(made[i - 1], out)
+			end
+
+			local offset = offsets[i]
+
+			if offset then
+				local x, y, z = out.m30, out.m31, out.m32
+				offset:GetMultiplied(out, relative)
+
+				for _, field in ipairs(MATRIX_FIELDS) do
+					out[field] = relative[field]
+				end
+
+				if i == 1 then out.m30, out.m31, out.m32 = x, y, z end
+			end
+		end
+
+		for i, name in ipairs(chain) do
+			local frame = profile.Frames[name]
+
+			if frame then apply_fix(made[i], frame.fix) end
+
+			for _, field in ipairs(MATRIX_FIELDS) do
+				bones[name][field] = made[i][field]
+			end
+		end
+
+		return true
+	end
+end
+
 function biped.ReadBones(rig, bones)
 	for _, entry in ipairs(biped.Bones) do
 		local name, parent = entry[1], entry[2]
