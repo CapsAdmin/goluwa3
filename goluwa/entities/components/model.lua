@@ -116,16 +116,16 @@ do
 		}
 	end
 
+	-- the one row of its material, whose own rows (GetMaterialRows) are shown when it asks for them
 	local function add_material_rows(self, out)
 		if not self:HasEditableMaterial() then return out end
 
-		local rows = import("goluwa/render3d/material/config_rows.lua").Build(self, "MaterialConfig", self.GetMaterialBase)
-
-		for _, info in ipairs(rows) do
-			out[#out + 1] = info
-		end
-
+		out[#out + 1] = import("goluwa/render3d/material/config_rows.lua").BuildSummary(self, "MaterialConfig", self.MaterialOverridePath)
 		return out
+	end
+
+	function META:GetMaterialRows()
+		return import("goluwa/render3d/material/config_rows.lua").Build(self, "MaterialConfig", self.GetMaterialBase)
 	end
 
 	-- a generated model's rows for what its generator says it is made from (the options of the file's table,

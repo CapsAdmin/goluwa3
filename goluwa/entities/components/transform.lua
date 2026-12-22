@@ -86,12 +86,12 @@ local function update_temp_scale(self)
 end
 
 META:StartStorable()
-META:GetSet("Matrix", nil, {type = "table"})
+META:GetSet("Matrix", nil, {type = "table", Advanced = true})
 META:GetSet("Position", Vec3(0, 0, 0), {callback = "InvalidateMatrices"})
 META:GetSet("Rotation", Quat(0, 0, 0, 1), {callback = "InvalidateMatrices"})
 META:GetSet("Scale", Vec3(1, 1, 1), {callback = "InvalidateMatrices"})
 META:GetSet("Size", 1, {callback = "InvalidateMatrices"})
-META:GetSet("SkipRebuild", false)
+META:GetSet("SkipRebuild", false, {Advanced = true})
 META:GetSet(
 	"Attachment",
 	"root",
@@ -119,7 +119,7 @@ META:GetSet(
 -- off, the entity is placed in its parent's frame without the parent's scale: it follows the parent as it moves
 -- and turns but keeps its own size and shape. An entity turned against an unevenly scaled parent is sheared
 -- otherwise, which is how a reparent that keeps it in place in the world ends up turning this off
-META:GetSet("InheritScale", true, {callback = "InvalidateMatrices"})
+META:GetSet("InheritScale", true, {callback = "InvalidateMatrices", Advanced = true})
 META:EndStorable()
 META:GetSet("OverridePosition", nil, {callback = "InvalidateMatrices"})
 META:GetSet("OverrideRotation", nil, {callback = "InvalidateMatrices"})

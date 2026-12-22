@@ -460,7 +460,7 @@ function Material:ApplyConfig(config)
 				)
 			then
 				self["Set" .. multiplier](self, value)
-			elseif self["Set" .. key .. "Texture"] then
+			elseif self["Set" .. key .. "Texture"] and not self["Set" .. key] then
 				self["Set" .. key .. "Texture"](self, Material.ResolveTexture(value, shared))
 			elseif type(value) == "string" and key:ends_with("Texture") and self["Set" .. key] then
 				-- a picture by its path
@@ -480,6 +480,56 @@ function Material:ApplyConfig(config)
 				error("unknown material key: " .. tostring(key), 2)
 			end
 		end
+	end
+end
+
+-- how a picture is laid over a surface, as a scale (how many times it repeats), an offset and a turn in
+-- degrees about the corner of the picture: another way of reading and writing the two rows of the transform
+-- its texture coordinates go through (BaseTextureTransform for the albedo, BumpTransform for the normal map)
+for name, transform in pairs{Texture = "BaseTexture", NormalMap = "Bump"} do
+	local get_u, get_v = "Get" .. transform .. "TransformU", "Get" .. transform .. "TransformV"
+	local set_u, set_v = "Set" .. transform .. "TransformU", "Set" .. transform .. "TransformV"
+
+	local function read(self)
+		local u, v = self[get_u](self), self[get_v](self)
+		return math.sqrt(u.x * u.x + v.x * v.x),
+		math.sqrt(u.y * u.y + v.y * v.y),
+		math.atan2(v.x, u.x),
+		u.z,
+		v.z
+	end
+
+	local function write(self, sx, sy, angle, ox, oy)
+		local c, s = math.cos(angle), math.sin(angle)
+		-- the transform is only gone through by a material that says it has one
+		self.has_uv_transform = true
+		self[set_u](self, Vec4(sx * c, -sy * s, ox, 0))
+		self[set_v](self, Vec4(sx * s, sy * c, oy, 0))
+	end
+
+	Material["Get" .. name .. "Scale"] = function(self)
+		local sx, sy = read(self)
+		return Vec2(sx, sy)
+	end
+	Material["Set" .. name .. "Scale"] = function(self, scale)
+		local _, _, angle, ox, oy = read(self)
+		write(self, scale.x, scale.y, angle, ox, oy)
+	end
+	Material["Get" .. name .. "Offset"] = function(self)
+		local _, _, _, ox, oy = read(self)
+		return Vec2(ox, oy)
+	end
+	Material["Set" .. name .. "Offset"] = function(self, offset)
+		local sx, sy, angle = read(self)
+		write(self, sx, sy, angle, offset.x, offset.y)
+	end
+	Material["Get" .. name .. "Rotation"] = function(self)
+		local _, _, angle = read(self)
+		return math.deg(angle)
+	end
+	Material["Set" .. name .. "Rotation"] = function(self, degrees)
+		local sx, sy, _, ox, oy = read(self)
+		write(self, sx, sy, math.rad(degrees), ox, oy)
 	end
 end
 

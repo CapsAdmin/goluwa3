@@ -13,6 +13,11 @@ event.AddListener("EditObjectPart", "editor", function(what, options)
 	end
 end)
 
+-- the row of a material in the property panel asks for the material's own rows
+event.AddListener("EditMaterial", "editor", function(target, property)
+	import("lua/material_panel.lua")(target, property)
+end)
+
 event.AddListener("PickObject", "picker", function(what, callback, options)
 	local picker = import("lua/picker.lua")
 

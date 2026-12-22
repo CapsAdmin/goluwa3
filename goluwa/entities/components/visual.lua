@@ -724,19 +724,21 @@ end
 Visual:StartStorable()
 Visual:GetSet("Visible", true)
 Visual:GetSet("CastShadows", true)
-Visual:GetSet("ReceivesDecals", true, {callback = "InvalidateRenderEntries"})
-Visual:GetSet("RaysOnly", false)
-Visual:GetSet("ViewHidden", false)
-Visual:GetSet("InSceneBVH", true)
-Visual:GetSet("Raycast", true)
-Visual:GetSet("UseOcclusionCulling", true)
-Visual:GetSet("CullDistance", 1000000)
-Visual:GetSet("Billboard", false)
+-- Advanced: seldom changed, so whoever lists the properties can keep it out of the way while it is as it was made
+Visual:GetSet("ReceivesDecals", true, {callback = "InvalidateRenderEntries", Advanced = true})
+Visual:GetSet("RaysOnly", false, {Advanced = true})
+Visual:GetSet("ViewHidden", false, {Advanced = true})
+Visual:GetSet("InSceneBVH", true, {Advanced = true})
+Visual:GetSet("Raycast", true, {Advanced = true})
+Visual:GetSet("UseOcclusionCulling", true, {Advanced = true})
+Visual:GetSet("CullDistance", 1000000, {Advanced = true})
+Visual:GetSet("Billboard", false, {Advanced = true})
 Visual:GetSet(
 	"ClipBounds",
 	nil,
 	{
 		type = "table",
+		Advanced = true,
 		shape = {
 			fields = {
 				{keys = {1, 2, 3}, text = "Min", type = "vec3", default = {-1, -1, -1}},
@@ -745,7 +747,7 @@ Visual:GetSet(
 		},
 	}
 )
-Visual:GetSet("ClipKeepInside", false)
+Visual:GetSet("ClipKeepInside", false, {Advanced = true})
 -- {x, y, z, d} planes in the visual's local space, keeping the side the normal points to (pac3 clip parts)
 Visual:GetSet(
 	"ClipPlanes",
@@ -794,7 +796,7 @@ Visual:GetSet(
 	}
 )
 -- the model's triangles face the other way: a model mirrored by a negative scale is drawn inside out without it
-Visual:GetSet("FlipWinding", false, {callback = "OnClipPlanesChanged"})
+Visual:GetSet("FlipWinding", false, {callback = "OnClipPlanesChanged", Advanced = true})
 Visual:GetSet(
 	"Tint",
 	nil,
@@ -814,8 +816,12 @@ Visual:GetSet(
 	}
 )
 -- how old the surface looks (0 new to 1 old) for materials with Grime; nil takes the model's own age
-Visual:GetSet("Weathering", nil, {type = "number", callback = "InvalidateRenderEntries"})
-Visual:GetSet("ModelConfig", nil, {type = "table"})
+Visual:GetSet(
+	"Weathering",
+	nil,
+	{type = "number", callback = "InvalidateRenderEntries", Advanced = true}
+)
+Visual:GetSet("ModelConfig", nil, {type = "table", Advanced = true})
 Visual:GetSet("ModelPath", "", {asset = "models"})
 Visual:GetSet("Skin", 0, {callback = "InvalidateRenderEntries"})
 Visual:GetSet(
@@ -1178,10 +1184,17 @@ function Visual:LoadMaterialOverride()
 	end
 end
 
--- the material's rows, for a visual that is not a model's: a model has them itself
+-- the row of its material, for a visual that is not a model's: a model has it itself. The material's own rows
+-- are GetMaterialRows, which are shown when the row asks for them
 function Visual:GetDynamicProperties()
 	if self.Owner.model or not self:HasEditableMaterial() then return {} end
 
+	return {
+		import("goluwa/render3d/material/config_rows.lua").BuildSummary(self, "MaterialConfig", self.MaterialOverridePath),
+	}
+end
+
+function Visual:GetMaterialRows()
 	return import("goluwa/render3d/material/config_rows.lua").Build(self, "MaterialConfig", self.GetMaterialBase)
 end
 

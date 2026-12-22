@@ -85,6 +85,9 @@ function META.OnGetPropertyBadge(object, info) end
 
 function META.OnPropertyEdited(target, info, old_value, new_value, set) end
 
+-- the property infos to show for an object in place of its own, nil for its own
+function META.OnGetProperties(object) end
+
 function META.OnPropertyChangeStart() end
 
 function META.OnPropertyChangeEnd() end
@@ -386,6 +389,7 @@ function META:OnCreate()
 	META.BaseClass.OnCreate(self)
 	self:update_metrics()
 	self._collapsed_state = {}
+	self._closed_by_default = {}
 	self._quat_rows = {}
 	self._typed_rotations = {}
 	self._category_refs = {}
@@ -493,9 +497,10 @@ function META:Rebuild()
 	return self
 end
 
+-- opens every category and group, but for the groups that are made closed: those are out of the way on purpose
 function META:ExpandAll()
-	for _, category in pairs(self._category_refs) do
-		category:SetCollapsed(false)
+	for key, category in pairs(self._category_refs) do
+		if not self._closed_by_default[key] then category:SetCollapsed(false) end
 	end
 
 	return self
@@ -1144,6 +1149,8 @@ function META:build_list_panel(node, path, level, is_last)
 	local key = get_node_key(node, path)
 	local collapsed = self._collapsed_state[key]
 
+	if node.Collapsed == true then self._closed_by_default[key] = true end
+
 	if collapsed == nil then collapsed = node.Collapsed == true end
 
 	if self._filter_tokens then collapsed = false end
@@ -1318,6 +1325,8 @@ function META:build_group_panel(node, path, level, is_last)
 	local key = get_node_key(node, path)
 	local collapsed = self._collapsed_state[key]
 
+	if node.Collapsed == true then self._closed_by_default[key] = true end
+
 	if collapsed == nil then collapsed = node.Collapsed == true end
 
 	if self._filter_tokens then collapsed = false end
@@ -1365,6 +1374,8 @@ function META:build_category_panel(node, path, key)
 	if collapsed == nil then
 		collapsed = node.Collapsed == true or node.Expanded == false
 	end
+
+	if node.Collapsed == true then self._closed_by_default[key] = true end
 
 	if self._filter_tokens then collapsed = false end
 
@@ -1546,6 +1557,7 @@ do
 				Key = category_key .. "/#" .. info.category,
 				Text = info.category,
 				IsGroup = true,
+				Collapsed = info.category_collapsed == true,
 				Children = {},
 			}
 			groups[info.category] = group
@@ -1553,6 +1565,29 @@ do
 		end
 
 		group.Children[#group.Children + 1] = node
+	end
+
+	-- whether a property is what it is when its object is made
+	local function is_default_value(target, info)
+		local ok, value = pcall(objects.GetProperty, target, info.var_name)
+
+		if not ok then return false end
+
+		local default = info.default
+
+		if value == nil or default == nil then
+			return value == default or
+				type(value) == "table" and
+				not getmetatable(value)
+				and
+				next(value) == nil
+		end
+
+		if type(value) == "cdata" then return tostring(value) == tostring(default) end
+
+		if type(value) == "table" then return false end
+
+		return value == default
 	end
 
 	local function build_context_actions(editor, info, target)
@@ -1920,8 +1955,11 @@ do
 			for _, category in ipairs(categories) do
 				local children = {}
 				local groups = {}
+				local more = {}
+				-- the rows of something else of the object than its properties
+				local rows = self.OnGetProperties(category.object)
 
-				for _, info in ipairs(objects.GetStorableVariables(category.object)) do
+				for _, info in ipairs(rows and {} or objects.GetStorableVariables(category.object)) do
 					if info.Hidden then goto continue end
 
 					if
@@ -1932,12 +1970,18 @@ do
 					end
 
 					local node = build_property_node(self, category.object, category.key, category.name, info)
-					add_to_category(children, groups, category.key, info, node)
+
+					-- what is seldom changed and is as it was made is kept out of the way
+					if info.Advanced and is_default_value(category.object, info) then
+						more[#more + 1] = node
+					else
+						add_to_category(children, groups, category.key, info, node)
+					end
 
 					::continue::
 				end
 
-				for _, info in ipairs(category.object:GetDynamicProperties()) do
+				for _, info in ipairs(rows or category.object:GetDynamicProperties()) do
 					add_to_category(
 						children,
 						groups,
@@ -1945,6 +1989,16 @@ do
 						info,
 						build_property_node(self, category.object, category.key, category.name, info)
 					)
+				end
+
+				if more[1] then
+					children[#children + 1] = {
+						Key = category.key .. "/#more",
+						Text = "more",
+						IsGroup = true,
+						Collapsed = true,
+						Children = more,
+					}
 				end
 
 				local badge = self.OnGetCategoryBadge(category.object, category.name)
