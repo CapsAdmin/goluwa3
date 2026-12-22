@@ -83,6 +83,21 @@ do
 			end
 
 			source = "prefab|" .. table.concat(names, "|")
+
+			-- the same prefab with other inputs is another picture
+			if entry.inputs then
+				local keys = {}
+
+				for key in pairs(entry.inputs) do
+					keys[#keys + 1] = tostring(key)
+				end
+
+				table.sort(keys)
+
+				for _, key in ipairs(keys) do
+					source = source .. "|" .. key .. "=" .. tostring(entry.inputs[key])
+				end
+			end
 		end
 
 		local sha = crypto.SHA1(previews.CACHE_VERSION .. "|" .. previews.RENDER_SIZE .. "|" .. source)
