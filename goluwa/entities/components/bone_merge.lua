@@ -60,6 +60,7 @@ function BoneMerge:OnLateUpdate()
 		self.rig, self.source_rig = rig, source_rig
 		self.shared = {}
 		self.own = {}
+		self.sized = {}
 		local skeleton = rig.skeleton
 		local is_shared = {}
 
@@ -96,8 +97,21 @@ function BoneMerge:OnLateUpdate()
 		end
 	end
 
+	local pose = self.Owner.bone_pose
+	local sized = self.sized
+
 	for _, name in ipairs(self.shared) do
 		rig:SetBone(name, source_rig:GetBone(name, bone), "model")
+		-- a bone the other model has sized is that size here too, on top of what size it has of its own: a leg
+		-- made nothing on a body is nothing on the clothes merged onto it
+		local x, y, z = source_rig:GetBoneScale(name)
+
+		if x or sized[name] then
+			local own = pose and pose:GetBoneScale(name)
+			local ox, oy, oz = own and own.x or 1, own and own.y or 1, own and own.z or 1
+			sized[name] = x ~= nil or nil
+			rig:SetBoneScale(name, ox * (x or 1), oy * (y or 1), oz * (z or 1))
+		end
 	end
 
 	if self.Reach ~= 1 then

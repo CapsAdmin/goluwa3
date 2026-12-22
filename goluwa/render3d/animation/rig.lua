@@ -175,6 +175,17 @@ do
 		self.dirty = true
 	end
 
+	-- the size SetBoneScale gave a bone (x, y, z), or nil for one that has none
+	function Rig:GetBoneScale(name)
+		local index = get_index(self, name)
+		local overrides = self.overrides
+
+		if overrides.scale_set[index] == 0 then return nil end
+
+		local data = overrides.scale_data + index * 3
+		return data[0], data[1], data[2]
+	end
+
 	function Rig:ClearBone(name)
 		if self.held then return end
 
