@@ -3,6 +3,7 @@ local Entity = import("goluwa/entities/entity.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local Material = import("goluwa/render3d/material/material.lua")
 local Texture = import("goluwa/render/texture.lua")
+local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
@@ -212,6 +213,17 @@ function Beam.New(config)
 		self.vertex_count = vertex_count
 		self.floats = ffi.cast("float *", vertices)
 		self.primitive = visual:CreatePrimitiveEntity(polygon, self.Material, "beam_primitive")
+		-- where its vertices were the frame before, which is what tells the renderer how it moved: without it
+		-- temporal antialiasing smears a ribbon that is rewritten every frame
+		self.previous = ffi.new("float[?]", vertex_count * 3)
+		self.fresh = true
+		polygon.mesh.vertex_buffer.previous_positions = render.CreateBuffer{
+			byte_size = vertex_count * 12,
+			buffer_usage = {"storage_buffer", "shader_device_address"},
+			memory_property = {"host_visible", "host_coherent"},
+			data = self.previous,
+			label = "ribbon previous positions",
+		}
 		return self
 	end
 
@@ -298,7 +310,24 @@ do
 		local aabb = self.polygon.AABB
 		aabb.min_x, aabb.min_y, aabb.min_z = min_x, min_y, min_z
 		aabb.max_x, aabb.max_y, aabb.max_z = max_x, max_y, max_z
+		local floats, previous = self.floats, self.previous
+
+		-- a ribbon that was not drawn the frame before has not moved from anywhere
+		if self.fresh then
+			self.fresh = false
+
+			for i = 0, self.vertex_count - 1 do
+				ffi.copy(previous + i * 3, floats + i * VERTEX_FLOATS + POSITION, 12)
+			end
+		end
+
+		self.polygon.mesh.vertex_buffer.previous_positions:CopyData(previous, self.vertex_count * 12)
 		self.polygon:UpdateVertexArray(self.vertices, self.vertex_count)
+
+		for i = 0, self.vertex_count - 1 do
+			ffi.copy(previous + i * 3, floats + i * VERTEX_FLOATS + POSITION, 12)
+		end
+
 		self.primitive.visual_primitive:SetLocalAABB(aabb)
 		self.entity.visual:BuildAABB()
 	end
@@ -519,6 +548,8 @@ do
 end
 
 function Beam:SetVisible(visible)
+	if visible and not self.Visible then self.fresh = true end
+
 	self.Visible = visible
 	self.entity.visual:SetVisible(visible)
 end
