@@ -1,3 +1,4 @@
+local theme = import("goluwa/render2d/ui/theme.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local react = import("goluwa/render2d/ui/react.lua")
 local ui = import("goluwa/render2d/ui/react_ui.lua")
@@ -21,7 +22,8 @@ function kit.Page(props)
 				GrowWidth = 1,
 				FitHeight = true,
 				AlignmentX = "stretch",
-				ChildGap = "XS",
+				-- a heading is taller than its line, a dense theme needs this much too
+				ChildGap = theme.Dynamic(|active|->math.max(active:GetSize("XS"), 9)),
 			},
 		}{
 			ui.Text{Key = "title", Text = props.Title, Font = "heading XL", IgnoreMouseInput = true},

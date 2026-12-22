@@ -157,10 +157,10 @@ return {
 						)
 					),
 					kit.Labeled(
-						"IconSize = S, M, L, XL, XXL",
+						"IconSize = small_icon, header_icon, icon, XXL",
 						kit.Group(
 							list.map(
-								{"S", "M", "L", "XL", "XXL"},
+								{"small_icon", "header_icon", "icon", "XXL"},
 								|size|->ui.IconButton{Key = size, Icon = icons.arrow, IconSize = size}
 							)
 						)

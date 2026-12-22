@@ -68,12 +68,13 @@ return {
 					ui.Window{
 						Key = "confirm",
 						Title = "CONFIRM",
+						Ornament = "dial",
 						Size = CONFIRM_SIZE,
 						Position = confirm,
 						OnClose = ||->set_confirm(nil),
 					}{
 						ui.Text{
-							Text = "OnClose receives the window. Remove it, hide it or ask for confirmation.",
+							Text = "OnClose receives the window. Remove it, hide it or ask for confirmation. Ornament = \"dial\" makes a window stand out in themes that have one.",
 							Wrap = true,
 							IgnoreMouseInput = true,
 							layout = {GrowWidth = 1},
