@@ -776,6 +776,7 @@ Visual:GetSet(
 									item[i] = -(item[i] or 0)
 								end
 							end)
+
 							return true
 						end,
 					},
@@ -852,6 +853,21 @@ function Visual:SnapToGround()
 
 	local transform = self.Owner.transform
 	transform:SetPosition(transform:GetPosition() - Vec3(0, min_y - self.GroundHeight, 0))
+end
+
+do
+	local FROM_MODEL = {
+		ModelPath = true,
+		ModelConfig = true,
+		Tint = true,
+		MaterialOverridePath = true,
+		Visible = true,
+	}
+
+	-- what the model component of its entity sets is edited there
+	function Visual:IsPropertyHidden(name)
+		return FROM_MODEL[name] and self.Owner.model ~= nil
+	end
 end
 
 function Visual:Initialize()
@@ -1505,7 +1521,8 @@ function Visual:SetModelPath(path)
 				return
 			end
 
-			local source = clip_sources and {mesh = mesh, data = data, skinned = mesh.Skin and true or false}
+			local source = clip_sources and
+				{mesh = mesh, data = data, skinned = mesh.Skin and true or false}
 
 			if source then clip_sources[#clip_sources + 1] = source end
 

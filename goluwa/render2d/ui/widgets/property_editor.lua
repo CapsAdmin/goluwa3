@@ -1924,6 +1924,13 @@ do
 				for _, info in ipairs(objects.GetStorableVariables(category.object)) do
 					if info.Hidden then goto continue end
 
+					if
+						category.object.IsPropertyHidden and
+						category.object:IsPropertyHidden(info.var_name)
+					then
+						goto continue
+					end
+
 					local node = build_property_node(self, category.object, category.key, category.name, info)
 					add_to_category(children, groups, category.key, info, node)
 

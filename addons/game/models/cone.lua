@@ -1,8 +1,13 @@
 local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
-
 return {
 	name = "cone",
 	kind = "procedural_model",
+	-- what it is made from, for whoever edits it
+	options = {
+		{key = "radius", type = "number", default = 0.5, min = 0},
+		{key = "height", type = "number", default = 1, min = 0},
+		{key = "segments", type = "integer", default = 24, min = 3},
+	},
 	create_primitives = function(options)
 		local radius, half = options.radius or 0.5, (options.height or 1) / 2
 		local segments = options.segments or 24
