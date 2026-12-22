@@ -205,6 +205,29 @@ function outfit.GetFreeName(base)
 	return name
 end
 
+-- the player's own copy of an outfit that is not theirs: the newest one made of it, or a new one. What an outfit
+-- that cannot be changed is edited as
+function outfit.GetEditable(name)
+	if outfit.IsCustom(name) then return name end
+
+	local found, found_time
+
+	for _, entry in ipairs(
+		assets.Enumerate("prefabs", {prefix = "prefabs/" .. outfit.CustomFolder, recursive = true})
+	) do
+		local custom = prefab.GetAssetName(entry)
+		local ok, definition = pcall(prefab.Get, custom)
+
+		if ok and definition.info.Base == name then
+			local time = vfs.GetLastModified(prefab.GetPath(custom)) or 0
+
+			if not found or time > found_time then found, found_time = custom, time end
+		end
+	end
+
+	return found or outfit.Copy(name)
+end
+
 -- makes a saved copy of an outfit among the player's own, which is one they can change, and returns its name
 function outfit.Copy(name, new_name)
 	local source = prefab.Get(name)

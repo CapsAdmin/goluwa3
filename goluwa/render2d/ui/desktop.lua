@@ -62,8 +62,31 @@ function desktop.RegisterProgram(program)
 	event.Call("DesktopChanged")
 end
 
+-- in the order they were registered, a program with After right after the one of that name
 function desktop.GetPrograms()
-	return list.map(order, |name|->programs[name])
+	local names = {}
+
+	for _, name in ipairs(order) do
+		if not (programs[name].After and programs[programs[name].After]) then
+			names[#names + 1] = name
+		end
+	end
+
+	for _, name in ipairs(order) do
+		local after = programs[name].After
+
+		if after and programs[after] then
+			local index = list.get_index(names, after) or #names
+			-- several after the same one keep the order they were registered in
+			while programs[names[index + 1]] and programs[names[index + 1]].After == after do
+				index = index + 1
+			end
+
+			table.insert(names, index + 1, name)
+		end
+	end
+
+	return list.map(names, |name|->programs[name])
 end
 
 function desktop.RegisterMenu(menu)
@@ -326,7 +349,7 @@ local DesktopView = react.Component(
 			},
 			ui.Row{layout = {ChildGap = "S", Padding = "M"}}{
 				list.map(
-					list.filter(order, |name|->not programs[name].NoButton),
+					list.filter(list.map(desktop.GetPrograms(), |program|->program.Name), |name|->not programs[name].NoButton),
 					|name|->ui.Button{
 						Key = name,
 						Text = name,

@@ -1,51 +1,83 @@
 local desktop = import("goluwa/render2d/ui/desktop.lua")
 local prefab = import("goluwa/entities/prefab.lua")
+local assets = import("goluwa/assets.lua")
 local players = import("goluwa/network/players.lua")
 local outfit = import("lua/outfit.lua")
 local outfit_source = import("lua/outfit_source.lua")
 
--- the names under the outfits folder as menu entries, a folder a sub menu
+-- every outfit there is as menu entries, a folder a sub menu with the folders in it as sub menus of their own. The
+-- ones that are only listed, such as a pac3 outfit that was never worn, are among them
 local function get_load_items(pick)
-	local folders, order, items = {}, {}, {}
+	local names = {}
 	outfit_source.Register()
 
-	for _, name in ipairs(prefab.GetNames()) do
+	for name in pairs(prefab.definitions) do
+		names[name] = true
+	end
+
+	for _, entry in ipairs(assets.Enumerate("prefabs", {prefix = "prefabs/" .. outfit.Folder, recursive = true})) do
+		names[prefab.GetAssetName(entry)] = true
+	end
+
+	local root = {folders = {}, order = {}, entries = {}}
+
+	for name in pairs(names) do
 		if name:sub(1, #outfit.Folder) == outfit.Folder then
+			local folder = root
 			local rest = name:sub(#outfit.Folder + 1)
-			local folder, leaf = rest:match("^([^/]+)/(.+)$")
-			local entry = {
-				Text = leaf or rest,
+
+			for part in rest:gmatch("([^/]+)/") do
+				if not folder.folders[part] then
+					folder.folders[part] = {folders = {}, order = {}, entries = {}}
+					folder.order[#folder.order + 1] = part
+				end
+
+				folder = folder.folders[part]
+			end
+
+			folder.entries[#folder.entries + 1] = {
+				Text = rest:match("[^/]+$"),
 				Icon = "user",
 				OnClick = function()
 					pick(name)
 				end,
 			}
-
-			if folder then
-				if not folders[folder] then
-					folders[folder] = {}
-					order[#order + 1] = folder
-				end
-
-				table.insert(folders[folder], entry)
-			else
-				items[#items + 1] = entry
-			end
 		end
 	end
 
-	-- the player's own first
-	table.sort(order, function(a, b)
-		if (a == "custom") ~= (b == "custom") then return a == "custom" end
+	local function to_items(folder, top)
+		local items = {}
 
-		return a < b
-	end)
+		-- the player's own first
+		table.sort(folder.order, function(a, b)
+			if top and (a == "custom") ~= (b == "custom") then return a == "custom" end
 
-	for i, folder in ipairs(order) do
-		table.insert(items, i, {Text = folder, Icon = "folder", Items = folders[folder]})
+			return a:lower() < b:lower()
+		end)
+
+		table.sort(folder.entries, function(a, b)
+			return a.Text:lower() < b.Text:lower()
+		end)
+
+		for _, name in ipairs(folder.order) do
+			local child = folder.folders[name]
+			items[#items + 1] = {
+				Text = name,
+				Icon = "folder",
+				Items = function()
+					return to_items(child)
+				end,
+			}
+		end
+
+		for _, entry in ipairs(folder.entries) do
+			items[#items + 1] = entry
+		end
+
+		return items
 	end
 
-	return items
+	return to_items(root, true)
 end
 
 -- what FILE has for the outfit that is worn and edited
@@ -173,10 +205,11 @@ desktop.RegisterProgram{
 		}
 	end,
 }
--- the editor opened on the outfit the player wears, with nothing of the scene around it. One that is built in is
--- edited as a copy
+-- the editor opened on the outfit the player wears, with nothing of the scene around it. One that is not the
+-- player's own is edited as their copy of it, which is made the first time
 desktop.RegisterProgram{
 	Name = "Outfit editor",
+	After = "Editor",
 	Icon = "edit",
 	Positioned = true,
 	Interactive = true,
@@ -202,7 +235,7 @@ desktop.RegisterProgram{
 	OnOpen = function()
 		local name = outfit.GetLocalName()
 
-		if not outfit.IsCustom(name) then outfit.Wear(outfit.Copy(name)) end
+		if not outfit.IsCustom(name) then outfit.Wear(outfit.GetEditable(name)) end
 	end,
 	OnEscape = function(window)
 		if window:IsPlaying() then window:SetPlaying(false) else window:Deselect() end
