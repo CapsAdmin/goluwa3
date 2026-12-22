@@ -1478,6 +1478,45 @@ local function add_wearer_animation(state, child)
 	end
 end
 
+-- a holdtype part names the sequence the wearer is in for each thing it does (standing, walking, in the air,
+-- ...) and one for everything it names none for. The attack and reload ones are not used
+local HOLD_ACTS = {
+	"StandIdle",
+	"Walk",
+	"Run",
+	"CrouchIdle",
+	"CrouchWalk",
+	"Jump",
+	"SwimIdle",
+	"Swim",
+	"Fallback",
+	"Noclip",
+	"Air",
+	"Sitting",
+}
+
+local function add_wearer_hold(state, child)
+	local part = child.self
+	local acts
+
+	for _, name in ipairs(HOLD_ACTS) do
+		local sequence = part[name]
+
+		if sequence and sequence ~= "" then
+			acts = acts or {}
+			acts[name] = sequence:lower()
+		end
+	end
+
+	if not acts then return end
+
+	local animation = {Acts = acts}
+
+	if state.event_stack[1] then animation.Events = get_events(state) end
+
+	list.insert(state.owner_animations, animation)
+end
+
 local function add_bone(state, child, model_guid)
 	local part = child.self
 	-- a bone part sizes what is skinned to a bone of the model it is under, or of the wearer, and
@@ -1883,6 +1922,8 @@ function add_children(state, node, frame_guid, model_guid, default_bone)
 				end
 			elseif class == "animation" and state.off_count == 0 and model_guid == state.wearer then
 				add_wearer_animation(state, child)
+			elseif class == "holdtype" and state.off_count == 0 and model_guid == state.wearer then
+				add_wearer_hold(state, child)
 			elseif class == "bone" and state.off_count == 0 then
 				add_bone(state, child, model_guid)
 			end

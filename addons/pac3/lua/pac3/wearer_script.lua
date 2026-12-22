@@ -16,6 +16,10 @@ META:GetSet(
 				fields = {
 					{key = "Sequence", type = "string", optional = true},
 					{key = "Stance", type = "string", optional = true},
+					-- the sequence for each thing the wearer does, by pac3's name for it (StandIdle, Walk,
+					-- Run, CrouchIdle, CrouchWalk, Jump, Air, Noclip, Swim, SwimIdle, Sitting) and Fallback
+					-- for the ones without
+					{key = "Acts", type = "table", optional = true},
 					-- pac3 proxies that set where in the sequence the wearer is (proxy.lua)
 					{key = "Proxies", type = "table", optional = true},
 				},
@@ -49,6 +53,32 @@ function META:Apply(sequence, stance)
 	pose:SetState("stance", stance)
 end
 
+-- Source units a second: slower than this is standing still, and faster than the second is running
+local MOVING, RUNNING = 5, 150
+
+-- the sequence a holdtype part has for what the wearer does in state
+local function pick_act(acts, state)
+	local name
+
+	if state.is_in_noclip then
+		name = "Noclip"
+	elseif state.is_under_water then
+		name = state.speed > MOVING and "Swim" or "SwimIdle"
+	elseif not state.is_on_ground then
+		name = acts.Air and "Air" or "Jump"
+	elseif state.is_crouching then
+		name = state.speed > MOVING and "CrouchWalk" or "CrouchIdle"
+	elseif state.speed > RUNNING then
+		name = "Run"
+	elseif state.speed > MOVING then
+		name = "Walk"
+	else
+		name = "StandIdle"
+	end
+
+	return acts[name] or acts.Fallback
+end
+
 function META:OnUpdate()
 	local pose = self.pose or find_pose(self.Owner)
 	self.pose = pose
@@ -67,6 +97,12 @@ function META:OnUpdate()
 			if animation.Sequence then
 				sequence = animation.Sequence
 				proxies = animation.Proxies
+			end
+
+			if animation.Acts then
+				local act = pick_act(animation.Acts, state)
+
+				if act then sequence, proxies = act, nil end
 			end
 
 			stance = animation.Stance or stance

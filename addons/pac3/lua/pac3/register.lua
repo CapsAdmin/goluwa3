@@ -104,6 +104,8 @@ function outfit_pac.Register(name, data, options)
 					Events = animation.Events,
 					Proxies = animation.Proxies,
 				}
+			elseif animation.Acts then
+				animations[i] = {Acts = animation.Acts, Events = animation.Events}
 			else
 				animations[i] = {
 					Stance = STANCES[animation.HoldType] or animation.HoldType,
