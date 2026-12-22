@@ -21,6 +21,22 @@ local function parse(inst)
 	return inst
 end
 
+-- whether the sequence a character is held in is one it moves along the ground in, such as a run. That one is
+-- not a pose to hold: it takes the place of what the character walks and runs in, in step with the ground and
+-- with its legs and footsteps as they are
+local FORWARD = {move_x = 1, move_y = 0}
+
+local function get_moved(inst, clips)
+	local clip = clips[parse(inst).sequence]
+
+	if inst.moved_clip ~= clip then
+		inst.moved_clip = clip
+		inst.moved = clip ~= nil and clip:GetGroundSpeed(FORWARD) > 0
+	end
+
+	return inst.moved
+end
+
 return {
 	-- arg is "sequence|rate|offset|min|max|flags": the part of the sequence from min to max (0 to 1) plays at rate
 	-- times its own speed starting offset in, and a rate of 0 holds the pose at the offset. flags are letters:
@@ -35,7 +51,11 @@ return {
 		Sequence = function(inst, suffix, clips)
 			local name = parse(inst).sequence
 
-			if clips[name] then return name end
+			if clips[name] and not get_moved(inst, clips) then return name end
+		end,
+		-- the sequence the character moves in while the state is on, for one it moves along the ground in
+		Gait = function(inst, clips)
+			if get_moved(inst, clips) then return inst.sequence end
 		end,
 		-- where in the sequence the character is, 0 to 1
 		Cycle = function(inst, duration, dt)

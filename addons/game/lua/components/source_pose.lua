@@ -516,6 +516,23 @@ function META:UpdatePlayer(animator, pose, dt)
 		sequence, redirect = clip_redirect.Resolve(gait, sequence, clips, gait_context)
 	end
 
+	-- a state can say what the character moves in on the ground, in place of what was picked for how fast it goes
+	if not override and not air_crouch and not swim_speed then
+		for i = #pose.anims, 1, -1 do
+			local inst = pose.anims[i]
+
+			if inst.def.Gait and inst.on then
+				local held = inst.def.Gait(inst, clips)
+
+				if held then
+					sequence, redirect = held, nil
+
+					break
+				end
+			end
+		end
+	end
+
 	local clip = animator.skeleton.ClipsByName[sequence]
 	local reference = GAIT_SPEED[gait]
 	local native = clip and not override and get_native_speed(clip) or 0

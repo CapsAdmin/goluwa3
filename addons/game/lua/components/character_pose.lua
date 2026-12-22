@@ -681,9 +681,12 @@ function META:UpdateAnimations(dt)
 				forced_crouch = forced_crouch or inst.weight > 0.5
 			end
 
-			if def.Locomotion == false and inst.weight > 0.5 then locomotion = false end
+			-- a state that turned out to be what the character moves in (inst.moved) leaves both as they are
+			if def.Locomotion == false and not inst.moved and inst.weight > 0.5 then
+				locomotion = false
+			end
 
-			if def.Legs == false and inst.weight > 0.001 then
+			if def.Legs == false and not inst.moved and inst.weight > 0.001 then
 				legs = false
 				leg_block = math.max(leg_block, inst.weight)
 			end
