@@ -805,6 +805,8 @@ Visual:GetSet(
 				{keys = {1, 2, 3, 4}, text = "Color", type = "color"},
 				{key = "DoubleSided", type = "boolean", optional = true},
 				{key = "Unlit", type = "boolean", optional = true},
+				-- the colour takes the place of the material's own colour, where it otherwise multiplies it
+				{key = "Replace", type = "boolean", optional = true},
 			},
 		},
 	}

@@ -501,12 +501,16 @@ do
 				tint.Unlit and
 				",unlit" or
 				""
+			) .. (
+				tint.Replace and
+				",replace" or
+				""
 			)
 		local variant = variants[key]
 
 		if not variant then
 			variant = Material.New()
-			variant.tint = {r, g, b, DoubleSided = tint.DoubleSided, Unlit = tint.Unlit}
+			variant.tint = {r, g, b, DoubleSided = tint.DoubleSided, Unlit = tint.Unlit, Replace = tint.Replace}
 			variants[key] = variant
 			self:UpdateTinted(variant)
 		end
@@ -530,7 +534,12 @@ do
 		variant:SetName(self:GetName())
 		variant.baked = self.baked
 		local color = self:GetColorMultiplier()
-		variant:SetColorMultiplier(Color(color.r * tint[1], color.g * tint[2], color.b * tint[3], color.a))
+
+		if tint.Replace then
+			variant:SetColorMultiplier(Color(tint[1], tint[2], tint[3], color.a))
+		else
+			variant:SetColorMultiplier(Color(color.r * tint[1], color.g * tint[2], color.b * tint[3], color.a))
+		end
 
 		if tint.DoubleSided then variant:SetDoubleSided(true) end
 

@@ -943,6 +943,15 @@ end
 local function set_tint(part, material, visual)
 	-- a material part's Color2 (0 to 1) is what tints a model in Source, its Color does nothing there
 	local shade = material and material.Color2
+	-- a model part's TintColor is the paint of a Team Fortress 2 item: it takes the place of the colour the
+	-- item's material has ($color2), and black is no paint
+	local paint = part.TintColor
+
+	if paint and (paint.x ~= 0 or paint.y ~= 0 or paint.z ~= 0) then
+		shade = {x = paint.x / 255, y = paint.y / 255, z = paint.z / 255}
+	else
+		paint = nil
+	end
 
 	if part.Color or part.Alpha or part.Brightness or shade then
 		local color = part.Color or {x = 255, y = 255, z = 255}
@@ -963,7 +972,7 @@ local function set_tint(part, material, visual)
 
 		if most > 1 then r, g, b = r / most, g / most, b / most end
 
-		visual.Tint = {r, g, b, part.Alpha or 1}
+		visual.Tint = {r, g, b, part.Alpha or 1, Replace = paint and true or nil}
 	end
 
 	-- DoubleFace draws both sides and Fullbright takes no light
