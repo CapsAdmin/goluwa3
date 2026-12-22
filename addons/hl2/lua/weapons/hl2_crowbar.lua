@@ -2,11 +2,11 @@ local nodes = import("lua/weapon_nodes.lua")
 local hl2 = import("lua/hl2.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
-hl2.Model("hl2_crowbar", "models/weapons/w_crowbar.mdl", Vec3(0, 0, -0.25), hl2.FORWARD_Z)
+hl2.HeldModel("hl2_crowbar", "models/weapons/w_crowbar.mdl")
 return {
 	Values = {
-		WorldSize = Vec3(0.1, 0.12, 0.65),
-		WorldCenter = Vec3(0, 0, -0.25),
+		WorldSize = Vec3(0.17, 0.66, 0.19),
+		WorldCenter = Vec3(0, 0.16, -0.05),
 		Stance = "melee",
 		Slot = 1,
 		Category = "hl2",
@@ -18,11 +18,11 @@ return {
 	},
 	Nodes = {
 		nodes.Replacement(
-			Vec3(0.03, 0.06, 0.65),
-			Vec3(0, 0, -0.25),
+			Vec3(0.03, 0.66, 0.06),
+			Vec3(0, 0.16, -0.05),
 			{Color = Color(0.55, 0.12, 0.08, 1), Roughness = 0.45, Metallic = 0.8}
 		),
-		nodes.Marker("muzzle", Vec3(0, 0, -0.55)),
+		nodes.Marker("muzzle", Vec3(-0.01, 0.46, -0.1)),
 	},
 	Source = [=====[local objects = import("goluwa/objects/objects.lua")
 local hl2_gun = import("lua/hl2_gun.lua")

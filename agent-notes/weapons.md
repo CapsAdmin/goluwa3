@@ -14,6 +14,8 @@ A weapon is a prefab whose root has the `weapon` component plus a `script` with 
 
 `model_replacements.Register(key, {Game, Path, Position, Rotation, Scale})` (`addons/game/lua/model_replacements.lua`) lets mounted game content stand in for a built-in placeholder node (`replacement`) of a weapon with `Replacement = key`. The placeholder must match the real model's size and orientation, because markers (`blade_base`/`blade_tip`), hold offset and world size are shared: fit the real model with `Scale`/`Rotation`/`Position`, never by moving the markers. It is applied on construction and again on `SourceGameMounted`, so mount order does not matter.
 
+Half-Life 2 weapons use `hl2.HeldModel(key, path, barrel)` (`addons/hl2/lua/hl2.lua`) instead of typed numbers: every `w_` model has a `ValveBiped.Bip01_R_Hand` bone, and the entry's `Fit` (run once when the game is mounted) places the model by it. With `barrel` (`hl2.FORWARD_Z`/`BACKWARD_Z`, which way the model's barrel points) the gun stays on the aim and the hand takes the turn that is left (`HandTurn`, read through `weapon:GetHandTurn()`); without it the model is turned to the hand (melee, thrown).
+
 ## Attributes, stats and rolls
 
 `weapon.Attributes` (damage type names) and `weapon.Statuses` (status names from jrpg) extend a weapon's single base damage type. `weapon:GetDamageScale()` is the factor every damage dealer multiplies by. Rarity, bonuses and names come from a roll: `weapons.Spawn(name, pos, rot, roll)` / `holder:Give(name, roll)` take an explicit one, otherwise the authority fires `RollWeapon` for a `Rollable` weapon and jrpg answers it (`lua/jrpg/weapon_stats.lua`, see [jrpg.md](jrpg.md)).
@@ -25,6 +27,8 @@ The holder thinks every equipped weapon on the authority with the buttons `holde
 ## Ammo
 
 `AmmoType` names a reserve on the holder (`holder:GetAmmo/GiveAmmo/TakeAmmo`); `ClipSize > 0` adds a clip that reloads from the reserve (`ReloadIncrement` for shotgun style). The `weapon` component gates firing and reloading; scripts spend ammo themselves with `TakePrimaryAmmo`/`TakeSecondaryAmmo` on the authority. `sv_infinite_ammo` makes reserves infinite (clips still empty).
+
+`weapon:StartReload` plays the action `weapon:GetReloadAnimation()` names (`lua/animations/reload.lua`) for as long as the reload takes; stopping a reload or putting the weapon away rewinds it.
 
 ## Bullets and effects
 

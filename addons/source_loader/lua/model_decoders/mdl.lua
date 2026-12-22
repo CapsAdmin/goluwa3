@@ -246,6 +246,7 @@ do
 	local ANIM_RAWROT2 = 0x20
 	local SEQ_LOOPING = 0x0001
 	local SEQ_DELTA = 0x0004
+	local SEQ_POST = 0x0010
 	local ANIMDESC_DELTA = 0x0004
 	local ANIMDESC_ALLZEROS = 0x0020
 	local ANIMDESC_FRAMEANIM = 0x0040
@@ -454,6 +455,7 @@ do
 			if target >= 0 then
 				local b = bone * 16
 				local qx, qy, qz, qw
+				local delta = band(flags, ANIM_DELTA) ~= 0
 
 				if band(flags, ANIM_RAWROT) ~= 0 then
 					local q = ffi.cast(U16, chain + p + 4)
@@ -477,7 +479,9 @@ do
 				elseif band(flags, ANIM_ANIMROT) ~= 0 then
 					local offsets = ffi.cast(I16, chain + p + 4)
 					local o0, o1, o2 = offsets[0], offsets[1], offsets[2]
-					local a0, a1, a2 = bones[b + 3], bones[b + 4], bones[b + 5]
+					local a0, a1, a2 = 0, 0, 0
+
+					if not delta then a0, a1, a2 = bones[b + 3], bones[b + 4], bones[b + 5] end
 
 					if o0 ~= 0 then
 						a0 = a0 + extract_value(chain, p + 4 + o0, frame) * bones[b + 9]
@@ -492,6 +496,8 @@ do
 					end
 
 					qx, qy, qz, qw = euler_to_quat(a0, a1, a2)
+				elseif delta then
+					qx, qy, qz, qw = 0, 0, 0, 1
 				else
 					qx, qy, qz, qw = bones[b + 12], bones[b + 13], bones[b + 14], bones[b + 15]
 				end
@@ -516,7 +522,9 @@ do
 
 					local offsets = ffi.cast(I16, chain + p + offset)
 					local o0, o1, o2 = offsets[0], offsets[1], offsets[2]
-					px, py, pz = bones[b], bones[b + 1], bones[b + 2]
+					px, py, pz = 0, 0, 0
+
+					if not delta then px, py, pz = bones[b], bones[b + 1], bones[b + 2] end
 
 					if o0 ~= 0 then
 						px = px + extract_value(chain, p + offset + o0, frame) * bones[b + 6]
@@ -529,6 +537,8 @@ do
 					if o2 ~= 0 then
 						pz = pz + extract_value(chain, p + offset + o2, frame) * bones[b + 8]
 					end
+				elseif delta then
+					px, py, pz = 0, 0, 0
 				else
 					px, py, pz = bones[b], bones[b + 1], bones[b + 2]
 				end
@@ -631,6 +641,57 @@ do
 		end
 	end
 
+	-- what the first animation of a delta sequence adds to each bone
+	local function sample_delta(clip, cycle, _, out)
+		for i = 0, clip.skeleton.BoneCount - 1 do
+			local o = i * 7
+			out[o], out[o + 1], out[o + 2] = 0, 0, 0
+			out[o + 3], out[o + 4], out[o + 5], out[o + 6] = 0, 0, 0, 1
+		end
+
+		sample_anim(clip, clip.source, clip.anims[1], clip.bone_map, cycle, out)
+	end
+
+	-- a sequence that is added to another. Of one that blends between several, such as an aim layer, nothing is kept
+	local function add_delta_clip(skeleton, source, seq, name, bone_map)
+		local seq_i32 = ffi.cast(I32, seq)
+		local shdr = source.header
+
+		if seq_i32[14] ~= 1 or skeleton.DeltaClips[name] then return end
+
+		local desc = source.data + shdr.localanim_offset + ffi.cast(I16, seq + seq_i32[15])[0] * ANIMDESC_SIZE
+		local desc_i32 = ffi.cast(I32, desc)
+
+		if
+			band(desc_i32[3], ANIMDESC_FRAMEANIM) ~= 0 or
+			desc_i32[13] ~= 0 and
+			shdr.animblocks_count == 0
+		then
+			return
+		end
+
+		local weights = ffi.new("float[?]", skeleton.BoneCount)
+		local source_weights = ffi.cast(F32, seq + seq_i32[39])
+
+		for i = 0, shdr.bone_count - 1 do
+			if bone_map[i] >= 0 then weights[bone_map[i]] = source_weights[i] end
+		end
+
+		local frames, fps = desc_i32[4], ffi.cast(F32, desc + 8)[0]
+		skeleton:AddDeltaClip{
+			Name = name,
+			Duration = frames > 1 and fps > 0 and (frames - 1) / fps or 0,
+			Sample = sample_delta,
+			Weights = weights,
+			-- the bones turn in their own space, or else in their parent's
+			Post = band(seq_i32[3], SEQ_POST) ~= 0,
+			skeleton = skeleton,
+			source = source,
+			bone_map = bone_map,
+			anims = {desc},
+		}
+	end
+
 	local function get_ground_speed(clip, params)
 		local ix, fx = axis_position(clip, 1, params)
 		local iy, fy = axis_position(clip, 2, params)
@@ -691,6 +752,10 @@ do
 				local name = ffi.string(seq + seq_i32[1])
 				local flags = seq_i32[3]
 				local blend_count = seq_i32[14]
+
+				if band(flags, SEQ_DELTA) ~= 0 and (not filter or filter(name)) then
+					add_delta_clip(skeleton, source, seq, name, bone_map)
+				end
 
 				if
 					band(flags, SEQ_DELTA) == 0 and

@@ -166,6 +166,7 @@ function META:StartRewind(duration)
 		local inst = anims[i]
 
 		if inst.def.Kind == "action" and not inst.def.Passive then
+			-- an action that would look wrong backwards goes on and fades out instead
 			if not inst.rewind then
 				inst.rewind = {from = inst.time, elapsed = 0, duration = duration}
 			end
@@ -609,7 +610,12 @@ function META:UpdateAnimations(dt)
 
 		if rewind then
 			rewind.elapsed = rewind.elapsed + dt
-			inst.time = rewind.from * math.max(1 - rewind.elapsed / rewind.duration, 0)
+
+			if def.FadeOnRewind then
+				inst.time = inst.time + dt
+			else
+				inst.time = rewind.from * math.max(1 - rewind.elapsed / rewind.duration, 0)
+			end
 		else
 			inst.time = inst.time + dt
 		end
@@ -626,8 +632,22 @@ function META:UpdateAnimations(dt)
 
 			inst.phase = math.min(inst.time / inst.duration, 1)
 
+			-- as many times as fit, each taking about that long
+			if def.Repeat then
+				inst.phase = inst.phase * math.max(math.round(inst.duration / def.Repeat), 1) % 1
+			end
+
 			if def.Exit then
 				local fade = math.clamp((inst.duration - inst.time) / math.min(def.Exit, inst.duration * 0.5), 0, 1)
+
+				if def.FadeIn then
+					fade = math.min(fade, inst.time / math.min(def.FadeIn, inst.duration * 0.5))
+				end
+
+				if rewind and def.FadeOnRewind then
+					fade = math.min(fade, math.max(1 - rewind.elapsed / rewind.duration, 0))
+				end
+
 				inst.weight = inst.strength * fade * fade * (3 - 2 * fade)
 			end
 

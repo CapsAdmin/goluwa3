@@ -2,17 +2,12 @@ local nodes = import("lua/weapon_nodes.lua")
 local hl2 = import("lua/hl2.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
-hl2.Model(
-	"hl2_rpg",
-	"models/weapons/w_rocket_launcher.mdl",
-	Vec3(0.04, 0.04, 0.05),
-	hl2.FORWARD_X
-)
-hl2.Model("hl2_rocket", "models/weapons/w_missile_launch.mdl", Vec3(), hl2.FORWARD_Z)
+hl2.HeldModel("hl2_rpg", "models/weapons/w_rocket_launcher.mdl", hl2.FORWARD_Z)
+hl2.Model("hl2_rocket", "models/weapons/w_missile_launch.mdl", Vec3(), hl2.BACKWARD_Z)
 return {
 	Values = {
 		WorldSize = Vec3(0.13, 0.26, 0.84),
-		WorldCenter = Vec3(0.04, 0.08, -0.32),
+		WorldCenter = Vec3(-0.01, 0.04, 0.08),
 		Stance = "rpg",
 		Slot = 5,
 		Category = "hl2",
@@ -20,7 +15,7 @@ return {
 		FireRate = 0.5,
 		TwoHanded = true,
 		AlwaysPose = true,
-		SupportGrip = Vec3(0, -0.02, -0.3),
+		SupportGrip = Vec3(-0.06, -0.01, -0.15),
 		HoldOffset = Vec3(0.06, 0.06, 0.32),
 		Replacement = "hl2_rpg",
 		AmmoType = "rpg_round",
@@ -28,11 +23,11 @@ return {
 	},
 	Nodes = {
 		nodes.Replacement(
-			Vec3(0.12, 0.26, 0.84),
-			Vec3(0.04, 0.08, -0.32),
+			Vec3(0.13, 0.26, 0.84),
+			Vec3(-0.01, 0.04, 0.08),
 			{Color = Color(0.25, 0.27, 0.22, 1), Roughness = 0.5, Metallic = 0.6}
 		),
-		nodes.Marker("muzzle", Vec3(0.04, 0.12, -0.75)),
+		nodes.Marker("muzzle", Vec3(-0.01, 0.108, -0.34)),
 	},
 	Source = [=====[local objects = import("goluwa/objects/objects.lua")
 local physics = import("goluwa/physics.lua")

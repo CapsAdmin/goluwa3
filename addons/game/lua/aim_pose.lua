@@ -73,6 +73,8 @@ local wrist_main, wrist_support, shoulder_main, shoulder_support = Vec3(), Vec3(
 local palm = Vec3()
 local right_roll = Quat(0, 0, 1, 0)
 local left_roll = Quat()
+local turn_back = Quat()
+local turned_roll = Quat()
 local offset = Vec3()
 local shoulder, elbow, hand_target, direction = Vec3(), Vec3(), Vec3(), Vec3()
 local between = Quat()
@@ -389,8 +391,16 @@ function aim_pose.GetGripMatrix(hand, pitch)
 	return grip
 end
 
-function aim_pose.GetFollowGripMatrix(hand, is_right)
+function aim_pose.GetFollowGripMatrix(hand, is_right, turn)
 	hand_rotation:SetMul(hand:GetRotation(), is_right and right_roll or identity)
+
+	-- the hand frame turned as the hand is on the weapon: undoing that first gives the weapon's
+	if turn and is_right then
+		turn_back:Set(-turn.x, -turn.y, -turn.z, turn.w)
+		hand_rotation:SetMul(hand:GetRotation(), turn_back)
+		hand_rotation:SetMul(hand_rotation, right_roll)
+	end
+
 	grip:Identity()
 	grip:SetRotation(hand_rotation)
 	local p = aim_pose.PalmOffset
@@ -414,7 +424,8 @@ function aim_pose.GetAim(pose, base)
 		local inst = anims[i]
 		local def = inst.def
 
-		if def.AimKeys then
+		-- a layer that plays has the arms, the keys are for bodies without it
+		if def.AimKeys and not inst.layered then
 			animations.SampleKeys(def.AimKeys, inst.phase, aim_sample, 2)
 			local keyed = Quat():Identity():RotateYaw(aim_sample[1]) * aim:Copy():RotatePitch(aim_sample[2])
 			aim = inst.weight < 0.999 and aim:GetLerped(inst.weight, keyed):Normalize() or keyed
@@ -452,6 +463,27 @@ function aim_pose.GetHand(pose, out)
 	end
 
 	return out
+end
+
+local offhand_sample = {0, 0, 0, 0}
+
+-- where an action has the left hand, from the grip in the frame of the weapon in the right hand, and how much of the
+-- way it is there (0 when no action moves it)
+function aim_pose.GetOffhand(pose, out)
+	local anims = pose.anims
+
+	for i = #anims, 1, -1 do
+		local inst = anims[i]
+		local keys = inst.def.OffhandKeys
+
+		if keys then
+			animations.SampleKeys(keys, inst.phase, offhand_sample, 4)
+			out:Set(offhand_sample[1], offhand_sample[2], offhand_sample[3])
+			return offhand_sample[4] * inst.weight
+		end
+	end
+
+	return 0
 end
 
 function aim_pose.SetWrist(out, pitch, yaw, roll)
@@ -494,6 +526,13 @@ local function solve_hold(bones, pitch, weapon, arm, side)
 	local hold_offset = weapon:GetHoldOffset()
 	local roll = side == 1 and hold_roll_right or hold_roll_left
 	local hand_shift = side == 1 and shift_right or shift_left
+	local turn = side == 1 and weapon:GetHandTurn()
+
+	if turn then
+		turned_roll:SetMul(roll, turn)
+		roll = turned_roll
+	end
+
 	mirrored:Set(
 		hold_offset.x * side + hand_shift.x,
 		hold_offset.y + hand_shift.y,
@@ -558,6 +597,58 @@ local function solve_left_hold(bones, pitch, right, left)
 		solve_hold(bones, pitch, left, LEFT, -1)
 	elseif right then
 		solve_neutral(bones, LEFT, -1)
+	end
+end
+
+do
+	local offhand = Vec3()
+	local start = {}
+
+	for i = 1, 4 do
+		start[i] = Matrix44():Identity()
+	end
+
+	-- the left hand taken from where it is to where an action has it on the weapon in the right hand
+	function aim_pose.SolveOffhand(bones, pose, aim, right_grip)
+		local weight = aim_pose.GetOffhand(pose, offhand)
+
+		if weight < 0.001 then return end
+
+		for i, name in ipairs(LEFT.shoulder_chain) do
+			aim_pose.CopyMatrix(start[i], bones[name])
+		end
+
+		left_roll:Identity()
+		grip_target:Set(right_grip.x, right_grip.y, right_grip.z)
+		solve_arm(
+			bones,
+			LEFT,
+			aim_pose.GetGripAim(pose, aim, 1),
+			nil,
+			nil,
+			-1,
+			nil,
+			offhand,
+			left_roll
+		)
+
+		for i, name in ipairs(LEFT.shoulder_chain) do
+			aim_pose.BlendMatrix(bones[name], start[i], bones[name], weight)
+		end
+	end
+end
+
+-- arms that a clip animates pointed along the aim, both together so what they hold stays in their hands
+do
+	local pivot = Matrix44():Identity()
+	local weighted = Quat()
+
+	function aim_pose.AimArms(bones, aim, weight)
+		local r, l = bones.clavicle_r, bones.clavicle_l
+		pivot:SetTranslation((r.m30 + l.m30) / 2, (r.m31 + l.m31) / 2, (r.m32 + l.m32) / 2)
+		rotation:SetRotation(aim_pose.ScaleRotation(weighted, aim, weight))
+		rotate_chain(bones, RIGHT.shoulder_chain, 4, pivot, rotation)
+		rotate_chain(bones, LEFT.shoulder_chain, 4, pivot, rotation)
 	end
 end
 
@@ -665,6 +756,7 @@ end
 
 local apply_hand = {0, 0, 0, 0, 0, 0}
 local torso_sample = {0}
+local right_grip = Vec3()
 
 function aim_pose.Apply(bones, pose, right, left)
 	if right and right:IsTwoHanded() then left = nil end
@@ -742,6 +834,7 @@ function aim_pose.Apply(bones, pose, right, left)
 
 	if right then
 		solve_hold(bones, hold_aim, right, RIGHT, 1)
+		right_grip:Set(grip_target.x, grip_target.y, grip_target.z)
 	elseif left then
 		solve_neutral(bones, RIGHT, 1)
 	end
@@ -770,6 +863,8 @@ function aim_pose.Apply(bones, pose, right, left)
 	else
 		solve_left_hold(bones, hold_aim, right, left)
 	end
+
+	if right then aim_pose.SolveOffhand(bones, pose, hold_aim, right_grip) end
 end
 
 return aim_pose

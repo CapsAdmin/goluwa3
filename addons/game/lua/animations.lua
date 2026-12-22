@@ -102,6 +102,26 @@ function animations.GetWeight(pose, name)
 	return 0
 end
 
+-- the last action that plays a clip on the upper body of a model, over what the rest of it plays
+function animations.GetLayer(pose)
+	local anims = pose.anims
+
+	for i = #anims, 1, -1 do
+		if anims[i].def.Layer and anims[i].weight > 0.001 then return anims[i] end
+	end
+end
+
+function animations.GetLayerWeight(pose)
+	local anims = pose.anims
+	local rest = 1
+
+	for i = 1, #anims do
+		if anims[i].def.Layer then rest = rest * (1 - anims[i].weight) end
+	end
+
+	return 1 - rest
+end
+
 function animations.HidesWeapons(pose)
 	local anims = pose.anims
 

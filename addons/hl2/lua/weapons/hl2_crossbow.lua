@@ -2,17 +2,12 @@ local nodes = import("lua/weapon_nodes.lua")
 local hl2 = import("lua/hl2.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
-hl2.Model(
-	"hl2_crossbow",
-	"models/weapons/w_crossbow.mdl",
-	Vec3(0, 0.07, -0.05),
-	hl2.FORWARD_X
-)
-hl2.Model("hl2_crossbow_bolt", "models/crossbow_bolt.mdl", Vec3(0, 0, 0.2), hl2.FORWARD_Z)
+hl2.HeldModel("hl2_crossbow", "models/weapons/w_crossbow.mdl", hl2.BACKWARD_Z)
+hl2.Model("hl2_crossbow_bolt", "models/crossbow_bolt.mdl", Vec3(0, 0, 0.2), hl2.BACKWARD_Z)
 return {
 	Values = {
-		WorldSize = Vec3(0.58, 0.19, 0.73),
-		WorldCenter = Vec3(0, 0.08, -0.1),
+		WorldSize = Vec3(0.575, 0.19, 0.725),
+		WorldCenter = Vec3(-0.013, 0.055, -0.13),
 		Stance = "crossbow",
 		Slot = 4.1,
 		Category = "hl2",
@@ -20,7 +15,7 @@ return {
 		FireRate = 0.2,
 		TwoHanded = true,
 		AlwaysPose = true,
-		SupportGrip = Vec3(0, 0.03, -0.25),
+		SupportGrip = Vec3(-0.03, 0.02, -0.24),
 		HoldOffset = Vec3(0.09, -0.21, 0.25),
 		Replacement = "hl2_crossbow",
 		AmmoType = "xbowbolt",
@@ -30,11 +25,11 @@ return {
 	},
 	Nodes = {
 		nodes.Replacement(
-			Vec3(0.5, 0.19, 0.73),
-			Vec3(0, 0.08, -0.1),
+			Vec3(0.5, 0.19, 0.725),
+			Vec3(-0.013, 0.055, -0.13),
 			{Color = Color(0.35, 0.25, 0.18, 1), Roughness = 0.5, Metallic = 0.4}
 		),
-		nodes.Marker("muzzle", Vec3(0, 0.12, -0.45)),
+		nodes.Marker("muzzle", Vec3(-0.014, 0.07, -0.4)),
 	},
 	Source = [=====[local objects = import("goluwa/objects/objects.lua")
 local hl2 = import("lua/hl2.lua")

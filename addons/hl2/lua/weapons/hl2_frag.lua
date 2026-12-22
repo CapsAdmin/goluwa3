@@ -2,12 +2,11 @@ local nodes = import("lua/weapon_nodes.lua")
 local hl2 = import("lua/hl2.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
-local Quat = import("goluwa/structs/quat.lua")
-hl2.Model("hl2_frag", "models/weapons/w_grenade.mdl", Vec3(0, 0.0, -0.03), Quat(0, 0, 0, 1))
+hl2.HeldModel("hl2_frag", "models/weapons/w_grenade.mdl")
 return {
 	Values = {
-		WorldSize = Vec3(0.07, 0.17, 0.07),
-		WorldCenter = Vec3(0, 0, -0.03),
+		WorldSize = Vec3(0.08, 0.19, 0.13),
+		WorldCenter = Vec3(-0.017, 0.005, -0.014),
 		Slot = 5.1,
 		Category = "hl2",
 		DisplayName = "Grenade",
@@ -19,8 +18,8 @@ return {
 	},
 	Nodes = {
 		nodes.Replacement(
-			Vec3(0.066, 0.17, 0.066),
-			Vec3(0, 0, -0.03),
+			Vec3(0.08, 0.19, 0.13),
+			Vec3(-0.017, 0.005, -0.014),
 			{Color = Color(0.25, 0.3, 0.2, 1), Roughness = 0.5, Metallic = 0.5}
 		),
 	},

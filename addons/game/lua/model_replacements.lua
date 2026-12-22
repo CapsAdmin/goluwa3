@@ -26,6 +26,12 @@ function model_replacements.Get(key)
 	local entry = entries[key]
 
 	if entry and is_mounted(entry.Game) and vfs.IsFile(entry.Path) then
+		-- where the model goes can depend on the model itself, which can only be read once its game is mounted
+		if entry.Fit then
+			entry.Fit(entry)
+			entry.Fit = nil
+		end
+
 		return entry
 	end
 end

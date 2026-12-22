@@ -2,16 +2,11 @@ local nodes = import("lua/weapon_nodes.lua")
 local hl2 = import("lua/hl2.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
-hl2.Model(
-	"hl2_physcannon",
-	"models/weapons/w_physics.mdl",
-	Vec3(0, 0.06, 0.1),
-	hl2.FORWARD_X
-)
+hl2.HeldModel("hl2_physcannon", "models/weapons/w_physics.mdl", hl2.BACKWARD_Z)
 return {
 	Values = {
 		WorldSize = Vec3(0.2, 0.19, 0.59),
-		WorldCenter = Vec3(0, 0.06, -0.15),
+		WorldCenter = Vec3(-0.03, 0.08, -0.23),
 		Stance = "physgun",
 		Slot = 1.1,
 		Category = "hl2",
@@ -19,17 +14,17 @@ return {
 		FireRate = 0.5,
 		TwoHanded = true,
 		AlwaysPose = true,
-		SupportGrip = Vec3(0, 0, -0.3),
+		SupportGrip = Vec3(-0.15, 0.1, -0.13),
 		HoldOffset = Vec3(0.09, -0.21, 0.25),
 		Replacement = "hl2_physcannon",
 	},
 	Nodes = {
 		nodes.Replacement(
-			Vec3(0.18, 0.19, 0.59),
-			Vec3(0, 0.06, -0.15),
+			Vec3(0.2, 0.19, 0.59),
+			Vec3(-0.03, 0.08, -0.23),
 			{Color = Color(0.55, 0.4, 0.2, 1), Roughness = 0.5, Metallic = 0.6}
 		),
-		nodes.Marker("muzzle", Vec3(0, 0.08, -0.46)),
+		nodes.Marker("muzzle", Vec3(-0.025, 0.07, -0.44)),
 	},
 	Source = [=====[local objects = import("goluwa/objects/objects.lua")
 local physics = import("goluwa/physics.lua")

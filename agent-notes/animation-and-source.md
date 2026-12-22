@@ -9,9 +9,11 @@ Format-neutral: an `animator` component (`goluwa/entities/components/animator.lu
 - Animators update less often with camera distance (LOD in `animator.lua`), each with a random phase so updates spread across frames.
 - Flexes: `skeleton.Flex` (a port of Valve's `RunFlexRules`) and per-model vertex deltas from the mdl; morphs run in the skinning shader. The `flex` and `bone_pose` components expose controller and bone values to the editor through `META:GetDynamicProperties()`; fire `objects.NotifyPropertyListeners(self, {var_name = "DynamicProperties"})` when that list changes.
 - Mix clips: `skeleton:AddMixClip{Name, Layers = {{Clip}, {Clip, Bones = {...}, Weight}, ...}}` registers a clip whose later layers replace the subtrees under `Bones`. All layers sample the same normalized cycle and pose parameters, and timing comes from the first layer, so layers should share the base's rhythm. It plays like any other clip. Building blocks: `CreateBoneMask`, `BlendPosesMasked`.
+- Layer: `animator:SetLayer(name, cycle, weight, root)` holds a clip at a cycle on `root` and the bones under it, over whatever plays, with `root` facing in the model as in the clip. The caller advances the cycle; `SetLayer(nil)` takes it off.
 - Raycasts against animated meshes pose vertices on the CPU (`skinning.PosePositions` from the rig's skin matrices), since the skinned GPU buffer is not read back; morphs and posed normals are ignored there.
 - Test3D files share a limited descriptor set budget, so flex and rig tests live in their own files (`test/tests/render3d/flex.lua`, `rig.lua`). Benchmark: `luajit glw bench gm_construct_animation` (`test/benchmarks/`). Overhead camera views need pitch -89, not exactly -90.
-- Unsupported Source features include additive sequences, IK, root motion, events and per-sequence weightlists (use mix clips); check `animator.lua` and the decoders before assuming something exists.
+- Delta (additive) sequences, which is what gmod's gestures are (`range_melee`), are in `skeleton.DeltaClips`, not among the clips. `animator:SetLayer` with the name of one adds it to what plays, on the bones the sequence has weights for. Ones that blend between several animations (aim layers) are skipped.
+- Unsupported Source features include IK, root motion, events and per-sequence weightlists (use mix clips); check `animator.lua` and the decoders before assuming something exists.
 
 ### Source 1 models (`addons/source_loader/lua/model_decoders/mdl.lua`)
 

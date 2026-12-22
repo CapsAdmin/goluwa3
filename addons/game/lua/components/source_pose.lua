@@ -139,6 +139,7 @@ function META:Initialize()
 	self.look_head = Matrix44()
 	self.prev_bones = {}
 	self.switch = 1
+	self.layer_weight = 0
 	self.grip_follow = Matrix44():Identity()
 	self.grip_blend = Matrix44():Identity()
 	self.leg_shift = {0, 0}
@@ -619,6 +620,36 @@ function META:UpdatePlayer(animator, pose, dt)
 	animator:SetPoseParameterByName("move_x", math.clamp(self.move_x, -1, 1))
 	animator:SetPoseParameterByName("move_y", math.clamp(self.move_y, -1, 1))
 	animator:SetPoseParameterByName("vertical_velocity", math.clamp(pose.vertical_speed / 4, -1, 1))
+	self:UpdateLayer(animator, pose, clips)
+end
+
+do
+	local cycle = {0}
+
+	-- an action can play a clip on the upper body alone. How much it has of the arms is what is let go of the weapon's hold
+	function META:UpdateLayer(animator, pose, clips)
+		local inst = animations.GetLayer(pose)
+		local layer = inst and inst.def.Layer
+
+		if
+			not layer or
+			not clips[layer.Clip] and
+			not animator.skeleton.DeltaClips[layer.Clip]
+		then
+			self.layer_weight = 0
+			animator:SetLayer(nil)
+			return
+		end
+
+		-- the one before can still be on its way out
+		self.layer_weight = animations.GetLayerWeight(pose)
+		inst.layered = true
+		animations.SampleKeys(layer.Keys, inst.phase, cycle, 1)
+		local names = rig_profiles.Get(animator.skeleton).Bones
+		-- a waist that bends over the weapon puts the collar in front of the eyes of whoever looks out of the body
+		local root = pose:IsFirstPerson() and names.back or names.waist
+		animator:SetLayer(layer.Clip, math.min(cycle[1], 0.9999), inst.weight, root)
+	end
 end
 
 function META:GetBodyScale()
@@ -904,7 +935,8 @@ do
 			end
 		end
 
-		local hold = animations.GetWeight(pose, "hold")
+		local layer = self.layer_weight
+		local hold = animations.GetWeight(pose, "hold") * (1 - layer)
 		local weapon_r = hold > 0.001 and get_weapon(self.held_r) or nil
 		local weapon_l = hold > 0.001 and get_weapon(self.held_l) or nil
 		local weapon = weapon_r or weapon_l
@@ -938,6 +970,10 @@ do
 
 		aim_pose.Apply(bones, pose, weapon_r, weapon_l)
 
+		if layer > 0 and not weapon then
+			aim_pose.AimArms(bones, aim_pose.GetAim(pose, pose.aim), layer)
+		end
+
 		-- an arm solved onto a weapon has lost what the outfit does to it. It is put back, so the weapon, which
 		-- is drawn in the hand, goes where the outfit has the hand (only what is seen: aiming is not changed)
 		if outfit_bones and weapon then
@@ -963,6 +999,10 @@ do
 
 		if weapon and hold < 0.999 then
 			aim_pose.Apply(idle, pose, nil, nil)
+
+			if layer > 0 then
+				aim_pose.AimArms(idle, aim_pose.GetAim(pose, pose.aim), layer)
+			end
 
 			for _, name in ipairs(ARM_BONES) do
 				aim_pose.BlendMatrix(bones[name], idle[name], bones[name], hold)
@@ -1010,6 +1050,8 @@ do
 			end
 		end
 
+		local turn = right and right.weapon:GetHandTurn()
+
 		for name in pairs(biped.SourceBones) do
 			local matrix = bones[name]
 
@@ -1017,7 +1059,7 @@ do
 				local is_right = name == "hand_r"
 
 				if weapon then
-					local follow = (right or left) and aim_pose.GetFollowGripMatrix(matrix, is_right) or matrix
+					local follow = (right or left) and aim_pose.GetFollowGripMatrix(matrix, is_right, turn) or matrix
 					aim_pose.CopyMatrix(self.grip_follow, follow)
 					local gripped = aim_pose.GetGripMatrix(
 						matrix,
@@ -1035,7 +1077,7 @@ do
 
 					matrix = gripped
 				elseif right or left then
-					matrix = aim_pose.GetFollowGripMatrix(matrix, is_right)
+					matrix = aim_pose.GetFollowGripMatrix(matrix, is_right, turn)
 				end
 			end
 

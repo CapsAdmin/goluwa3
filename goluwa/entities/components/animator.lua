@@ -106,6 +106,26 @@ function Animator:SetBlendClip(name, seconds, weight)
 	self.dirty = true
 end
 
+-- a clip held at a cycle (0 to 1) on a bone and those under it, over whatever sequence plays. nil takes it off. The
+-- bone faces in the model as it does in the clip, so a layer on the upper body does not turn with the hips.
+-- A delta clip is added to the sequence instead, on the bones it has a weight for
+function Animator:SetLayer(name, cycle, weight, root)
+	if not name and not self.layer_sequence then return end
+
+	self.layer_sequence = name
+	self.layer_cycle = cycle
+	self.layer_weight = weight
+
+	if root and (self.layer_root ~= root or self.layer_skeleton ~= self.skeleton) then
+		self.layer_root = root
+		self.layer_skeleton = self.skeleton
+		self.layer_bone = self.skeleton:GetBoneIndex(root)
+		self.layer_mask = self.skeleton:CreateBoneMask({root}, 1)
+	end
+
+	self.dirty = true
+end
+
 function Animator:SetTime(seconds)
 	self.time = seconds
 	self.seek_time = self.clip_dirty and seconds or nil
@@ -534,6 +554,24 @@ function Animator:Settle()
 	skinning.Queue(self.rig)
 end
 
+function Animator:ApplyLayer(pose)
+	if not self.layer_sequence or self.rest then return pose end
+
+	local delta = self.skeleton.DeltaClips[self.layer_sequence]
+
+	if delta then
+		return self.mix_pose:Add(pose, self.blend_pose, delta, self.layer_cycle, self.layer_weight)
+	end
+
+	local clip = self.skeleton:GetClip(self.layer_sequence)
+
+	if not clip then return pose end
+
+	self.blend_pose:Sample(clip, self.layer_cycle, self.pose_parameters)
+	self.mix_pose:BlendMasked(pose, self.blend_pose, self.layer_mask):FaceBone(self.layer_bone, self.blend_pose)
+	return self.blend_pose:Blend(pose, self.mix_pose, self.layer_weight)
+end
+
 function Animator:Animate(dt)
 	local rig = self.rig
 
@@ -605,7 +643,7 @@ function Animator:Animate(dt)
 
 	self.dirty = false
 
-	if pose_changed then rig:SetPose(self.pose) end
+	if pose_changed then rig:SetPose(self:ApplyLayer(self.pose)) end
 
 	self.posed = self.posed or true
 	self:Refresh()

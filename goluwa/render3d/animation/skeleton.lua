@@ -18,6 +18,7 @@ function Skeleton.New(config)
 	self.Clips = {}
 	self.ClipsByName = {}
 	self.ClipsByLowerName = {}
+	self.DeltaClips = {}
 	self.parents = ffi.new("int32_t[?]", self.BoneCount)
 
 	for i = 1, self.BoneCount do
@@ -51,6 +52,49 @@ function Pose:Blend(a, b, t)
 	return self
 end
 
+-- a with what a delta clip has at a cycle added to it
+function Pose:Add(a, scratch, clip, cycle, t)
+	scratch:Sample(clip, cycle)
+	self.skeleton:AddPose(a.data, scratch.data, clip.Weights, t, clip.Post, self.data)
+	return self
+end
+
+-- a with b over it on the bones of the mask, see Skeleton:CreateBoneMask
+function Pose:BlendMasked(a, b, mask)
+	self.skeleton:BlendPosesMasked(a.data, b.data, mask, self.data)
+	return self
+end
+
+do
+	local Quat = import("goluwa/structs/quat.lua")
+	local ours, theirs, turn = Quat(), Quat(), Quat()
+
+	local function get_model_rotation(skeleton, data, bone, out)
+		out:Set(0, 0, 0, 1)
+
+		while bone >= 0 do
+			local o = bone * 7
+			turn:Set(data[o + 3], data[o + 4], data[o + 5], data[o + 6])
+			out:SetMul(turn, out)
+			bone = skeleton.parents[bone]
+		end
+
+		return out
+	end
+
+	-- turns a bone so that it faces in the model as it does in another pose, whatever its parents are doing
+	function Pose:FaceBone(bone, other)
+		local parent = self.skeleton.parents[bone]
+		get_model_rotation(self.skeleton, self.data, parent, ours)
+		get_model_rotation(self.skeleton, other.data, bone, theirs)
+		ours:Set(-ours.x, -ours.y, -ours.z, ours.w)
+		ours:SetMul(ours, theirs)
+		local o = bone * 7
+		self.data[o + 3], self.data[o + 4], self.data[o + 5], self.data[o + 6] = ours.x, ours.y, ours.z, ours.w
+		return self
+	end
+end
+
 local function get_no_ground_speed()
 	return 0
 end
@@ -60,6 +104,12 @@ function Skeleton:AddClip(clip)
 	self.Clips[#self.Clips + 1] = clip
 	self.ClipsByName[clip.Name] = clip
 	self.ClipsByLowerName[clip.Name:lower()] = self.ClipsByLowerName[clip.Name:lower()] or clip
+end
+
+-- a clip whose pose is what it adds to each bone (Weights, how much of it a bone takes, and Post, see AddPose) is only
+-- good on top of another, so it is not among the clips
+function Skeleton:AddDeltaClip(clip)
+	self.DeltaClips[clip.Name] = clip
 end
 
 -- the clip of that name; another case of it finds it too, as Source looks sequences up
@@ -132,6 +182,39 @@ function Skeleton:BlendPosesMasked(a, b, weights, out)
 			blend_bone(a, b, weight, out, i * 7)
 		elseif out ~= a then
 			ffi.copy(out + i * 7, a + i * 7, 28)
+		end
+	end
+end
+
+-- a pose of a delta clip added to another. The bones turn by it in their own space with post, or else in their parent's
+function Skeleton:AddPose(a, delta, weights, t, post, out)
+	for i = 0, self.BoneCount - 1 do
+		local o = i * 7
+		local weight = weights[i] * t
+
+		if weight > 0 then
+			local ax, ay, az, aw = a[o + 3], a[o + 4], a[o + 5], a[o + 6]
+			local bx, by, bz, bw = delta[o + 3], delta[o + 4], delta[o + 5], delta[o + 6]
+
+			if bw < 0 then bx, by, bz, bw = -bx, -by, -bz, -bw end
+
+			bx, by, bz, bw = bx * weight, by * weight, bz * weight, 1 + (bw - 1) * weight
+
+			if not post then
+				ax, ay, az, aw, bx, by, bz, bw = bx, by, bz, bw, ax, ay, az, aw
+			end
+
+			local x = aw * bx + ax * bw + ay * bz - az * by
+			local y = aw * by - ax * bz + ay * bw + az * bx
+			local z = aw * bz + ax * by - ay * bx + az * bw
+			local w = aw * bw - ax * bx - ay * by - az * bz
+			local inv = 1 / math.sqrt(x * x + y * y + z * z + w * w)
+			out[o] = a[o] + delta[o] * weight
+			out[o + 1] = a[o + 1] + delta[o + 1] * weight
+			out[o + 2] = a[o + 2] + delta[o + 2] * weight
+			out[o + 3], out[o + 4], out[o + 5], out[o + 6] = x * inv, y * inv, z * inv, w * inv
+		elseif out ~= a then
+			ffi.copy(out + o, a + o, 28)
 		end
 	end
 end

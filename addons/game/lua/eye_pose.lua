@@ -89,6 +89,7 @@ local hand_grip = Quat()
 local seat_grip_rotation = Quat()
 local hand_keys = {0, 0, 0, 0, 0, 0}
 local hand_shift = Vec3()
+local offhand = Vec3()
 
 local function get_weapon_hold(weapon, aim, eye_height, sign, scale)
 	if weapon:IsHeldAtEye() then
@@ -300,6 +301,22 @@ function eye_pose.Compute(state, bones, owner, dt)
 			local block_target = block_hold + aim:VecMul(eye_pose.BlockGrip * scale)
 			target = target + (block_target - target) * block_weight
 			grip_weight = grip_weight + (1 - grip_weight) * block_weight
+		end
+
+		if sign == -1 and holding and sides[2].held then
+			local weight = aim_pose.GetOffhand(pose, offhand) * hold_weight
+
+			if weight > 0.001 then
+				local grip = get_hand_target(sides[2].held, 1, hold_aim, hold_height, scale)
+
+				if grip then
+					target = target + (
+							grip + aim_pose.GetGripAim(pose, hold_aim, 1):VecMul(offhand * scale) - target
+						) * weight
+					grip_weight = math.max(grip_weight, weight)
+					supporting = true
+				end
+			end
 		end
 
 		local seat_grip = seat and seat:GetLimbNode(sign == 1 and seat.HandRight or seat.HandLeft)

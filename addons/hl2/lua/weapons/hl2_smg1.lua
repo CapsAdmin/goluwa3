@@ -2,11 +2,11 @@ local nodes = import("lua/weapon_nodes.lua")
 local hl2 = import("lua/hl2.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
-hl2.Model("hl2_smg1", "models/weapons/w_smg1.mdl", Vec3(0, 0.035, -0.05), hl2.BACKWARD_X)
+hl2.HeldModel("hl2_smg1", "models/weapons/w_smg1.mdl", hl2.BACKWARD_Z)
 return {
 	Values = {
 		WorldSize = Vec3(0.05, 0.19, 0.35),
-		WorldCenter = Vec3(0, 0.06, -0.07),
+		WorldCenter = Vec3(0, 0.045, -0.13),
 		Stance = "smg1",
 		Slot = 3,
 		Category = "hl2",
@@ -15,7 +15,7 @@ return {
 		Automatic = true,
 		TwoHanded = true,
 		AlwaysPose = true,
-		SupportGrip = Vec3(0, 0.03, -0.17),
+		SupportGrip = Vec3(-0.03, 0.01, -0.2),
 		HoldOffset = Vec3(0.09, -0.21, 0.25),
 		Replacement = "hl2_smg1",
 		AmmoType = "smg1",
@@ -27,11 +27,11 @@ return {
 	},
 	Nodes = {
 		nodes.Replacement(
-			Vec3(0.04, 0.19, 0.35),
-			Vec3(0, 0.06, -0.07),
+			Vec3(0.05, 0.19, 0.35),
+			Vec3(0, 0.045, -0.13),
 			{Color = Color(0.18, 0.18, 0.2, 1), Roughness = 0.4, Metallic = 0.7}
 		),
-		nodes.Marker("muzzle", Vec3(0, 0.1, -0.22)),
+		nodes.Marker("muzzle", Vec3(-0.01, 0.1, -0.31)),
 	},
 	Source = [=====[local objects = import("goluwa/objects/objects.lua")
 local hl2_gun = import("lua/hl2_gun.lua")

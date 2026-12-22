@@ -10,8 +10,7 @@ local model_replacements = import("lua/model_replacements.lua")
 local bullets = import("lua/bullets.lua")
 local hl2 = {}
 hl2.GAMES = {220, "gmod"}
-hl2.FORWARD_X = Quat(0, 0.70710678, 0, 0.70710678)
-hl2.BACKWARD_X = Quat(0, -0.70710678, 0, 0.70710678)
+hl2.BACKWARD_Z = Quat(0, 0, 0, 1)
 hl2.FORWARD_Z = Quat(0, 1, 0, 0)
 hl2.GetEye = bullets.GetEye
 
@@ -26,6 +25,61 @@ function hl2.Model(key, path, position, rotation, scale)
 			Scale = Vec3(scale or 1, scale or 1, scale or 1),
 		}
 	)
+end
+
+do
+	local aim_pose = import("lua/aim_pose.lua")
+	local HAND = "valvebiped.bip01_r_hand"
+	local IN_GRIP = Quat(0, 0, 1, 0)
+
+	-- the hand that holds the model, in the model as it is drawn
+	local function find_hand(path)
+		local mdl = import("lua/model_decoders/mdl.lua")
+		path = path:gsub("%.mdl$", "")
+		local rotation, position, name = mdl.GetSingleBone(path)
+
+		if name then
+			assert(name:lower() == HAND, path .. " is not held by its bone " .. name)
+			return rotation, position
+		end
+
+		local skeleton = mdl.LoadDrawnSkeleton(path)
+		local bone = assert(skeleton:GetBoneIndex(HAND), path .. " has no bone for the hand that holds it")
+		local bind = skeleton.BindLocal
+		local rotation, position = Quat(0, 0, 0, 1), Vec3()
+
+		while bone >= 0 do
+			local o = bone * 7
+			local parent = Quat(bind[o + 3], bind[o + 4], bind[o + 5], bind[o + 6])
+			position = parent:VecMul(position) + Vec3(bind[o], bind[o + 1], bind[o + 2])
+			rotation = parent * rotation
+			bone = skeleton.parents[bone]
+		end
+
+		return rotation, position
+	end
+
+	-- a weapon's world model has the bone of the hand that holds it, which places it in the hand of the holder. With a
+	-- barrel (the rotation that points it along -z) that is kept on the aim and the hand is turned to hold it. Without
+	-- one the hand stays on the aim and the model is turned to how it is held
+	function hl2.HeldModel(key, path, barrel)
+		model_replacements.Register(
+			key,
+			{
+				Game = hl2.GAMES,
+				Path = path,
+				Scale = Vec3(1, 1, 1),
+				Fit = function(entry)
+					local bone_rotation, bone_position = find_hand(path)
+					local rotation = barrel or IN_GRIP * bone_rotation:GetConjugated()
+					local hand = rotation * bone_rotation
+					entry.Rotation = rotation
+					entry.Position = (hand:VecMul(aim_pose.PalmOffset) + rotation:VecMul(bone_position)) * -1
+					entry.HandTurn = barrel and IN_GRIP:GetConjugated() * hand or nil
+				end,
+			}
+		)
+	end
 end
 
 function hl2.AttachModel(owner, key, fallback)

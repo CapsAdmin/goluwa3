@@ -2,6 +2,7 @@ local objects = import("goluwa/objects/objects.lua")
 local usercmd = import("goluwa/network/usercmd.lua")
 local network = import("goluwa/network/network.lua")
 local event = import("goluwa/event.lua")
+local animations = import("lua/animations.lua")
 local prefab = import("goluwa/entities/prefab.lua")
 local model_replacements = import("lua/model_replacements.lua")
 local BoxShape = import("goluwa/physics/shapes/box.lua")
@@ -10,6 +11,7 @@ local character_scale = import("lua/character_scale.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local META = objects.CreateTemplate("weapon")
 local BUTTON = usercmd.BUTTON
+local RELOAD_STOP_TIME = 0.15
 local SOCKETS = {[""] = "grip_r", right = "grip_r", left = "grip_l", chest = "chest"}
 META.Network = {
 	Slot = {"number", 0.5, "reliable"},
@@ -103,6 +105,7 @@ function META:ApplyReplacement()
 		node.transform:SetRotation(entry.Rotation)
 		node.transform:SetScale(entry.Scale)
 		node.model:SetModelPath(entry.Path)
+		self.hand_turn = entry.HandTurn
 		-- the material is the stand in's: the model that takes its place has its own, which changes of a material
 		-- without one picked would be drawn in place of
 		node.model:SetMaterialConfig(nil)
@@ -256,6 +259,11 @@ function META:GetModel()
 	return instance and instance:GetNode("model")
 end
 
+-- how the hand is turned about its own axes to hold the weapon, away from pointing along the aim; nil when it is not
+function META:GetHandTurn()
+	return self.hand_turn
+end
+
 function META:GetMuzzle()
 	return self.Owner.prefab:GetNode("muzzle")
 end
@@ -324,12 +332,57 @@ function META:StartReload()
 
 	self.Reloading = true
 	self.reload_time = self.time + self.ReloadTime
+	self:PlayReload()
 	self.Owner:CallLocalEvent("OnWeaponReload")
 	return true
 end
 
+-- how the holder moves while it reloads (see animations/reload.lua), by how it holds the weapon
+function META:GetReloadAnimation()
+	local holder = self:GetHolder()
+	local other = holder:GetWeapon(self.Equipped == "left" and "right" or "left")
+
+	if other and other ~= self.Owner then return "reload_dual" end
+
+	if self.ReloadIncrement > 0 then return "reload_shell" end
+
+	local name = "reload_" .. self.Stance
+
+	if animations.Definitions[name] then return name end
+
+	return self.TwoHanded and "reload_smg1" or "reload_pistol"
+end
+
+function META:PlayReload()
+	local pose = self:GetHolder().Owner.character_pose
+
+	if not pose then return end
+
+	local rounds = 1
+
+	if self.ReloadIncrement > 0 then
+		local wanted = math.min(self.ClipSize - self.Clip, self:GetReserve(self.AmmoType))
+		rounds = math.ceil(wanted / self.ReloadIncrement)
+	end
+
+	self.reload_animation = self:GetReloadAnimation()
+	pose:PlayAction(self.reload_animation, self.ReloadTime * rounds)
+end
+
 function META:StopReload()
+	if not self.Reloading then return end
+
 	self.Reloading = false
+	local holder = self:GetHolder()
+	local pose = holder and holder.Owner.character_pose
+
+	if
+		pose and
+		network.HasAuthority() and
+		pose:GetActiveAction() == self.reload_animation
+	then
+		pose:RewindAction(RELOAD_STOP_TIME)
+	end
 end
 
 function META:UpdateReload()
@@ -359,7 +412,7 @@ function META:UpdateReload()
 end
 
 function META:OnWeaponHolster()
-	self.Reloading = false
+	self:StopReload()
 end
 
 function META:IsPrimaryDown(cmd)
