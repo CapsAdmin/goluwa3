@@ -641,10 +641,17 @@ do
 		-- without a mouse the light goes back over the middle and out
 		light.x = self:Fade(root, "light_x", pos and pos.x or size.x / 2, pos and 14 or 4)
 		light.y = self:Fade(root, "light_y", pos and pos.y or size.y / 2, pos and 14 or 4)
-		local reach = self:Fade(root, "light_reach", pos and 1 or 0, 6) * settings.glow
+		light.reach = self:Fade(root, "light_reach", pos and 1 or 0, 6) * settings.glow * LIGHT_REACH
+		light.root = root
+		self:ResetLight()
+	end
+
+	-- back to the mouse after something else was lit from a place of its own
+	function JRPGTheme:ResetLight()
+		local light = self.light
 		render2d.PushMatrix()
-		render2d.SetWorldMatrix(root.transform:GetWorldMatrix())
-		render2d.SetLightPosition(light.x, light.y, reach * LIGHT_REACH)
+		render2d.SetWorldMatrix(light.root.transform:GetWorldMatrix())
+		render2d.SetLightPosition(light.x, light.y, light.reach)
 		render2d.PopMatrix()
 	end
 
@@ -704,6 +711,8 @@ end
 do
 	local SIGMA = 14
 	local SOLID = 0.66
+	local BEND = 30
+	local BEND_WIDTH = 14
 
 	-- before anything of a panel is drawn. returns if what is behind it can be seen and how solid its own color is then
 	function JRPGTheme:PrepareGlass(w, h, reuse)
@@ -728,8 +737,35 @@ do
 				border_radius = cuts,
 				color = WHITE,
 				int = true,
-			}
+			},
+			BEND * settings.glass,
+			BEND_WIDTH
 		)
+	end
+end
+
+do
+	local MAX_LAG = 16
+
+	-- once before anything of a window is drawn. what is in its glass and its shadow come after it when it is dragged
+	function JRPGTheme:UpdateLag(window)
+		local world = window.transform:GetWorldMatrix()
+		local x = self:Fade(window, "lag_x", world.m30, 11) - world.m30
+		local y = self:Fade(window, "lag_y", world.m31, 11) - world.m31
+		-- a long way behind moves less and less
+		local length = math.sqrt(x * x + y * y)
+		local scale = length > 0 and
+			MAX_LAG * (
+				1 - math.exp(-length / MAX_LAG)
+			) / length * settings.depth or
+			0
+		window.jrpg_lag_x, window.jrpg_lag_y = x * scale, y * scale
+	end
+
+	function JRPGTheme:GetLag(window)
+		if not window then return 0, 0 end
+
+		return window.jrpg_lag_x or 0, window.jrpg_lag_y or 0
 	end
 end
 
@@ -741,9 +777,10 @@ function JRPGTheme:DrawPlateShadow(x, y, w, h, cuts, alpha, pnl, height)
 	local far = (height or 0.5) * settings.depth
 	local look_x, look_y = self:GetLook(pnl)
 	self:DrawPlate(x, y + 2, w, h, cuts, {{color = ink, alpha = alpha * 0.6, sdf_softness = 10}})
+	local lag_x, lag_y = self:GetLag(pnl)
 	self:DrawPlate(
-		math.floor(x - look_x * 16 * far + 0.5),
-		math.floor(y + 4 + (6 - look_y * 10) * far + 0.5),
+		math.floor(x - look_x * 16 * far + lag_x + 0.5),
+		math.floor(y + 4 + (6 - look_y * 10) * far + lag_y + 0.5),
 		w,
 		h,
 		cuts,
@@ -974,6 +1011,7 @@ do
 		local cuts = {WINDOW_CUT, WINDOW_CUT, bottom, bottom}
 		local glass, solid = self:PrepareGlass(size.x, size.y, self:GetWindowRank(window) >= GLASS_RANK)
 		window.jrpg_solid = solid
+		self:UpdateLag(window)
 		self:DrawPlateShadow(
 			0,
 			0,
@@ -1045,7 +1083,9 @@ do
 		local look_x, look_y = self:GetLook(window)
 		local accent = self:GetColor("primary")
 		local w, h = math.min(size.x, 320), math.min(size.y, 200)
-		local near_x, near_y = (1 - look_x) * 5 * settings.depth, (1 + look_y) * 5 * settings.depth
+		local lag_x, lag_y = self:GetLag(window)
+		local near_x = (1 - look_x) * 5 * settings.depth + lag_x * 0.5
+		local near_y = (1 + look_y) * 5 * settings.depth - lag_y * 0.5
 
 		for i = settings.depth > 0 and 2 or 1, 1, -1 do
 			local x, y = near_x * i, near_y * i
@@ -1126,6 +1166,7 @@ do
 
 		local time = system.GetUnscaledElapsedTime()
 		local look_x, look_y = self:GetLook(window)
+		local lag_x, lag_y = self:GetLag(window)
 		local tile = self.Motes:GetWidth()
 		render2d.PushBlendPreset("additive")
 
@@ -1133,9 +1174,11 @@ do
 			local width = tile * sheet.scale
 			local slide = 12 * sheet.scale * settings.depth
 			local left = (
-					look_x * slide + math.sin(time * sheet.sway_speed + i * 2) * sheet.sway
+					look_x * slide - lag_x * sheet.scale * 1.5 + math.sin(time * sheet.sway_speed + i * 2) * sheet.sway
 				) / width + i * 0.37
-			local top = i * 0.29 - (time * sheet.speed - look_y * slide) / width % 1
+			local top = i * 0.29 - (
+					time * sheet.speed - look_y * slide - lag_y * sheet.scale * 1.5
+				) / width % 1
 			render2d.DrawShape{
 				x = 1,
 				y = 0,
@@ -1185,6 +1228,54 @@ do
 		end
 	end
 
+	local HANDOFF_TIME = 0.6
+
+	-- when a window that was behind another one comes to the front two lights run around its border, from the top left
+	-- corner to the opposite one
+	local function draw_handoff(self, window, w, h, cuts)
+		local front = self:GetWindowRank(window) == 0
+		local now = system.GetUnscaledElapsedTime()
+
+		if window.jrpg_front == false and front then window.jrpg_front_time = now end
+
+		window.jrpg_front = front
+
+		if not front or not window.jrpg_front_time then return end
+
+		local time = (now - window.jrpg_front_time) / HANDOFF_TIME
+
+		if time >= 1 or settings.motion == "off" or settings.glow == 0 then
+			window.jrpg_front_time = nil
+			return
+		end
+
+		local at = (1 - (1 - time) ^ 2) * (w + h)
+		local reach = math.clamp((w + h) * 0.16, 50, 150)
+		local layers = {
+			{
+				color = BLACK,
+				alpha = math.min(1, (1 - time) * 3) * settings.glow,
+				outline_width = -2,
+			},
+		}
+		render2d.PushBlendPreset("additive")
+		self:PushLight(5)
+
+		for i = 1, 2 do
+			if i == 1 then
+				render2d.SetLightPosition(math.min(at, w), math.max(at - w, 0), reach)
+			else
+				render2d.SetLightPosition(math.max(at - h, 0), math.min(at, h), reach)
+			end
+
+			self:DrawPlate(0, 0, w, h, cuts, layers)
+		end
+
+		self:PopLight()
+		render2d.PopBlendMode()
+		self:ResetLight()
+	end
+
 	function JRPGTheme:DrawWindowContentPost(size, content)
 		local window = content.Window
 		local header = get_header_height(window)
@@ -1217,6 +1308,8 @@ do
 			{{color = border:GetLerped(focus * 0.55, accent), outline_width = -1}}
 		)
 		self:PopLight()
+
+		if window then draw_handoff(self, window, w, h, cuts) end
 
 		-- the light of the opening window goes down over it once
 		if window then

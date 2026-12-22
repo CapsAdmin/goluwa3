@@ -112,11 +112,13 @@ To compare a theme before and after a change, `addons/ui_gallery/lua/gallery_cap
 - Shapes drawn between `render2d.PushPointLight(true)` and `PopPointLight` catch a light from the position given to `SetLightPosition(x, y, reach)` (current 2d space, once per target). It is added on top, so dark surfaces catch it; `SetLightStrength` is per shape, `SetBevelWidth` is how far in from the border it is lit, 0 lights the flat surface only (5% of the strength). `SetLighting` is the other one, a bevel lit from an angle and multiplied with the color.
 - Bevel width, light angle or strength and shininess are per instance. Light color, ambient color, bevel height and the light position split a batch when lit shapes differ in them.
 - `Theme:OnDrawTree(root)` is called before a tree of panels is drawn, for what is the same for every panel. The jrpg theme puts the light at the mouse there; its `GetWindowRank` counts the windows over one, once per drawn tree.
+- A light somewhere else than the mouse is `SetLightPosition` in the space of the panel, `PushLight`, the shape, and `ResetLight` after it (the lights around a jrpg window that comes to the front). `UpdateLag` keeps how far the layers and the shadow of a dragged window are behind it, `GetLag` reads it.
 - `ui_jrpg_depth` (0 to 1) scales the shadows, the dimming of windows behind and the sliding layers. Each layer of dots or motes is one textured rect, nothing is drawn per speck.
 
 ## Blurred backdrops
 
 - `goluwa/render2d/backdrop.lua`: `render2d.PrepareBackdrop(x, y, w, h, sigma, reuse)` before anything of a panel (its shadow too) is drawn, then `DrawBackdrop(sigma, shape)` draws a `DrawShape` filled with what is behind it. When the first returns false the panel has to be opaque.
 - A blur pauses the pass of the target, blits a part of it into a half size `blur.Pyramid` and goes on. The first one in a frame is the whole target and shared; another is only made for a panel over something prepared after that, for the area under it. Only what went through `PrepareBackdrop` counts as drawn, so a panel drawn in between without it is missing behind later glass.
+- `DrawBackdrop(sigma, shape, bend, bend_width)` bends what is behind near the border of the shape and splits its colors a little, like thick glass. Only the pixels within `bend_width` of the border pay for it.
 - There is none (panels are opaque) with frame generation, a multisampled target, in `ui_surface` and in any `DrawToFramebuffer` that does not ask for it.
 - The jrpg theme uses it through `PrepareGlass` and `DrawGlass`, `ui_jrpg_glass` 0 turns it off. The gpu timing scope is `render2d_backdrop`.

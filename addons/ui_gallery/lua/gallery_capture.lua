@@ -165,6 +165,35 @@ add("window_depth", SCENE, function(scene)
 	end
 end)
 
+-- the window behind is brought to the front and then dragged
+add("window_front", Vec2(760, 420), function(scene)
+	mount(
+		react.Fragment{
+			text_window("BEHIND", Vec2(60, 40), Vec2(380, 240), ui.Text{Text = "Comes to the front."}),
+			text_window("FRONT", Vec2(320, 140), Vec2(380, 240), ui.Text{Text = "Goes behind."}),
+		}
+	)
+	driver.MoveTo(Vec2(20, 400))
+	scene.settle()
+	scene.shoot("before")
+	local window
+
+	for _, found in ipairs(driver.Find{type = "panel_window"}) do
+		if found.Title == "BEHIND" then window = found end
+	end
+
+	window:BringToFront()
+	scene.film(8, 5, "raise")
+	scene.settle()
+
+	for i = 1, 6 do
+		window.transform:SetPosition(window.transform:GetPosition() + Vec2(18, 8))
+		driver.WaitFrames(1)
+	end
+
+	scene.shoot("drag")
+end)
+
 add("window_opening", Vec2(420, 260), function(scene)
 	scene.settle()
 	mount(ui.Window{Title = "STATUS", Position = Vec2(20, 20), Size = Vec2(380, 220)}{ui.Text{Text = "Level 42"}})

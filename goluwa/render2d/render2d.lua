@@ -1080,10 +1080,29 @@ function render2d.Initialize()
 					0
 				) .. "\n" .. blur.GLSL .. [[
 				// what is behind the shape, from a pyramid of half the size of the target
-				float4 sample_backdrop() {
+				float3 read_backdrop(float2 pixel, float sigma) {
 					float2 size = float2(texture_size(TEXTURE(draw.texture_index), 0));
-					float4 color = blur_sample_sigma(TEXTURE(draw.texture_index), frag_position.xy * 0.5 / size, draw.backdrop_sigma * 0.5, size);
-					return float4(color.rgb, 1.0);
+					return blur_sample_sigma(TEXTURE(draw.texture_index), pixel * 0.5 / size, sigma * 0.5, size).rgb;
+				}
+
+				// towards the middle of the shape in pixels, and how close to the border it is, 0 to 1
+				static float3 backdrop_bend = float3(0.0);
+
+				float4 sample_backdrop() {
+					float2 pixel = frag_position.xy;
+
+					if (backdrop_bend.z <= 0.0) return float4(read_backdrop(pixel, draw.backdrop_sigma), 1.0);
+
+					// like the rounded border of thick glass: less blurred, and every color is bent a little differently
+					float sigma = lerp(draw.backdrop_sigma, draw.backdrop_sigma * 0.25, backdrop_bend.z);
+					// the border gathers light, so it is seen through a tint too
+					float gather = 1.0 + 1.6 * backdrop_bend.z * backdrop_bend.z;
+					return float4(gather, gather, gather, 1.0) * float4(
+						read_backdrop(pixel + backdrop_bend.xy * 0.8, sigma).r,
+						read_backdrop(pixel + backdrop_bend.xy, sigma).g,
+						read_backdrop(pixel + backdrop_bend.xy * 1.2, sigma).b,
+						1.0
+					);
 				}
 
 				float sd_rect(float2 coords) {
@@ -1441,12 +1460,18 @@ function render2d.Initialize()
 				
 				void main()
 				{
-					float2 color_uv = get_uv_color(in_uv);
-					out_color = sample_fragment_color(color_uv);
-					
 					float2 sdf_uv = get_uv_sdf(in_uv);
 					float2 distances = get_sdf_distances(sdf_uv);
 					float d = distances.x;
+
+					// a backdrop has no bevel to light, its width and strength are how it bends
+					if (FLAGS_BACKDROP != 0 && shape.bevel_width > 0.0) {
+						float2 inward = float2(ddx(d), ddy(d));
+						float near = clamp(1.0 - d / (shape.bevel_width * get_sdf_screen_scale()), 0.0, 1.0);
+						backdrop_bend = float3(inward / max(length(inward), 1e-5) * near * near * shape.light_angle * get_sdf_screen_scale(), near);
+					}
+
+					out_color = sample_fragment_color(get_uv_color(in_uv));
 					float base_alpha = out_color.a;
 					float plain_alpha = compute_sdf_alpha(d, distances.y);
 					float3 subpixel_alpha = float3(0.0);
