@@ -439,19 +439,32 @@ function Animator:ApplyViewHiddenBones()
 		local total, inside = 0, 0
 
 		if root then
-			for _, vertex in ipairs(target.original:GetIndices()) do
-				if not seen[vertex] then
-					seen[vertex] = true
-					local first = (vertex - 1) * 4
-					local best, best_weight = 0, -1
+			local function count(vertex)
+				if seen[vertex] then return end
 
-					for i = first, first + 3 do
-						if weights[i] > best_weight then best, best_weight = indices[i], weights[i] end
-					end
+				seen[vertex] = true
+				local first = (vertex - 1) * 4
+				local best, best_weight = 0, -1
 
-					total = total + 1
+				for i = first, first + 3 do
+					if weights[i] > best_weight then best, best_weight = indices[i], weights[i] end
+				end
 
-					if subtree[best] then inside = inside + 1 end
+				total = total + 1
+
+				if subtree[best] then inside = inside + 1 end
+			end
+
+			local mesh_indices = target.original:GetIndices()
+
+			if mesh_indices then
+				for _, vertex in ipairs(mesh_indices) do
+					count(vertex)
+				end
+			else
+				-- a mesh with no index list has its vertices in the order they are drawn
+				for vertex = 1, target.original:GetVertexCount() do
+					count(vertex)
 				end
 			end
 		end

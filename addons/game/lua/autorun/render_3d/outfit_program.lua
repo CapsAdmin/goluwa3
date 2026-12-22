@@ -4,6 +4,107 @@ local players = import("goluwa/network/players.lua")
 local outfit = import("lua/outfit.lua")
 local outfit_source = import("lua/outfit_source.lua")
 
+-- the names under the outfits folder as menu entries, a folder a sub menu
+local function get_load_items(pick)
+	local folders, order, items = {}, {}, {}
+	outfit_source.Register()
+
+	for _, name in ipairs(prefab.GetNames()) do
+		if name:sub(1, #outfit.Folder) == outfit.Folder then
+			local rest = name:sub(#outfit.Folder + 1)
+			local folder, leaf = rest:match("^([^/]+)/(.+)$")
+			local entry = {
+				Text = leaf or rest,
+				Icon = "user",
+				OnClick = function()
+					pick(name)
+				end,
+			}
+
+			if folder then
+				if not folders[folder] then
+					folders[folder] = {}
+					order[#order + 1] = folder
+				end
+
+				table.insert(folders[folder], entry)
+			else
+				items[#items + 1] = entry
+			end
+		end
+	end
+
+	-- the player's own first
+	table.sort(order, function(a, b)
+		if (a == "custom") ~= (b == "custom") then return a == "custom" end
+
+		return a < b
+	end)
+
+	for i, folder in ipairs(order) do
+		table.insert(items, i, {Text = folder, Icon = "folder", Items = folders[folder]})
+	end
+
+	return items
+end
+
+-- what FILE has for the outfit that is worn and edited
+local function get_file_items()
+	local editor_history = import("lua/editor_history.lua")
+	local name = outfit.GetLocalName()
+	return {
+		{
+			Text = "Save as copy",
+			Icon = "copy",
+			Tooltip = "save what is here as a new outfit and go on with that one",
+			OnClick = function()
+				prefab.Flush()
+				outfit.Wear(outfit.Copy(name))
+				editor_history.Barrier("the outfit was saved as a copy")
+			end,
+		},
+		{
+			Text = "Load",
+			Icon = "folder_open",
+			Tooltip = "wear and edit another outfit, a built in one as a copy",
+			Items = function()
+				return get_load_items(function(picked)
+					prefab.Flush()
+					outfit.Wear(outfit.IsCustom(picked) and picked or outfit.Copy(picked))
+					editor_history.Barrier("another outfit was loaded")
+				end)
+			end,
+		},
+		{
+			Text = "Wear",
+			Icon = "user",
+			Tooltip = "show other players the outfit as it is now",
+			OnClick = function()
+				prefab.Flush()
+				outfit.Wear(name)
+			end,
+		},
+		{
+			Text = "Clear",
+			Icon = "trash",
+			Tooltip = "take everything off but the model the outfit is built on",
+			Items = {
+				{
+					Text = "OK",
+					Icon = "trash",
+					OnClick = function()
+						prefab.Flush()
+
+						editor_history.EditPrefab("clear outfit", name, function()
+							outfit.Clear(name)
+						end)
+					end,
+				},
+			},
+		},
+	}
+end
+
 local function edit(name)
 	outfit.Wear(name)
 	desktop.Open("Outfit editor")
@@ -86,6 +187,7 @@ desktop.RegisterProgram{
 			Document = {
 				Kind = "prefab",
 				Title = "OUTFIT EDITOR",
+				GetFileItems = get_file_items,
 				GetEntity = function()
 					local player = players.GetLocal()
 					local avatar = player and player:IsValid() and player.player_avatar

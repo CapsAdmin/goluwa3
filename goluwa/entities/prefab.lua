@@ -137,7 +137,10 @@ end
 local function check_name(name)
 	-- a name is a path of folders and the prefab in them
 	for part in (name .. "/"):gmatch("(.-)/") do
-		assert(part:find("^[%w_%-%. ]+$") and not part:find("^%.+$"), "invalid prefab name: " .. name)
+		assert(
+			part:find("^[%w_%-%. ]+$") and not part:find("^%.+$"),
+			"invalid prefab name: " .. name
+		)
 	end
 end
 
@@ -336,14 +339,16 @@ function prefab.Snapshot(name)
 	return {
 		inputs = copy_value(definition.inputs),
 		entities = copy_value(definition.entities),
+		info = copy_value(definition.info),
 	}
 end
 
 function prefab.Restore(name, snapshot)
-	local definition = prefab.Register(name, copy_value(snapshot))
-
+	snapshot = copy_value(snapshot)
+	-- what is known about the prefab stays when the snapshot does not say
+	snapshot.info = snapshot.info or prefab.Get(name).info
+	local definition = prefab.Register(name, snapshot)
 	mark_unsaved(definition)
-
 	event.Call("PrefabChanged", definition)
 	event.Call("PrefabInputsChanged", definition)
 end
@@ -415,7 +420,6 @@ function prefab.AddInput(name, input)
 	end
 
 	mark_unsaved(definition)
-
 	event.Call("PrefabChanged", definition)
 	event.Call("PrefabInputsChanged", definition)
 end
@@ -450,7 +454,6 @@ function prefab.RemoveInput(name, input_name)
 	end
 
 	mark_unsaved(definition)
-
 	event.Call("PrefabChanged", definition)
 	event.Call("PrefabInputsChanged", definition)
 end
@@ -476,7 +479,6 @@ function prefab.AddTarget(name, input_name, target)
 			end
 
 			mark_unsaved(definition)
-
 			event.Call("PrefabChanged", definition)
 			event.Call("PrefabInputsChanged", definition)
 			return
@@ -547,7 +549,6 @@ function prefab.Unlink(name, node, component_name, property, key)
 	end
 
 	mark_unsaved(definition)
-
 	event.Call("PrefabChanged", definition)
 	event.Call("PrefabInputsChanged", definition)
 end
@@ -568,9 +569,7 @@ function prefab.SetInputDefault(name, input_name, value)
 			end
 
 			definition.revision = definition.revision + 1
-
 			mark_unsaved(definition)
-
 			event.Call("PrefabChanged", definition)
 			event.Call("PrefabInputsChanged", definition)
 			return
@@ -1028,7 +1027,6 @@ function prefab.Commit(component)
 	end
 
 	mark_unsaved(definition)
-
 	event.Call("PrefabChanged", definition)
 	return true
 end
@@ -1180,7 +1178,6 @@ function prefab.CommitProperties(component, edited)
 	end
 
 	mark_unsaved(definition)
-
 	event.Call("PrefabChanged", definition)
 	return true
 end

@@ -13,6 +13,8 @@ local physics = import("goluwa/physics.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
+local REST_YAW_DEGREES = 90
+local face_bind_pose_forward
 local animations = import("lua/animations.lua")
 local model_loader = import("goluwa/render3d/model/loader.lua")
 local movesets = import("lua/movesets.lua")
@@ -1207,6 +1209,21 @@ local function copy_to_armature(rig, host, model_scale)
 	end
 end
 
+local REST_YAW = Matrix44():Identity():Rotate(math.rad(REST_YAW_DEGREES), 0, 1, 0)
+
+-- a Source model's bind pose faces a quarter turn away from the way its animations face, so a character put at
+-- rest would turn on the spot. Its root bones are turned to have it face the way it did
+function face_bind_pose_forward(rig)
+	local skeleton = rig.skeleton
+
+	for i = 1, skeleton.BoneCount do
+		if skeleton.parents[i - 1] < 0 then
+			local name = skeleton.BoneNames[i]
+			rig:SetBone(name, rig:GetBone(name):GetMultiplied(REST_YAW), "model")
+		end
+	end
+end
+
 -- what it plays, how fast and where the eyes look is what the character is doing and not something that was set:
 -- none of it is written to the prefab the model is in
 function META:OnUpdate(dt)
@@ -1251,6 +1268,8 @@ function META:Drive(dt)
 
 		if rest then
 			rig:ClearBones()
+			-- once the rig is in its bind pose, which it is not before the animator has let go of it
+			self.face_rest_forward = true
 
 			-- the bones an outfit sizes, moves and turns stay as it has them
 			if animator.Owner.bone_pose then animator.Owner.bone_pose:Reapply() end
@@ -1258,6 +1277,12 @@ function META:Drive(dt)
 	end
 
 	if rest then
+		if self.face_rest_forward and not animator.clip then
+			self.face_rest_forward = nil
+			rig:Compute()
+			face_bind_pose_forward(rig)
+		end
+
 		if host then copy_to_armature(rig, host, owner.transform:GetScale().y) end
 
 		return

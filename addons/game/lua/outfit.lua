@@ -209,17 +209,88 @@ end
 function outfit.Copy(name, new_name)
 	local source = prefab.Get(name)
 	new_name = new_name or outfit.GetFreeName(name)
+	local info = prefab.CopyValue(source.info)
+	-- what a copy of an outfit that is not the player's own was made from is what clearing it goes back to
+	info.Base = not outfit.IsCustom(name) and name or info.Base
 	local definition = prefab.Register(
 		new_name,
 		{
 			inputs = prefab.CopyValue(source.inputs),
 			entities = prefab.CopyValue(source.entities),
-			info = prefab.CopyValue(source.info),
+			info = info,
 		}
 	)
 	definition.local_only = true
 	prefab.Save(new_name)
 	return new_name
+end
+
+-- what is left of an outfit when it is cleared: the outfit it was copied from. One that does not know what that was
+-- keeps the built in prefabs in it and the body that is animated, with what those hang under
+function outfit.GetCleared(name)
+	local definition = prefab.Get(name)
+	local base = definition.info.Base
+
+	if base and outfit.Exists(base) and base ~= name then
+		local source = prefab.Get(base)
+		local entities = prefab.CopyValue(source.entities)
+		-- the root stays as it is: what wears the outfit has put what it needs on it
+		entities[1] = prefab.CopyValue(definition.entities[1])
+		return {inputs = prefab.CopyValue(source.inputs), entities = entities}
+	end
+
+	local by_guid, keep = {}, {}
+
+	for _, node in ipairs(definition.entities) do
+		by_guid[node.guid] = node
+	end
+
+	for _, node in ipairs(definition.entities) do
+		local components = node.components or {}
+		local nested = components.prefab and components.prefab.Path
+		local nested_definition = nested and prefab.definitions[prefab.renamed[nested] or nested]
+		local kept = node.guid == "root" or
+			components.source_pose ~= nil or
+			(
+				nested_definition and
+				nested_definition.builtin
+			)
+
+		while kept and node and not keep[node.guid] do
+			keep[node.guid] = true
+			node = by_guid[node.parent]
+		end
+	end
+
+	local entities = {}
+
+	for _, node in ipairs(definition.entities) do
+		if keep[node.guid] then entities[#entities + 1] = prefab.CopyValue(node) end
+	end
+
+	local inputs = {}
+
+	for _, input in ipairs(definition.inputs) do
+		local targets = {}
+
+		for _, target in ipairs(input.Targets or {}) do
+			if keep[target.Node] or target.Node == "root" then
+				targets[#targets + 1] = prefab.CopyValue(target)
+			end
+		end
+
+		if targets[1] or not (input.Targets and input.Targets[1]) then
+			local copy = prefab.CopyValue(input)
+			copy.Targets = input.Targets and targets or nil
+			inputs[#inputs + 1] = copy
+		end
+	end
+
+	return {inputs = inputs, entities = entities}
+end
+
+function outfit.Clear(name)
+	prefab.Restore(name, outfit.GetCleared(name))
 end
 
 function outfit.GetDefault()
@@ -377,4 +448,5 @@ do
 
 	if renamed[selected:Get()] then selected:Set(renamed[selected:Get()]) end
 end
+
 return outfit

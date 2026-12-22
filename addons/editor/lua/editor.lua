@@ -198,13 +198,57 @@ local function rest_pose_item(h)
 	}
 end
 
+-- menu entries a document brings as plain tables (Text, Icon, Disabled, Tooltip, OnClick, Items, or Spacer) become
+-- menu items
+local function to_menu_items(entries)
+	local items = {}
+
+	for i, entry in ipairs(entries) do
+		if entry.Spacer then
+			items[i] = MenuSpacer{}
+		else
+			items[i] = MenuItem{
+				Text = entry.Text,
+				Icon = entry.Icon,
+				Disabled = entry.Disabled,
+				Tooltip = entry.Tooltip,
+				OnClick = entry.OnClick,
+				Items = entry.Items and
+					function()
+						return to_menu_items(type(entry.Items) == "function" and entry.Items() or entry.Items)
+					end or
+					nil,
+			}
+		end
+	end
+
+	return items
+end
+
+local function view_menu_items(h)
+	return {
+		rest_pose_item(h),
+		MenuItem{
+			Text = "Reset view position",
+			Icon = "target",
+			OnClick = h.reset_view,
+		},
+		MenuItem{
+			Text = "Reset zoom (R)",
+			Icon = "reset",
+			Disabled = not camera.IsZoomed(),
+			OnClick = camera.ResetZoom,
+		},
+	}
+end
+
 local function make_menu_items(h)
 	local f = h.f
 	return {
 		{
 			Text = "FILE",
 			Items = function()
-				return {
+				local items = {
 					MenuItem{
 						Text = "asset browser",
 						Icon = "folder",
@@ -296,6 +340,29 @@ local function make_menu_items(h)
 					} or
 					nil,
 				}
+				-- a table with holes would lose what follows them
+				local list = {}
+
+				for i = 1, table.maxn(items) do
+					if items[i] then list[#list + 1] = items[i] end
+				end
+
+				-- what the document itself can do: an outfit is worn, cleared, loaded
+				if f.document.GetFileItems then
+					list[#list + 1] = MenuSpacer{}
+
+					for _, item in ipairs(to_menu_items(f.document.GetFileItems())) do
+						list[#list + 1] = item
+					end
+				end
+
+				list[#list + 1] = MenuSpacer{}
+				list[#list + 1] = MenuItem{
+					Text = "Exit",
+					Icon = "close",
+					OnClick = h.close,
+				}
+				return list
 			end,
 		},
 		{
@@ -319,6 +386,35 @@ local function make_menu_items(h)
 						Disabled = not redo_entry,
 						OnClick = function()
 							history:Redo()
+						end,
+					},
+					MenuSpacer{},
+					MenuItem{
+						Text = "Cut (ctrl + x)",
+						Icon = "move",
+						Disabled = not h.get_selection()[1],
+						OnClick = h.cut_selection,
+					},
+					MenuItem{
+						Text = f.cut and f.cut:IsValid() and ("Paste " .. f.cut:GetName() .. " (ctrl + v)") or "Paste (ctrl + v)",
+						Icon = "paste",
+						Disabled = not h.can_paste_into_selected(),
+						OnClick = h.paste_into_selected,
+					},
+					MenuItem{
+						Text = "Clone",
+						Icon = "copy",
+						Disabled = not h.get_selection()[1],
+						OnClick = function()
+							h.clone_entities(h.get_selection_roots())
+						end,
+					},
+					MenuItem{
+						Text = "Delete (delete)",
+						Icon = "trash",
+						Disabled = not h.get_selection()[1],
+						OnClick = function()
+							h.remove_entities(h.get_selection_roots())
 						end,
 					},
 					MenuSpacer{},
@@ -394,33 +490,27 @@ local function make_menu_items(h)
 			end,
 		},
 		{
-			Text = "OPTIONS",
+			Text = "VIEW",
 			Items = function()
-				return {
-					MenuItem{
-						Text = "Show transient entities" .. (f.transient and " (on)" or " (off)"),
-						Icon = "eye",
-						OnClick = function()
-							h.set_transient(not f.transient)
-						end,
-					},
-					rest_pose_item(h),
-					MenuItem{
-						Text = "Reset zoom (R)",
-						Icon = "reset",
-						Disabled = not camera.IsZoomed(),
-						OnClick = camera.ResetZoom,
-					},
-					MenuItem{
-						Text = "Show nearby" .. (f.nearby and " (on)" or " (off)"),
-						Icon = "target",
-						OnClick = function()
-							f.nearby = not f.nearby
-							f.nearby_dirty = true
-							h.tree.current:SetNearbyRoot(f.nearby and Entity.World or nil)
-						end,
-					},
+				local items = view_menu_items(h)
+				items[#items + 1] = MenuSpacer{}
+				items[#items + 1] = MenuItem{
+					Text = "Show nearby" .. (f.nearby and " (on)" or " (off)"),
+					Icon = "target",
+					OnClick = function()
+						f.nearby = not f.nearby
+						f.nearby_dirty = true
+						h.tree.current:SetNearbyRoot(f.nearby and Entity.World or nil)
+					end,
 				}
+				items[#items + 1] = MenuItem{
+					Text = "Show transient entities" .. (f.transient and " (on)" or " (off)"),
+					Icon = "eye",
+					OnClick = function()
+						h.set_transient(not f.transient)
+					end,
+				}
+				return items
 			end,
 		},
 	}
@@ -471,6 +561,28 @@ local function open_node_menu(node, h, in_view)
 				end,
 			},
 			{
+				-- what belongs to the view comes first, the pose before anything as it is used the most
+				in_view and
+				rest_pose_item(h) or
+				nil,
+				in_view and
+				MenuItem{
+					Text = "Reset view position",
+					Icon = "target",
+					OnClick = h.reset_view,
+				} or
+				nil,
+				in_view and
+				MenuItem{
+					Text = "Reset zoom (R)",
+					Icon = "reset",
+					Disabled = not camera.IsZoomed(),
+					OnClick = camera.ResetZoom,
+				} or
+				nil,
+				in_view and
+				MenuSpacer{} or
+				nil,
 				add_part_menu(h, node.Root, node.Owner),
 				MenuItem{
 					Text = "Prefab",
@@ -494,12 +606,6 @@ local function open_node_menu(node, h, in_view)
 						h.paste_into(node.Root, node.Owner)
 					end,
 				} or
-				nil,
-				in_view and
-				MenuSpacer{} or
-				nil,
-				in_view and
-				rest_pose_item(h) or
 				nil,
 			}
 		)
@@ -525,6 +631,27 @@ local function open_node_menu(node, h, in_view)
 			end,
 		},
 		{
+			in_view and
+			rest_pose_item(h) or
+			nil,
+			in_view and
+			MenuItem{
+				Text = "Reset view position",
+				Icon = "target",
+				OnClick = h.reset_view,
+			} or
+			nil,
+			in_view and
+			MenuItem{
+				Text = "Reset zoom (R)",
+				Icon = "reset",
+				Disabled = not camera.IsZoomed(),
+				OnClick = camera.ResetZoom,
+			} or
+			nil,
+			in_view and
+			MenuSpacer{} or
+			nil,
 			can_create_shapes and
 			MenuItem{
 				Text = "Go to",
@@ -633,21 +760,7 @@ local function open_node_menu(node, h, in_view)
 
 					if not (roots[2] and list.has_value(roots, entity)) then roots = {entity} end
 
-					local clones = {}
-
-					if roots[2] then editor_history.Begin("clone " .. #roots .. " entities") end
-
-					for _, source in ipairs(roots) do
-						if source:GetRoot() == Entity.World and not scene.IsTransientEntity(source) then
-							local clone = scene.Clone(source)
-							editor_history.RecordCreate("clone " .. source:GetName(), clone)
-							clones[#clones + 1] = clone
-						end
-					end
-
-					if roots[2] then editor_history.End() end
-
-					h.set_selection(clones)
+					h.clone_entities(roots)
 				end,
 			} or
 			nil,
@@ -693,12 +806,6 @@ local function open_node_menu(node, h, in_view)
 					h.remove_entities(roots)
 				end,
 			} or
-			nil,
-			in_view and
-			MenuSpacer{} or
-			nil,
-			in_view and
-			rest_pose_item(h) or
 			nil,
 		}
 	)
@@ -872,6 +979,60 @@ local Editor = react.Component(
 					end
 
 					h.set_selection(selection)
+				end
+
+				function h.clone_entities(roots)
+					local editing = f.stack[#f.stack]
+					local clones = {}
+
+					if roots[2] then editor_history.Begin("clone " .. #roots .. " entities") end
+
+					for _, source in ipairs(roots) do
+						if
+							source ~= editing and
+							can_edit_components(source) and
+							source:GetRoot() == Entity.World and
+							not scene.IsTransientEntity(source)
+						then
+							local clone = scene.Clone(source)
+							editor_history.RecordCreate("clone " .. source:GetName(), clone)
+							clones[#clones + 1] = clone
+						end
+					end
+
+					if roots[2] then editor_history.End() end
+
+					if clones[1] then h.set_selection(clones) end
+				end
+
+				function h.can_paste_into_selected()
+					local entity = tree.current:GetSelectedEntity()
+					return entity ~= nil and entity:IsValid() and h.can_paste(entity)
+				end
+
+				function h.paste_into_selected()
+					if h.can_paste_into_selected() then
+						h.paste_into(tree.current:GetSelectedEntity())
+					end
+				end
+
+				-- looks at what the editor is opened on from its front, or at what is selected, or at the player
+				function h.reset_view()
+					local entity = f.stack[1]
+
+					if not (entity and entity:IsValid()) then
+						entity = tree.current:GetSelectedEntity()
+					end
+
+					if not (entity and entity:IsValid() and entity.transform and not entity.transform.Is2D) then
+						entity = players.GetLocal()
+					end
+
+					if entity and entity:IsValid() and entity.transform then view_from_front(entity) end
+				end
+
+				function h.close()
+					props.OnClose(window.current, tree.current:GetSelectedEntityGUID())
 				end
 
 				-- removes the entities and what is in them as one step in the history
@@ -1983,8 +2144,8 @@ local Editor = react.Component(
 				if key == "v" then
 					local entity = tree.current:GetSelectedEntity()
 
-					if entity and h.can_paste(entity) then
-						h.paste_into(entity)
+					if h.can_paste_into_selected() then
+						h.paste_into_selected()
 						return true
 					end
 				end

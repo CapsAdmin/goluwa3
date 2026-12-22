@@ -61,6 +61,15 @@ T.Test3D("the source outfit animates a gmod player model from the movement of th
 	T(animator:GetSequence())["=="]("idle_all_01")
 	T(player.character_pose.driver)["=="](model.source_pose)
 	local standing = player.player_avatar.armature:GetBoneMatrix("head").m31
+
+	-- the way from the left shoulder to the right, as an angle around the up axis
+	local function facing()
+		local armature = player.player_avatar.armature
+		local right, left = armature:GetBoneMatrix("upperarm_r"), armature:GetBoneMatrix("upperarm_l")
+		return math.deg(math.atan2(right.m32 - left.m32, right.m30 - left.m30))
+	end
+
+	local animated_facing = facing()
 	T(standing)[">"](1)
 	step(1, Vec3(0, 0, -1.5))
 	T(animator:GetSequence())["=="]("walk_all")
@@ -91,6 +100,8 @@ T.Test3D("the source outfit animates a gmod player model from the movement of th
 	step(1, Vec3(0, 0, -7.62))
 	T(animator:IsRest())["=="](true)
 	local hand = rest_hand()
+	-- the bind pose of a Source model faces a quarter turn away: at rest the character still faces the way it did
+	T(math.abs(facing() - animated_facing))["<"](1)
 	T(animator.clip)["=="](nil)
 	T((rest_hand() - hand):GetLength())["<"](1e-5)
 	player.character_pose:SetRestPose(false)
