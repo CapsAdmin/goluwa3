@@ -135,6 +135,80 @@ local function get_entity_icon(entity)
 	return "entity", "text_disabled"
 end
 
+local function get_own_model_path(entity)
+	for _, name in ipairs{"model", "visual"} do
+		local component = entity[name]
+
+		if type(component) == "table" and component.GetModelPath then
+			local path = component:GetModelPath()
+
+			-- a model file, not a part of the map
+			if type(path) == "string" and path:find(".", 1, true) and path:sub(1, 1) ~= "*" then
+				return path
+			end
+		end
+	end
+end
+
+local function find_model_path_under(entity, depth)
+	for _, child in ipairs(entity:GetChildren()) do
+		local path = get_own_model_path(child) or (depth > 1 and find_model_path_under(child, depth - 1))
+
+		if path then return path end
+	end
+end
+
+-- the model file an entity shows: its own, or for an entity that says it is a model, that of the nearest
+-- one under it that holds it
+local function get_model_path(entity)
+	local path = get_own_model_path(entity)
+
+	if path or entity:GetKind() ~= "model" then return path end
+
+	return find_model_path_under(entity, 3) or nil
+end
+
+local preview_entries = {}
+local PREVIEW_ICON_SCALE = 1.5
+
+-- draws a small picture of an entity's model as its row's icon, from the pictures the asset browser makes
+-- and keeps. False while there is none yet, or for a model that has no file
+local function draw_model_icon(node, size)
+	if not RENDER_3D then return false end
+
+	local entity = node.Entity
+
+	if not entity or not entity:IsValid() then return false end
+
+	local path = get_model_path(entity)
+
+	if not path then return false end
+
+	local entry = preview_entries[path]
+
+	if not entry then
+		entry = {
+			category = "models",
+			path = path,
+			lower_path = path:lower(),
+			name = path:match("[^/]+$") or path,
+			extension = path:lower():match("%.[^./]+$") or "",
+			kind = path:ends_with(".lua") and "lua" or nil,
+		}
+		preview_entries[path] = entry
+	end
+
+	local previews = import("goluwa/render3d/tools/asset_preview.lua")
+	local state = previews.Request(entry)
+
+	if state.status ~= "ready" then return false end
+
+	-- a little over the icon's box: a picture of a whole model is mostly air
+	local grow = math.floor(size.y * (PREVIEW_ICON_SCALE - 1) / 2)
+	previews.Draw(state, -grow, -grow, size.x + grow * 2, size.y + grow * 2)
+	return true
+end
+
 -- components that say nothing about what an entity does that its icon or another badge does not: every
 -- animated model has an animator
 local NO_BADGE = {transform = true, network = true, visibility = true, prefab = true, animator = true}
@@ -480,6 +554,8 @@ function build_entity_node(entity, expanded_keys, filter_callback, show_virtual,
 		Badges = get_entity_badges(entity),
 	}
 	node.Icon, node.IconColor = get_entity_icon(entity)
+
+	if node.Icon == "cube" then node.DrawIcon = draw_model_icon end
 
 	return node
 end

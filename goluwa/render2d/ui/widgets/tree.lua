@@ -1456,13 +1456,17 @@ do
 
 					if dimmed then render2d.PushAlphaMultiplier(DIMMED_ALPHA) end
 
-					theme.active:DrawIcon(
-						name,
-						self.Owner.transform:GetSize(),
-						{
-							color = theme.active:ResolveColor(node.IconColor or self.Owner.style:GetResolvedForegroundColor(), "text"),
-						}
-					)
+					-- DrawIcon(node, size) on a node draws a picture of its own in place of the icon, and
+					-- says false while it has none
+					if not (node.DrawIcon and node.DrawIcon(node, self.Owner.transform:GetSize())) then
+						theme.active:DrawIcon(
+							name,
+							self.Owner.transform:GetSize(),
+							{
+								color = theme.active:ResolveColor(node.IconColor or self.Owner.style:GetResolvedForegroundColor(), "text"),
+							}
+						)
+					end
 
 					if dimmed then render2d.PopAlphaMultiplier() end
 				end,
