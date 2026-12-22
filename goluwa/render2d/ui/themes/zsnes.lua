@@ -297,6 +297,8 @@ function ZsnesTheme:Initialize()
 				XXL = PX * 16,
 				icon = PX * 8,
 				header_icon = PX * 8,
+				small_icon = PX * 3,
+				step_icon = PX * 8,
 				toggle_box = PX * 12,
 				header_padding = PX * 3,
 				default = PX * 4,

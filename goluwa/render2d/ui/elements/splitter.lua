@@ -25,6 +25,7 @@ end
 
 local function on_divider_hover(divider, hovered)
 	divider.Splitter._hovered = hovered
+	divider:SetState("hovered", hovered)
 end
 
 local function on_divider_mouse_input(divider, button, press)

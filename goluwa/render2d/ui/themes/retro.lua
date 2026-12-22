@@ -145,6 +145,8 @@ function RetroTheme:Initialize()
 				XXL = 32,
 				icon = 16,
 				header_icon = 16,
+				small_icon = 6,
+				step_icon = 10,
 				toggle_box = 12,
 				header_padding = 6,
 				default = 8,

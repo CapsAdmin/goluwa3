@@ -750,7 +750,7 @@ function META:OnDraw()
 			local line_stop, col_stop = self:GetLineColFromIndex(stop)
 			local r, g, b, a = (self:GetSelectionColor() or theme.active:GetColor("text_selection")):Unpack()
 			render2d.SetColor(r, g, b)
-			render2d.SetAlphaMultiplier(a)
+			render2d.PushAlphaMultiplier(a)
 			render2d.SetTexture(nil)
 			render2d.PushBorderRadius(2)
 
@@ -770,7 +770,7 @@ function META:OnDraw()
 			end
 
 			render2d.PopBorderRadius()
-			render2d.SetAlphaMultiplier(1)
+			render2d.PopAlphaMultiplier()
 		end
 	end
 
@@ -779,7 +779,7 @@ function META:OnDraw()
 	if highlight and not use_hint then
 		local r, g, b, a = theme.active:GetColor("text_highlight"):Unpack()
 		render2d.SetColor(r, g, b)
-		render2d.SetAlphaMultiplier(a)
+		render2d.PushAlphaMultiplier(a)
 		render2d.SetTexture(nil)
 		render2d.PushBorderRadius(2)
 
@@ -808,7 +808,7 @@ function META:OnDraw()
 		end
 
 		render2d.PopBorderRadius()
-		render2d.SetAlphaMultiplier(1)
+		render2d.PopAlphaMultiplier()
 	end
 
 	render2d.SetTexture(nil)

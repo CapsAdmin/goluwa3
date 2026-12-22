@@ -64,7 +64,7 @@ function META:OnCreate()
 			Parent = self,
 			IsInternal = true,
 			Icon = "disclosure",
-			Size = "S",
+			Size = "small_icon",
 			IconColor = self.Disabled and "text_disabled" or "text",
 			layout = {
 				GrowWidth = 0,

@@ -28,6 +28,8 @@ META:GetSet("Pinnable", false)
 META:GetSet("Pinned", false)
 META:GetSet("HudFitHeight", true)
 META:GetSet("Headerless", false)
+-- "dial" for a window that should stand out, a theme without ornaments ignores it
+META:GetSet("Ornament", nil)
 META:GetSet("MinSize", nil)
 META:GetSet("Padding", nil)
 META:EndStorable()
@@ -106,7 +108,7 @@ function META:OnCreate()
 				Direction = "x",
 				AlignmentY = "center",
 				FitHeight = true,
-				Padding = "header_padding",
+				Padding = theme.Dynamic(theme.WindowHeaderPadding),
 			},
 			visual = true,
 			draggable = true,
@@ -186,6 +188,13 @@ function META:OnCreate()
 	self._content.style:SetForegroundColor(theme.active:GetContentForeground())
 
 	if self.Pinnable and not self.Headerless then self:RefreshPinIcon() end
+
+	theme.active:OnWindowShown(self)
+end
+
+-- under the header and the content, for a shadow or a glow
+function META:OnDraw()
+	theme.active:Draw(self)
 end
 
 function META.OnHudChanged(window, hud) end
@@ -282,6 +291,7 @@ function META:Restore()
 		Dock.GetInstance():RemoveItem(self)
 		self.visual:SetVisible(true)
 		self:BringToFront()
+		theme.active:OnWindowShown(self)
 	else
 		self.snappable:Unsnap()
 	end

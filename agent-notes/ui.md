@@ -83,6 +83,19 @@ Mouse input is driven by pointers (`components/mouse_input.lua`): each root pane
 
 The gallery (`luajit glw --2d --background --exit-on-error lua "import('addons/ui_gallery/lua/gallery_browser.lua')()"`) is the showcase: each file in `addons/ui_gallery/lua/gallery/` returns `{Name, Section, Order, View}`; build pages from `gallery_kit.lua` and spacing tokens only. `test/tests/panel/gallery.lua` builds every page in every theme; `test/tests/panel/construction.lua` covers the construction pipeline. To drive the UI like a user, see [mcp.md](mcp.md).
 
+To compare a theme before and after a change, `addons/ui_gallery/lua/gallery_capture.lua` saves a picture of every gallery page, of windows, menus, dropdowns, tooltips, the dock and the desktop programs, and frame by frame films of what moves. The usage is at the top of the file; `Shard`/`Shards` run several processes at once (all of it in about 10 s with 12). The `states` page holds every control in every state without a mouse.
+
+## Theme hooks and the jrpg theme
+
+- `visual:SetOpacity(0..1)` fades a panel with everything in it. `DrawAlpha` is only the color the panel itself starts to draw with, most theme code replaces it. `render2d.PushAlphaMultiplier` nests (multiplies), `SetAlphaMultiplier` does not: use the push so that a faded panel stays faded.
+- A theme starts animations with `self:Animate(pnl, config)`, so it can turn them off in one place. `OnWindowShown(window)` runs when a window is made or restored from the dock. `Draw` also gets the window itself, under its header and content, for shadows.
+- `render2d.DrawShape{shape = "chamfered"}` cuts the corners by `border_radius`, in the same corner order as rounded ones. The jrpg theme makes everything from it with `DrawPlate`.
+- jrpg `Fade(pnl, key, target, speed, from)` moves a value toward a target per panel, and `GetCycle(seconds)` is nil when nothing may move by itself. New effects go through these, `PushGlow` and `settings.decoration`, so they follow the `ui_jrpg_motion` (full, reduced, off), `ui_jrpg_glow` and `ui_jrpg_decoration` pvars.
+- The lines of the jrpg property grid are drawn by each row (`DrawPropertyCells`), so they follow row heights and value columns.
+- `Window{Ornament = "dial"}` swaps the dots of a jrpg window for a dial. It is for the odd window that should stand out, so the window asks for it and the theme never picks it.
+- Size tokens `XXS`..`XXL` are spacing and can be a few pixels in a dense theme (jrpg, derma). An icon takes `icon`, `header_icon`, `small_icon` or `step_icon`. Button and window header padding are the theme's `GetButtonPadding` and `GetWindowHeaderPadding`.
+- `Color(r, g, b)` has an alpha of 0. Pass the alpha.
+
 ## What a row of the entity tree shows
 
 - An entity's row has the icon and colour of the component that says most about it (`ENTITY_ICON_ORDER` in `goluwa/render2d/ui/widgets/entity_tree.lua`). The icon and colour per component type are in `component_icons` there; a component template can say its own with `Icon` and `IconColor`. Colours are theme colour names by family: geometry blue, lights yellow, sound green, effects brown, behaviour purple, plain nodes `text_disabled`.
@@ -93,3 +106,17 @@ The gallery (`luajit glw --2d --background --exit-on-error lua "import('addons/u
 - The base tree takes these per node: `IsDimmed(node)`, `DrawIcon(node, size)` → true when it drew a picture in place of the icon, `Badges` (list of `{Icon, Color}`), `Mark(node)` → icon name and colour, `Tooltip` (text or `function(node)`).
 - `FlattenSingleRoot` on a tree: with exactly one root, the root is a header row (strong font, no toggle, always open) and its children are drawn one level up, as roots. Rows keep their real level in `meta`; only what the guide lines are drawn from changes (`get_guide_meta`). The header's icon sits in the toggle column with a line down to the rows under it, which have a line up to it (`joined` in the guide meta, read by each theme's guide line drawing). The editor's entity tree has it on, so a prefab being edited is the header; the scene has two roots and is unaffected.
 - A `ScrollablePanel` whose content is taken away and built again loses its place (the content is short for a layout or two and the scroll is clamped). `scrollable:HoldScroll()` before the rebuild keeps it: the panel goes back to where it was as the content grows, and lets go when it gets there, is scrolled by something else, or a second passes. The property editor does this in `rebuild_categories` for the scroll panel it sits in.
+
+## Light and depth in 2d
+
+- Shapes drawn between `render2d.PushPointLight(true)` and `PopPointLight` catch a light from the position given to `SetLightPosition(x, y, reach)` (current 2d space, once per target). It is added on top, so dark surfaces catch it; `SetLightStrength` is per shape, `SetBevelWidth` is how far in from the border it is lit, 0 lights the flat surface only (5% of the strength). `SetLighting` is the other one, a bevel lit from an angle and multiplied with the color.
+- Bevel width, light angle or strength and shininess are per instance. Light color, ambient color, bevel height and the light position split a batch when lit shapes differ in them.
+- `Theme:OnDrawTree(root)` is called before a tree of panels is drawn, for what is the same for every panel. The jrpg theme puts the light at the mouse there; its `GetWindowRank` counts the windows over one, once per drawn tree.
+- `ui_jrpg_depth` (0 to 1) scales the shadows, the dimming of windows behind and the sliding layers. Each layer of dots or motes is one textured rect, nothing is drawn per speck.
+
+## Blurred backdrops
+
+- `goluwa/render2d/backdrop.lua`: `render2d.PrepareBackdrop(x, y, w, h, sigma, reuse)` before anything of a panel (its shadow too) is drawn, then `DrawBackdrop(sigma, shape)` draws a `DrawShape` filled with what is behind it. When the first returns false the panel has to be opaque.
+- A blur pauses the pass of the target, blits a part of it into a half size `blur.Pyramid` and goes on. The first one in a frame is the whole target and shared; another is only made for a panel over something prepared after that, for the area under it. Only what went through `PrepareBackdrop` counts as drawn, so a panel drawn in between without it is missing behind later glass.
+- There is none (panels are opaque) with frame generation, a multisampled target, in `ui_surface` and in any `DrawToFramebuffer` that does not ask for it.
+- The jrpg theme uses it through `PrepareGlass` and `DrawGlass`, `ui_jrpg_glass` 0 turns it off. The gpu timing scope is `render2d_backdrop`.

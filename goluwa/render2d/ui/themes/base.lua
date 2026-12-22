@@ -25,6 +25,8 @@ BaseTheme:GetSet(
 		XXL = 48,
 		icon = 20,
 		header_icon = 16,
+		small_icon = 12,
+		step_icon = 18,
 		toggle_box = 12,
 		header_padding = 6,
 		default = 12,
@@ -244,6 +246,14 @@ end
 
 function BaseTheme:GetPadding(name)
 	return self:GetSize(name)
+end
+
+function BaseTheme:GetButtonPadding()
+	return Rect() + self:GetPadding("S")
+end
+
+function BaseTheme:GetWindowHeaderPadding()
+	return Rect() + self:GetPadding("header_padding")
 end
 
 function BaseTheme:ResolveSize(value)
@@ -502,6 +512,9 @@ function BaseTheme:DrawValueField(size, opts)
 	end
 end
 
+-- lines around the cells of a property row, values is the panel that has the value fields
+function BaseTheme:DrawPropertyCells(size, row, values) end
+
 function BaseTheme:DrawPropertyRow(size, opts)
 	opts = opts or {}
 
@@ -679,6 +692,11 @@ local function set_draw_scale_offset(value, pnl)
 	pnl.transform:SetDrawScaleOffset(value)
 end
 
+-- every animation a theme starts goes through here
+function BaseTheme:Animate(pnl, config)
+	pnl.animation:Animate(config)
+end
+
 function BaseTheme:AnimateHover(pnl, anim, state, time)
 	if state.hovered ~= anim.last_hovered then
 		if not pnl.animation then
@@ -687,14 +705,17 @@ function BaseTheme:AnimateHover(pnl, anim, state, time)
 			return
 		end
 
-		pnl.animation:Animate{
-			id = "glow_alpha",
-			get = get_anim_value,
-			set = set_anim_value,
-			to = state.hovered and 1 or 0,
-			interpolation = "inOutSine",
-			time = time,
-		}
+		self:Animate(
+			pnl,
+			{
+				id = "glow_alpha",
+				get = get_anim_value,
+				set = set_anim_value,
+				to = state.hovered and 1 or 0,
+				interpolation = "inOutSine",
+				time = time,
+			}
+		)
 		anim.last_hovered = state.hovered
 	end
 end
@@ -717,13 +738,16 @@ function BaseTheme:UpdateSliderAnimations(pnl)
 			return
 		end
 
-		pnl.animation:Animate{
-			id = "knob_scale",
-			get = get_anim_value,
-			set = set_anim_value,
-			to = state.hovered and 1.2 or 1,
-			interpolation = {type = "spring", bounce = 0.5, duration = 80},
-		}
+		self:Animate(
+			pnl,
+			{
+				id = "knob_scale",
+				get = get_anim_value,
+				set = set_anim_value,
+				to = state.hovered and 1.2 or 1,
+				interpolation = {type = "spring", bounce = 0.5, duration = 80},
+			}
+		)
 	end
 end
 
@@ -746,17 +770,20 @@ function BaseTheme:UpdateCheckboxAnimations(pnl)
 			return
 		end
 
-		pnl.animation:Animate{
-			id = "check_anim",
-			get = get_anim_value,
-			set = set_anim_value,
-			to = state.value and 1 or 0,
-			interpolation = {
-				type = "spring",
-				bounce = 0.4,
-				duration = 100,
-			},
-		}
+		self:Animate(
+			pnl,
+			{
+				id = "check_anim",
+				get = get_anim_value,
+				set = set_anim_value,
+				to = state.value and 1 or 0,
+				interpolation = {
+					type = "spring",
+					bounce = 0.4,
+					duration = 100,
+				},
+			}
+		)
 		anim.last_value = state.value
 	end
 end
@@ -790,22 +817,28 @@ do
 				return
 			end
 
-			pnl.animation:Animate{
-				id = "press_scale",
-				get = get_anim_value,
-				set = set_anim_value,
-				to = pressed and 1 or 0,
-				interpolation = "inOutSine",
-				time = 0.08,
-			}
-			pnl.animation:Animate{
-				id = "DrawScaleOffset",
-				get = get_draw_scale_offset,
-				set = set_draw_scale_offset,
-				to = pressed and (Vec2() + 0.99) or (Vec2(1, 1)),
-				interpolation = "inOutSine",
-				time = 0.08,
-			}
+			self:Animate(
+				pnl,
+				{
+					id = "press_scale",
+					get = get_anim_value,
+					set = set_anim_value,
+					to = pressed and 1 or 0,
+					interpolation = "inOutSine",
+					time = 0.08,
+				}
+			)
+			self:Animate(
+				pnl,
+				{
+					id = "DrawScaleOffset",
+					get = get_draw_scale_offset,
+					set = set_draw_scale_offset,
+					to = pressed and (Vec2() + 0.99) or (Vec2(1, 1)),
+					interpolation = "inOutSine",
+					time = 0.08,
+				}
+			)
 			anim.last_pressed = pressed
 		end
 	end
@@ -1692,6 +1725,11 @@ function BaseTheme:DrawDivider(size)
 	self:DrawLine(0, 1, size, "auto")
 end
 
+-- between the names and the values of a property editor
+function BaseTheme:DrawPropertyDivider(size, pnl)
+	self:DrawDivider(size, pnl)
+end
+
 function BaseTheme:DrawTabBar(size)
 	local line = self:GetSize("line")
 	self:DrawRoundRect(0, size.y - line, size.x, line, 0, self:GetColor("border"))
@@ -1806,11 +1844,11 @@ function BaseTheme:Draw(pnl)
 	end
 
 	if name == "checkbox" then
-		return self:DrawCheckbox(pnl.transform:GetSize(), pnl:GetState())
+		return self:DrawCheckbox(pnl.transform:GetSize(), pnl:GetState(), pnl)
 	elseif name == "radio_button" then
-		return self:DrawButtonRadio(pnl.transform:GetSize(), pnl:GetState())
+		return self:DrawButtonRadio(pnl.transform:GetSize(), pnl:GetState(), pnl)
 	elseif name == "clickable" then
-		return self:DrawButton(pnl.transform:GetTotalSize(), pnl:GetState())
+		return self:DrawButton(pnl.transform:GetTotalSize(), pnl:GetState(), pnl)
 	elseif name == "slider" then
 		return self:DrawSlider(pnl.transform:GetSize(), pnl:GetState())
 	elseif name == "tab_bar" then
@@ -1819,11 +1857,11 @@ function BaseTheme:Draw(pnl)
 		local state = pnl:GetState()
 		return self:DrawProgressBar(pnl.transform:GetSize(), state, state.color)
 	elseif name == "frame" then
-		return self:DrawFrame(pnl.transform:GetTotalSize(), self:GetEmphasis(pnl))
+		return self:DrawFrame(pnl.transform:GetTotalSize(), self:GetEmphasis(pnl), pnl)
 	elseif name == "window_header" then
-		return self:DrawHeader(pnl.transform:GetSize(), self:GetEmphasis(pnl))
+		return self:DrawHeader(pnl.transform:GetSize(), self:GetEmphasis(pnl), pnl)
 	elseif name == "window_content" or name == "tooltip_overlay" then
-		return self:DrawFrame(pnl.transform:GetTotalSize(), self:GetEmphasis(pnl))
+		return self:DrawFrame(pnl.transform:GetTotalSize(), self:GetEmphasis(pnl), pnl)
 	elseif name == "snap_preview" then
 		return self:DrawBox(
 			pnl.transform:GetSize(),
@@ -1837,15 +1875,15 @@ function BaseTheme:Draw(pnl)
 			}
 		)
 	elseif name == "dock" then
-		return self:DrawMenuContainer(pnl.transform:GetSize())
+		return self:DrawMenuContainer(pnl.transform:GetSize(), pnl)
 	elseif name == "text_edit" then
 		return self:DrawSurface(pnl.transform:GetTotalSize(), pnl:GetState("panel_color"), self:GetRadius("M"))
 	elseif name == "menu_container" then
-		return self:DrawMenuContainer(pnl.transform:GetSize())
+		return self:DrawMenuContainer(pnl.transform:GetSize(), pnl)
 	elseif name == "menu_spacer" then
 		return self:DrawMenuSpacer(pnl.transform:GetSize(), pnl:GetState("vertical"))
 	elseif name == "splitter_divider" then
-		return self:DrawDivider(pnl.transform:GetSize())
+		return self:DrawDivider(pnl.transform:GetSize(), pnl)
 	elseif name == "property_row" then
 		return self:DrawPropertyRow(
 			pnl.transform:GetSize(),
@@ -1856,7 +1894,7 @@ function BaseTheme:Draw(pnl)
 			}
 		)
 	elseif name == "property_divider" then
-		return self:DrawDivider(pnl.transform:GetSize())
+		return self:DrawPropertyDivider(pnl.transform:GetSize(), pnl)
 	elseif name == "property_object_value" then
 		return self:DrawPropertyPreview(pnl.transform:GetSize(), {fill = "surface_alt", outline = "border"})
 	elseif name == "property_object_action" then
@@ -2013,9 +2051,9 @@ function BaseTheme:DrawPost(pnl)
 	end
 
 	if name == "frame" or name == "window_content" or name == "tooltip_overlay" then
-		return self:DrawFramePost(pnl.transform:GetTotalSize(), self:GetEmphasis(pnl))
+		return self:DrawFramePost(pnl.transform:GetTotalSize(), self:GetEmphasis(pnl), pnl)
 	elseif name == "text_edit" and pnl:GetState("editable") then
-		return self:DrawFramePost(pnl.transform:GetTotalSize(), self:GetEmphasis(pnl))
+		return self:DrawFramePost(pnl.transform:GetTotalSize(), self:GetEmphasis(pnl), pnl)
 	end
 end
 
@@ -2033,6 +2071,12 @@ function BaseTheme:GetEmphasis(pnl)
 
 	return ROLE_EMPHASIS[pnl.ThemeName or pnl.Name] or 0
 end
+
+-- a window was made or brought back from the dock
+function BaseTheme:OnWindowShown(window) end
+
+-- before a whole tree of panels is drawn, for what is the same for all of them
+function BaseTheme:OnDrawTree(root) end
 
 function BaseTheme:OnEntityStateChanged(pnl, key, val)
 	self:UpdateAnimations(pnl)

@@ -1,3 +1,4 @@
+local Rect = import("goluwa/structs/rect.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Panel = import("goluwa/render2d/ui/panel.lua")
 local Control = import("goluwa/render2d/ui/widgets/properties/control.lua")
@@ -73,6 +74,18 @@ function META.PropDefaults(_, props)
 	}
 end
 
+-- buttons at the right use the whole height, and so does the text beside them, which is clipped
+local function remove_vertical_padding(self)
+	local padding = self.layout:GetPadding()
+	self.layout:SetPadding(Rect(padding.x, 0, padding.w, 0))
+end
+
+function META:OnThemeChanged()
+	if self.RightElements and #self.RightElements > 0 then
+		remove_vertical_padding(self)
+	end
+end
+
 function META:OnCreate()
 	META.BaseClass.OnCreate(self)
 	local right_elements = self.RightElements or {}
@@ -92,6 +105,7 @@ function META:OnCreate()
 	local row = self
 
 	if #right_elements > 0 then
+		remove_vertical_padding(self)
 		row = Panel.New{
 			Parent = self,
 			IsInternal = true,
@@ -100,6 +114,7 @@ function META:OnCreate()
 			layout = {
 				Direction = "x",
 				GrowWidth = 1,
+				GrowHeight = 1,
 				ChildGap = 0,
 				AlignmentY = "center",
 			},
@@ -120,6 +135,8 @@ function META:OnCreate()
 		visual = {Clipping = #right_elements > 0},
 		layout = {
 			GrowWidth = 1,
+			SelfAlignmentY = #right_elements > 0 and "stretch" or "auto",
+			FitHeight = #right_elements == 0,
 			FitWidth = false,
 		},
 		OnKeyInput = on_text_key_input,

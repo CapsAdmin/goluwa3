@@ -88,6 +88,14 @@ function theme.InputSize(active, width, font_size)
 	return Vec2(width, active:GetInputHeight(font_size or "M"))
 end
 
+function theme.ButtonPadding(active)
+	return active:GetButtonPadding()
+end
+
+function theme.WindowHeaderPadding(active)
+	return active:GetWindowHeaderPadding()
+end
+
 function theme.ItemPadding(active)
 	local horizontal = active:GetPadding("M")
 	local vertical = active:GetPadding("S")

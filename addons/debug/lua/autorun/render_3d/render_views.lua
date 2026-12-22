@@ -938,7 +938,7 @@ local ViewsPage = react.Component(
 				breadcrumb[#breadcrumb + 1] = ui.Icon{
 					Key = "separator",
 					Icon = "chevron_right",
-					Size = "S",
+					Size = "small_icon",
 					IconColor = "text_disabled",
 				}
 			end

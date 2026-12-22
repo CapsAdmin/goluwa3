@@ -209,6 +209,7 @@ local function draw_row(row)
 	local drag = list._drag
 	local size = row.transform:GetSize()
 	local active = theme.active
+	active:DrawPropertyCells(size, row, row)
 
 	if drag and drag.drop ~= drag.from and drag.drop ~= drag.from + 1 then
 		local color = active:GetColor("primary")

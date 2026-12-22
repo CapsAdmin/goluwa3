@@ -202,10 +202,10 @@ function META:update_animations()
 	root.animation:Animate{
 		id = "menu_open_close_fade",
 		get = function()
-			return root.visual:GetDrawAlpha()
+			return root.visual:GetOpacity()
 		end,
 		set = function(value)
-			root.visual:SetDrawAlpha(value)
+			root.visual:SetOpacity(value)
 		end,
 		to = self._closing and 0 or 1,
 		time = self._closing and 0.16 or 1,

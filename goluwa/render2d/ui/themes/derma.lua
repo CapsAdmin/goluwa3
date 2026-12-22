@@ -251,6 +251,8 @@ function DermaTheme:Initialize()
 				XXL = 24,
 				icon = 16,
 				header_icon = 16,
+				small_icon = 10,
+				step_icon = 10,
 				header_padding = 4,
 				toggle_box = 15,
 				default = 8,

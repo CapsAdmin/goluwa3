@@ -955,7 +955,7 @@ local Breadcrumb = react.Component(
 				crumbs[#crumbs + 1] = Icon{
 					Key = "separator/" .. i,
 					Icon = "chevron_right",
-					Size = "S",
+					Size = "small_icon",
 					IconColor = "text_disabled",
 				}
 			end

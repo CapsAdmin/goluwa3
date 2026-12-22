@@ -46,6 +46,7 @@ end
 
 function META:OnHover(hovered)
 	self._hovered = hovered
+	self:SetState("hovered", hovered)
 	self:update_alpha()
 end
 

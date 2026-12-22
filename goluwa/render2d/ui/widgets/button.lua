@@ -32,6 +32,7 @@ function META:PropDefaults(props)
 
 	if props.Padding == nil and (props.Mode or self.Mode) ~= "menu" then
 		layout.MinSize = theme.Dynamic(theme.InputSize, 0, props.FontSize)
+		layout.Padding = theme.Dynamic(theme.ButtonPadding)
 	end
 
 	if props.Icon or props.IconTexture then layout.ChildGap = "XS" end

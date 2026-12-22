@@ -12,6 +12,8 @@ META:StartStorable()
 META:GetSet("Visible", true)
 META:GetSet("Clipping", false)
 META:GetSet("DrawAlpha", 1)
+-- fades the panel and everything in it, DrawAlpha is only the color the panel itself starts to draw with
+META:GetSet("Opacity", 1)
 META:EndStorable()
 META:GetSet("Ghosted", false)
 
@@ -156,7 +158,9 @@ local function draw_recursive_enter(_, owner)
 		return WALK_SKIP_SUBTREE
 	end
 
-	if current.DrawAlpha <= 0 then return WALK_SKIP_SUBTREE end
+	if current.DrawAlpha <= 0 or current.Opacity <= 0 then
+		return WALK_SKIP_SUBTREE
+	end
 
 	local clipping = current:GetClipping()
 	render2d.PushMatrix()
@@ -171,6 +175,7 @@ local function draw_recursive_enter(_, owner)
 		render2d.PushClipRect(0, 0, transform.Size.x, transform.Size.y)
 	end
 
+	render2d.PushAlphaMultiplier(current.Opacity)
 	render2d.SetColor(1, 1, 1, current.DrawAlpha)
 	owner:CallLocalEvent("OnPreDraw")
 	owner:CallLocalEvent("OnDraw")
@@ -182,10 +187,15 @@ local function draw_recursive_leave(_, owner, clipping)
 
 	UIDebug.OnDebugPostDraw(owner)
 	owner:CallLocalEvent("OnPostDraw")
+	render2d.PopAlphaMultiplier()
 	render2d.PopMatrix()
 end
 
+local theme
+
 function META:DrawRecursive()
+	theme = theme or import("goluwa/render2d/ui/theme.lua")
+	theme.active:OnDrawTree(self.Owner)
 	walk_draw_recursive(
 		self.Owner,
 		nil,

@@ -150,6 +150,8 @@ function PlayfulTheme:Initialize()
 				L = 16,
 				XL = 24,
 				XXL = 32,
+				small_icon = 8,
+				step_icon = 14,
 				toggle_box = 8,
 				default = 12,
 			}

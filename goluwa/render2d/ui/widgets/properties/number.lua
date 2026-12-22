@@ -105,6 +105,8 @@ function META:OnCreate()
 				Field = self,
 				StepDirection = step[2],
 				Icon = step[1],
+				IconSize = self.StepperVertical and "step_icon" or nil,
+				Padding = self.StepperVertical and "none" or nil,
 				Mode = "outline",
 				OnClick = on_step_click,
 			}

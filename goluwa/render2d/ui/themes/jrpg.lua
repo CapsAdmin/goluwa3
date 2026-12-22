@@ -4,6 +4,7 @@ local Rect = import("goluwa/structs/rect.lua")
 local Ang3 = import("goluwa/structs/ang3.lua")
 local render2d = import("goluwa/render2d/render2d.lua")
 local system = import("goluwa/system.lua")
+local pvars = import("goluwa/cli/pvars.lua")
 local objects = import("goluwa/objects/objects.lua")
 local BaseTheme = import("./base.lua")
 local JRPGTheme = objects.CreateTemplate("ui_theme_jrpg")
@@ -18,26 +19,68 @@ local amber = Color.FromHex("#e8c15a")
 local vermillion = Color.FromHex("#e04a33")
 local warm_white = Color.FromHex("#eef4ff")
 local border_steel = Color.FromHex("#2e5876")
-local WHITE = Color(1, 1, 1)
+local WHITE = Color(1, 1, 1, 1)
+local BLACK = Color(0, 0, 0, 1)
+local settings = {}
+
+do
+	local function setup(name, info)
+		info.key = "ui_jrpg_" .. name
+		info.callback = function(value)
+			settings[name] = value
+		end
+		pvars.Setup2(info)
+		settings[name] = pvars.Get(info.key)
+	end
+
+	pvars.StartGroup("Engine", "JRPG theme", {prefix = "ui_jrpg_"})
+	setup(
+		"motion",
+		{
+			default = "full",
+			enums = {"full", "reduced", "off"},
+			help = "what moves in the jrpg theme. reduced: only what answers the mouse and the keyboard, nothing moves by itself. off: every state is shown at once",
+		}
+	)
+	setup(
+		"glow",
+		{
+			default = 1,
+			min = 0,
+			max = 1,
+			help = "how strong the glow around borders, gems and buttons is, 0 leaves only solid lines and fills",
+		}
+	)
+	setup(
+		"decoration",
+		{
+			default = true,
+			help = "the dots in windows and what floats over them, the lines of the property grid and the shadow under windows",
+		}
+	)
+	setup(
+		"depth",
+		{
+			default = 1,
+			min = 0,
+			max = 1,
+			help = "how far apart windows are when they are over each other. the front one has the longest shadow, the ones behind are dimmed, and the layers in a window slide against each other as the mouse moves. 0 is flat",
+		}
+	)
+	setup(
+		"glass",
+		{
+			default = 1,
+			min = 0,
+			max = 1,
+			help = "how much of what is behind windows, menus and tooltips is seen through them, blurred. 0 is solid and costs nothing",
+		}
+	)
+	pvars.EndGroup()
+end
 
 local function set_color(c, a)
 	render2d.SetColor(c.r, c.g, c.b, a)
-end
-
-local function draw_knob(theme, anim, accent, cx, cy)
-	if anim.glow_alpha > 0.01 then
-		render2d.PushBlendPreset("additive")
-		set_color(accent, anim.glow_alpha * 0.5)
-		theme:DrawDiamond(cx, cy, 12 * anim.knob_scale)
-		render2d.PopBlendMode()
-	end
-
-	local goldc = theme:GetColor("gold")
-	render2d.SetTexture(nil)
-	set_color(goldc, 1)
-	theme:DrawDiamond(cx, cy, 7 * anim.knob_scale)
-	render2d.SetColor(1, 1, 1, 0.9)
-	theme:DrawDiamond(cx, cy, 2.5 * anim.knob_scale)
 end
 
 function JRPGTheme:CreatePalette()
@@ -139,17 +182,20 @@ function JRPGTheme:Initialize()
 		self:MergeTables(
 			self:GetSizes(),
 			{
-				XXS = 4,
-				S = 8,
-				M = 10,
-				L = 15,
-				XL = 20,
-				XXL = 25,
-				icon = 16,
-				header_icon = 16,
-				toggle_box = 8,
-				header_padding = 8,
-				default = 10,
+				XXS = 3,
+				XS = 4,
+				S = 5,
+				M = 7,
+				L = 10,
+				XL = 14,
+				XXL = 20,
+				icon = 14,
+				header_icon = 12,
+				small_icon = 10,
+				step_icon = 10,
+				toggle_box = 11,
+				header_padding = 2,
+				default = 7,
 			}
 		)
 	)
@@ -186,6 +232,17 @@ function JRPGTheme:Initialize()
 		GlowPoint = assets.GetTexture("textures/render/glow_point.lua"),
 		Gradient = assets.GetTexture("textures/render/gradient_linear.lua"),
 	}
+	self.DotFade = assets.GetTexture("textures/render/dot_fade.lua")
+	self.Dial = assets.GetTexture("textures/render/dial.lua")
+	self.Dots = assets.GetTexture("textures/render/dots.lua")
+	self.Motes = assets.GetTexture("textures/render/motes.lua")
+	-- the light over the tree of panels that is being drawn, from OnDrawTree
+	self.light = {x = 0, y = 0, w = 1, h = 1}
+	-- the order of the windows of a parent, sorted out once for every time a tree is drawn
+	self.window_ranks = setmetatable({}, {__mode = "k"})
+	self.drawn_trees = 0
+	-- what Fade keeps of the panels it was asked for
+	self.fades = setmetatable({}, {__mode = "k"})
 	self.GlowLineTexture = assets.GetTexture(
 		"textures/render/glow_line.lua",
 		{
@@ -213,8 +270,9 @@ function JRPGTheme:Initialize()
 			width = 512,
 			height = 256,
 			stops = {
-				{pos = 0.0, color = Color.FromHex("#0a1122")},
-				{pos = 1.0, color = Color.FromHex("#182a4e")},
+				{pos = 0.0, color = Color.FromHex("#070d1b")},
+				{pos = 0.6, color = Color.FromHex("#0e1a33")},
+				{pos = 1.0, color = Color.FromHex("#19305a")},
 			},
 		}
 		self.MenuRowFade = render2d.CreateGradient{
@@ -247,46 +305,74 @@ function JRPGTheme:Initialize()
 				{pos = 1.0, color = Color(1, 1, 1, 0)},
 			},
 		}
-		self.SliderFillFadeH = render2d.CreateGradient{
+		-- brighter toward the end, for the filled part of a slider
+		self.ChargeH = render2d.CreateGradient{
 			mode = "linear",
 			angle = 90,
 			width = 256,
 			height = 1,
 			stops = {
-				{pos = 0.0, color = Color(1, 1, 1, 1)},
-				{pos = 1.0, color = Color(1, 1, 1, 0)},
+				{pos = 0, color = Color(1, 1, 1, 0.25)},
+				{pos = 1, color = Color(1, 1, 1, 1)},
 			},
 		}
-		self.SliderFillFadeV = render2d.CreateGradient{
+		self.ChargeV = render2d.CreateGradient{
 			mode = "linear",
 			angle = 0,
 			width = 1,
 			height = 256,
 			stops = {
-				{pos = 0.0, color = Color(1, 1, 1, 1)},
-				{pos = 1.0, color = Color(1, 1, 1, 0)},
+				{pos = 0, color = Color(1, 1, 1, 0.25)},
+				{pos = 1, color = Color(1, 1, 1, 1)},
+			},
+		}
+		-- light from the top edge and from the bottom edge
+		self.FadeDown = render2d.CreateGradient{
+			mode = "linear",
+			angle = 0,
+			width = 1,
+			height = 64,
+			stops = {
+				{pos = 0, color = Color(1, 1, 1, 1)},
+				{pos = 1, color = Color(1, 1, 1, 0)},
+			},
+		}
+		self.FadeUp = render2d.CreateGradient{
+			mode = "linear",
+			angle = 180,
+			width = 1,
+			height = 64,
+			stops = {
+				{pos = 0, color = Color(1, 1, 1, 1)},
+				{pos = 1, color = Color(1, 1, 1, 0)},
+			},
+		}
+		-- a slanted band with nothing at its ends, see DrawSheen
+		self.Sheen = render2d.CreateGradient{
+			mode = "linear",
+			angle = 70,
+			width = 128,
+			height = 32,
+			stops = {
+				{pos = 0.2, color = Color(1, 1, 1, 0)},
+				{pos = 0.5, color = Color(1, 1, 1, 1)},
+				{pos = 0.8, color = Color(1, 1, 1, 0)},
 			},
 		}
 	end
+end
 
-	self.MetalFrameTexture = assets.GetTexture(
-		"textures/render/metal_frame.lua",
-		{
-			config = {base_color = Color.FromHex("#5a6a80")},
-		}
-	)
-	self.MetalFrameWhiteTexture = assets.GetTexture(
-		"textures/render/metal_frame.lua",
-		{
-			config = {
-				base_color = Color.FromHex("#8a94a6"),
-				frame_inner = 0.02,
-				frame_outer = 0.002,
-				corner_radius = 0.02,
-			},
-		}
-	)
-	self.ModernGlowColor = neon
+-- the padding is tight, but text needs room next to a cut corner
+function JRPGTheme:GetButtonPadding()
+	return Rect(8, 5, 8, 5)
+end
+
+function JRPGTheme:GetWindowHeaderPadding()
+	return Rect(10, 2, 5, 2)
+end
+
+function JRPGTheme:GetScrollbarWidth()
+	return 8
 end
 
 function JRPGTheme:DrawDiamond(x, y, size)
@@ -311,78 +397,6 @@ function JRPGTheme:DrawDiamond2(x, y, size)
 			{outline_width = -1},
 		},
 	}
-end
-
-local FRAME_LEVELS = {
-	[0] = {glow = 0, corner = false},
-	[1] = {glow = 0.15, corner = false},
-	[2] = {glow = 0.3, corner = true, gem = 6, len = 12, off = 3},
-	[3] = {glow = 0.5, corner = true, gem = 8, len = 16, off = 4},
-}
-
-local function frame_level(emphasis)
-	return FRAME_LEVELS[emphasis] or FRAME_LEVELS[0]
-end
-
-local function border_layers(size, color, gap, top, bottom, left, right)
-	local layers = {}
-	local n = 0
-	local y0 = 0.5 + (top and gap or 0)
-	local side_h = size.y - 1 - y0 - (bottom and gap or 0)
-
-	if top then
-		n = n + 1
-		layers[n] = {
-			color = color,
-			alpha = 0.9,
-			x = 0.5 + gap,
-			y = 0.5,
-			w = size.x - 1 - gap * 2,
-			h = 1,
-		}
-	end
-
-	if bottom then
-		n = n + 1
-		layers[n] = {
-			color = color,
-			alpha = 0.9,
-			x = 0.5 + gap,
-			y = size.y - 1.5,
-			w = size.x - 1 - gap * 2,
-			h = 1,
-		}
-	end
-
-	if left then
-		n = n + 1
-		layers[n] = {color = color, alpha = 0.9, x = 0.5, y = y0, w = 1, h = side_h}
-	end
-
-	if right then
-		n = n + 1
-		layers[n] = {color = color, alpha = 0.9, x = size.x - 1.5, y = y0, w = 1, h = side_h}
-	end
-
-	return layers
-end
-
-function JRPGTheme:DrawFrameCorner(cx, cy, dx, dy, emphasis)
-	local lv = FRAME_LEVELS[emphasis]
-
-	if not lv or not lv.corner then return end
-
-	local gx = cx - dx * lv.off
-	local gy = cy - dy * lv.off
-	local glow = self:GetColor("primary")
-	render2d.SetTexture(nil)
-	render2d.PushBlendPreset("additive")
-	set_color(glow, 0.7)
-	self:DrawGlowLine(gx + dx * lv.gem / 2, gy, cx + dx * lv.len, gy, 1)
-	self:DrawGlowLine(gx, gy + dy * lv.gem / 2, gx, cy + dy * lv.len, 1)
-	set_color(glow, 1)
-	self:DrawDiamond2(gx, gy, lv.gem)
-	render2d.PopBlendMode()
 end
 
 function JRPGTheme:DrawGem(x, y, size, color)
@@ -432,22 +446,6 @@ function JRPGTheme:DrawBadge(x, y, w, h)
 	render2d.PushBlendPreset("additive")
 	self:DrawGem(x + 8, y + h / 2, 7, goldc)
 	render2d.PopBlendMode()
-end
-
-function JRPGTheme:DrawArrow(x, y, size)
-	local f = size / 2
-	render2d.PushMatrix()
-	render2d.Translatef(x - size / 3, y - size / 3)
-	render2d.Scalef(1.6, 0.75)
-	render2d.DrawShape{
-		x = 0,
-		y = 0,
-		w = size,
-		h = size,
-		border_radius = f,
-	}
-	render2d.PopMatrix()
-	self:DrawDiamond(x, y + 0.5, size / 2)
 end
 
 function JRPGTheme:DrawGlowLine(x1, y1, x2, y2, thickness)
@@ -530,162 +528,1022 @@ function JRPGTheme:DrawMagicCircle(x, y, size, opts)
 	render2d.PopBlendMode()
 end
 
-function JRPGTheme:DrawFrame(size, emphasis)
+-- what a panel shows of itself moves toward a target from wherever it is, so an effect that is cut short turns around
+-- instead of jumping. from is what it starts at when the panel is drawn for the first time
+function JRPGTheme:Fade(pnl, key, target, speed, from)
+	if not pnl then return target end
+
+	local fades = self.fades[pnl]
+
+	if not fades then
+		fades = {}
+		self.fades[pnl] = fades
+	end
+
+	local now = system.GetUnscaledElapsedTime()
+	local fade = fades[key]
+
+	if not fade then
+		fade = {value = from or target, time = now}
+		fades[key] = fade
+	end
+
+	if settings.motion == "off" then
+		fade.value = target
+	else
+		fade.value = target + (fade.value - target) * math.exp(-(now - fade.time) * speed)
+
+		if math.abs(fade.value - target) < 0.002 then fade.value = target end
+	end
+
+	fade.time = now
+	return fade.value
+end
+
+-- 0 to 1 over and over, nil when nothing should move by itself
+function JRPGTheme:GetCycle(seconds, offset)
+	if settings.motion ~= "full" then return end
+
+	return (system.GetUnscaledElapsedTime() / seconds + (offset or 0)) % 1
+end
+
+-- a slow breath around 1
+function JRPGTheme:GetPulse(seconds, amount, offset)
+	local cycle = self:GetCycle(seconds, offset)
+	return cycle and 1 + math.sin(cycle * math.pi * 2) * amount or 1
+end
+
+function JRPGTheme:Animate(pnl, config)
+	if settings.motion == "off" then
+		pnl.animation:StopAnimations(config.id)
+		return config.set(config.to, pnl, config.id)
+	end
+
+	return self.BaseClass.Animate(self, pnl, config)
+end
+
+function JRPGTheme:PushGlow(color, alpha)
+	render2d.PushBlendPreset("additive")
+	set_color(color, alpha * settings.glow)
+end
+
+function JRPGTheme:PopGlow()
+	render2d.PopBlendMode()
+end
+
+-- the shape everything is made of, a box with cut corners. cuts are the sizes of the top left, top right, bottom right
+-- and bottom left cut
+function JRPGTheme:DrawPlate(x, y, w, h, cuts, layers)
 	render2d.DrawShape{
-		x = 0,
-		y = 0,
-		w = size.x,
-		h = size.y,
-		color = Color(1, 1, 1, 1),
-		texture = self.ModernFrameGradient,
+		x = x,
+		y = y,
+		w = w,
+		h = h,
+		shape = "chamfered",
+		border_radius = cuts,
+		texture = false,
 		int = true,
+		layers = layers,
 	}
 end
 
-function JRPGTheme:DrawFramePost(size, emphasis)
-	local lv = frame_level(emphasis)
-	local border = self:GetColor("border")
-	local gap = lv.corner and lv.off + lv.gem / 2 or 0
-	local s = -0.05
-	local uv = {x = -s, y = 0, w = 1 + s, h = 1}
-	render2d.DrawShape{
-		x = 0,
-		y = 0,
-		w = size.x,
-		h = size.y,
-		texture = false,
-		int = true,
-		layers = border_layers(size, border, gap, true, true, true, true),
-	}
-	self:DrawFrameCorner(0, 0, 1, 1, emphasis)
-	self:DrawFrameCorner(size.x, 0, -1, 1, emphasis)
-	self:DrawFrameCorner(0, size.y, 1, -1, emphasis)
-	self:DrawFrameCorner(size.x, size.y, -1, -1, emphasis)
+-- light around a plate, drawn before it
+function JRPGTheme:DrawPlateGlow(x, y, w, h, cuts, color, alpha, softness)
+	alpha = alpha * settings.glow
 
-	if lv.glow > 0 then
-		local glow = self:GetColor("primary")
+	if alpha < 0.005 then return end
+
+	render2d.PushBlendPreset("additive")
+	self:DrawPlate(x, y, w, h, cuts, {{color = color, alpha = alpha, sdf_softness = softness}})
+	render2d.PopBlendMode()
+end
+
+do
+	local LIGHT_REACH = 260
+
+	-- the mouse is a light held over the ui. the renderer lights whatever is drawn between PushLight and PopLight, so
+	-- its place is all that has to be known here
+	function JRPGTheme:OnDrawTree(root)
+		self.drawn_trees = self.drawn_trees + 1
+		local size = root.transform:GetSize()
+		local light = self.light
+		light.w, light.h = math.max(size.x, 1), math.max(size.y, 1)
+		local pos
+
+		if settings.motion ~= "off" and (root.ui_pointer or system.GetWindow()) then
+			pos = root:GetPointer():GetPosition()
+
+			if pos and (pos.x < 0 or pos.y < 0 or pos.x > size.x or pos.y > size.y) then
+				pos = nil
+			end
+		end
+
+		-- without a mouse the light goes back over the middle and out
+		light.x = self:Fade(root, "light_x", pos and pos.x or size.x / 2, pos and 14 or 4)
+		light.y = self:Fade(root, "light_y", pos and pos.y or size.y / 2, pos and 14 or 4)
+		local reach = self:Fade(root, "light_reach", pos and 1 or 0, 6) * settings.glow
+		render2d.PushMatrix()
+		render2d.SetWorldMatrix(root.transform:GetWorldMatrix())
+		render2d.SetLightPosition(light.x, light.y, reach * LIGHT_REACH)
+		render2d.PopMatrix()
+	end
+
+	-- bevel is how far in from its border a shape is lit, with 0 it is only its flat surface
+	function JRPGTheme:PushLight(strength, bevel)
+		local c = self:GetColor("primary")
+		render2d.PushPointLight(true)
+		render2d.PushLightColor(c.r, c.g, c.b)
+		render2d.PushLightStrength(strength)
+		render2d.PushBevelWidth(bevel or 2)
+	end
+
+	function JRPGTheme:PopLight()
+		render2d.PopBevelWidth()
+		render2d.PopLightStrength()
+		render2d.PopLightColor()
+		render2d.PopPointLight()
+	end
+
+	-- where the light is from the middle of a panel, -1 to 1 over the whole screen
+	function JRPGTheme:GetLook(pnl)
+		if not pnl or settings.depth == 0 then return 0, 0 end
+
+		local light = self.light
+		local world = pnl.transform:GetWorldMatrix()
+		local size = pnl.transform:GetSize()
+		return math.clamp((light.x - world.m30 - size.x / 2) / light.w * 2, -1, 1),
+		math.clamp((light.y - world.m31 - size.y / 2) / light.h * 2, -1, 1)
+	end
+end
+
+-- how many windows are over this one
+function JRPGTheme:GetWindowRank(window)
+	local parent = window:GetParent()
+	local ranks = self.window_ranks[parent]
+
+	if not ranks or ranks.tree ~= self.drawn_trees then
+		ranks = {tree = self.drawn_trees, windows = setmetatable({}, {__mode = "k"})}
+		self.window_ranks[parent] = ranks
+		local siblings = parent:GetChildren()
+		local rank = 0
+
+		for i = #siblings, 1, -1 do
+			local sibling = siblings[i]
+
+			if sibling.Name == "window" then
+				ranks.windows[sibling] = rank
+
+				if sibling.visual:GetVisible() then rank = rank + 1 end
+			end
+		end
+	end
+
+	return ranks.windows[window] or 0
+end
+
+do
+	local SIGMA = 14
+	local SOLID = 0.66
+
+	-- before anything of a panel is drawn. returns if what is behind it can be seen and how solid its own color is then
+	function JRPGTheme:PrepareGlass(w, h, reuse)
+		if settings.glass == 0 then return false, 1 end
+
+		if not render2d.PrepareBackdrop(0, 0, w, h, SIGMA, reuse) then
+			return false, 1
+		end
+
+		return true, 1 + (SOLID - 1) * settings.glass
+	end
+
+	function JRPGTheme:DrawGlass(w, h, cuts)
+		render2d.DrawBackdrop(
+			SIGMA,
+			{
+				x = 0,
+				y = 0,
+				w = w,
+				h = h,
+				shape = "chamfered",
+				border_radius = cuts,
+				color = WHITE,
+				int = true,
+			}
+		)
+	end
+end
+
+-- a tight shadow where the plate is and a wide one that falls away from the light. height is how far the panel is over
+-- what is under it, 0 to 1
+function JRPGTheme:DrawPlateShadow(x, y, w, h, cuts, alpha, pnl, height)
+	if not settings.decoration then return end
+
+	local far = (height or 0.5) * settings.depth
+	local look_x, look_y = self:GetLook(pnl)
+	self:DrawPlate(x, y + 2, w, h, cuts, {{color = ink, alpha = alpha * 0.6, sdf_softness = 10}})
+	self:DrawPlate(
+		math.floor(x - look_x * 16 * far + 0.5),
+		math.floor(y + 4 + (6 - look_y * 10) * far + 0.5),
+		w,
+		h,
+		cuts,
+		{{color = ink, alpha = alpha * 0.8, sdf_softness = 14 + 26 * far}}
+	)
+end
+
+-- a slanted band of light that crosses the plate, progress is 0 to 1
+function JRPGTheme:DrawSheen(x, y, w, h, cuts, color, alpha, progress, band)
+	alpha = alpha * settings.glow
+
+	if progress <= 0 or progress >= 1 or alpha < 0.005 then return end
+
+	band = band or math.max(h * 1.5, 40)
+	local center = -band / 2 + (w + band) * progress
+	render2d.PushBlendPreset("additive")
+	render2d.DrawShape{
+		x = x,
+		y = y,
+		w = w,
+		h = h,
+		shape = "chamfered",
+		border_radius = cuts,
+		texture = self.Sheen,
+		color_uv = {x = 0.5 - center / band, y = 0, w = 0.5 + (w - center) / band, h = 1},
+		color = color,
+		alpha = alpha,
+		int = true,
+	}
+	render2d.PopBlendMode()
+end
+
+-- a corner is not cut further than what the padding keeps clear, content that fills its panel is not poked through
+local function limit_cut(pnl, cut)
+	if not pnl or not pnl.layout then return cut end
+
+	local padding = pnl.layout:GetPadding()
+	return math.min(cut, math.min(padding.x, padding.y, padding.w, padding.h) * 2)
+end
+
+-- the solid ends of a border next to a cut corner. cx, cy is the corner without the cut, dx, dy points into the panel
+function JRPGTheme:DrawBracket(cx, cy, dx, dy, cut, length, color, alpha)
+	set_color(color, alpha)
+	render2d.SetTexture(nil)
+	local x = dx > 0 and cx + cut or cx - cut - length
+	local y = dy > 0 and cy + cut or cy - cut - length
+	render2d.DrawRect(x, dy > 0 and cy or cy - 2, length, 2)
+	render2d.DrawRect(dx > 0 and cx or cx - 2, y, 2, length)
+end
+
+-- a gem outside of a cut corner with a side along the cut
+function JRPGTheme:DrawCornerGem(cx, cy, dx, dy, cut, size, color, alpha)
+	local offset = cut / 2 - (size / 2 + 2.5) * math.sqrt(0.5)
+	local x, y = cx + dx * offset, cy + dy * offset
+
+	if settings.glow > 0 then
+		self:PushGlow(color, 0.35 * alpha)
+		self:DrawGlow(x, y, size * 4)
+		self:PopGlow()
+	end
+
+	render2d.SetTexture(nil)
+	set_color(ink, 0.85 * alpha)
+	self:DrawDiamond(x, y, size + 1)
+	set_color(color, alpha)
+	render2d.DrawShape{
+		x = x - size / 2,
+		y = y - size / 2,
+		w = size,
+		h = size,
+		angle = math.rad(45),
+		layers = {{outline_width = -1}},
+	}
+	set_color(color:GetLerped(0.6, WHITE), alpha)
+	self:DrawDiamond(x, y, size * 0.4)
+end
+
+local FRAME_LEVELS = {
+	[0] = {cut = 7, border = 0.75, glow = 0},
+	[1] = {cut = 7, border = 1, glow = 0},
+	[2] = {cut = 10, border = 1, glow = 0.35, shadow = 0.5, gem = 5},
+	[3] = {cut = 11, border = 1, glow = 0.5, shadow = 0.6, gem = 6},
+}
+
+local function frame_cuts(emphasis, pnl)
+	local level = FRAME_LEVELS[emphasis] or FRAME_LEVELS[0]
+	local cut = limit_cut(pnl, level.cut)
+
+	if level.gem then return {cut, cut, cut, cut}, level, cut end
+
+	return {cut, 0, cut, 0}, level, cut
+end
+
+function JRPGTheme:DrawFrame(size, emphasis, pnl)
+	local cuts, level = frame_cuts(emphasis, pnl)
+	local glass, solid = false, 1
+
+	if pnl and pnl.Name == "tooltip_overlay" then
+		glass, solid = self:PrepareGlass(size.x, size.y)
+	end
+
+	if level.shadow then
+		self:DrawPlateShadow(0, 0, size.x, size.y, cuts, level.shadow, pnl)
+	end
+
+	if level.glow > 0 then
+		self:DrawPlateGlow(0, 0, size.x, size.y, cuts, self:GetColor("primary"), level.glow * 0.5, 8)
+	end
+
+	if glass then self:DrawGlass(size.x, size.y, cuts) end
+
+	self:DrawPlate(
+		0,
+		0,
+		size.x,
+		size.y,
+		cuts,
+		{{color = WHITE, alpha = solid, texture = self.ModernFrameGradient}}
+	)
+end
+
+function JRPGTheme:DrawFramePost(size, emphasis, pnl)
+	local cuts, level, cut = frame_cuts(emphasis, pnl)
+	local w, h = size.x, size.y
+	local accent = self:GetColor("primary")
+	local border = self:GetColor("border")
+	self:PushLight(1.2)
+	self:DrawPlate(0, 0, w, h, cuts, {{color = border, alpha = level.border, outline_width = -1}})
+	self:PopLight()
+	local length = math.floor(math.min(w * 0.2, h * 0.2, 14))
+
+	if cut >= 4 and length >= 3 then
+		local mark = border:GetLerped(level.gem and 0.9 or 0.45, accent)
+		self:DrawBracket(0, 0, 1, 1, cut, length, mark, 1)
+		self:DrawBracket(w, h, -1, -1, cut, length, mark, 1)
+
+		if level.gem then
+			self:DrawBracket(w, 0, -1, 1, cut, length, mark, 1)
+			self:DrawBracket(0, h, 1, -1, cut, length, mark, 1)
+			local pulse = self:GetPulse(3, 0.2) * 0.8
+			self:DrawCornerGem(0, 0, 1, 1, cut, level.gem, accent, pulse)
+			self:DrawCornerGem(w, 0, -1, 1, cut, level.gem, accent, pulse)
+			self:DrawCornerGem(w, h, -1, -1, cut, level.gem, accent, pulse)
+			self:DrawCornerGem(0, h, 1, -1, cut, level.gem, accent, pulse)
+		end
+	end
+end
+
+do
+	local WINDOW_CUT = 11
+	local OPEN_TIME = 0.32
+	-- a window with this many over it only has glass when that needs no new blur
+	local GLASS_RANK = 4
+
+	local function get_draw_scale(window)
+		return window.transform:GetDrawScaleOffset()
+	end
+
+	local function set_draw_scale(value, window)
+		window.transform:SetDrawScaleOffset(value)
+	end
+
+	local function get_opacity(window)
+		return window.visual:GetOpacity()
+	end
+
+	local function set_opacity(value, window)
+		window.visual:SetOpacity(value)
+	end
+
+	-- a line of light that opens into the window
+	function JRPGTheme:OnWindowShown(window)
+		if settings.motion == "off" then return end
+
+		self.fades[window] = nil
+		window.transform:SetDrawScaleOffset(Vec2(0.92, 0.02))
+		window.visual:SetOpacity(0.01)
+		window.animation:Animate{
+			id = "window_shown_scale",
+			get = get_draw_scale,
+			set = set_draw_scale,
+			to = Vec2(1, 1),
+			time = OPEN_TIME,
+			interpolation = "outExpo",
+		}
+		window.animation:Animate{
+			id = "window_shown_opacity",
+			get = get_opacity,
+			set = set_opacity,
+			to = 1,
+			time = OPEN_TIME * 0.5,
+			interpolation = "outSine",
+		}
+	end
+
+	-- 0 to 1, how much a window is the one in front
+	local function get_focus(self, window)
+		if not window then return 1 end
+
+		return self:Fade(window, "focus", self:GetWindowRank(window) == 0 and 1 or 0, 9)
+	end
+
+	-- 1 for the window in front, half of that for every window over this one
+	local function get_height(self, window)
+		if not window then return 1 end
+
+		return self:Fade(window, "height", 0.5 ^ self:GetWindowRank(window), 9)
+	end
+
+	local function get_header_height(window)
+		local header = window and window._header
+
+		if not header or not header.visual:GetVisible() then return 0 end
+
+		return header.transform:GetHeight()
+	end
+
+	local function get_bottom_cut(content)
+		return math.min(WINDOW_CUT, limit_cut(content, WINDOW_CUT))
+	end
+
+	function JRPGTheme:DrawWindow(window)
+		if window.Hud then return end
+
+		local size = window.transform:GetTotalSize()
+		local focus = get_focus(self, window)
+		local bottom = get_bottom_cut(window._content)
+		local cuts = {WINDOW_CUT, WINDOW_CUT, bottom, bottom}
+		local glass, solid = self:PrepareGlass(size.x, size.y, self:GetWindowRank(window) >= GLASS_RANK)
+		window.jrpg_solid = solid
+		self:DrawPlateShadow(
+			0,
+			0,
+			size.x,
+			size.y,
+			cuts,
+			0.45 + 0.25 * focus,
+			window,
+			get_height(self, window)
+		)
+		self:DrawPlateGlow(
+			0,
+			0,
+			size.x,
+			size.y,
+			cuts,
+			self:GetColor("primary"),
+			0.06 + 0.26 * focus * self:GetPulse(4, 0.15),
+			10
+		)
+
+		if glass then self:DrawGlass(size.x, size.y, cuts) end
+	end
+
+	function JRPGTheme:DrawHeader(size, emphasis, header)
+		local window = header and header.Window
+		local focus = get_focus(self, window)
+		local accent = self:GetColor("primary")
+		local cuts = {WINDOW_CUT, WINDOW_CUT, 0, 0}
+		self:DrawPlate(
+			0,
+			0,
+			size.x,
+			size.y,
+			cuts,
+			{
+				{color = Color.FromHex("#0a1428"), alpha = window and window.jrpg_solid or 1},
+				{color = accent, alpha = 0.10 + 0.24 * focus, texture = self.ButtonFadeOut},
+				{color = accent, alpha = 0.08 + 0.08 * focus, texture = self.FadeDown},
+			}
+		)
+	end
+
+	-- the line between the header and the content, drawn over both. the bright start of it under the title grows when
+	-- the window comes to the front
+	local function draw_title_line(self, w, focus)
+		local gold = self:GetColor("gold")
+		local length = math.floor(w * (0.12 + 0.2 * focus))
+		render2d.SetTexture(nil)
+		set_color(self:GetColor("border"):GetLerped(focus * 0.6, self:GetColor("primary")), 1)
+		render2d.DrawRect(1, -1, w - 2, 1)
+		set_color(gold, 0.5 + 0.5 * focus)
+		render2d.DrawRect(1, -2, length, 2)
+		self:DrawDiamond(length, -1, 6)
+		local cycle = self:GetCycle(5)
+
+		-- a glint that runs along the line, with a pause between two of them
+		if cycle and cycle < 0.5 and focus > 0.01 then
+			local x = length + (w - length) * cycle * 2
+			local half = math.min(60, x, w - x)
+			self:PushGlow(WHITE, focus)
+			self:DrawGlowLine(x - half, -0.5, x + half, -0.5, 9)
+			self:PopGlow()
+		end
+	end
+
+	-- the dots are under the glass, the far layer is weaker and slides further
+	local function draw_dots(self, size, window, focus)
+		local look_x, look_y = self:GetLook(window)
+		local accent = self:GetColor("primary")
+		local w, h = math.min(size.x, 320), math.min(size.y, 200)
+		local near_x, near_y = (1 - look_x) * 5 * settings.depth, (1 + look_y) * 5 * settings.depth
+
+		for i = settings.depth > 0 and 2 or 1, 1, -1 do
+			local x, y = near_x * i, near_y * i
+			render2d.DrawShape{
+				x = size.x - w,
+				y = 0,
+				w = w,
+				h = h,
+				color = accent,
+				alpha = i == 1 and 0.22 or 0.09,
+				texture = window.Ornament == "dial" and self.Dial or self.DotFade,
+				color_uv = {x = 1 - (w + x) / 320, y = 1 - (h + y) / 200, w = 1 - x / 320, h = 1 - y / 200},
+				int = true,
+			}
+		end
+
+		if focus < 0.01 or settings.glow == 0 then return end
+
+		-- the rest of the near layer is only seen where the light is, it is black and added
+		local tile = self.Dots:GetWidth()
+		local right, top = 1 - near_x / tile, 1 - near_y / tile
 		render2d.PushBlendPreset("additive")
+		self:PushLight(9, 0)
 		render2d.DrawShape{
-			x = 0,
+			x = 1,
 			y = 0,
-			w = size.x,
-			h = size.y,
-			texture = self.GlowLineTexture,
-			int = true,
-			layers = {
-				{color = glow, alpha = lv.glow, x = 0, y = -1, w = size.x, h = 1, color_uv = uv},
-				{
-					color = glow,
-					alpha = lv.glow,
-					x = 0,
-					y = size.y,
-					w = size.x,
-					h = 1,
-					color_uv = uv,
-				},
+			w = size.x - 2,
+			h = size.y - 1,
+			color = BLACK,
+			alpha = focus,
+			texture = self.Dots,
+			color_uv = {
+				x = right - (size.x - 1) / tile,
+				y = top - (size.y - 1) / tile,
+				w = right - 1 / tile,
+				h = top,
 			},
+			int = true,
 		}
-		render2d.PushMatrix()
-		render2d.Translatef(1, size.y / 2)
-		render2d.Rotate(math.rad(90))
-		render2d.DrawShape{
-			x = -size.y / 2,
-			y = -1,
-			w = size.y,
-			h = 1,
-			color = glow,
-			alpha = lv.glow * 0.6,
-			texture = self.GlowLineTexture,
-			color_uv = uv,
-		}
-		render2d.PopMatrix()
-		render2d.PushMatrix()
-		render2d.Translatef(size.x - 1, size.y / 2)
-		render2d.Rotate(math.rad(90))
-		render2d.DrawShape{
-			x = -size.y / 2,
-			y = -1,
-			w = size.y,
-			h = 1,
-			color = glow,
-			alpha = lv.glow * 0.6,
-			texture = self.GlowLineTexture,
-			color_uv = uv,
-		}
-		render2d.PopMatrix()
+		self:PopLight()
 		render2d.PopBlendMode()
+	end
+
+	-- sheets of specks at different distances. they rise at speeds of their own and sway apart, so the whole never
+	-- looks the same twice
+	local MOTES = {
+		{
+			scale = 1,
+			speed = 11,
+			sway = 14,
+			sway_speed = 0.21,
+			color = "primary",
+			alpha = 0.6,
+		},
+		{
+			scale = 0.73,
+			speed = 6,
+			sway = -10,
+			sway_speed = 0.13,
+			color = "primary",
+			alpha = 0.4,
+		},
+		{
+			scale = 0.56,
+			speed = 3.5,
+			sway = 8,
+			sway_speed = 0.17,
+			color = "gold",
+			alpha = 0.35,
+		},
+	}
+
+	-- specks that rise slowly behind the content of the window in front
+	local function draw_motes(self, size, window, focus)
+		if settings.motion ~= "full" or focus < 0.01 or settings.glow == 0 then
+			return
+		end
+
+		local time = system.GetUnscaledElapsedTime()
+		local look_x, look_y = self:GetLook(window)
+		local tile = self.Motes:GetWidth()
+		render2d.PushBlendPreset("additive")
+
+		for i, sheet in ipairs(MOTES) do
+			local width = tile * sheet.scale
+			local slide = 12 * sheet.scale * settings.depth
+			local left = (
+					look_x * slide + math.sin(time * sheet.sway_speed + i * 2) * sheet.sway
+				) / width + i * 0.37
+			local top = i * 0.29 - (time * sheet.speed - look_y * slide) / width % 1
+			render2d.DrawShape{
+				x = 1,
+				y = 0,
+				w = size.x - 2,
+				h = size.y - 1,
+				color = self:GetColor(sheet.color),
+				-- each one gets brighter and weaker in its own time
+				alpha = sheet.alpha * self:GetPulse(5 + i * 2, 0.25, i * 0.3) * focus * settings.glow,
+				texture = self.Motes,
+				color_uv = {
+					x = left,
+					y = top - (size.y - 1) / width,
+					w = left + (size.x - 2) / width,
+					h = top,
+				},
+				int = true,
+			}
+		end
+
+		render2d.PopBlendMode()
+	end
+
+	function JRPGTheme:DrawWindowContent(size, content)
+		local window = content.Window
+		local bottom = get_bottom_cut(content)
+		local top = get_header_height(window) == 0 and bottom or 0
+		local cuts = {top, top, bottom, bottom}
+		self:DrawPlate(
+			0,
+			0,
+			size.x,
+			size.y,
+			cuts,
+			{
+				{
+					color = WHITE,
+					alpha = window.jrpg_solid or 1,
+					texture = self.ModernFrameGradient,
+				},
+			}
+		)
+
+		if settings.decoration then
+			local focus = get_focus(self, window)
+			draw_dots(self, size, window, focus)
+			draw_motes(self, size, window, focus)
+		end
+	end
+
+	function JRPGTheme:DrawWindowContentPost(size, content)
+		local window = content.Window
+		local header = get_header_height(window)
+		local bottom = get_bottom_cut(content)
+		local top = header == 0 and bottom or WINDOW_CUT
+		local w, h = size.x, size.y + header
+		local focus = get_focus(self, window)
+		local accent = self:GetColor("primary")
+		local border = self:GetColor("border")
+
+		if header > 0 then draw_title_line(self, w, focus) end
+
+		render2d.PushMatrix()
+		render2d.Translatef(0, -header)
+		local cuts = {top, top, bottom, bottom}
+		local height = get_height(self, window)
+
+		-- the ones behind are further away
+		if height < 1 and settings.depth > 0 then
+			self:DrawPlate(0, 0, w, h, cuts, {{color = ink, alpha = 0.36 * (1 - height) * settings.depth}})
+		end
+
+		self:PushLight(0.7 + 1.3 * focus)
+		self:DrawPlate(
+			0,
+			0,
+			w,
+			h,
+			cuts,
+			{{color = border:GetLerped(focus * 0.55, accent), outline_width = -1}}
+		)
+		self:PopLight()
+
+		-- the light of the opening window goes down over it once
+		if window then
+			local opened = self:Fade(window, "scan", 1, 5, 0)
+
+			if opened < 0.9 then
+				self:PushGlow(accent, 0.9 - opened)
+				render2d.DrawShape{x = 1, y = h * opened, w = w - 2, h = 2, texture = false, int = true}
+				self:PopGlow()
+			end
+		end
+
+		local length = math.floor(math.min(18, w * 0.1, h * 0.15))
+		local mark = border:GetLerped(0.4 + 0.6 * focus, accent)
+		local alpha = 0.35 + 0.65 * focus
+		-- the gems float over the window
+		local look_x, look_y = self:GetLook(window)
+		local float = 3 * height * settings.depth
+
+		for _, corner in ipairs{
+			{0, 0, 1, 1, top},
+			{w, 0, -1, 1, top},
+			{w, h, -1, -1, bottom},
+			{0, h, 1, -1, bottom},
+		} do
+			local cx, cy, dx, dy, cut = corner[1], corner[2], corner[3], corner[4], corner[5]
+			self:DrawBracket(cx, cy, dx, dy, cut, length, mark, 1)
+
+			if cut >= 8 then
+				self:DrawCornerGem(
+					cx - look_x * float,
+					cy - look_y * float,
+					dx,
+					dy,
+					cut,
+					5,
+					accent,
+					alpha * self:GetPulse(3, 0.2, cx / math.max(w, 1) / 4)
+				)
+			end
+		end
+
+		render2d.PopMatrix()
 	end
 end
 
-function JRPGTheme:DrawWindowContentPost(size, emphasis)
-	local lv = frame_level(emphasis)
-	local border = self:GetColor("border")
-	local gap = lv.corner and lv.off + lv.gem / 2 or 0
-	render2d.DrawShape{
-		x = 0,
-		y = 0,
-		w = size.x,
-		h = size.y,
-		texture = false,
-		int = true,
-		layers = border_layers(size, border, gap, false, true, true, true),
-	}
-	self:DrawFrameCorner(0, size.y, 1, -1, emphasis)
-	self:DrawFrameCorner(size.x, size.y, -1, -1, emphasis)
+function JRPGTheme:Draw(pnl)
+	local name = pnl.ThemeName or pnl.Name
 
-	if lv.glow > 0 then
-		local glow = self:GetColor("primary")
-		render2d.PushBlendPreset("additive")
-		render2d.DrawShape{
-			x = 0,
-			y = size.y,
-			w = size.x,
-			h = 3,
-			color = glow,
-			alpha = lv.glow,
-			texture = self.Textures.GlowLinear,
-			int = true,
-		}
-		render2d.PushMatrix()
-		render2d.Translatef(1, size.y / 2)
-		render2d.Rotate(math.rad(90))
-		render2d.DrawShape{
-			x = -size.y / 2,
-			y = -9,
-			w = size.y,
-			h = 19,
-			color = glow,
-			alpha = lv.glow * 0.6,
-			texture = self.GlowLineTexture,
-		}
-		render2d.PopMatrix()
-		render2d.PushMatrix()
-		render2d.Translatef(size.x - 1, size.y / 2)
-		render2d.Rotate(math.rad(90))
-		render2d.DrawShape{
-			x = -size.y / 2,
-			y = -9,
-			w = size.y,
-			h = 19,
-			color = glow,
-			alpha = lv.glow * 0.6,
-			texture = self.GlowLineTexture,
-		}
-		render2d.PopMatrix()
-		render2d.PopBlendMode()
+	if name == "window" then
+		return self:DrawWindow(pnl)
+	elseif name == "window_content" then
+		return self:DrawWindowContent(pnl.transform:GetTotalSize(), pnl)
+	elseif name == "text_edit" then
+		return self:DrawTextEdit(pnl.transform:GetTotalSize(), pnl)
+	elseif name == "snap_preview" then
+		return self:DrawSnapPreview(pnl.transform:GetSize())
+	elseif name == "property_label_row" or name == "property_editor_row" then
+		return self:DrawPropertyRow(
+			pnl.transform:GetSize(),
+			{
+				selected = pnl:GetState("selected"),
+				alternate = pnl:GetState("alternate"),
+				hovered = pnl:GetState("hovered"),
+				panel = pnl,
+			}
+		)
+	elseif name == "property_editor" then
+		return self:DrawPropertyBackground(pnl.transform:GetTotalSize(), pnl)
+	elseif name == "menu_bar" then
+		return
+	elseif name == "clickable" and pnl:GetState("theme_role") == "collapsible_header" then
+		return self:DrawCollapsibleHeader(pnl.transform:GetTotalSize(), pnl:GetState(), pnl)
 	end
+
+	return self.BaseClass.Draw(self, pnl)
 end
 
 function JRPGTheme:DrawPost(pnl)
 	local name = pnl.ThemeName or pnl.Name
 
 	if name == "window_content" then
-		return self:DrawWindowContentPost(pnl.transform:GetTotalSize(), self:GetEmphasis(pnl))
+		return self:DrawWindowContentPost(pnl.transform:GetTotalSize(), pnl)
 	elseif name == "clickable" then
-		return self:DrawButtonPost(pnl.transform:GetTotalSize(), pnl:GetState())
+		return
+	elseif name == "text_edit" then
+		return self:DrawTextEditPost(pnl.transform:GetTotalSize(), pnl)
 	end
 
 	return self.BaseClass.DrawPost(self, pnl)
+end
+
+function JRPGTheme:DrawTextEdit(size, pnl)
+	local color = self:ResolveColor(pnl:GetState("panel_color") or "surface")
+	local cut = limit_cut(pnl, 6)
+	self:DrawPlate(0, 0, size.x, size.y, {0, 0, cut, 0}, {{color = color}})
+end
+
+function JRPGTheme:DrawTextEditPost(size, pnl)
+	if not pnl:GetState("editable") then return end
+
+	local w, h = size.x, size.y
+	local cut = limit_cut(pnl, 6)
+	local cuts = {0, 0, cut, 0}
+	local text = pnl:GetTextPanel()
+	local focus = self:Fade(pnl, "focus", objects.GetFocusedObject() == text and 1 or 0, 14)
+	local accent = self:GetColor("primary")
+	local border = self:GetColor("border")
+	self:PushLight(1.2)
+	self:DrawPlate(
+		0,
+		0,
+		w,
+		h,
+		cuts,
+		{{color = border:GetLerped(focus * 0.7, accent), outline_width = -1}}
+	)
+	self:PopLight()
+
+	if focus > 0.01 then
+		self:DrawPlateGlow(0, 0, w, h, cuts, accent, 0.12 * focus, 6)
+		-- the line under the text opens from the middle
+		local half = (w - cut) / 2 * focus
+		set_color(accent, focus)
+		render2d.SetTexture(nil)
+		render2d.DrawRect((w - cut) / 2 - half, h - 2, half * 2, 2)
+	end
+end
+
+function JRPGTheme:DrawSnapPreview(size)
+	local accent = self:GetColor("primary")
+	local cuts = {14, 14, 14, 14}
+	local pulse = self:GetPulse(1.4, 0.3)
+	self:DrawPlateGlow(0, 0, size.x, size.y, cuts, accent, 0.2 * pulse, 14)
+	self:DrawPlate(
+		0,
+		0,
+		size.x,
+		size.y,
+		cuts,
+		{
+			{color = accent, alpha = 0.14},
+			{color = accent, alpha = 0.9, outline_width = -2},
+		}
+	)
+	self:DrawSheen(0, 0, size.x, size.y, cuts, accent, 0.25, self:GetCycle(1.4) or 0, size.x * 0.4)
+
+	for _, corner in ipairs{{0, 0, 1, 1}, {size.x, 0, -1, 1}, {size.x, size.y, -1, -1}, {0, size.y, 1, -1}} do
+		self:DrawBracket(corner[1], corner[2], corner[3], corner[4], 14, 24, WHITE, 0.8)
+	end
+end
+
+function JRPGTheme:DrawSidePanel(size, side)
+	self.BaseClass.DrawSidePanel(self, size, side)
+	local x = side == "right" and size.x - 2 or 0
+	set_color(self:GetColor("primary"), 0.8)
+	render2d.SetTexture(nil)
+	render2d.DrawRect(x, 0, 2, size.y)
+	self:PushGlow(self:GetColor("primary"), 0.5)
+	self:DrawGlowLine(x + 1, 0, x + 1, size.y, 30)
+	self:PopGlow()
+end
+
+function JRPGTheme:DrawMenuContainer(size, pnl)
+	local w, h = size.x, size.y
+	local cut = math.min(8, h / 3)
+	local cuts = {0, cut, 0, 0}
+	local accent = self:GetColor("primary")
+	local glass, solid = self:PrepareGlass(w, h)
+	self:DrawPlateShadow(0, 0, w, h, cuts, 0.6, pnl)
+	self:DrawPlateGlow(0, 0, w, h, cuts, accent, 0.14, 8)
+
+	if glass then self:DrawGlass(w, h, cuts) end
+
+	self:DrawPlate(
+		0,
+		0,
+		w,
+		h,
+		cuts,
+		{
+			{color = Color.FromHex("#081020"), alpha = 0.97 * solid},
+			{color = accent, alpha = 0.10, texture = self.FadeDown},
+			{color = self:GetColor("border"), outline_width = -1},
+		}
+	)
+	render2d.SetTexture(nil)
+	set_color(accent, 1)
+	render2d.DrawRect(0, 0, math.floor(math.min(w * 0.5, 60)), 2)
+end
+
+local CELL_ALPHA = 0.3
+local EMPTY_ROWS = 16
+
+-- a dark sheet under the rows. what is left of a scrolled area under a short editor is covered too
+function JRPGTheme:DrawPropertyBackground(size, pnl)
+	local h = size.y
+	local parent = pnl:GetParent()
+
+	if parent:IsValid() and parent.visual and parent.visual:GetClipping() then
+		h = math.max(h, parent.transform:GetHeight() - pnl.transform:GetPosition().y)
+	end
+
+	render2d.DrawShape{
+		x = 0,
+		y = 0,
+		w = size.x,
+		h = h,
+		color = ink,
+		alpha = 0.72,
+		texture = false,
+		int = true,
+	}
+	-- the rows draw their own cells, under the last one the sheet goes on with empty rows that fade out
+	local row_height = pnl._row_height
+	local rest = h - size.y
+
+	if not settings.decoration or not row_height or rest < 2 then return end
+
+	local count = math.min(math.floor(rest / row_height), EMPTY_ROWS)
+	local border = self:GetColor("border")
+	render2d.SetTexture(nil)
+
+	for i = 1, count do
+		set_color(border, CELL_ALPHA * (1 - i / (count + 1)))
+		render2d.DrawRect(0, size.y + i * row_height - 1, size.x, 1)
+	end
+
+	render2d.DrawShape{
+		x = math.floor(pnl:GetKeyWidth()),
+		y = size.y,
+		w = 1,
+		h = math.min(rest, count * row_height),
+		color = border,
+		alpha = 0.45,
+		texture = self.FadeDown,
+		int = true,
+	}
+end
+
+function JRPGTheme:DrawPropertyCells(size, row, values)
+	if not settings.decoration then return end
+
+	local border = self:GetColor("border")
+	render2d.SetTexture(nil)
+	set_color(border, CELL_ALPHA)
+	render2d.DrawRect(0, size.y - 1, size.x, 1)
+
+	if not values or not values:IsValid() then return end
+
+	-- a line before every value but the first, that one starts at the divider
+	local offset = values == row and 0 or values.transform:GetPosition().x
+	local first = true
+
+	for _, field in ipairs(values:GetChildren()) do
+		if field:GetState("theme_role") == "property_value" then
+			if not first then
+				render2d.DrawRect(math.floor(offset + field.transform:GetPosition().x), 0, 1, size.y - 1)
+			end
+
+			first = false
+		end
+	end
+end
+
+function JRPGTheme:DrawPropertyRow(size, opts)
+	local accent = self:GetColor("primary")
+	local row = opts.panel
+
+	if row then
+		self:DrawPropertyCells(size, row, row.Name == "property_editor_row" and row.Info.editor_panel or nil)
+	end
+
+	if opts.selected then return self:DrawSelectionFill(size, "primary") end
+
+	if opts.hovered then
+		render2d.DrawShape{
+			x = 0,
+			y = 0,
+			w = size.x,
+			h = size.y,
+			color = accent,
+			alpha = 0.12,
+			texture = self.MenuRowFade,
+			int = true,
+		}
+	elseif opts.alternate then
+		render2d.DrawShape{
+			x = 0,
+			y = 0,
+			w = size.x,
+			h = size.y,
+			color = WHITE,
+			alpha = 0.025,
+			texture = false,
+			int = true,
+		}
+	end
+end
+
+function JRPGTheme:DrawValueField(size, opts)
+	local accent = self:GetColor("primary")
+
+	if opts.state == "editing" then
+		self:DrawPlate(
+			0,
+			0,
+			size.x,
+			size.y,
+			{0, 0, 5, 0},
+			{{color = ink, alpha = 0.8}, {color = accent, alpha = 0.8, outline_width = -1}}
+		)
+	elseif opts.state == "hovered" then
+		self:DrawPlate(
+			0,
+			0,
+			size.x,
+			size.y,
+			{0, 0, 5, 0},
+			{
+				{color = accent, alpha = 0.10},
+				{color = accent, alpha = 0.35, outline_width = -1},
+			}
+		)
+	elseif opts.fill ~= nil then
+		self.BaseClass.DrawValueField(self, size, opts)
+	end
 end
 
 function JRPGTheme:DrawSelectionFill(size, color, alpha)
@@ -699,12 +1557,19 @@ function JRPGTheme:DrawSelectionFill(size, color, alpha)
 		y = 0,
 		w = size.x,
 		h = size.y,
-		sdf_softness = 0.1,
 		int = true,
 		layers = {
-			{color = accent, alpha = 0.10, texture = false},
-			{color = accent, alpha = 0.14, texture = self.SliderFillFadeH},
-			{color = accent, alpha = 0.9, w = 2, texture = false},
+			{color = accent, alpha = 0.12, texture = false},
+			{color = accent, alpha = 0.26, texture = self.ButtonFadeOut},
+			{color = accent, alpha = 0.6, h = 1, texture = self.ButtonFadeOut},
+			{
+				color = accent,
+				alpha = 0.6,
+				y = size.y - 1,
+				h = 1,
+				texture = self.ButtonFadeOut,
+			},
+			{color = accent, w = 2, texture = false},
 		},
 	}
 end
@@ -791,16 +1656,21 @@ function JRPGTheme:DrawTreeToggle(size, meta, opts)
 		}
 	)
 	local accent = self:GetColor("primary")
-	local border = self:GetColor("border")
 	local dx = center_x + 0.5
 	local dy = center_y + 0.5
-	local r = box_size * 0.85
+	local r = box_size * 0.8
+	render2d.SetTexture(nil)
+	set_color(ink, 1)
+	self:DrawDiamond(dx, dy, r)
 
+	-- a diamond with a gem in it is open, an empty one is closed
 	if opts.expanded then
-		render2d.PushBlendPreset("additive")
-		set_color(accent, 0.3)
+		self:PushGlow(accent, 0.3)
 		self:DrawDiamond(dx, dy, r + 3)
-		render2d.PopBlendMode()
+		self:PopGlow()
+		render2d.SetTexture(nil)
+		set_color(accent, 1)
+		self:DrawDiamond(dx, dy, r * 0.45)
 	end
 
 	render2d.DrawShape{
@@ -809,7 +1679,7 @@ function JRPGTheme:DrawTreeToggle(size, meta, opts)
 		w = r,
 		h = r,
 		angle = math.rad(45),
-		color = opts.expanded and accent or border,
+		color = opts.expanded and accent or self:GetColor("border"):GetLerped(0.5, accent),
 		texture = false,
 		layers = {
 			{outline_width = -1},
@@ -817,329 +1687,346 @@ function JRPGTheme:DrawTreeToggle(size, meta, opts)
 	}
 end
 
-function JRPGTheme:DrawHeader(size, emphasis)
-	local lv = frame_level(emphasis or 3)
-	local border = self:GetColor("border")
-	local goldc = self:GetColor("gold")
-	local gap = lv.corner and lv.off + lv.gem / 2 or 0
-	render2d.DrawShape{
-		x = 0,
-		y = 0,
-		w = size.x,
-		h = size.y,
-		color = Color(1, 1, 1, 1),
-		texture = self.ModernFrameGradient,
-		int = true,
-	}
-	local layers = border_layers(size, border, gap, true, false, true, true)
-	table.insert(layers, {color = goldc, alpha = 0.8, x = 0, y = size.y - 1, w = size.x, h = 1})
-	render2d.DrawShape{
-		x = 0,
-		y = 0,
-		w = size.x,
-		h = size.y,
-		texture = false,
-		int = true,
-		layers = layers,
-	}
-	self:DrawFrameCorner(0, 0, 1, 1, emphasis or 3)
-	self:DrawFrameCorner(size.x, 0, -1, 1, emphasis or 3)
-end
-
-function JRPGTheme:DrawMenuButton(size, state)
+function JRPGTheme:DrawMenuButton(size, state, pnl)
 	local anim = state.anim or {glow_alpha = 0}
+	local w, h = size.x, size.y
 	local accent = self:GetColor(state.button_color or "primary")
-	local lit = state.selected or state.pressed
-	local glow = state.hovered and anim.glow_alpha or 0
-	local alpha_scale = state.disabled and 0.4 or 1
-	local bright = accent:GetLerped(0.55, WHITE)
+	local alpha = state.disabled and 0.4 or 1
+	local lit = self:Fade(
+		pnl,
+		"lit",
+		not state.disabled and
+			(
+				state.selected or
+				state.pressed or
+				state.active
+			)
+			and
+			1 or
+			0,
+		18
+	)
+	local glow = math.max(state.disabled and 0 or anim.glow_alpha, lit)
+
+	if glow <= 0.01 then return end
+
+	-- the light comes in from the left side and leaves the same way
+	local reach = math.floor(w * (0.35 + 0.65 * glow))
 	render2d.DrawShape{
-		x = 3,
+		x = 0,
 		y = 0,
-		w = size.x - 3,
-		h = size.y,
-		color = self:GetColor("actual_black"),
-		alpha = 0.8 * alpha_scale,
+		w = reach,
+		h = h,
+		color = accent,
+		alpha = (0.30 + 0.28 * lit) * glow * alpha,
 		texture = self.MenuRowFade,
 		int = true,
 	}
 
-	if lit or glow > 0.01 then
-		local amount = lit and 0.7 or glow * 0.5
-		render2d.DrawShape{
-			x = 3,
-			y = 0,
-			w = size.x - 3,
-			h = size.y,
-			color = accent,
-			alpha = amount * alpha_scale,
-			texture = self.MenuRowFade,
-			int = true,
-		}
-
-		for _, y in ipairs{0, size.y - 1} do
-			render2d.DrawShape{
-				x = 3,
-				y = y,
-				w = size.x - 3,
-				h = 1,
-				color = bright,
-				alpha = (lit and 0.9 or 0.5 * glow) * alpha_scale,
-				texture = self.MenuRowFade,
-				int = true,
-			}
-		end
-
+	for _, y in ipairs{0, h - 1} do
 		render2d.DrawShape{
 			x = 0,
-			y = 0,
-			w = 2,
-			h = size.y,
-			color = accent,
-			alpha = (lit and 1 or 0.6 * glow) * alpha_scale,
-			texture = false,
-			int = true,
-		}
-		render2d.PushBlendPreset("additive")
-		set_color(accent, (lit and 1 or 0.7 * glow) * alpha_scale)
-		self:DrawGlowLine(2, 0, 2, size.y, lit and 12 or 8)
-
-		if lit then self:DrawGlowLine(2, 0, 2, size.y, 24) end
-
-		render2d.PopBlendMode()
-	else
-		render2d.DrawShape{
-			x = 3,
-			y = size.y - 1,
-			w = size.x - 3,
-			h = 1,
-			color = accent,
-			alpha = 0.35 * alpha_scale,
-			texture = self.MenuRowFade,
-			int = true,
-		}
-		render2d.DrawShape{
-			x = 0,
-			y = 0,
-			w = 2,
-			h = size.y,
-			color = self:GetColor("actual_black"),
-			alpha = 0.9 * alpha_scale,
-			texture = false,
-			int = true,
-		}
-	end
-end
-
-function JRPGTheme:DrawSoftBand(x, y, w, h, color, alpha)
-	local floor = math.clamp((260 - w) / 160, 0, 1)
-	local fade = math.floor(math.clamp(w * 0.25, 12, 90))
-
-	if floor > 0 then
-		render2d.DrawShape{
-			x = x,
 			y = y,
-			w = w,
-			h = h,
-			color = color,
-			alpha = alpha * floor,
-			texture = false,
+			w = reach,
+			h = 1,
+			color = accent:GetLerped(0.4, WHITE),
+			alpha = (0.35 + 0.45 * lit) * glow * alpha,
+			texture = self.MenuRowFade,
 			int = true,
 		}
 	end
 
-	alpha = alpha * (1 - floor)
-	render2d.DrawShape{
-		x = x,
-		y = y,
-		w = fade,
-		h = h,
-		color = color,
-		alpha = alpha,
-		texture = self.ButtonFadeIn,
-		int = true,
-	}
-	render2d.DrawShape{
-		x = x + fade,
-		y = y,
-		w = w - fade * 2,
-		h = h,
-		color = color,
-		alpha = alpha,
-		texture = false,
-		int = true,
-	}
-	render2d.DrawShape{
-		x = x + w - fade,
-		y = y,
-		w = fade,
-		h = h,
-		color = color,
-		alpha = alpha,
-		texture = self.ButtonFadeOut,
-		int = true,
-	}
+	local bar = math.floor(h * glow + 0.5)
+	render2d.SetTexture(nil)
+	set_color(accent:GetLerped(0.3 * lit, WHITE), alpha)
+	render2d.DrawRect(0, math.floor((h - bar) / 2), 3, bar)
+	self:PushGlow(accent, (0.5 + 0.5 * lit) * glow * alpha)
+	self:DrawGlowLine(1, 0, 1, h, 16 + 12 * lit)
+	self:PopGlow()
+	self:DrawPressFlash(size, state, pnl, {0, 0, 0, 0}, accent)
 end
 
-function JRPGTheme:DrawFilledButton(size, state)
-	local anim = state.anim or {glow_alpha = 0, press_scale = 0}
-	local accent = self:GetColor(state.button_color or "primary")
-	local lit = not state.disabled and (state.hovered or state.pressed or state.active)
-	local alpha_scale = state.disabled and 0.4 or 1
-	local black = self:GetColor("actual_black")
-	local bright = accent:GetLerped(0.55, WHITE)
-	local idle = state.button_color and accent:GetLerped(0.5, black) or black
-	self:DrawSoftBand(0, 0, size.x, size.y, idle, 0.8 * alpha_scale)
+-- a press lights the whole button up and fades after the release, not so much that the text is lost in it
+function JRPGTheme:DrawPressFlash(size, state, pnl, cuts, accent)
+	local pressed = state.pressed and not state.disabled
+	local flash = self:Fade(pnl, "flash", pressed and 1 or 0, pressed and 60 or 7)
 
-	if lit then
-		self:DrawSoftBand(
-			0,
-			0,
-			size.x,
-			size.y,
-			accent,
-			state.pressed and 1 or math.min(0.75 + anim.glow_alpha * 0.25, 1)
-		)
-		self:DrawSoftBand(0, 0, size.x, 1, bright, 0.95)
-		self:DrawSoftBand(0, size.y - 1, size.x, 1, bright, 0.95)
-	end
+	if flash <= 0.01 then return end
+
+	render2d.PushBlendPreset("additive")
+	self:DrawPlate(
+		0,
+		0,
+		size.x,
+		size.y,
+		cuts,
+		{{color = accent:GetLerped(0.4, WHITE), alpha = 0.18 * flash}}
+	)
+	render2d.PopBlendMode()
 end
 
-function JRPGTheme:DrawButton(size, state)
-	if state.mode == "menu" then
-		return self:DrawMenuButton(size, state)
-	elseif state.mode == "tab" then
-		return self:DrawTabButton(size, state)
-	end
+local function button_cuts(size, state)
+	local cut = math.floor(math.min(size.y * 0.28, size.x * 0.28, 8))
+	return {cut, 0, cut, 0}, cut
+end
 
-	if state.mode ~= "text" and state.mode ~= "outline" then
-		return self:DrawFilledButton(size, state)
-	end
-
-	local anim = state.anim or {glow_alpha = 0, press_scale = 0}
-	local accent = self:GetColor(state.button_color or "primary")
-	local radius = math.max(2, math.floor(size.y / 5))
-	local alpha_scale = state.disabled and 0.4 or 1
-
-	if state.mode == "text" then
-		local black = self:GetColor("actual_black")
-		local idle = state.button_color and accent:GetLerped(0.65, black) or black
-		local lit = not state.disabled and (state.hovered or state.pressed or state.active)
-		self:DrawSoftBand(0, 0, size.x, size.y, idle, 0.4 * alpha_scale)
-
-		if lit then
-			self:DrawSoftBand(
-				0,
-				0,
-				size.x,
-				size.y,
-				accent,
-				(state.pressed or state.active) and 0.4 or 0.2 + anim.glow_alpha * 0.1
-			)
+-- once for every time the mouse enters
+function JRPGTheme:DrawHoverSheen(size, state, pnl, cuts)
+	if state.disabled or not state.hovered then
+		if pnl then
+			self:Fade(pnl, "sheen", 0, 1000)
+			self.fades[pnl].sheen = nil
 		end
 
 		return
 	end
 
+	if settings.motion == "off" then return end
+
+	self:DrawSheen(0, 0, size.x, size.y, cuts, WHITE, 0.4, self:Fade(pnl, "sheen", 1, 7, 0))
+end
+
+function JRPGTheme:DrawFilledButton(size, state, pnl)
+	local anim = state.anim or {glow_alpha = 0, press_scale = 0}
+	local w, h = size.x, size.y
+	local accent = self:GetColor(state.button_color or "primary")
+	local alpha = state.disabled and 0.35 or 1
+	local cuts, cut = button_cuts(size, state)
+	local glow = state.disabled and 0 or anim.glow_alpha
+	local active = self:Fade(pnl, "active", state.active and not state.disabled and 1 or 0, 14)
+	local lit = math.max(glow, active * 0.75)
+	self:PushLight(0.8 * alpha, 3)
+	self:DrawPlate(
+		0,
+		0,
+		w,
+		h,
+		cuts,
+		{
+			{color = accent:GetLerped(0.82 - 0.3 * lit, ink), alpha = alpha},
+			{color = accent, alpha = (0.16 + 0.34 * lit) * alpha, texture = self.FadeDown},
+			{
+				color = accent:GetLerped(0.5 * lit, WHITE),
+				alpha = (0.45 + 0.55 * lit) * alpha,
+				outline_width = -1,
+			},
+		}
+	)
+	self:PopLight()
+
+	if cut >= 3 then
+		-- a bright edge along the cut corners
+		local mark = accent:GetLerped(0.25 + 0.5 * lit, WHITE)
+		local length = math.floor(math.min(w * 0.12, 8) + math.min(w * 0.2, 16) * lit)
+		render2d.SetTexture(nil)
+		set_color(mark, (0.7 + 0.3 * lit) * alpha)
+		render2d.DrawRect(cut, 0, length, 2)
+		render2d.DrawRect(w - cut - length, h - 2, length, 2)
+	end
+
+	self:DrawHoverSheen(size, state, pnl, cuts)
+	self:DrawPressFlash(size, state, pnl, cuts, accent)
+end
+
+function JRPGTheme:DrawOutlineButton(size, state, pnl)
+	local anim = state.anim or {glow_alpha = 0}
+	local w, h = size.x, size.y
+	local accent = self:GetColor(state.button_color or "primary")
+	local alpha = state.disabled and 0.35 or 1
+	local cuts, cut = button_cuts(size, state)
+	local glow = state.disabled and 0 or anim.glow_alpha
+	local active = self:Fade(pnl, "active", state.active and not state.disabled and 1 or 0, 14)
+	local lit = math.max(glow, active)
+	self:PushLight(0.8 * alpha, 3)
+	self:DrawPlate(
+		0,
+		0,
+		w,
+		h,
+		cuts,
+		{
+			{color = ink, alpha = 0.55 * alpha},
+			{color = accent, alpha = (0.16 * lit + 0.14 * active) * alpha},
+			{
+				color = self:GetColor("border"):GetLerped(state.button_color and 0.6 or 0.25 + 0.75 * lit, accent),
+				alpha = alpha,
+				outline_width = -1,
+			},
+		}
+	)
+	self:PopLight()
+
+	if lit > 0.01 and cut >= 3 then
+		local length = math.floor(math.min(w * 0.3, 18) * lit)
+		render2d.SetTexture(nil)
+		set_color(accent:GetLerped(0.5, WHITE), lit)
+		render2d.DrawRect(cut, 0, length, 2)
+		render2d.DrawRect(w - cut - length, h - 2, length, 2)
+	end
+
+	self:DrawPressFlash(size, state, pnl, cuts, accent)
+end
+
+function JRPGTheme:DrawTextButton(size, state, pnl)
+	local anim = state.anim or {glow_alpha = 0}
+	local w, h = size.x, size.y
+	local accent = self:GetColor(state.button_color or "primary")
+	local alpha = state.disabled and 0.35 or 1
+	local cuts = button_cuts(size, state)
+	local glow = state.disabled and 0 or anim.glow_alpha
+	local active = self:Fade(pnl, "active", state.active and not state.disabled and 1 or 0, 14)
+	local lit = math.max(glow, active)
+	-- a square one holds an icon, that says what it is without a plate behind it
+	local rest = w > h * 1.3 and (state.button_color and 0.16 or 0.07) or 0
+
+	if rest + lit > 0.01 then
+		self:DrawPlate(
+			0,
+			0,
+			w,
+			h,
+			cuts,
+			{
+				{color = accent, alpha = (rest + 0.14 * glow + 0.18 * active) * alpha},
+				{color = accent, alpha = 0.6 * lit * alpha, outline_width = -1},
+			}
+		)
+	end
+
+	if active > 0.01 then
+		local width = math.floor(w * 0.5 * active)
+		render2d.SetTexture(nil)
+		set_color(accent, active)
+		render2d.DrawRect(math.floor((w - width) / 2), h - 2, width, 2)
+	end
+
+	self:DrawPressFlash(size, state, pnl, cuts, accent)
+end
+
+function JRPGTheme:DrawButton(size, state, pnl)
+	if state.mode == "menu" then
+		return self:DrawMenuButton(size, state, pnl)
+	elseif state.mode == "tab" then
+		return self:DrawTabButton(size, state, pnl)
+	elseif state.mode == "outline" then
+		return self:DrawOutlineButton(size, state, pnl)
+	elseif state.mode == "text" then
+		return self:DrawTextButton(size, state, pnl)
+	end
+
+	return self:DrawFilledButton(size, state, pnl)
+end
+
+function JRPGTheme:DrawCollapsibleHeader(size, state, pnl)
+	local anim = state.anim or {glow_alpha = 0}
+	local w, h = size.x, size.y
+	local accent = self:GetColor(state.button_color or "primary")
+	local glow = anim.glow_alpha
+	local collapsible = pnl.Collapsible
+	-- the header of a list inside of another one is only a tint
+	local strength = state.mode == "filled" and 0.4 or 0.26
+
+	if collapsible.Tree then strength = 0.10 end
+
 	render2d.DrawShape{
 		x = 0,
 		y = 0,
-		w = size.x,
-		h = size.y,
-		color = self:GetColor("surface_variant"),
-		alpha = alpha_scale,
+		w = w,
+		h = h,
 		texture = false,
-		border_radius = radius,
-		int = true,
-	}
-	local bo = (state.disabled and 0.3) or 1
-	local r = 1
-	render2d.DrawShape{
-		x = r,
-		y = r,
-		w = math.ceil(size.x - r * 2),
-		h = math.ceil(size.y - r * 2),
-		color = accent,
-		alpha = bo,
-		texture = false,
-		sdf_softness = 1,
 		int = true,
 		layers = {
-			{outline_width = 0.55},
+			{color = ink, alpha = 0.35},
+			{color = accent, alpha = strength + 0.16 * glow, texture = self.ButtonFadeOut},
+			{
+				color = accent,
+				alpha = strength * 2 + (1 - strength * 2) * glow,
+				y = h - 1,
+				h = 1,
+				texture = self.ButtonFadeOut,
+			},
+			{
+				color = accent,
+				alpha = collapsible.Tree and glow or 1,
+				w = 2 + math.floor(2 * glow + 0.5),
+			},
 		},
 	}
+
+	if
+		settings.decoration and
+		w > 160 and
+		not collapsible.Tree and
+		not collapsible.Badge and
+		not collapsible.HeaderButtons
+	then
+		-- slanted marks at the end of the header
+		for i = 0, 2 do
+			render2d.DrawShape{
+				x = w - 14 - i * 6,
+				y = math.floor(h * 0.35),
+				w = 2,
+				h = math.ceil(h * 0.3),
+				skew_x = -0.5,
+				color = accent,
+				alpha = (0.45 - i * 0.12) * (0.6 + 0.4 * glow),
+				texture = false,
+			}
+		end
+	end
+
+	self:DrawPressFlash(size, state, pnl, {0, 0, 0, 0}, accent)
 end
 
-function JRPGTheme:DrawButtonPost(size, state)
-	if state.mode ~= "outline" then return end
-
+function JRPGTheme:DrawTabButton(size, state, pnl)
 	local anim = state.anim or {glow_alpha = 0}
-
-	if anim.glow_alpha <= 0.01 then return end
-
+	local w, h = size.x, size.y
 	local accent = self:GetColor(state.button_color or "primary")
-	render2d.PushBlendPreset("additive")
-	set_color(accent, anim.glow_alpha * 0.7)
-	self:DrawGlowLine(0, 0, size.x, 0, 1)
-	self:DrawGlowLine(0, size.y, size.x, size.y, 1)
-	render2d.SetColor(1, 1, 1, anim.glow_alpha * 0.5)
-	self:DrawGlow(3, 3, 12 * anim.glow_alpha)
-	self:DrawGlow(size.x - 3, 3, 12 * anim.glow_alpha)
-	self:DrawGlow(3, size.y - 3, 12 * anim.glow_alpha)
-	self:DrawGlow(size.x - 3, size.y - 3, 12 * anim.glow_alpha)
-	render2d.PopBlendMode()
-end
+	local alpha = state.disabled and 0.4 or 1
+	local glow = state.disabled and 0 or anim.glow_alpha
+	local active = self:Fade(pnl, "active", state.active and 1 or 0, 12)
+	local lit = math.max(glow * 0.45, active)
 
-function JRPGTheme:DrawTabButton(size, state)
-	local anim = state.anim or {glow_alpha = 0}
-	local accent = self:GetColor(state.button_color or "primary")
-	local alpha_scale = state.disabled and 0.4 or 1
-	local glow = state.hovered and not state.disabled and anim.glow_alpha or 0
+	if lit <= 0.01 then return end
 
-	if state.active then
-		render2d.DrawShape{
-			x = 0,
-			y = 0,
-			w = size.x,
-			h = size.y,
-			color = WHITE,
-			alpha = alpha_scale,
-			texture = self.ModernFrameGradient,
-			int = true,
+	local cut = math.floor(math.min(h * 0.35, 9))
+	local cuts = {0, cut, 0, 0}
+	self:DrawPlate(
+		0,
+		0,
+		w,
+		h,
+		cuts,
+		{
+			{color = accent, alpha = 0.10 * lit * alpha},
+			{color = accent, alpha = 0.28 * lit * alpha, texture = self.FadeUp},
 		}
-		render2d.DrawShape{
-			x = 0,
-			y = 0,
-			w = size.x,
-			h = size.y,
-			texture = false,
-			int = true,
-			layers = border_layers(size, accent, 0, true, false, true, true),
-		}
-		render2d.PushBlendPreset("additive")
-		set_color(accent, 0.8 * alpha_scale)
-		self:DrawGlowLine(0, size.y - 1, size.x, size.y - 1, 1)
-		render2d.PopBlendMode()
+	)
+
+	if active > 0.01 then
+		self:DrawPlate(
+			0,
+			0,
+			w,
+			h,
+			cuts,
+			{{color = accent, alpha = 0.55 * active * alpha, outline_width = -1}}
+		)
+	end
+
+	-- the line under the name opens from the middle
+	local width = math.floor(w * lit)
+	render2d.SetTexture(nil)
+	set_color(accent, alpha)
+	render2d.DrawRect(math.floor((w - width) / 2), h - 2, width, 2)
+	self:PushGlow(accent, 0.8 * lit * alpha)
+	self:DrawGlowLine(0, h - 1, w, h - 1, 14)
+	self:PopGlow()
+
+	if active > 0.01 then
 		render2d.SetTexture(nil)
-		set_color(self:GetColor("gold"), alpha_scale)
-		self:DrawDiamond(size.x / 2, size.y - 1, 5)
-		render2d.SetColor(1, 1, 1, 0.9 * alpha_scale)
-		self:DrawDiamond(size.x / 2, size.y - 1, 2)
-	elseif glow > 0.01 then
-		render2d.DrawShape{
-			x = 0,
-			y = 0,
-			w = size.x,
-			h = size.y,
-			color = accent,
-			alpha = 0.14 * glow,
-			texture = false,
-			int = true,
-		}
-		render2d.PushBlendPreset("additive")
-		set_color(accent, 0.6 * glow)
-		self:DrawGlowLine(0, size.y - 1, size.x, size.y - 1, 1)
-		render2d.PopBlendMode()
+		set_color(self:GetColor("gold"), active * alpha)
+		self:DrawDiamond(w / 2, h - 1, 3 * active)
 	end
 end
 
@@ -1154,6 +2041,73 @@ function JRPGTheme:DrawTabBar(size)
 		texture = false,
 		int = true,
 	}
+end
+
+function JRPGTheme:DrawScrollbarPart(pnl, name, color, is_track)
+	local size = pnl.transform:GetTotalSize()
+	local vertical = name:sub(-1) == "y"
+	local full = vertical and size.x or size.y
+	local collapsed = math.min(full, self:GetScrollbarCollapsedWidth())
+	local expand = pnl.Expand or 1
+	local thickness = collapsed + (full - collapsed) * expand
+	local resolved = self:ResolveColor(color)
+	local x, y, w, h = full - thickness, 0, thickness, size.y
+
+	if not vertical then x, y, w, h = 0, full - thickness, size.x, thickness end
+
+	if is_track then
+		if expand <= 0 then return end
+
+		render2d.DrawShape{x = x, y = y, w = w, h = h, color = resolved, alpha = expand, texture = false}
+		return
+	end
+
+	local cut = math.min(thickness * 0.5, 4)
+	local alpha = 1 + 0.6 * expand
+	render2d.DrawShape{
+		x = x,
+		y = y,
+		w = w,
+		h = h,
+		shape = "chamfered",
+		border_radius = {cut, 0, cut, 0},
+		texture = false,
+		layers = {
+			{color = resolved, alpha = alpha},
+			{color = resolved, alpha = expand, outline_width = -1},
+		},
+	}
+
+	-- three grip lines in the middle of a wide one
+	if expand > 0.5 and settings.decoration then
+		render2d.SetTexture(nil)
+		render2d.SetColor(1, 1, 1, 0.7 * (expand - 0.5) * 2)
+
+		for i = -1, 1 do
+			if vertical and h > 20 then
+				render2d.DrawRect(x + 2, math.floor(h / 2) + i * 3, w - 4, 1)
+			elseif not vertical and w > 20 then
+				render2d.DrawRect(math.floor(w / 2) + i * 3, y + 2, 1, h - 4)
+			end
+		end
+	end
+end
+
+function JRPGTheme:DrawScrollbarButton(size, direction, pressed, hovered)
+	local color = self:GetColor("primary")
+	local cut = math.min(size.x, size.y) * 0.25
+	self:DrawPlate(
+		0,
+		0,
+		size.x,
+		size.y,
+		{cut, 0, cut, 0},
+		{
+			{color = color, alpha = pressed and 0.6 or hovered and 0.4 or 0.15},
+			{color = color, alpha = hovered and 1 or 0.5, outline_width = -1},
+		}
+	)
+	self:DrawArrow(0, 0, size.x, size.y, direction, self:GetColor("text"))
 end
 
 function JRPGTheme:DrawColorSurfaceFrame(size)
@@ -1210,228 +2164,269 @@ function JRPGTheme:DrawColorSurfaceCursorBar(width, y)
 	render2d.DrawRect(3, y, width - 6, 1)
 end
 
-function JRPGTheme:DrawSlider(size, state)
-	local anim = state.anim or {glow_alpha = 0, knob_scale = 1}
-	local knob = self:GetSize("S")
+do
+	local function get_fraction(value, min, max)
+		if max > min then value = (value - min) / (max - min) end
+
+		return math.clamp(value, 0, 1)
+	end
+
+	local function draw_knob(self, anim, accent, cx, cy)
+		local size = 8 * anim.knob_scale
+
+		if anim.glow_alpha > 0.01 then
+			self:PushGlow(accent, anim.glow_alpha * 0.8)
+			self:DrawGlow(cx, cy, size * 4.5)
+			self:PopGlow()
+			set_color(accent, anim.glow_alpha)
+			local ring = size + 5 * anim.glow_alpha
+			render2d.DrawShape{
+				x = cx - ring / 2,
+				y = cy - ring / 2,
+				w = ring,
+				h = ring,
+				angle = math.rad(45),
+				texture = false,
+				layers = {{outline_width = -1}},
+			}
+		end
+
+		render2d.SetTexture(nil)
+		set_color(ink, 1)
+		self:DrawDiamond(cx, cy, size + 2)
+		set_color(self:GetColor("gold"), 1)
+		self:DrawDiamond(cx, cy, size)
+		render2d.SetColor(1, 1, 1, 0.95)
+		self:DrawDiamond(cx, cy, size * 0.4)
+	end
+
+	-- a thin groove that is brighter the closer it is to the knob
+	local function draw_groove(self, x, y, w, h, fill_w, fill_h, fade, glow)
+		local accent = self:GetColor("primary")
+		render2d.DrawShape{
+			x = x,
+			y = y,
+			w = w,
+			h = h,
+			texture = false,
+			int = true,
+			layers = {
+				{color = ink, alpha = 0.85},
+				{color = self:GetColor("border"), alpha = 0.8, outline_width = 1},
+			},
+		}
+
+		if settings.decoration then
+			render2d.SetTexture(nil)
+			set_color(self:GetColor("border"), 0.9)
+
+			for i = 0, 10 do
+				local long = i % 5 == 0 and 3 or 2
+
+				if w > h then
+					render2d.DrawRect(math.floor(x + (w - 1) * i / 10), y + h + 2, 1, long)
+				else
+					render2d.DrawRect(x + w + 2, math.floor(y + (h - 1) * i / 10), long, 1)
+				end
+			end
+		end
+
+		if fill_w > 0.5 and fill_h > 0.5 then
+			render2d.DrawShape{
+				x = x,
+				y = y,
+				w = fill_w,
+				h = fill_h,
+				color = accent,
+				texture = fade,
+				int = true,
+			}
+			local outset = 3
+			render2d.DrawShape{
+				x = w > h and x or x - outset,
+				y = w > h and y - outset or y,
+				w = w > h and fill_w or fill_w + outset * 2,
+				h = w > h and fill_h + outset * 2 or fill_h,
+				color = accent,
+				alpha = (0.18 + glow * 0.25) * settings.glow,
+				texture = fade,
+				blend = "additive",
+				int = true,
+			}
+		end
+	end
+
+	function JRPGTheme:DrawSlider(size, state)
+		local anim = state.anim or {glow_alpha = 0, knob_scale = 1}
+		-- the slider maps the mouse with the same size
+		local knob = self:GetSize("M")
+		local accent = self:GetColor("primary")
+		local mode = state.mode or "horizontal"
+		local thickness = self:GetSize("XXS")
+
+		if mode == "horizontal" then
+			local length = size.x - knob
+			local fill = get_fraction(state.value or 0, state.min or 0, state.max or 1) * length
+			local y = math.floor((size.y - thickness) / 2)
+			draw_groove(
+				self,
+				knob / 2,
+				y,
+				length,
+				thickness,
+				fill,
+				thickness,
+				self.ChargeH,
+				anim.glow_alpha
+			)
+			draw_knob(self, anim, accent, knob / 2 + fill, size.y / 2)
+		elseif mode == "vertical" then
+			local length = size.y - knob
+			local fill = get_fraction(state.value or 0, state.min or 0, state.max or 1) * length
+			local x = math.floor((size.x - thickness) / 2)
+			draw_groove(
+				self,
+				x,
+				knob / 2,
+				thickness,
+				length,
+				thickness,
+				fill,
+				self.ChargeV,
+				anim.glow_alpha
+			)
+			draw_knob(self, anim, accent, size.x / 2, knob / 2 + fill)
+		elseif mode == "2d" then
+			local px = (state.value.x or 0) * size.x
+			local py = (state.value.y or 0) * size.y
+			self:DrawPlate(
+				0,
+				0,
+				size.x,
+				size.y,
+				{8, 0, 8, 0},
+				{
+					{color = ink, alpha = 0.7},
+					{color = self:GetColor("border"), outline_width = -1},
+				}
+			)
+			set_color(accent, 0.16)
+			render2d.SetTexture(nil)
+
+			for i = 1, 3 do
+				render2d.DrawRect(math.floor(size.x * i / 4), 1, 1, size.y - 2)
+				render2d.DrawRect(1, math.floor(size.y * i / 4), size.x - 2, 1)
+			end
+
+			set_color(accent, 0.7)
+			render2d.DrawRect(0, math.floor(py), size.x, 1)
+			render2d.DrawRect(math.floor(px), 0, 1, size.y)
+			draw_knob(self, anim, accent, px, py)
+		end
+	end
+end
+
+-- a ring that leaves the box when it is set
+function JRPGTheme:DrawCheckBurst(cx, cy, size, state, pnl, color, radius)
+	local progress = self:Fade(pnl, "burst", state.value and 1 or 0, state.value and 9 or 1000)
+
+	if progress <= 0 or progress >= 0.98 then return end
+
+	self:PushGlow(color, 1 - progress)
+	local ring = size * (1 + progress * 1.6)
+	render2d.DrawShape{
+		x = cx - ring / 2,
+		y = cy - ring / 2,
+		w = ring,
+		h = ring,
+		angle = math.rad(45),
+		border_radius = radius and ring / 2 or nil,
+		texture = false,
+		layers = {{outline_width = -1.5}},
+	}
+	self:PopGlow()
+end
+
+function JRPGTheme:DrawCheckbox(size, state, pnl)
+	local anim = state.anim or {glow_alpha = 0, check_anim = state.value and 1 or 0}
+	local box = math.max(6, math.min(size.x, size.y) - 1)
+	local cx, cy = size.x / 2, size.y / 2
+	local check = anim.check_anim or 0
+	local gold = self:GetColor("gold")
 	local accent = self:GetColor("primary")
-	local track_bg = self:GetColor("surface_variant")
-	local mode = state.mode or "horizontal"
+	local edge = self:GetColor("border"):GetLerped(math.clamp(0.35 + anim.glow_alpha * 0.65, 0, 1), accent):GetLerped(math.clamp(check, 0, 1) * 0.8, gold)
 
-	if mode == "horizontal" then
-		local track_h = self:GetSize("XXS")
-		local track_y = (size.y - track_h) / 2
-		local min = state.min or 0
-		local max = state.max or 1
-		local normalized = (state.value or 0)
-
-		if max > min then normalized = (normalized - min) / (max - min) end
-
-		normalized = math.clamp(normalized, 0, 1)
-		local fill_w = normalized * (size.x - knob)
-		render2d.DrawShape{
-			x = knob / 2,
-			y = track_y,
-			w = size.x - knob,
-			h = track_h,
-			color = track_bg,
-			texture = false,
-			int = true,
-		}
-
-		if fill_w > 0.5 then
-			render2d.DrawShape{
-				x = knob / 2,
-				y = track_y,
-				w = fill_w,
-				h = track_h,
-				color = accent,
-				alpha = 0.85,
-				int = true,
-				texture = self.SliderFillFadeH,
-			}
-			render2d.DrawShape{
-				x = knob / 2,
-				y = track_y - 2,
-				w = fill_w,
-				h = track_h + 4,
-				color = accent,
-				int = true,
-				alpha = 0.15 + anim.glow_alpha * 0.2,
-				texture = self.SliderFillFadeH,
-				blend = "additive",
-			}
-		end
-
-		draw_knob(self, anim, accent, knob / 2 + fill_w, size.y / 2)
-	elseif mode == "vertical" then
-		local track_w = self:GetSize("XXS")
-		local track_x = (size.x - track_w) / 2
-		local min = state.min or 0
-		local max = state.max or 1
-		local normalized = (state.value or 0)
-
-		if max > min then normalized = (normalized - min) / (max - min) end
-
-		normalized = math.clamp(normalized, 0, 1)
-		local fill_h = normalized * (size.y - knob)
-		render2d.DrawShape{
-			x = track_x,
-			y = knob / 2,
-			w = track_w,
-			h = size.y - knob,
-			color = track_bg,
-			texture = false,
-			int = true,
-		}
-
-		if fill_h > 0.5 then
-			render2d.DrawShape{
-				x = track_x,
-				y = knob / 2,
-				w = track_w,
-				h = fill_h,
-				color = accent,
-				alpha = 0.85,
-				int = true,
-				texture = self.SliderFillFadeV,
-			}
-			render2d.DrawShape{
-				x = track_x - 2,
-				y = knob / 2,
-				w = track_w + 4,
-				h = fill_h,
-				color = accent,
-				int = true,
-				alpha = 0.15 + anim.glow_alpha * 0.2,
-				texture = self.SliderFillFadeV,
-				blend = "additive",
-			}
-		end
-
-		draw_knob(self, anim, accent, size.x / 2, knob / 2 + fill_h)
-	elseif mode == "2d" then
-		local px = (state.value.x or 0) * size.x
-		local py = (state.value.y or 0) * size.y
-		render2d.DrawShape{
-			x = 0,
-			y = 0,
-			w = size.x,
-			h = size.y,
-			color = track_bg,
-			texture = false,
-			int = true,
-		}
-		render2d.PushBlendPreset("additive")
-		set_color(accent, 0.4)
-		self:DrawGlowLine(knob / 2, py, px, py, 1)
-		self:DrawGlowLine(px, size.y - knob / 2, px, py, 1)
-		render2d.PopBlendMode()
-		draw_knob(self, anim, accent, px, py)
+	if anim.glow_alpha > 0.01 then
+		self:PushGlow(accent, anim.glow_alpha * 0.6)
+		self:DrawGlow(cx, cy, box * 3)
+		self:PopGlow()
 	end
+
+	render2d.DrawShape{
+		x = cx - box / 2,
+		y = cy - box / 2,
+		w = box,
+		h = box,
+		angle = math.rad(45),
+		texture = false,
+		layers = {{color = ink, alpha = 0.8}, {color = edge, outline_width = -1.5}},
+	}
+
+	if check > 0.01 then
+		self:PushGlow(gold, 0.45 * math.min(check, 1))
+		self:DrawGlow(cx, cy, box * 2.6)
+		self:PopGlow()
+		render2d.SetTexture(nil)
+		set_color(gold, math.min(check, 1))
+		self:DrawDiamond(cx, cy, box * 0.56 * check)
+		render2d.SetColor(1, 1, 1, 0.9 * math.min(check, 1))
+		self:DrawDiamond(cx, cy, box * 0.24 * check)
+	end
+
+	self:DrawCheckBurst(cx, cy, box, state, pnl, gold)
 end
 
-function JRPGTheme:DrawCheckbox(size, state)
+-- round, so that one of several is not mistaken for an on and off box
+function JRPGTheme:DrawButtonRadio(size, state, pnl)
 	local anim = state.anim or {glow_alpha = 0, check_anim = state.value and 1 or 0}
-	local cs = math.max(6, math.min(size.x, size.y) - 2)
-	local cx = size.x / 2
-	local cy = size.y / 2
-	local border = self:GetColor("border")
-	render2d.SetTexture(nil)
+	local box = math.max(6, math.min(size.x, size.y) + 1)
+	local cx, cy = size.x / 2, size.y / 2
+	local check = anim.check_anim or 0
+	local accent = self:GetColor("primary")
+	local lit = math.clamp(math.max(anim.glow_alpha, check), 0, 1)
+
+	if anim.glow_alpha > 0.01 then
+		self:PushGlow(accent, anim.glow_alpha * 0.6)
+		self:DrawGlow(cx, cy, box * 2.6)
+		self:PopGlow()
+	end
+
 	render2d.DrawShape{
-		x = cx - cs / 2,
-		y = cy - cs / 2,
-		w = cs,
-		h = cs,
-		angle = math.rad(45),
-		color = border,
+		x = cx - box / 2,
+		y = cy - box / 2,
+		w = box,
+		h = box,
+		border_radius = box / 2,
 		texture = false,
 		layers = {
-			{outline_width = -1.5},
+			{color = ink, alpha = 0.8},
+			{
+				color = self:GetColor("border"):GetLerped(0.35 + 0.65 * lit, accent),
+				outline_width = -1.5,
+			},
 		},
 	}
 
-	if anim.glow_alpha > 0.01 then
-		local accent = self:GetColor("primary")
-		render2d.PushBlendPreset("additive")
-		render2d.DrawShape{
-			x = cx - (cs + 3) / 2,
-			y = cy - (cs + 3) / 2,
-			w = cs + 3,
-			h = cs + 3,
-			angle = math.rad(45),
-			color = accent,
-			alpha = anim.glow_alpha * 0.8,
-			texture = false,
-			layers = {
-				{outline_width = -1},
-			},
-		}
-		render2d.PopBlendMode()
+	if check > 0.01 then
+		self:PushGlow(accent, 0.5 * math.min(check, 1))
+		self:DrawGlow(cx, cy, box * 2.4)
+		self:PopGlow()
+		render2d.SetTexture(nil)
+		set_color(accent:GetLerped(0.4, WHITE), math.min(check, 1))
+		self:DrawDiamond(cx, cy, box * 0.42 * check)
 	end
 
-	local s = anim.check_anim or 0
-
-	if s > 0.01 then
-		local goldc = self:GetColor("gold")
-		render2d.PushBlendPreset("additive")
-		set_color(goldc, 0.95 * s)
-		self:DrawDiamond(cx, cy, cs * 0.6 * s)
-		render2d.SetColor(1, 1, 1, 0.85 * s)
-		self:DrawDiamond(cx, cy, cs * 0.28 * s)
-		render2d.PopBlendMode()
-	end
-end
-
-function JRPGTheme:DrawButtonRadio(size, state)
-	local anim = state.anim or {glow_alpha = 0, check_anim = state.value and 1 or 0}
-	local rs = math.max(6, math.min(size.x, size.y) - 2)
-	local cx = size.x / 2
-	local cy = size.y / 2
-	local border = self:GetColor("border")
-	render2d.SetTexture(nil)
-	render2d.DrawShape{
-		x = cx - rs / 2,
-		y = cy - rs / 2,
-		w = rs,
-		h = rs,
-		angle = math.rad(45),
-		color = border,
-		texture = false,
-		layers = {
-			{outline_width = -1.5},
-		},
-	}
-
-	if anim.glow_alpha > 0.01 then
-		local accent = self:GetColor("primary")
-		render2d.PushBlendPreset("additive")
-		render2d.DrawShape{
-			x = cx - (rs + 3) / 2,
-			y = cy - (rs + 3) / 2,
-			w = rs + 3,
-			h = rs + 3,
-			angle = math.rad(45),
-			color = accent,
-			alpha = anim.glow_alpha * 0.8,
-			texture = false,
-			layers = {
-				{outline_width = -1},
-			},
-		}
-		render2d.PopBlendMode()
-	end
-
-	local s = anim.check_anim or 0
-
-	if s > 0.01 then
-		local accent = self:GetColor("primary")
-		render2d.PushBlendPreset("additive")
-		set_color(accent, 0.9 * s)
-		self:DrawDiamond(cx, cy, rs * 0.55 * s)
-		render2d.SetColor(1, 1, 1, 0.9 * s)
-		self:DrawDiamond(cx, cy, rs * 0.25 * s)
-		render2d.PopBlendMode()
-	end
+	self:DrawCheckBurst(cx, cy, box, state, pnl, accent, true)
 end
 
 function JRPGTheme:DrawProgressBar(size, state, color)
@@ -1470,6 +2465,17 @@ function JRPGTheme:DrawProgressBar(size, state, color)
 		render2d.DrawRect(0, h * 0.55, fill, h * 0.45)
 		render2d.SetColor(1, 1, 1, 0.35)
 		render2d.DrawRect(0, 0, fill, math.max(h * 0.18, 1))
+		self:DrawSheen(
+			0,
+			0,
+			fill,
+			h,
+			0,
+			WHITE,
+			0.5,
+			(self:GetCycle(3.5) or 0) * 2,
+			math.max(w * 0.25, 30)
+		)
 	end
 
 	for i = 1, segments - 1 do
@@ -1485,19 +2491,18 @@ function JRPGTheme:DrawProgressBar(size, state, color)
 	render2d.DrawRect(-2, h + 1, w + 4, 1)
 	render2d.DrawRect(-2, -2, 1, h + 4)
 	render2d.DrawRect(w + 1, -2, 1, h + 4)
-	render2d.PushBlendPreset("additive")
-	set_color(fill_color, 0.3)
+	self:PushGlow(fill_color, 0.3)
 	self:DrawGlowLine(-8, -2, w + 8, -2, 3)
 	self:DrawGlowLine(-8, h + 2, w + 8, h + 2, 3)
 
 	if fill > 0.5 then
-		set_color(fill_color, 0.9)
+		set_color(fill_color, 0.9 * settings.glow)
 		self:DrawGlowLine(fill, -h * 0.6, fill, h * 1.6, math.max(h * 0.5, 3))
 		render2d.SetColor(1, 1, 1, 0.9)
 		self:DrawGlowLine(fill, -h * 0.2, fill, h * 1.2, math.max(h * 0.18, 1.5))
 	end
 
-	render2d.PopBlendMode()
+	self:PopGlow()
 	render2d.PopWorldMatrix()
 end
 
@@ -1557,35 +2562,40 @@ end
 
 function JRPGTheme:DrawHudPanel(x, y, w, h, state)
 	local a = state.alpha or 1
-	render2d.SetTexture(nil)
-	set_color(self:GetColor("actual_black"), math.min((state.opacity or 0.6) + 0.2, 0.95) * a)
-	render2d.DrawRect(x, y, w, h)
-	render2d.SetColor(1, 1, 1, 0.05 * a)
-	render2d.DrawRect(x, y, w, h * 0.5)
-	set_color(self:GetColor("border"), 0.95 * a)
-	render2d.DrawRect(x, y, w, 1)
-	render2d.DrawRect(x, y + h - 1, w, 1)
-	render2d.DrawRect(x, y, 1, h)
-	render2d.DrawRect(x + w - 1, y, 1, h)
+	local cut = math.floor(math.min(h * 0.25, 8))
+	local bar = state.accent and state.accent_side ~= "bottom"
+	local cuts = {bar and 0 or cut, 0, state.accent and not bar and 0 or cut, 0}
+	local border = self:GetColor("border")
+	self:DrawPlate(
+		x,
+		y,
+		w,
+		h,
+		cuts,
+		{
+			{color = ink, alpha = math.min((state.opacity or 0.6) + 0.2, 0.95) * a},
+			{color = self:GetColor("primary"), alpha = 0.10 * a, texture = self.FadeDown},
+			{color = border, alpha = 0.95 * a, outline_width = -1},
+		}
+	)
 
 	if state.accent then
 		local accent = self:ResolveColor(state.accent)
+		render2d.SetTexture(nil)
 		set_color(accent, a)
 
 		if state.accent_side == "bottom" then
 			local from = x + w * (state.accent_from or 0)
 			local to = x + w * (state.accent_to or 1)
 			render2d.DrawRect(from, y + h - 2, to - from, 2)
-			render2d.PushBlendPreset("additive")
-			set_color(accent, 0.5 * a)
-			self:DrawGlowLine(from, y + h - 1, to, y + h - 1, 3)
-			render2d.PopBlendMode()
+			self:PushGlow(accent, 0.6 * a)
+			self:DrawGlowLine(from, y + h - 1, to, y + h - 1, 12)
+			self:PopGlow()
 		else
-			render2d.DrawRect(x, y, 2, h)
-			render2d.PushBlendPreset("additive")
-			set_color(accent, 0.5 * a)
-			self:DrawGlowLine(x + 1, y, x + 1, y + h, 3)
-			render2d.PopBlendMode()
+			render2d.DrawRect(x, y, 3, h)
+			self:PushGlow(accent, 0.6 * a)
+			self:DrawGlowLine(x + 1, y, x + 1, y + h, 14)
+			self:PopGlow()
 		end
 	end
 end
@@ -1594,18 +2604,21 @@ function JRPGTheme:DrawKeycap(x, y, w, h, text, size, alpha)
 	local gold = self:GetColor("gold")
 	local font, weight = self:GetTextStyle("body_strong")
 	local text_w, text_h = render2d.GetTextSize(text, font, size, weight)
-	render2d.SetTexture(nil)
-	set_color(self:GetColor("actual_black"), 0.9 * alpha)
-	render2d.DrawRect(x, y, w, h)
-	set_color(gold, alpha)
-	render2d.DrawRect(x, y, w, 1)
-	render2d.DrawRect(x, y + h - 1, w, 1)
-	render2d.DrawRect(x, y, 1, h)
-	render2d.DrawRect(x + w - 1, y, 1, h)
-	render2d.PushBlendPreset("additive")
-	set_color(gold, 0.35 * alpha)
-	self:DrawGlowLine(x, y + h, x + w, y + h, 3)
-	render2d.PopBlendMode()
+	local cut = math.floor(math.min(w, h) * 0.22)
+	local cuts = {cut, 0, cut, 0}
+	self:DrawPlateGlow(x, y, w, h, cuts, gold, 0.18 * alpha, 6)
+	self:DrawPlate(
+		x,
+		y,
+		w,
+		h,
+		cuts,
+		{
+			{color = ink, alpha = 0.9 * alpha},
+			{color = gold, alpha = 0.18 * alpha, texture = self.FadeDown},
+			{color = gold, alpha = alpha, outline_width = -1},
+		}
+	)
 	render2d.DrawText{
 		text = text,
 		font = font,
@@ -1618,29 +2631,60 @@ function JRPGTheme:DrawKeycap(x, y, w, h, text, size, alpha)
 	}
 end
 
-function JRPGTheme:DrawDivider(size)
+function JRPGTheme:DrawDivider(size, pnl)
+	local accent = self:GetColor("primary")
+	local gold = self:GetColor("gold")
+	local hover = self:Fade(pnl, "hover", pnl and pnl:GetState("hovered") and 1 or 0, 14)
+	local horizontal = size.x >= size.y
+	local cx, cy = size.x / 2, size.y / 2
 	render2d.SetTexture(nil)
-	local cyan = self:GetColor("primary")
-	local goldc = self:GetColor("gold")
+	set_color(self:GetColor("border"):GetLerped(hover, accent), 0.8)
 
-	if size.x >= size.y then
-		render2d.PushBlendPreset("additive")
-		set_color(cyan, 0.6)
-		self:DrawGlowLine(10, size.y / 2, size.x - 10, size.y / 2, 1)
-		render2d.PopBlendMode()
-		set_color(goldc, 1)
-		self:DrawDiamond(size.x / 2, size.y / 2, 4.5)
-		render2d.SetColor(1, 1, 1, 0.8)
-		self:DrawDiamond(size.x / 2, size.y / 2, 2)
+	if horizontal then
+		render2d.DrawRect(0, math.floor(cy), size.x, 1)
 	else
-		render2d.PushBlendPreset("additive")
-		set_color(cyan, 0.6)
-		self:DrawGlowLine(size.x / 2, 10, size.x / 2, size.y - 10, 1)
-		render2d.PopBlendMode()
-		set_color(goldc, 1)
-		self:DrawDiamond(size.x / 2, size.y / 2, 4.5)
-		render2d.SetColor(1, 1, 1, 0.8)
-		self:DrawDiamond(size.x / 2, size.y / 2, 2)
+		render2d.DrawRect(math.floor(cx), 0, 1, size.y)
+	end
+
+	if hover > 0.01 then
+		self:PushGlow(accent, hover)
+
+		if horizontal then
+			self:DrawGlowLine(0, cy, size.x, cy, 14)
+		else
+			self:DrawGlowLine(cx, 0, cx, size.y, 14)
+		end
+
+		self:PopGlow()
+	end
+
+	-- the handle to drag it by
+	render2d.SetTexture(nil)
+	set_color(gold, 0.35 + 0.65 * hover)
+
+	for i = -1, 1, 2 do
+		local offset = i * (6 + 4 * hover)
+		self:DrawDiamond(cx + (horizontal and offset or 0), cy + (horizontal and 0 or offset), 2)
+	end
+
+	set_color(gold, 1)
+	self:DrawDiamond(cx, cy, 4.5 + 2 * hover)
+	render2d.SetColor(1, 1, 1, 0.8)
+	self:DrawDiamond(cx, cy, 2 + hover)
+end
+
+-- one is over every group of rows, so it is only a line until the mouse is on it
+function JRPGTheme:DrawPropertyDivider(size, pnl)
+	local hover = self:Fade(pnl, "hover", pnl and pnl:GetState("hovered") and 1 or 0, 14)
+	local accent = self:GetColor("primary")
+	render2d.SetTexture(nil)
+	set_color(self:GetColor("border"):GetLerped(hover, accent), 0.45 + 0.55 * hover)
+	render2d.DrawRect(math.floor(size.x / 2), 0, 1, size.y)
+
+	if hover > 0.01 then
+		self:PushGlow(accent, hover * 0.8)
+		self:DrawGlowLine(size.x / 2, 0, size.x / 2, size.y, 12)
+		self:PopGlow()
 	end
 end
 

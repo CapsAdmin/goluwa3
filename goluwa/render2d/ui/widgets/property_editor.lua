@@ -381,6 +381,10 @@ function META:OnThemeChanged()
 	self:rebuild_categories()
 end
 
+function META:OnDraw()
+	theme.active:Draw(self)
+end
+
 local function on_tab_change(name, tab_bar)
 	tab_bar.Editor:SetActiveTab(name)
 end

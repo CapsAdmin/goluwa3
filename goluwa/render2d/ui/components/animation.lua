@@ -27,8 +27,9 @@ function META:CalcAnimations()
 	animations.Update(system.GetUnscaledFrameTime(), self.Owner)
 end
 
-function META:StopAnimations()
-	animations.StopAnimations(self.Owner)
+-- every one, or only the one with this id
+function META:StopAnimations(id)
+	animations.StopAnimations(self.Owner, id)
 end
 
 function META:IsAnimating(var)
