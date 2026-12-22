@@ -1035,7 +1035,9 @@ end
 function ShadowMap:CalculateCascadeSplits()
 	render3d = render3d or import("goluwa/render3d/render3d.lua")
 	local cam = render3d.GetCamera()
-	local view_near = cam:GetNearZ()
+	-- not nearer than the usual near plane: a camera that is close up to something has a much smaller one, and the
+	-- cascades are not to be spread from there
+	local view_near = math.max(cam:GetNearZ(), 0.1)
 	local view_far = math.min(cam:GetFarZ(), self.max_shadow_distance)
 	local scene_aabb = self.scene_world_aabb
 

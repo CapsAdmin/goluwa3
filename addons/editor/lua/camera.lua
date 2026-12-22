@@ -29,6 +29,19 @@ camera.dolly_fraction = 0.15
 camera.min_dolly_step = 0.1
 camera.dolly_smoothing = 14
 camera.dolly = 0
+-- holding this button and moving the mouse up and down zooms by narrowing the field of view. The camera stays
+-- where it is, so it gets close to a part without going into it
+camera.zoom_button = "button_2"
+camera.zoom_per_pixel = 0.006
+camera.min_fov = math.rad(2)
+camera.max_fov = math.rad(120)
+-- the near plane is this fraction of the distance to what the camera is focused on, within these limits: close
+-- to a part it does not cut into it, and from further away it is the usual one
+camera.near_fraction = 0.01
+camera.min_near = 0.005
+camera.max_near = 0.1
+camera.near = camera.max_near
+camera.focus_distance = camera.free_distance
 camera.key_up = "space"
 camera.key_down = "q"
 
@@ -54,6 +67,36 @@ end
 
 function camera.GetRotation()
 	return camera.rotation
+end
+
+-- the field of view the camera has when it is not zoomed, taken from the view it takes over
+function camera.SetBaseFOV(fov)
+	camera.base_fov = fov
+	camera.fov = fov
+end
+
+function camera.GetFOV()
+	return camera.fov
+end
+
+function camera.ResetZoom()
+	camera.fov = camera.base_fov
+end
+
+function camera.IsZoomed()
+	return camera.fov ~= camera.base_fov
+end
+
+function camera.GetNearZ()
+	return camera.near
+end
+
+-- how far away something of this radius fills the view at the field of view the camera has now
+function camera.GetFramingDistance(radius)
+	if radius <= 0 then return 1 end
+
+	local fov = camera.fov or math.rad(90)
+	return math.max(radius / math.sin(fov * 0.5) * 1.15, camera.min_near * 4)
 end
 
 function camera.ViewFromFront(center, distance, entity_rotation)
@@ -101,6 +144,11 @@ end
 
 local function turn(mouse_delta)
 	local scaled_delta = mouse_delta * camera.mouse_sensitivity
+
+	-- zoomed in, the same mouse move turns the view by the same amount on screen
+	if camera.fov and camera.base_fov then
+		scaled_delta = scaled_delta * math.min(camera.fov / camera.base_fov, 1)
+	end
 	local new_pitch = math.clamp(camera.pitch + scaled_delta.y, camera.min_pitch, camera.max_pitch)
 	local pitch_delta = new_pitch - camera.pitch
 	local yaw_quat = Quat():Identity()
@@ -140,6 +188,18 @@ function camera.Update(dt)
 			end
 		elseif moved then
 			turn(mouse_delta)
+		end
+	end
+
+	if not input.IsMouseDown(camera.zoom_button) then
+		camera.zooming = false
+	elseif not camera.zooming and not camera.block_dragging and not held then
+		camera.zooming = true
+	elseif camera.zooming and camera.fov then
+		local dy = system.GetWindow():GetMouseDelta().y / 2
+
+		if dy ~= 0 then
+			camera.fov = math.clamp(camera.fov * math.exp(dy * camera.zoom_per_pixel), camera.min_fov, camera.max_fov)
 		end
 	end
 
@@ -198,6 +258,14 @@ function camera.Update(dt)
 	end
 
 	camera.position = camera.position + camera.velocity * dt
+	local focus, selected = camera.GetFocusPoint()
+
+	-- with nothing selected it is what was last focused on that counts
+	if selected then
+		camera.focus_distance = (focus - camera.position):GetLength()
+	end
+
+	camera.near = math.clamp(camera.focus_distance * camera.near_fraction, camera.min_near, camera.max_near)
 end
 
 return camera

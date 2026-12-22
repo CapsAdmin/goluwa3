@@ -132,7 +132,7 @@ local function view_from_front(entity)
 
 	camera.ViewFromFront(
 		center,
-		math.max(radius * 2.2, 2),
+		camera.GetFramingDistance(radius),
 		entity.transform:GetWorldMatrix():GetRotation()
 	)
 end
@@ -142,7 +142,7 @@ local function go_to_entity(entity)
 
 	if not center then return end
 
-	camera.SetPosition(center - camera.GetRotation():GetForward() * math.max(radius * 2.2, 2))
+	camera.SetPosition(center - camera.GetRotation():GetForward() * camera.GetFramingDistance(radius))
 end
 
 local function get_spawn_position()
@@ -377,6 +377,12 @@ local function make_menu_items(h)
 						end,
 					},
 					rest_pose_item(h),
+					MenuItem{
+						Text = "Reset zoom (R)",
+						Icon = "reset",
+						Disabled = not camera.IsZoomed(),
+						OnClick = camera.ResetZoom,
+					},
 					MenuItem{
 						Text = "Show nearby" .. (f.nearby and " (on)" or " (off)"),
 						Icon = "target",
@@ -1243,7 +1249,7 @@ local Editor = react.Component(
 						local center, radius = get_focus_bounds(entity)
 
 						if center then
-							camera.ViewFromFront(center, math.max(radius * 2.2, 2), entity.transform:GetWorldRotation())
+							camera.ViewFromFront(center, camera.GetFramingDistance(radius), entity.transform:GetWorldRotation())
 						end
 					end
 				end
@@ -1280,6 +1286,8 @@ local Editor = react.Component(
 				camera.Update(dt)
 				view:SetPosition(camera.GetPosition():Copy())
 				view:SetRotation(camera.GetRotation():Copy())
+				view:SetFOV(camera.GetFOV())
+				view:SetNearZ(camera.GetNearZ())
 				local position = camera.GetPosition()
 
 				-- outline what a click would select. Not while a button is held: that is a camera or gizmo drag
@@ -1469,6 +1477,31 @@ local Editor = react.Component(
 					return true
 				end
 
+				-- r puts the zoom back, unless it is being typed into a field
+				if
+					press and
+					key == "r" and
+					not f.playing and
+					camera.IsZoomed() and
+					not input.IsControlDown() and
+					not input.IsAltDown()
+				then
+					local focused = objects:GetFocusedObject()
+
+					if
+						not (
+							focused:IsValid() and
+							(
+								focused.text ~= nil or
+								focused.Name == "TextEdit"
+							)
+						)
+					then
+						camera.ResetZoom()
+						return true
+					end
+				end
+
 				if press and key == "f2" and not f.playing then
 					local entity = tree.current:GetSelectedEntity()
 
@@ -1593,6 +1626,7 @@ local Editor = react.Component(
 
 				camera.SetPosition(render3d.GetCamera():GetPosition():Copy())
 				camera.SetRotation(render3d.GetCamera():GetRotation():Copy())
+				camera.SetBaseFOV(render3d.GetCamera():GetFOV())
 				tree.current:CollapseOwnerGroup(Entity.World, Entity.World)
 
 				if not props.SelectedEntityGUID then
