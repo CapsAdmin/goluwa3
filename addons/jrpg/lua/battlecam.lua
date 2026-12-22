@@ -32,6 +32,12 @@ local FREE_FOV = math.rad(60)
 local FREE_PITCH = math.rad(15)
 local FREE_PITCH_SPEED = 2
 local TARGET_FOV = math.rad(50)
+local ZOOM_FOV = math.rad(48)
+local ZOOM_NEAR = 150 * U
+local ZOOM_FAR = 185 * U
+local HEAD_NEAR = 70 * U
+local HEAD_FAR = 130 * U
+local WALK_AREA = 0.2
 local TURN_SPEED = 12
 local AIM_LIFT = 0.15
 local SHOT_FOLLOW = 8
@@ -62,6 +68,7 @@ local state = {
 	mouse_y = 0,
 	walking = false,
 	owner = nil,
+	look_center = nil,
 }
 local pivot = Vec3()
 local target_point = Vec3()
@@ -232,6 +239,10 @@ function battlecam.Update(owner, eye, view_offset, aim, aim_fov, velocity, dt)
 	local TARGET_SIZE = TARGET_SIZE * scale
 	local FOLLOW_NEAR = FOLLOW_NEAR * scale
 	local FOLLOW_FAR = FOLLOW_FAR * scale
+	local ZOOM_NEAR = ZOOM_NEAR * scale
+	local ZOOM_FAR = ZOOM_FAR * scale
+	local HEAD_NEAR = HEAD_NEAR * scale
+	local HEAD_FAR = HEAD_FAR * scale
 	local TRACE_MARGIN = TRACE_MARGIN * scale
 	local CHEST = CHEST * scale
 	state.owner = owner
@@ -246,6 +257,7 @@ function battlecam.Update(owner, eye, view_offset, aim, aim_fov, velocity, dt)
 		state.rotation = Quat():SetLookDirection((pivot - state.origin):GetNormalized())
 		state.fov = FREE_FOV
 		state.roll = 0
+		state.look_center = nil
 		state.initialized = true
 		state.prev_enabled = true
 		state.mouse_x, state.mouse_y = 0, 0
@@ -316,8 +328,10 @@ function battlecam.Update(owner, eye, view_offset, aim, aim_fov, velocity, dt)
 			)
 		orbiting = mouse_x ~= 0 or mouse_y ~= 0
 		target_fov = TARGET_FOV
+		state.look_center = nil
 	else
 		state.cam_away = nil
+		local look_offset = state.look_center and state.look_center - pivot or Vec3()
 		local offset = origin - pivot
 
 		if mouse_x ~= 0 or mouse_y ~= 0 then
@@ -330,6 +344,7 @@ function battlecam.Update(owner, eye, view_offset, aim, aim_fov, velocity, dt)
 			orbit:Rotate(-pitch, right.x, right.y, right.z)
 			orbit = orbit * yaw
 			offset = orbit:VecMul(offset)
+			look_offset = orbit:VecMul(look_offset)
 			state.rotation = (orbit * state.rotation):GetNormalized()
 
 			if offset:GetLength() < MIN_DISTANCE then
@@ -350,9 +365,23 @@ function battlecam.Update(owner, eye, view_offset, aim, aim_fov, velocity, dt)
 			end
 		end
 
-		local outside = math.max(math.clamp(offset:GetLength() / ROOM_SIZE, 0, 1) ^ 10 - 0.05, 0)
+		local distance = offset:GetLength()
+		local near = math.clamp((HEAD_FAR - distance) / (HEAD_FAR - HEAD_NEAR), 0, 1)
+		near = near * near * (3 - 2 * near)
+		local walk_radius = distance * WALK_AREA * (1 - near)
+		local walked = look_offset:GetLength()
+
+		if walked > walk_radius then
+			look_offset = look_offset * (walk_radius / walked)
+		end
+
+		state.look_center = pivot + look_offset
+		look_at:CopyFrom(state.look_center)
+		look_at.y = look_at.y + (eye.y - pivot.y) * near
+		local far = math.clamp((distance - ZOOM_NEAR) / (ZOOM_FAR - ZOOM_NEAR), 0, 1)
+		target_fov = math.lerp(far * far * (3 - 2 * far), FREE_FOV, ZOOM_FOV)
+		local outside = math.max(math.clamp(distance / ROOM_SIZE, 0, 1) ^ 10 - 0.05, 0)
 		desired = origin + (pivot - origin) * outside
-		look_at:CopyFrom(pivot)
 	end
 
 	local k = math.min(dt * CAM_SPEED, 1)
