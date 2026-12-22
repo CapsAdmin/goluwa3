@@ -39,12 +39,50 @@ META:GetSet("LabelPadding", "XS")
 META:GetSet("RowGap", nil)
 META:GetSet("DropIndicatorColor", "primary")
 META:GetSet("RefreshDebounce", 0)
+-- with one root, the root is a header row with no toggle that is always open, and what is under it starts at
+-- the left edge as roots do, one step and one line less on every row
+META:GetSet("FlattenSingleRoot", false)
 META:EndStorable()
 
 local function build_path(parent_path, index)
 	if parent_path then return parent_path .. "/" .. index end
 
 	return tostring(index)
+end
+
+function META:SetFlattenSingleRoot(flatten)
+	self.FlattenSingleRoot = flatten == true
+
+	if self._ready then self:Rebuild() end
+
+	return self
+end
+
+-- whether this node is the one root that is shown as a header
+function META:is_header(node)
+	return self.FlattenSingleRoot and self._items and #self._items == 1 and self._items[1] == node
+end
+
+-- what a row's guide lines are drawn from: the row's own place in the tree, or one level up when the root is
+-- a header
+function META:get_guide_meta(meta)
+	if not (self.FlattenSingleRoot and self._items and #self._items == 1) or meta.level == 0 then
+		return meta
+	end
+
+	local continuations = {}
+
+	for i = 2, meta.level do
+		continuations[i - 1] = meta.continuations[i] == true
+	end
+
+	return {
+		level = meta.level - 1,
+		index = meta.index,
+		is_last = meta.is_last,
+		parent_key = meta.parent_key,
+		continuations = continuations,
+	}
 end
 
 function META:GetToggleSize()
@@ -555,6 +593,8 @@ end
 function META:is_expanded(node, path, key, has_children)
 	if not has_children then return false end
 
+	if self:is_header(node) then return true end
+
 	local val = self.OnIsExpanded(node, path, key)
 
 	if val ~= nil then return not not val end
@@ -975,11 +1015,14 @@ function META:materialize_row(row_info)
 	end
 
 	local label = self:make_label(node, path, key, selected, row_info)
-	local row_children = {
-		has_children and
-		self:make_toggle(node, path, key, meta, row_info) or
-		self:make_toggle_placeholder(meta),
-	}
+	local row_children = {}
+
+	if not self:is_header(node) then
+		local guide_meta = self:get_guide_meta(meta)
+		row_children[1] = has_children and
+			self:make_toggle(node, path, key, guide_meta, row_info) or
+			self:make_toggle_placeholder(guide_meta)
+	end
 
 	if node.Icon then
 		row_children[#row_children + 1] = self:make_icon(node, path, key)
@@ -1360,7 +1403,7 @@ do
 					tree:refresh_row_text(row_info)
 				end,
 				Text = tree:get_text(node, path),
-				Font = node.Font or (tree.RowFont),
+				Font = node.Font or (tree:is_header(node) and "body_strong" or tree.RowFont),
 				BackgroundColor = selected and tree.SelectedColor or nil,
 				Color = node.Disabled and
 					"text_disabled" or

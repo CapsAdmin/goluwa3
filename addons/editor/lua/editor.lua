@@ -1580,6 +1580,8 @@ local Editor = react.Component(
 							SelectedKey = props.SelectedEntityGUID,
 							ShowVirtualChildren = true,
 							GroupByOwner = true,
+							-- a prefab being edited is the one root: it is the tree's header, not a level
+							FlattenSingleRoot = true,
 							FilterCallback = h.filter,
 							layout = {GrowWidth = 1, FitHeight = true},
 							OnSelect = h.on_select,

@@ -49,3 +49,33 @@ T.Test2D("rows added when a branch is rebuilt keep the lines of the levels above
 	T(after[2])["=="](true)
 	tree:Remove()
 end)
+
+T.Test2D("a tree with one root can show it as a header with what is under it at the left edge", function()
+	local items = {
+		{
+			Key = "root",
+			Text = "root",
+			Children = {
+				{Key = "a", Text = "a", Children = {{Key = "a1", Text = "a1"}}},
+				{Key = "b", Text = "b"},
+			},
+		},
+	}
+	local tree = Tree{Items = items, FlattenSingleRoot = true}
+	local root = tree._row_infos.root
+	-- the header is open without having been opened
+	T(tree:is_expanded(root.node, root.path, "root", true))["=="](true)
+	T(tree:is_header(root.node))["=="](true)
+	tree:ExpandAll()
+	-- a1 is two levels down and is drawn one level down, beside the line of a, which has b after it
+	local guides = tree:get_guide_meta(tree._row_infos.a1.meta)
+	T(guides.level)["=="](1)
+	T(guides.continuations[1])["=="](true)
+	T(guides.continuations[2])["=="](nil)
+	-- with a second root it is a tree as usual
+	items[2] = {Key = "other", Text = "other"}
+	tree:SetItems(items)
+	T(tree:get_guide_meta(tree._row_infos.a.meta).level)["=="](1)
+	T(tree:is_header(tree._row_infos.root.node))["=="](false)
+	tree:Remove()
+end)
