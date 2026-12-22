@@ -1818,7 +1818,8 @@ function gizmo.GetStatus()
 		space = state.space,
 		hovered_handle = state.hovered_handle,
 		active_drag = state.active_drag,
-		gizmo_entity = state.gizmo_entity,
+		-- one that was removed since it was drawn last is not there to ask about
+		gizmo_entity = is_gizmo_entity(state.gizmo_entity) and state.gizmo_entity or nil,
 		hidden = state.hidden == true,
 	}
 end
