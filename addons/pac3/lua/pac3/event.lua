@@ -142,6 +142,22 @@ local timed = {
 
 		return false
 	end,
+	-- the last thing the wearer's animation was told (state.animation: {name, time}), for as long as the
+	-- event's own time argument says after it, or until the next one with a time of 0
+	animation_event = function(part, state)
+		local last = state.animation
+
+		if not last then return false end
+
+		local arguments = get_arguments(part)
+		local time = tonumber(arguments[2]) or 0.1
+
+		if not compare_string({Operator = part.Operator or "find simple"}, last.name, arguments[1] or "") then
+			return false
+		end
+
+		return time == 0 or last.time + time > state.time
+	end,
 }
 
 -- starts an event's stopwatch again: what it is on was hidden by something else
@@ -193,6 +209,8 @@ function pac_event.IsHidden(events, state, memories)
 end
 
 local states = setmetatable({}, {__mode = "k"})
+-- meters a second upwards that leaving the ground is a jump from
+local JUMP_SPEED = 0.5
 
 -- what the wearer is doing now, for IsMet: the default state with what its components say. Made once a frame
 local scratch = {}
@@ -220,6 +238,25 @@ function pac_event.GetState(wearer)
 		state.is_on_ground = now_state.on_ground
 		state.is_crouching = now_state.crouching
 		state.is_under_water = now_state.swimming
+	end
+
+	if wearer.character_pose then
+		-- pac3's animation events are what Source tells a player's animation. Here a jump is leaving the ground
+		-- upwards, and an attack is a shot or a swing
+		local was = state.was
+
+		if was then
+			if was.on_ground and not now_state.on_ground and now_state.rising > JUMP_SPEED then
+				state.animation = {name = "jump", time = now}
+			elseif now_state.shots ~= was.shots then
+				state.animation = {name = "attack primary", time = now}
+			end
+		else
+			was = {}
+			state.was = was
+		end
+
+		was.on_ground, was.shots = now_state.on_ground, now_state.shots
 	end
 
 	-- flying is this engine's noclip

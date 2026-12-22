@@ -3,7 +3,8 @@
 local character_state = {}
 
 -- fills and returns out (or a new table) for the character entity:
--- speed (meters a second), on_ground, crouching, swimming, flying,
+-- speed (meters a second), rising (meters a second upwards), on_ground, crouching, swimming, flying,
+-- shots (how many times it has fired or swung, counted up),
 -- health (nil without a health component),
 -- weapon (the prefab of the weapon drawn in the right hand, nil with none or with it put away),
 -- sequence (the animation sequence its Source model plays, nil without one)
@@ -14,11 +15,14 @@ function character_state.Get(character, out)
 	if pose then
 		local forward, right, up = pose.forward_speed or 0, pose.right_speed or 0, pose.vertical_speed or 0
 		out.speed = math.sqrt(forward * forward + right * right + up * up)
+		out.rising = up
+		out.shots = pose.Shots or 0
 		out.on_ground = not pose.airborne
 		out.crouching = pose:IsCrouching() and true or false
 		out.swimming = pose.swimming and true or false
 	else
 		out.speed, out.on_ground, out.crouching, out.swimming = 0, true, false, false
+		out.rising, out.shots = 0, 0
 	end
 
 	local movement = character.character_movement
