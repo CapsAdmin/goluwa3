@@ -160,6 +160,58 @@ local timed = {
 	end,
 }
 
+do
+	local event = import("goluwa/event.lua")
+	-- the states whose wearer's weapon is hidden, or was asked to be
+	local hiding = {}
+	local HIDER = "pac_outfit"
+
+	local function show(state)
+		local weapon = state.hidden_weapon
+		state.hidden_weapon = nil
+
+		if weapon and weapon:IsValid() and weapon.visibility then
+			weapon.visibility:RemoveHider(HIDER)
+		end
+	end
+
+	-- hides the weapon the wearer of state holds, for as long as this is asked every frame: an outfit that is
+	-- taken off stops asking
+	function pac_event.HideWeapon(state)
+		if not state.held_weapon then return end
+
+		state.hide_weapon_frame = system.GetFrameNumber()
+
+		if next(hiding) == nil then
+			event.AddListener("Update", "pac_hide_weapon", function()
+				local frame = system.GetFrameNumber()
+
+				for other in pairs(hiding) do
+					local weapon = other.held_weapon
+					local wanted = other.hide_weapon_frame >= frame - 1 and weapon and weapon:IsValid()
+
+					if other.hidden_weapon and (not wanted or other.hidden_weapon ~= weapon) then
+						show(other)
+					end
+
+					if wanted and not other.hidden_weapon then
+						if not weapon.visibility then weapon:AddComponent("visibility") end
+
+						weapon.visibility:AddHider(HIDER)
+						other.hidden_weapon = weapon
+					elseif not wanted then
+						hiding[other] = nil
+					end
+				end
+
+				if next(hiding) == nil then event.RemoveListener("Update", "pac_hide_weapon") end
+			end)
+		end
+
+		hiding[state] = true
+	end
+end
+
 -- starts an event's stopwatch again: what it is on was hidden by something else
 function pac_event.Reset(memory)
 	memory.start = nil
@@ -178,13 +230,21 @@ function pac_event.IsMet(part, state, memory)
 
 	if type(value) == "boolean" then return value end
 
-	local argument = get_arguments(part)[1] or ""
+	local arguments = get_arguments(part)
+	local argument = arguments[1] or ""
 
 	if type(value) == "number" then
 		return compare_number(part, value, argument, "equal")
 	end
 
-	return compare_string(part, value, argument)
+	local met = compare_string(part, value, argument)
+
+	-- a weapon class event whose second argument is set hides the weapon it names while the wearer holds it
+	if met and part.Event == "weapon_class" and (arguments[2] == "1" or arguments[2] == "true") then
+		pac_event.HideWeapon(state)
+	end
+
+	return met
 end
 
 -- whether a list of events, outermost first, hides what it is on in state. memories is a table kept for the
@@ -273,6 +333,7 @@ function pac_event.GetState(wearer)
 		if name == "weapon_hands" then name = "none" end
 
 		state.weapon_class = name
+		state.held_weapon = wearer.weapon_holder:GetWeapon("right")
 		state.is_flashlight_on = name == "weapon_flashlight"
 	end
 
