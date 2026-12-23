@@ -394,6 +394,88 @@ function META:Crackle(options)
 	end)
 end
 
+-- a file that is no sound played as one, at full rate: every four bytes are a sample for the left and one for the right, in
+-- sections Section = {shortest, longest} seconds long, each of another kind: code (records that repeat with some of their bytes
+-- changed), tables whose entries count up ever faster, padding with a mark now and then, packed data and pictures. Decay in
+-- seconds, or a swell to Peak without it
+function META:Data(options)
+	local random = self.random
+	local section = options.Section or {0.004, 0.05}
+	local peak, sharpness = options.Peak or 0.4, options.Sharpness or 1.3
+	local gaps = options.Gaps or 0.12
+	local bytes = ffi.new("uint8_t[4]")
+	local samples = ffi.cast("int16_t *", bytes)
+	local records = ffi.new("uint8_t[1024]")
+
+	self:AddLayer(options, options.Time, function(left, right, frames)
+		local at = 0
+
+		while at < frames do
+			local length = math.floor(section[1] * (section[2] / section[1]) ^ self:Random(0, 1) * RATE)
+			length = math.max(math.min(length, frames - at), 1)
+			local kind = self:Random(0, 1)
+			local record = math.floor(self:Random(5, 256))
+			local step, faster = self:Random(300, 30000), self:Random(-14, 14)
+			local shift = math.floor(self:Random(1, 9))
+			local level = self:Random(0, 1) < gaps and 0 or self:Random(0.4, 1)
+			local mark = 0
+
+			for i = 0, 1023 do
+				records[i] = (noise(random) * 0.5 + 0.5) * 255
+			end
+
+			for i = 0, length - 1 do
+				tick()
+
+				if kind < 0.3 then
+					local place = i % record * 4
+
+					if noise(random) > 0.5 then
+						records[place + bit.band(i, 3)] = (noise(random) * 0.5 + 0.5) * 255
+					end
+
+					ffi.copy(bytes, records + place, 4)
+				elseif kind < 0.55 then
+					samples[0] = (i * step + i * i * faster) % 65536 - 32768
+					samples[1] = (i * step * 1.5 - i * i * faster) % 65536 - 32768
+				elseif kind < 0.65 then
+					if noise(random) > 0.985 then mark = noise(random) * 32767 end
+
+					samples[0], samples[1] = mark, -mark
+					mark = mark * -0.7
+				elseif kind < 0.85 then
+					samples[0], samples[1] = noise(random) * 32767, noise(random) * 32767
+				else
+					local value = bit.bxor(i * record, bit.rshift(i * i, shift))
+					samples[0] = bit.band(value * 257, 65535) - 32768
+					samples[1] = bit.band(bit.bxor(value, i) * 263, 65535) - 32768
+				end
+
+				local amplitude = options.Decay and
+					math.exp(-(at + i) / RATE / options.Decay) or
+					bell((at + i) / frames, peak, sharpness)
+				amplitude = amplitude * level * math.min(i, length - 1 - i, 8) / 8 / 32768
+				left[at + i] = samples[0] * amplitude
+				right[at + i] = samples[1] * amplitude
+			end
+
+			at = at + length
+		end
+	end)
+end
+
+-- hangs: the Length seconds from At on are played Count times over, in place of what came after them
+function META:Stutter(options)
+	local start, length = math.floor(options.At * RATE), math.floor(options.Length * RATE)
+
+	for i = start + length, math.min(start + length * options.Count, self.frames) - 1 do
+		tick()
+		local ramp = math.min((i - start) % length, length - 1 - (i - start) % length, 30) / 30
+		self.left[i] = self.left[i - length] * (i < start + length * 2 and ramp or 1)
+		self.right[i] = self.right[i - length] * (i < start + length * 2 and ramp or 1)
+	end
+end
+
 -- lightning as heard from Distance (m) next to it. A crooked channel Height (m) tall is only used for when its sound arrives
 -- and from where: it runs one way for a while and then another, and a stretch that lies across the way to the listener is
 -- heard all at once, which is a clap. Branches fill what is between the claps, with too few of them it sounds chopped. What
