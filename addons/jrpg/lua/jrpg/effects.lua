@@ -486,7 +486,11 @@ clips.RegisterScript(
 		Event = function(p)
 			clips.Play(
 				"jrpg_fire_tendrils",
-				{position = p.position, burst = p.burst, reach = math.min(4.5 * p.strength, 2.5 + 2 * p.strength)}
+				{
+					position = p.position,
+					burst = p.burst,
+					reach = math.min(4.5 * p.strength, 2.5 + 2 * p.strength),
+				}
 			)
 		end,
 	}
@@ -686,7 +690,7 @@ function effects.ShowImpact(position, normal, type_name, strength, cut, directio
 		)
 
 		if definition.Physical then
-			sounds.PlayRandom(SLASH_SOUNDS, position, 0.6, math.randomf(0.85, 1.15))
+			sounds.PlayRandom(SLASH_SOUNDS, position, sounds.SPLToVolume(98), math.randomf(0.85, 1.15))
 			return
 		end
 	end
@@ -744,12 +748,12 @@ function effects.ShowImpact(position, normal, type_name, strength, cut, directio
 	)
 
 	if cut then
-		sounds.PlayRandom(SLASH_SOUNDS, position, 0.9, math.randomf(0.9, 1.2))
+		sounds.PlayRandom(SLASH_SOUNDS, position, sounds.SPLToVolume(102), math.randomf(0.9, 1.2))
 
 		if definition.Physical or type_name == "generic" then return end
 	end
 
-	sounds.PlayRandom(definition.HitSounds, position, 0.8, 1)
+	sounds.PlayRandom(definition.HitSounds, position, sounds.SPLToVolume(101), 1)
 end
 
 local overlays = {}
@@ -1023,7 +1027,7 @@ function effects.ShowBlock(entity, position, normal, broken)
 			"physics/glass/glass_largesheet_break3.wav" or
 			"physics/metal/metal_solid_impact_bullet" .. math.random(1, 4) .. ".wav",
 		position,
-		0.8,
+		sounds.SPLToVolume(broken and 104 or 100),
 		broken and 1 or math.randomf(0.9, 1.2)
 	)
 
@@ -1045,7 +1049,7 @@ function effects.ShowStagger(victim, attacker, hitstop, direction)
 	sounds.Play(
 		"physics/body/body_medium_impact_hard" .. math.random(1, 6) .. ".wav",
 		center,
-		0.9,
+		sounds.SPLToVolume(100),
 		math.randomf(0.8, 1)
 	)
 	local rig = players.GetLocal()

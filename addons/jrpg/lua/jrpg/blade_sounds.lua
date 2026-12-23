@@ -10,15 +10,48 @@ blade_sounds.Recipes = {}
 blade_sounds.Paths = {}
 local ready = {}
 local last = {}
+-- dB SPL at 1 m of a sound played at volume 1. A plain swing plays at about 0.6 and a plain hit at about 0.9
+local LEVELS = {
+	swing_sword = 100,
+	swing_greatsword = 101,
+	swing_rapier = 100,
+	swing_reaper = 101,
+	swing_shovel = 100,
+	hit = 103,
+	hit_heavy = 104.5,
+	draw = 98,
+	charge = 100,
+	dash = 100,
+	crescent = 101,
+	spin = 101,
+	pierce = 104,
+	rise = 101,
+	slam = 109,
+	finish = 109,
+	holy_chord = 106,
+	lightning_strike = 106,
+	wind_gust = 106,
+	water_burst = 106,
+	dark_chord = 106,
+	-- the loudness measure takes hiss for louder than it is, so what tech plays needs more
+	tech_swing = 104.5,
+	tech_hit = 107.5,
+	tech_crash = 110,
+}
+
+for _, element in ipairs{"fire", "ice", "poison", "holy", "lightning", "wind", "water", "dark"} do
+	LEVELS[element .. "_swing"] = 100
+	LEVELS[element .. "_hit"] = 103
+end
 
 -- tuned ones are always played at their own pitch, for they have to fit each other
-local function add(name, variants, seconds, make, tuned, volume)
+local function add(name, variants, seconds, make, tuned)
 	blade_sounds.Recipes[name] = {
 		Variants = variants,
 		Seconds = seconds,
 		Make = make,
 		Tuned = tuned,
-		Volume = volume or 1,
+		Level = assert(LEVELS[name], name),
 	}
 end
 
@@ -1620,8 +1653,6 @@ end
 do
 	-- lets the lows through less, and takes the edge off the very top
 	local BRIGHT = {{350, -4, 0.7}, {12000, -4}}
-	-- sounds play equally loud by measure, which takes hiss for louder than it is
-	local VOLUME = 1.7
 
 	add(
 		"tech_swing",
@@ -1641,9 +1672,7 @@ do
 			s:Data{Time = 0.34, Section = {0.002, 0.03}, Gaps = 0.45, Gain = -5}
 			s:Equalize(BRIGHT)
 			return s:Finish{Drive = 1.1, Fade = 0.2, Level = 0.35}
-		end,
-		false,
-		VOLUME
+		end
 	)
 
 	add(
@@ -1665,9 +1694,7 @@ do
 
 			s:Equalize(BRIGHT)
 			return s:Finish{Drive = 1.5, Fade = 0.12}
-		end,
-		false,
-		VOLUME
+		end
 	)
 
 	add(
@@ -1690,9 +1717,7 @@ do
 			}
 			s:Equalize(BRIGHT)
 			return s:Finish{Drive = 1.6, Fade = 0.08}
-		end,
-		false,
-		VOLUME
+		end
 	)
 end
 
@@ -1760,7 +1785,7 @@ function blade_sounds.Play(name, position, volume, pitch)
 
 	if recipe.Tuned then pitch = 1 end
 
-	sounds.Play(list[pick], position, (volume or 1) * recipe.Volume, pitch)
+	sounds.Play(list[pick], position, (volume or 1) * sounds.SPLToVolume(recipe.Level), pitch)
 end
 
 return blade_sounds

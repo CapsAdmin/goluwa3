@@ -20,7 +20,7 @@ weapon_effects.RegisterMuzzle(
 	{
 		Sounds = {"weapons/357/357_fire2.wav", "weapons/357/357_fire3.wav"},
 		Size = 1.4,
-		SPL = 150,
+		SPL = 130,
 		Keep = 0.3,
 	}
 )
@@ -43,7 +43,7 @@ weapon_effects.RegisterMuzzle(
 	{
 		Sounds = {"weapons/shotgun/shotgun_fire6.wav", "weapons/shotgun/shotgun_fire7.wav"},
 		Size = 1.25,
-		SPL = 148,
+		SPL = 128,
 		Keep = 0.25,
 	}
 )
@@ -52,7 +52,7 @@ weapon_effects.RegisterMuzzle(
 	{
 		Sounds = {"weapons/shotgun/shotgun_dbl_fire.wav", "weapons/shotgun/shotgun_dbl_fire7.wav"},
 		Size = 1.6,
-		SPL = 152,
+		SPL = 132,
 		Keep = 0.3,
 	}
 )

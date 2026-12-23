@@ -71,7 +71,7 @@ function META:OnWeaponThink(dt, cmd)
 
 	self.charge = nil
 	local character = self:GetCharacter()
-	sounds.Emit(self.Owner, "weapons/irifle/irifle_fire2.wav", 120, 1)
+	sounds.Emit(self.Owner, "weapons/irifle/irifle_fire2.wav", 115, 1)
 	import("lua/weapon_effects.lua").MuzzleFlash(self.Owner, cmd.aim:GetForward(), "hl2_ar2_ball")
 	hl2.Launch(
 		character,

@@ -55,7 +55,7 @@ function META:OnWeaponSecondary(cmd)
 	local character = self:GetCharacter()
 	local weapon = self.Owner.weapon
 	weapon:TakeSecondaryAmmo(1)
-	sounds.Emit(self.Owner, "weapons/grenade_launcher1.wav", 120, 1)
+	sounds.Emit(self.Owner, "weapons/grenade_launcher1.wav", 112, 1)
 	local velocity = (cmd.aim:GetForward() + cmd.aim:GetUp() * 0.06) * self.GrenadeSpeed
 
 	if character.rigid_body then velocity = velocity + character.rigid_body:GetVelocity() end

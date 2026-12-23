@@ -754,7 +754,7 @@ function effects_editor.BuildItems(session, h)
 		Open = h.open,
 		CanOpen = |ref|->REF_CATEGORIES[ref] ~= nil,
 		Focus = session.Focus,
-		PlaySound = |path|->sounds.Play(path, session.Stage.Chest, 0.8, 1),
+		PlaySound = |path|->sounds.Play(path, session.Stage.Chest, sounds.SPLToVolume(101), 1),
 	}
 	session.Focus = nil
 	local items = data_items.Build(session.Data, options)

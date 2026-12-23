@@ -27,7 +27,7 @@ local blood
 weapon_effects.Muzzles = {}
 
 function weapon_effects.RegisterMuzzle(name, config)
-	config.SPL = config.SPL or 140
+	config.SPL = config.SPL or 120
 	config.Keep = config.Keep or 0.12
 	config.Size = config.Size or 1
 	config.Lumen = config.Lumen or 40

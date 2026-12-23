@@ -61,7 +61,7 @@ function META:OnWeaponPrimary(cmd)
 
 	local character = self.Owner:GetParent()
 	self.Owner.weapon:TakePrimaryAmmo(1)
-	sounds.Emit(self.Owner, "weapons/rpg/rocketfire1.wav", 125, 1)
+	sounds.Emit(self.Owner, "weapons/rpg/rocketfire1.wav", 115, 1)
 	import("lua/weapon_effects.lua").MuzzleFlash(self.Owner, cmd.aim:GetForward(), "hl2_rpg")
 	self.rocket = hl2.Launch(
 		character,
