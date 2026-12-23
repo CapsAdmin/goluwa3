@@ -4,6 +4,7 @@ local Quat = import("goluwa/structs/quat.lua")
 local track = import("goluwa/math/track.lua")
 local sprites = import("goluwa/render3d/vfx/sprites.lua")
 local vfx = import("goluwa/render3d/vfx/vfx.lua")
+local trails = import("goluwa/render3d/vfx/trails.lua")
 local emitter_data = import("goluwa/render3d/vfx/emitter_data.lua")
 local data_files = import("goluwa/data_files.lua")
 local ribbons = import("goluwa/render3d/vfx/blade_ribbons.lua")
@@ -85,8 +86,8 @@ local EXPRESSION_KEYS = {
 	"Size",
 	"Flicker",
 	"LensScale",
-	"Strength",
 	"RateScale",
+	"Strength",
 	"Offset",
 }
 local LAYERS = {}
@@ -307,23 +308,46 @@ do
 		return prop
 	end
 
+	local function get_trail_color(value, p)
+		if type(value) == "function" then return value(p) end
+
+		if type(value) == "string" then return p[value] end
+
+		if type(value) == "table" then return Color(value[1], value[2], value[3], 1) end
+
+		return value
+	end
+
+	-- most are close to the short one, few get near the long one. Spread over the trails, so that every play has some of both
+	local function get_trail_life(range, i, count)
+		return range[1] + (range[2] - range[1]) * ((i - math.random()) / count) ^ 3.5
+	end
+
 	function TRAIL.Setup(layer, p, state)
-		local color = layer.Color and layer.Color(p) or p.color
+		local color = get_trail_color(layer.Color, p) or p.color
 		local strength = setup_value(layer.Strength, p)
 		local radius = setup_value(layer.Radius, p)
 		local texture = vfx.GetTexture(layer.Texture)
+		local count = math.min(layer.Count or 1, trails.GetFreeCount())
 		state.trails = {}
 		state.data = {}
+		state.lives = layer.Life and {}
 
-		for i = 1, layer.Count or 1 do
+		for i = 1, count do
+			if layer.Life then state.lives[i] = get_trail_life(layer.Life, i, count) end
+
 			state.trails[i] = vfx.AcquireGpuTrail{
 				Color = color,
 				Strength = strength,
 				Points = layer.Points,
-				Radius = radius,
+				Radius = radius * (1 + math.randomf(-1, 1) * (layer.RadiusJitter or 0)),
 				Texture = texture,
+				UVScale = layer.UVScale,
+				-- a texture that repeats along the trail starts somewhere else on every one
+				UVOffset = layer.UVScale and math.random(),
+				ExposureCompensation = layer.ExposureCompensation,
 				Drift = layer.Drift,
-				EndColor = layer.EndColor and layer.EndColor(p),
+				EndColor = get_trail_color(layer.EndColor, p),
 				Flicker = layer.Flicker,
 				Taper = layer.Taper,
 			}
@@ -337,19 +361,26 @@ do
 		local position = p.position
 
 		for i, trail in ipairs(state.trails) do
-			if layer.Push then
-				layer.Push(p, v, trail, state.data[i], dt)
-			else
-				trail:ShiftXYZ(position.x, position.y, position.z)
-			end
+			local age = state.lives and v.time / state.lives[i] or 0
 
-			trail:SetAlpha(alpha)
+			if age < 1 then
+				if layer.Push then
+					layer.Push(p, v, trail, state.data[i], dt)
+				else
+					trail:ShiftXYZ(position.x, position.y, position.z)
+				end
+
+				trail:SetAlpha(alpha * (1 - age * age * age))
+			elseif trail then
+				trail:Release()
+				state.trails[i] = false
+			end
 		end
 	end
 
 	function TRAIL.Remove(layer, p, state)
 		for _, trail in ipairs(state.trails) do
-			trail:Release()
+			if trail then trail:Release() end
 		end
 	end
 
@@ -397,10 +428,34 @@ do
 		end
 
 		state.entity = vfx.CreateEmitter("clip_emitter", emitter_data.Get(layer.emitter_key, inputs))
+		state.rate = state.entity.particle_emitter_gpu:GetRate()
+		state.shape = state.entity.particle_emitter_gpu:GetShapeSize()
 		EMITTER.Update(layer, p, nil, state)
 	end
 
+	-- Along = {from, to} lays a box emitter between two points, its ShapeSize y in parts of the distance
 	function EMITTER.Update(layer, p, v, state)
+		if v and layer.RateScale then
+			state.entity.particle_emitter_gpu:SetRate(state.rate * get(layer.RateScale, p, v))
+		end
+
+		if layer.Along then
+			local from, to = p[layer.Along[1]], p[layer.Along[2]]
+			local length = (to - from):GetLength()
+			local along = (to - from) / length
+			local shape = state.shape
+			state.entity.particle_emitter_gpu:SetShapeSize(Vec3(shape.x, length * shape.y, shape.z))
+			local across = UP:GetCross(along)
+			local transform = state.entity.transform
+			transform:SetPosition((from + to) / 2)
+
+			if across:GetLength() > 1e-3 then
+				transform:SetRotation(QuatFromAxis(math.acos(math.clamp(along.y, -1, 1)), across:GetNormalized()))
+			end
+
+			return
+		end
+
 		local at = p[layer.At or "position"]
 		state.entity.transform:SetPosition(Vec3(at.x, at.y, at.z))
 	end
@@ -428,33 +483,9 @@ do
 		config.Color = get_color(layer.Color, p)
 		config.EndColor = layer.EndColor and get_color(layer.EndColor, p)
 		config.CoreColor = layer.CoreColor and get_color(layer.CoreColor, p) or nil
-		state.rate = state.entity.particle_emitter_gpu:GetRate()
-		state.shape = state.entity.particle_emitter_gpu:GetShapeSize()
 		config.ExposureCompensation = layer.ExposureCompensation or vfx.exposure_compensation.trails
 
 		if layer.ScaleBy then config.Strength = config.Strength * p[layer.ScaleBy] end
-	-- Along = {from, to} lays a box emitter between two points, its ShapeSize y in parts of the distance
-
-		if v and layer.RateScale then
-			state.entity.particle_emitter_gpu:SetRate(state.rate * get(layer.RateScale, p, v))
-		end
-
-		if layer.Along then
-			local from, to = p[layer.Along[1]], p[layer.Along[2]]
-			local length = (to - from):GetLength()
-			local along = (to - from) / length
-			local shape = state.shape
-			state.entity.particle_emitter_gpu:SetShapeSize(Vec3(shape.x, length * shape.y, shape.z))
-			local across = UP:GetCross(along)
-			local transform = state.entity.transform
-			transform:SetPosition((from + to) / 2)
-
-			if across:GetLength() > 1e-3 then
-				transform:SetRotation(QuatFromAxis(math.acos(math.clamp(along.y, -1, 1)), across:GetNormalized()))
-			end
-
-			return
-		end
 
 		state.ribbon = ribbons.Acquire(config)
 		state.from, state.to = unpack(layer.Reach or {0, 1})

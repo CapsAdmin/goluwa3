@@ -683,6 +683,8 @@ do
 					b_end = end_color.b * strength,
 					flicker = config.Flicker,
 					taper = config.Taper,
+					uv_scale = config.UVScale,
+					uv_offset = config.UVOffset,
 					exposure_compensation = config.ExposureCompensation or vfx.exposure_compensation.trails,
 				},
 				end_color = end_color,

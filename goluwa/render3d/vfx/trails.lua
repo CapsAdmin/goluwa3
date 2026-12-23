@@ -101,6 +101,10 @@ function trails.Acquire(config)
 	return object
 end
 
+function trails.GetFreeCount()
+	return #free_slots
+end
+
 function META:Push(x, y, z)
 	local now = get_time()
 	local slot = self.slot

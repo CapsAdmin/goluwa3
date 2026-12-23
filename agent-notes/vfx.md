@@ -30,7 +30,7 @@
 - `Tracks` are named eased curves over normalised time (`goluwa/math/track.lua`, easings in `goluwa/math/easing.lua`); each frame their values land in `v`.
 - `Events` fire once at a time: bursts, debris, emitters, flashes, scripts.
 - An event can also be an `Arc` (one or a fan of blade ribbon arcs with jitter) or a `Field` (a screen field), and game code adds its own with `clips.RegisterEvent(key, make)`.
-- `Layers`: `blade_ribbon`, `streak` (a glowing line along a param), `orb`, `gpu_trail`, `sprite`, `quad`, `emitter` (a gpu emitter that follows a param), `slash` (the slash trail) or custom (`Setup`/`Update`/`Remove`). A layer property is a number, a track or param name, or an expression.
+- `Layers`: `blade_ribbon`, `streak` (a glowing line along a param), `orb`, `gpu_trail` (`Life = {short, long}` fades each of its trails on its own, few of them late), `sprite`, `quad`, `emitter` (a gpu emitter that follows a param), `slash` (the slash trail) or custom (`Setup`/`Update`/`Remove`). A layer property is a number, a track or param name, or an expression.
 - `params` carries what varies per play (`position`, `normal`, `color`, `size`, `entity`, ...). `Follow` moves `params.position` each frame; `EndWithEntity` ends with the entity; `Duration = math.huge` runs until `clip:Stop()`; `clip:End(seconds)` fades out through `v.release`; `clips.Play(name, params, true)` is a manual clip the owner updates itself (no frame of lag against physics).
 
 ## Screen fields
