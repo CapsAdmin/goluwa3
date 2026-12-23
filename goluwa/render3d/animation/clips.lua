@@ -425,7 +425,7 @@ do
 			inputs = {}
 
 			for input_name, param in pairs(layer.Inputs) do
-				inputs[input_name] = p[param]
+				inputs[input_name] = type(param) == "string" and p[param] or param
 			end
 		end
 
