@@ -122,6 +122,8 @@ local function get_polygon(kind)
 		shapes.BuildCube(polygon, 1)
 	elseif kind == "feather" then
 		build_feather(polygon, 6, 0.17, 0.03, 0.25)
+	elseif kind == "leaf" then
+		build_feather(polygon, 4, 0.3, 0.07, 0.35)
 	elseif kind == "shard" then
 		build_shard(polygon, 6, 0.65, 0.35, 0.16)
 	else
@@ -268,6 +270,7 @@ local function step(emitter, runtime, dt)
 	particle_emitter.BakeScalar(emitter.Size, size_low, size_high)
 	local fixed_drag = drag_min == drag_max and math.exp(-drag_min * dt)
 	local collides = emitter.Collision == "rays"
+	local curl = math.rad(emitter.Curl)
 	local on_hit = emitter.OnHit
 	local i = 0
 
@@ -298,6 +301,13 @@ local function step(emitter, runtime, dt)
 				p.vy = p.vy - 9.81 * (gravity_min + (gravity_max - gravity_min) * p.rg) * dt
 				local drag = fixed_drag or math.exp(-(drag_min + (drag_max - drag_min) * p.rd) * dt)
 				p.vx, p.vy, p.vz = p.vx * drag, p.vy * drag, p.vz * drag
+
+				if curl ~= 0 then
+					local turn = curl * (0.5 + p.rs) * dt
+					local c, s = math.cos(turn), math.sin(turn)
+					p.vx, p.vz = p.vx * c + p.vz * s, p.vz * c - p.vx * s
+				end
+
 				p.x, p.y, p.z = p.x + p.vx * dt, p.y + p.vy * dt, p.z + p.vz * dt
 				p.angle = p.angle + math.rad(spin_min + (spin_max - spin_min) * p.rsp) * dt
 

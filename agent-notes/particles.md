@@ -60,7 +60,7 @@ A gpu emitter has a `Shader` (default `glow`) and `ShaderParams`. `goluwa/render
 
 ## Feathers and leaves
 
-Things that fall like a leaf or a feather: `Glide` (meters to either side) on a cpu mesh emitter swings them like a pendulum, tilted up to `RockAngle`, `SwayRate` swings a second, tumbling until they have lost their first speed and lying flat once `OnHit = "stick"` caught them. Lying too flat they are only edges from eye height, so they bank as well. Meshes have no opacity of their own: `WearAway` (the last part of their life) raises the cutoff of an `AlphaTest` material, so the alpha of the texture says what goes first.
+Things that fall like a leaf or a feather: `Glide` (meters to either side) on a cpu mesh emitter swings them like a pendulum, tilted up to `RockAngle`, `SwayRate` swings a second, tumbling until they have lost their first speed and lying flat once `OnHit = "stick"` caught them. Lying too flat they are only edges from eye height, so they bank as well. Meshes have no opacity of their own: `WearAway` (the last part of their life) raises the cutoff of an `AlphaTest` material, so the alpha of the texture says what goes first. `Curl` (degrees a second around the up axis) turns the way they fly, so a burst goes out as a spiral.
 
 ## Verifying
 

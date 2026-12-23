@@ -13,7 +13,7 @@ particle_emitter.SHAPES = {"point", "sphere", "cone", "box", "disc"}
 particle_emitter.GPU_COLLISIONS = {"none", "sky", "scene_depth", "rays"}
 particle_emitter.CPU_COLLISIONS = {"none", "rays"}
 particle_emitter.ON_HIT = {"bounce", "stick", "kill"}
-particle_emitter.MESHES = {"quad", "sphere", "cube", "shard", "feather"}
+particle_emitter.MESHES = {"quad", "sphere", "cube", "shard", "feather", "leaf"}
 particle_emitter.ORIENTATIONS = {"screen", "ground"}
 local SAMPLES = 32
 particle_emitter.CURVE_SAMPLES = SAMPLES
@@ -217,6 +217,8 @@ particle_emitter.cpu = {
 	{"RockAngle", 0, ranged(0, 180), "Motion"},
 	-- meters it swings to either side while it falls, flat like a leaf: SwayRate swings a second, tilted up to RockAngle
 	{"Glide", 0, ranged(0, 10), "Motion"},
+	-- degrees a second its way turns around the up axis: what is thrown out flies in a spiral
+	{"Curl", 0, ranged(-2000, 2000), "Motion"},
 	-- the last part of its life over which an AlphaTest material is worn away, most transparent parts first
 	{"WearAway", 0, ranged(0, 1), "Look"},
 	{"Collision", "none", particle_emitter.CPU_COLLISIONS, "Collision"},
