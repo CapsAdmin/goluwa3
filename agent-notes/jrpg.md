@@ -3,7 +3,7 @@
 A port of the gmod jrpg addon in the `jrpg` addon (`addons/jrpg/lua/jrpg/`, components in `addons/jrpg/lua/components/`), which depends on `game`. Console: `!rpg` toggles it on the local player (`!rpg cheat` pins mana and stamina), `!level <attribute>` spends attribute points, `!status <name> <amount>` applies a status to yourself.
 
 - Being in rpg mode is having the `rpg` component (mana, stamina, xp, level, attributes; stats persist per player in `data/jrpg/`). `jrpg.SetEnabled(entity, on)` adds it with the loadout and restores the old health, speeds and weapons when removed. `RPGEnabled`/`RPGDisabled` events drive the battle camera.
-- Presentation (jrpg HUD, damage numbers, npc bars, item highlights, damage flashes) only shows for the local player in rpg mode (`jrpg.IsLocalEnabled()`). Gameplay (statuses, projectiles, npc fights) runs regardless.
+- Presentation (jrpg HUD, damage numbers, item highlights, damage flashes) only shows for the local player in rpg mode (`jrpg.IsLocalEnabled()`). Health bars above entities show in any mode: for 5 seconds after their health changes, while they have a status effect, and always for the battlecam's target. Gameplay (statuses, projectiles, npc fights) runs regardless.
 
 ## Damage
 

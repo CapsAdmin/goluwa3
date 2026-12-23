@@ -71,7 +71,7 @@ local NPC_WIDTH = 110
 local NPC_TARGET_WIDTH = 170
 local NPC_HEIGHT = 6
 local NPC_LIFT = 0.25
-local NPC_VISIBLE_TIME = 6
+local NPC_VISIBLE_TIME = 5
 local NPC_FADE_TIME = 0.5
 local NPC_LINGER = 2.5
 local TRAIL_DELAY = 0.6
@@ -786,10 +786,8 @@ local function draw_npc_bar(camera, record, alpha, is_target, w, h, S)
 	draw_status_icons(record.status, x + width, y + bar_h + 6 * S, 16 * S, alpha, true)
 end
 
-local function update_record(record, health, now, dt)
-	local owner = health.Owner
+local function update_label(record, owner)
 	record.name = owner:GetName()
-	record.status = owner.status_effects
 	local box = visual_bounds.GetCore(owner, bounds) or
 		visual_bounds.Get(owner, bounds) or
 		(
@@ -804,10 +802,17 @@ local function update_record(record, health, now, dt)
 			(box.min_z + box.max_z) * 0.5
 		)
 	end
+end
 
-	if health.Health < record.health then
+local function update_record(record, health, now, dt)
+	record.status = health.Owner.status_effects
+
+	if health.Health ~= record.health then
 		record.time = now
-		record.trail_time = now + TRAIL_DELAY
+
+		if health.Health < record.health then
+			record.trail_time = now + TRAIL_DELAY
+		end
 	end
 
 	record.health = health.Health
@@ -842,7 +847,10 @@ local function draw_npcs(rig, camera, w, h, now, dt)
 				alpha = math.max(alpha, 1)
 			end
 
-			if alpha > 0 then draw_npc_bar(camera, record, alpha, is_target, w, h, S) end
+			if alpha > 0 then
+				update_label(record, owner)
+				draw_npc_bar(camera, record, alpha, is_target, w, h, S)
+			end
 		end
 	end
 
@@ -966,18 +974,23 @@ end
 event.AddListener("DrawHUD", "jrpg_hud", function(dt)
 	local rig = players.GetLocal()
 
-	if not (rig and rig.rpg) or third_person.IsHudHidden() then return end
+	if not rig or third_person.IsHudHidden() then return end
 
 	dt = system.GetFrameTime()
 	local now = system.GetElapsedTime()
 	local w, h = render2d.GetSize()
 	local camera = render3d.GetMainCamera()
-	draw_vignette(rig, w, h, now)
-	draw_letterbox(w, h, dt)
+
+	if rig.rpg then
+		draw_vignette(rig, w, h, now)
+		draw_letterbox(w, h, dt)
+	end
 
 	if battlecam.IsHudHidden() then return end
 
 	draw_npcs(rig, camera, w, h, now, dt)
+
+	if not rig.rpg then return end
 
 	if rig.health:IsDead() then
 		draw_defeat(w, h, now, rig)
