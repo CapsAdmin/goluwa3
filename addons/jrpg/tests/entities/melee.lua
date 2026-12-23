@@ -635,6 +635,8 @@ T.TestPhysics("back and jump flips away from the target and dodges hits during t
 end)
 
 T.TestPhysics("jumping toward a target vaults over it and lands behind it", function()
+	-- how the victim goes down is random, and now and then it does so where the attacker lands
+	math.randomseed(1)
 	create_ground()
 	local attacker = create_character(Vec3(0, 0.05, 0))
 	local victim = create_character(Vec3(0, 0.05, -2), 1000)

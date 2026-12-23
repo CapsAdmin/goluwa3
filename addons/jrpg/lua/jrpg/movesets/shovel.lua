@@ -1,5 +1,5 @@
 return {
-	Combo = {"whack", "scoop", "bonk"},
+	Combo = {"whack", "scoop", "bonk", "burial"},
 	Heavy = "golf_swing",
 	Air = "spade_drop",
 	Dash = "trench_charge",
@@ -39,6 +39,20 @@ return {
 				{0.45, "overhead"},
 				{0.558, "slam", ease = "in"},
 				{0.684, "slam"},
+			},
+		},
+		burial = {
+			Duration = 1.9,
+			Keys = {
+				{0.228, "overhead", ease = "out"},
+				{0.342, "overhead"},
+				{0.494, "dig", ease = "in"},
+				{0.722, "dig"},
+				{0.95, "high_left", ease = "in"},
+				{1.14, "overhead", ease = "out"},
+				{1.292, "overhead", torso = 0.6},
+				{1.444, "slam", ease = "in"},
+				{1.71, "slam"},
 			},
 		},
 		golf_swing = {
@@ -118,6 +132,7 @@ return {
 			Approach = 0.8,
 			Overlays = {{0, 1, "bonk", Ease = "out", FadeIn = 0.36, FadeOut = 0.216}},
 			Keys = {{0.2, motion = {0, 0, 0}}, {0.6, motion = {0, 1.2, 1}}},
+			Effects = {{0.62, "slam", At = "ground", Size = 0.91}},
 			Events = {
 				{
 					At = 0.62,
@@ -126,6 +141,66 @@ return {
 					Damage = 2,
 					Knock = {0, 1, 3},
 					Swing = {0.5, 0.68},
+				},
+			},
+		},
+		burial = {
+			Duration = 1.9,
+			Stamina = 30,
+			Approach = 1.2,
+			Overlays = {{0, 1, "burial", Ease = "out", FadeIn = 0.228, FadeOut = 0.2}},
+			Keys = {
+				{0, motion = {0, 0, 0, 0}},
+				{0.1, body = {0, 0, 0, 0, 0}, motion = {0, 0, 0, 0}},
+				{
+					0.26,
+					body = {0, -0.1, 0, 0, -0.15},
+					ease = "in",
+					hold = 0.12,
+					motion = {0, 1.3, 1, 0},
+				},
+				{0.5, body = {0, 0.05, 0, 0.5, 0.15}, ease = "in", motion = {0, 1.3, 1, 0}},
+				{0.64, body = {0, 0, 0, 0, 0.1}, ease = "out", motion = {0, 1.2, 1, 1.4}},
+				{
+					0.76,
+					body = {0, 0, 0, 0, -0.3},
+					ease = "in",
+					hold = 0.1,
+					motion = {0, 1.2, 1, 0},
+				},
+				{0.97, body = {0, 0, 0, 0, 0}},
+			},
+			Effects = {
+				{0.26, "slam", At = "ground", Size = 0.8},
+				{0.46, "rise", At = "center", Size = 1.1},
+				{0.56, "charge", Time = 0.34},
+				{0.76, "slam", At = "ground", Size = 1.4},
+			},
+			Events = {
+				{
+					At = 0.26,
+					Type = "hit",
+					Cut = {0, -0.9, 0.4},
+					Damage = 0.8,
+					Swing = {0.18, 0.3},
+				},
+				{
+					At = 0.5,
+					Type = "hit",
+					Cut = {-0.4, 0.92, 0},
+					Damage = 1,
+					Hang = 0.35,
+					Knock = {0, 5.5, 0.3},
+					Swing = {0.42, 0.56},
+				},
+				{
+					At = 0.76,
+					Type = "hit",
+					Cut = {0, -1, 0.2},
+					Damage = 2.2,
+					Knock = {0, -8, 2},
+					Range = 2.6,
+					Swing = {0.68, 0.8},
 				},
 			},
 		},
@@ -172,6 +247,7 @@ return {
 				{0.15, Block = "p1", Time = 0.09, ease = "out", motion = {0, 0.8, 1, 0.5}},
 				{0.5, ease = "in", motion = {0, 2.6, 1, 0}},
 			},
+			Effects = {{0.05, "dash", At = "center"}},
 		},
 		scoop = {
 			Duration = 0.7,
@@ -232,6 +308,16 @@ return {
 				{0.88, ease = "in", motion = {0, 1.1, 1, 0}},
 			},
 			Shots = {{0, "hero_low"}, {0.42, "battle"}},
+			Effects = {
+				{0.08, "slam", At = "ground", Size = 0.6},
+				{0.24, "slam", At = "ground", Size = 0.7},
+				{0.36, "charge", Time = 0.55},
+				{0.5, "rise", At = "center", Size = 1.4},
+				{0.66, "charge", Size = 1.2, Time = 0.35},
+				{0.78, "crescent", At = "center", Cut = {0, -1, 0.2}, Size = 1.4},
+				{0.88, "slam", At = "ground", Size = 1.9},
+				{0.885, "finish", At = "center", Size = 1.2},
+			},
 			Faces = {
 				{0, "indifferent"},
 				{0.38, victim = "sorry"},
@@ -269,6 +355,7 @@ return {
 			Land = 0.42,
 			Overlays = {{0, 1, "spade_drop", Ease = "out", FadeIn = 0.154, FadeOut = 0.266}},
 			Keys = {{0.15, motion = {0, 0, 0, 0}}, {0.42, ease = "in", motion = {0, 1, 1, -6}}},
+			Effects = {{0.42, "slam", At = "ground", Size = 0.91}},
 			Events = {
 				{
 					At = 0.42,
@@ -288,6 +375,7 @@ return {
 			Approach = 4,
 			Overlays = {{0, 1, "trench_charge", Ease = "out", FadeIn = 0.144, FadeOut = 0.304}},
 			Keys = {{0.1, motion = {0, 0, 0}}, {0.42, ease = "in", motion = {0, 1, 1}}},
+			Effects = {{0.05, "dash", At = "center"}},
 			Events = {{At = 0.42, Type = "hit", Cut = {0, 0, 1}, Damage = 1.6, Knock = {0, 2, 6}}},
 		},
 		whack = {

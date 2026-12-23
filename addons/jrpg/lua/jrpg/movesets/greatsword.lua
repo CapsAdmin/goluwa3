@@ -1,5 +1,5 @@
 return {
-	Combo = {"cleave", "upheave", "whirlwind"},
+	Combo = {"cleave", "upheave", "whirlwind", "sunder", "ragnarok"},
 	Heavy = "earthsplitter",
 	Air = "meteor",
 	Dash = "charge",
@@ -141,6 +141,19 @@ return {
 				{0.6375, "buried"},
 			},
 		},
+		ragnarok = {
+			Duration = 2.1,
+			Keys = {
+				{0.294, "shoulder", ease = "out"},
+				{0.42, "shoulder"},
+				{0.588, "sweep", ease = "in"},
+				{1.05, "sweep"},
+				{1.302, "raised", ease = "out", torso = 0.6},
+				{1.428, "raised", torso = 0.6},
+				{1.596, "buried", ease = "in"},
+				{1.89, "buried"},
+			},
+		},
 		skybreaker = {
 			Duration = 1.15,
 			Keys = {
@@ -148,6 +161,15 @@ return {
 				{0.46, "raised", ease = "out"},
 				{0.644, "buried", ease = "in"},
 				{0.874, "buried"},
+			},
+		},
+		sunder = {
+			Duration = 1.3,
+			Keys = {
+				{0.39, "raised", ease = "out"},
+				{0.598, "raised", torso = 0.6},
+				{0.754, "buried", ease = "in"},
+				{1.04, "buried"},
 			},
 		},
 		upheave = {
@@ -207,6 +229,7 @@ return {
 				{0.6, Block = "p1", Time = 0.42, body = {0, -0.1, 0, 0, 0.1}, ease = "out"},
 				{0.9, body = {0, 0, 0, 0, 0}},
 			},
+			Effects = {{0.03, "dash", At = "center", Size = 0.9}},
 		},
 		cataclysm = {
 			Duration = 3,
@@ -247,6 +270,14 @@ return {
 				{0.8, ease = "in", motion = {0, 1.4, 1, 0}},
 			},
 			Shots = {{0, "hero_low"}, {0.56, "battle"}},
+			Effects = {
+				{0.02, "charge", Size = 1.2, Time = 0.75},
+				{0.28, "charge", Size = 1.8, Time = 0.85},
+				{0.59, "rise", At = "center", Size = 1.6},
+				{0.8, "slam", At = "ground", Size = 2.4},
+				{0.81, "finish", Size = 1.6},
+				{0.87, "rise", At = "center", Size = 2},
+			},
 			Faces = {
 				{0, "determined"},
 				{0.3, "fury"},
@@ -275,6 +306,7 @@ return {
 			Approach = 4,
 			Overlays = {{0, 1, "charge", Ease = "out", FadeIn = 0.315, FadeOut = 0.294}},
 			Keys = {{0.1, motion = {0, 0, 0}}, {0.5, ease = "in", motion = {25, 1.5, 1}}},
+			Effects = {{0.05, "dash", At = "center", Size = 1.2}},
 			Events = {
 				{
 					At = 0.56,
@@ -329,6 +361,10 @@ return {
 				},
 				{0.9, body = {0, 0, 0, 0, 0}},
 			},
+			Effects = {
+				{0.02, "charge", Size = 1.1, Time = 0.3059},
+				{0.46, "slam", At = "ground", Size = 1.5},
+			},
 			Events = {
 				{
 					At = 0.46,
@@ -360,6 +396,10 @@ return {
 					Time = 1.189,
 					body = {0, -0.05, -0.1, 0, -0.3},
 				},
+			},
+			Effects = {
+				{0.02, "charge", Size = 1.1, Time = 0.6496},
+				{0.64, "slam", At = "ground", Size = 1.5},
 			},
 			Events = {
 				{
@@ -416,7 +456,71 @@ return {
 			Land = 0.5,
 			Overlays = {{0, 1, "meteor", Ease = "out", FadeIn = 0.2125, FadeOut = 0.2125}},
 			Keys = {{0.2, motion = {0, 0, 0}}, {0.5, motion = {0, 1.4, 1}}},
+			Effects = {
+				{0.02, "charge", Size = 1.1, Time = 0.2975},
+				{0.5, "slam", At = "ground", Size = 1.3},
+			},
 			Events = {{At = 0.5, Type = "hit", Cut = {0, -1, 0.2}, Damage = 2.2, Range = 2.6}},
+		},
+		ragnarok = {
+			Duration = 2.1,
+			Stamina = 34,
+			Approach = 1.5,
+			Retreat = 0.5,
+			Overlays = {{0, 1, "ragnarok", Ease = "out", FadeIn = 0.294, FadeOut = 0.2}},
+			Keys = {
+				{0, motion = {0, 0, 0, 0}},
+				{0.14, body = {0, -0.05, 0, -0.5, 0}, ease = "out"},
+				{0.15, motion = {0, 0, 0, 0}},
+				{0.28, body = {0, 0, 0, 2.4, 0}, ease = "in", motion = {0, 1.6, 1, 0}},
+				{0.45, body = {0, 0.08, 0, 8.2, 0}},
+				{
+					0.56,
+					body = {0, 0, 0, 12.566370614359172, 0},
+					ease = "out",
+					motion = {0, 1.6, 1, 0},
+				},
+				{0.67, ease = "out", motion = {0, 1.3, 1, 1.5}},
+				{
+					0.76,
+					body = {0, 0, 0, 12.566370614359172, -0.25},
+					ease = "in",
+					hold = 0.1,
+					motion = {0, 1.6, 1, 0},
+				},
+				{0.97, body = {0, 0, 0, 12.566370614359172, 0}},
+			},
+			Effects = {
+				{0.2, "spin", At = "center", Size = 1.35},
+				{0.38, "spin", At = "center", Size = 1.55},
+				{0.56, "charge", Size = 1.2, Time = 0.4},
+				{0.76, "slam", At = "ground", Size = 1.7},
+			},
+			Events = {
+				{
+					At = 0.28,
+					Type = "hit",
+					Cut = {-0.98, -0.1, 0},
+					Damage = 0.9,
+					Swing = {0.2, 0.36},
+				},
+				{
+					At = 0.45,
+					Type = "hit",
+					Cut = {-0.98, 0.05, 0},
+					Damage = 0.9,
+					Swing = {0.37, 0.52},
+				},
+				{
+					At = 0.76,
+					Type = "hit",
+					Cut = {0, -1, 0.2},
+					Damage = 2.6,
+					Knock = {0, 6, 4},
+					Range = 3,
+					Swing = {0.68, 0.8},
+				},
+			},
 		},
 		skybreaker = {
 			Duration = 1.15,
@@ -456,6 +560,39 @@ return {
 					Knock = {0, -18, 1},
 					Range = 2.8,
 					Swing = {0.44, 0.62},
+				},
+			},
+		},
+		sunder = {
+			Duration = 1.3,
+			Stamina = 24,
+			Approach = 1,
+			Overlays = {{0, 1, "sunder", Ease = "out", FadeIn = 0.39, FadeOut = 0.2}},
+			Keys = {
+				{0.1, body = {0, 0, 0, 0, 0}, motion = {0, 0, 0}},
+				{0.4, body = {0, 0.06, 0, 0, 0.18}, ease = "out"},
+				{
+					0.58,
+					body = {0, -0.04, 0, 0, -0.25},
+					ease = "in",
+					hold = 0.2,
+					motion = {0, 1.5, 1},
+				},
+				{0.95, body = {0, 0, 0, 0, 0}},
+			},
+			Effects = {
+				{0.04, "charge", Time = 0.58},
+				{0.58, "slam", At = "ground", Size = 1.35},
+			},
+			Events = {
+				{
+					At = 0.58,
+					Type = "hit",
+					Cut = {0, -0.98, 0.2},
+					Damage = 2.1,
+					Knock = {0, 4, 2},
+					Range = 2.8,
+					Swing = {0.47, 0.64},
 				},
 			},
 		},
@@ -517,6 +654,10 @@ return {
 				{0.48, ease = "linear", motion = {180, 0.45, 1, 2.4}},
 				{0.58, Block = "p1", Time = 0.638, body = {0, 0, 0, 0, -6.283185307179586}},
 				{0.8, ease = "in", motion = {180, 1.5, 1, 0}},
+			},
+			Effects = {
+				{0.02, "charge", Size = 1.1, Time = 0.6314},
+				{0.82, "slam", At = "ground", Size = 1.3},
 			},
 			Events = {
 				{

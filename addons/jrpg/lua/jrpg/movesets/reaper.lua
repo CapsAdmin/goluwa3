@@ -1,5 +1,5 @@
 return {
-	Combo = {"reap", "reap_back", "carousel"},
+	Combo = {"reap", "reap_back", "carousel", "guillotine", "requiem"},
 	Heavy = "gallows",
 	Air = "drop",
 	Dash = "harvest",
@@ -98,6 +98,16 @@ return {
 				{0.592, "hook_low"},
 			},
 		},
+		guillotine = {
+			Duration = 1.2,
+			Keys = {
+				{0.168, "crouch_low", ease = "out"},
+				{0.432, "hook_high", ease = "out"},
+				{0.552, "hook_high", torso = 0.5},
+				{0.696, "hook_low", ease = "in"},
+				{0.936, "hook_low"},
+			},
+		},
 		harvest = {
 			Duration = 0.85,
 			Keys = {
@@ -122,6 +132,19 @@ return {
 				{0.21, "windup_left"},
 				{0.324, "cut_right", ease = "in"},
 				{0.396, "cut_right"},
+			},
+		},
+		requiem = {
+			Duration = 1.75,
+			Keys = {
+				{0.21, "windup_right", ease = "out"},
+				{0.315, "windup_right"},
+				{0.49, "cut_left", aim = {0.9, -0.2}, ease = "in"},
+				{0.77, "cut_left", aim = {0.9, 0}},
+				{1.05, "cut_left", aim = {0.9, 0.15}},
+				{1.225, "hook_high", ease = "out"},
+				{1.4, "hook_low", ease = "in"},
+				{1.61, "hook_low"},
 			},
 		},
 		soul_harvest = {
@@ -267,6 +290,7 @@ return {
 			Land = 0.45,
 			Overlays = {{0, 1, "drop", Ease = "out", FadeIn = 0.15, FadeOut = 0.24}},
 			Keys = {{0.2, motion = {0, 0, 0}}, {0.45, motion = {0, 1.1, 1}}},
+			Effects = {{0.45, "slam", At = "ground", Size = 0.84}},
 			Events = {
 				{
 					At = 0.45,
@@ -311,6 +335,7 @@ return {
 				},
 				{1, body = {0, 0, 0, 0, 0, -6.283185307179586}},
 			},
+			Effects = {{0.72, "slam", At = "ground", Size = 0.924}},
 			Events = {
 				{At = 0.42, Type = "hit", Cut = {0, -1, 0}, Damage = 1},
 				{
@@ -404,6 +429,7 @@ return {
 				},
 				{0.95, body = {0, 0, 0, 0, 0}},
 			},
+			Effects = {{0.44, "slam", At = "ground", Size = 0.84}},
 			Events = {
 				{
 					At = 0.44,
@@ -413,6 +439,32 @@ return {
 					Knock = {0, 2, -2},
 					Range = 2.6,
 					Swing = {0.32, 0.5},
+				},
+			},
+		},
+		guillotine = {
+			Duration = 1.2,
+			Stamina = 20,
+			Approach = 1.4,
+			Overlays = {{0, 1, "guillotine", Ease = "out", FadeIn = 0.168, FadeOut = 0.2}},
+			Keys = {
+				{0, motion = {0, 0, 0, 0}},
+				{0.14, body = {0, 0, 0, 0, 0}, motion = {0, 0, 0, 0}},
+				{0.4, ease = "out", motion = {0, 0.9, 1, 1.1}},
+				{0.44, body = {0, 0, 0, 0, -4.6}},
+				{0.57, body = {0, 0, 0, 0, -6.283185307179586}, ease = "in"},
+				{0.58, ease = "in", motion = {0, 1.2, 1, 0}},
+			},
+			Effects = {{0.58, "slam", At = "ground", Size = 0.7}},
+			Events = {
+				{
+					At = 0.58,
+					Type = "hit",
+					Cut = {0, -0.97, 0.25},
+					Damage = 2,
+					Knock = {0, -5, 0.5},
+					Range = 2.4,
+					Swing = {0.44, 0.64},
 				},
 			},
 		},
@@ -436,6 +488,7 @@ return {
 				},
 				{0.6, motion = {110, 1.2, 1}},
 			},
+			Effects = {{0.05, "dash", At = "center"}},
 			Events = {
 				{
 					At = 0.48,
@@ -500,6 +553,55 @@ return {
 			},
 			Events = {{At = 0.54, Type = "hit", Cut = {0.93, 0.3, 0}, Knock = {0, 1.5, -3}}},
 		},
+		requiem = {
+			Duration = 1.75,
+			Stamina = 30,
+			Approach = 1.2,
+			Retreat = 0.6,
+			Overlays = {{0, 1, "requiem", Ease = "out", FadeIn = 0.21, FadeOut = 0.2}},
+			Keys = {
+				{0.1, body = {0, 0, 0, -0.5, 0}, ease = "out", motion = {0, 0, 0}},
+				{0.28, body = {0, -0.05, 0, 1.8, 0}, ease = "in", motion = {0, 1.4, 1}},
+				{0.44, body = {0, 0.05, 0, 7.4, 0}},
+				{0.6, body = {0, 0.15, 0, 13.4, 0}},
+				{0.68, body = {0, 0.2, 0, 18.84955592153876, 0.1}, ease = "out"},
+				{
+					0.8,
+					body = {0, -0.05, 0, 18.84955592153876, -0.25},
+					ease = "in",
+					hold = 0.08,
+					motion = {0, 1.3, 1},
+				},
+				{0.98, body = {0, 0, 0, 18.84955592153876, 0}},
+			},
+			Effects = {{0.8, "slam", At = "ground", Size = 0.805}},
+			Events = {
+				{
+					At = 0.28,
+					Type = "hit",
+					Cut = {-0.98, -0.1, 0},
+					Damage = 0.7,
+					Swing = {0.2, 0.34},
+				},
+				{At = 0.44, Type = "hit", Cut = {-0.98, 0, 0}, Damage = 0.7, Swing = {0.36, 0.5}},
+				{
+					At = 0.6,
+					Type = "hit",
+					Cut = {-0.98, 0.1, 0},
+					Damage = 0.7,
+					Knock = {0, 1.5, 0},
+					Swing = {0.52, 0.65},
+				},
+				{
+					At = 0.8,
+					Type = "hit",
+					Cut = {0, -0.95, 0.3},
+					Damage = 2,
+					Knock = {0, 5, -1.5},
+					Swing = {0.7, 0.86},
+				},
+			},
+		},
 		soul_harvest = {
 			Duration = 2.8,
 			Stamina = 42,
@@ -557,6 +659,18 @@ return {
 				},
 			},
 			Shots = {{0, "attacker_face"}, {0.26, "battle"}},
+			Effects = {
+				{0.02, "charge", Size = 1.2, Time = 0.6},
+				{0.24, "crescent", At = "center", Cut = {0, -0.5, -0.85}, Size = 1.2},
+				{0.3, "finish", At = "center", Size = 0.7},
+				{0.48, "spin", At = "center", Size = 1.2},
+				{0.54, "crescent", At = "center", Cut = {-0.95, -0.2, 0}, Size = 1.2},
+				{0.62, "spin", At = "center", Size = 1.35},
+				{0.68, "crescent", At = "center", Cut = {0.93, 0.3, 0}, Size = 1.3},
+				{0.74, "charge", Size = 1.2, Time = 0.3},
+				{0.86, "slam", At = "ground", Size = 1.7},
+				{0.865, "finish", Size = 1.2},
+			},
 			Faces = {
 				{0, "annoyed"},
 				{0.14, "grin"},
@@ -639,6 +753,7 @@ return {
 					ease = "out",
 				},
 			},
+			Effects = {{0.05, "dash", At = "center"}},
 		},
 	},
 }
