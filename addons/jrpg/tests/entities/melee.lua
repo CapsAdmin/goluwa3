@@ -1256,3 +1256,33 @@ T.TestPhysics("a move that does not rewind keeps going when it is blocked and en
 	T(runner:IsPlaying())["=="](false)
 	T(attacker.transform:GetPosition().z > -1)["=="](true)
 end)
+
+T.TestPhysics("a slam that hits nobody lands on the ground, and a wall in front of it still stops it", function()
+	create_ground()
+	local attacker = create_character(Vec3(0, 0.05, 0))
+	local sword = attacker.weapon_holder:Give("weapon_greatsword", PLAIN)
+	run(0.5)
+	local runner = sword.weapon_melee:GetRunner()
+
+	local function slam()
+		local rewound = false
+		sword.weapon_melee:StartMove(movesets.Get("greatsword").Moves.earthsplitter, true)
+		T(runner:IsPlaying())["=="](true)
+
+		for _ = 1, 110 do
+			run(1 / 60, {attacker.character_pose})
+			rewound = rewound or runner:IsRewinding()
+		end
+
+		return rewound
+	end
+
+	T(slam())["=="](false)
+	attacker.ai_controller:Teleport(Vec3(0, 0.05, 0), 0)
+	run(0.1)
+	Entity.New{
+		transform = {Position = Vec3(0, 2, -2.5), Scale = Vec3(10, 6, 1)},
+		rigid_body = {MotionType = "static", WorldGeometry = true, Shape = BoxShape.New(Vec3(1, 1, 1))},
+	}
+	T(slam())["=="](true)
+end)

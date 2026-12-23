@@ -231,10 +231,18 @@ function META:OnWeaponPredictSecondary(cmd)
 	return false
 end
 
-function META:Hit(hit, forward)
+local function is_slam(move)
+	for _, effect in ipairs(move.Effects or {}) do
+		if effect[2] == "slam" then return true end
+	end
+
+	return false
+end
+
+function META:Hit(move, hit, forward)
 	local weapon = self.Owner.weapon
 	local holder = self:GetHolder()
-	local _, _, hits, _, hit_world = slash.Strike(
+	local _, _, hits, _, hit_world, hit_wall = slash.Strike(
 		holder,
 		self.Owner,
 		forward,
@@ -258,6 +266,9 @@ function META:Hit(hit, forward)
 			landed = true
 		end
 	end
+
+	-- a slam is meant for the ground, only a wall stops it
+	if is_slam(move) then hit_world = hit_wall end
 
 	if hit_world and #hits == 0 or blocked and not landed then
 		self:GetRunner():Rewind()
@@ -409,7 +420,7 @@ end
 
 function META:OnMoveEvent(move, event, f)
 	if event.Type == "hit" then
-		self:Hit(event, self:GetRunner():GetStrikeForward())
+		self:Hit(move, event, self:GetRunner():GetStrikeForward())
 	elseif event.Type == "latch" then
 		self:Latch(move, event)
 	else

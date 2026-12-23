@@ -65,7 +65,7 @@ Rules the latch relies on:
 
 ## Canceling and interrupting a move
 
-`move_runner:Rewind()` cancels the running move (no more events, body and action clock played back to where the move began; the listener gets `OnMoveCanceled`). The runner rewinds by itself when a driven move is blocked by a wall, and melee rewinds when every victim blocked. A new flinch or stun during a move interrupts it at once (`OnMoveInterrupted`). Guard results reach the attacker as `info.Block` (`parry`, `block`, `broken`).
+`move_runner:Rewind()` cancels the running move (no more events, body and action clock played back to where the move began; the listener gets `OnMoveCanceled`). The runner rewinds by itself when a driven move is blocked by a wall, and melee rewinds when every victim blocked or a swing struck only the world (the ground does not stop a move with a `slam` effect, a wall does). A new flinch or stun during a move interrupts it at once (`OnMoveInterrupted`). Guard results reach the attacker as `info.Block` (`parry`, `block`, `broken`).
 
 ## Previewing a move
 

@@ -9,6 +9,7 @@ local SPRAY_JITTER = 0.12
 local WORLD_SAMPLES = {-0.8, -0.4, 0, 0.4, 0.8}
 local WORLD_SPACING = 0.3
 local PROP_IMPULSE = 70
+local GROUND_NORMAL = 0.7
 
 local function to_attacker_side(normal, to_attacker)
 	normal = normal:GetNormalized()
@@ -18,9 +19,11 @@ local function to_attacker_side(normal, to_attacker)
 	return normal
 end
 
+-- whether it struck anything, and whether it struck something steeper than ground that is not a corpse
 function slash.StrikeWorld(holder, forward, cut, range, type_name, attributes, scale, amount, color, pitch)
 	local center = actors.GetCenter(holder)
 	local hit_any = false
+	local hit_wall = false
 	local world_points = {}
 
 	for _, sample in ipairs(WORLD_SAMPLES) do
@@ -29,6 +32,7 @@ function slash.StrikeWorld(holder, forward, cut, range, type_name, attributes, s
 		local struck = trace and trace.entity and damage.GetVictim(trace.entity)
 
 		if struck and not (struck.health and not struck.health:IsDead()) then
+			hit_wall = hit_wall or not struck.health and trace.normal.y < GROUND_NORMAL
 			local fresh = true
 
 			for _, other in ipairs(world_points) do
@@ -57,7 +61,7 @@ function slash.StrikeWorld(holder, forward, cut, range, type_name, attributes, s
 		end
 	end
 
-	return hit_any
+	return hit_any, hit_wall
 end
 
 function slash.Strike(
@@ -181,7 +185,7 @@ function slash.Strike(
 		end
 	end
 
-	local hit_world = slash.StrikeWorld(holder, forward, cut, range, type_name, attributes, scale, amount, color, pitch)
+	local hit_world, hit_wall = slash.StrikeWorld(holder, forward, cut, range, type_name, attributes, scale, amount, color, pitch)
 
 	if hit_world then hit_any = true end
 
@@ -211,7 +215,8 @@ function slash.Strike(
 	cut,
 	hits,
 	stab and forward * -1 or plane_normal:GetNormalized(),
-	hit_world
+	hit_world,
+	hit_wall
 end
 
 return slash
