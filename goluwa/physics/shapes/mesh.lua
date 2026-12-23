@@ -744,11 +744,6 @@ function META:TraceAgainstBody(collider, origin, direction, max_distance, trace_
 	if ray_direction:GetLength() <= 0.00001 then return nil end
 
 	local distance_limit = max_distance or math.huge
-	local world_ray = create_ray(origin, ray_direction, distance_limit)
-	local bounds = collider:GetBroadphaseAABB()
-
-	if bounds and not BVH.RayAABBIntersection(world_ray, bounds) then return nil end
-
 	local local_origin = collider:WorldToLocal(origin)
 	local local_direction = collider:GetRotation():GetConjugated():VecMul(ray_direction):GetNormalized()
 	local local_ray = create_ray(local_origin, local_direction, distance_limit)
