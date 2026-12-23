@@ -44,6 +44,8 @@ ribbons.DEFAULTS = {
 	Veil = 0,
 	-- 1 is air: a few thin lines of flow that curl apart, clear between them
 	Wind = 0,
+	-- 1 is water: a thin clear film with a crest of foam that wears off into spray
+	Water = 0,
 	-- the part of its length the bands take to grow out of a point at the oldest end
 	Taper = 0.6,
 	-- the part of its life the newest end takes to come up, for a sweep drawn at once
@@ -81,6 +83,7 @@ local Header = ffi.typeof([[struct {
 	float goo;
 	float veil;
 	float wind;
+	float water;
 	float length;
 	int32_t count;
 	int32_t head;
@@ -151,6 +154,7 @@ function ribbons.Acquire(config)
 	header.goo = get(config, "Goo")
 	header.veil = get(config, "Veil")
 	header.wind = get(config, "Wind")
+	header.water = get(config, "Water")
 	header.length = 1
 	header.count = math.min(get(config, "Samples"), ribbons.MAX_SAMPLES)
 	header.head = 0
@@ -380,6 +384,7 @@ local common_glsl = [[
 		float goo;
 		float veil;
 		float wind;
+		float water;
 		float length;
 		int count;
 		int head;
@@ -454,8 +459,8 @@ local vertex_glsl = common_glsl .. [[
 		offset += reach > 1e-3 ? offset / reach * header.spread * since : float3(0.0);
 		float3 world = center + offset + header.velocity * since;
 		float sample_age = saturate((ribbon_draw.time - lerp(s1.time, s2.time, u)) / header.life);
-		// slime falls
-		world.y -= header.goo * 4.9 * sample_age * sample_age * header.life * header.life;
+		// slime and water fall
+		world.y -= (header.goo + header.water * 0.5) * 4.9 * sample_age * sample_age * header.life * header.life;
 		world.y += header.flame * sample_age * sample_age * header.life * 0.9;
 		out_position = world;
 		out_strip = float4(across, (ribbon_draw.time - lerp(s1.time, s2.time, u)) / header.life, lerp(s1.distance, s2.distance, u), lerp(s1.intensity, s2.intensity, u));
@@ -535,6 +540,17 @@ function ribbons.BuildPasses()
 						float place = smoothstep(0.45, 1.0, y) * 0.36 + lip * (1.0 - age * 0.5);
 						float end = smoothstep(0.98, 1.06, y) * 1.5 + smoothstep(0.35, 0.1, y);
 						return body * 1.25 + place - 0.93 - age * 0.45 - (1.0 - shown) * 0.5 - end;
+					}
+
+					// loose drops, a cell of p has one or none and they are drawn out along x
+					float ribbon_drops(float2 p, float chance) {
+						float2 c = floor(p);
+						int2 cell = int2(c);
+						float size = lerp(0.1, 0.32, ribbon_hash(cell + int2(311, 0)));
+						float2 middle = 0.35 + 0.3 * float2(ribbon_hash(cell + int2(0, 97)), ribbon_hash(cell + int2(53, 193)));
+						float away = length((p - c - middle) * float2(0.7, 1.0)) / size;
+						float soft = clamp(fwidth(p.y) / size, 0.25, 1.0);
+						return step(ribbon_hash(cell), chance) * (1.0 - smoothstep(1.0 - soft, 1.0 + soft * 0.3, away));
 					}
 
 					void main() {
@@ -754,6 +770,29 @@ function ribbons.BuildPasses()
 							float shown = saturate(in_strip.w * grown);
 							light = lerp(light, air * header.strength * shown, header.wind);
 							hidden = header.wind * smoothstep(0.05, 0.7, body) * shown * 0.3;
+						}
+
+						if (header.water > 0.0) {
+							// a film too thin to have lumps, streaked by its flow, which wears off into froth and spray
+							float shown = grown * saturate(in_strip.w);
+							float x = along + header.seed;
+							float y = across + (ribbon_noise(float2(x * 1.7, across * 3.0)) - 0.5) * 0.05 * (0.4 + age * 2.0);
+							float flow = ribbon_noise(float2(x * 1.4 + 9.0, y * 8.0));
+							float streak = ribbon_noise(float2(x * 1.8, y * 44.0)) * 0.55 + ribbon_noise(float2(x * 4.0 + 31.0, y * 105.0)) * 0.45;
+							float froth = ribbon_noise(float2(x * 34.0, y * 42.0)) * 0.55 + ribbon_noise(float2(x * 85.0 + 7.0, y * 100.0)) * 0.45;
+							float wear = age * 1.1 + (1.0 - shown) * 0.7 + (1.0 - smoothstep(0.45, 0.95, y)) * 0.55;
+							float film = smoothstep(wear - 0.2, wear + 0.35, flow * 0.45 + streak * 0.55 + 0.1) * (1.0 - smoothstep(0.97, 1.01, y));
+							float threads = film * smoothstep(0.52, 0.85, streak);
+							float crest = exp(-abs(y - 0.965) * 30.0) * (1.0 - age) + threads * 0.35 + smoothstep(0.1, 0.5, age) * film * 0.3;
+							float foam = smoothstep(0.75, 1.15, froth + crest * 0.75) * smoothstep(0.0, 0.3, crest) * shown;
+							float fly = y - age * 0.07;
+							float chance = exp(-abs(fly - 0.95) * 13.0) * smoothstep(0.0, 0.3, age) * (1.0 - age) * shown * 0.55;
+							float drops = max(ribbon_drops(float2(x * 48.0, fly * 80.0), chance * 0.5) * 0.7, ribbon_drops(float2(x * 95.0 + 5.0, fly * 150.0), chance) * 0.55);
+							float white = max(foam, drops);
+							float3 water = header.end_color * film * 0.3 + header.color * (film * 0.16 + threads * 0.4);
+							water = lerp(water, header.core_color * 0.8, white * 0.8);
+							light = lerp(light, water * header.strength, header.water);
+							hidden = header.water * max(film * 0.16 + threads * 0.22, white * 0.7);
 						}
 
 						int2 texel = int2(frag_position.xy);
