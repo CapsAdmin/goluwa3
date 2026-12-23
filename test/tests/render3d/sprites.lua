@@ -51,3 +51,26 @@ T.Test3D("A near fading sprite disappears around the camera", function()
 	event.Call("LateUpdate")
 	batch.entity:Remove()
 end)
+
+T.Test3D("a sprite batch grows at once to what a frame asks for and its indices fit its mesh", function()
+	local ffi = require("ffi")
+	local batch = sprites.GetBatch(nil, {ExposureCompensation = 0.123})
+	local count = 17000
+
+	for _ = 1, 2 do
+		for i = 1, count do
+			batch:Add(i * 0.001, 0, 0, 0.01, 1, 1, 1, 1)
+		end
+
+		event.Call("LateUpdate")
+	end
+
+	T(batch.capacity >= count)["=="](true)
+	T(batch.last_count)["=="](count)
+	local index_buffer = batch.polygon.mesh.index_buffer
+	T(index_buffer:GetIndexType())["=="]("uint32")
+	T(ffi.sizeof(index_buffer.indices))["=="](batch.capacity * 6 * 4)
+	T(tonumber(index_buffer.indices[batch.capacity * 6 - 2]))["=="](batch.capacity * 4 - 1)
+	event.Call("LateUpdate")
+	batch.entity:Remove()
+end)

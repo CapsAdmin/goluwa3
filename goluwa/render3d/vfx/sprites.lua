@@ -53,7 +53,8 @@ local function build(batch, capacity)
 
 	local vertex_count = capacity * 4
 	local vertices = VertexType(vertex_count)
-	local indices = ffi.new("uint16_t[?]", capacity * 6)
+	-- the type a mesh takes for this many vertices when it is not told
+	local indices = ffi.new(vertex_count > 65535 and "uint32_t[?]" or "uint16_t[?]", capacity * 6)
 
 	for quad = 0, capacity - 1 do
 		local first = quad * 4
@@ -170,7 +171,7 @@ local function write(
 	local n = self.count
 
 	if n >= self.capacity then
-		self.overflow = n + 1
+		self.overflow = math.max(self.overflow, n) + 1
 		return
 	end
 
@@ -406,6 +407,7 @@ event.AddListener("LateUpdate", "sprite_batches", function()
 			end
 
 			build(batch, capacity)
+			batch.count = 0
 			count = 0
 		end
 
