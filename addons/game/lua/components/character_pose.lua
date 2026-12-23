@@ -63,6 +63,7 @@ META:GetSet("LeanForward", 0)
 META:GetSet("Distance", 0)
 META:GetSet("Seat", NULL)
 local AIR_SPEED = 0.8
+local TAKEOFF_SPEED = 2
 local READY_MIN = 2
 local READY_MAX = 3
 local LAND_SOFT_SPEED = 2
@@ -417,6 +418,8 @@ function META:EnableState(name, arg, weight)
 	if not inst then
 		inst = animations.NewInstance(name, weight or 0)
 		self.anims[#self.anims + 1] = inst
+	elseif inst.end_cycle then
+		inst.cycle = inst.cycle % inst.def.Period
 	end
 
 	inst.on = true
@@ -435,6 +438,10 @@ function META:UpdateAirborne()
 			self.airborne or
 			math.abs(self.vertical_speed) > AIR_SPEED
 		)
+
+	if air and not self.airborne and self.vertical_speed > TAKEOFF_SPEED then
+		self:Trigger("takeoff", 1)
+	end
 
 	if air then
 		self.fall_speed = math.min(self.fall_speed, self.vertical_speed)
@@ -787,6 +794,8 @@ function META:OnUpdate(dt)
 		self:SetAimRotation(movement:GetCommand().aim:Copy())
 		self:SetCrouching(movement:IsCrouching())
 		self:SetState("roll", movement:GetRollKind())
+		self:SetState("skid", movement:IsSkidding() and "on" or nil)
+		self:SetState("slide", movement:IsSliding() and "on" or nil)
 	end
 
 	self:UpdateAnimations(dt)

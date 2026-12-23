@@ -11,7 +11,9 @@ local REFERENCE_SPEED = 220 * UNIT
 local SURGE = 0.3
 local DRIFT = 0.12
 local EASE = math.pi / 2
-local BLEND_RATE = 5
+local BLEND_RATE = 8
+-- how low it stays at the end of the turn, where the legs are still folded
+local TUCKED = 0.55
 local LOOK_PITCH = -1.1
 local HUNCH = -0.1875
 local HEAD_TUCK = -0.1125
@@ -145,23 +147,25 @@ return {
 		},
 		Kind = "state",
 		Enter = 0.15,
-		Exit = 0.3,
+		Exit = 0.2,
 		Period = TURN,
 		Crouch = true,
 		Locomotion = false,
 		Legs = false,
 		Settled = function(inst, pose)
-			pose:Trigger("get_up", 1)
+			if not pose:IsCrouching() then pose:Trigger("get_up", 1) end
 		end,
 		Advance = function(inst, pose, dt)
 			local speed = math.clamp(
 				math.sqrt(pose.forward_speed ^ 2 + pose.right_speed ^ 2) / REFERENCE_SPEED,
-				0.4,
-				2
+				0.9,
+				1.25
 			)
-			return RATE * speed * dt * (
+			local turn = RATE * speed * dt * (
 					1 - SURGE * math.cos(inst.cycle) + DRIFT * math.sin(inst.time * 3 + pose.seed * TURN)
 				)
+			-- once around, however long the character keeps going
+			return math.min(turn, TURN - inst.cycle)
 		end,
 		Aim = function(inst, aim)
 			look:Identity():RotatePitch(LOOK_PITCH)
@@ -171,13 +175,7 @@ return {
 		Body = function(inst, pose, position, base)
 			local turned = base:Copy()
 			apply_turn(inst, turned)
-			local target = math.min(inst.cycle / EASE, 1)
-
-			if inst.end_cycle then
-				target = math.min(target, (inst.end_cycle - inst.cycle) / EASE)
-			end
-
-			target = math.clamp(target, 0, 1)
+			local target = math.min(inst.cycle / EASE, TUCKED + (TURN - inst.cycle) / EASE, 1)
 			local blend = inst.blend
 
 			if blend then

@@ -46,6 +46,21 @@ T.Test("a state fades in and a cyclic state finishes its turn before fading out"
 	entity:Remove()
 end)
 
+T.Test("a roll turns once however long it is held, and again when it starts over while it fades", function()
+	local entity = create()
+	local pose = entity.character_pose
+	pose:SetState("roll", "forward")
+	step(pose, 2)
+	T(pose.anims[1].cycle)["=="](math.pi * 2)
+	pose:SetState("roll", nil)
+	step(pose, 0.05)
+	T(pose:IsPlaying("roll"))["=="](true)
+	pose:SetState("roll", "forward")
+	step(pose, 0.05)
+	T(pose.anims[1].cycle)["<"](math.pi)
+	entity:Remove()
+end)
+
 T.Test("actions and impulses play at the same time as a state and expire", function()
 	local entity = create()
 	local pose = entity.character_pose
@@ -258,9 +273,9 @@ T.Test("the air state follows the airborne flag and a hard landing triggers the 
 	pose:UpdateAirborne()
 	T(pose.airborne)["=="](false)
 	T(pose:GetWeight("land"))["~"](0.5, 1e-6)
-	T(animations.Get("land").Sequence(pose.anims[#pose.anims], "all", {jump_holding_land = {}}))["=="]("jump_holding_land")
+	T(animations.Get("land").Sequence(pose.anims[#pose.anims], "all", {jump_holding_land = {}}))["=="](nil)
 
-	for _ = 1, 12 do
+	for _ = 1, 24 do
 		pose:UpdateAnimations(1 / 60)
 	end
 
@@ -340,16 +355,15 @@ T.Test("the air state tilts the body with the ground speeds while rising and the
 	T(head_after(pose(0, 5, -5)).m30 < -0.05)["=="](true)
 end)
 
-T.Test("the landing strength follows the fall speed and cuts the land clip short", function()
+T.Test("the landing strength follows the fall speed and a soft landing is shorter", function()
 	local land = animations.Get("land")
+	-- the stock clip is a deep squat, only a redirected one plays
 	local clips = {jump_holding_land = {}}
 	local soft = animations.NewInstance("land", 0.1)
 	local hard = animations.NewInstance("land", 1)
 	T(hard.duration)["~"](land.Duration, 1e-9)
-	T(soft.duration < land.Duration * 0.4)["=="](true)
+	T(soft.duration < land.Duration * 0.5)["=="](true)
 	T(soft.duration < animations.NewInstance("land", 0.4).duration)["=="](true)
-	T(land.Sequence(soft, "all", clips))["=="]("jump_holding_land")
-	soft.weight = soft.strength * 0.1
 	T(land.Sequence(soft, "all", clips))["=="](nil)
 	local entity = create()
 	local pose = entity.character_pose

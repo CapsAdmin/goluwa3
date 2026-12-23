@@ -1,8 +1,5 @@
-local Quat = import("goluwa/structs/quat.lua")
-local Matrix44 = import("goluwa/structs/matrix44.lua")
-local aim_pose = import("lua/aim_pose.lua")
 local animations = import("lua/animations.lua")
-local leg_pose = import("lua/leg_pose.lua")
+local body_pose = import("lua/body_pose.lua")
 local character_scale = import("lua/character_scale.lua")
 -- a character that is hit hard folds around the blow, is carried off its feet by it, catches itself over a few
 -- steps and straightens up. There is one stumble for each way it can be pushed, the same every time
@@ -11,46 +8,7 @@ stumble_pose.Duration = 1.1
 -- how much of the duration the push carries the character for
 stumble_pose.Travel = 0.72
 local ROWS = 44
-local LEG_LENGTH = 0.64
-local MAX_REACH = 0.985
-local MIN_HEIGHT = 0.45
-local ARMED = 0.45
-local CROUCH_RATE = 2
-local SPINE_SHARES = {{"back", 0.2}, {"chest", 0.3}, {"spine", 0.3}, {"waist", 0.2}}
-local ABOVE = {}
-
-do
-	local HEAD = {"neck", "head"}
-	local ARMS = {
-		"clavicle_r",
-		"upperarm_r",
-		"forearm_r",
-		"hand_r",
-		"clavicle_l",
-		"upperarm_l",
-		"forearm_l",
-		"hand_l",
-	}
-	local above = {unpack(HEAD)}
-
-	for _, name in ipairs(ARMS) do
-		above[#above + 1] = name
-	end
-
-	for _, share in ipairs(SPINE_SHARES) do
-		table.insert(above, 1, share[1])
-		ABOVE[share[1]] = {unpack(above)}
-	end
-
-	ABOVE.neck = HEAD
-	ABOVE.head = {"head"}
-
-	for _, side in ipairs{"r", "l"} do
-		ABOVE["upperarm_" .. side] = {"upperarm_" .. side, "forearm_" .. side, "hand_" .. side}
-		ABOVE["forearm_" .. side] = {"forearm_" .. side, "hand_" .. side}
-	end
-end
-
+local TRACKS = {pelvis = 6, spine = 3, head = 3, arm_r = 3, arm_l = 3}
 -- The keys are in seconds, meters and radians in the frame of the character: x is right, z is back. A positive
 -- pitch leans back (and swings an arm forward), a positive yaw turns left and a positive roll leans left.
 -- Arms are {forward, out, elbow}. A step is {lifts, lands, x, z, height}: where the foot lands from where it
@@ -246,8 +204,6 @@ function stumble_pose.GetTravel(phase)
 end
 
 do
-	local TRACKS = {pelvis = 6, spine = 3, head = 3, arm_r = 3, arm_l = 3}
-
 	local function get_slope(keys, i, column)
 		local before, after = keys[i - 1], keys[i + 1]
 
@@ -315,28 +271,9 @@ function stumble_pose.GetDirection(push_x, push_z)
 	return push_z > 0 and "back" or "forward"
 end
 
-local sample = {0, 0, 0, 0, 0, 0}
-local quat = Quat()
-local matrix = Matrix44():Identity()
-
-local function rotate(bones, chain, pivot, pitch, yaw, roll)
-	matrix:SetRotation(aim_pose.SetWrist(quat, pitch, yaw, roll))
-	aim_pose.RotateChain(bones, chain, #chain, bones[pivot], matrix)
-end
-
-local function swing_arm(bones, keys, phase, weight, side, sign)
-	animations.SampleKeys(keys, phase, sample, 3)
-	rotate(bones, ABOVE["forearm_" .. side], "forearm_" .. side, sample[3] * weight, 0, 0)
-	rotate(
-		bones,
-		ABOVE["upperarm_" .. side],
-		"upperarm_" .. side,
-		0,
-		0,
-		sample[2] * weight * sign
-	)
-	rotate(bones, ABOVE["upperarm_" .. side], "upperarm_" .. side, sample[1] * weight, 0, 0)
-end
+local TOE_DROP = 5
+local FEET = {"foot_r", "foot_l"}
+local frame = body_pose.NewFrame()
 
 local function get_foot(steps, phase)
 	local travel, x, z, height = 0, 0, 0, 0
@@ -357,135 +294,26 @@ local function get_foot(steps, phase)
 	return travel, x, z, height
 end
 
-local function get_length(a, b)
-	return math.sqrt((a.m30 - b.m30) ^ 2 + (a.m31 - b.m31) ^ 2 + (a.m32 - b.m32) ^ 2)
-end
-
-local TOE_DROP = 5
-local ANKLE_SLACK = 0.12
-local ANKLE_RATE = 1.9
-local MAX_HEEL_LIFT = 0.8
-local MAX_TOE_LIFT = 0.35
-local ANKLE_HEIGHT = 0.085
-local TOE_LENGTH = 0.13
-local HEEL_LENGTH = 0.05
-local SIDES = {"r", "l"}
-local BODY = {
-	"body",
-	"thigh_r",
-	"calf_r",
-	"foot_r",
-	"thigh_l",
-	"calf_l",
-	"foot_l",
-	unpack(ABOVE.waist),
-}
-local SOLE_CHAINS = {{1}, {2}}
-local soles = {}
-
-for i in ipairs(SIDES) do
-	soles[i] = Matrix44():Identity()
-end
-
--- a foot far behind the hip stands on its toes, and one far ahead of it on its heel
-local function roll_foot(sole, i, ahead, size, weight)
-	local angle = math.max(math.abs(ahead) - ANKLE_SLACK * size, 0) / size * ANKLE_RATE * weight
-	local z = TOE_LENGTH
-
-	if ahead > 0 then
-		angle, z = math.min(angle, MAX_TOE_LIFT), -HEEL_LENGTH
-	else
-		angle = -math.min(angle, MAX_HEEL_LIFT)
-	end
-
-	local y = ANKLE_HEIGHT
-	local c, s = math.cos(angle), math.sin(angle)
-	matrix:SetRotation(aim_pose.SetWrist(quat, angle, 0, 0))
-	aim_pose.RotateChain(soles, SOLE_CHAINS[i], 1, sole, matrix)
-	sole.m31 = sole.m31 + (y * c - z * s - y) * size
-	sole.m32 = sole.m32 + (y * s + z * c - z) * size
-end
-
 function stumble_pose.Apply(bones, inst, pose)
 	local stumble = stumbles[inst.stumble]
-	local phase, weight = inst.phase, inst.weight
-	local arms = pose.hold_wanted and weight * ARMED or weight
-	local size = (
-			get_length(bones.thigh_r, bones.calf_r) + get_length(bones.calf_r, bones.foot_r)
-		) / LEG_LENGTH
-	local shift = size * weight
+	local phase = inst.phase
 	local traveled = stumble_pose.GetTravel(phase)
-	local scale = weight / character_scale.Get(pose.Owner)
+	local scale = 1 / (character_scale.Get(pose.Owner) * body_pose.GetSize(bones))
 
-	for i, side in ipairs(SIDES) do
-		local travel, x, z, height = get_foot(stumble["foot_" .. side], phase)
-		local sole = soles[i]
-		aim_pose.CopyMatrix(sole, bones["foot_" .. side])
-		sole.m30 = sole.m30 + x * shift + inst.push_x * (travel - traveled) * scale
-		sole.m31 = sole.m31 + height * shift
-		sole.m32 = sole.m32 + z * shift + inst.push_z * (travel - traveled) * scale
-		matrix:SetRotation(aim_pose.SetWrist(quat, -height * TOE_DROP * weight, 0, 0))
-		aim_pose.RotateChain(soles, SOLE_CHAINS[i], 1, sole, matrix)
+	for name, count in pairs(TRACKS) do
+		animations.SampleKeys(stumble[name], phase, frame[name], count)
 	end
 
-	swing_arm(bones, stumble.arm_r, phase, arms, "r", 1)
-	swing_arm(bones, stumble.arm_l, phase, arms, "l", -1)
-	animations.SampleKeys(stumble.head, phase, sample, 3)
-
-	for _, name in ipairs(ABOVE.neck) do
-		rotate(
-			bones,
-			ABOVE[name],
-			name,
-			sample[1] * 0.5 * weight,
-			sample[2] * 0.5 * weight,
-			sample[3] * 0.5 * weight
-		)
+	for _, name in ipairs(FEET) do
+		local travel, x, z, height = get_foot(stumble[name], phase)
+		local foot = frame[name]
+		foot[1] = x + inst.push_x * (travel - traveled) * scale
+		foot[2] = height
+		foot[3] = z + inst.push_z * (travel - traveled) * scale
+		foot[4] = -height * TOE_DROP
 	end
 
-	animations.SampleKeys(stumble.spine, phase, sample, 3)
-
-	for _, share in ipairs(SPINE_SHARES) do
-		local part = share[2] * weight
-		rotate(
-			bones,
-			ABOVE[share[1]],
-			share[1],
-			sample[1] * part,
-			sample[2] * part,
-			sample[3] * part
-		)
-	end
-
-	animations.SampleKeys(stumble.pelvis, phase, sample, 6)
-	rotate(bones, BODY, "body", sample[4] * weight, sample[5] * weight, sample[6] * weight)
-	local length = LEG_LENGTH * size
-	-- one that already stands crouched has less left to sink
-	local stand = math.min((bones.thigh_r.m31 + bones.thigh_l.m31 - bones.foot_r.m31 - bones.foot_l.m31) / 2 / length, 1)
-	local dx, dz = sample[1] * shift, sample[3] * shift
-	local dy = sample[2] * shift * math.max(1 - (1 - stand) * CROUCH_RATE, 0)
-
-	-- the hips sink as far as they have to for the legs to reach the ground
-	for i, side in ipairs(SIDES) do
-		local hip, sole = bones["thigh_" .. side], soles[i]
-		roll_foot(sole, i, hip.m32 + dz - sole.m32, size, weight)
-		local x, z = hip.m30 + dx - sole.m30, hip.m32 + dz - sole.m32
-		local height = math.sqrt(math.max((length * MAX_REACH) ^ 2 - x * x - z * z, (length * MIN_HEIGHT) ^ 2))
-		dy = math.min(dy, sole.m31 + height - hip.m31)
-	end
-
-	for _, name in ipairs(BODY) do
-		local bone = bones[name]
-		bone.m30, bone.m31, bone.m32 = bone.m30 + dx, bone.m31 + dy, bone.m32 + dz
-	end
-
-	for i, side in ipairs(SIDES) do
-		local sole, foot = soles[i], bones["foot_" .. side]
-		local x, y, z = foot.m30, foot.m31, foot.m32
-		aim_pose.CopyMatrix(foot, sole)
-		foot.m30, foot.m31, foot.m32 = x, y, z
-		leg_pose.SolveFoot(bones, i, sole.m30, sole.m31, sole.m32)
-	end
+	body_pose.Apply(bones, frame, inst.weight, pose)
 end
 
 return stumble_pose

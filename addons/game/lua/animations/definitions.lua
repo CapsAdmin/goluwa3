@@ -5,6 +5,7 @@ local files = {
 	import("lua/animations/impulses.lua"),
 	import("lua/animations/block.lua"),
 	import("lua/animations/air.lua"),
+	import("lua/animations/footwork.lua").Animations,
 	import("lua/animations/roll.lua"),
 	import("lua/animations/seat.lua"),
 	import("lua/animations/held.lua"),

@@ -154,8 +154,24 @@ function META.SetLevelScale(scale)
 end
 
 local ROLL_ENTRY = 0.9
-local ROLL_HOLD = 0.5
-local ROLL_MIN = 0.5
+local ROLL_HOLD = 0.3
+local ROLL_TIME = 0.4
+-- how long the character has to be off the ground to roll out of a landing, so steps and curbs do not count
+local LANDING_AIR_TIME = 0.12
+-- skids and slides are in roll speeds, which follow the size of a character but not its pace, so one that
+-- strolls never skids
+local SKID_SPEED = 0.73
+local SKID_SPRINT = 1.8
+local SKID_END = 0.23
+local SKID_BRAKE = 6.4
+local SKID_TURN = 0.5
+local SKID_COS_RUN = -0.3
+local SKID_COS_SPRINT = 0.1
+local SKID_REGRET = 0.5
+local SLIDE_SPEED = 0.65
+local SLIDE_MIN = 1.2
+local SLIDE_END = 0.3
+local SLIDE_BRAKE = 2
 local ROLL_DECAY = 0.6
 local ROLL_EXIT = 0.25
 local ROLL_FLOOR = 0.3
@@ -175,6 +191,14 @@ end
 
 function META:IsRolling()
 	return self.roll ~= nil and not self.roll.leaving
+end
+
+function META:IsSkidding()
+	return self.skid ~= nil
+end
+
+function META:IsSliding()
+	return self.slide ~= nil
 end
 
 function META:IsPinned()
@@ -259,6 +283,7 @@ function META:Initialize()
 	self.dead = false
 	self.flat_ground_time = 0
 	self.step_hold_time = 0
+	self.air_time = 0
 	self.fly_speed_multiplier = 1
 	self.Owner.transform.RenderOffset = Vec3()
 	self:AddGlobalEvent("PhysicsUpdate")
@@ -309,7 +334,10 @@ function META:Reset(mode)
 	self.flat_ground_time = 0
 	self.step_hold_time = 0
 	self.jumping = false
+	self.air_time = 0
 	self.roll = nil
+	self.skid = nil
+	self.slide = nil
 	self.Swimming = false
 	self.ground_x = nil
 	self.ground_z = nil
@@ -363,6 +391,8 @@ do
 			self.was_grounded = false
 			self.Swimming = false
 			self.roll = nil
+			self.skid = nil
+			self.slide = nil
 			self.lunge = nil
 			body:SetCollisionEnabled(false)
 			body:SetMotionType("kinematic")
@@ -393,6 +423,8 @@ do
 			self.was_grounded = false
 			self.Swimming = false
 			self.roll = nil
+			self.skid = nil
+			self.slide = nil
 			self.lunge = nil
 			self.drive = nil
 			body:SetCollisionEnabled(false)
@@ -414,6 +446,8 @@ do
 			self.ground_body = nil
 			self.was_grounded = false
 			self.roll = nil
+			self.skid = nil
+			self.slide = nil
 			self.lunge = nil
 			self.push = nil
 			self.drive = nil
@@ -553,6 +587,38 @@ end
 local UP = Vec3(0, 1, 0)
 local DOWN = Vec3(0, -1, 0)
 local GROUND_RAY_OPTIONS = {IncludeRigidBodies = true, IgnoreKinematicBodies = false}
+
+-- a sharp turn at speed: the character keeps going the way it went while its feet brake
+function META:UpdateSkid(x, z, move, wish_speed)
+	local skid = self.skid
+	local reference = self.RollSpeed
+
+	if skid then
+		local along = x * skid.x + z * skid.z
+
+		if
+			wish_speed <= 0 or
+			along < reference * SKID_END or
+			move.x * skid.x + move.z * skid.z > SKID_REGRET
+		then
+			self.skid = nil
+		end
+
+		return
+	end
+
+	local speed = math.sqrt(x * x + z * z)
+
+	if wish_speed <= 0 or speed < reference * SKID_SPEED then return end
+
+	-- the faster it goes the less of a turn it takes
+	local fast = math.clamp((speed / reference - SKID_SPEED) / (SKID_SPRINT - SKID_SPEED), 0, 1)
+	local limit = math.lerp(fast, SKID_COS_RUN, SKID_COS_SPRINT)
+
+	if (x * move.x + z * move.z) / speed < limit then
+		self.skid = {x = x / speed, z = z / speed}
+	end
+end
 
 function META:SetBodyYaw(view)
 	local body = self.Owner.rigid_body
@@ -1108,7 +1174,7 @@ do
 		local walking = usercmd.HasButton(cmd, BUTTON.WALK)
 		local speed_multiplier = 1
 
-		if sprinting and crouching then
+		if sprinting and crouching and self.mode ~= "walk" then
 			speed_multiplier = self.SuperMultiplier
 		elseif crouching then
 			speed_multiplier = self.CrouchMultiplier
@@ -1136,6 +1202,8 @@ do
 
 			if self.Swimming then
 				self.previous_valid = false
+				self.skid = nil
+				self.slide = nil
 				self:SetCrouch(false)
 				self:UpdateCrouchTransition(dt)
 				local wish = Vec3()
@@ -1254,15 +1322,7 @@ do
 			local roll = self.roll
 			local crouch_down = usercmd.HasButton(cmd, BUTTON.CROUCH)
 
-			if
-				roll and
-				not roll.leaving and
-				roll.time >= ROLL_MIN and
-				not (
-					crouch_down and
-					grounded
-				)
-			then
+			if roll and not roll.leaving and roll.time >= ROLL_TIME then
 				roll.leaving = 0
 			end
 
@@ -1281,7 +1341,11 @@ do
 				else
 					move = flatten_direction(view:GetForward(), Vec3(0, 0, -1)) * roll.forward + flatten_direction(view:GetRight(), Vec3(1, 0, 0)) * roll.side
 					local decay = math.clamp((roll.time - ROLL_HOLD) / ROLL_DECAY, 0, 1)
-					wish_speed = math.lerp(decay * decay * (3 - 2 * decay), roll.speed, self.RollSpeed) * math.lerp(fade, ROLL_FLOOR, 1)
+					wish_speed = math.lerp(
+						fade,
+						math.max(math.min(wish_speed, roll.speed), self.RollSpeed * ROLL_FLOOR),
+						math.lerp(decay * decay * (3 - 2 * decay), roll.speed, self.RollSpeed)
+					)
 					jump_requested = false
 				end
 			elseif
@@ -1291,7 +1355,7 @@ do
 					usercmd.WasPressed(cmd, BUTTON.CROUCH) or
 					(
 						crouch_down and
-						not self.was_grounded
+						self.air_time > LANDING_AIR_TIME
 					)
 				)
 				and
@@ -1309,8 +1373,29 @@ do
 					side = side,
 					kind = classify_roll(direction, self.Owner.transform:GetRotation()),
 				}
+			elseif
+				active and
+				grounded and
+				not self.slide and
+				crouch_down and
+				(
+					usercmd.WasPressed(cmd, BUTTON.CROUCH) or
+					self.air_time > LANDING_AIR_TIME
+				)
+				and
+				wish_speed == 0
+			then
+				local speed = math.sqrt(x * x + z * z)
+
+				if speed > self.RollSpeed * SLIDE_SPEED then
+					local start = math.max(speed, self.RollSpeed * SLIDE_MIN)
+					x, z = x / speed, z / speed
+					self.slide = {x = x, z = z}
+					x, z = x * start, z * start
+				end
 			end
 
+			self.air_time = grounded and 0 or self.air_time + dt
 			MOVE.velocity:Set(x, y, z)
 			MOVE.position:Set(position.x, position.y, position.z)
 			MOVE.grounded = grounded
@@ -1370,7 +1455,38 @@ do
 				body:SetGrounded(false)
 			end
 
-			if grounded then
+			local free = grounded and
+				not driven and
+				not self.drive and
+				not self.roll and
+				not (
+					pose and
+					pose:IsStunned()
+				)
+
+			if self.slide and not (free and crouch_down) then self.slide = nil end
+
+			if self.skid and not free then self.skid = nil end
+
+			if free and not self.slide then self:UpdateSkid(x, z, move, wish_speed) end
+
+			local slide, skid = self.slide, self.skid
+
+			if slide then
+				local speed = x * slide.x + z * slide.z - self.RollSpeed * SLIDE_BRAKE * dt
+				x, z = slide.x * speed, slide.z * speed
+				wish_speed = 0
+
+				if speed <= self.RollSpeed * SLIDE_END then self.slide = nil end
+			elseif skid then
+				local along = x * skid.x + z * skid.z
+				local brake = math.min(self.RollSpeed * SKID_BRAKE * dt, along)
+				x, z = x - skid.x * brake, z - skid.z * brake
+				-- the feet give nothing against the slide, only to its side
+				local into = move.x * skid.x + move.z * skid.z
+				move:Set(move.x - skid.x * into, 0, move.z - skid.z * into)
+				wish_speed = wish_speed * SKID_TURN
+			elseif grounded then
 				local speed = math.sqrt(x * x + z * z)
 
 				if speed >= 0.0001 then
