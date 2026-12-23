@@ -322,7 +322,8 @@ function grab.Latch(grabber, victim, options)
 	local movement = victim.character_movement
 	local grabber_pose = grabber.character_pose
 
-	if movement.latch or grabber_pose.grab_latch then return end
+	-- birds, fish and other npcs that move by a motor of their own cannot be held
+	if not movement or movement.latch or grabber_pose.grab_latch then return end
 
 	local latch = setmetatable(
 		{
@@ -368,7 +369,8 @@ function grab.Get(victim)
 end
 
 function grab.IsHeld(victim)
-	return victim.character_movement.latch ~= nil
+	local movement = victim.character_movement
+	return movement ~= nil and movement.latch ~= nil
 end
 
 function grab.Detach(victim)

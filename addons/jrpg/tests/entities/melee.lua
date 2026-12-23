@@ -574,6 +574,27 @@ T.TestPhysics("crouching launches the victim, which hangs briefly at the top and
 	T(actors.GetCenter(victim).y)["~"](victim_ground, 0.1)
 end)
 
+T.TestPhysics("a victim that is no walking character, like a bird or a fish, is hit and launched but cannot be grabbed", function()
+	create_ground()
+	local attacker = create_character(Vec3(0, 0.05, 0))
+	local victim = Entity.New{
+		transform = {Position = Vec3(0, 0.5, -1.6)},
+		rigid_body = {MotionType = "dynamic", Shape = BoxShape.New(Vec3(1, 1, 1)), Friction = 1},
+		health = {Health = 1000, MaxHealth = 1000},
+	}
+	local sword = attacker.weapon_holder:Give("weapon_sword", PLAIN)
+	run(0.3)
+	sword.weapon_melee:Request("light", command(attacker, 0, BUTTON.CROUCH), true)
+	T(track_height(victim, 1, {attacker.character_pose}))[">"](1)
+	local health = victim.health:GetHealth()
+	T(health)["<"](1000)
+	run(3, {attacker.character_pose})
+	sword.weapon_melee:StartMove(movesets.Get("sword").Moves.dive_throw, true)
+	run(4, {attacker.character_pose})
+	T(sword.weapon_melee.grabbed)["=="](nil)
+	T(sword.weapon_melee:GetRunner():IsPlaying())["=="](false)
+end)
+
 T.TestPhysics("a plunge from the air dives to the ground and strikes around the landing", function()
 	create_ground()
 	local attacker = create_character(Vec3(0, 3, 0))

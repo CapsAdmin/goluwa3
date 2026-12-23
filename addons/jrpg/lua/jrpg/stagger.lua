@@ -177,7 +177,7 @@ event.AddListener("HealthDamaged", "jrpg_stagger", function(victim, amount, max_
 
 	info.Staggered = true
 
-	if victim.character_movement and grab.IsHeld(victim) then
+	if grab.IsHeld(victim) then
 		stagger.Hold(victim, attacker, hitstop, info.Direction)
 		return
 	end

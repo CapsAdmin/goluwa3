@@ -264,9 +264,10 @@ function META:Hit(hit, forward)
 
 	for _, victim_hit in ipairs(hits) do
 		local victim = victim_hit.victim
+		local movement = victim:IsValid() and victim.character_movement
 
 		if victim:IsValid() then
-			victim.character_movement:IgnoreImpacts()
+			if movement then movement:IgnoreImpacts() end
 
 			if not victim_hit.block then
 				if #weapon.Attributes == 0 then
@@ -303,11 +304,17 @@ function META:Hit(hit, forward)
 			local velocity = Vec3(-forward.z, 0, forward.x) * knock.x + Vec3(0, knock.y, 0) + forward * push
 
 			if not (ragdoll and ragdoll:AddKnock(velocity)) then
-				victim.character_movement:Push(velocity)
+				local body = victim.rigid_body
+
+				if movement then
+					movement:Push(velocity)
+				elseif body and body:IsDynamic() then
+					body:SetVelocity(body:GetVelocity() + velocity)
+				end
 			end
 		end
 
-		if hit.Hang and alive then victim.character_movement:Hang(hit.Hang) end
+		if hit.Hang and alive and movement then movement:Hang(hit.Hang) end
 	end
 end
 
