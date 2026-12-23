@@ -7,6 +7,7 @@ local ribbons = import("goluwa/render3d/vfx/blade_ribbons.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local raycast = import("goluwa/render3d/core/raycast.lua")
 local actors = import("lua/actors.lua")
+local impacts = import("lua/impacts.lua")
 local screen_shake = import("lua/screen_shake.lua")
 local sounds = import("lua/sounds.lua")
 local blade_sounds = import("lua/jrpg/blade_sounds.lua")
@@ -21,6 +22,8 @@ local GROUND_REACH = 6
 local CHARGE_SOUND_TIME = 0.6
 local CHARGE_TIME = 0.5
 local HEAVY = 1.35
+-- how hard a slam of size 1 strikes the ground, on the scale of impacts.GetStrength
+local SLAM_STRENGTH = 3
 blade_effects.Names = {
 	"trail",
 	"hit",
@@ -284,7 +287,6 @@ function blade_effects.PlayMove(effect, look, holder, tip)
 
 	local p = blade_effects.GetParams(look, actors.GetForward(holder), position, center, feet)
 	p.size = look.Size * (effect.Size or 1)
-	p.crack_size = p.size * 1.5
 	p.duration = effect.Time
 
 	if effect[2] == "charge" then
@@ -306,6 +308,10 @@ function blade_effects.PlayMove(effect, look, holder, tip)
 		p.strength = p.size
 		p.wide = own.Spread
 		clips.Play("jrpg_" .. look.Clips[own.Clip], p)
+	end
+
+	if effect[2] == "slam" then
+		impacts.FireBlast(holder, position, SLAM_STRENGTH * p.size)
 	end
 
 	return clips.Play("jrpg_blade_" .. effect[2], p)

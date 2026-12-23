@@ -278,7 +278,6 @@ local LAYERS = {
 		steel{Pitch = 0.72, Gain = -5},
 		recording("woosh/3", {Pitch = 0.75, Start = 0.43, Gain = -7}),
 		{Texture = "ground", Gain = -5},
-		{Paths = {"ambient/levels/outland/ol01_rock_crash.wav"}, Gain = -4},
 	},
 	finish = {
 		recording("impact/1", {Pitch = 0.75}),

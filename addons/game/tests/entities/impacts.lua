@@ -192,3 +192,36 @@ T.TestPhysics("a prosthetic foot fires a second impact with the metal surface on
 	character:Remove()
 	ground:Remove()
 end)
+
+T.TestPhysics("a slam strikes the ground under it, not the character lying there, and says what it is made of", function()
+	local impacts = import("lua/impacts.lua")
+	local fired = {}
+
+	event.AddListener("Impact", "impacts_test", function(info)
+		fired[#fired + 1] = info
+	end)
+
+	for i, surface in ipairs{"concrete", "dirt"} do
+		local x = i * 20
+		local ground = Entity.New{
+			transform = {Position = Vec3(x, -0.5, 0), Scale = Vec3(10, 1, 10)},
+			rigid_body = {MotionType = "static", SurfaceType = surface, Shape = BoxShape.New(Vec3(1, 1, 1))},
+		}
+		local victim = Entity.New{
+			transform = {Position = Vec3(x, 0.1, 0)},
+			rigid_body = {MotionType = "static", Shape = BoxShape.New(Vec3(1, 0.2, 1))},
+		}
+		victim.ragdoll_part = {}
+		impacts.FireBlast(NULL, Vec3(x, 0, 0), 3)
+		T(#fired)["=="](i)
+		T(fired[i].Kind)["=="]("blast")
+		T(fired[i].Surface)["=="](surface)
+		T(fired[i].Other)["=="](ground)
+		T(fired[i].Strength)["=="](3)
+		victim.ragdoll_part = nil
+		victim:Remove()
+		ground:Remove()
+	end
+
+	event.RemoveListener("Impact", "impacts_test")
+end)

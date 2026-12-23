@@ -1,3 +1,4 @@
+local Vec3 = import("goluwa/structs/vec3.lua")
 local event = import("goluwa/event.lua")
 local physics = import("goluwa/physics.lua")
 local system = import("goluwa/system.lua")
@@ -33,7 +34,7 @@ function impacts.GetSurface(hit)
 		"default"
 end
 
--- Kind is what strikes: "foot", "bullet" (weapon_effects.lua) or "blunt", which is any body
+-- Kind is what strikes: "foot", "bullet" and "strike" (weapon_effects.lua), "blast" or "blunt", which is any body
 function impacts.Fire(kind, entity, part, hit, speed, mass, size, other_hit)
 	local surface, material = impacts.GetSurface(hit)
 	event.Call(
@@ -79,6 +80,34 @@ function impacts.FireFootstep(character, part, hit, speed)
 				Normal = hit.normal,
 				Speed = speed,
 				Mass = character.rigid_body:GetMass(),
+			}
+		)
+	end
+end
+
+do
+	local UP, DOWN = Vec3(0, 1, 0), Vec3(0, -1, 0)
+	local LIFT = 0.3
+	local REACH = 1
+	local TRACE_OPTIONS = {IgnoreRigidBodies = false, IgnoreKinematicBodies = false}
+
+	local function is_ground(entity)
+		return not entity.character_movement and not entity.ragdoll_part
+	end
+
+	-- a blow of a character that breaks the ground at position, seen by whoever calls it
+	function impacts.FireBlast(character, position, strength)
+		local hit = physics.RayCast(position + UP * LIFT, DOWN, REACH, character, is_ground, TRACE_OPTIONS)
+		event.Call(
+			"Impact",
+			{
+				Kind = "blast",
+				Strength = strength,
+				Entity = character,
+				Other = hit and hit.entity or NULL,
+				Surface = hit and impacts.GetSurface(hit) or "default",
+				Position = position,
+				Normal = hit and hit.normal or UP,
 			}
 		)
 	end
