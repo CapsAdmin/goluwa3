@@ -187,6 +187,9 @@ particle_emitter.gpu = {
 	{"Shader", "glow", nil, "Look"},
 	{"ShaderParams", nil, nil, "Look"},
 	{"RatePerMeter", 0, ranged(0, 10000), "Emission"},
+	-- the part of the path at either end over which what RatePerMeter leaves gets thinner, the last end being where the
+	-- emitter is now
+	{"PathTaper", 0, ranged(0, 0.5), "Look"},
 	{"FlipbookFps", 0, ranged(0, 120), "Look"},
 	{"FlipbookRandomStart", false, boolean, "Look"},
 	{"Sequence", 0, range_value(0, 4096), "Look", "range"},
@@ -472,6 +475,7 @@ function particle_emitter.Add(emitter, backend)
 		previous = Vec3(),
 		moved = 0,
 		path_carry = 0,
+		path = 0,
 		axis = Vec3(0, 1, 0),
 		velocity = Vec3(),
 	}

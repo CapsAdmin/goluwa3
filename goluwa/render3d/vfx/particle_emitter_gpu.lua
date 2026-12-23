@@ -258,6 +258,11 @@ gpu.base_declarations = glsl_common.GetNoiseGLSL() .. "#define GPU_EMITTER_COUNT
 			return emitter_curve_color(p.user.y, f, emitter_random_a(e, index, p).z);
 		}
 
+		float emitter_path_scale(emitters_t e, Particle p) {
+			float along = float(p.spare >> 16u) * 0.01;
+			return sin(1.5707963 * clamp(min(along, e.path_end - along) / max(e.path_end * e.path_taper, 1e-4), 0.0, 1.0));
+		}
+
 		float3 get_random_unit_vector(float2 r) {
 			float z = r.x * 2.0 - 1.0;
 			float phi = 6.2831853 * r.y;
@@ -330,6 +335,9 @@ gpu.system = particles.Register{
 				{"stretch", "float"},
 				{"length_start", "float"},
 				{"length_end", "float"},
+				{"path_taper", "float"},
+				{"path_start", "float"},
+				{"path_end", "float"},
 				{"swirl", "float"},
 				{"min_speed", "float"},
 				{"flip_random", "float"},
@@ -428,8 +436,11 @@ gpu.system = particles.Register{
 			entry.cursor = range.cursor
 			local spawn_count, burst_count = particle_emitter.Step(emitter, dt)
 			entry.path = 0
+			entry.path_taper = emitter.PathTaper
+			entry.path_start = state.path
 
 			if following and emitter.Playing then
+				state.path = state.path + state.moved
 				state.path_carry = state.path_carry + emitter.RatePerMeter * state.moved
 				local whole = math.floor(state.path_carry)
 				state.path_carry = state.path_carry - whole
@@ -440,6 +451,7 @@ gpu.system = particles.Register{
 				end
 			end
 
+			entry.path_end = state.path
 			entry.spawn_count = spawn_count
 			entry.burst_count = burst_count
 			entry.uid = range.uid
@@ -585,6 +597,16 @@ gpu.system = particles.Register{
 		if (e.orientation == 1) p.spare |= 4u;
 
 		if (e.alpha_from_color != 0) p.spare |= 8u;
+
+		// where it is on the path, in centimeters
+		if (e.path_taper > 0.0) {
+			p.spare |= min(uint(lerp(e.path_start, e.path_end, fraction) * 100.0), 65535u) << 16u;
+			float scale = emitter_path_scale(e, p);
+			p.width *= scale;
+
+			if (has_length) p.sprite.x *= scale;
+		}
+
 		emitter_shader_spawn(e, index, generation, p);
 	]],
 	update = [[
@@ -602,6 +624,13 @@ gpu.system = particles.Register{
 		p.width = emitter_curve_size(slot, t, random_a.y) * p.sprite.w;
 
 		if ((p.spare & 16u) != 0u) p.sprite.x = lerp(e.length_start, e.length_end, t);
+
+		if (e.path_taper > 0.0) {
+			float scale = emitter_path_scale(e, p);
+			p.width *= scale;
+
+			if ((p.spare & 16u) != 0u) p.sprite.x *= scale;
+		}
 
 		if (p.sprite.y > 0.0 && (e.spin_min != 0.0 || e.spin_max != 0.0)) {
 			p.sprite.x += lerp(e.spin_min, e.spin_max, random_a.x) * dt;
