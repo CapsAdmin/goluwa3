@@ -24,6 +24,7 @@ local Job = ffi.typeof([[struct {
 	uint32_t count;
 	uint32_t group_start;
 	uint32_t first;
+	float snap;
 }]])
 local JobPtr = ffi.typeof("$ *", Job)
 local uint64_ptr = ffi.typeof("uint64_t *")
@@ -122,6 +123,7 @@ local skinning_pipeline = pipeline_registry.Register{
 				uint count;
 				uint group_start;
 				uint first;
+				float snap;
 			};
 			[vk::binding(0, 0)] StructuredBuffer<SkinJob, ScalarDataLayout> jobs;
 
@@ -187,6 +189,9 @@ local skinning_pipeline = pipeline_registry.Register{
 				}
 
 				position = mul(float4(position, 1.0), m);
+
+				if (job.snap > 0.0) position = round(position / job.snap) * job.snap;
+
 				float3 previous = job.first != 0u ? position : skin_destination_position(destination, i);
 				SkinPrevious previous_positions = SkinPrevious(packUint2x32(job.previous));
 				previous_positions.v[i * 3u] = previous.x;
@@ -194,6 +199,10 @@ local skinning_pipeline = pipeline_registry.Register{
 				previous_positions.v[i * 3u + 2u] = previous.z;
 				normal = normalize(mul(normal, float3x3(m)) + 1e-20);
 				tangent = normalize(mul(tangent, float3x3(m)) + 1e-20);
+
+				// lit in facets as well
+				if (job.snap > 0.0) normal = normalize(lerp(normal, normalize(round(normal * 1.5)), min(job.snap * 12.0, 1.0)) + 1e-20);
+
 				skin_destination_set_position(destination, i, position);
 				skin_destination_set_normal(destination, i, normal);
 				skin_destination_set_tangent(destination, i, float4(tangent, skin_destination_tangent(destination, i).w));
@@ -451,6 +460,7 @@ function skinning.Dispatch(cmd)
 				job.count = skinned.count
 				job.group_start = groups
 				job.first = skinned.skinned_once and 0 or 1
+				job.snap = rig.snap
 				skinned.skinned_once = true
 				groups = groups + math.ceil(skinned.count / LOCAL_SIZE)
 				jobs = jobs + 1

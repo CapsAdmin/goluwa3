@@ -38,6 +38,7 @@ function Rig.New(skeleton, parts)
 	self.dirty = true
 	self.needs_skin = false
 	self.removed = false
+	self.snap = 0
 
 	for i, name in ipairs(skeleton.BoneNames) do
 		self.bone_indices[name:lower()] = i - 1

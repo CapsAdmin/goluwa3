@@ -669,6 +669,19 @@ function Animator:Refresh()
 	self.Owner.visual:NotifyGeometryChanged()
 end
 
+-- puts the skinned vertices on a grid with cells of this many meters, 0 for none. It is skinned again by this, held or not
+function Animator:SetSnap(size)
+	local rig = self.rig
+
+	if not rig or size == 0 and rig.snap == 0 then return end
+
+	rig.snap = size
+	skinning.Queue(rig)
+	self.settle = 1
+	self.skin_version = (self.skin_version or 0) + 1
+	self.Owner.visual:NotifyGeometryChanged()
+end
+
 function Animator:OnFirstCreated()
 	event.AddListener("LateUpdate", "animator_cloth", function()
 		for _, animator in ipairs(Animator.Instances) do

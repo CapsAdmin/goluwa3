@@ -136,6 +136,32 @@ T.Test3D("skinning keeps the positions of the skin before beside the skinned cop
 	entity:Remove()
 end)
 
+T.Test3D("snapped vertices are on a grid, also while the rig is held, and go back", function(draw)
+	local skeleton = create_skeleton()
+	local entity, primitive = create_animated_entity(skeleton)
+	local animator = entity:AddComponent("animator")
+	animator:Bind(skeleton)
+	animator:SetSequence("swing")
+	animator:SetPlaying(false)
+	animator:SetTime(0.25)
+	animator:Animate(0)
+	animator:GetRig():SetHeld(true)
+
+	local function get_x()
+		draw()
+		render.GetDevice():WaitIdle()
+		return ffi.cast("float*", primitive:GetPolygon3D().mesh.vertex_buffer:GetBuffer():Map())[X]
+	end
+
+	local x = get_x()
+	animator:SetSnap(0.3)
+	T(get_x())["~"](math.floor(x / 0.3 + 0.5) * 0.3, 1e-4)
+	animator:SetSnap(0)
+	T(get_x())["=="](x)
+	animator:Unbind()
+	entity:Remove()
+end)
+
 T.Test3D("a skinned primitive has velocity while its pose changes and none once it rests", function(draw)
 	local render3d = import("goluwa/render3d/render3d.lua")
 	local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
