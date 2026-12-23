@@ -425,6 +425,167 @@ function META:Bubbles(options)
 	end)
 end
 
+-- people who sing "aah" together: Singers to each of the Notes (Hz), who start, waver and drift on their own. Attack and
+-- Release in seconds, Breath (0 to 1) is how much of the tone is air: overtones that are bands of noise around where they would be, the higher the
+-- wider, instead of locked to the note like those of a sawtooth. Bright is how much of the high end is left
+do
+	local MAX_HARMONICS = 48
+	local TOP = 9000
+	-- frequency, width and level of what the throat lets through, for a low and for a high voice
+	local LOW_VOICE = {{640, 140, 1}, {1080, 170, 0.5}, {2450, 320, 0.2}, {3300, 500, 0.14}}
+	local HIGH_VOICE = {{820, 170, 1}, {1220, 200, 0.45}, {2850, 380, 0.18}, {3800, 600, 0.12}}
+
+	local function get_throat(f, formants, scale)
+		local sum = 0.05
+
+		for i = 1, 4 do
+			local formant = formants[i]
+			local d = (f - formant[1] * scale) / (formant[2] * 1.6)
+			sum = sum + formant[3] / (1 + d * d)
+		end
+
+		return sum
+	end
+
+	function META:Choir(options)
+		local random = self.random
+		local attack, release = options.Attack or 0.25, options.Release or 0.6
+		local breath, bright = options.Breath or 0.3, options.Bright or 1
+		local STEP = 64
+		local levels = float_array(MAX_HARMONICS + 1)
+		local steady_x, steady_y = float_array(MAX_HARMONICS + 1), float_array(MAX_HARMONICS + 1)
+		local loose_x, loose_y = float_array(MAX_HARMONICS + 1), float_array(MAX_HARMONICS + 1)
+		local target_x, target_y = float_array(MAX_HARMONICS + 1), float_array(MAX_HARMONICS + 1)
+		local level_x, level_y = float_array(MAX_HARMONICS + 1), float_array(MAX_HARMONICS + 1)
+
+		self:AddLayer(options, options.Time, function(left, right, frames)
+			for _, note in ipairs(options.Notes) do
+				local formants = note < 260 and LOW_VOICE or HIGH_VOICE
+
+				for _ = 1, options.Singers or 5 do
+					local base = note * 2 ^ (self:Random(-6, 6) / 1200)
+					-- who sings higher than the vowel sits opens the mouth until it sits there again
+					local scale = self:Random(0.93, 1.08) * math.max(1, base / formants[1][1])
+					local count = math.min(math.floor(TOP / base), MAX_HARMONICS)
+					local start = math.floor(self:Random(0, attack * 0.5) * RATE)
+					local length = frames - start - math.floor(self:Random(0, release * 0.3) * RATE)
+					local rate, depth = self:Random(4.7, 6), self:Random(0.002, 0.0045)
+					local phase, vibrato = self:Random(0, 6.28), self:Random(0, 6.28)
+					local drift, wander, swell = 0, 0, 1
+					local gain_left, gain_right = pan_gains(self:Random(-0.8, 0.8))
+					local tilt = 1.15 / bright
+					local f, amplitude = base, 0
+
+					for h = 1, count do
+						local at = self:Random(0, 6.28)
+						local air = math.min(breath * (0.1 + 0.35 * (h - 1)), 1)
+						steady_x[h], steady_y[h] = math.cos(at) * math.sqrt(1 - air), math.sin(at) * math.sqrt(1 - air)
+						loose_x[h], loose_y[h] = 0, 0
+						level_x[h], level_y[h] = 0, 0
+					end
+
+					for i = 0, length - 1 do
+						tick()
+
+						if i % STEP == 0 then
+							local t = i / RATE
+							wander = wander + noise(random) * 0.0004 - wander * 0.02
+							drift = drift + (wander - drift) * 0.1
+							-- a voice settles on its note before it starts to waver
+							local waver = math.min(math.max(t - 0.25, 0) / 0.5, 1)
+							f = base * (
+									1 + drift + depth * waver * math.sin(vibrato + rate * 6.2831853 * t) - 0.013 * math.exp(-t * 14)
+								)
+							swell = swell + (0.85 + noise(random) * 0.5 - swell) * 0.01
+							local rise = math.min(t / attack, 1)
+							local fall = math.min((length - i) / RATE / release, 1)
+							amplitude = rise * rise * (3 - 2 * rise) * fall * fall * (3 - 2 * fall) * swell
+							local power = 0
+
+							for h = 1, count do
+								local level = get_throat(f * h, formants, scale) * h ^ -tilt
+								levels[h] = level
+								power = power + level * level
+							end
+
+							-- the vowel colors a note but does not make it louder than the others
+							power = math.sqrt(2 / power)
+
+							for h = 1, count do
+								local level = levels[h] * power
+								local keep = math.exp(-6.2831853 * f * h * 0.008 * STEP / RATE)
+								local air = math.min(breath * (0.1 + 0.35 * (h - 1)), 1)
+								local push = math.sqrt((1 - keep * keep) * 1.5 * air)
+								loose_x[h] = loose_x[h] * keep + noise(random) * push
+								loose_y[h] = loose_y[h] * keep + noise(random) * push
+								target_x[h] = (steady_x[h] + loose_x[h]) * level
+								target_y[h] = (steady_y[h] + loose_y[h]) * level
+							end
+						end
+
+						phase = (phase + 6.2831853 * f / RATE) % 6.2831853
+						local c, s = math.cos(phase), math.sin(phase)
+						local x, y = 1, 0
+						local value = 0
+
+						for h = 1, count do
+							local nx = x * c - y * s
+							y = x * s + y * c
+							x = nx
+							level_x[h] = level_x[h] + (target_x[h] - level_x[h]) * 0.02
+							level_y[h] = level_y[h] + (target_y[h] - level_y[h]) * 0.02
+							value = value + x * level_x[h] + y * level_y[h]
+						end
+
+						value = value * amplitude
+						left[start + i] = left[start + i] + value * gain_left
+						right[start + i] = right[start + i] + value * gain_right
+					end
+				end
+			end
+		end)
+	end
+end
+
+-- Bands = {{Frequency, Gain (dB), Q}, ...}, a band without a Q is a shelf: everything above it
+function META:Equalize(bands)
+	for _, band in ipairs(bands) do
+		local w = 2 * PI * band[1] / RATE
+		local a = 10 ^ (band[2] / 40)
+		local c, alpha = math.cos(w), math.sin(w) / (2 * (band[3] or 0.707))
+		local b0, b1, b2, a0, a1, a2
+
+		if band[3] then
+			b0, b1, b2 = 1 + alpha * a, -2 * c, 1 - alpha * a
+			a0, a1, a2 = 1 + alpha / a, -2 * c, 1 - alpha / a
+		else
+			local k = 2 * math.sqrt(a) * alpha
+			b0 = a * ((a + 1) + (a - 1) * c + k)
+			b1 = -2 * a * ((a - 1) + (a + 1) * c)
+			b2 = a * ((a + 1) + (a - 1) * c - k)
+			a0 = (a + 1) - (a - 1) * c + k
+			a1 = 2 * ((a - 1) - (a + 1) * c)
+			a2 = (a + 1) - (a - 1) * c - k
+		end
+
+		b0, b1, b2, a1, a2 = b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0
+
+		for side = 1, 2 do
+			local data = side == 1 and self.left or self.right
+			local z1, z2 = 0, 0
+
+			for i = 0, self.frames - 1 do
+				tick()
+				local x = data[i]
+				local y = b0 * x + z1
+				z1 = b1 * x - a1 * y + z2
+				z2 = b2 * x - a2 * y
+				data[i] = y
+			end
+		end
+	end
+end
+
 -- a short echo of itself that feeds back and slides, From, Through and To in ms: the hollow edge of something charged
 function META:Comb(options)
 	local size = 4096
