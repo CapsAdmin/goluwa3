@@ -15,6 +15,8 @@ local ribbons = {}
 ribbons.MAX_RIBBONS = 96
 ribbons.MAX_SAMPLES = 48
 ribbons.SUBDIVISIONS = 8
+-- between the hilt and the tip: they move in different directions, which shears what is drawn on a quad that spans both
+ribbons.ROWS = 8
 ribbons.DEFAULTS = {
 	Color = {0.5, 0.8, 1},
 	EndColor = false,
@@ -333,6 +335,8 @@ local common_glsl = [[
 	struct RibbonHeader {
 		float3 color;
 		float strength;
+	static const int RIBBON_ROWS = ]] .. ribbons.ROWS .. [[;
+	static const int RIBBON_ROW_VERTICES = ((RIBBON_MAX_SAMPLES - 1) * RIBBON_SUBDIVISIONS + 1) * 2;
 		float3 end_color;
 		float life;
 		float3 core_color;
@@ -396,7 +400,18 @@ local vertex_glsl = common_glsl .. [[
 
 		if (header.live == 0) return;
 
-		float s = min(float(vertex_id >> 1) / float(RIBBON_SUBDIVISIONS), float(header.count - 1));
+		// one strip a row, joined by two vertices that repeat the last of a row and the first of the next
+		int row = vertex_id / (RIBBON_ROW_VERTICES + 2);
+		int corner = vertex_id % (RIBBON_ROW_VERTICES + 2);
+
+		if (corner == RIBBON_ROW_VERTICES) corner--;
+
+		if (corner > RIBBON_ROW_VERTICES) {
+			row++;
+			corner = 0;
+		}
+
+		float s = min(float(corner >> 1) / float(RIBBON_SUBDIVISIONS), float(header.count - 1));
 		int j = min(int(floor(s)), header.count - 2);
 		float u = s - float(j);
 		RibbonSample s0 = ribbon_sample(slot, header, j - 1);
@@ -407,7 +422,7 @@ local vertex_glsl = common_glsl .. [[
 		float3 base = ribbon_curve(s0.base - center, s1.base - center, s2.base - center, s3.base - center, u);
 		float3 tip = ribbon_curve(s0.tip - center, s1.tip - center, s2.tip - center, s3.tip - center, u);
 		// a little wider than the blade, so the band along its tip has room to glow
-		float across = lerp(-0.04, 1.10, float(vertex_id & 1));
+		float across = lerp(-0.04, 1.10, float(row + (corner & 1)) / float(RIBBON_ROWS));
 		float3 offset = lerp(base, tip, across);
 		float reach = length(offset);
 		float since = max(ribbon_draw.time - header.start, 0.0);
@@ -426,7 +441,12 @@ function ribbons.Draw(pipeline, cmd)
 	if not pipeline or not current_buffer then return end
 
 	pipeline:UploadConstants()
-	cmd:Draw(((ribbons.MAX_SAMPLES - 1) * ribbons.SUBDIVISIONS + 1) * 2, high_water, 0, 0)
+	cmd:Draw(
+		(((ribbons.MAX_SAMPLES - 1) * ribbons.SUBDIVISIONS + 1) * 2 + 2) * ribbons.ROWS - 2,
+		high_water,
+		0,
+		0
+	)
 end
 
 function ribbons.BuildPasses()
