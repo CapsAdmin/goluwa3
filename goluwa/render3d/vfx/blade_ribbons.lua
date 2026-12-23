@@ -34,6 +34,8 @@ ribbons.DEFAULTS = {
 	-- how much of the tail is torn up by noise, and how long the noise is along the swing
 	Erosion = 0.7,
 	Grain = 1.3,
+	-- 0 is light, 1 is fire: strands that curl apart and rise, CoreColor where they are hottest and EndColor where they cool
+	Flame = 0,
 	-- the part of its length the bands take to grow out of a point at the oldest end
 	Taper = 0.6,
 	-- the part of its life the newest end takes to come up, for a sweep drawn at once
@@ -66,6 +68,7 @@ local Header = ffi.typeof([[struct {
 	float head_fade;
 	float exposure_compensation;
 	float taper;
+	float flame;
 	float length;
 	int32_t count;
 	int32_t head;
@@ -131,6 +134,7 @@ function ribbons.Acquire(config)
 	header.head_fade = get(config, "Head")
 	header.exposure_compensation = get(config, "ExposureCompensation")
 	header.taper = get(config, "Taper")
+	header.flame = get(config, "Flame")
 	header.length = 1
 	header.count = math.min(get(config, "Samples"), ribbons.MAX_SAMPLES)
 	header.head = 0
@@ -331,12 +335,12 @@ local draw_block = {
 local common_glsl = [[
 	static const int RIBBON_MAX_SAMPLES = ]] .. ribbons.MAX_SAMPLES .. [[;
 	static const int RIBBON_SUBDIVISIONS = ]] .. ribbons.SUBDIVISIONS .. [[;
+	static const int RIBBON_ROWS = ]] .. ribbons.ROWS .. [[;
+	static const int RIBBON_ROW_VERTICES = ((RIBBON_MAX_SAMPLES - 1) * RIBBON_SUBDIVISIONS + 1) * 2;
 
 	struct RibbonHeader {
 		float3 color;
 		float strength;
-	static const int RIBBON_ROWS = ]] .. ribbons.ROWS .. [[;
-	static const int RIBBON_ROW_VERTICES = ((RIBBON_MAX_SAMPLES - 1) * RIBBON_SUBDIVISIONS + 1) * 2;
 		float3 end_color;
 		float life;
 		float3 core_color;
@@ -355,6 +359,7 @@ local common_glsl = [[
 		float head_fade;
 		float exposure_compensation;
 		float taper;
+		float flame;
 		float length;
 		int count;
 		int head;
@@ -428,6 +433,8 @@ local vertex_glsl = common_glsl .. [[
 		float since = max(ribbon_draw.time - header.start, 0.0);
 		offset += reach > 1e-3 ? offset / reach * header.spread * since : float3(0.0);
 		float3 world = center + offset + header.velocity * since;
+		float sample_age = saturate((ribbon_draw.time - lerp(s1.time, s2.time, u)) / header.life);
+		world.y += header.flame * sample_age * sample_age * header.life * 0.9;
 		out_position = world;
 		out_strip = float4(across, (ribbon_draw.time - lerp(s1.time, s2.time, u)) / header.life, lerp(s1.distance, s2.distance, u), lerp(s1.intensity, s2.intensity, u));
 		float4 clip = mul(float4(world, 1.0), mul(ribbon_draw.view, ribbon_draw.projection));
@@ -547,6 +554,35 @@ function ribbons.BuildPasses()
 						light += deep * head * (0.3 + hair) * header.sheet * 2.0;
 						light *= header.strength * in_strip.w * rise * grown;
 
+						float hidden = 0.0;
+
+						if (header.flame > 0.0) {
+							float run = ribbon_draw.time * 1.7;
+							// strands that run along the swing and curl apart as they get older
+							float2 flow = float2(along * header.grain * 0.45 - run * 0.4 + header.seed, across * 7.5 + header.seed * 3.1);
+							float2 warp = float2(ribbon_noise(flow * 0.9 + 5.0), ribbon_noise(flow * 0.9 + 31.0)) - 0.5;
+							flow += warp * float2(0.6, 1.8 + age * 3.0);
+							float2 rough = float2(ribbon_noise(flow * float2(2.2, 1.6) + 71.0), ribbon_noise(flow * float2(4.0, 3.0) + 83.0)) - 0.5;
+							flow.y += rough.x * 0.9 + rough.y * 0.35;
+							float wide = 1.0 - abs(ribbon_noise(flow) * 2.0 - 1.0);
+							float fine = 1.0 - abs(ribbon_noise(flow * float2(1.9, 2.7) + warp * 1.5 + 13.0) * 2.0 - 1.0);
+							float lumps = smoothstep(0.25, 0.75, ribbon_noise(float2(along * header.grain * 2.2 + 91.0, across * 4.0 - run)));
+							// where the noise is flat a ridge would be a blob
+							float strands = pow(wide, 9.0) * pow(1.0 - abs(ribbon_noise(flow * float2(0.7, 1.6) + 57.0) - 0.5), 3.0) * (0.2 + 0.8 * lumps) + pow(fine, 7.0) * 0.5 * (1.0 - lumps * 0.5);
+							float haze = ribbon_noise(flow * 1.3 + 47.0);
+							haze = haze * haze * haze * (0.04 + 0.4 * lumps);
+							float place = smoothstep(0.3 + warp.x * 0.5, 1.0, across) * (1.0 - smoothstep(0.9, 1.08, across + warp.y * 0.2));
+							float edge_line = exp(-abs(across - 0.96 - warp.y * 0.1 * (0.3 + age)) * lerp(26.0, 60.0, age)) * pow(left, 1.5);
+							float torn_away = smoothstep(age * 1.1 - 0.25, age * 1.1 + 0.25, haze * 1.2 + strands * 0.5 + 0.3 * (1.0 - age));
+							float body = ((strands + haze) * place * torn_away + edge_line * 0.9) * pow(left, 1.3);
+							body *= smoothstep(0.02, 0.2, body);
+							body /= 1.0 + body * 0.45;
+							float3 fire = lerp(header.end_color * 0.7, header.color, smoothstep(0.05, 0.45, body));
+							fire = lerp(fire, header.core_color * 2.4, smoothstep(0.4, 1.1, body)) * body;
+							light = lerp(light, fire * header.strength * in_strip.w * grown, header.flame);
+							hidden = header.flame * saturate(body * 1.2) * saturate(in_strip.w * grown) * 0.6;
+						}
+
 						int2 texel = int2(frag_position.xy);
 						float transmittance = moments_transmittance(
 							fetch_texel(TEXTURE(ribbon_draw.b0_tex), texel, 0).r,
@@ -554,9 +590,10 @@ function ribbons.BuildPasses()
 							moments_warp_depth(distance(in_position, ribbon_draw.camera_position), moments_depth_warp(ribbon_draw.depth_range, ribbon_draw.depth_limits))
 						);
 						float3 emission = min(light * EMISSIVE_REFERENCE_LUMINANCE, float3(EMISSIVE_MAX_LUMINANCE)) * get_pre_exposure() * effect_exposure_gain(ribbon_draw.pre_exposure_tex, header.exposure_compensation);
-						float coverage = saturate(dot(light, float3(0.3333)) * 2.0);
+						float coverage = max(saturate(dot(light, float3(0.3333)) * 2.0), hidden);
 						set_motion(float4(in_motion * coverage, coverage, 0.0) * transmittance);
 						set_additive(float4(min(emission, float3(65504.0)), 0.0) * transmittance);
+						set_modulate(float4(float3(1.0 - hidden * transmittance), 1.0));
 					}
 				]],
 			},
