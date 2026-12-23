@@ -26,6 +26,8 @@ blade_effects.Names = {
 	"hit",
 	"slam",
 	"slam_steel",
+	"finish_steel",
+	"pierce_steel",
 	"crescent",
 	"spin",
 	"pierce",
@@ -34,6 +36,17 @@ blade_effects.Names = {
 	"rise",
 	"finish",
 	"draw",
+}
+-- the moves that throw something out: sparks of steel, or what the element is made of
+local OWN = {
+	finish = {Clip = "Finish", Spread = 130},
+	pierce = {Clip = "Pierce", Forward = true, Spread = 14},
+	slam = {Clip = "Slam", Spread = 80},
+}
+blade_effects.SteelClips = {
+	Finish = "blade_finish_steel",
+	Pierce = "blade_pierce_steel",
+	Slam = "blade_slam_steel",
 }
 blade_effects.MoveNames = {"crescent", "spin", "pierce", "charge", "dash", "rise", "slam", "finish"}
 
@@ -229,7 +242,7 @@ function blade_effects.GetGround(position, holder)
 	return hit and hit.position or nil
 end
 
--- look = {Color, EndColor, Size, Slam, Volume, Pitch}: how the weapon that does it looks and sounds
+-- look = {Clips, Color, EndColor, Size, Volume, Pitch}: how the weapon that does it looks and sounds
 function blade_effects.GetParams(look, forward, position, center, feet)
 	local flat = Vec3(forward.x, 0, forward.z):GetNormalized()
 	return {
@@ -286,12 +299,13 @@ function blade_effects.PlayMove(effect, look, holder, tip)
 		p.cut = (p.right * cut[1] + UP * cut[2] + p.forward * cut[3]):GetNormalized()
 	end
 
-	-- what is thrown up: sparks of steel, or what the element is made of
-	if effect[2] == "slam" then
-		p.burst = UP
+	local own = OWN[effect[2]]
+
+	if own then
+		p.burst = own.Forward and p.forward or UP
 		p.strength = p.size
-		p.wide = 80
-		clips.Play("jrpg_" .. look.Slam, p)
+		p.wide = own.Spread
+		clips.Play("jrpg_" .. look.Clips[own.Clip], p)
 	end
 
 	return clips.Play("jrpg_blade_" .. effect[2], p)

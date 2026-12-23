@@ -8,7 +8,9 @@ return {
 	Clips = {
 		Blade = "tech_blade",
 		Cut = "tech_cut",
+		Finish = "tech_finish",
 		Impact = "tech_impact",
+		Pierce = "tech_pierce",
 		Projectile = "tech_projectile",
 		Slam = "tech_slam",
 		Slash = "tech_slash",

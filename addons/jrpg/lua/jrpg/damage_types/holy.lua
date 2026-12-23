@@ -8,7 +8,9 @@ return {
 	Clips = {
 		Blade = "holy_blade",
 		Cut = "holy_cut",
+		Finish = "holy_finish",
 		Impact = "holy_impact",
+		Pierce = "holy_pierce",
 		Projectile = "holy_projectile",
 		Slam = "holy_slam",
 		Slash = "holy_slash",

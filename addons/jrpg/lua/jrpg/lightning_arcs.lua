@@ -223,6 +223,43 @@ clips.RegisterScript(
 		end,
 	}
 )
+clips.RegisterScript(
+	"lightning_burst",
+	{
+		Event = function(p)
+			for _ = 1, 9 do
+				bolts.Strike(
+					p.position,
+					p.position + get_random_direction() * math.randomf(0.8, 2.2) * p.size,
+					{
+						Branches = {2, 5},
+						Brightness = {0.6, 1.1},
+						Strokes = {1, 3},
+						Width = {0.0025, 0.0045},
+					}
+				)
+			end
+		end,
+	}
+)
+clips.RegisterScript(
+	"lightning_lance",
+	{
+		Event = function(p)
+			bolts.Strike(
+				p.position - p.forward * 0.5,
+				p.position + (p.forward * 3 + get_random_direction() * 0.25) * p.size,
+				{
+					Branches = {5, 9},
+					Brightness = 1.2,
+					Rough = 0.08,
+					Strokes = {2, 4},
+					Width = 0.006,
+				}
+			)
+		end,
+	}
+)
 -- between two places on a body
 clips.RegisterScript(
 	"lightning_body",

@@ -8,7 +8,9 @@ return {
 	-- the clips it plays instead of those every element has
 	Clips = {
 		Blade = "fire_blade",
+		Finish = "fire_finish",
 		Impact = "fire_impact",
+		Pierce = "fire_pierce",
 		Projectile = "fire_projectile",
 		Slam = "fire_slam",
 		Trail = "fire_trail",

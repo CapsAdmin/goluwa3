@@ -100,6 +100,26 @@ clips.RegisterScript(
 		end,
 	}
 )
+-- out of a move of the blade: along a thrust, or to all sides
+clips.RegisterScript(
+	"dark_burst_roots",
+	{
+		Event = function(p)
+			local thrust = p.burst == p.forward
+			clips.Play(
+				"jrpg_dark_roots",
+				{
+					position = p.position,
+					way = thrust and p.forward or p.right,
+					across = UP,
+					wide = 0.18,
+					round = not thrust,
+					reach = (thrust and 11 or 7) * p.size,
+				}
+			)
+		end,
+	}
+)
 
 local function collapse(p)
 	clips.Play(

@@ -8,7 +8,9 @@ return {
 	Clips = {
 		Blade = "lightning_blade",
 		Cut = "lightning_cut",
+		Finish = "lightning_finish",
 		Impact = "lightning_impact",
+		Pierce = "lightning_pierce",
 		Projectile = "lightning_projectile",
 		Slam = "lightning_slam",
 		Slash = "lightning_slash",

@@ -20,7 +20,9 @@ return {
 	Clips = {
 		Blade = "dark_blade",
 		Cut = "dark_cut",
+		Finish = "dark_finish",
 		Impact = "dark_impact",
+		Pierce = "dark_pierce",
 		Projectile = "dark_projectile",
 		Slam = "dark_slam",
 		Slash = "dark_slash",

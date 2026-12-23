@@ -8,7 +8,9 @@ return {
 	Clips = {
 		Blade = "ice_blade",
 		Cut = "ice_cut",
+		Finish = "ice_finish",
 		Impact = "ice_impact",
+		Pierce = "ice_pierce",
 		Projectile = "ice_projectile",
 		Slam = "ice_slam",
 		Slash = "ice_slash",
