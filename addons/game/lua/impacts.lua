@@ -4,6 +4,16 @@ local system = import("goluwa/system.lua")
 local HeightmapSource = import("goluwa/terrain/heightmap_source.lua")
 local foot_surfaces = import("lua/foot_surfaces.lua")
 local impacts = {}
+-- the energy an impact of strength 1 has: a pistol round's, or that of a crate of 20 kg at 7 m/s
+local STRENGTH_ENERGY = 500
+-- kilograms that come down with a foot of a character of scale 1
+local FOOT_MASS = 8
+
+-- how hard something strikes, by the size of what its energy breaks: a walking step is about 0.25, a body that falls
+-- five metres 2
+function impacts.GetStrength(mass, speed)
+	return (0.5 * mass * speed * speed / STRENGTH_ENERGY) ^ (1 / 3)
+end
 
 function impacts.GetSurface(hit)
 	local terrain_data = hit.entity.terrain_data
@@ -23,14 +33,16 @@ function impacts.GetSurface(hit)
 		"default"
 end
 
-function impacts.Fire(entity, part, foot, hit, speed, mass, size, other_hit)
+-- Kind is what strikes: "foot", "bullet" (weapon_effects.lua) or "blunt", which is any body
+function impacts.Fire(kind, entity, part, hit, speed, mass, size, other_hit)
 	local surface, material = impacts.GetSurface(hit)
 	event.Call(
 		"Impact",
 		{
+			Kind = kind,
+			Strength = impacts.GetStrength(mass, speed),
 			Entity = entity,
 			Part = part,
-			Foot = foot,
 			Surface = surface,
 			OtherSurface = other_hit and (impacts.GetSurface(other_hit)),
 			Material = material,
@@ -49,13 +61,16 @@ function impacts.FireFootstep(character, part, hit, speed)
 
 	if ragdoll and ragdoll:HasLimp() then return end
 
-	impacts.Fire(character, part, part, hit, speed)
+	local mass = FOOT_MASS * character.transform:GetScale().y ^ 3
+	impacts.Fire("foot", character, part, hit, speed, mass)
 	local foot_surface = foot_surfaces.Get(character)[part]
 
 	if foot_surface then
 		event.Call(
 			"Impact",
 			{
+				Kind = "blunt",
+				Strength = impacts.GetStrength(mass, speed),
 				Entity = hit.entity,
 				Other = character,
 				Surface = foot_surface,
@@ -79,9 +94,9 @@ do
 		local part = entity.ragdoll_part
 
 		if part then
-			impacts.Fire(part.Character, part.Group, nil, hit, speed, mass, size, other_hit)
+			impacts.Fire("blunt", part.Character, part.Group, hit, speed, mass, size, other_hit)
 		else
-			impacts.Fire(entity, nil, nil, hit, speed, mass, size, other_hit)
+			impacts.Fire("blunt", entity, nil, hit, speed, mass, size, other_hit)
 		end
 	end
 

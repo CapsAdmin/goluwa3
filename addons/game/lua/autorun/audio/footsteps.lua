@@ -6,7 +6,7 @@ local LOUD_SPEED = 3
 local QUIET = 0.15
 
 event.AddListener("Impact", "footsteps", function(info)
-	if not info.Foot then return end
+	if info.Kind ~= "foot" then return end
 
 	-- an outfit can play sounds of its own at a step and silence the step's
 	if footsteps.Step(info.Entity) then return end

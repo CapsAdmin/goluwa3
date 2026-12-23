@@ -43,7 +43,7 @@ T.TestPhysics("a physics impact fires an Impact from each side with the surface 
 	local impacts = {}
 
 	event.AddListener("Impact", "impacts_test", function(info)
-		if not info.Foot and info.Speed > 3 then impacts[#impacts + 1] = info end
+		if info.Kind == "blunt" and info.Speed > 3 then impacts[#impacts + 1] = info end
 	end)
 
 	test_helpers.Simulate(240)
@@ -83,7 +83,7 @@ T.TestPhysics("an impact on a static body that is not world geometry sounds its 
 	end)
 
 	event.AddListener("Impact", "impacts_test", function(info)
-		if not info.Foot and info.Speed > 3 then impacts[#impacts + 1] = info end
+		if info.Kind == "blunt" and info.Speed > 3 then impacts[#impacts + 1] = info end
 	end)
 
 	test_helpers.Simulate(240)
@@ -169,10 +169,11 @@ T.TestPhysics("a prosthetic foot fires a second impact with the metal surface on
 			fired = {}
 			impacts.FireFootstep(character, part, hit, 2)
 			T(#fired)["=="](2)
-			T(fired[1].Foot)["=="](part)
+			T(fired[1].Kind)["=="]("foot")
+			T(fired[1].Part)["=="](part)
 			T(fired[1].Entity)["=="](character)
 			T(fired[1].Surface)["=="]("default")
-			T(fired[2].Foot)["=="](nil)
+			T(fired[2].Kind)["=="]("blunt")
 			T(fired[2].Entity)["=="](ground)
 			T(fired[2].Other)["=="](character)
 			T(fired[2].Surface)["=="]("metal")

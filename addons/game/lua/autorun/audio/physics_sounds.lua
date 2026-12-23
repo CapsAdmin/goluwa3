@@ -106,7 +106,7 @@ end
 if not CLIENT or not AUDIO then return physics_sounds end
 
 event.AddListener("Impact", "physics_impacts", function(info)
-	if info.Foot or info.Speed < MIN_SPEED then return end
+	if info.Kind ~= "blunt" or info.Speed < MIN_SPEED then return end
 
 	local now = system.GetElapsedTime()
 	local row = last_played[info.Entity]

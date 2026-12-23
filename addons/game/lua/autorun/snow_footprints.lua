@@ -4,7 +4,7 @@ local FOOT_HALF_LENGTH = 0.14
 local FOOT_HALF_WIDTH = 0.055
 
 event.AddListener("Impact", "snow_footprints", function(info)
-	if not info.Foot then return end
+	if info.Kind ~= "foot" then return end
 
 	local transform = info.Entity.transform
 	local forward = transform:GetRotation():GetForward()

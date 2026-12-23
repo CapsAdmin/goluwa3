@@ -39,7 +39,7 @@ end
 
 local function check_steps(impacts, floor, min_speed, max_speed)
 	for i, info in ipairs(impacts) do
-		T(info.Foot)["=="](info.Part)
+		T(info.Kind)["=="]("foot")
 		T(info.Surface)["=="]("default")
 		T(info.Other)["=="](floor)
 		T(math.abs(info.Position.y) < 0.01)["=="](true)
@@ -141,7 +141,7 @@ T.Test3D("eli walks with a metal impact from the prosthetic left foot on top of 
 	for _, info in ipairs(metal) do
 		T(info.Entity)["=="](floor)
 		T(info.Surface)["=="]("metal")
-		T(info.Foot)["=="](nil)
+		T(info.Kind)["=="]("blunt")
 	end
 
 	entity:Remove()
@@ -208,7 +208,7 @@ T.Test3D("a walking antlion plants all four weight bearing legs through limb ik"
 
 	for _, info in ipairs(impacts) do
 		parts[info.Part] = true
-		T(info.Foot)["=="](info.Part)
+		T(info.Kind)["=="]("foot")
 	end
 
 	T(table.count(parts))["=="](4)
