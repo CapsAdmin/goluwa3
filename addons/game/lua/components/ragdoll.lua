@@ -2240,6 +2240,22 @@ function META:GetPresentParts()
 	return self.present
 end
 
+-- where the middle of the body is drawn while it is limp or thrown, nil while it is not. The transform of a limp character
+-- hangs from its head, so a height above it says nothing about where the body lies
+function META:GetBodyPosition()
+	local entity = self.box_entity
+
+	if not entity then
+		local root = (self.global_active or not network.HasAuthority()) and self:GetPresentParts()[1]
+
+		if not root then return end
+
+		entity = root.entity
+	end
+
+	return entity.transform:GetRenderPositionRotation() or entity.transform:GetPosition()
+end
+
 function META:IsDriven(part)
 	if network.HasAuthority() then return part.dynamic or self.blend ~= nil end
 

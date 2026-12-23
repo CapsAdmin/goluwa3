@@ -288,7 +288,14 @@ function battlecam.Update(owner, eye, view_offset, aim, aim_fov, velocity, dt)
 	local CHEST = CHEST * scale
 	state.owner = owner
 	local feet_y = eye.y - view_offset.y
-	pivot:Set(eye.x, feet_y + CHEST, eye.z)
+	local dead = owner.health:IsDead()
+	local body_position = dead and owner.ragdoll and owner.ragdoll:GetBodyPosition()
+
+	if body_position then
+		pivot:CopyFrom(body_position)
+	else
+		pivot:Set(eye.x, feet_y + CHEST, eye.z)
+	end
 
 	if not state.initialized or not state.prev_enabled then
 		local back = aim:VecMul(FORWARD)
@@ -322,7 +329,8 @@ function battlecam.Update(owner, eye, view_offset, aim, aim_fov, velocity, dt)
 		state.target_pitch = 0
 	end
 
-	local target = targeting.Get()
+	-- a dead player is what the camera looks at, whatever it was locked on to
+	local target = not dead and targeting.Get() or nil
 	local desired = Vec3()
 	local look_at = Vec3()
 	local target_fov = FREE_FOV
@@ -417,9 +425,11 @@ function battlecam.Update(owner, eye, view_offset, aim, aim_fov, velocity, dt)
 		end
 
 		local distance = offset:GetLength()
-		local near = math.clamp((HEAD_FAR - distance) / (HEAD_FAR - HEAD_NEAR), 0, 1)
+		local near = dead and
+			0 or
+			math.clamp((HEAD_FAR - distance) / (HEAD_FAR - HEAD_NEAR), 0, 1)
 		near = near * near * (3 - 2 * near)
-		local walk_radius = distance * WALK_AREA * (1 - near)
+		local walk_radius = dead and 0 or distance * WALK_AREA * (1 - near)
 		local walked = look_offset:GetLength()
 
 		if walked > walk_radius then

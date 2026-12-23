@@ -9,7 +9,6 @@ local Vec2 = import("goluwa/structs/vec2.lua")
 local MARGIN_X = 48
 local MARGIN_Y = 36
 local BAR_HEIGHT = 15
-local DEATH_SIZE = 32
 local VISIBLE_TIME = 3
 local FADE_TIME = 0.5
 local tracker = progress_bar.NewTracker()
@@ -81,21 +80,6 @@ event.AddListener("DrawHUD", "health_hud", function()
 			foreground_color = text_color,
 			background_color = true,
 			alpha = alpha,
-		}
-	end
-
-	if health:IsDead() then
-		local text = "you died, left click to spawn, right click to revive here"
-		local font, weight = active:GetTextStyle("body")
-		local w, h = render2d.GetTextSize(text, font, DEATH_SIZE, weight)
-		render2d.DrawText{
-			text = text,
-			font = font,
-			weight = weight,
-			x = (screen_w - w) / 2,
-			y = (screen_h - h) / 2,
-			size = DEATH_SIZE,
-			foreground_color = text_color,
 		}
 	end
 end)
