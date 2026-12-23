@@ -20,17 +20,23 @@ function dsp.PeakingCoefficients(out, at, frequency, gain_db, q, sample_rate)
 	out[at + 3] = (1 - alpha / a) / a0
 end
 
-function dsp.ReadCubic(buffer, mask, position)
-	local index = math.floor(position)
-	local f = position - index
-	local x0 = buffer[bit.band(index - 1, mask)]
-	local x1 = buffer[bit.band(index, mask)]
-	local x2 = buffer[bit.band(index + 1, mask)]
-	local x3 = buffer[bit.band(index + 2, mask)]
+-- between x1 and x2 at f from 0 to 1
+function dsp.Cubic(x0, x1, x2, x3, f)
 	local c1 = 0.5 * (x2 - x0)
 	local c2 = x0 - 2.5 * x1 + 2 * x2 - 0.5 * x3
 	local c3 = 0.5 * (x3 - x0) + 1.5 * (x1 - x2)
 	return ((c3 * f + c2) * f + c1) * f + x1
+end
+
+function dsp.ReadCubic(buffer, mask, position)
+	local index = math.floor(position)
+	return dsp.Cubic(
+		buffer[bit.band(index - 1, mask)],
+		buffer[bit.band(index, mask)],
+		buffer[bit.band(index + 1, mask)],
+		buffer[bit.band(index + 2, mask)],
+		position - index
+	)
 end
 
 function dsp.ReadLinear(buffer, mask, position)

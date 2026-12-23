@@ -389,6 +389,8 @@ local function emit(mixer, slot, voice, frames, sample_rate)
 
 		local a, sa = read_source(samples, channels, length, index, looping, loop_start)
 		local b, sb = read_source(samples, channels, length, index + 1, looping, loop_start)
+		local z, sz = read_source(samples, channels, length, math.max(index - 1, 0), looping, loop_start)
+		local c, sc = read_source(samples, channels, length, index + 2, looping, loop_start)
 		volume = volume + volume_step
 		local envelope = played * inv_in
 
@@ -403,11 +405,11 @@ local function emit(mixer, slot, voice, frames, sample_rate)
 		played = played + rate
 		local gain = volume * envelope
 		local f = position - index
-		local x = (a + (b - a) * f) * gain
+		local x = dsp.Cubic(z, a, b, c, f) * gain
 		local at = bit.band(written + i, mask)
 		history[at] = x
 
-		if stereo then side_history[at] = (sa + (sb - sa) * f) * gain end
+		if stereo then side_history[at] = dsp.Cubic(sz, sa, sb, sc, f) * gain end
 
 		la = la + ca * (x - la)
 		lb = lb + ca * (la - lb)
