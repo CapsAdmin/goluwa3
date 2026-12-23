@@ -46,6 +46,11 @@ ribbons.DEFAULTS = {
 	Wind = 0,
 	-- 1 is water: a thin clear film with a crest of foam that wears off into spray
 	Water = 0,
+	-- how much the finished picture is broken where the ribbon is, see post/corruption.lua
+	Corrupt = 0,
+	-- metres: above 0 in square blocks this coarse, with red and blue apart by CorruptSplit
+	CorruptPixels = 0,
+	CorruptSplit = 0,
 	-- the part of its length the bands take to grow out of a point at the oldest end
 	Taper = 0.6,
 	-- the part of its life the newest end takes to come up, for a sweep drawn at once
@@ -84,6 +89,9 @@ local Header = ffi.typeof([[struct {
 	float veil;
 	float wind;
 	float water;
+	float corrupt;
+	float corrupt_pixels;
+	float corrupt_split;
 	float length;
 	int32_t count;
 	int32_t head;
@@ -155,6 +163,9 @@ function ribbons.Acquire(config)
 	header.veil = get(config, "Veil")
 	header.wind = get(config, "Wind")
 	header.water = get(config, "Water")
+	header.corrupt = get(config, "Corrupt")
+	header.corrupt_pixels = get(config, "CorruptPixels")
+	header.corrupt_split = get(config, "CorruptSplit")
 	header.length = 1
 	header.count = math.min(get(config, "Samples"), ribbons.MAX_SAMPLES)
 	header.head = 0
@@ -285,6 +296,16 @@ function ribbons.IsActive()
 	return active[1] ~= nil and render3d.IsPassEnabled("translucent")
 end
 
+function ribbons.IsCorrupting()
+	if not ribbons.IsActive() then return false end
+
+	for _, ribbon in ipairs(active) do
+		if headers[ribbon.slot].corrupt > 0 then return true end
+	end
+
+	return false
+end
+
 event.AddListener("Update", "blade_ribbons", function()
 	local now = get_time()
 
@@ -338,8 +359,13 @@ local draw_block = {
 		{"headers", "uint64_t"},
 		{"samples", "uint64_t"},
 		{"time", "float"},
+		{"depth_tex", "int"},
+		{"output_size", "vec2"},
 	},
 	Write = function(self, block)
+		block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
+		local output_size = render.GetRenderImageSize()
+		block.output_size[0], block.output_size[1] = output_size.x, output_size.y
 		local b0, moments = translucent_moments.GetTextures()
 		block.b0_tex = self:GetTextureIndex(b0)
 		block.moments_tex = self:GetTextureIndex(moments)
@@ -385,6 +411,9 @@ local common_glsl = [[
 		float veil;
 		float wind;
 		float water;
+		float corrupt;
+		float corrupt_pixels;
+		float corrupt_split;
 		float length;
 		int count;
 		int head;
@@ -483,6 +512,17 @@ function ribbons.Draw(pipeline, cmd)
 	)
 end
 
+local vertex_stage = {
+	Outputs = {
+		{"position", "vec3"},
+		{"strip", "vec4"},
+		{"slot", "float"},
+		{"motion", "vec2"},
+	},
+	UniformBuffers = {draw_block},
+	Shader = vertex_glsl,
+}
+
 function ribbons.BuildPasses()
 	return {
 		{
@@ -497,16 +537,7 @@ function ribbons.BuildPasses()
 			},
 			DepthFormat = gbuffer_layout.DEPTH_FORMAT,
 			Topology = "triangle_strip",
-			Vertex = {
-				Outputs = {
-					{"position", "vec3"},
-					{"strip", "vec4"},
-					{"slot", "float"},
-					{"motion", "vec2"},
-				},
-				UniformBuffers = {draw_block},
-				Shader = vertex_glsl,
-			},
+			Vertex = vertex_stage,
 			Fragment = {
 				UniformBuffers = {draw_block},
 				Shader = common_glsl .. glsl_common.GetHashGLSL() .. post_source.GetPreExposureGLSL("ribbon_draw") .. exposure_compensation.GetGLSL() .. translucent_moments.GLSL .. render3d.GetEmissiveGLSL() .. [[
@@ -829,6 +860,98 @@ function ribbons.BuildPasses()
 			DepthWrite = false,
 			DepthCompareOp = "greater_or_equal",
 		},
+	}
+end
+
+-- slices along the swing, each with how far aside the picture is to be taken from
+function ribbons.BuildCorruptionPass()
+	return {
+		Name = "blade_ribbons_corruption",
+		DrawInPrerender = false,
+		DontCreateFramebuffers = true,
+		ColorFormat = {
+			{"r16g16b16a16_sfloat", {"color", "rgba"}},
+			{"r16g16b16a16_sfloat", {"look", "rgba"}},
+		},
+		Topology = "triangle_strip",
+		Vertex = vertex_stage,
+		Fragment = {
+			UniformBuffers = {draw_block},
+			Shader = common_glsl .. glsl_common.GetHashGLSL() .. [[
+				float random(int a, int b) {
+					return pcg_unorm(pcg3d(uint3(uint2(int2(a, b) + 4096), 71u)).x);
+				}
+
+				void main() {
+					RibbonHeader header = RibbonHeaderBuffer(ribbon_draw.headers).h[int(in_slot + 0.5)];
+					float across = in_strip.x;
+					float age = in_strip.y;
+					float along = in_strip.z;
+					float2 slope = float2(ddx(along), ddy(along));
+					float2 thin = float2(fwidth(across), fwidth(along));
+					float2 size = float2(ribbon_draw.output_size);
+					float depth = fetch_texel(TEXTURE(ribbon_draw.depth_tex), int2(frag_position.xy / size * float2(texture_size(TEXTURE(ribbon_draw.depth_tex), 0))), 0).r;
+
+					if (header.corrupt <= 0.0 || age < 0.0 || age >= 1.0 || frag_position.z < depth) discard;
+
+					float shown = saturate(in_strip.w) * (header.taper > 0.0 ? smoothstep(0.0, header.taper, along / header.length) : 1.0);
+					int beat = int(ribbon_draw.time * 13.0);
+					float near_edge = 1.0 - smoothstep(0.06, 0.32, abs(across - 0.82));
+
+					if (header.corrupt_pixels > 0.0) {
+						// lines one pixel thin, along the swing and slanted through it
+						for (int k = 0; k < 7; k++) {
+							float place = k < 4 ? across - lerp(0.35, 1.08, random(k, beat + 700)) : along + across * (random(k, beat + 701) - 0.5) * 2.0 - header.length * random(k, beat + 702);
+							float start = random(k, beat + 703) * 0.7;
+
+							if (abs(place) < thin[k < 4 ? 0 : 1] * 0.5 && shown > 0.05 && age > start && age < start + 0.5) {
+								set_color(float4(0.0, 0.0, 0.0, frag_position.z));
+								set_look(float4(0.0, 0.0, 0.0, float(k + 1)));
+								return;
+							}
+						}
+
+						float2 at = float2(along + header.seed, across) / (header.corrupt_pixels * 2.5);
+						int2 cell = int2(floor(at * 0.5));
+						int large = random(cell.x, cell.y + beat * 31) < 0.4 ? 2 : 1;
+						cell = int2(floor(at / float(large)));
+						int id = cell.x * 61 + cell.y * 7 + large;
+
+						if (random(id, beat + 100) >= header.corrupt * shown * sqrt(1.0 - age) * near_edge) discard;
+
+						// most have lost a corner or more, and some run another way
+						float torn = random(id, beat + 800);
+						float2 corner = frac(at / float(large)) - 0.5;
+
+						if (torn < 0.65 && dot(corner, float2(cos(torn * 9.67), sin(torn * 9.67))) > 0.04) discard;
+
+						float jump = random(id, beat + 400) < 0.4 ? (random(id, beat + 200) - 0.5) * 0.3 * (0.35 + age) : 0.0;
+						float2 moved = slope / max(dot(slope, slope), 1e-8) * jump / size;
+						moved *= min(1.0, 0.06 / max(length(moved), 1e-5));
+						set_color(float4(moved, 0.0, frag_position.z));
+						set_look(float4(header.corrupt_pixels * float(large) * lerp(0.35, 1.0, random(id, beat + 500)), header.corrupt_split * (random(id, beat + 600) * 2.0 - 0.6), torn < 0.35 ? float((id & 255) + 1) : 0.0, 0.0));
+						return;
+					}
+
+					int row = int(floor(across * 48.0));
+					int slice = row + 64 * int(floor(along * 2.2 + random(row, beat) * 5.0));
+					float chance = header.corrupt * shown * sqrt(1.0 - age) * near_edge;
+
+					if (random(slice, beat + 100) >= chance) discard;
+
+					float slip = (random(slice, beat + 200) - 0.5) * 0.7 * (0.35 + age);
+					float2 aside = slope / max(dot(slope, slope), 1e-8) * slip / size;
+					aside *= min(1.0, 0.12 / max(length(aside), 1e-5));
+					float lost = random(slice, beat / 2 + 300);
+					set_color(float4(aside, lost < 0.5 ? 1.0 - age * 0.5 : 0.0, frag_position.z));
+					set_look(float4(0.0));
+				}
+			]],
+		},
+		CullMode = "none",
+		Blend = false,
+		DepthTest = false,
+		DepthWrite = false,
 	}
 end
 

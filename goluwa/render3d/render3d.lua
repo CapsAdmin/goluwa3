@@ -454,6 +454,7 @@ local default_pass_paths = {
 	"goluwa/render3d/post/effects_post_pass.lua",
 	"goluwa/render3d/media/mirage_shimmer_pass.lua",
 	"goluwa/render3d/post/screen_fields_pass.lua",
+	"goluwa/render3d/post/corruption_pass.lua",
 	"goluwa/render3d/lighting/ambient_occlusion_debug_pass.lua",
 	"goluwa/render3d/scene/emitters_debug_pass.lua",
 	"goluwa/render3d/raytraced/world_cache_debug_pass.lua",

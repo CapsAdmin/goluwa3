@@ -9,6 +9,7 @@ local emitter_data = import("goluwa/render3d/vfx/emitter_data.lua")
 local data_files = import("goluwa/data_files.lua")
 local ribbons = import("goluwa/render3d/vfx/blade_ribbons.lua")
 local screen_fields = import("goluwa/render3d/post/screen_fields.lua")
+local corruption = import("goluwa/render3d/post/corruption.lua")
 local system = import("goluwa/system.lua")
 local clips = {}
 local definitions = {}
@@ -660,6 +661,14 @@ clips.RegisterEvent("Field", function(entry)
 		end
 
 		screen_fields.Add(config)
+	end
+end)
+
+clips.RegisterEvent("Corrupt", function(entry)
+	return function(p)
+		local config = table.shallow_copy(entry.Corrupt)
+		config.Position = p[entry.At or "position"]
+		corruption.Add(config)
 	end
 end)
 

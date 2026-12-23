@@ -935,6 +935,6 @@ end
 return RenderPass.RegisterPass{
 	Name = "blit",
 	Group = "post processing",
-	After = {"effects_post", "mirage_shimmer", "screen_fields"},
+	After = {"effects_post", "mirage_shimmer", "screen_fields", "corruption"},
 	Pipelines = r,
 }
