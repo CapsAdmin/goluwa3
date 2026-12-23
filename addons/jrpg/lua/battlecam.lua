@@ -66,6 +66,7 @@ local state = {
 	initialized = false,
 	prev_enabled = false,
 	cam_away = nil,
+	orbit_yaw = 0,
 	target_pitch = 0,
 	mouse_x = 0,
 	mouse_y = 0,
@@ -341,18 +342,26 @@ function battlecam.Update(owner, eye, view_offset, aim, aim_fov, velocity, dt)
 		if not away then
 			away = ideal:Copy()
 			state.cam_away = away
+			state.orbit_yaw = 0
 		end
 
 		if mouse_x ~= 0 then
+			local previous_yaw = math.atan2(away.x, away.z)
 			local yaw = Quat():Identity()
 			yaw:RotateYaw(-mouse_x)
 			away = yaw:VecMul(away)
+			state.orbit_yaw = state.orbit_yaw + math.atan2(away.x, away.z) - previous_yaw
 		end
 
 		local t = math.clamp((flat - FOLLOW_NEAR) / (FOLLOW_FAR - FOLLOW_NEAR), 0, 1)
 		local follow = t * t * (3 - 2 * t) * math.min(dt * CAM_SPEED, 1)
 		local away_yaw = math.atan2(away.x, away.z)
-		local diff = (math.atan2(ideal.x, ideal.z) - away_yaw + math.pi) % (math.pi * 2) - math.pi
+		-- follows the pair as it turns, but from the angle the player orbited to rather than from behind the player
+		local diff = (
+				math.atan2(ideal.x, ideal.z) + state.orbit_yaw - away_yaw + math.pi
+			) % (
+				math.pi * 2
+			) - math.pi
 		away_yaw = away_yaw + (diff - math.clamp(diff, -TARGET_DEADZONE, TARGET_DEADZONE)) * follow
 		away = Vec3(math.sin(away_yaw), 0, math.cos(away_yaw))
 		state.cam_away = away
