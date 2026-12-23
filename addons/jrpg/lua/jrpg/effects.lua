@@ -118,6 +118,7 @@ import("lua/jrpg/holy_light.lua")
 import("lua/jrpg/lightning_arcs.lua")
 import("lua/jrpg/wind_wisps.lua")
 import("lua/jrpg/water_jets.lua")
+import("lua/jrpg/dark_rot.lua")
 import("lua/jrpg/tech_burst.lua")
 
 for category, amount in pairs(effect_exposure) do
@@ -595,6 +596,15 @@ do
 		"water_jets",
 		"water_geyser",
 		"water_projectile",
+		"dark_blade",
+		"dark_trail",
+		"dark_impact",
+		"dark_slash",
+		"dark_cut",
+		"dark_roots",
+		"dark_collapse",
+		"dark_ground",
+		"dark_projectile",
 		"tech_blade",
 		"tech_trail",
 		"tech_impact",
@@ -750,6 +760,10 @@ do
 		)
 
 		if definition.Snap then effects.PlaySnap(entity, definition.Snap) end
+
+		if definition.HitOverlay then
+			effects.PlayOverlay(entity, definition.HitOverlay.Kind, {Duration = definition.HitOverlay.Time})
+		end
 	end
 end
 

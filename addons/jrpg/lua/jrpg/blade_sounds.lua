@@ -1505,6 +1505,116 @@ do
 	)
 end
 
+-- dark is a stab of voices on notes next to each other, over at once, and what it leaves in the air: tones on no scale that
+-- slowly bend away from each other
+do
+	local C2, FS2, C3, CS3, FS3, G3 = 65.41, 92.5, 130.81, 138.59, 185, 196
+	local B3, C4, CS4, FS4 = 246.94, 261.63, 277.18, 369.99
+	local DULL = {{300, -2, 0.7}, {3800, -7}}
+
+	local function stab(s, notes, time, gain)
+		s:Choir{
+			Notes = notes,
+			Time = time,
+			Attack = 0.012,
+			Release = time * 0.6,
+			Breath = 0.55,
+			Singers = 4,
+			Gain = gain,
+		}
+	end
+
+	local function linger(s, at, time, gain)
+		local base = s:Random(290, 430)
+		s:Air{
+			At = at,
+			Time = time,
+			Notes = {base, base * 1.063, base * 1.47},
+			Overtones = 2,
+			Bandwidth = 5,
+			Glide = -s:Random(0.1, 0.2),
+			Peak = 0.16,
+			Gain = gain,
+		}
+		s:Air{
+			At = at + time * 0.1,
+			Time = time * 0.9,
+			Notes = {base * 2.83, base * 3.02},
+			Overtones = 1,
+			Bandwidth = 4,
+			Glide = s:Random(0.05, 0.12),
+			Peak = 0.35,
+			Gain = gain - 6,
+		}
+	end
+
+	add(
+		"dark_swing",
+		5,
+		1.1,
+		function(s)
+			stab(s, s:Random(0, 1) > 0.5 and {C4, CS4} or {FS3, G3}, 0.12, -11)
+			s:Equalize(DULL)
+			s:Whoosh{
+				Time = 0.5,
+				From = 200,
+				Through = s:Random(480, 700),
+				To = 160,
+				Q = 0.8,
+				Sharpness = 1.5,
+				Peak = 0.4,
+				Flutter = 0.7,
+			}
+			linger(s, 0.1, 0.95, -13)
+			s:Reverb{T60 = {0.6, 0.7, 0.4}, Gain = -14}
+			return s:Finish{Drive = 1.2, Fade = 0.4}
+		end,
+		true
+	)
+
+	add(
+		"dark_hit",
+		5,
+		1.9,
+		function(s)
+			stab(s, s:Random(0, 1) > 0.5 and {C3, FS3, B3, C4} or {CS3, G3, C4, CS4}, 0.13, -6)
+			s:Thump{From = 170, To = 55, Drop = 0.03, Decay = 0.07, Dirt = 0.6, Gain = 0}
+			s:Equalize(DULL)
+			linger(s, 0.04, 1.7, -15)
+			s:Reverb{T60 = {0.8, 1.1, 0.6}, Gain = -12}
+			return s:Finish{Drive = 1.5, Fade = 0.45}
+		end,
+		true
+	)
+
+	add(
+		"dark_chord",
+		4,
+		3.2,
+		function(s)
+			stab(s, {C2, FS2, C3, CS3, G3, B3, C4, FS4}, 0.2, -5)
+			s:Thump{From = 130, To = 38, Drop = 0.05, Decay = 0.2, Dirt = 0.7, Gain = 0}
+			s:Equalize(DULL)
+			linger(s, 0.05, 3, -13)
+			-- somebody far down, more air than voice
+			s:Choir{
+				At = 0.15,
+				Notes = {C3, CS3},
+				Time = 2.4,
+				Attack = 0.7,
+				Release = 1.4,
+				Breath = 1,
+				Singers = 3,
+				Bright = 0.7,
+				Gain = -17,
+			}
+			s:Reverb{T60 = {1.2, 1.6, 0.8}, Gain = -11}
+			return s:Finish{Drive = 1.6, Fade = 0.5}
+		end,
+		true
+	)
+end
+
 -- tech is a program played as if it were a sound: sections of code, tables and packed data, all the way up in pitch, that hang
 -- and stop dead. No notes
 do

@@ -1,0 +1,41 @@
+return {
+	Loop = true,
+	Layers = {
+		{
+			Type = "emitter",
+			At = "tip",
+			Emitter = "dark_signs_trail",
+			Inputs = {Power = "power"},
+			Linger = 0.8,
+		},
+		{
+			Type = "blade_ribbon",
+			Color = {0.42, 0.07, 0.95, 1},
+			CoreColor = {0.8, 0.5, 1, 1},
+			Corrupt = 0.6,
+			Dark = 1,
+			EndColor = {0.1, 0.01, 0.25, 1},
+			ExposureCompensation = 1.1,
+			Life = 0.42,
+			Samples = 48,
+			ScaleBy = "power",
+			Strength = 0.4,
+			Taper = 0.3,
+		},
+	},
+	Preview = {
+		Drive = {Type = "blade", From = 160, Length = 1.1, Reach = 0.3, Time = 0.5, To = 20},
+		Exposure = "night",
+		Params = {
+			base = "$chest",
+			center = "$chest",
+			color = {0.55, 0.16, 1, 1},
+			heat = 1,
+			position = "$chest",
+			power = 1,
+			tip = "$chest",
+		},
+		Release = 1,
+		Stage = "gizmo",
+	},
+}

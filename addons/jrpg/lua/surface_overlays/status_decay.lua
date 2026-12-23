@@ -5,30 +5,26 @@ return {
 	Scale = 1.4,
 	Speed = 1,
 	Daylight = 0.9,
-	ColorA = {0.75, 0.15, 0.7, 1},
+	ColorA = {0.45, 0.1, 0.95, 1},
 	ColorB = {0.06, 0.02, 0.08, 1},
 	Params = {
-		{Default = 2.4, Max = 40, Min = 0, Name = "Emissive"},
-		{Default = 0.7, Max = 2, Min = 0, Name = "TiltAmount"},
+		{Default = 0.6, Max = 40, Min = 0, Name = "Emissive"},
 	},
 	Source = [[
-float4 big = overlay_noise(c, l.scale);
-float4 fine = overlay_noise(c, l.scale * 3.1);
-float field = big.r * 0.6 + fine.g * 0.4;
-float reach = l.intensity * 1.1;
-float cover = smoothstep(0.0, 0.07, reach - field) * smoothstep(0.0, 1.0, grow) * outro;
-float frontier = (1.0 - smoothstep(0.0, 0.22, reach - field)) * cover;
-
-float4 slow_a = overlay_noise_at(c, float3(t * 0.11, t * 0.07, 0.0), l.scale * 0.8);
-float4 slow_b = overlay_noise_at(c, float3(-t * 0.08, 3.0, t * 0.1), l.scale * 1.7);
-float3 wobble = float3(slow_a.r - 0.5, slow_a.g - 0.5, slow_b.r - 0.5) * 1.6 + float3(slow_b.g - 0.5, slow_b.b - 0.5, slow_a.b - 0.5) * 0.8;
-wobble += float3(sin(c.P.y * 6.0 + t * 1.7), sin(c.P.z * 5.0 - t * 1.3), sin(c.P.x * 7.0 + t * 1.1)) * 0.18;
-
-s.albedo = lerp(s.albedo, lerp(l.color_b.rgb, l.color_a.rgb * 0.1, fine.r), cover * 0.9);
-s.metallic *= 1.0 - cover;
-overlay_set_roughness(s, 0.22, cover);
-overlay_tilt(s, wobble * tilt_amount, cover);
-s.emissive += l.color_a.rgb * (frontier * 1.2 + pow(1.0 - c.ndv, 3.0) * 0.5 * fade) * emissive;
-overlay_cover(s, cover);
+// rot that creeps over it: frayed patches, roots that run ahead of them, and a hair of light where it still eats
+float3 p = c.P * l.scale;
+float rot = overlay_fbm(p * 4.5 + float3(0.0, t * 0.1, 0.0), 4) * 0.6 + overlay_fbm(p * 31.5 + 7.0, 5) * 0.4;
+rot = (rot - 0.48) * 1.3 + 0.48;
+float grain = overlay_hash2(floor(float2(p.x + p.z * 1.7, p.y) * 330.0));
+float by = rot + (grain - 0.5) * 0.05 - lerp(1.0, 0.55, smoothstep(0.0, 1.0, grow) * outro * min(l.intensity, 1.0));
+float black = smoothstep(0.0, 0.02, by);
+float eats = exp(-abs(by) * 120.0) * smoothstep(0.5, 0.7, value_noise3(p * 23.0 + t * 0.6));
+float root = abs(value_noise3(p * 9.0 + rot * 2.0) - 0.5) + abs(value_noise3(p * 24.0) - 0.5) * 0.4;
+root = (1.0 - smoothstep(0.02, 0.07, root)) * smoothstep(-0.2, 0.0, by) * (1.0 - black);
+s.albedo = lerp(s.albedo * (1.0 - root * 0.85), l.color_b.rgb * (0.05 + 0.25 * rot), black * 0.95);
+s.metallic *= 1.0 - black;
+overlay_set_roughness(s, 0.6, black);
+s.emissive += l.color_a.rgb * eats * emissive * fade;
+overlay_cover(s, black);
 ]],
 }

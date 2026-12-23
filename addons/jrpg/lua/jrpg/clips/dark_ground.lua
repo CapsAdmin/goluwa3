@@ -1,0 +1,45 @@
+return {
+	Duration = 1,
+	Events = {
+		{0, Emitter = "dark_smoke", Count = "8 * p.size", Direction = "up"},
+		{
+			0.05,
+			Emitter = "dark_signs",
+			Count = "8 * p.size",
+			Direction = "up",
+			Inputs = {Spread = "spread"},
+		},
+	},
+	Layers = {
+		{
+			Type = "gpu_trail",
+			Alpha = 1,
+			Color = {1, 1, 1, 1},
+			Count = 26,
+			EndColor = {0.7, 0.6, 1, 1},
+			ExposureCompensation = 1.1,
+			Hide = 1,
+			Life = {0.4, 0.95},
+			Points = 44,
+			Radius = 0.03,
+			RadiusJitter = 0.6,
+			Script = "dark_roots",
+			Strength = 0.4,
+			Taper = 0.12,
+			Texture = "dark_stroke",
+			UVScale = 1,
+		},
+	},
+	Preview = {
+		Params = {
+			way = {1, 0, 0},
+			across = {0, 0, 1},
+			reach = 6,
+			round = true,
+			size = 1.5,
+			spread = 40,
+			up = {0, 1, 0},
+			wide = 1,
+		},
+	},
+}

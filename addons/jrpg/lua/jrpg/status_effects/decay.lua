@@ -1,7 +1,7 @@
 return {
 	Name = "decay",
 	Label = "DCY",
-	Color = {0.75, 0.15, 0.7, 1},
+	Color = {0.55, 0.16, 1, 1},
 	Think = {
 		Attributes = {"dark"},
 		Damage = {Base = 1, PerAmount = 3},
@@ -12,14 +12,9 @@ return {
 	Max = 1,
 	Negative = true,
 	Overlay = "status_decay",
-	Particles = {
-		Color = {Keys = {{0, {0.75, 0.15, 0.7, 1}}, {1, {0.05, 0, 0.08, 0}}}},
-		Drag = 4,
-		Emissive = 100000,
-		GravityScale = 0.2,
-		Lifetime = {0.6, 1.2},
-		Size = {Keys = {{0, 0.05}, {1, 0}}},
-		Speed = {0.05, 0.3},
+	BodyEmitters = {
+		{Emitter = "dark_smoke_body", Rate = 26},
+		{Emitter = "dark_signs_body", Rate = 7},
 	},
 	Rate = 0.5,
 }
