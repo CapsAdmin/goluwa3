@@ -15,7 +15,6 @@ local dispatch
 local thread_id
 local job_running = false
 local job_finished = false
-local queued_steps = 0
 remote.bodies = {}
 remote.dirty_bodies = {}
 remote.written_bodies = {}
@@ -143,9 +142,9 @@ function remote.Poll()
 	return true
 end
 
--- a call now would not wait: no job runs and no steps of the frame are queued
+-- a call now would not wait
 function remote.IsIdle()
-	return queued_steps == 0 and remote.Poll()
+	return remote.Poll()
 end
 
 function remote.TakeReply()
@@ -158,7 +157,6 @@ end
 function remote.Tick(op, ...)
 	send_dirty_poses()
 	remote.Send(op, ...)
-	queued_steps = queued_steps + 1
 end
 
 function remote.Submit()
@@ -166,7 +164,6 @@ function remote.Submit()
 	queue, job_queue = job_queue, queue
 	queue:reset()
 	mark_sent()
-	queued_steps = 0
 
 	for i = 1, #released_handles do
 		job_released_handles[#job_released_handles + 1] = released_handles[i]
@@ -185,13 +182,6 @@ end
 
 function remote.Request(op, ...)
 	remote.Sync()
-
-	-- a call made between queued steps (a PhysicsUpdate listener) would run them here and lose their reply; they run on the physics thread first and their reply waits for TakeReply
-	if queued_steps > 0 then
-		remote.Submit()
-		remote.Sync()
-	end
-
 	send_dirty_poses()
 	remote.Send(op, ...)
 	local pointer, length = queue:ref()

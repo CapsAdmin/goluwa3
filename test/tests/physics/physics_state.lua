@@ -155,7 +155,7 @@ T.TestPhysics("a query made while a job runs sees the world that job leaves", fu
 	physics.FinishSteps()
 end)
 
-T.TestPhysics("a call made by a PhysicsUpdate listener between queued steps keeps their events", function()
+T.TestPhysics("every step a frame owes sees where the last one left the bodies, and none loses its events to a call a listener makes", function()
 	local ground = Entity.New{
 		transform = {Position = Vec3(0, -0.5, 0)},
 		rigid_body = {Shape = BoxShape.New(Vec3(8, 1, 8)), MotionType = "static"},
@@ -164,26 +164,33 @@ T.TestPhysics("a call made by a PhysicsUpdate listener between queued steps keep
 	box.transform:SetPosition(Vec3(0, 0.52, 0))
 	box.rigid_body:SetVelocity(Vec3(0, -6, 0))
 	local impacts = 0
+	local seen = {}
 
 	event.AddListener("PhysicsImpact", "physics_state_test", function()
 		impacts = impacts + 1
 	end)
 
 	event.AddListener("PhysicsUpdate", "physics_state_test", function()
+		seen[#seen + 1] = box.rigid_body.Position.y
 		physics.RayCast(Vec3(20, 5, 0), Vec3(0, -1, 0), 10)
 	end)
 
-	T(physics.QueueSteps(2 / 60))["=="](2)
+	T(physics.QueueSteps(2 / 60))["=="](1)
 	physics.FinishSteps()
+	local first = box.rigid_body.Position.y
+	physics.TakeSteps()
 	event.RemoveListener("PhysicsImpact", "physics_state_test")
 	event.RemoveListener("PhysicsUpdate", "physics_state_test")
 	T(impacts)["=="](1)
+	T(#seen)["=="](2)
+	T(seen[2])["=="](first)
+	T(seen[2])["<"](seen[1])
 	box:Remove()
 	ground:Remove()
 	physics.FinishSteps()
 end)
 
-T.TestPhysics("an async ray answers at once while the physics thread is idle and never runs queued steps", function()
+T.TestPhysics("an async ray answers at once while the physics thread is idle and never waits for a job", function()
 	local remote = import("goluwa/physics/remote.lua")
 	local floor = create_box(Vec3(0, -0.5, 0))
 	local box = falling_box()
@@ -194,30 +201,25 @@ T.TestPhysics("an async ray answers at once while the physics thread is idle and
 	T(idle_hit.entity == box)["=="](true)
 	T(idle_hit.position.y)["~"](10.5, 1e-4)
 	local late_key = {}
-	local answers = {}
-	local idle_after = {}
-	local step = 0
 
-	event.AddListener("PhysicsUpdate", "physics_state_test", function()
-		step = step + 1
+	local function ray_during_job()
+		physics.ExecDeferred("local stop = os.clock() + 0.05 while os.clock() < stop do end")
+		physics.QueueSteps(1 / 60)
+		local hit = physics.RayCastAsync(late_key, Vec3(0, 20, 0), Vec3(0, -1, 0), 100, nil, nil, options)
+		local idle = remote.IsIdle()
+		physics.FinishSteps()
+		return hit, idle
+	end
 
-		if step % 2 == 0 then
-			answers[#answers + 1] = physics.RayCastAsync(late_key, Vec3(0, 20, 0), Vec3(0, -1, 0), 100, nil, nil, options) or
-				false
-			idle_after[#idle_after + 1] = remote.IsIdle()
-		end
-	end)
-
-	physics.QueueSteps(2 / 60)
+	local hit, idle = ray_during_job()
+	T(hit)["=="](nil)
+	T(idle)["=="](false)
+	physics.QueueSteps(1 / 60)
 	physics.FinishSteps()
 	local top = box.rigid_body.Position.y + 0.5
-	physics.QueueSteps(2 / 60)
-	physics.FinishSteps()
-	event.RemoveListener("PhysicsUpdate", "physics_state_test")
-	T(answers[1])["=="](false)
-	T(idle_after[1])["=="](false)
-	T(answers[2].entity == box)["=="](true)
-	T(answers[2].position.y)["~"](top, 1e-4)
+	hit = ray_during_job()
+	T(hit.entity == box)["=="](true)
+	T(hit.position.y)["~"](top, 1e-4)
 	T(top)["<"](10.5)
 	floor:Remove()
 	box:Remove()

@@ -433,6 +433,42 @@ function physics.Update(dt)
 	return instance.StepIndex - step_index
 end
 
+local function run_tick(instance, fixed_dt, game_time)
+	instance.Time = game_time - instance.FrameAccumulator
+	local tick_start = get_time()
+	event.Call("PhysicsUpdate", fixed_dt)
+	sync_fluid(instance.Time)
+	remote.Tick("tick", fixed_dt, instance.Time, get_time() - tick_start, instance.SlowStepTime)
+	instance.StepIndex = instance.StepIndex + 1
+	instance.FrameAccumulator = instance.FrameAccumulator - fixed_dt
+end
+
+-- runs the steps the accumulated time owes one by one, so the PhysicsUpdate listeners of each see where the last one left the bodies
+local function run_owed_ticks(instance, game_time)
+	local fixed_dt = instance.FixedTimeStep
+	local max_steps = math.max(1, instance.MaxStepsPerFrame)
+	local steps = 0
+	local frame_start = get_time()
+
+	while steps < max_steps and instance.FrameAccumulator >= fixed_dt do
+		run_tick(instance, fixed_dt, game_time)
+		run_job()
+		steps = steps + 1
+
+		if
+			get_time() - frame_start > instance.MaxFrameStepTime and
+			instance.FrameAccumulator >= fixed_dt
+		then
+			remote.Send("drop", instance.FrameAccumulator)
+			instance.FrameAccumulator = 0
+		end
+	end
+
+	if steps == max_steps then instance.FrameAccumulator = 0 end
+
+	return steps
+end
+
 function physics.UpdateFixed(dt)
 	if not dt or dt <= 0 then return 0 end
 
@@ -441,34 +477,9 @@ function physics.UpdateFixed(dt)
 
 	if instance.MaxFrameTime > 0 then dt = math.min(dt, instance.MaxFrameTime) end
 
-	local fixed_dt = instance.FixedTimeStep
-	local max_steps = math.max(1, instance.MaxStepsPerFrame)
-	local accumulator = instance.FrameAccumulator + dt
-	local steps = 0
-	local game_time = system.GetGameTime()
-	local frame_start = get_time()
-
-	while steps < max_steps and accumulator >= fixed_dt do
-		instance.Time = game_time - accumulator
-		local tick_start = get_time()
-		event.Call("PhysicsUpdate", fixed_dt)
-		sync_fluid(instance.Time)
-		remote.Tick("tick", fixed_dt, instance.Time, get_time() - tick_start, instance.SlowStepTime)
-		instance.StepIndex = instance.StepIndex + 1
-		run_job()
-		accumulator = accumulator - fixed_dt
-		steps = steps + 1
-
-		if get_time() - frame_start > instance.MaxFrameStepTime and accumulator >= fixed_dt then
-			remote.Send("drop", accumulator)
-			accumulator = 0
-		end
-	end
-
-	if steps == max_steps then accumulator = 0 end
-
-	instance.FrameAccumulator = accumulator
-	instance.InterpolationAlpha = accumulator / fixed_dt
+	instance.FrameAccumulator = instance.FrameAccumulator + dt
+	local steps = run_owed_ticks(instance, system.GetGameTime())
+	instance.InterpolationAlpha = instance.FrameAccumulator / instance.FixedTimeStep
 	instance.QueuedGameTime = nil
 	return steps
 end
@@ -487,11 +498,14 @@ function physics.TakeSteps()
 		local reply = remote.TakeReply()
 
 		if reply then physics.ApplyStepReply(reply) end
+
+		run_owed_ticks(instance, instance.QueuedGameTime)
 	end
 
 	update_taken_alpha(instance)
 end
 
+-- queues the first step the frame owes, TakeSteps runs the others when it is done
 function physics.QueueSteps(dt)
 	if not dt or dt <= 0 then return 0 end
 
@@ -499,11 +513,12 @@ function physics.QueueSteps(dt)
 
 	if instance.MaxFrameTime > 0 then dt = math.min(dt, instance.MaxFrameTime) end
 
-	local accumulator = instance.FrameAccumulator + dt
+	local fixed_dt = instance.FixedTimeStep
+	instance.FrameAccumulator = instance.FrameAccumulator + dt
 
-	-- the physics thread is behind: the simulation slows down instead of the next job growing
+	-- the physics thread is behind: the simulation slows down instead of the steps piling up
 	if not remote.Poll() then
-		instance.FrameAccumulator = math.min(accumulator, instance.FixedTimeStep)
+		instance.FrameAccumulator = math.min(instance.FrameAccumulator, fixed_dt)
 		return 0
 	end
 
@@ -514,35 +529,13 @@ function physics.QueueSteps(dt)
 		update_taken_alpha(instance)
 	end
 
-	local fixed_dt = instance.FixedTimeStep
-	local max_steps = math.max(1, instance.MaxStepsPerFrame)
-	local steps = 0
-	local game_time = system.GetGameTime()
+	instance.QueuedGameTime = system.GetGameTime()
 
-	while steps < max_steps and accumulator >= fixed_dt do
-		instance.Time = game_time - accumulator
-		local tick_start = get_time()
-		event.Call("PhysicsUpdate", fixed_dt)
-		local stepped = remote.TakeReply()
+	if instance.FrameAccumulator < fixed_dt then return 0 end
 
-		if stepped then physics.ApplyStepReply(stepped) end
-
-		instance.Time = game_time - accumulator
-		sync_fluid(instance.Time)
-		remote.Tick("tick", fixed_dt, instance.Time, get_time() - tick_start, instance.SlowStepTime)
-		instance.StepIndex = instance.StepIndex + 1
-		accumulator = accumulator - fixed_dt
-		steps = steps + 1
-	end
-
-	if steps == max_steps then accumulator = 0 end
-
-	instance.FrameAccumulator = accumulator
-	instance.QueuedGameTime = game_time
-
-	if steps > 0 then submit_job() end
-
-	return steps
+	run_tick(instance, fixed_dt, instance.QueuedGameTime)
+	submit_job()
+	return 1
 end
 
 -- a blocking call into the physics state now would not wait for the physics thread
