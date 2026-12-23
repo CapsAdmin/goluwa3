@@ -4,12 +4,11 @@ local PAIR_KEY_ID_LIMIT = 2097152
 local active_islands = {}
 local island_pos = {}
 local body_island = table.weak("k")
-local prev_pair_links = {}
-local prev_pair_link_keys = {}
+local linked_pairs = {}
+local linked_pair_keys = {}
+local link_stamp = 0
 local prev_constraints = {}
 local prev_constraint_list = {}
-local spare_pair_links = {}
-local spare_pair_link_keys = {}
 local spare_constraints = {}
 local spare_constraint_list = {}
 local next_body_rank = 0
@@ -683,10 +682,7 @@ function islands.UpdateSimulationIslands(bodies, candidate_pairs, constraints, s
 		end
 	end
 
-	local curr_links = spare_pair_links
-	local curr_link_keys = spare_pair_link_keys
-	table.clear(curr_links)
-	list.clear(curr_link_keys)
+	link_stamp = link_stamp + 1
 
 	for i = 1, #candidate_pairs do
 		local pair = candidate_pairs[i]
@@ -709,14 +705,12 @@ function islands.UpdateSimulationIslands(bodies, candidate_pairs, constraints, s
 		end
 
 		if settled_epoch == activity_epoch then
-			local key = pair.settled_key
 			local link = pair.settled_link
 
-			if prev_pair_links[key] == link then
-				if link then
-					curr_links[key] = link
-					curr_link_keys[#curr_link_keys + 1] = key
-				end
+			if not link then goto continue_pair end
+
+			if link.linked then
+				link.seen = link_stamp
 
 				goto continue_pair
 			end
@@ -732,7 +726,6 @@ function islands.UpdateSimulationIslands(bodies, candidate_pairs, constraints, s
 		if not (dynamic_a or dynamic_b) or solver and not solver:IslandPairFilter(pair) then
 			if asleep then
 				pair.settled_epoch = activity_epoch
-				pair.settled_key = key
 				pair.settled_link = nil
 			end
 
@@ -740,7 +733,7 @@ function islands.UpdateSimulationIslands(bodies, candidate_pairs, constraints, s
 		end
 
 		do
-			local link = prev_pair_links[key]
+			local link = linked_pairs[key]
 
 			if link then
 				local island = body_island[dynamic_a and body_a or body_b]
@@ -751,8 +744,7 @@ function islands.UpdateSimulationIslands(bodies, candidate_pairs, constraints, s
 						link.b = body_b
 					end
 
-					curr_links[key] = link
-					curr_link_keys[#curr_link_keys + 1] = key
+					link.seen = link_stamp
 					local slot = island.pair_slot[key]
 
 					if slot and island.pairs[slot] ~= pair then
@@ -766,31 +758,40 @@ function islands.UpdateSimulationIslands(bodies, candidate_pairs, constraints, s
 					island = attach_body(island, body_b)
 				end
 			else
-				curr_links[key] = {a = body_a, b = body_b}
-				curr_link_keys[#curr_link_keys + 1] = key
+				link = {a = body_a, b = body_b, seen = link_stamp, linked = true}
+				linked_pairs[key] = link
+				linked_pair_keys[#linked_pair_keys + 1] = key
 				local island = link_bodies(body_a, body_b)
 
 				if island then
-					island.pair_links[key] = curr_links[key]
+					island.pair_links[key] = link
 					add_pair_slot(island, key, pair)
 				end
 			end
-		end
 
-		if asleep and curr_links[key] then
-			pair.settled_epoch = activity_epoch
-			pair.settled_key = key
-			pair.settled_link = curr_links[key]
+			if asleep and link.seen == link_stamp then
+				pair.settled_epoch = activity_epoch
+				pair.settled_link = link
+			end
 		end
 
 		::continue_pair::
 	end
 
-	for i = 1, #prev_pair_link_keys do
-		local key = prev_pair_link_keys[i]
-		local link = prev_pair_links[key]
+	local link_count = #linked_pair_keys
+	local kept = 0
 
-		if curr_links[key] == nil then
+	for i = 1, link_count do
+		local key = linked_pair_keys[i]
+		local link = linked_pairs[key]
+
+		if link.seen == link_stamp then
+			kept = kept + 1
+
+			if kept ~= i then linked_pair_keys[kept] = key end
+		else
+			linked_pairs[key] = nil
+			link.linked = false
 			-- a removed body has left its island already, the pair is then in the island of the other body
 			local island = is_dynamic_body(link.a) and body_island[link.a] or nil
 
@@ -806,10 +807,10 @@ function islands.UpdateSimulationIslands(bodies, candidate_pairs, constraints, s
 		end
 	end
 
-	spare_pair_links = prev_pair_links
-	spare_pair_link_keys = prev_pair_link_keys
-	prev_pair_links = curr_links
-	prev_pair_link_keys = curr_link_keys
+	for i = link_count, kept + 1, -1 do
+		linked_pair_keys[i] = nil
+	end
+
 	local curr_constraints = spare_constraints
 	local curr_constraint_list = spare_constraint_list
 	table.clear(curr_constraints)
@@ -1189,12 +1190,10 @@ function islands.ResetState()
 
 	list.clear(active_islands)
 	body_island = table.weak("k")
-	prev_pair_links = {}
-	prev_pair_link_keys = {}
+	linked_pairs = {}
+	linked_pair_keys = {}
 	prev_constraints = {}
 	prev_constraint_list = {}
-	spare_pair_links = {}
-	spare_pair_link_keys = {}
 	spare_constraints = {}
 	spare_constraint_list = {}
 	next_body_rank = 0
