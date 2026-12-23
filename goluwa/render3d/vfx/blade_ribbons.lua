@@ -904,7 +904,7 @@ function ribbons.BuildPasses()
 	}
 end
 
--- slices along the swing, each with how far aside the picture is to be taken from
+-- how far aside the picture is to be taken from, along the swing
 function ribbons.BuildCorruptionPass()
 	return {
 		Name = "blade_ribbons_corruption",
@@ -921,6 +921,13 @@ function ribbons.BuildCorruptionPass()
 			Shader = common_glsl .. glsl_common.GetHashGLSL() .. [[
 				float random(int a, int b) {
 					return pcg_unorm(pcg3d(uint3(uint2(int2(a, b) + 4096), 71u)).x);
+				}
+
+				float smooth_random(float2 p) {
+					int2 c = int2(floor(p));
+					float2 f = frac(p);
+					f = f * f * (3.0 - 2.0 * f);
+					return lerp(lerp(random(c.x, c.y), random(c.x + 1, c.y), f.x), lerp(random(c.x, c.y + 1), random(c.x + 1, c.y + 1), f.x), f.y);
 				}
 
 				void main() {
@@ -974,17 +981,17 @@ function ribbons.BuildCorruptionPass()
 						return;
 					}
 
-					int row = int(floor(across * 48.0));
-					int slice = row + 64 * int(floor(along * 2.2 + random(row, beat) * 5.0));
+					// what is seen past it is dragged along the swing in tatters
+					float2 at = float2((along + header.seed) * 9.0, across * 70.0);
+					float torn = smooth_random(at) * 0.6 + smooth_random(at * 2.7 + 9.0) * 0.4;
 					float chance = header.corrupt * shown * sqrt(1.0 - age) * near_edge;
 
-					if (random(slice, beat + 100) >= chance) discard;
+					if (torn > chance * 0.9) discard;
 
-					float slip = (random(slice, beat + 200) - 0.5) * 0.7 * (0.35 + age);
+					float slip = (smooth_random(at * float2(0.5, 1.0) + 60.0) - 0.5) * 0.22 * (0.35 + age) * smoothstep(0.0, 0.2, chance * 0.9 - torn);
 					float2 aside = slope / max(dot(slope, slope), 1e-8) * slip / size;
-					aside *= min(1.0, 0.12 / max(length(aside), 1e-5));
-					float lost = random(slice, beat / 2 + 300);
-					set_color(float4(aside, lost < 0.5 ? 1.0 - age * 0.5 : 0.0, frag_position.z));
+					aside *= min(1.0, 0.08 / max(length(aside), 1e-5));
+					set_color(float4(aside, 0.0, frag_position.z));
 					set_look(float4(0.0));
 				}
 			]],

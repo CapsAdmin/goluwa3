@@ -2,8 +2,8 @@ local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
 local list = import("goluwa/list.lua")
 local ribbons = import("goluwa/render3d/vfx/blade_ribbons.lua")
--- places where the finished picture is broken: slices of it slip aside, lose their color or show what was there a moment
--- ago. A place is a sphere in the world, or a blade ribbon with Corrupt, which breaks what is seen through it
+-- places where the finished picture is broken: it rots away in holes with frayed edges, is dragged along and shows what was
+-- there a moment ago. A place is a sphere in the world, or a blade ribbon with Corrupt, which breaks what is seen through it
 local corruption = {}
 corruption.MAX = 8
 corruption.fields = {}
@@ -13,13 +13,13 @@ corruption.holding = false
 local DEFAULTS = {
 	Duration = 0.35,
 	Radius = 0.9,
-	-- metres a slice slips aside at most
+	-- metres it is dragged aside at most
 	Slip = 0.5,
-	-- the share of the slices that lose their color, or of the blocks that are broken
+	-- how much of it is eaten away, or the share of the blocks that are broken
 	Drain = 0.5,
 	-- the part of its duration it shows the past for
 	Lag = 0,
-	-- metres: above 0 it breaks into square blocks that show the picture this coarse, instead of into slices
+	-- metres: above 0 it breaks into square blocks that show the picture this coarse, instead of rotting
 	Pixels = 0,
 	-- metres red and blue come apart by
 	Split = 0,

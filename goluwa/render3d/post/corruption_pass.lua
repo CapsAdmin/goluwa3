@@ -116,6 +116,13 @@ local passes = {
 				return pcg_unorm(pcg3d(uint3(int3(a, b, c) + 4096)).x);
 			}
 
+			float noise(float2 p) {
+				int2 c = int2(floor(p));
+				float2 f = frac(p);
+				f = f * f * (3.0 - 2.0 * f);
+				return lerp(lerp(random(c.x, c.y, 71), random(c.x + 1, c.y, 71), f.x), lerp(random(c.x, c.y + 1, 71), random(c.x + 1, c.y + 1, 71), f.x), f.y);
+			}
+
 			float scene_depth(float2 uv) {
 				float2 size = float2(texture_size(TEXTURE(corrupt.depth_tex), 0));
 				return fetch_texel(TEXTURE(corrupt.depth_tex), int2(clamp(uv, float2(0.0), float2(0.9999)) * size), 0).r;
@@ -146,6 +153,7 @@ local passes = {
 				float2 grain = float2(1.0, 0.0);
 				int part = 0;
 				float stroke = 0.0;
+				float ember = 0.0;
 				float4 scene = fetch_texel(TEXTURE(corrupt.source_tex), pass_pixel, 0);
 				float2 offset = float2(0.0);
 				float drain = 0.0;
@@ -282,26 +290,36 @@ local passes = {
 							continue;
 						}
 
-						// slices of two heights, that start and end where they like
-						float slices = random(int(floor(at.y * 5.0)), seed, beat) < 0.4 ? 14.0 : 40.0;
-						int row = int(floor(at.y * slices));
-						float reach = sqrt(1.0 - at.y * at.y) * look.w;
-						float left = reach * lerp(0.2, 1.1, random(row, seed + 1, beat));
-						float right = reach * lerp(0.2, 1.1, random(row, seed + 2, beat));
+						// it rots: holes with frayed edges eat into it and crumble, and what is left is dragged along
+						float inside = 1.0 - length(at);
 
-						if (at.x < -left || at.x > right) continue;
+						if (inside <= 0.0) continue;
 
-						broken = true;
-						front = max(along - shape.w, 0.0);
-						lags = lags || look.z > 0.0;
+						float2 place = at * shape.w;
+						float2 drag = float2(noise(place * 13.0 + corrupt.state[i].x + corrupt.time * 0.7), noise(place * 13.0 + corrupt.state[i].x + 40.0 - corrupt.time * 0.6)) - 0.5;
+						float2 q = place + drag * 0.06 + corrupt.state[i].x;
+						float rot = 0.0;
+						float weight = 0.5;
+						float2 octave = q * 7.0;
 
-						if (random(row, seed + 3, beat) < 0.6) {
-							offset.x += (random(row, seed + 4, beat) - 0.5) * 2.0 * look.x * look.w * corrupt.projection[0][0] * 0.5 / abs(dot(to, ahead));
+						for (int k = 0; k < 7; k++) {
+							rot += weight * noise(octave);
+							octave = float2(octave.x * 1.6 - octave.y * 1.2, octave.x * 1.2 + octave.y * 1.6) * 1.05 + 7.3;
+							weight *= 0.74;
 						}
 
-						float lost = random(row, seed + 5, beat / 2);
+						rot = (rot * 0.592 - 0.5) * 1.35 + 0.5;
 
-						if (lost < look.y) drain = lost < look.y * 0.15 ? -1.0 : look.w;
+						// more of what stands in it than of the air around that
+						float left = lerp(1.0, abs(here - along) < 0.5 ? 0.46 : 0.58, smoothstep(0.0, 0.55, inside) * look.w * look.y);
+						float by = rot - left;
+						broken = true;
+						front = max(along - shape.w, 0.0);
+						lags = lags || (look.z > 0.0 && noise(q * 6.0 + 90.0) > 0.55);
+						offset += drag * look.x * look.w * smoothstep(0.0, 0.4, inside) * abs(float2(corrupt.projection[0][0], corrupt.projection[1][1])) * 0.5 / along;
+						drain = max(drain, smoothstep(0.0, 0.02, by));
+						// a hair of light where it still eats, here and there
+						ember = max(ember, exp(-abs(by - 0.008) * 220.0) * smoothstep(0.55, 0.8, noise(q * 11.0 + 20.0)) * look.w);
 					}
 				}
 
@@ -413,12 +431,11 @@ local passes = {
 
 				float light = luminance(color);
 
-				if (drain >= 0.0) {
-					color = lerp(color, light * float3(0.52, 0.55, 0.7), drain);
-				} else {
-					float level = light * exposure / (1.0 + light * exposure);
-					float turned = max(0.5 - level * 1.1, 0.0) * 0.45;
-					color = lerp(color, turned / (1.0 - turned) / exposure * float3(0.5, 0.25, 1.0), -drain);
+				if (drain > 0.0) color = lerp(color, min(light, 1.0 / exposure) * float3(0.03, 0.012, 0.06), drain);
+
+				if (ember > 0.0) {
+					float3 level = float3(0.4, 0.1, 0.8) * ember;
+					color += level / (1.0 - level) / exposure;
 				}
 
 				set_color(float4(color, scene.a));
