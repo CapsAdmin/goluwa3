@@ -10,7 +10,7 @@ local exposure_compensation = import("goluwa/render3d/translucent/exposure_compe
 local trails = {}
 trails.MAX_TRAILS = 128
 trails.MAX_POINTS = 160
-trails.MAX_TEXTURES = 8
+trails.MAX_TEXTURES = 16
 trails.SUBDIVISIONS = 4
 trails.motion_vectors = true
 local FRAME_BUFFERS = 3
@@ -33,6 +33,7 @@ local Header = ffi.typeof([[struct {
 	int32_t filled;
 	int32_t texture_slot;
 	int32_t live;
+	float hide;
 }]])
 local HEADER_BYTES = ffi.sizeof(Header) * trails.MAX_TRAILS
 local POINT_BYTES = 16
@@ -88,6 +89,8 @@ function trails.Acquire(config)
 	header.filled = 0
 	header.texture_slot = get_texture_slot(config.texture)
 	header.live = 0
+	-- how much of what is behind it the alpha of its texture covers, 0 only adds light
+	header.hide = config.hide or 0
 	local object = objects[slot]
 
 	if not object then
@@ -242,6 +245,7 @@ local vertex_outputs = {
 	{"flicker", "float"},
 	{"exposure_compensation", "float"},
 	{"motion", "vec2"},
+	{"hide", "float"},
 }
 local common_glsl = [[
 	static const int TRAIL_MAX_POINTS = ]] .. trails.MAX_POINTS .. [[;
@@ -264,6 +268,7 @@ local common_glsl = [[
 		int filled;
 		int texture_slot;
 		int live;
+		float hide;
 	};
 
 	struct TrailHeaderBuffer_t { TrailHeader h[]; }; typealias TrailHeaderBuffer = Ptr<TrailHeaderBuffer_t>;
@@ -300,6 +305,7 @@ local vertex_glsl = common_glsl .. [[
 			out_flicker = 0.0;
 			out_exposure_compensation = 0.0;
 			out_motion = float2(0.0);
+			out_hide = 0.0;
 			return;
 		}
 
@@ -332,6 +338,7 @@ local vertex_glsl = common_glsl .. [[
 		out_uv = float3(side * 0.5 + 0.5, t * header.uv_scale + header.uv_offset, 1.0) * max(radius, 1e-6);
 		out_tint = lerp(header.tint_end, header.tint, t);
 		out_alpha = header.alpha;
+		out_hide = header.hide * header.alpha;
 		out_texture_slot = float(header.texture_slot);
 		out_flicker = header.flicker;
 		out_exposure_compensation = header.exposure_compensation;
@@ -380,7 +387,8 @@ function trails.BuildPasses()
 							moments_warp_depth(distance(in_position, trail_draw.camera_position), moments_depth_warp(trail_draw.depth_range, trail_draw.depth_limits))
 						);
 						float2 uv = in_uv.xy / in_uv.z;
-						float3 texel = sample_texture(TEXTURE(trail_draw.textures[int(in_texture_slot + 0.5)]), uv).rgb;
+						float4 drawn = sample_texture(TEXTURE(trail_draw.textures[int(in_texture_slot + 0.5)]), uv);
+						float3 texel = drawn.rgb;
 						float n0 = frac(sin(floor(uv.y * 48.0 - trail_draw.time * 9.0) * 12.9898) * 43758.5453);
 						float n1 = frac(sin((floor(uv.y * 48.0 - trail_draw.time * 9.0) + 1.0) * 12.9898) * 43758.5453);
 						float flick = 1.0 - in_flicker * lerp(n0, n1, smoothstep(0.0, 1.0, frac(uv.y * 48.0 - trail_draw.time * 9.0)));
@@ -389,7 +397,7 @@ function trails.BuildPasses()
 						float coverage = trail_draw.motion_enabled != 0 ? clamp(dot(texel, float3(0.3333)) * 4.0, 0.0, 1.0) * clamp(in_alpha * 8.0, 0.0, 1.0) : 0.0;
 						set_motion(float4(in_motion * coverage, coverage, 0.0) * transmittance);
 						set_additive(float4(min(emission, float3(65504.0)), 0.0) * transmittance);
-						set_modulate(float4(1.0));
+						set_modulate(float4(float3(1.0 - saturate(drawn.a * in_hide) * transmittance), 1.0));
 					}
 				]],
 			},

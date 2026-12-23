@@ -688,6 +688,7 @@ do
 					uv_scale = config.UVScale,
 					uv_offset = config.UVOffset,
 					exposure_compensation = config.ExposureCompensation or vfx.exposure_compensation.trails,
+					hide = config.Hide,
 				},
 				end_color = end_color,
 				color_r = color.r,

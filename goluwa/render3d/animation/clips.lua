@@ -351,6 +351,7 @@ do
 				EndColor = get_trail_color(layer.EndColor, p),
 				Flicker = layer.Flicker,
 				Taper = layer.Taper,
+				Hide = layer.Hide,
 			}
 
 			if layer.Init then state.data[i] = layer.Init(p, i) end
