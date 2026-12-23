@@ -36,7 +36,7 @@ local BINDING_HIT = 21
 local BINDING_OPTICAL = BINDING_HIT + hit.BINDING_COUNT
 local COLLISION_MODES = {sky = 1, scene_depth = 2, rays = 3, per_particle = 4}
 local PARTICLE_BYTES = 96
-particles.MAX_SPRITE_TEXTURES = 16
+particles.MAX_SPRITE_TEXTURES = 64
 particles.systems = {}
 local sprite_textures = {}
 local sprite_grids = {}
