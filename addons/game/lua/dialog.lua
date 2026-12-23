@@ -10,7 +10,6 @@ local TRAP_ID = "dialog"
 local INPUT_GRACE = 0.3
 local LINE_GAP = 0.25
 local LOAD_TIMEOUT = 3
-local SPEECH_SPL = 74
 local SECONDS_PER_CHARACTER = 0.055
 local MIN_TEXT_TIME = 1.2
 local PAUSE_TIME = 0.35
@@ -78,7 +77,7 @@ do
 	end
 
 	local function play_source(source, position, pitch)
-		source:SetGain(sounds.SPLToVolume(SPEECH_SPL))
+		source:SetGain(sounds.GetSpeechVolume())
 		source:SetPitch(pitch or 1)
 		source:SetPosition(position:Copy())
 		source:Play(0, "fraction")

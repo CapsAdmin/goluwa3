@@ -3,6 +3,7 @@ local new_event = import("goluwa/network/replicated_event.lua")
 local vfs = import("goluwa/filesystem/vfs.lua")
 local resource = import("goluwa/resource.lua")
 local assets = import("goluwa/assets.lua")
+local pvars = import("goluwa/cli/pvars.lua")
 local audio = AUDIO and import("goluwa/audio.lua")
 local render3d = RENDER_3D and import("goluwa/render3d/render3d.lua")
 local sounds = {}
@@ -43,6 +44,26 @@ end
 
 function sounds.SPLToVolume(spl_at_1m)
 	return audio.SPLToVolume(spl_at_1m - 20 * math.log10(REFERENCE_DISTANCE))
+end
+
+do
+	local SPEECH_SPL = 78
+	local dialog_gain = pvars.Setup2{
+		key = "audio_dialog_gain",
+		category = "Engine",
+		group = "Audio",
+		prefix = "audio_",
+		default = 14,
+		min = 0,
+		max = 30,
+		friendly = "dialog gain",
+		help = "how many dB louder than a real voice characters speak, so they are heard over a fight. It is the speaker that is louder: distance, walls and rooms still shape the voice. 0 is a real voice",
+	}
+
+	-- the volume of any character that speaks
+	function sounds.GetSpeechVolume()
+		return sounds.SPLToVolume(SPEECH_SPL + dialog_gain:Get())
+	end
 end
 
 function sounds.GetLevel(position, volume)
