@@ -1,0 +1,28 @@
+return {
+	Color = {
+		Keys = {
+			{0, {1, 0.9, 0.66, 1}},
+			{0.3, {1, 0.7, 0.27, 1}},
+			{0.85, {0.95, 0.5, 0.12, 1}},
+			{1, {0.7, 0.3, 0.05, 0}},
+		},
+	},
+	Collision = "none",
+	Drag = {3, 5},
+	Emissive = 2200,
+	ExposureCompensation = 1.1,
+	Flow = 1.4,
+	FlowScale = 0.9,
+	GravityScale = {-0.03, 0.03},
+	Inputs = {Spread = {Default = 26, Targets = {{"Spread", "set"}}}},
+	Lifetime = {0.7, 2.6},
+	Lit = false,
+	MaxParticles = 768,
+	Rate = 0,
+	Shape = "disc",
+	ShapeSize = {0.1, 0.1, 0.1},
+	Size = {Keys = {{0, 0.002}, {1, 0.001}}, MaxKeys = {{0, 0.0055}, {1, 0.002}}},
+	Sparkle = 0.8,
+	Speed = {0.6, 4.5},
+	Spread = 26,
+}

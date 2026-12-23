@@ -11,8 +11,9 @@ blade_sounds.Paths = {}
 local ready = {}
 local last = {}
 
-local function add(name, variants, seconds, make)
-	blade_sounds.Recipes[name] = {Variants = variants, Seconds = seconds, Make = make}
+-- tuned ones are always played at their own pitch, for they have to fit each other
+local function add(name, variants, seconds, make, tuned)
+	blade_sounds.Recipes[name] = {Variants = variants, Seconds = seconds, Make = make, Tuned = tuned}
 end
 
 add(
@@ -934,6 +935,136 @@ add(
 	end
 )
 
+-- holy: a choir in a church. Everything it sings is out of one chord, so hits that overlap are music
+do
+	local C4, E4, G4, B4 = 261.63, 329.63, 392, 493.88
+	local C5, D5, E5, G5, B5, E6 = 523.25, 587.33, 659.26, 783.99, 987.77, 1318.51
+	local HIT = {C5, D5, E5, G5}
+	local CHORD = {C5, D5, E5, G5, B5, E6}
+	local BASE = {C4, G4}
+	local CHURCH = {1.7, 1.5, 0.8}
+	local AIRY = {{900, -6, 0.6}, {2500, 5}}
+
+	-- a few beats of a wing
+	local function flutter(s, at, gain)
+		for i = 0, 4 do
+			s:Whoosh{
+				At = at + i * s:Random(0.075, 0.09),
+				Time = 0.08,
+				From = 380,
+				Through = s:Random(700, 1100),
+				To = 420,
+				Q = 0.8,
+				Sharpness = 1.6,
+				Flutter = 0.3,
+				Gain = gain - i * 2.5,
+			}
+		end
+	end
+
+	add(
+		"holy_swing",
+		4,
+		1.4,
+		function(s)
+			local low = s:Pick({0, 1}) > 0.5
+			s:Whoosh{
+				Time = 0.6,
+				From = 900,
+				Through = s:Random(3200, 4400),
+				To = 1300,
+				Q = 0.6,
+				Sharpness = 1.3,
+				Peak = 0.4,
+				Flutter = 0.2,
+				Gain = -2,
+			}
+			s:Choir{
+				Notes = low and {C4, G4} or {E4, B4},
+				Time = 0.5,
+				Attack = 0.16,
+				Release = 0.3,
+				Breath = 1,
+				Gain = -5,
+			}
+			s:Reverb{T60 = CHURCH, Predelay = 0.03, Scale = 2.5, Gain = -5}
+			s:Equalize{{850, -4, 0.7}}
+			return s:Finish{Fade = 0.25}
+		end,
+		true
+	)
+
+	add(
+		"holy_hit",
+		5,
+		1.9,
+		function(s)
+			s:Struck{
+				Frequency = HIT[math.floor(s:Random(1, 4.999))],
+				Ratios = synth.GLASS,
+				Decay = 0.8,
+				Strike = 1.2,
+				Bright = 0.4,
+				Gain = -9,
+			}
+			s:Thump{From = 150, To = 70, Drop = 0.03, Decay = 0.07, Gain = -9}
+			s:Choir{
+				Notes = HIT,
+				Time = 0.75,
+				Attack = 0.07,
+				Release = 0.55,
+				Breath = 0.9,
+				Gain = -2,
+			}
+			flutter(s, 0.12, -13)
+			s:Reverb{T60 = CHURCH, Predelay = 0.03, Scale = 2.5, Gain = -2}
+			s:Equalize(AIRY)
+			return s:Finish{Fade = 0.25}
+		end,
+		true
+	)
+
+	add(
+		"holy_chord",
+		3,
+		3.1,
+		function(s)
+			s:Thump{From = 120, To = 48, Drop = 0.05, Decay = 0.22, Gain = -6}
+			s:Choir{
+				Notes = BASE,
+				Time = 1.6,
+				Attack = 0.14,
+				Release = 1,
+				Breath = 0.9,
+				Gain = -4,
+			}
+			s:Choir{
+				Notes = CHORD,
+				Time = 1.5,
+				Attack = 0.12,
+				Release = 0.95,
+				Breath = 0.9,
+				Gain = -1,
+			}
+			s:Shimmer{
+				Notes = CHORD,
+				Time = 0.7,
+				Count = 16,
+				Early = 1.8,
+				Low = 900,
+				High = 3500,
+				Ring = {0.1, 0.6},
+				Gain = -16,
+			}
+			flutter(s, 0.25, -14)
+			s:Reverb{T60 = {2.1, 1.8, 0.9}, Predelay = 0.035, Scale = 3, Gain = -1}
+			s:Equalize(AIRY)
+			return s:Finish{Drive = 1.1, Fade = 0.25}
+		end,
+		true
+	)
+end
+
 add(
 	"draw",
 	3,
@@ -1039,6 +1170,9 @@ function blade_sounds.Play(name, position, volume, pitch)
 	if list[pick] == last[name] then pick = pick % #list + 1 end
 
 	last[name] = list[pick]
+
+	if blade_sounds.Recipes[name].Tuned then pitch = 1 end
+
 	sounds.Play(list[pick], position, volume, pitch)
 end
 

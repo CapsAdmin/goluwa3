@@ -1,0 +1,41 @@
+return {
+	Loop = true,
+	Layers = {
+		{
+			Type = "emitter",
+			At = "tip",
+			Emitter = "holy_veil_dust",
+			Inputs = {Power = "power"},
+			Linger = 2,
+		},
+		{Script = "holy_shed"},
+		{
+			Type = "blade_ribbon",
+			Color = {1, 0.8, 0.42, 1},
+			CoreColor = {1, 0.97, 0.88, 1},
+			EndColor = {0.85, 0.45, 0.12, 1},
+			ExposureCompensation = 1.1,
+			Life = 0.6,
+			Samples = 48,
+			ScaleBy = "power",
+			Strength = 0.32,
+			Taper = 0.3,
+			Veil = 1,
+		},
+	},
+	Preview = {
+		Drive = {Type = "blade", From = 160, Length = 1.1, Reach = 0.3, Time = 0.5, To = 20},
+		Exposure = "night",
+		Params = {
+			base = "$chest",
+			center = "$chest",
+			color = {1, 0.82, 0.55, 1},
+			heat = 1,
+			position = "$chest",
+			power = 1,
+			tip = "$chest",
+		},
+		Release = 1,
+		Stage = "gizmo",
+	},
+}

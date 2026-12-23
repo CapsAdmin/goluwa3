@@ -114,6 +114,7 @@ local blade_effects = import("lua/jrpg/blade_effects.lua")
 import("lua/jrpg/fire_tendrils.lua")
 import("lua/jrpg/ice_crystals.lua")
 import("lua/jrpg/goo_strands.lua")
+import("lua/jrpg/holy_light.lua")
 
 for category, amount in pairs(effect_exposure) do
 	vfx.SetExposureCompensation(category, amount)
@@ -484,6 +485,49 @@ clips.RegisterScript(
 		end,
 	}
 )
+clips.RegisterScript(
+	"jrpg_impact_debris",
+	{
+		Event = function(p)
+			effects.BurstDebris(p.type_name, p.position, p.burst, p.debris)
+		end,
+	}
+)
+
+do
+	local SHED_SPACING = 0.8
+	-- a feather comes loose from the blade now and then
+	clips.RegisterScript(
+		"holy_shed",
+		{
+			Setup = function(p, state)
+				state.last = p.tip:Copy()
+				state.left = SHED_SPACING * math.random()
+			end,
+			Update = function(p, v, state)
+				state.left = state.left - (p.tip - state.last):GetLength() * p.power
+				state.last = p.tip:Copy()
+
+				if state.left > 0 then return end
+
+				state.left = SHED_SPACING
+				effects.BurstDebris("holy", p.base + (p.tip - p.base) * math.randomf(0.5, 1), UP, 1)
+			end,
+			Remove = function() end,
+		}
+	)
+	clips.RegisterScript(
+		"holy_descend",
+		{
+			Event = function(p)
+				if not p.heavy then return end
+
+				clips.Play("jrpg_holy_shaft", {position = p.position:Copy(), color = p.color, up = UP})
+				effects.BurstDebris("holy", p.position + UP * 2.4, UP, 9)
+			end,
+		}
+	)
+end
 
 do
 	local files = data_files.New(
@@ -516,6 +560,13 @@ do
 		"poison_cut",
 		"poison_strands",
 		"poison_projectile",
+		"holy_blade",
+		"holy_trail",
+		"holy_impact",
+		"holy_slash",
+		"holy_cut",
+		"holy_shaft",
+		"holy_projectile",
 	}
 
 	for _, name in ipairs(blade_effects.Names) do
@@ -540,6 +591,11 @@ do
 	end
 end
 
+-- as many times a plain swing as a slam or the end of a combo does
+local HEAVY = 1.5
+local RIGHT = Vec3(1, 0, 0)
+local FORWARD = Vec3(0, 0, 1)
+
 function effects.ShowImpact(position, normal, type_name, strength, cut, direction, damage, color)
 	local definition = damage_types.Get(type_name)
 
@@ -561,7 +617,8 @@ function effects.ShowImpact(position, normal, type_name, strength, cut, directio
 	end
 
 	if definition.Clips then
-		strength = math.clamp(strength or 1, 0.3, 2)
+		local heavy = strength >= HEAVY
+		strength = math.clamp(strength, 0.3, 2)
 		clips.Play(
 			"jrpg_" .. (cut and definition.Clips.Slash or definition.Clips.Impact),
 			{
@@ -574,6 +631,12 @@ function effects.ShowImpact(position, normal, type_name, strength, cut, directio
 				-- the way what a cut throws out goes
 				lean = cut and (cut + normal * 0.15):GetNormalized(),
 				spread = 26,
+				right = RIGHT,
+				forward = FORWARD,
+				heavy = heavy,
+				type_name = type_name,
+				debris = definition.Debris and
+					math.ceil(definition.Debris.Count * strength * (cut and 0.75 or 1.5)),
 				color = definition.Color,
 				strength = strength,
 				volume = 0.5 + 0.3 * strength,
