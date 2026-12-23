@@ -115,6 +115,7 @@ import("lua/jrpg/fire_tendrils.lua")
 import("lua/jrpg/ice_crystals.lua")
 import("lua/jrpg/goo_strands.lua")
 import("lua/jrpg/holy_light.lua")
+import("lua/jrpg/lightning_arcs.lua")
 
 for category, amount in pairs(effect_exposure) do
 	vfx.SetExposureCompensation(category, amount)
@@ -567,6 +568,13 @@ do
 		"holy_cut",
 		"holy_shaft",
 		"holy_projectile",
+		"lightning_blade",
+		"lightning_trail",
+		"lightning_impact",
+		"lightning_slash",
+		"lightning_cut",
+		"lightning_arc",
+		"lightning_projectile",
 	}
 
 	for _, name in ipairs(blade_effects.Names) do
@@ -607,7 +615,8 @@ function effects.ShowImpact(position, normal, type_name, strength, cut, directio
 			direction,
 			definition.Physical and color or definition.Color,
 			math.clamp(strength, 0.3, 2.5),
-			definition.Clips and definition.Clips.Cut
+			definition.Clips and definition.Clips.Cut,
+			definition.SteelVolume
 		)
 
 		if definition.Physical then
@@ -1150,7 +1159,17 @@ do
 					local point = get_body_point(p.entity, p.position)
 
 					if entry.Clip then
-						clips.Play("jrpg_" .. entry.Clip, {position = point, burst = UP, reach = entry.Reach})
+						clips.Play(
+							"jrpg_" .. entry.Clip,
+							{
+								position = point,
+								burst = UP,
+								reach = entry.Reach,
+								-- moves with the body for as long as the status lasts
+								center = p.position,
+								other = entry.Pair and get_body_point(p.entity, p.position),
+							}
+						)
 					else
 						state.emitters[i].particle_emitter_gpu:BurstAt(count, point, UP, state.velocity)
 					end

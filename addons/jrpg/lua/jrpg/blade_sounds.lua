@@ -1065,6 +1065,99 @@ do
 	)
 end
 
+-- lightning from right next to it. What small arcs do is a dense sizzle: single clicks with a body to them are pebbles
+do
+	local function sizzle(s, at, time, gain, early)
+		s:Crackle{
+			At = at,
+			Time = time,
+			Count = math.floor(1500 * time),
+			Early = early,
+			Low = 4500,
+			High = 11000,
+			Length = {0.4, 3},
+			Q = 0.7,
+			Gain = gain,
+		}
+	end
+
+	add(
+		"lightning_swing",
+		5,
+		0.8,
+		function(s)
+			local at = 0
+
+			-- it catches, lets go and catches again
+			for _ = 1, 4 do
+				local time = s:Random(0.04, 0.16)
+				sizzle(s, at, time, s:Random(-8, 0), 1.2)
+				at = at + time + s:Random(0.01, 0.05)
+			end
+
+			s:Whoosh{
+				Time = 0.5,
+				From = 3500,
+				Through = s:Random(6500, 8500),
+				To = 4000,
+				Q = 0.7,
+				Sharpness = 1.2,
+				Peak = 0.35,
+				Flutter = 0.9,
+				Gain = -9,
+			}
+			return s:Finish{Drive = 1.5, Level = 0.15}
+		end
+	)
+
+	-- as big as a fight, not as a sky, and out in the open: no room and nothing with a pitch, that is a thing dropped on a floor
+	add(
+		"lightning_hit",
+		5,
+		0.8,
+		function(s)
+			s:Thunder{
+				Distance = 2.5,
+				Height = 26,
+				Air = 14,
+				Boom = 0.014,
+				Gap = {0.008, 0.045},
+				High = 6,
+				Low = -5,
+				Ring = 0.1,
+				Strokes = 6,
+				Tail = -17,
+				Time = 0.75,
+			}
+			sizzle(s, 0.03, 0.3, -18, 1.6)
+			return s:Finish{Drive = 1.8, Fade = 0.4}
+		end
+	)
+
+	add(
+		"lightning_strike",
+		4,
+		1.9,
+		function(s)
+			s:Thunder{
+				Distance = 5,
+				Height = 130,
+				Air = 32,
+				Boom = 0.025,
+				Branches = 20,
+				Gap = {0.015, 0.07},
+				High = 5,
+				Low = -2,
+				Ring = 0.25,
+				Strokes = 6,
+				Tail = -15,
+				Time = 1.85,
+			}
+			return s:Finish{Drive = 2, Fade = 0.4, HighPass = 35}
+		end
+	)
+end
+
 add(
 	"draw",
 	3,

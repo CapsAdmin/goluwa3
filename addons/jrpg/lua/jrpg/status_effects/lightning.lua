@@ -16,13 +16,10 @@ return {
 	Max = 1,
 	Negative = true,
 	Overlay = "status_lightning",
-	Particles = {
-		Drag = 0,
-		Emissive = 600000,
-		GravityScale = 0,
-		Lifetime = {0.04, 0.12},
-		Size = {Keys = {{0, 0.015}, {1, 0}}},
-		Speed = {1.5, 4},
+	-- arcs between two places on the body, Rate a second at full strength
+	BodyEmitters = {
+		{Clip = "lightning_arc", Pair = true, Rate = 15},
+		{Emitter = "lightning_body", Rate = 14},
 	},
 	Rate = 0.15,
 }

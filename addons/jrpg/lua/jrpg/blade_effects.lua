@@ -301,7 +301,8 @@ function blade_effects.Draw(look, holder, base, tip)
 end
 
 -- strength is how hard it was, 1 for a plain swing. clip is played instead of the sparks of steel
-function blade_effects.Hit(position, normal, cut, direction, color, strength, clip)
+-- steel is how loud the steel is next to what an element adds, 1 when not given
+function blade_effects.Hit(position, normal, cut, direction, color, strength, clip, steel)
 	local flat = Vec3(-normal.x, 0, -normal.z)
 
 	if flat:GetLength() < 0.1 then flat = Vec3(cut.x, 0, cut.z) end
@@ -313,7 +314,7 @@ function blade_effects.Hit(position, normal, cut, direction, color, strength, cl
 			Color = color,
 			EndColor = color,
 			Size = 0.5 + 0.5 * strength,
-			Volume = 0.6 + 0.3 * strength,
+			Volume = (0.6 + 0.3 * strength) * (steel or 1),
 			Pitch = math.randomf(0.92, 1.1) - 0.06 * strength,
 		},
 		flat,

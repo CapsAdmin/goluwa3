@@ -26,12 +26,12 @@ for (int i = 0; i < 2; i++) {
 	float3 q = c.P * bolt_scale + float3(bolt_seed * 7.3);
 	float along = dot(c.P * bolt_scale, dir) + (overlay_hash(bolt_seed + 21.0) - 0.5) * 0.8;
 	float dist = abs(along + (2.0 * overlay_fbm(q, 6) - 1.0) * jitter);
-	bolt += 0.004 / (dist + 0.002) + 0.0015 / (dist + 0.025);
+	bolt += (0.0028 / (dist + 0.002) + 0.0005 / (dist + 0.025)) * exp(-dist * 28.0);
 }
 
-float charge = (pow(1.0 - c.ndv, 2.0) * 0.6 + 0.04) * (0.5 + 0.5 * sin(t * 9.0 + c.height * 12.0));
-s.emissive += (l.color_b.rgb * min(bolt, 8.0) * strike * flicker * emissive + l.color_a.rgb * (charge + strike * 0.2)) * fade;
-s.albedo = lerp(s.albedo, s.albedo * float3(0.5, 0.55, 0.75), fade * 0.5);
+float charge = (pow(1.0 - c.ndv, 2.0) * 0.5 + 0.004) * (0.5 + 0.5 * sin(t * 9.0 + c.height * 12.0));
+s.emissive += (l.color_b.rgb * min(bolt, 8.0) * strike * flicker * emissive + l.color_a.rgb * (charge + strike * 0.015)) * fade;
+s.albedo = lerp(s.albedo, s.albedo * float3(0.6, 0.64, 0.8), fade * 0.35);
 overlay_cover(s, fade * 0.7);
 ]],
 }

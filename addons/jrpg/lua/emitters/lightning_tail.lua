@@ -1,0 +1,31 @@
+return {
+	Collision = "scene_depth",
+	-- metal that burns: white, then yellow and red as it cools
+	Color = {
+		Keys = {
+			{0, {0.9, 0.94, 1, 1}},
+			{0.12, {1, 0.92, 0.74, 1}},
+			{0.4, {1, 0.62, 0.22, 1}},
+			{0.8, {0.9, 0.22, 0.04, 1}},
+			{1, {0.5, 0.05, 0.01, 0}},
+		},
+	},
+	Drag = {1, 3},
+	Emissive = 2600,
+	ExposureCompensation = 1.1,
+	Friction = 0.3,
+	GravityScale = {0.7, 1.1},
+	InheritVelocity = 0.01,
+	Inputs = {Power = {Default = 1, Targets = {{"RatePerMeter", "scale"}}}},
+	Lifetime = {0.1, 0.7},
+	MaxParticles = 768,
+	Rate = 0,
+	RatePerMeter = 14,
+	Shape = "point",
+	Size = {Keys = {{0, 0.001}, {1, 0.0004}}, MaxKeys = {{0, 0.0018}, {1, 0.0006}}},
+	Speed = {0.2, 1.8},
+	Spread = 180,
+	Lit = false,
+	Restitution = 0.5,
+	Stretch = 0.005,
+}
