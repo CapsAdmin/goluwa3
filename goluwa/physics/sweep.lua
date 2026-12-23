@@ -777,6 +777,150 @@ local function sweep_world(physics, origin, movement, radius, ignore_entity, fil
 	return best_hit
 end
 
+-- many short point sweeps in one small region (the support points of a body) share the search for what they can hit: the colliders near the region are gathered once and every sweep only tests those, in the order sweep_world would
+do
+	local REGION_COLLIDERS = {}
+	local SWEEP_BOX = AABB(0, 0, 0, 0, 0, 0)
+
+	local function fill_scaled_box(out, origin, movement, scale)
+		local end_position = SWEEP_END_POSITION
+		end_position.x = movement.x * scale
+		end_position.y = movement.y * scale
+		end_position.z = movement.z * scale
+		end_position.x = end_position.x + origin.x
+		end_position.y = end_position.y + origin.y
+		end_position.z = end_position.z + origin.z
+		out.min_x = math.min(origin.x, end_position.x)
+		out.min_y = math.min(origin.y, end_position.y)
+		out.min_z = math.min(origin.z, end_position.z)
+		out.max_x = math.max(origin.x, end_position.x)
+		out.max_y = math.max(origin.y, end_position.y)
+		out.max_z = math.max(origin.z, end_position.z)
+		return out
+	end
+
+	local function is_at_rest(body)
+		local position, previous = body:GetPosition(), body:GetPreviousPosition()
+		return body:IsStatic() and
+			position.x == previous.x and
+			position.y == previous.y and
+			position.z == previous.z
+	end
+
+	function sweep.CollectPointSweepTargets(physics, region, ignore_entity, filter_fn, targets)
+		local candidates = body_candidates_scratch
+		table.clear(candidates)
+		collect_rigid_body_candidates(physics, region, ignore_entity, filter_fn, empty_options, candidates)
+		local count = 0
+
+		for i = 1, #candidates do
+			local body = candidates[i]
+			local resting = is_at_rest(body)
+			local colliders, collider_count
+
+			if resting then
+				colliders, collider_count = collider_index.Query(body, region, REGION_COLLIDERS)
+			else
+				colliders = body:GetColliders()
+				collider_count = #colliders
+			end
+
+			for j = 1, collider_count do
+				local collider = colliders[j]
+				local bounds = get_collider_candidate_aabb(collider)
+
+				-- what a moving body sweeps depends on its motion too, so its colliders are left to the sweeps
+				if not resting or not bounds or AABB.IsBoxIntersecting(region, bounds) then
+					count = count + 1
+					local target = targets[count]
+
+					if not target then
+						target = {}
+						targets[count] = target
+					end
+
+					target.body = body
+					target.body_bounds = get_rigid_body_candidate_aabb(body)
+					target.collider = collider
+					target.bounds = bounds
+					target.resting = resting
+				end
+			end
+		end
+
+		for i = #targets, count + 1, -1 do
+			targets[i] = nil
+		end
+
+		return count
+	end
+
+	local function sweep_point_target(target, origin, movement, movement_length, best_fraction)
+		local collider = target.collider
+		local shape = collider:GetPhysicsShape()
+
+		if not (shape and shape.SweepPointAgainstBody) then return nil end
+
+		local hit = shape:SweepPointAgainstBody(
+			collider,
+			origin,
+			movement,
+			0,
+			sweep_helpers.FillTargetMotionState(collider, POINT_SWEEP_TARGET_STATE),
+			best_fraction
+		)
+		return build_rigid_body_hit(hit, movement, movement_length, target.body, collider)
+	end
+
+	function sweep.SweepPointTargets(targets, origin, movement)
+		local movement_length = movement:GetLength()
+
+		if movement_length <= EPSILON then return nil end
+
+		local best_hit = nil
+		local best_fraction = 1
+		local body
+		local reachable = false
+
+		for i = 1, #targets do
+			local target = targets[i]
+
+			if target.body ~= body then
+				body = target.body
+				reachable = AABB.IsBoxIntersecting(fill_scaled_box(SWEEP_BOX, origin, movement, 1), target.body_bounds)
+
+				if reachable then
+					local relative_movement = movement
+
+					if not target.resting then
+						relative_movement = movement - (body:GetPosition() - body:GetPreviousPosition())
+					end
+
+					fill_scaled_box(SWEEP_BOX, origin, relative_movement, best_fraction)
+					reachable = AABB.IsBoxIntersecting(SWEEP_BOX, target.body_bounds)
+				end
+			end
+
+			if
+				reachable and
+				(
+					not target.bounds or
+					AABB.IsBoxIntersecting(SWEEP_BOX, target.bounds)
+				)
+			then
+				local hit = sweep_point_target(target, origin, movement, movement_length, best_fraction)
+
+				if hit and hit.fraction < best_fraction then
+					best_hit = hit
+					best_fraction = hit.fraction
+				end
+			end
+		end
+
+		return best_hit
+	end
+end
+
 local function sweep_collider_world(physics, collider, start_position, movement, ignore_entity, filter_fn, options)
 	options = normalize_query_options(options)
 	local polyhedron = collider:GetBodyPolyhedron()

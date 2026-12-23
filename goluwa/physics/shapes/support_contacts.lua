@@ -1,7 +1,7 @@
 local physics_constants = import("goluwa/physics/constants.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local AABB = import("goluwa/structs/aabb.lua")
-local sweep_candidates = import("goluwa/physics/sweep_candidates.lua")
+local sweep = import("goluwa/physics/sweep.lua")
 local stats = import("goluwa/physics/stats.lua")
 local support_contacts = {}
 local cast_origin_offset = Vec3(0, 0, 0)
@@ -98,9 +98,8 @@ end
 
 local SWEEP_BOUNDS = AABB(0, 0, 0, 0, 0, 0)
 local SWEEP_POINT = Vec3()
-local SWEEP_CANDIDATES = {}
 
-local function is_any_sweep_candidate(physics, body, support_points, owner, filter_function)
+local function fill_sweep_bounds(body, support_points)
 	local min_x, min_y, min_z = math.huge, math.huge, math.huge
 	local max_x, max_y, max_z = -math.huge, -math.huge, -math.huge
 
@@ -121,10 +120,61 @@ local function is_any_sweep_candidate(physics, body, support_points, owner, filt
 	bounds.max_x = max_x + cast_origin_offset.x + math.max(cast_delta.x, 0)
 	bounds.max_y = max_y + cast_origin_offset.y + math.max(cast_delta.y, 0)
 	bounds.max_z = max_z + cast_origin_offset.z + math.max(cast_delta.z, 0)
-	local candidates = SWEEP_CANDIDATES
-	table.clear(candidates)
-	sweep_candidates.CollectRigidBodyCandidates(physics, bounds, owner, filter_function, nil, candidates)
-	return candidates[1] ~= nil, min_y
+	return bounds, min_y
+end
+
+local get_sweep_targets
+
+do
+	local REGION_MARGIN = 0.05
+	local region = AABB(0, 0, 0, 0, 0, 0)
+	local targets = {}
+	local region_body, region_stamp
+
+	-- what the points of a body can land on is searched once per step for all of its colliders; a correction may push the body out of the region while its colliders are solved
+	function get_sweep_targets(physics, rigid_body, bounds, owner, filter_function)
+		local stamp = physics.solver.CollideStamp
+
+		if
+			region_body == rigid_body and
+			region_stamp == stamp and
+			region.min_x <= bounds.min_x and
+			region.min_y <= bounds.min_y and
+			region.min_z <= bounds.min_z and
+			region.max_x >= bounds.max_x and
+			region.max_y >= bounds.max_y and
+			region.max_z >= bounds.max_z
+		then
+			return targets
+		end
+
+		rigid_body:GetBroadphaseAABB(nil, nil, region)
+		region.min_x = math.min(region.min_x, bounds.min_x) - REGION_MARGIN
+		region.min_y = math.min(region.min_y - math.abs(cast_delta.y), bounds.min_y) - REGION_MARGIN
+		region.min_z = math.min(region.min_z, bounds.min_z) - REGION_MARGIN
+		region.max_x = math.max(region.max_x, bounds.max_x) + REGION_MARGIN
+		region.max_y = math.max(region.max_y, bounds.max_y) + REGION_MARGIN
+		region.max_z = math.max(region.max_z, bounds.max_z) + REGION_MARGIN
+		region_body, region_stamp = rigid_body, stamp
+		sweep.CollectPointSweepTargets(physics, region, owner, filter_function, targets)
+		return targets
+	end
+end
+
+local function is_any_target_near(targets, bounds)
+	for i = 1, #targets do
+		local target = targets[i]
+
+		if
+			not target.resting or
+			not target.bounds or
+			AABB.IsBoxIntersecting(bounds, target.bounds)
+		then
+			return true
+		end
+	end
+
+	return false
 end
 
 -- a collider of a compound body that sits well above the body's lowest point rests on the body's own lower colliders, so it is not probed
@@ -164,11 +214,11 @@ function support_contacts.ForEachPointSweepContact(body, dt, solve_contact, solv
 	local owner = body:GetOwner()
 	local filter_function = body:GetFilterFunction()
 	fill_cast_vectors(cast_up, cast_distance)
-	local has_candidate, min_y = is_any_sweep_candidate(physics, body, support_points, owner, filter_function)
-
-	if not has_candidate then return end
-
+	local bounds, min_y = fill_sweep_bounds(body, support_points)
 	local rigid_body = body.Body
+	local targets = get_sweep_targets(physics, rigid_body or body, bounds, owner, filter_function)
+
+	if not is_any_target_near(targets, bounds) then return end
 
 	if
 		rigid_body and
@@ -186,7 +236,7 @@ function support_contacts.ForEachPointSweepContact(body, dt, solve_contact, solv
 		sweep_origin.x = point.x + cast_origin_offset.x
 		sweep_origin.y = point.y + cast_origin_offset.y
 		sweep_origin.z = point.z + cast_origin_offset.z
-		local hit = physics.Sweep(sweep_origin, cast_delta, 0, owner, filter_function)
+		local hit = sweep.SweepPointTargets(targets, sweep_origin, cast_delta)
 		stats:Count("sweeps_support_points")
 
 		if hit then
