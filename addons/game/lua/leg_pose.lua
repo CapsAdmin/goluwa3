@@ -319,7 +319,7 @@ function leg_pose.ApplyKeys(bones, pose, side, state)
 			animations.SampleKeys(def.PelvisKeys, inst.phase, pelvis_sample, 6)
 
 			for j = 1, 6 do
-				pelvis[j] = pelvis[j] + pelvis_sample[j] * inst.weight * (inst.body_scale or 1)
+				pelvis[j] = pelvis[j] + pelvis_sample[j] * inst.weight
 			end
 		end
 

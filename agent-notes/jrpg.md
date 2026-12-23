@@ -64,9 +64,9 @@ Desktop programs, all editing the plain data and applying it live through the re
 
 ## Stagger, knockdown and hitstop
 
-`lua/jrpg/stagger.lua` grades each hit by the share of the health the victim had before it, so the same blow reacts harder as the victim weakens: a small hit flinches, a larger one staggers (hitstop freeze on both, then a directional stagger action and lunge on the victim), a large one on a victim with a `ragdoll` knocks it down (`ragdoll:Knockdown`). A killing melee hit also throws the corpse. A victim held by a grab only gets hitstop.
+`lua/jrpg/stagger.lua` grades each hit by the share of the health the victim had before it, so the same blow reacts harder as the victim weakens: a small hit flinches, a larger one staggers (hitstop freeze on both, then one of the four stumbles in [characters.md](characters.md) and a lunge along with it on the victim), a large one on a victim with a `ragdoll` knocks it down (`ragdoll:Knockdown`). A killing melee hit also throws the corpse. A victim held by a grab only gets hitstop.
 
-- Hitstop is a render hold (`character_pose:Freeze`): the transform and rigs keep returning their frozen state (`transform:SetFrozen`, `Rig:SetHeld`) while movement and physics run underneath, and the drawing snaps to the current state on release.
+- Hitstop is a render hold (`character_pose:Freeze`): the transform and rigs keep returning their frozen state (`transform:SetFrozen`, `Rig:SetHeld`) while movement and physics run underneath, and the drawing snaps to the current state on release. An action that starts under it is drawn once first, so the victim of a cut is held in the first pose of its stumble.
 - Stagger and hit reactions follow `info.Direction` and the hit `info.Part`.
 - To test reactions: `weapon_debug`, the npc spawn options (`npcs.Spawn` `Reaction`, `Health`, `God`: `character_pose.ForcedReaction`, `health.Unkillable`), and the `breen` dummy which revives after dying (`RefillDelay`).
 

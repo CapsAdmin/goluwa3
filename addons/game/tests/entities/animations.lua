@@ -168,7 +168,7 @@ T.Test("a hit plays a flinch that follows the part, direction and damage of the 
 
 	T(inst ~= nil)["=="](true)
 	T(inst.push_x)["~"](1, 1e-6)
-	T(inst.body_scale < 1)["=="](true)
+	T(inst.limb.pivot)["=="]("upperarm_r")
 	pose:OnTakeDamage{Damage = 1, Force = Vec3(0, 0, 1), Normal = Vec3(0, 1, 0)}
 	T(pose.ActionStrength)["~"](0.25, 1e-6)
 	T(pose.ActionPart)["=="]("")

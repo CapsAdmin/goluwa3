@@ -768,7 +768,7 @@ function aim_pose.Apply(bones, pose, right, left)
 	for i = 1, #pose.anims do
 		if pose.anims[i].def.TorsoKeys then
 			animations.SampleKeys(pose.anims[i].def.TorsoKeys, pose.anims[i].phase, torso_sample, 1)
-			flinch = flinch + torso_sample[1] * pose.anims[i].weight * (pose.anims[i].body_scale or 1)
+			flinch = flinch + torso_sample[1] * pose.anims[i].weight
 		end
 	end
 

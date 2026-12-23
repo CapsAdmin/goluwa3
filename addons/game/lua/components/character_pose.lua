@@ -227,9 +227,7 @@ function META:StartAction(name, duration, part, strength)
 
 	if inst.def.Init then inst.def.Init(inst, self) end
 
-	if self.freeze > 0 and not self.freeze_clock and not inst.def.Passive then
-		self:RefreshRenderHold()
-	end
+	if self.freeze > 0 and not inst.def.Passive then self:RefreshRenderHold() end
 end
 
 function META:PredictAction(name, duration)

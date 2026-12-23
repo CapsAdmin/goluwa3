@@ -4,6 +4,8 @@ local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local actors = import("lua/actors.lua")
 local grab = import("lua/grab.lua")
+local animations = import("lua/animations.lua")
+local stumble_pose = import("lua/stumble_pose.lua")
 local effects = import("lua/jrpg/effects.lua")
 local stagger = {}
 stagger.Fraction = 0.25
@@ -14,12 +16,11 @@ stagger.KnockdownSpeed = 5
 stagger.KnockdownMaxSpeed = 9
 stagger.KnockdownLift = 3
 stagger.DeathKnockdownScale = 1
-stagger.Duration = 0.85
-stagger.FreezeFraction = 0.3
+stagger.Duration = stumble_pose.Duration
+stagger.FreezeFraction = 0.2
 stagger.Hitstop = 0.08
 stagger.MaxHitstop = 0.16
-stagger.Knockback = 0.7
-stagger.KnockbackTime = 0.3
+stagger.Knockback = 0.8
 local CUT_SHARE = 0.6
 local TEXT = Color(1, 0.85, 0.35, 1)
 
@@ -41,11 +42,18 @@ function stagger.Apply(victim, attacker, push, hitstop, part, direction, cut)
 
 	if cut then pose:Freeze(freeze, true) end
 
-	pose:PlayAction("stagger", stagger.Duration, part, push)
+	pose:PlayAction("stagger", stagger.Duration, part, push * stagger.Knockback)
 	local movement = victim.character_movement
 
 	if movement then
-		movement:Lunge(push, stagger.Knockback, 0, stagger.KnockbackTime)
+		movement:Lunge(
+			push,
+			stagger.Knockback,
+			-- the freeze does not hold a player where they are
+			cut and victim.player_controller and freeze or 0,
+			stagger.Duration * stumble_pose.Travel,
+			animations.Eases.out
+		)
 	end
 
 	if

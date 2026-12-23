@@ -191,7 +191,11 @@ function META:Pin(duration)
 	self.push = nil
 end
 
-function META:Lunge(direction, distance, delay, duration)
+local function ease_lunge(t)
+	return (1 - math.cos(math.pi * t)) / 2
+end
+
+function META:Lunge(direction, distance, delay, duration, ease)
 	if self.pinned > 0 then return end
 
 	self.lunge = {
@@ -199,6 +203,7 @@ function META:Lunge(direction, distance, delay, duration)
 		distance = distance,
 		delay = delay,
 		time = duration,
+		ease = ease or ease_lunge,
 		elapsed = 0,
 	}
 end
@@ -1340,7 +1345,7 @@ do
 
 					if not self:IsRolling() then
 						move = lunge.direction:Copy()
-						wish_speed = lunge.distance * (math.cos(math.pi * from) - math.cos(math.pi * to)) / 2 / dt
+						wish_speed = lunge.distance * (lunge.ease(to) - lunge.ease(from)) / dt
 						driven = true
 					end
 

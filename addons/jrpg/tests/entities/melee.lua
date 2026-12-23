@@ -180,15 +180,13 @@ T.TestPhysics("a hit over the threshold freezes both fighters and staggers the v
 	T(victim.character_pose.Action)["=="]("stagger")
 	local start = victim.transform:GetPosition():Copy()
 	run(0.2, {victim.character_pose})
-	local strength = 0
+	local stumble
 
 	for _, inst in ipairs(victim.character_pose.anims) do
-		if inst.def.Name:starts_with("stagger_") then
-			strength = strength + inst.strength
-		end
+		if inst.def.Name == "stagger" then stumble = inst.stumble end
 	end
 
-	T(math.abs(strength - 1) < 0.01)["=="](true)
+	T(stumble)["=="]("forward")
 	T(victim.character_pose:IsStunned())["=="](true)
 	run(0.5, {victim.character_pose})
 	T(victim.transform:GetPosition().z < start.z - 0.3)["=="](true)

@@ -267,7 +267,12 @@ function META:ReleaseClip(animator)
 end
 
 function META:UpdateCreature(animator, skeleton, pose, dt)
-	local reaction, inst = find_creature_sequence(pose, skeleton.ClipsByName)
+	local reaction, inst
+
+	-- one with the legs of a human stumbles by itself
+	if not self.LegIK then
+		reaction, inst = find_creature_sequence(pose, skeleton.ClipsByName)
+	end
 
 	if reaction then
 		if self.reaction_inst ~= inst then
@@ -297,8 +302,8 @@ function META:UpdateCreature(animator, skeleton, pose, dt)
 	end
 
 	self:ReleaseClip(animator)
-	local forward_speed = pose.forward_speed
-	local left_speed = -pose.right_speed
+	local forward_speed = pose.locomotion and pose.forward_speed or 0
+	local left_speed = pose.locomotion and -pose.right_speed or 0
 	local speed = math.sqrt(forward_speed * forward_speed + left_speed * left_speed)
 	local params = animator.pose_parameters
 	local state = self.state
@@ -1242,6 +1247,12 @@ function META:UpdateCreatureLegs(rig, pose, dt)
 
 	for _, name in ipairs(aim_pose.Bones) do
 		bones[name].m31 = bones[name].m31 - self.ground_sink / body_scale
+	end
+
+	for i = 1, #pose.anims do
+		local inst = pose.anims[i]
+
+		if inst.def.Bones then inst.def.Bones(bones, inst, pose) end
 	end
 
 	if pose.legs then self:UpdateLegs(pose.Owner, pose, dt, bones) end
