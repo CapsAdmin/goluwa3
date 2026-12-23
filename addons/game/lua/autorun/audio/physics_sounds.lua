@@ -103,6 +103,8 @@ local function queue_impact(path, position, volume, pitch, skip)
 	impact.level = level
 end
 
+if not CLIENT or not AUDIO then return physics_sounds end
+
 event.AddListener("Impact", "physics_impacts", function(info)
 	if info.Foot or info.Speed < MIN_SPEED then return end
 
