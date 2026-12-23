@@ -106,7 +106,7 @@ function hl2_gun.Melee(META, config)
 
 		if body then body:ApplyImpulse(force, hit.point) end
 
-		weapon_effects.Hit(self.Owner, hit.point, hit.normal, force)
+		weapon_effects.Hit(self.Owner, hit.point, hit.normal, force, weapon_effects.GetSurface(hit))
 		local paths = victim and config.FleshSounds or config.HitSounds
 		sounds.EmitAt(hit.point, paths[math.random(#paths)], 80, math.randomf(0.95, 1.05), nil)
 	end

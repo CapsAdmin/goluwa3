@@ -1,6 +1,6 @@
 local T = import("test/environment.lua")
 
-T.Test3D("weapon events burst their emitters: the hit, the force, the muzzle flash, the tool hit and bullets leave holes", function()
+T.Test3D("weapon events burst their emitters: the sparks of a hit on metal, the muzzle flash, the tool hit and bullets leave holes", function()
 	local Vec3 = import("goluwa/structs/vec3.lua")
 	local Entity = import("goluwa/entities/entity.lua")
 	local vfx = import("goluwa/render3d/vfx/vfx.lua")
@@ -8,6 +8,7 @@ T.Test3D("weapon events burst their emitters: the hit, the force, the muzzle fla
 	local weapon_effects = import("lua/weapon_effects.lua")
 	local bullet_impacts = import("lua/bullet_impacts.lua")
 	import("addons/game/lua/autorun/render_3d/bullet_impacts.lua")
+	import("addons/game/lua/autorun/render_3d/impact_debris.lua")
 	import("lua/damage.lua")
 	local saved_play = sounds.Play
 	sounds.Play = function() end
@@ -15,11 +16,9 @@ T.Test3D("weapon events burst their emitters: the hit, the force, the muzzle fla
 	local weapon = {weapon = {GetMuzzle = ||->muzzle}}
 	weapon_effects.MuzzleFlash(weapon, Vec3(0, 0, 1), "pistol")
 	T(vfx.HasBurst("muzzle_flash"))["=="](true)
-	weapon_effects.Hit(weapon, Vec3(0, 1, 2), Vec3(0, 0, -1), Vec3(0, 0, 0))
-	T(vfx.HasBurst("hit_position"))["=="](true)
-	T(vfx.HasBurst("hit_normal"))["=="](true)
-	weapon_effects.Hit(weapon, Vec3(0, 1, 2), Vec3(0, 0, -1), Vec3(0, 0, 10))
-	T(vfx.HasBurst("hit_force:Strength=3"))["=="](true)
+	weapon_effects.Hit(weapon, Vec3(0, 1, 2), Vec3(0, 0, -1), Vec3(0, 0, 10), "metal")
+	T(vfx.HasBurst("bullet_sparks"))["=="](true)
+	T(bullet_impacts.CountHoles())["=="](0)
 	weapon_effects.ToolTrace(weapon, Vec3(0, 1, 3), Vec3(0, 0, -1))
 	T(vfx.HasBurst("tool_hit"))["=="](true)
 	bullet_impacts.ClearHoles()

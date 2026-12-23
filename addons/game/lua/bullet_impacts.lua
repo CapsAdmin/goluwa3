@@ -1,13 +1,12 @@
 local Vec2 = import("goluwa/structs/vec2.lua")
-local clips = import("goluwa/render3d/animation/clips.lua")
 local runtime_decals = import("goluwa/render3d/surfaces/runtime_decals.lua")
 local blood = import("lua/blood.lua")
 local impact_decals = import("lua/impact_decals.lua")
 local sound_profiles = import("lua/sound_profiles.lua")
 local sounds = import("lua/sounds.lua")
--- what a bullet leaves where it lands: particles, a sound and a hole of the surface, and blood out of flesh
+-- what a bullet leaves where it lands: a sound and a hole of the surface, and blood out of flesh. What flies off is in
+-- impact_debris.lua
 local bullet_impacts = {}
-local FORCE_SPEED_SCALE = 0.3
 local SPL = 105
 local KEEP = 0.08
 local MAX_HOLES = 256
@@ -16,24 +15,6 @@ local HOLE_FADE = 2
 local HOLE_LIFE = 120
 local holes = {}
 local hole_cursor = 0
-clips.Define(
-	"weapon_hit",
-	{
-		Duration = 0,
-		Events = {
-			{0, Emitter = "hit_position", Count = 24, Direction = "normal"},
-			{0, Emitter = "hit_normal", Count = 16, Direction = "normal"},
-			{
-				0,
-				Emitter = "hit_force",
-				Count = 16,
-				Direction = "force_direction",
-				When = "force_direction",
-				Inputs = {Strength = "speed"},
-			},
-		},
-	}
-)
 
 local function add_hole(position, normal, target, size, kind)
 	hole_cursor = hole_cursor % MAX_HOLES + 1
@@ -69,22 +50,8 @@ function bullet_impacts.ClearHoles()
 	hole_cursor = 0
 end
 
-function bullet_impacts.Burst(position, normal, force)
-	local length = force:GetLength()
-	clips.Play(
-		"weapon_hit",
-		{
-			position = position,
-			normal = normal,
-			force_direction = length > 0 and force / length or nil,
-			speed = math.ceil(length * FORCE_SPEED_SCALE * 4) / 4,
-		}
-	)
-end
-
 function bullet_impacts.Show(info)
 	local position, normal, force = info.Position, info.Normal, info.Force
-	bullet_impacts.Burst(position, normal, force)
 	local paths = sound_profiles.Get().GetBulletImpact(info.Surface)
 	sounds.Play(
 		paths[math.random(#paths)],
@@ -104,6 +71,12 @@ function bullet_impacts.Show(info)
 		-- out of the far side along the shot, and a little back toward the shooter
 		blood.Burst(position, length > 0 and force / length or normal * -1)
 		blood.Burst(position, normal, 4)
+	end
+end
+
+function bullet_impacts.ShowStrike(info)
+	if impact_decals.GetKind(info.Surface) == "flesh" then
+		blood.Burst(info.Position, info.Normal, 5)
 	end
 end
 

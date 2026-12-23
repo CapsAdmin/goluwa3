@@ -221,7 +221,7 @@ KINDS.bolt = {
 		end
 
 		sounds.EmitAt(hit.point, "weapons/crossbow/hit1.wav", 90, math.randomf(0.95, 1.05), nil)
-		weapon_effects.Hit(self.weapon, hit.point, hit.normal, force)
+		weapon_effects.Hit(self.weapon, hit.point, hit.normal, force, weapon_effects.GetSurface(hit))
 		local body = hl2.GetDynamicBody(hit)
 
 		if body then
@@ -299,7 +299,13 @@ KINDS.bugbait = {
 			{"weapons/bugbait/bugbait_impact1.wav", "weapons/bugbait/bugbait_impact3.wav"},
 			80
 		)
-		weapon_effects.Hit(self.weapon, hit.point, hit.normal, velocity * 0.1)
+		weapon_effects.Hit(
+			self.weapon,
+			hit.point,
+			hit.normal,
+			velocity * 0.1,
+			weapon_effects.GetSurface(hit)
+		)
 		self.Owner:Remove()
 	end,
 }

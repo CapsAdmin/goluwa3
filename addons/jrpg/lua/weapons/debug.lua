@@ -144,7 +144,13 @@ function META:OnWeaponPrimary(cmd)
 
 		if not trace then return end
 
-		weapon_effects.Hit(self.Owner, trace.point, trace.normal, aim * IMPULSE)
+		weapon_effects.Hit(
+			self.Owner,
+			trace.point,
+			trace.normal,
+			aim * IMPULSE,
+			weapon_effects.GetSurface(trace)
+		)
 		local victim = trace.entity and damage.GetVictim(trace.entity)
 
 		if victim and victim.health then

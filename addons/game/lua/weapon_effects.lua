@@ -11,8 +11,8 @@ local weapon_effects = {}
 local TOOL_COLOR = Color(0.3, 0.7, 1, 1)
 local TOOL_TRACE_TIME = 0.15
 local TOOL_TRACE_RADIUS = 0.012
+local STRIKE_STRENGTH = 0.7
 local vfx
-local bullet_impacts
 local sounds
 local sprites
 local Beam
@@ -52,7 +52,6 @@ local function init()
 	sprites = import("goluwa/render3d/vfx/sprites.lua")
 	sounds = import("lua/sounds.lua")
 	Beam = import("goluwa/render3d/vfx/beam.lua")
-	bullet_impacts = import("lua/bullet_impacts.lua")
 	event.AddListener("Update", "weapon_effects", weapon_effects.Draw)
 end
 
@@ -202,11 +201,21 @@ weapon_effects.MuzzleFlash = new_event(
 	enabled,
 	get_owner_client
 )
+-- something held or thrown strikes something, for all but bullets
 weapon_effects.Hit = new_event(
 	"weapon_hit",
-	function(weapon, position, normal, force)
-		init()
-		bullet_impacts.Burst(position, normal, force)
+	function(weapon, position, normal, force, surface)
+		event.Call(
+			"Impact",
+			{
+				Kind = "strike",
+				Strength = STRIKE_STRENGTH,
+				Surface = surface,
+				Position = position,
+				Normal = normal,
+				Force = force,
+			}
+		)
 	end,
 	enabled,
 	get_owner_client

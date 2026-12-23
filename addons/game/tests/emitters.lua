@@ -6,7 +6,6 @@ local emitters = import("lua/emitters.lua")
 T.Test("emitters load the shipped files, hand out realized copies and name duplicates", function()
 	for _, name in ipairs{
 		"hit_position",
-		"hit_normal",
 		"hit_force",
 		"muzzle_flash",
 		"tool_hit",
