@@ -686,6 +686,56 @@ function pair_solver_helpers.FindDistanceSweepHit(
 	return pair_solver_helpers.FindSampledDistanceThresholdHit(evaluate, hit_distance, sample_steps, evaluate_context)
 end
 
+do
+	local MAX_ADVANCEMENTS = 32
+	-- how far inside the hit distance an advancement aims, so touching it is not a matter of rounding
+	local AIM_FRACTION = 0.98
+	local START_CONTACT_T = 1 / 12
+
+	-- a convex shape that only translates: the plane across the closest points bounds the distance over the whole remaining path, so a miss is certain as soon as moving towards that plane cannot close the gap in time and nothing has to be sampled; the evaluated delta points from the moving shape to the other one
+	function pair_solver_helpers.FindTranslationSweepHit(evaluate, hit_distance, relative_movement, evaluate_context)
+		local current = call_evaluate(evaluate, evaluate_context, 0)
+
+		if current.distance <= hit_distance then
+			-- a shape that starts in contact only hits when it does not leave
+			if call_evaluate(evaluate, evaluate_context, START_CONTACT_T).distance > hit_distance then
+				return nil
+			end
+
+			current = call_evaluate(evaluate, evaluate_context, 0)
+			current.t = 0
+			return current
+		end
+
+		local t = 0
+
+		for _ = 1, MAX_ADVANCEMENTS do
+			local gap = current.gap
+
+			-- the distance search ended without a plane that separates the shapes, there is no bound to advance by
+			if gap <= hit_distance then break end
+
+			local approach = relative_movement:Dot(current.delta) / current.distance
+
+			if approach <= EPSILON or t + (gap - hit_distance) / approach > 1 then
+				return nil
+			end
+
+			t = math.min(1, t + (gap - hit_distance * AIM_FRACTION) / approach)
+			current = call_evaluate(evaluate, evaluate_context, t)
+
+			if current.distance <= hit_distance then
+				current.t = t
+				return current
+			end
+
+			if t >= 1 and current.gap > hit_distance then return nil end
+		end
+
+		return pair_solver_helpers.FindDistanceSweepHit(evaluate, hit_distance, relative_movement, relative_movement:GetLength(), nil, evaluate_context)
+	end
+end
+
 function pair_solver_helpers.SweepPointAgainstBox(box_body, start_world, end_world, extra_radius)
 	local movement_world = end_world - start_world
 

@@ -311,21 +311,7 @@ find_distance_swept_polyhedron_pair_hit = function(body_a, body_b, poly_a, poly_
 		physics_constants.DEFAULT_COLLISION_MARGIN or 0
 	)
 
-	-- the sweep only translates the start poses, so the distance cannot shrink by more than the relative movement
-	if
-		polyhedron_distance_sweep_evaluate(context, 0).distance > hit_distance + relative_movement:GetLength() + 0.001
-	then
-		return nil
-	end
-
-	local hit = pair_solver_helpers.FindDistanceSweepHit(
-		polyhedron_distance_sweep_evaluate,
-		hit_distance,
-		relative_movement,
-		relative_movement:GetLength(),
-		nil,
-		context
-	)
+	local hit = pair_solver_helpers.FindTranslationSweepHit(polyhedron_distance_sweep_evaluate, hit_distance, relative_movement, context)
 
 	if not hit or hit.distance > hit_distance + EPSILON then return nil end
 

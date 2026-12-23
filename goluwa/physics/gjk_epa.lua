@@ -925,6 +925,8 @@ function gjk_epa.Distance(vertices_a, vertices_b, initial_direction, simplex, ou
 	simplex[1] = support
 	local closest = support.point
 	local weights = set_weights(1)
+	-- how far apart the plane across the closest points keeps the shapes, less than the distance when the search ended early
+	local gap = -math.huge
 
 	for iteration = 1, GJK_MAX_ITERATIONS do
 		local distance = closest:GetLength()
@@ -936,9 +938,12 @@ function gjk_epa.Distance(vertices_a, vertices_b, initial_direction, simplex, ou
 		direction = TEMP_NEG:CopyFrom(closest):Scale(-1 / distance)
 		support = get_support(vertices_a, vertices_b, direction, simplex)
 
-		if not support or simplex_contains_support(simplex, support) then break end
+		if not support then break end
 
 		local support_distance = support.point:Dot(direction)
+		gap = -support_distance
+
+		if simplex_contains_support(simplex, support) then break end
 
 		if support_distance + distance <= EPA_CONVERGENCE_EPSILON then break end
 
@@ -956,6 +961,7 @@ function gjk_epa.Distance(vertices_a, vertices_b, initial_direction, simplex, ou
 		closest, weights = get_distance_simplex_closest(simplex)
 		rebuild_simplex_from_weights(simplex, weights)
 		closest, weights = get_distance_simplex_closest(simplex)
+		gap = -math.huge
 	end
 
 	local result = new_distance_result(out)
@@ -978,6 +984,7 @@ function gjk_epa.Distance(vertices_a, vertices_b, initial_direction, simplex, ou
 
 	result.intersect = false
 	result.distance = length
+	result.gap = gap
 	result.simplex = simplex
 	result.iterations = nil
 	return result

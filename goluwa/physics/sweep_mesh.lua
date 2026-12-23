@@ -432,14 +432,7 @@ function sweep_polyhedron_against_triangle(
 		context.last_normal = nil
 		context.simplex = nil
 		context.result_count = 0
-		local hit = pair_solver_helpers.FindDistanceSweepHit(
-			evaluate_polyhedron_triangle_distance,
-			hit_distance,
-			movement,
-			movement:GetLength() * sweep_fraction,
-			nil,
-			context
-		)
+		local hit = pair_solver_helpers.FindTranslationSweepHit(evaluate_polyhedron_triangle_distance, hit_distance, movement * sweep_fraction, context)
 		context.collider = nil
 		context.polyhedron = nil
 

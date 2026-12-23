@@ -177,6 +177,10 @@ local function body_state_has_significant_rotation(state)
 	return math.abs(state.previous_rotation:Dot(state.current_rotation)) < 0.9995
 end
 
+local function is_body_state_rotating(state)
+	return math.abs(state.previous_rotation:Dot(state.current_rotation)) < 0.999999
+end
+
 local function evaluate_polyhedron_pair_contact(poly_a, position_a, rotation_a, poly_b, position_b, rotation_b, scratch)
 	scratch = scratch or {}
 	local vertices_a = polyhedron_cache.FillPolyhedronWorldVertices(poly_a, position_a, rotation_a, scratch.vertices_a)
@@ -371,14 +375,20 @@ function helpers.SweepPolyhedronAgainstTargetPolyhedron(
 	context.target_state = target_state
 	context.max_fraction = max_fraction
 	context.scratch = scratch
-	local hit_result = pair_solver_helpers.FindDistanceSweepHit(
-		evaluate_target_polyhedron_distance,
-		hit_distance,
-		relative_movement,
-		relative_movement:GetLength(),
-		nil,
-		context
-	)
+	local hit_result
+
+	if is_body_state_rotating(target_state) then
+		hit_result = pair_solver_helpers.FindDistanceSweepHit(
+			evaluate_target_polyhedron_distance,
+			hit_distance,
+			relative_movement,
+			relative_movement:GetLength(),
+			nil,
+			context
+		)
+	else
+		hit_result = pair_solver_helpers.FindTranslationSweepHit(evaluate_target_polyhedron_distance, hit_distance, relative_movement, context)
+	end
 
 	if body_state_has_significant_rotation(target_state) then
 		sampled_hit_t, sampled_hit_result = toi.FindSampledHit(
