@@ -1203,6 +1203,162 @@ add(
 	end
 )
 
+-- air and nothing else: no thump, no tone. It comes in gusts, so every layer is torn up by its Flutter
+do
+	-- leaves that brush past each other
+	local function rustle(s, at, time, gain)
+		s:Crackle{
+			At = at,
+			Time = time,
+			Count = math.floor(900 * time),
+			Early = 1.4,
+			Low = 2500,
+			High = 8000,
+			Length = {1, 9},
+			Q = 0.8,
+			Gain = gain,
+		}
+	end
+
+	add(
+		"wind_swing",
+		5,
+		1,
+		function(s)
+			local side = s:Random(-1, 1) > 0 and 0.5 or -0.5
+			s:Whoosh{
+				Time = 0.6,
+				From = 350,
+				Through = s:Random(1500, 2200),
+				To = 500,
+				Q = 0.7,
+				Sharpness = 1.3,
+				Peak = 0.35,
+				Flutter = 0.7,
+				Pan = {-side, side},
+			}
+			s:Whoosh{
+				At = 0.05,
+				Time = 0.8,
+				From = 2500,
+				Through = s:Random(4500, 6500),
+				To = 1800,
+				Q = 0.6,
+				Sharpness = 1.2,
+				Peak = 0.3,
+				Flutter = 0.9,
+				Pan = {-side, side},
+				Gain = -9,
+			}
+			return s:Finish{Drive = 1.1, Level = 0.6}
+		end
+	)
+
+	add(
+		"wind_hit",
+		5,
+		1.2,
+		function(s)
+			-- it slaps, the cuts that follow hiss past to either side, and it blows on
+			s:Whoosh{
+				Time = 0.22,
+				From = 900,
+				Through = s:Random(420, 600),
+				To = 160,
+				Q = 0.5,
+				Sharpness = 1.2,
+				Peak = 0.1,
+				Flutter = 0.4,
+			}
+			local at, side = 0.02, s:Random(-1, 1) > 0 and 0.6 or -0.6
+
+			for _ = 1, 3 do
+				s:Whoosh{
+					At = at,
+					Time = s:Random(0.13, 0.2),
+					From = 2500,
+					Through = s:Random(6000, 9500),
+					To = 3000,
+					Q = 0.9,
+					Sharpness = 2,
+					Peak = 0.35,
+					Flutter = 0.4,
+					Pan = {-side, side},
+					Gain = s:Random(-9, -5),
+				}
+				at, side = at + s:Random(0.05, 0.09), -side
+			end
+
+			s:Whoosh{
+				At = 0.04,
+				Time = 0.95,
+				From = 500,
+				Through = s:Random(900, 1400),
+				To = 300,
+				Q = 0.6,
+				Sharpness = 1.2,
+				Peak = 0.2,
+				Flutter = 0.9,
+				Gain = -6,
+			}
+			rustle(s, 0.08, 0.7, -17)
+			return s:Finish{Drive = 1.4, Fade = 0.4}
+		end
+	)
+
+	add(
+		"wind_gust",
+		4,
+		1.6,
+		function(s)
+			s:Whoosh{
+				Time = 0.35,
+				From = 700,
+				Through = s:Random(300, 420),
+				To = 90,
+				Q = 0.5,
+				Sharpness = 1.1,
+				Peak = 0.1,
+				Flutter = 0.5,
+			}
+			-- the whirl goes around the one who hears it, higher the faster it turns
+			local at, side = 0.05, 0.6
+
+			for i = 1, 5 do
+				s:Whoosh{
+					At = at,
+					Time = s:Random(0.32, 0.45),
+					From = 450,
+					Through = s:Random(1000, 1500) * (1 + 0.12 * i),
+					To = 400,
+					Q = 1.1,
+					Sharpness = 1.4,
+					Peak = 0.45,
+					Flutter = 0.7,
+					Pan = {-side, side},
+					Gain = -2 - i * 2.2,
+				}
+				at, side = at + s:Random(0.11, 0.17), -side
+			end
+
+			s:Whoosh{
+				At = 0.05,
+				Time = 1.3,
+				From = 1800,
+				Through = s:Random(3500, 5000),
+				To = 1200,
+				Q = 0.5,
+				Sharpness = 1.1,
+				Peak = 0.25,
+				Flutter = 0.9,
+				Gain = -10,
+			}
+			rustle(s, 0.1, 1.1, -17)
+			return s:Finish{Drive = 1.4, Fade = 0.4}
+		end
+	)
+end
+
 local index = 0
 local names = {}
 

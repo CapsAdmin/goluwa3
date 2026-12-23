@@ -116,6 +116,7 @@ import("lua/jrpg/ice_crystals.lua")
 import("lua/jrpg/goo_strands.lua")
 import("lua/jrpg/holy_light.lua")
 import("lua/jrpg/lightning_arcs.lua")
+import("lua/jrpg/wind_wisps.lua")
 
 for category, amount in pairs(effect_exposure) do
 	vfx.SetExposureCompensation(category, amount)
@@ -575,6 +576,15 @@ do
 		"lightning_cut",
 		"lightning_arc",
 		"lightning_projectile",
+		"wind_blade",
+		"wind_trail",
+		"wind_impact",
+		"wind_slash",
+		"wind_cut",
+		"wind_curl",
+		"wind_curls",
+		"wind_whirl",
+		"wind_projectile",
 	}
 
 	for _, name in ipairs(blade_effects.Names) do
