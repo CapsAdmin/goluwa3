@@ -42,6 +42,8 @@ ribbons.DEFAULTS = {
 	Goo = 0,
 	-- 1 is light: folds like those of thin silk that come apart into dust
 	Veil = 0,
+	-- 1 is air: a few thin lines of flow that curl apart, clear between them
+	Wind = 0,
 	-- the part of its length the bands take to grow out of a point at the oldest end
 	Taper = 0.6,
 	-- the part of its life the newest end takes to come up, for a sweep drawn at once
@@ -78,6 +80,7 @@ local Header = ffi.typeof([[struct {
 	float frost;
 	float goo;
 	float veil;
+	float wind;
 	float length;
 	int32_t count;
 	int32_t head;
@@ -147,6 +150,7 @@ function ribbons.Acquire(config)
 	header.frost = get(config, "Frost")
 	header.goo = get(config, "Goo")
 	header.veil = get(config, "Veil")
+	header.wind = get(config, "Wind")
 	header.length = 1
 	header.count = math.min(get(config, "Samples"), ribbons.MAX_SAMPLES)
 	header.head = 0
@@ -375,6 +379,7 @@ local common_glsl = [[
 		float frost;
 		float goo;
 		float veil;
+		float wind;
 		float length;
 		int count;
 		int head;
@@ -713,6 +718,42 @@ function ribbons.BuildPasses()
 							float shown = saturate(in_strip.w * grown);
 							light = lerp(light, glow * header.strength * shown, header.veil);
 							hidden = header.veil * smoothstep(0.02, 0.5, body) * shown * 0.4;
+						}
+
+						if (header.wind > 0.0) {
+							float x = along * header.grain + header.seed;
+							// straight behind the blade, it only starts to curl when it is left alone
+							float loose = age * (0.35 + 0.65 * age);
+							float2 curl = float2(ribbon_noise(float2(x * 1.1, across * 2.5 + 11.0 + age)), ribbon_noise(float2(x * 2.6 + 40.0, across * 5.0 - age))) - 0.5;
+							float y = across + (curl.x * 0.5 + curl.y * 0.22) * loose;
+							float body = 0.0;
+
+							for (int i = 0; i < 2; i++) {
+								float scale = i == 0 ? 21.0 : 52.0;
+								float order = float(i);
+								float2 at = float2(x * (0.5 + 0.35 * order) + order * 19.0, y * scale + header.seed * 3.1);
+								float row = floor(at.y);
+								float jitter = ribbon_hash(int2(int(row), 517 + i));
+								// a line in most rows, thick in the middle and gone at both ends
+								float run = ribbon_noise(float2(at.x * 2.2 + jitter * 40.0, row * 7.0 + order));
+								float shown = smoothstep(0.45 + age * 0.4, 0.9 + age * 0.1, run);
+								float wide = lerp(0.03, 0.26, shown) * (0.25 + 0.75 * jitter * jitter);
+								float off = abs(frac(at.y) - 0.5 - (jitter - 0.5) * 0.3);
+								float soft = max(fwidth(at.y), 0.02);
+								float line = 1.0 - smoothstep(wide * 0.4, wide + soft, off);
+								body += line * shown * (i == 0 ? 1.0 : 0.45) * wide / (wide + soft * 0.5);
+							}
+
+							float place = smoothstep(0.2, 0.95, y) * (1.0 - smoothstep(0.985, 1.0 + pixel * 2.0, across));
+							float edge_line = exp(-abs(across - 0.972) * lerp(80.0, 150.0, age)) * pow(left, 3.0) * (0.4 + 0.6 * noise);
+							float haze = smoothstep(0.4, 0.9, noise) * 0.07;
+							body = (body + haze) * place * pow(left, 1.3) + edge_line * 0.9;
+							body /= 1.0 + body * 0.3;
+							float3 air = lerp(header.end_color, header.color, smoothstep(0.03, 0.35, body));
+							air = lerp(air, header.core_color * 1.4, smoothstep(0.4, 1.0, body)) * body;
+							float shown = saturate(in_strip.w * grown);
+							light = lerp(light, air * header.strength * shown, header.wind);
+							hidden = header.wind * smoothstep(0.05, 0.7, body) * shown * 0.3;
 						}
 
 						int2 texel = int2(frag_position.xy);
