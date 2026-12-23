@@ -40,6 +40,8 @@ ribbons.DEFAULTS = {
 	Frost = 0,
 	-- 1 is slime: a wet sheet that sags, tears open and ends as strings and drops
 	Goo = 0,
+	-- 1 is light: folds like those of thin silk that come apart into dust
+	Veil = 0,
 	-- the part of its length the bands take to grow out of a point at the oldest end
 	Taper = 0.6,
 	-- the part of its life the newest end takes to come up, for a sweep drawn at once
@@ -75,6 +77,7 @@ local Header = ffi.typeof([[struct {
 	float flame;
 	float frost;
 	float goo;
+	float veil;
 	float length;
 	int32_t count;
 	int32_t head;
@@ -143,6 +146,7 @@ function ribbons.Acquire(config)
 	header.flame = get(config, "Flame")
 	header.frost = get(config, "Frost")
 	header.goo = get(config, "Goo")
+	header.veil = get(config, "Veil")
 	header.length = 1
 	header.count = math.min(get(config, "Samples"), ribbons.MAX_SAMPLES)
 	header.head = 0
@@ -370,6 +374,7 @@ local common_glsl = [[
 		float flame;
 		float frost;
 		float goo;
+		float veil;
 		float length;
 		int count;
 		int head;
@@ -678,6 +683,36 @@ function ribbons.BuildPasses()
 							goo += header.core_color * wet * 1.8;
 							light = lerp(light, goo * cover * header.strength, header.goo);
 							hidden = header.goo * cover * lerp(0.7, 0.95, thick);
+						}
+
+						if (header.veil > 0.0) {
+							float x = along * header.grain + header.seed;
+							float2 sway = float2(ribbon_noise(float2(x * 0.7, across * 2.0 + 11.0)), ribbon_noise(float2(x * 1.7 + 40.0, across * 3.0))) - 0.5;
+							float fold = ribbon_noise(float2(x * 0.45 + sway.x, across * 6.0 + sway.y * 1.2 + header.seed * 3.1));
+							float crest = 1.0 - abs(fold * 2.0 - 1.0);
+							// a crest has a sharp side and one that falls off, as cloth has
+							float silk = pow(crest, 7.0) * 0.8 + pow(crest, 2.5) * 0.07 * step(0.5, fold);
+							float threads = ribbon_noise(float2(x * 0.35 + 7.0, (across + sway.x * 0.1) * 60.0));
+							silk += threads * threads * threads * 0.22;
+							float place = smoothstep(0.35, 1.0, across + sway.y * 0.3);
+							place *= place * (1.0 - smoothstep(0.985, 1.0 + pixel * 2.0, across));
+							float2 at = float2(along * 42.0, across * 34.0);
+							float grit = ribbon_noise(at * 0.8) * 0.2 + fold * 0.3 + ribbon_noise(float2(x * 1.4 + 60.0, across * 7.0)) * 0.5;
+							float gone = age * 1.35 - 0.25;
+							float keep = smoothstep(gone - 0.3, gone + 0.3, grit);
+							// what comes off it is dust
+							int2 cell = int2(floor(at));
+							float2 spot = frac(at) - 0.25 - 0.5 * float2(ribbon_hash(cell), ribbon_hash(cell + int2(313, 71)));
+							float chance = ribbon_hash(cell + int2(57, 1201));
+							float speck = exp(-dot(spot, spot) * 60.0) * step(0.72, chance) * (1.0 - keep) * smoothstep(1.0, 0.55, age + chance * 0.2);
+							float edge_line = exp(-abs(across - 0.97) * lerp(60.0, 130.0, age)) * pow(left, 1.6);
+							float body = silk * place * keep * pow(left, 1.4) + edge_line * 0.8 + speck * place * 0.9;
+							body /= 1.0 + body * 0.35;
+							float3 glow = lerp(header.end_color, header.color, smoothstep(0.03, 0.35, body));
+							glow = lerp(glow, header.core_color * 1.5, smoothstep(0.35, 0.9, body)) * body;
+							float shown = saturate(in_strip.w * grown);
+							light = lerp(light, glow * header.strength * shown, header.veil);
+							hidden = header.veil * smoothstep(0.02, 0.5, body) * shown * 0.4;
 						}
 
 						int2 texel = int2(frag_position.xy);
