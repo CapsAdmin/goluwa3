@@ -9,6 +9,7 @@ import("lua/damage.lua")
 local outfit = import("lua/outfit.lua")
 local movesets = import("lua/movesets.lua")
 local voices = import("lua/npc_voices.lua")
+local taunts = import("lua/npc_taunts.lua")
 local rigs = import("lua/creature_rigs.lua")
 local PlayerController = import("lua/components/player_controller.lua")
 local AIController = import("lua/components/ai_controller.lua")
@@ -156,6 +157,8 @@ local builtin = {
 		Dummy = true,
 		FearCap = 0,
 		RefillDelay = 0.25,
+		Speaker = "Dr. Breen",
+		Taunts = taunts.breen,
 		Biped = true,
 		Player = true,
 		Model = "models/player/breen.mdl",
@@ -527,6 +530,8 @@ function npcs.Register(name, info)
 							} or
 							nil,
 						npc_sounds = info.Sounds and {Sounds = info.Sounds} or nil,
+						speech = info.Speaker and {Speaker = info.Speaker} or nil,
+						taunts = info.Taunts and {Lines = info.Taunts} or nil,
 						surface_exposure = RENDER_3D and {} or nil,
 						health = {
 							Health = info.Health or 50,

@@ -23,7 +23,8 @@ event.AddListener("Update", "faces", function()
 		local rig = faces.GetRig(entity)
 
 		if rig then
-			local face
+			local face, amount, mouth
+			local speech = entity.speech
 			local health = entity.health
 
 			if health and health:IsDead() then
@@ -37,9 +38,15 @@ event.AddListener("Update", "faces", function()
 				end
 
 				if not face and pose:IsStunned() then face = "pain" end
+
+				if speech then
+					mouth = speech:GetMouth()
+
+					if not face then face, amount = speech:GetExpression() end
+				end
 			end
 
-			faces.Show(rig, face)
+			faces.Show(rig, face, amount, mouth)
 		end
 	end
 end)

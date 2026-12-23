@@ -71,6 +71,14 @@ A definition with a `Motor` (`ground`, `fly`, `swim`, `hop`) is a kinematic npc:
 - `dialog_camera.lua` is a camera mode (Priority 80) that cuts to a new shot per line (face or over the shoulder, seeded by the text) and, while a dialog runs, swaps in the registered `Soap opera` look (dof, soft diffusion, warm low contrast grade, video bleed and interlacing) with its steps' `mix` faded in and out, restoring the user's chain afterwards, with the dof distance and aperture driven through `look.Override`. A definition's `FaceBone` names the bone a shot frames when the model has no mouth (the zombie's headcrab). `autorun/render_2d/dialog_hud.lua` draws the bars, subtitle and choices (keys 1-9, up/down and E, or the mouse; escape cancels through `input.HijackKeyInput`, so the desktop toggle bound to it does not fire). The mouse is freed by a trap request so the player stops receiving input.
 - Choice actions such as follow run on the authority only; a remote client opening a dialog does not yet send them.
 
+## Speech and taunts
+
+- `speech` component: `Say(path)` (authority) speaks a Source voice line with a subtitle, a moving mouth and the `Face` expression from `faces.lua`; `Silence()` cuts it. A definition's `Speaker` is the subtitle name and adds the component. The mouth follows the sound's own playback position, or a clock when there is no audio.
+- `lip_sync.lua` reads the transcript and phoneme times from the `VDAT` chunk of a Source wav and looks mouth shapes up by phoneme code (not by name, the names are unreliable) in the game's `expressions/phonemes.txt`. The wavs hold no expressions: Source keeps those as flex tracks in `scenes/scenes.image`.
+- `faces.Show(rig, name, amount, mouth)`: a preset's `Scale` is the rig's flex scale and multiplies everything, the mouth and the eyelids too (they leave the eyes when exaggerated). Passing an `amount` shows the preset unscaled.
+- `taunts` component: per npc rules on the authority (greet, hurt, miss, idle, revive, ...) that pick from a definition's `Taunts` (`npc_taunts.lua`, a pool of lines or sequences per role). A caption in the game's closecaption file does not mean the recording exists.
+- `ai_controller:TalkTo(entity)` / `StopTalking()`: stand still, face and look it in the eyes. The eyes of a player model follow the npc's view, so aim the view rather than setting `eyes.LookTarget`.
+
 ## Pitfalls
 
 - `Entity.New{...}` initializes every component a second time at the end of construct, including ones a prefab added. Components that create things in `Initialize` and can sit on a prefab root (`visual`, `ai_controller`, `source_pose`) must skip the second Initialize, or they discard work already started (a model load).
