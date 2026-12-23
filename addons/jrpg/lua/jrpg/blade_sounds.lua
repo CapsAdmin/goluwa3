@@ -1359,6 +1359,146 @@ do
 	)
 end
 
+-- water is a soft rush, with drops that come in over milliseconds and ring dull, and a few bubbles in it. Short bright drops
+-- crackle like fire or pebbles, and louder bubbles are slime
+do
+	local function drops(s, at, time, early, low, high, gain)
+		s:Crackle{
+			At = at,
+			Time = time,
+			Count = math.floor(1100 * time),
+			Early = early,
+			Low = low,
+			High = high,
+			Length = {6, 26},
+			Attack = 5,
+			Q = 0.7,
+			Gain = gain,
+		}
+	end
+
+	add(
+		"water_swing",
+		5,
+		1,
+		function(s)
+			local side = s:Random(-1, 1) > 0 and 0.4 or -0.4
+			s:Whoosh{
+				Time = 0.55,
+				From = 260,
+				Through = s:Random(700, 1000),
+				To = 300,
+				Q = 0.6,
+				Sharpness = 1.4,
+				Peak = 0.35,
+				Flutter = 0.5,
+				Pan = {-side, side},
+			}
+			drops(s, 0.08, 0.55, 1.2, 450, 2600, -6)
+			s:Bubbles{
+				At = 0.08,
+				Time = 0.5,
+				Count = 14,
+				Early = 1.1,
+				Low = 400,
+				High = 1500,
+				Gain = -17,
+			}
+			s:Equalize{{4000, -9}}
+			return s:Finish{Drive = 1, Level = 0.5}
+		end
+	)
+
+	add(
+		"water_hit",
+		5,
+		1.1,
+		function(s)
+			-- the slap, the sheet it throws up, and what comes down
+			s:Whoosh{
+				Time = 0.24,
+				From = 900,
+				Through = s:Random(380, 560),
+				To = 200,
+				Q = 0.4,
+				Sharpness = 1.2,
+				Peak = 0.1,
+				Flutter = 0.4,
+			}
+			s:Whoosh{
+				At = 0.02,
+				Time = 0.6,
+				From = 900,
+				Through = s:Random(1300, 1900),
+				To = 700,
+				Q = 0.4,
+				Sharpness = 1.2,
+				Peak = 0.18,
+				Flutter = 0.6,
+				Gain = -3,
+			}
+			drops(s, 0.01, 0.45, 1.5, 350, 2600, -4)
+			drops(s, 0.25, 0.6, 1.2, 600, 3000, -15)
+			s:Bubbles{
+				At = 0.03,
+				Time = 0.5,
+				Count = 22,
+				Early = 1.5,
+				Low = 280,
+				High = 1500,
+				Gain = -12,
+			}
+			s:Equalize{{4000, -9}}
+			return s:Finish{Drive = 1.1, Fade = 0.4}
+		end
+	)
+
+	add(
+		"water_burst",
+		4,
+		1.9,
+		function(s)
+			s:Whoosh{
+				Time = 0.45,
+				From = 600,
+				Through = s:Random(200, 290),
+				To = 110,
+				Q = 0.4,
+				Sharpness = 1.1,
+				Peak = 0.1,
+				Flutter = 0.4,
+			}
+			-- the column goes up
+			s:Whoosh{
+				At = 0.02,
+				Time = 1.1,
+				From = 500,
+				Through = s:Random(1000, 1500),
+				To = 600,
+				Q = 0.4,
+				Sharpness = 1.2,
+				Peak = 0.22,
+				Flutter = 0.6,
+				Gain = -1,
+			}
+			drops(s, 0.01, 0.8, 1.4, 260, 2300, -3)
+			-- and comes down
+			drops(s, 0.5, 1.1, 1.1, 500, 2900, -11)
+			s:Bubbles{
+				At = 0.05,
+				Time = 1.1,
+				Count = 45,
+				Early = 1.3,
+				Low = 200,
+				High = 1300,
+				Gain = -12,
+			}
+			s:Equalize{{4000, -9}}
+			return s:Finish{Drive = 1.2, Fade = 0.4}
+		end
+	)
+end
+
 local index = 0
 local names = {}
 

@@ -117,6 +117,7 @@ import("lua/jrpg/goo_strands.lua")
 import("lua/jrpg/holy_light.lua")
 import("lua/jrpg/lightning_arcs.lua")
 import("lua/jrpg/wind_wisps.lua")
+import("lua/jrpg/water_jets.lua")
 
 for category, amount in pairs(effect_exposure) do
 	vfx.SetExposureCompensation(category, amount)
@@ -585,6 +586,14 @@ do
 		"wind_curls",
 		"wind_whirl",
 		"wind_projectile",
+		"water_blade",
+		"water_trail",
+		"water_impact",
+		"water_slash",
+		"water_cut",
+		"water_jets",
+		"water_geyser",
+		"water_projectile",
 	}
 
 	for _, name in ipairs(blade_effects.Names) do
