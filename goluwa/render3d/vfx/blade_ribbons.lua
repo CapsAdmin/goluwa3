@@ -38,6 +38,8 @@ ribbons.DEFAULTS = {
 	Flame = 0,
 	-- 1 is ice: a sheet that freezes into plates, which split along their cracks and shrink away
 	Frost = 0,
+	-- 1 is slime: a wet sheet that sags, tears open and ends as strings and drops
+	Goo = 0,
 	-- the part of its length the bands take to grow out of a point at the oldest end
 	Taper = 0.6,
 	-- the part of its life the newest end takes to come up, for a sweep drawn at once
@@ -72,6 +74,7 @@ local Header = ffi.typeof([[struct {
 	float taper;
 	float flame;
 	float frost;
+	float goo;
 	float length;
 	int32_t count;
 	int32_t head;
@@ -139,6 +142,7 @@ function ribbons.Acquire(config)
 	header.taper = get(config, "Taper")
 	header.flame = get(config, "Flame")
 	header.frost = get(config, "Frost")
+	header.goo = get(config, "Goo")
 	header.length = 1
 	header.count = math.min(get(config, "Samples"), ribbons.MAX_SAMPLES)
 	header.head = 0
@@ -365,6 +369,7 @@ local common_glsl = [[
 		float taper;
 		float flame;
 		float frost;
+		float goo;
 		float length;
 		int count;
 		int head;
@@ -439,6 +444,8 @@ local vertex_glsl = common_glsl .. [[
 		offset += reach > 1e-3 ? offset / reach * header.spread * since : float3(0.0);
 		float3 world = center + offset + header.velocity * since;
 		float sample_age = saturate((ribbon_draw.time - lerp(s1.time, s2.time, u)) / header.life);
+		// slime falls
+		world.y -= header.goo * 4.9 * sample_age * sample_age * header.life * header.life;
 		world.y += header.flame * sample_age * sample_age * header.life * 0.9;
 		out_position = world;
 		out_strip = float4(across, (ribbon_draw.time - lerp(s1.time, s2.time, u)) / header.life, lerp(s1.distance, s2.distance, u), lerp(s1.intensity, s2.intensity, u));
@@ -501,6 +508,23 @@ function ribbons.BuildPasses()
 							lerp(ribbon_hash(c + int2(0, 1)), ribbon_hash(c + int2(1, 1)), f.x),
 							f.y
 						);
+					}
+
+					// how thick the slime is, below 0 there is none: a sheet that is thickest by the tip, whose holes grow until
+					// only strings along the swing are left, and then lumps on them
+					float ribbon_goo(RibbonHeader header, float along, float across, float age, float shown) {
+						float x = along * header.grain + header.seed;
+						float bend = (ribbon_noise(float2(x * 1.6 + 3.0, across * 2.0)) - 0.5) * 0.22 + (ribbon_noise(float2(x * 5.0 + 23.0, across * 4.0)) - 0.5) * 0.07;
+						float y = across + bend;
+						float strings = ribbon_noise(float2(x * 0.9, y * 15.0 + header.seed * 3.1));
+						float lumps = ribbon_noise(float2(x * 5.5 + 40.0, y * 9.0));
+						float holes = ribbon_noise(float2(x * 2.4 + 80.0, y * 6.0));
+						float torn = smoothstep(0.0, 0.5, age);
+						float body = lerp(holes * 0.5 + strings * 0.35 + lumps * 0.15, strings * 0.6 + lumps * 0.4, torn);
+						float lip = exp(-abs(y - 0.93) * 18.0) * 0.3;
+						float place = smoothstep(0.45, 1.0, y) * 0.36 + lip * (1.0 - age * 0.5);
+						float end = smoothstep(0.98, 1.06, y) * 1.5 + smoothstep(0.35, 0.1, y);
+						return body * 1.25 + place - 0.93 - age * 0.45 - (1.0 - shown) * 0.5 - end;
 					}
 
 					void main() {
@@ -636,6 +660,24 @@ function ribbons.BuildPasses()
 							ice = lerp(ice, header.core_color * 1.6, smoothstep(0.4, 1.0, body)) * body;
 							light = lerp(light, ice * header.strength * in_strip.w * grown, header.frost);
 							hidden = header.frost * saturate(body) * saturate(in_strip.w * grown) * 0.5;
+						}
+
+						if (header.goo > 0.0) {
+							float shown = grown * saturate(in_strip.w);
+							float2 e = float2(0.03, 0.012);
+							float field = ribbon_goo(header, along, across, age, shown);
+							float2 slope = float2(ribbon_goo(header, along + e.x, across, age, shown), ribbon_goo(header, along, across + e.y, age, shown)) - field;
+							float thick = saturate(field * 3.0);
+							float3 normal = normalize(float3(-slope * float2(10.0, 9.0), 0.4));
+							float lit = saturate(dot(normal, normalize(float3(-0.45, 0.7, 0.55))));
+							float through = saturate(dot(normal, normalize(float3(0.5, -0.75, 0.35))));
+							float wet = pow(saturate(dot(normal, normalize(float3(-0.3, 0.5, 0.95)))), 50.0);
+							float cover = smoothstep(0.0, max(fwidth(field) * 1.5, 0.015), field);
+							float3 goo = lerp(header.end_color, header.color, saturate(lit * lit * lit + 0.15 * (1.0 - thick)));
+							goo += header.color * float3(1.4, 1.15, 1.4) * through * through * 0.6;
+							goo += header.core_color * wet * 1.8;
+							light = lerp(light, goo * cover * header.strength, header.goo);
+							hidden = header.goo * cover * lerp(0.7, 0.95, thick);
 						}
 
 						int2 texel = int2(frag_position.xy);
