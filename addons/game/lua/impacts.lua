@@ -38,7 +38,8 @@ function impacts.GetSurface(hit)
 		"default"
 end
 
--- Kind is what strikes: "foot", "bullet" and "strike" (weapon_effects.lua), "blast", "blade" (cutting water) or
+-- Kind is what strikes: "foot", "bullet" and "strike" (weapon_effects.lua), "blast", "blade" (cutting water), "land" and "skid"
+-- (a character on its feet) or
 -- "blunt", which is any body
 function impacts.Fire(kind, entity, part, hit, speed, mass, size, other_hit)
 	local surface, material = impacts.GetSurface(hit)
@@ -100,9 +101,41 @@ do
 		return not entity.character_movement and not entity.ragdoll_part
 	end
 
+	local function trace_ground(character, position)
+		local hit = physics.RayCast(position + UP * LIFT, DOWN, REACH, character, is_ground, TRACE_OPTIONS)
+
+		if hit then return hit, impacts.GetSurface(hit) end
+
+		return nil, "default"
+	end
+
+	-- a character on its feet that comes down at speed, or whose feet slide along at velocity
+	function impacts.FireGround(kind, character, position, speed, velocity)
+		local hit, surface = trace_ground(character, position)
+
+		if not hit then return end
+
+		local mass = character.rigid_body:GetMass()
+		event.Call(
+			"Impact",
+			{
+				Kind = kind,
+				Strength = impacts.GetStrength(mass, speed),
+				Entity = character,
+				Other = hit.entity,
+				Surface = surface,
+				Position = hit.position,
+				Normal = hit.normal,
+				Force = velocity,
+				Speed = speed,
+				Mass = mass,
+			}
+		)
+	end
+
 	-- a blow of a character that breaks the ground at position, seen by whoever calls it
 	function impacts.FireBlast(character, position, strength)
-		local hit = physics.RayCast(position + UP * LIFT, DOWN, REACH, character, is_ground, TRACE_OPTIONS)
+		local hit, surface = trace_ground(character, position)
 		event.Call(
 			"Impact",
 			{
@@ -110,7 +143,7 @@ do
 				Strength = strength,
 				Entity = character,
 				Other = hit and hit.entity or NULL,
-				Surface = hit and impacts.GetSurface(hit) or "default",
+				Surface = surface,
 				Position = position,
 				Normal = hit and hit.normal or UP,
 			}

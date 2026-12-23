@@ -4,6 +4,7 @@ local physics = import("goluwa/physics.lua")
 local BoxShape = import("goluwa/physics/shapes/box.lua")
 local usercmd = import("goluwa/network/usercmd.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
+local event = import("goluwa/event.lua")
 import("lua/components/character_movement.lua")
 import("addons/game/lua/autorun/characters.lua")
 local BUTTON = usercmd.BUTTON
@@ -43,6 +44,7 @@ local function hold(entity, seconds, buttons, forward, is)
 
 	for _ = 1, seconds * 60 do
 		physics.UpdateFixed(1 / 60)
+		entity.character_pose:OnUpdate(1 / 60)
 		local now = movement[is](movement)
 
 		if now and not was then count = count + 1 end
@@ -93,5 +95,30 @@ T.TestPhysics("a character that strolls turns around without a skid", function()
 	local entity = create(1.5)
 	hold(entity, 1, BUTTON.ACTIVE, 1, "IsSkidding")
 	T(hold(entity, 1, BUTTON.ACTIVE, -1, "IsSkidding"))["=="](0)
+	entity:Remove()
+end)
+
+T.TestPhysics("feet that skid strike the ground every so often along the way, and coming down from a height does once", function()
+	local entity = create()
+	local seen = {skid = 0, land = 0}
+	local along
+
+	event.AddListener("Impact", "footwork_test", function(info)
+		if info.Entity ~= entity or not seen[info.Kind] then return end
+
+		seen[info.Kind] = seen[info.Kind] + 1
+
+		if info.Kind == "skid" then along = info.Force end
+	end)
+
+	hold(entity, 1, RUN, 1, "IsSkidding")
+	T(seen.skid)["=="](0)
+	hold(entity, 0.5, RUN, -1, "IsSkidding")
+	T(seen.skid)[">"](1)
+	T(along.z)["<"](0)
+	entity.ai_controller:Teleport(Vec3(0, 2, 0), 0)
+	hold(entity, 1.5, BUTTON.ACTIVE, 0, "IsSkidding")
+	event.RemoveListener("Impact", "footwork_test")
+	T(seen.land)["=="](1)
 	entity:Remove()
 end)

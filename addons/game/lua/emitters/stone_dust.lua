@@ -1,6 +1,6 @@
 return {
 	Collision = "none",
-	Color = {Keys = {{0, {1.25, 1.21, 1.16, 0.16}}, {1, {1.2, 1.16, 1.11, 0}}}},
+	Color = {Keys = {{0, {1.25, 1.21, 1.16, 0.22}}, {0.35, {1.25, 1.21, 1.16, 0.16}}, {1, {1.2, 1.16, 1.11, 0}}}},
 	Drag = {2.5, 5},
 	Flatten = 0.9,
 	FlipbookFps = 9,
@@ -15,8 +15,8 @@ return {
 	Shader = "puff",
 	ShaderParams = {FadeStart = 0.15, Sprite = "dust"},
 	Shape = "disc",
-	ShapeSize = {0.8, 0.8, 0.8},
-	Size = {Keys = {{0, 0.15}, {1, 0.7}}, MaxKeys = {{0, 0.4}, {1, 1.7}}},
+	ShapeSize = {0.6, 0.6, 0.6},
+	Size = {Keys = {{0, 0.3}, {1, 1}}, MaxKeys = {{0, 0.55}, {1, 1.9}}},
 	Speed = {1.2, 6},
 	Spin = {-30, 30},
 	Spread = 85,

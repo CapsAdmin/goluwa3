@@ -18,6 +18,26 @@ local MAX_DISTANCE = 60
 local WET_DEPTH = 0.02
 local COVERED_DEPTH = 0.5
 local MIN_BLUNT_STRENGTH = 0.5
+-- for an impact of strength 1
+local STEP_PUFFS = 18
+-- the dust of something that comes down grows with its energy, 1 being that of strength 1: a jump has a bit more
+local MIN_PUFFS = 1
+local PUFFS = 5
+local MAX_PUFFS = 60
+-- the size of the puffs, up to which energy
+local SIZES = {{Energy = 2.5, Scale = 0.6}, {Energy = 9, Scale = 1}, {Scale = 1.5}}
+-- the most of the dust that is thrown ahead, reached at this energy, and the least speed along the ground for it
+local MAX_AHEAD = 0.8
+local AHEAD_ENERGY = 4
+local MIN_ALONG = 0.5
+-- how steep it is thrown
+local RISE = 0.12
+local CLOD_STRENGTH = 1.3
+local LAND_CLODS = 5
+local SKID_PUFFS = 6
+local SKID_CLODS = 1.5
+-- the share of the dust of loose ground that lies on hard ground
+local FIRM = 0.6
 -- a body that tumbles or settles against the same thing throws debris this often at most, seconds
 local INTERVAL = 0.15
 local MAX_CHIPS = 24
@@ -32,7 +52,7 @@ local CRACK_LIFE = 20
 local CRACK_FADE = 6
 local CRACK_DEPTH = 0.3
 -- Dust is the color of the dust, brighter than the surface because thin dust gives back little of the light.
--- Bits is how many small pieces a bullet knocks off, Chips what they look like
+-- Bits is how many small pieces a bullet knocks off, Chips what they look like, Clods whether feet tear them out. Loose is how readily feet raise it
 local MATERIALS = {
 	stone = {
 		Dust = Color(1.75, 1.7, 1.62, 1),
@@ -45,7 +65,7 @@ local MATERIALS = {
 			Crack = {Texture = "ground_crack", Color = Color(0.03, 0.03, 0.03, 1)},
 			Crash = {"ambient/levels/outland/ol01_rock_crash.wav"},
 		},
-		Skirt = "stone_skirt",
+		Skirt = true,
 	},
 	plaster = {
 		Dust = Color(2.6, 2.56, 2.48, 1),
@@ -65,17 +85,30 @@ local MATERIALS = {
 	dirt = {
 		Dust = Color(0.95, 0.72, 0.5, 1),
 		Puffs = 44,
+		Loose = 0.7,
 		Bits = 18,
+		Clods = true,
+		Chips = {Color = Color(0.1, 0.07, 0.045, 1), Roughness = 1, Mesh = "sphere"},
+	},
+	-- dirt that is held together: clods, and dust only where something breaks it open
+	turf = {
+		Dust = Color(0.95, 0.72, 0.5, 1),
+		Puffs = 44,
+		Bits = 18,
+		Clods = true,
 		Chips = {Color = Color(0.1, 0.07, 0.045, 1), Roughness = 1, Mesh = "sphere"},
 	},
 	sand = {
 		Dust = Color(2.1, 1.72, 1.2, 1),
 		Puffs = 60,
+		Loose = 1,
 	},
 	snow = {
 		Dust = Color(3, 3.1, 3.25, 1),
 		Puffs = 56,
+		Loose = 1,
 		Bits = 5,
+		Clods = true,
 		Chips = {Color = Color(0.85, 0.88, 0.92, 1), Roughness = 0.9, Mesh = "sphere"},
 	},
 	ice = {
@@ -90,7 +123,13 @@ local MATERIALS = {
 	},
 	foliage = {
 		Bits = 7,
-		Chips = {Color = Color(0.14, 0.27, 0.06, 1), Roughness = 0.7, Mesh = "leaf", Size = 3, Drag = 4},
+		Chips = {
+			Color = Color(0.14, 0.27, 0.06, 1),
+			Roughness = 0.7,
+			Mesh = "leaf",
+			Size = 3,
+			Drag = 4,
+		},
 	},
 	-- plastic, rubber, cloth and paper
 	soft = {
@@ -115,8 +154,8 @@ local SURFACES = {
 	drywall = "plaster",
 	ceiling_tile = "plaster",
 	dirt = "dirt",
-	grass = "dirt",
-	mud = "dirt",
+	grass = "turf",
+	mud = "turf",
 	sand = "sand",
 	snow = "snow",
 	ice = "ice",
@@ -160,7 +199,12 @@ for name, material in pairs(MATERIALS) do
 		local size = chips.Size or 1
 		vfx.DefineDebris(
 			"chips_" .. name,
-			{Color = chips.Color, Metallic = 0, Roughness = chips.Roughness, DoubleSided = chips.Mesh == "leaf"},
+			{
+				Color = chips.Color,
+				Metallic = 0,
+				Roughness = chips.Roughness,
+				DoubleSided = chips.Mesh == "leaf",
+			},
 			{
 				Collision = "rays",
 				Drag = chips.Drag or 0.3,
@@ -183,7 +227,14 @@ for name, material in pairs(MATERIALS) do
 		material.ChipsKey = "chips_" .. name
 	end
 
-	if material.Dust then material.DustInputs = {Tint = material.Dust} end
+	if material.Dust then
+		material.DustInputs = {Tint = material.Dust}
+		material.SizedInputs = {}
+
+		for i, size in ipairs(SIZES) do
+			material.SizedInputs[i] = {Tint = material.Dust, Scale = size.Scale}
+		end
+	end
 end
 
 vfx.DefineDebris(
@@ -199,7 +250,10 @@ vfx.DefineDebris(
 		Restitution = 0.35,
 		Shape = "disc",
 		ShapeSize = Vec3(0.8, 0.8, 0.8),
-		Size = {Keys = {{0, 0.03}, {0.8, 0.028}, {1, 0}}, MaxKeys = {{0, 0.14}, {0.8, 0.13}, {1, 0}}},
+		Size = {
+			Keys = {{0, 0.03}, {0.8, 0.028}, {1, 0}},
+			MaxKeys = {{0, 0.14}, {0.8, 0.13}, {1, 0}},
+		},
 		Speed = {2, 7.5},
 		Spin = {-600, 600},
 		Spread = 48,
@@ -276,6 +330,56 @@ local function get_away(normal, force)
 	return away:Normalize()
 end
 
+-- low over the surface, the way force goes along it
+local function get_along(normal, force)
+	local into = normal:GetDot(force)
+	local x, y, z = force.x - normal.x * into, force.y - normal.y * into, force.z - normal.z * into
+	local length = math.sqrt(x * x + y * y + z * z)
+
+	if length < MIN_ALONG then return normal end
+
+	away:Set(
+		x / length + normal.x * RISE,
+		y / length + normal.y * RISE,
+		z / length + normal.z * RISE
+	)
+	return away:Normalize()
+end
+
+local function get_size(energy)
+	for i = 1, #SIZES - 1 do
+		if energy < SIZES[i].Energy then return i end
+	end
+
+	return #SIZES
+end
+
+-- dust pressed out from under something that comes down: around it, and the more it moved along the more goes ahead of it
+local function raise_dust(material, info, strength, share)
+	local energy = strength ^ 3
+	local inputs = material.SizedInputs[get_size(energy)]
+	local amount = math.min(MIN_PUFFS + PUFFS * energy, MAX_PUFFS) * share
+	local force, ahead = info.Force, 0
+
+	if force then
+		local into = info.Normal:GetDot(force)
+		local along = math.sqrt(math.max(force:GetDot(force) - into * into, 0))
+
+		if along >= MIN_ALONG then
+			ahead = MAX_AHEAD * along / (along + math.abs(into)) * math.clamp(energy / AHEAD_ENERGY, 0, 1)
+			emitters.Burst(
+				"ground_jet",
+				info.Position,
+				get_along(info.Normal, force),
+				math.ceil(amount * ahead),
+				inputs
+			)
+		end
+	end
+
+	emitters.Burst("ground_dust", info.Position, info.Normal, math.ceil(amount * (1 - ahead)), inputs)
+end
+
 function kinds.bullet(material, info, strength, wet)
 	local position = info.Position
 	local direction = get_away(info.Normal, info.Force)
@@ -327,7 +431,7 @@ function kinds.blunt(material, info, strength, wet)
 	local hardness = profile.GetImpact(info.OtherSurface).hardness - profile.GetImpact(info.Surface).hardness
 
 	if not wet then
-		emitters.Burst(material.Skirt, info.Position, info.Normal, count(45 * strength, MAX_DUST))
+		raise_dust(material, info, strength, 1)
 	end
 
 	strength = strength * math.clamp(1 + hardness, 0.1, 1)
@@ -339,6 +443,51 @@ function kinds.blunt(material, info, strength, wet)
 	if strength >= CRASH_STRENGTH then
 		vfx.Debris(material.Blast.Chunks, info.Position, info.Normal, count(3 * strength, MAX_CHUNKS))
 		crash(material.Blast.Crash, info.Position, strength)
+	end
+end
+
+function kinds.foot(material, info, strength, wet)
+	if not material.Loose or wet then return end
+
+	emitters.Burst(
+		"loose_dust",
+		info.Position,
+		info.Normal,
+		count(STEP_PUFFS * material.Loose * strength, MAX_DUST),
+		material.DustInputs
+	)
+end
+
+function kinds.land(material, info, strength, wet)
+	if not wet and (material.Loose or material.Skirt) then
+		raise_dust(material, info, strength, material.Loose or FIRM)
+	end
+
+	if material.Clods and strength >= CLOD_STRENGTH then
+		vfx.Debris(
+			material.ChipsKey,
+			info.Position,
+			get_along(info.Normal, info.Force),
+			count(LAND_CLODS * strength, MAX_CHIPS)
+		)
+	end
+end
+
+function kinds.skid(material, info, strength, wet)
+	local direction = get_along(info.Normal, info.Force)
+
+	if material.Loose and not wet then
+		emitters.Burst(
+			"loose_dust",
+			info.Position,
+			direction,
+			count(SKID_PUFFS * material.Loose * strength, MAX_DUST),
+			material.DustInputs
+		)
+	end
+
+	if material.Clods then
+		vfx.Debris(material.ChipsKey, info.Position, direction, count(SKID_CLODS * strength, MAX_CHIPS))
 	end
 end
 

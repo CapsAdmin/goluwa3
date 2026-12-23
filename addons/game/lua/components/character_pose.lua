@@ -7,6 +7,11 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local pose_variation = import("lua/pose_variation.lua")
 local animations = import("lua/animations/definitions.lua")
 local character_scale = import("lua/character_scale.lua")
+local impacts = import("lua/impacts.lua")
+-- metres that sliding feet go between two impacts, and how far ahead of the body they brake
+local SKID_SPACING = 0.18
+local SKID_LEAD = 0.35
+local SKID_MIN_SPEED = 1.5
 local META = objects.CreateTemplate("character_pose")
 META.Network = {
 	Crouching = {"boolean", 0.1, "reliable"},
@@ -121,6 +126,7 @@ function META:Initialize()
 	self.airborne = false
 	self.swimming = false
 	self.fall_speed = 0
+	self.skid_distance = SKID_SPACING
 	self.hold_wanted = false
 	self.ready_time = 0
 	self.animation_speed = 1
@@ -426,7 +432,7 @@ function META:EnableState(name, arg, weight)
 	inst.arg = arg
 end
 
-function META:UpdateAirborne()
+function META:UpdateAirborne(velocity)
 	if self.swimming then
 		self.airborne = false
 		self.fall_speed = 0
@@ -448,12 +454,59 @@ function META:UpdateAirborne()
 	elseif self.airborne then
 		local strength = math.clamp((-self.fall_speed - LAND_SOFT_SPEED) / (LAND_HARD_SPEED - LAND_SOFT_SPEED), 0, 1)
 
-		if strength > 0 then self:Trigger("land", strength) end
+		if strength > 0 then
+			self:Trigger("land", strength)
+
+			if self.Owner.rigid_body then
+				local speed = -self.fall_speed * character_scale.Get(self.Owner)
+				impacts.FireGround(
+					"land",
+					self.Owner,
+					self.Owner.transform:GetPosition(),
+					speed,
+					Vec3(velocity.x, -speed, velocity.z)
+				)
+			end
+		end
 
 		self.fall_speed = 0
 	end
 
 	self.airborne = air
+end
+
+function META:UpdateSkid(velocity, dt)
+	local states = self.state_args
+	local speed = math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z)
+
+	if
+		not self.grounded or
+		not (
+			states.skid or
+			states.slide
+		)
+		or
+		speed < SKID_MIN_SPEED or
+		not self.Owner.rigid_body
+	then
+		self.skid_distance = SKID_SPACING
+		return
+	end
+
+	self.skid_distance = self.skid_distance + speed * dt
+
+	if self.skid_distance < SKID_SPACING then return end
+
+	self.skid_distance = 0
+	local lead = SKID_LEAD * character_scale.Get(self.Owner) / speed
+	local position = self.Owner.transform:GetPosition()
+	impacts.FireGround(
+		"skid",
+		self.Owner,
+		Vec3(position.x + velocity.x * lead, position.y, position.z + velocity.z * lead),
+		speed,
+		Vec3(velocity.x, 0, velocity.z)
+	)
 end
 
 function META:ApplyView(rotation)
@@ -890,7 +943,8 @@ function META:OnUpdate(dt)
 	-- a swimmer touching the bottom is not standing on it: no foot planting or ground lean
 	if self.swimming then self.grounded = false end
 
-	self:UpdateAirborne()
+	self:UpdateAirborne(velocity)
+	self:UpdateSkid(velocity, dt)
 	local dead = movement and movement.dead
 	local speed = math.sqrt(self.forward_speed ^ 2 + self.right_speed ^ 2)
 
