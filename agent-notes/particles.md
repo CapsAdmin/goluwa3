@@ -58,6 +58,10 @@ A gpu emitter has a `Shader` (default `glow`) and `ShaderParams`. `goluwa/render
 - Systems that depend on ray queries must still work with `GOLUWA_NO_RAY_TRACING=1`.
 - `after_aa = true` draws a system after TAA (see [vfx.md](vfx.md), Effects after TAA).
 
+## Feathers and leaves
+
+Things that fall like a leaf or a feather: `Glide` (meters to either side) on a cpu mesh emitter swings them like a pendulum, tilted up to `RockAngle`, `SwayRate` swings a second, tumbling until they have lost their first speed and lying flat once `OnHit = "stick"` caught them. Lying too flat they are only edges from eye height, so they bank as well. Meshes have no opacity of their own: `WearAway` (the last part of their life) raises the cutoff of an `AlphaTest` material, so the alpha of the texture says what goes first.
+
 ## Verifying
 
 `test/tests/render3d/particles.lua` reads pools back (`particles.Download(system)`) and covers the box, motion, lighting, spawning, collision modes and cpu emitters; also `particle_emitter_gpu.lua` and `particle_emitters.lua` there. `particles_demo.lua` (addons/examples) cycles collision modes. Measure gpu time with the `particles_simulate` scope and the particle draws inside the translucent passes.

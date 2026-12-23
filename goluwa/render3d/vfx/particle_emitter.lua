@@ -215,6 +215,10 @@ particle_emitter.cpu = {
 	{"SwayAmount", 0, ranged(0, 10), "Motion"},
 	{"SwayRate", 1, ranged(0, 20), "Motion"},
 	{"RockAngle", 0, ranged(0, 180), "Motion"},
+	-- meters it swings to either side while it falls, flat like a leaf: SwayRate swings a second, tilted up to RockAngle
+	{"Glide", 0, ranged(0, 10), "Motion"},
+	-- the last part of its life over which an AlphaTest material is worn away, most transparent parts first
+	{"WearAway", 0, ranged(0, 1), "Look"},
 	{"Collision", "none", particle_emitter.CPU_COLLISIONS, "Collision"},
 }
 

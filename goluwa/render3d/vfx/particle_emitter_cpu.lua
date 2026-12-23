@@ -16,6 +16,11 @@ local cpu = {}
 cpu.MAX_PARTICLES = particle_emitter.CPU_MAX_PARTICLES
 cpu.RAY_BUDGET = 256
 local THICKNESS_SCALE = 0.3
+local WEAR_STEPS = 12
+-- a leaf tumbles until it has lost its speed (a second), and stops rocking when it lands
+local GLIDE_SETTLE = 2.2
+local GLIDE_REST = 7
+local GLIDE_DIP = 0.3
 local Particle = ffi.typeof([[struct {
 	float x, y, z;
 	float vx, vy, vz;
@@ -23,6 +28,7 @@ local Particle = ffi.typeof([[struct {
 	float age, life, angle;
 	float kx, ky, kz, phase;
 	float rs, rd, rg, rsp;
+	float loose, swing;
 	uint32_t stuck;
 }]])
 local ParticleArray = ffi.typeof("$[?]", Particle)
@@ -242,7 +248,12 @@ local function spawn(emitter, state, runtime)
 	local kring = math.sqrt(1 - kz * kz)
 	p.kx, p.ky, p.kz = kring * math.cos(kphi), kring * math.sin(kphi), kz
 	p.phase = random(state) * 6.2831853
+	p.loose, p.swing = 1, 0
 	p.stuck = 0
+end
+
+local function get_swing(emitter, p)
+	return p.age * emitter.SwayRate * 6.2831853 * (0.8 + 0.4 * p.rs) + p.phase
 end
 
 local ray_origin = Vec3()
@@ -275,12 +286,31 @@ local function step(emitter, runtime, dt)
 				p.vx, p.vy, p.vz = 0, 0, 0
 			end
 
+			if emitter.Glide > 0 then
+				local target = p.stuck == 0 and 1 or 0
+				p.loose = p.loose * math.exp(-(p.stuck == 0 and GLIDE_SETTLE or GLIDE_REST) * dt)
+				p.swing = target + (
+						p.swing - target
+					) * math.exp(-(p.stuck == 0 and GLIDE_SETTLE or GLIDE_REST) * dt)
+			end
+
 			if p.stuck == 0 then
 				p.vy = p.vy - 9.81 * (gravity_min + (gravity_max - gravity_min) * p.rg) * dt
 				local drag = fixed_drag or math.exp(-(drag_min + (drag_max - drag_min) * p.rd) * dt)
 				p.vx, p.vy, p.vz = p.vx * drag, p.vy * drag, p.vz * drag
 				p.x, p.y, p.z = p.x + p.vx * dt, p.y + p.vy * dt, p.z + p.vz * dt
 				p.angle = p.angle + math.rad(spin_min + (spin_max - spin_min) * p.rsp) * dt
+
+				if emitter.Glide > 0 then
+					-- a pendulum that hangs from above: lowest and fastest in the middle
+					local swing = get_swing(emitter, p)
+					local rate = emitter.SwayRate * 6.2831853 * (0.8 + 0.4 * p.rs)
+					local reach = emitter.Glide * (0.6 + 0.8 * p.rd) * p.swing
+					local along = reach * rate * math.cos(swing) * dt
+					p.x = p.x + math.sin(p.angle) * along
+					p.z = p.z + math.cos(p.angle) * along
+					p.y = p.y + reach * GLIDE_DIP * rate * math.sin(swing * 2) * dt
+				end
 
 				if emitter.SwayAmount > 0 then
 					local t = p.age * emitter.SwayRate * 6.2831853 * (0.7 + 0.3 * (p.kx + 1))
@@ -304,7 +334,11 @@ local function step(emitter, runtime, dt)
 					if distance > 1e-5 then
 						rays_left = rays_left - 1
 						local t = p.age / p.life
-						local radius = particle_emitter.SampleBaked(size_low, size_high, t, p.rs) * 0.5
+						local radius = particle_emitter.SampleBaked(size_low, size_high, t, p.rs) * (
+								emitter.Glide > 0 and
+								0.05 or
+								0.5
+							)
 						ray_origin.x, ray_origin.y, ray_origin.z = p.px, p.py, p.pz
 						ray_direction.x, ray_direction.y, ray_direction.z = dx, dy, dz
 						local hit = raycast.CastClosest(ray_origin, ray_direction, distance + radius)
@@ -402,10 +436,58 @@ do
 		)
 	end
 
+	-- theta tilts it along its length, bank around it
+	local function write_gliding(m, x, y, z, size, yaw, theta, bank)
+		local c, s = math.cos(yaw), math.sin(yaw)
+		local ct, st = math.cos(theta), math.sin(theta)
+		local cb, sb = math.cos(bank), math.sin(bank)
+		local nx, ny, nz = ct * s, -st, ct * c
+		write_matrix(
+			m,
+			x,
+			y,
+			z,
+			size,
+			c * cb - nx * sb,
+			-ny * sb,
+			-s * cb - nz * sb,
+			st * s,
+			ct,
+			st * c,
+			nx * cb + c * sb,
+			ny * cb,
+			nz * cb - s * sb
+		)
+	end
+
 	local function write_rocking(m, x, y, z, size, yaw, theta)
 		local c, s = math.cos(yaw), math.sin(yaw)
 		local ct, st = math.cos(theta), math.sin(theta)
 		write_matrix(m, x, y, z, size, c, 0, -s, st * s, ct, st * c, ct * s, -st, ct * c)
+	end
+
+	-- the same material with a higher cutoff the more of it is gone
+	local worn = setmetatable({}, {__mode = "k"})
+
+	local function get_worn(material, wear)
+		local step = math.floor(wear * WEAR_STEPS)
+
+		if step == 0 then return material end
+
+		local variants = worn[material]
+
+		if not variants then
+			variants = {}
+			worn[material] = variants
+		end
+
+		if not variants[step] then
+			local variant = material:Copy()
+			variant:SetAlphaCutoff(math.lerp(step / WEAR_STEPS, material:GetAlphaCutoff(), 1))
+			variants[step] = variant
+		end
+
+		return variants[step]
 	end
 
 	local function draws_translucent(material)
@@ -435,6 +517,8 @@ do
 				local sizes = runtime.sizes
 				local quad = emitter.Mesh == "quad"
 				local rock = math.rad(emitter.RockAngle)
+				local glides = emitter.Glide > 0
+				local wear_from = 1 - emitter.WearAway
 				local size_low, size_high = runtime.size_low, runtime.size_high
 				runtime.translucent = translucent
 
@@ -456,6 +540,16 @@ do
 					if quad then
 						write_matrix(matrix, p.x, p.y, p.z, size, rx, ry, rz, ux, uy, uz, bx, by, bz)
 						write_matrix(prev_matrix, p.px, p.py, p.pz, size, rx, ry, rz, ux, uy, uz, bx, by, bz)
+					elseif glides then
+						local swing = get_swing(emitter, p)
+						local theta = -math.pi / 2 - rock * math.sin(swing) * p.swing + (p.rg * 2 - 1) * 2.5 * p.loose
+						local bank = rock * (
+								0.8 * math.sin(swing * 0.63 + p.phase * 2.3) + (
+									p.rsp * 2 - 1
+								) * 0.9
+							) * p.swing + p.phase * p.loose
+						write_gliding(matrix, p.x, p.y, p.z, size, p.angle, theta, bank)
+						write_gliding(prev_matrix, p.px, p.py, p.pz, size, p.angle, theta, bank)
 					elseif rock > 0 then
 						local t = p.age * emitter.SwayRate * 6.2831853 * (0.7 + 0.3 * (p.kx + 1))
 						local theta = -0.9 + rock * (
@@ -469,7 +563,14 @@ do
 					end
 
 					if not translucent then
-						gbuffer_instancing.Queue(polygon, material, matrix, prev_matrix)
+						gbuffer_instancing.Queue(
+							polygon,
+							t > wear_from and
+								get_worn(material, (t - wear_from) / (1 - wear_from)) or
+								material,
+							matrix,
+							prev_matrix
+						)
 					end
 				end
 			end
