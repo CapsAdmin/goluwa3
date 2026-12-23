@@ -235,7 +235,7 @@ local draw_block = {
 }
 local vertex_outputs = {
 	{"position", "vec3"},
-	{"uv", "vec2"},
+	{"uv", "vec3"},
 	{"tint", "vec3"},
 	{"alpha", "float"},
 	{"texture_slot", "float"},
@@ -293,7 +293,7 @@ local vertex_glsl = common_glsl .. [[
 		if (header.live == 0) {
 			clip_position = float4(2.0, 2.0, 2.0, 1.0);
 			out_position = float3(0.0);
-			out_uv = float2(0.0);
+			out_uv = float3(0.0);
 			out_tint = float3(0.0);
 			out_alpha = 0.0;
 			out_texture_slot = 0.0;
@@ -327,7 +327,9 @@ local vertex_glsl = common_glsl .. [[
 		float radius = max(lerp(header.radius_start, header.radius_end, t), pixel * 0.75) * taper;
 		float3 world = position + across * side * radius;
 		out_position = world;
-		out_uv = float2(side * 0.5 + 0.5, t * header.uv_scale + header.uv_offset);
+		// divided by the width again in every pixel. Where the strip gets narrower its two triangles would not agree on
+		// where the texture is, which is a step in every segment
+		out_uv = float3(side * 0.5 + 0.5, t * header.uv_scale + header.uv_offset, 1.0) * max(radius, 1e-6);
 		out_tint = lerp(header.tint_end, header.tint, t);
 		out_alpha = header.alpha;
 		out_texture_slot = float(header.texture_slot);
@@ -377,10 +379,11 @@ function trails.BuildPasses()
 							fetch_texel(TEXTURE(trail_draw.moments_tex), pixel, 0),
 							moments_warp_depth(distance(in_position, trail_draw.camera_position), moments_depth_warp(trail_draw.depth_range, trail_draw.depth_limits))
 						);
-						float3 texel = sample_texture(TEXTURE(trail_draw.textures[int(in_texture_slot + 0.5)]), in_uv).rgb;
-						float n0 = frac(sin(floor(in_uv.y * 48.0 - trail_draw.time * 9.0) * 12.9898) * 43758.5453);
-						float n1 = frac(sin((floor(in_uv.y * 48.0 - trail_draw.time * 9.0) + 1.0) * 12.9898) * 43758.5453);
-						float flick = 1.0 - in_flicker * lerp(n0, n1, smoothstep(0.0, 1.0, frac(in_uv.y * 48.0 - trail_draw.time * 9.0)));
+						float2 uv = in_uv.xy / in_uv.z;
+						float3 texel = sample_texture(TEXTURE(trail_draw.textures[int(in_texture_slot + 0.5)]), uv).rgb;
+						float n0 = frac(sin(floor(uv.y * 48.0 - trail_draw.time * 9.0) * 12.9898) * 43758.5453);
+						float n1 = frac(sin((floor(uv.y * 48.0 - trail_draw.time * 9.0) + 1.0) * 12.9898) * 43758.5453);
+						float flick = 1.0 - in_flicker * lerp(n0, n1, smoothstep(0.0, 1.0, frac(uv.y * 48.0 - trail_draw.time * 9.0)));
 						float3 emission = min(texel * in_tint * EMISSIVE_REFERENCE_LUMINANCE, float3(EMISSIVE_MAX_LUMINANCE)) * in_alpha * flick * get_pre_exposure() * effect_exposure_gain(trail_draw.pre_exposure_tex, in_exposure_compensation);
 						set_color(float4(0.0));
 						float coverage = trail_draw.motion_enabled != 0 ? clamp(dot(texel, float3(0.3333)) * 4.0, 0.0, 1.0) * clamp(in_alpha * 8.0, 0.0, 1.0) : 0.0;
