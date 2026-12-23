@@ -66,3 +66,4 @@ Fixes, roughly in order of preference:
 - Verify a fix by the site no longer appearing and by identical output on random inputs. JIT state does not change numerical results, so a hash of the final simulation state proves a restructuring neutral.
 - A speed-up that is too good usually means the code stopped doing work. Run the tests before trusting it.
 - For physics, a single body exercises little: run the zones of `test/benchmarks/physics_stress.lua` and scenes with many shapes, mesh worlds, queries and water under the log.
+- A trace can also be made over and over without a single abort: `unpack` in code that runs every frame is stitched into a new root trace each time (1 ms per frame for one call in `pac3/outfit.lua`). In a jit.log it shows as hundreds of `trace_start`/`trace_stop` at one line long after warmup. Write the fields out instead.

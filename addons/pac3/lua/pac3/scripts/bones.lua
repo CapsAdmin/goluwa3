@@ -72,7 +72,8 @@ function META:Update(dt)
 				end
 			end
 
-			local move = {unpack(part.Rest)}
+			local rest = part.Rest
+			local move = {rest[1], rest[2], rest[3], rest[4], rest[5], rest[6]}
 
 			for _, compiled in ipairs(self.bone_compiled[i]) do
 				local values = runner:Run(compiled)

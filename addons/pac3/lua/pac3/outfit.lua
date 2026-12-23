@@ -434,7 +434,7 @@ end
 -- Scales = bone to {x, y, z} and Moves = bone to {x, y, z, pitch, yaw, roll} of the parts that are always
 -- there, Parts = {{Events, Scales, Moves}} of the ones events hide or proxies move (those also have Bone, Rest
 -- and Proxied for the part script)}, shown[i] is whether Parts[i] is, and moved[i] its Moves of this frame if a
--- proxy sets them
+-- proxy sets them. It runs every frame for a moved bone, and unpack would be compiled anew each time
 function pac_outfit.GetBonePose(bones, shown, moved)
 	local scales, moves = {}, {}
 
@@ -443,7 +443,7 @@ function pac_outfit.GetBonePose(bones, shown, moved)
 	end
 
 	for bone, move in pairs(bones.Moves) do
-		moves[bone] = {unpack(move)}
+		moves[bone] = {move[1], move[2], move[3], move[4], move[5], move[6]}
 	end
 
 	for i, part in ipairs(bones.Parts) do
@@ -467,7 +467,7 @@ function pac_outfit.GetBonePose(bones, shown, moved)
 	local transforms = {}
 
 	for bone, move in pairs(moves) do
-		transforms[bone] = pac_outfit.GetBoneMove(bones.Model, bone, unpack(move))
+		transforms[bone] = pac_outfit.GetBoneMove(bones.Model, bone, move[1], move[2], move[3], move[4], move[5], move[6])
 	end
 
 	return scales, transforms
