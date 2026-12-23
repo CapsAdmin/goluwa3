@@ -70,6 +70,7 @@ local state = {
 	mouse_x = 0,
 	mouse_y = 0,
 	walking = false,
+	walk_yaw = 0,
 	owner = nil,
 	look_center = nil,
 	use_captured = false,
@@ -492,6 +493,7 @@ function battlecam.ApplyMovement(player_input, dt, attacking)
 
 		local fx, fz = camera_forward.x / flat, camera_forward.z / flat
 		target_yaw = math.atan2(-(fx * move.z + -fz * move.x), -(fz * move.z + fx * move.x))
+		state.walk_yaw = target_yaw
 	elseif attacking then
 		local camera_forward = state.rotation:VecMul(FORWARD)
 		target_yaw = math.atan2(-camera_forward.x, -camera_forward.z)
@@ -519,8 +521,12 @@ function battlecam.AdjustCommand(cmd)
 
 	if not state.walking then return end
 
-	cmd.forward = math.min(math.sqrt(cmd.forward * cmd.forward + cmd.side * cmd.side), 1)
-	cmd.side = 0
+	-- the body turns over a moment but the walk goes the new way at once, so the movement sees how sharp a turn is
+	local forward = cmd.view:VecMul(FORWARD)
+	local turn = state.walk_yaw - math.atan2(-forward.x, -forward.z)
+	local amount = math.min(math.sqrt(cmd.forward * cmd.forward + cmd.side * cmd.side), 1)
+	cmd.forward = math.cos(turn) * amount
+	cmd.side = -math.sin(turn) * amount
 end
 
 camera_modes.Register(battlecam)
