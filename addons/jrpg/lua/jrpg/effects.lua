@@ -118,6 +118,7 @@ import("lua/jrpg/holy_light.lua")
 import("lua/jrpg/lightning_arcs.lua")
 import("lua/jrpg/wind_wisps.lua")
 import("lua/jrpg/water_jets.lua")
+import("lua/jrpg/tech_burst.lua")
 
 for category, amount in pairs(effect_exposure) do
 	vfx.SetExposureCompensation(category, amount)
@@ -594,6 +595,13 @@ do
 		"water_jets",
 		"water_geyser",
 		"water_projectile",
+		"tech_blade",
+		"tech_trail",
+		"tech_impact",
+		"tech_slash",
+		"tech_cut",
+		"tech_crash",
+		"tech_projectile",
 	}
 
 	for _, name in ipairs(blade_effects.Names) do
@@ -740,7 +748,50 @@ do
 				ColorA = definition.Physical and WHITE or definition.Color,
 			}
 		)
+
+		if definition.Snap then effects.PlaySnap(entity, definition.Snap) end
 	end
+end
+
+do
+	local BEATS = 15
+	local snaps = {}
+
+	-- the vertices of what is hit jump onto a coarse grid that gets finer in uneven steps until they are back
+	function effects.PlaySnap(entity, config)
+		local visuals = {}
+		collect_visuals(entity, visuals)
+
+		for _, visual in ipairs(visuals) do
+			local animator = visual.Owner.animator
+
+			if animator then
+				snaps[animator] = {start = system.GetElapsedTime(), size = config.Size, time = config.Time}
+			end
+		end
+	end
+
+	event.AddListener("Update", "jrpg_snap", function()
+		local now = system.GetElapsedTime()
+
+		for animator, snap in pairs(snaps) do
+			if not animator:IsValid() then
+				snaps[animator] = nil
+			else
+				local beat = math.floor((now - snap.start) * BEATS)
+
+				if beat ~= snap.beat then
+					snap.beat = beat
+					local left = 1 - beat / BEATS / snap.time
+					snap.cell = left > 0 and snap.size * (1 - (1 - left) ^ 2) * math.randomf(0.55, 1.1) or 0
+				end
+
+				animator:SetSnap(snap.cell)
+
+				if snap.cell == 0 then snaps[animator] = nil end
+			end
+		end
+	end)
 end
 
 function effects.PlayOverlay(entity, kind, config)

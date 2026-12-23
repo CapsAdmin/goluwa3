@@ -61,6 +61,8 @@ local COMMON = {
 	Glow = {Min = 0, Max = 4},
 	Light = {Min = 0, Max = 4},
 	Flicker = {Min = 0, Max = 1},
+	["Snap.Size"] = {Min = 0, Max = 0.5},
+	["Snap.Time"] = {Min = 0, Max = 3},
 	Overlay = {Ref = "overlay"},
 	Rate = {Min = 0.02, Max = 5},
 	Decay = {Min = 0, Max = 1},

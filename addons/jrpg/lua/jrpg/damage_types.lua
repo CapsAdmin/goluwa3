@@ -15,6 +15,7 @@ damage_types.Names = {
 	"wind",
 	"dark",
 	"holy",
+	"tech",
 	"heal",
 }
 local DEFAULT_PARTICLES = {

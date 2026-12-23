@@ -12,8 +12,14 @@ local ready = {}
 local last = {}
 
 -- tuned ones are always played at their own pitch, for they have to fit each other
-local function add(name, variants, seconds, make, tuned)
-	blade_sounds.Recipes[name] = {Variants = variants, Seconds = seconds, Make = make, Tuned = tuned}
+local function add(name, variants, seconds, make, tuned, volume)
+	blade_sounds.Recipes[name] = {
+		Variants = variants,
+		Seconds = seconds,
+		Make = make,
+		Tuned = tuned,
+		Volume = volume or 1,
+	}
 end
 
 add(
@@ -1499,6 +1505,87 @@ do
 	)
 end
 
+-- tech is a program played as if it were a sound: sections of code, tables and packed data, all the way up in pitch, that hang
+-- and stop dead. No notes
+do
+	-- lets the lows through less, and takes the edge off the very top
+	local BRIGHT = {{350, -4, 0.7}, {12000, -4}}
+	-- sounds play equally loud by measure, which takes hiss for louder than it is
+	local VOLUME = 1.7
+
+	add(
+		"tech_swing",
+		5,
+		0.45,
+		function(s)
+			s:Whoosh{
+				Time = 0.38,
+				From = 900,
+				Through = s:Random(3500, 5000),
+				To = 1200,
+				Q = 0.7,
+				Sharpness = 1.6,
+				Peak = 0.4,
+				Flutter = 0.6,
+			}
+			s:Data{Time = 0.34, Section = {0.002, 0.03}, Gaps = 0.45, Gain = -5}
+			s:Equalize(BRIGHT)
+			return s:Finish{Drive = 1.1, Fade = 0.2, Level = 0.35}
+		end,
+		false,
+		VOLUME
+	)
+
+	add(
+		"tech_hit",
+		6,
+		0.45,
+		function(s)
+			s:Thump{From = 190, To = 52, Drop = 0.014, Decay = 0.035, Dirt = 0.7, Gain = -4}
+			s:Data{Time = 0.05, Section = {0.002, 0.008}, Gaps = 0, Decay = 0.02, Gain = 0}
+			s:Data{Time = 0.32, Section = {0.003, 0.04}, Gaps = 0.22, Decay = 0.17, Gain = 0}
+
+			if s:Random(0, 1) < 0.7 then
+				s:Stutter{
+					At = s:Random(0.05, 0.12),
+					Length = s:Random(0.009, 0.028),
+					Count = math.floor(s:Random(4, 8)),
+				}
+			end
+
+			s:Equalize(BRIGHT)
+			return s:Finish{Drive = 1.5, Fade = 0.12}
+		end,
+		false,
+		VOLUME
+	)
+
+	add(
+		"tech_crash",
+		4,
+		0.95,
+		function(s)
+			s:Thump{From = 150, To = 36, Drop = 0.035, Decay = 0.1, Dirt = 0.7, Gain = -1}
+			s:Data{Time = 0.08, Section = {0.002, 0.01}, Gaps = 0, Decay = 0.04, Gain = 0}
+			s:Data{Time = 0.6, Section = {0.004, 0.07}, Gaps = 0.15, Decay = 0.36, Gain = 1}
+			s:Stutter{At = s:Random(0.16, 0.22), Length = s:Random(0.02, 0.045), Count = 5}
+			-- what is still in the buffer
+			s:Data{
+				At = 0.66,
+				Time = 0.18,
+				Section = {0.002, 0.02},
+				Gaps = 0.5,
+				Decay = 0.08,
+				Gain = -9,
+			}
+			s:Equalize(BRIGHT)
+			return s:Finish{Drive = 1.6, Fade = 0.08}
+		end,
+		false,
+		VOLUME
+	)
+end
+
 local index = 0
 local names = {}
 
@@ -1559,10 +1646,11 @@ function blade_sounds.Play(name, position, volume, pitch)
 	if list[pick] == last[name] then pick = pick % #list + 1 end
 
 	last[name] = list[pick]
+	local recipe = blade_sounds.Recipes[name]
 
-	if blade_sounds.Recipes[name].Tuned then pitch = 1 end
+	if recipe.Tuned then pitch = 1 end
 
-	sounds.Play(list[pick], position, volume, pitch)
+	sounds.Play(list[pick], position, (volume or 1) * recipe.Volume, pitch)
 end
 
 return blade_sounds
