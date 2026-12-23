@@ -403,23 +403,61 @@ function faces.GetRig(entity)
 end
 
 do
-	local shown = table.weak("k")
+	local states = table.weak("k")
 
-	function faces.Show(rig, name)
-		if shown[rig] == name or rig:IsHeld() then return end
+	-- with an amount, that much of the expression is shown without the preset's exaggeration, which is for fights and
+	-- pushes the eyelids off the eyes. mouth is a shape by flex controller that replaces the expression's own mouth
+	function faces.Show(rig, name, amount, mouth)
+		if rig:IsHeld() then return end
 
-		for controller in pairs(faces.Presets[shown[rig] or "neutral"].Flex) do
-			if rig:HasFlex(controller) then rig:SetFlex(controller, 0) end
+		local state = states[rig]
+
+		if not state then
+			state = {}
+			states[rig] = state
+		end
+
+		if
+			state.name == name and
+			state.amount == amount and
+			not mouth and
+			not state.speaking
+		then
+			return
 		end
 
 		local preset = faces.Presets[name or "neutral"]
 
-		for controller, value in pairs(preset.Flex) do
-			if rig:HasFlex(controller) then rig:SetFlex(controller, value) end
+		if state.name ~= name then
+			for controller in pairs(faces.Presets[state.name or "neutral"].Flex) do
+				if rig:HasFlex(controller) then rig:SetFlex(controller, 0) end
+			end
 		end
 
-		rig:SetFlexScale(preset.Scale)
-		shown[rig] = name
+		local scale = amount and 1 or preset.Scale
+		local strength = amount or 1
+
+		if rig:GetFlexScale() ~= scale then rig:SetFlexScale(scale) end
+
+		for controller, value in pairs(preset.Flex) do
+			if rig:HasFlex(controller) then rig:SetFlex(controller, value * strength) end
+		end
+
+		if mouth then
+			for controller, value in pairs(mouth) do
+				if rig:HasFlex(controller) then rig:SetFlex(controller, value / scale) end
+			end
+		elseif state.speaking then
+			for controller in pairs(state.speaking) do
+				if rig:HasFlex(controller) then
+					rig:SetFlex(controller, (preset.Flex[controller] or 0) * strength)
+				end
+			end
+		end
+
+		state.name = name
+		state.amount = amount
+		state.speaking = mouth
 	end
 end
 
