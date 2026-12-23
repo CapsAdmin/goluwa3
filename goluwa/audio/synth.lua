@@ -392,6 +392,39 @@ function META:Crackle(options)
 	end)
 end
 
+-- gas that comes up in something thick: Count bubbles over Time, Early like Shimmer's, each a tone between Low and High (Hz)
+-- that slides up by Rise octaves while it closes, Length = {shortest, longest} ms, the low ones longest
+function META:Bubbles(options)
+	local random = self.random
+	local length = options.Length or {12, 70}
+	local low, high = options.Low or 180, options.High or 1400
+	local rise = options.Rise or 0.8
+
+	self:AddLayer(options, options.Time + length[2] * 0.006, function(left, right, frames)
+		for _ = 1, options.Count do
+			local at = self:Random(0, 1) ^ (options.Early or 1)
+			local start = math.floor(at * options.Time * RATE)
+			local pick = self:Random(0, 1)
+			local f = low * (high / low) ^ pick
+			local decay = length[2] * (length[1] / length[2]) ^ pick * self:Random(0.7, 1.3) * 0.001 * RATE
+			local up = rise * self:Random(0.5, 1.4) * math.log(2) / (decay * 3)
+			local level = self:Random(0.2, 1) ^ 2 * (low / f) ^ 0.3 * (1 - at * 0.4)
+			local gain_left, gain_right = pan_gains(self:Random(-0.7, 0.7))
+			local phase, breath = 0, 0
+
+			for i = 0, math.min(math.floor(decay * 6), frames - start) - 1 do
+				tick()
+				phase = phase + 2 * PI * f * math.exp(up * i) / RATE
+				-- the film around it is not still
+				breath = breath + (noise(random) - breath) * 0.12
+				local value = math.sin(phase + breath * 1.5) * math.exp(-i / decay) * math.min(i / (decay * 0.15), 1) * level
+				left[start + i] = left[start + i] + value * gain_left
+				right[start + i] = right[start + i] + value * gain_right
+			end
+		end
+	end)
+end
+
 -- a short echo of itself that feeds back and slides, From, Through and To in ms: the hollow edge of something charged
 function META:Comb(options)
 	local size = 4096
