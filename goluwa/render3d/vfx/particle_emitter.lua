@@ -189,6 +189,8 @@ particle_emitter.gpu = {
 	{"Shader", "glow", nil, "Look"},
 	{"ShaderParams", nil, nil, "Look"},
 	{"RatePerMeter", 0, ranged(0, 10000), "Emission"},
+	-- 1 carries the particles along with the emitter, however it turns, with what moves them besides on top
+	{"Attach", 0, ranged(0, 1), "Motion"},
 	-- the part of the path at either end over which what RatePerMeter leaves gets thinner, the last end being where the
 	-- emitter is now
 	{"PathTaper", 0, ranged(0, 0.5), "Look"},
@@ -486,6 +488,7 @@ function particle_emitter.Add(emitter, backend)
 		path = 0,
 		axis = Vec3(0, 1, 0),
 		velocity = Vec3(),
+		previous_velocity = Vec3(),
 	}
 	list.insert(particle_emitter.instances, emitter)
 end
@@ -550,6 +553,8 @@ end
 
 function particle_emitter.Sample(emitter, dt)
 	local state = emitter.particle_state
+	local velocity = state.velocity
+	state.previous_velocity:Set(velocity.x, velocity.y, velocity.z)
 
 	if state.queue_head < state.queue_tail then
 		local queue = state.queue

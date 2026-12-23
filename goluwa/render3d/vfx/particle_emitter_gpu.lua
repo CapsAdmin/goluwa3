@@ -302,6 +302,8 @@ gpu.system = particles.Register{
 				{"axis", "vec3"},
 				{"velocity", "vec3"},
 				{"previous", "vec3"},
+				{"attached", "vec3"},
+				{"attached_change", "vec3"},
 				{"shape_size", "vec3"},
 				{"speed_min", "float"},
 				{"speed_max", "float"},
@@ -404,6 +406,15 @@ gpu.system = particles.Register{
 				state.velocity.x * inherit,
 				state.velocity.y * inherit,
 				state.velocity.z * inherit
+			)
+			local attach = emitter.Attach
+			local velocity, before = state.velocity, state.previous_velocity
+			write_vec3(entry.attached, velocity.x * attach, velocity.y * attach, velocity.z * attach)
+			write_vec3(
+				entry.attached_change,
+				(velocity.x - before.x) * attach,
+				(velocity.y - before.y) * attach,
+				(velocity.z - before.z) * attach
 			)
 			local size = emitter.ShapeSize
 			write_vec3(entry.shape_size, size.x, size.y, size.z)
@@ -578,9 +589,13 @@ gpu.system = particles.Register{
 		float fraction = order < 0 ? 1.0 : (float(order) + r2.z) / float(max(e.spawn_count - e.burst_count, 1));
 		float elapsed = (1.0 - fraction) * particle_data.dt;
 		p.position = e.path != 0 ? lerp(e.previous, e.position, fraction) + offset : e.position + offset;
-		p.velocity = direction * lerp(e.speed_min, e.speed_max, r3.y) + e.velocity;
+		p.velocity = direction * lerp(e.speed_min, e.speed_max, r3.y) + e.velocity + e.attached;
 		float gravity = 9.81 * lerp(e.gravity_min, e.gravity_max, emitter_random_b(e, index, p).y);
 		p.position += p.velocity * elapsed;
+
+		// it starts out where the emitter is now already
+		if (e.path == 0) p.position -= e.attached * elapsed;
+
 		p.position.y -= 0.5 * gravity * elapsed * elapsed;
 		p.velocity.y -= gravity * elapsed;
 		p.age = elapsed;
@@ -658,6 +673,7 @@ gpu.system = particles.Register{
 			return;
 		}
 
+		p.velocity += e.attached_change;
 		p.velocity.y -= 9.81 * lerp(e.gravity_min, e.gravity_max, random_b.y) * dt;
 
 		if (e.swirl != 0.0) {
@@ -677,7 +693,7 @@ gpu.system = particles.Register{
 		}
 
 		emitter_shader_update(e, index, dt, t, p);
-		p.velocity *= exp(-lerp(e.drag_min, e.drag_max, random_b.x) * dt);
+		p.velocity = e.attached + (p.velocity - e.attached) * exp(-lerp(e.drag_min, e.drag_max, random_b.x) * dt);
 		p.position += p.velocity * dt;
 	]],
 	visibility = [[
