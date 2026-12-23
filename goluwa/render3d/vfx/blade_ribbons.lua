@@ -36,6 +36,8 @@ ribbons.DEFAULTS = {
 	Grain = 1.3,
 	-- 0 is light, 1 is fire: strands that curl apart and rise, CoreColor where they are hottest and EndColor where they cool
 	Flame = 0,
+	-- 1 is ice: a sheet that freezes into plates, which split along their cracks and shrink away
+	Frost = 0,
 	-- the part of its length the bands take to grow out of a point at the oldest end
 	Taper = 0.6,
 	-- the part of its life the newest end takes to come up, for a sweep drawn at once
@@ -69,6 +71,7 @@ local Header = ffi.typeof([[struct {
 	float exposure_compensation;
 	float taper;
 	float flame;
+	float frost;
 	float length;
 	int32_t count;
 	int32_t head;
@@ -135,6 +138,7 @@ function ribbons.Acquire(config)
 	header.exposure_compensation = get(config, "ExposureCompensation")
 	header.taper = get(config, "Taper")
 	header.flame = get(config, "Flame")
+	header.frost = get(config, "Frost")
 	header.length = 1
 	header.count = math.min(get(config, "Samples"), ribbons.MAX_SAMPLES)
 	header.head = 0
@@ -360,6 +364,7 @@ local common_glsl = [[
 		float exposure_compensation;
 		float taper;
 		float flame;
+		float frost;
 		float length;
 		int count;
 		int head;
@@ -581,6 +586,56 @@ function ribbons.BuildPasses()
 							fire = lerp(fire, header.core_color * 2.4, smoothstep(0.4, 1.1, body)) * body;
 							light = lerp(light, fire * header.strength * in_strip.w * grown, header.flame);
 							hidden = header.flame * saturate(body * 1.2) * saturate(in_strip.w * grown) * 0.6;
+						}
+
+						if (header.frost > 0.0) {
+							// slanted splinters. Their edges stay straight: bent by noise they look like bubbles
+							float2 at = float2(along * header.grain * 5.5 + across * 5.0 + header.seed, across * 34.0 + header.seed * 3.1);
+							int2 base = int2(floor(at));
+							float nearest = 8.0;
+							float second = 8.0;
+							int2 id = base;
+							float2 away = float2(0.0);
+
+							for (int y = -1; y <= 1; y++) {
+								for (int x = -1; x <= 1; x++) {
+									int2 c = base + int2(x, y);
+									float2 d = float2(c) + float2(ribbon_hash(c), ribbon_hash(c + int2(913, 377))) - at;
+									float far = dot(d, d);
+
+									if (far < nearest) {
+										second = nearest;
+										nearest = far;
+										id = c;
+										away = d;
+									} else if (far < second) {
+										second = far;
+									}
+								}
+							}
+
+							float split = sqrt(second) - sqrt(nearest);
+							float chance = ribbon_hash(id + int2(57, 1201));
+							float shade = ribbon_hash(id + int2(2203, 419));
+							// each goes at its own time, those by the hilt first
+							float ends = 0.25 + 0.75 * chance;
+							float shrunk = smoothstep(ends - 0.4, ends, age) * 0.75;
+							float softness = max(fwidth(at.y) * 1.5, 0.04);
+							float plate = smoothstep(shrunk, shrunk + softness, split) * step(age, ends);
+							// most are nearly clear, a few catch the light
+							float facet = 0.02 + 0.8 * pow(shade, 9.0) * (0.4 + 0.6 * saturate(dot(away, float2(0.6, 0.8)) + 0.5)) + 0.1 * shade * shade;
+							float crack = exp(-abs(split - shrunk) * 16.0) * step(age, ends);
+							float drift = ribbon_noise(float2(along * header.grain * 1.1 + 51.0, across * 3.0 + header.seed));
+							float place = smoothstep(0.35, 1.0, across + (drift - 0.5) * 0.7) * (1.0 - smoothstep(0.985, 1.0 + pixel * 2.0, across));
+							float streaks = ribbon_noise(float2(along * header.grain * 0.9 + 7.0, across * 40.0 + header.seed)) * 0.6 + hair * 0.4;
+							float haze = (0.12 + 0.9 * streaks * streaks * streaks) * smoothstep(0.15, 0.85, drift) * pow(left, 1.4);
+							float edge_line = exp(-abs(across - 0.975) * lerp(70.0, 130.0, age)) * pow(left, 2.0) * (0.15 + 0.5 * noise);
+							float body = ((facet * plate + crack * 0.45 * shade * shade * shade) * (0.25 + 1.1 * drift) * left + haze) * place + edge_line * 0.9;
+							body /= 1.0 + body * 0.4;
+							float3 ice = lerp(header.end_color, header.color, smoothstep(0.04, 0.4, body));
+							ice = lerp(ice, header.core_color * 1.6, smoothstep(0.4, 1.0, body)) * body;
+							light = lerp(light, ice * header.strength * in_strip.w * grown, header.frost);
+							hidden = header.frost * saturate(body) * saturate(in_strip.w * grown) * 0.5;
 						}
 
 						int2 texel = int2(frag_position.xy);
