@@ -1901,5 +1901,8 @@ RigidBody.FieldLayout = {
 	"_PhysicsPointSweepGJK",
 	"_PhysicsPointSweepPolyVertices",
 	"_PhysicsPolyhedronWorldVerticesCache",
+	"_PhysicsSeparatingFace",
+	"_PhysicsSeparatingEdge",
+	"_PhysicsSeparatingTriangleEdge",
 }
 return RigidBody:Register()

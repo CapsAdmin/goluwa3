@@ -5,6 +5,7 @@ local Quat = import("goluwa/structs/quat.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local polyhedron_cache = import("goluwa/physics/polyhedron/cache.lua")
 local polyhedron_face_contacts = import("goluwa/physics/polyhedron/face_contacts.lua")
+local polyhedron_geometry = import("goluwa/physics/polyhedron/geometry.lua")
 local polyhedron_sat = import("goluwa/physics/polyhedron/sat.lua")
 local triangle_contact_queries = import("goluwa/physics/triangle_contact_queries.lua")
 local triangle_geometry = import("goluwa/physics/triangle_geometry.lua")
@@ -40,17 +41,6 @@ local SUPPORT_CONTACT_OPTIONS = {
 local TRIANGLE_VERTICES_SCRATCH = {}
 local TRIANGLE_EDGE_SCRATCH = {}
 local TRIANGLE_PRISM_VERTICES_SCRATCH = {}
-local POLYHEDRON_FACE_CANDIDATE_CONTEXT = {
-	reference = "polyhedron",
-	kind = "face",
-	margin_overlap = 0,
-	support_axis_y = 0,
-}
-local POLYHEDRON_EDGE_CANDIDATE_CONTEXT = {
-	kind = "edge",
-	margin_overlap = 0,
-	support_axis_y = 0,
-}
 local BOX_AXIS = Vec3()
 local UNIT_X, UNIT_Y, UNIT_Z = Vec3(1, 0, 0), Vec3(0, 1, 0), Vec3(0, 0, 1)
 
@@ -150,6 +140,84 @@ end
 
 polyhedron_triangle_contacts.IsSeparatedByTrianglePrism = is_separated_by_triangle_prism
 
+local is_separated_by_last_axis
+
+do
+	local AXIS = Vec3()
+	local WORLD_EDGE = Vec3()
+	local TRIANGLE_EDGE = Vec3()
+
+	local function is_separated_on(axis, poly_vertices, v0, v1, v2, slack)
+		local x, y, z = axis.x, axis.y, axis.z
+		local p0 = v0.x * x + v0.y * y + v0.z * z
+		local p1 = v1.x * x + v1.y * y + v1.z * z
+		local p2 = v2.x * x + v2.y * y + v2.z * z
+		local low, high = math.huge, -math.huge
+
+		for i = 1, #poly_vertices do
+			local p = poly_vertices[i]
+			local d = p.x * x + p.y * y + p.z * z
+			low = math.min(low, d)
+			high = math.max(high, d)
+		end
+
+		return low - math.max(p0, p1, p2) > slack or math.min(p0, p1, p2) - high > slack
+	end
+
+	-- the axes that last separated this hull from a triangle usually separate it from the next one too, and then neither gjk nor the search over all axes has to run; margin covers both the gap that search accepts on steep axes and the thickness gjk gives the triangle
+	function is_separated_by_last_axis(collider, polyhedron, poly_vertices, v0, v1, v2, margin, support_axis_y)
+		local face = collider._PhysicsSeparatingFace
+		local edge = collider._PhysicsSeparatingEdge
+		face = face and polyhedron.faces[face]
+		edge = edge and polyhedron.edges[edge]
+
+		if not face and not edge then return false end
+
+		trace_break()
+		local rotation = collider:GetRotation()
+		local ax, ay, az = v1.x - v0.x, v1.y - v0.y, v1.z - v0.z
+		local bx, by, bz = v2.x - v0.x, v2.y - v0.y, v2.z - v0.z
+		local nx, ny, nz = ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx
+		local length = math.sqrt(nx * nx + ny * ny + nz * nz)
+
+		if length <= DEFAULT_EPSILON then return false end
+
+		local thickness = math.abs(ny / length) >= support_axis_y and margin * 0.5 / length or 0
+		nx, ny, nz = nx * thickness, ny * thickness, nz * thickness
+
+		if face then
+			local axis = Quat.SetVecMul(AXIS, rotation, face.normal):Normalize()
+			local slack = math.abs(axis.y) >= support_axis_y and
+				margin or
+				math.abs(axis.x * nx + axis.y * ny + axis.z * nz) + 0.0001
+
+			if is_separated_on(axis, poly_vertices, v0, v1, v2, slack) then return true end
+		end
+
+		if edge then
+			local index = collider._PhysicsSeparatingTriangleEdge
+			local from = index == 1 and v0 or index == 2 and v1 or v2
+			local to = index == 1 and v1 or index == 2 and v2 or v0
+			local axis = Vec3.SetCross(
+				AXIS,
+				Quat.SetVecMul(WORLD_EDGE, rotation, polyhedron_geometry.GetEdgeDirection(polyhedron, edge)),
+				Vec3.SetSub(TRIANGLE_EDGE, to, from)
+			)
+			local length = axis:GetLength()
+
+			if length > DEFAULT_EPSILON then
+				axis:Scale(1 / length)
+				local slack = math.abs(axis.y) >= support_axis_y and
+				margin or
+				math.abs(axis.x * nx + axis.y * ny + axis.z * nz) + 0.0001
+				return is_separated_on(axis, poly_vertices, v0, v1, v2, slack)
+			end
+		end
+
+		return false
+	end
+end
+
 -- support pairs match each hull point with the nearest triangle vertex, which for a large triangle is metres away and turns a resting contact into a long lever; the triangle side belongs where the hull point meets the triangle
 local function snap_contacts_to_triangle(contacts, v0, v1, v2)
 	if not contacts then return end
@@ -240,40 +308,10 @@ local function build_face_candidate(collider, polyhedron, triangle_normal, norma
 	return nil
 end
 
-local FACE_CANDIDATE_SCRATCH = {}
-
-local function build_polyhedron_face_candidate(context)
-	local candidate = FACE_CANDIDATE_SCRATCH
-	candidate.kind = context.kind
-	candidate.reference = context.reference
-	return candidate
-end
-
-local function get_grounded_margin_overlap(context, axis)
-	trace_break()
-	return math.abs(axis.y) >= context.support_axis_y and context.margin_overlap or 0
-end
-
-local EDGE_CANDIDATE_SCRATCH = {}
-
-local function build_triangle_edge_candidate(context)
-	local candidate = EDGE_CANDIDATE_SCRATCH
-	candidate.kind = context.kind
-	return candidate
-end
-
 local SAT_BEST = convex_sat.CreateBestAxisTracker()
+local POLYHEDRON_FACE_CANDIDATE = {kind = "face", reference = "polyhedron"}
 local TRIANGLE_FACE_CANDIDATE = {kind = "face", reference = "triangle"}
-local FACE_AXIS_OPTIONS = {
-	normalize = true,
-	build_candidate = build_polyhedron_face_candidate,
-	get_margin_overlap = get_grounded_margin_overlap,
-}
-local TRIANGLE_AXIS_OPTIONS = {}
-local EDGE_AXIS_OPTIONS = {
-	build_candidate = build_triangle_edge_candidate,
-	get_margin_overlap = get_grounded_margin_overlap,
-}
+local EDGE_CANDIDATE = {kind = "edge"}
 
 local function should_try_sat_fallback(collider, v0, v1, v2, options)
 	local center = collider:GetPosition()
@@ -313,23 +351,22 @@ local function find_contact_sat_fallback(collider, polyhedron, v0, v1, v2, optio
 	local center_delta = collider:GetPosition() - triangle_center
 	local margin_overlap = (collider:GetCollisionMargin() or 0) + triangle_slop
 	local support_axis_y = math.max(collider:GetMinGroundNormalY() or 0, 0.5)
-	POLYHEDRON_FACE_CANDIDATE_CONTEXT.margin_overlap = margin_overlap
-	POLYHEDRON_FACE_CANDIDATE_CONTEXT.support_axis_y = support_axis_y
-	FACE_AXIS_OPTIONS.epsilon = epsilon
-	FACE_AXIS_OPTIONS.build_candidate_context = POLYHEDRON_FACE_CANDIDATE_CONTEXT
-	FACE_AXIS_OPTIONS.get_margin_overlap_context = POLYHEDRON_FACE_CANDIDATE_CONTEXT
+	local rotation = collider:GetRotation()
+	local separating_face = polyhedron_sat.FindSeparatingFace(
+		best,
+		poly_vertices,
+		triangle_vertices,
+		polyhedron,
+		rotation,
+		center_delta,
+		POLYHEDRON_FACE_CANDIDATE,
+		margin_overlap,
+		support_axis_y,
+		epsilon
+	)
 
-	if
-		not polyhedron_sat.TryUpdatePolyhedronFaceAxisCandidates(
-			best,
-			poly_vertices,
-			triangle_vertices,
-			polyhedron,
-			collider:GetRotation(),
-			center_delta,
-			FACE_AXIS_OPTIONS
-		)
-	then
+	if separating_face then
+		collider._PhysicsSeparatingFace = separating_face
 		return nil
 	end
 
@@ -337,49 +374,42 @@ local function find_contact_sat_fallback(collider, polyhedron, v0, v1, v2, optio
 
 	if not triangle_normal then return nil end
 
-	TRIANGLE_AXIS_OPTIONS.epsilon = epsilon
-	TRIANGLE_AXIS_OPTIONS.margin_overlap = math.abs(triangle_normal.y) >= support_axis_y and margin_overlap or 0
-
 	if
-		not polyhedron_sat.TryUpdateAxisCandidate(
+		not convex_sat.TryUpdateAxis(
 			best,
 			poly_vertices,
 			triangle_vertices,
 			triangle_normal,
 			center_delta,
 			TRIANGLE_FACE_CANDIDATE,
-			TRIANGLE_AXIS_OPTIONS
+			math.abs(triangle_normal.y) >= support_axis_y and margin_overlap or 0,
+			false,
+			epsilon
 		)
 	then
 		return nil
 	end
 
-	local triangle_edges = triangle_geometry.GetTriangleEdges(v0, v1, v2, TRIANGLE_EDGE_SCRATCH)
-	POLYHEDRON_EDGE_CANDIDATE_CONTEXT.margin_overlap = margin_overlap
-	POLYHEDRON_EDGE_CANDIDATE_CONTEXT.support_axis_y = support_axis_y
-	EDGE_AXIS_OPTIONS.epsilon = epsilon
-	EDGE_AXIS_OPTIONS.build_candidate_context = POLYHEDRON_EDGE_CANDIDATE_CONTEXT
-	EDGE_AXIS_OPTIONS.get_margin_overlap_context = POLYHEDRON_EDGE_CANDIDATE_CONTEXT
+	local separating_edge, separating_triangle_edge = polyhedron_sat.FindSeparatingTriangleEdge(
+		best,
+		poly_vertices,
+		triangle_vertices,
+		polyhedron,
+		rotation,
+		triangle_geometry.GetTriangleEdges(v0, v1, v2, TRIANGLE_EDGE_SCRATCH),
+		center_delta,
+		EDGE_CANDIDATE,
+		margin_overlap,
+		support_axis_y,
+		epsilon
+	)
 
-	if
-		not polyhedron_sat.TryUpdatePolyhedronTriangleEdgeAxisCandidates(
-			best,
-			poly_vertices,
-			triangle_vertices,
-			polyhedron,
-			collider:GetRotation(),
-			triangle_edges,
-			center_delta,
-			EDGE_AXIS_OPTIONS
-		)
-	then
+	if separating_edge then
+		collider._PhysicsSeparatingEdge = separating_edge
+		collider._PhysicsSeparatingTriangleEdge = separating_triangle_edge
 		return nil
 	end
 
-	POLYHEDRON_FACE_CANDIDATE_CONTEXT.margin_overlap = 0
-	POLYHEDRON_FACE_CANDIDATE_CONTEXT.support_axis_y = 0
-	POLYHEDRON_EDGE_CANDIDATE_CONTEXT.margin_overlap = 0
-	POLYHEDRON_EDGE_CANDIDATE_CONTEXT.support_axis_y = 0
 	local chosen = convex_sat.ChoosePreferredAxis(best, face_axis_relative_tolerance, face_axis_absolute_tolerance)
 	local normal = chosen and chosen.normal or nil
 	local overlap = chosen and chosen.overlap or nil
@@ -554,6 +584,21 @@ function polyhedron_triangle_contacts.FindContact(collider, polyhedron, v0, v1, 
 	if
 		collider:GetShapeType() == "box" and
 		polyhedron_triangle_contacts.IsBoxSeparatedByFaceAxis(collider, v0, v1, v2, separation_threshold)
+	then
+		return nil
+	end
+
+	if
+		is_separated_by_last_axis(
+			collider,
+			polyhedron,
+			poly_vertices,
+			v0,
+			v1,
+			v2,
+			separation_threshold - 0.01,
+			math.max(options.min_ground_normal_y or collider:GetMinGroundNormalY() or 0, 0.5)
+		)
 	then
 		return nil
 	end
