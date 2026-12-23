@@ -5,6 +5,7 @@
 local ffi = require("ffi")
 local bit = require("bit")
 local dsp = import("goluwa/audio/dsp.lua")
+local fft = import("goluwa/math/fft.lua")
 local generated = import("goluwa/audio/generated.lua")
 local synth = {}
 synth.SAMPLE_RATE = 44100
@@ -161,6 +162,253 @@ function META:Whoosh(options)
 			w2 = r4 + a2 * r3 + a3 * v3
 			r3, r4 = 2 * w1 - r3, 2 * w2 - r4
 			right[i] = w1 * k * amplitude * gain_right
+		end
+	end)
+end
+
+local function smooth(x)
+	x = math.min(math.max(x, 0), 1)
+	return x * x * (3 - 2 * x)
+end
+
+local double_array = ffi.typeof("double[?]")
+
+-- a gaussian value of an RMS of about 0.7 at every call
+local function gaussian(random)
+	local sum = 0
+
+	for _ = 1, 6 do
+		sum = sum + noise(random)
+	end
+
+	return sum * 0.5
+end
+
+-- a smooth random walk around 0 that changes its mind rate times per second
+local function drift(random, seconds, rate)
+	local points = {}
+
+	for i = 0, math.ceil(seconds * rate) + 1 do
+		points[i] = gaussian(random)
+	end
+
+	return function(t)
+		local x = t * rate
+		local i = math.floor(x)
+		return points[i] + (points[i + 1] - points[i]) * smooth(x - i)
+	end
+end
+
+-- measured from a recording of wind, three values for every two octaves from 25 Hz: how loud it is (dB), and how much of it
+-- both ears hear alike
+local WIND_TONE = {[0] = 26, 26, 28, 29, 27, 24, 23, 18, 12, 7, 2, 0, -4, -14, -24, -30}
+local WIND_ALIKE = {
+	[0] = 0.8,
+	0.8,
+	0.78,
+	0.7,
+	0.5,
+	0.35,
+	0.3,
+	0.32,
+	0.26,
+	0.15,
+	0.35,
+	0.42,
+	0.4,
+	0.4,
+	0.4,
+	0.4,
+}
+
+local function read_curve(curve, frequency)
+	local at = math.clamp(math.log(frequency / 25) / math.log(2) * 1.5, 0, #curve - 0.01)
+	local i = math.floor(at)
+	return curve[i] + (curve[i + 1] - curve[i]) * (at - i)
+end
+
+local GUST_WINDOW = 2048
+local GUST_HOP = 256
+-- what the band of a gust never takes away
+local GUST_FLOOR = 0.004
+local GUST_TAIL = 0.12
+
+-- the air of one swing: wind through a wide band that opens as it passes. Peak, Decay and Release are seconds, Release is
+-- of the quiet end. Scale moves the tone of the wind itself: thin things are high, broad ones low
+function META:Gust(options)
+	local random = self.random
+	local peak, decay, release = options.Peak, options.Decay, options.Release
+	local from, through, to = math.log(options.From), math.log(options.Through), math.log(options.To)
+	local q = options.Q or 0.6
+	local scale = options.Scale or 1
+	local pan = options.Pan or {0, 0}
+	local seconds = math.min(peak + release * 5, self.frames / RATE - (options.At or 0))
+
+	local function near(t)
+		if t < peak then return smooth(t / peak) end
+
+		t = t - peak
+		return (
+				1 - GUST_TAIL
+			) * math.exp(-(t / decay) ^ 1.2) + GUST_TAIL * math.exp(-t / release)
+	end
+
+	self:AddLayer(options, seconds, function(left, right, frames)
+		local half = GUST_WINDOW / 2
+		local slow, middle, quick = drift(random, seconds, 0.7), drift(random, seconds, 2), drift(random, seconds, 5)
+		local window = double_array(GUST_WINDOW)
+
+		for i = 0, GUST_WINDOW - 1 do
+			window[i] = math.sin(PI * (i + 0.5) / GUST_WINDOW)
+		end
+
+		local sources = {}
+
+		for source = 1, 3 do
+			sources[source] = double_array(frames)
+
+			for i = 0, frames - 1 do
+				tick()
+				sources[source][i] = gaussian(random)
+			end
+		end
+
+		local octaves, tone, alike, own = double_array(half + 1),
+		double_array(half + 1),
+		double_array(half + 1),
+		double_array(half + 1)
+
+		for i = 0, half do
+			local f = math.max(i, 0.5) * RATE / GUST_WINDOW
+			octaves[i] = math.max(math.log(f / 60) / math.log(2), 0)
+			tone[i] = db(read_curve(WIND_TONE, f / scale))
+			alike[i] = math.sqrt(read_curve(WIND_ALIKE, f))
+			own[i] = math.sqrt(1 - alike[i] ^ 2)
+		end
+
+		local re, im = double_array(GUST_WINDOW), double_array(GUST_WINDOW)
+
+		for at = -GUST_WINDOW + GUST_HOP, frames - 1, GUST_HOP do
+			local t = math.max(0, (at + half) / RATE)
+			local side = t < peak and from or to
+			local center = math.exp(side + (through - side) * near(t))
+			local wind = slow(math.min(t, seconds)) * 1.7 + middle(math.min(t, seconds)) * 1.2 + quick(math.min(t, seconds)) * 0.72
+
+			-- the first is heard by both ears, the others by one each
+			for source = 1, 3 do
+				local input = sources[source]
+
+				for i = 0, GUST_WINDOW - 1 do
+					local k = at + i
+					re[i] = k >= 0 and k < frames and input[k] * window[i] or 0
+					im[i] = 0
+				end
+
+				fft.Transform(re, im, GUST_WINDOW)
+
+				for i = 0, half do
+					tick()
+					local f = math.max(i, 0.5) * RATE / GUST_WINDOW
+					local off = q * (f / center - center / f)
+					local gain = math.sqrt((1 - GUST_FLOOR) / (1 + off * off) + GUST_FLOOR) * tone[i] * db(wind * (0.6 + octaves[i] * 0.16)) * (
+							source == 1 and
+							alike[i] or
+							own[i]
+						)
+					re[i], im[i] = re[i] * gain, im[i] * gain
+
+					if i > 0 and i < half then
+						local mirrored = GUST_WINDOW - i
+						re[mirrored], im[mirrored] = re[mirrored] * gain, im[mirrored] * gain
+					end
+				end
+
+				fft.Transform(re, im, GUST_WINDOW, true)
+
+				for i = math.max(-at, 0), math.min(GUST_WINDOW, frames - at) - 1 do
+					tick()
+					local value = re[i] * window[i]
+
+					if source ~= 3 then left[at + i] = left[at + i] + value end
+
+					if source ~= 2 then right[at + i] = right[at + i] + value end
+				end
+			end
+		end
+
+		-- the lows of any noise pulse by themselves, which is heard as several swings: most of that is levelled out first
+		local reach = math.floor(0.024 * RATE)
+		local energy = double_array(frames + 1)
+
+		for _ = 1, 2 do
+			for i = 0, frames - 1 do
+				tick()
+				energy[i + 1] = energy[i] + left[i] * left[i] + right[i] * right[i]
+			end
+
+			for i = 0, frames - 1 do
+				tick()
+				local first, last = math.max(0, i - reach), math.min(frames, i + reach)
+				local gain = ((energy[last] - energy[first]) / (last - first) + 1e-12) ^ -0.47
+				left[i], right[i] = left[i] * gain, right[i] * gain
+			end
+		end
+
+		for i = 0, frames - 1 do
+			tick()
+			local t = i / RATE
+			local amplitude = near(t) * smooth((seconds - t) / (seconds * 0.35))
+			local gain_left, gain_right = pan_gains(pan[1] + (pan[2] - pan[1]) * i / frames)
+			left[i], right[i] = left[i] * amplitude * gain_left, right[i] * amplitude * gain_right
+		end
+	end)
+end
+
+-- bursts of noise in a wide band that run into each other, for things that scrape, tear or thud without a note: each is
+-- {seconds from the start, pitch in Hz, decay in seconds, dB}. Fall is how many octaves the pitch of a burst sinks
+function META:Bursts(options)
+	local random = self.random
+	local attack, fall = options.Attack, options.Fall or 0
+	local k = 1 / (options.Q or 0.5)
+	local seconds = 0
+
+	for _, burst in ipairs(options) do
+		seconds = math.max(seconds, burst[1] + burst[3] * 7)
+	end
+
+	self:AddLayer(options, seconds, function(left, right, frames)
+		for _, burst in ipairs(options) do
+			local start = math.floor(burst[1] * RATE)
+			local pitch, decay = burst[2], burst[3]
+			local gain = db(burst[4]) / math.sqrt(pitch)
+			local spread = options.Spread or 0.3
+			local gain_left, gain_right = pan_gains(self:Random(-spread, spread))
+			local l1, l2, r1, r2, a1, a2, a3 = 0, 0, 0, 0, 0, 0, 0
+
+			for i = 0, math.min(frames - start, math.floor(decay * 7 * RATE)) - 1 do
+				tick()
+				local t = i / RATE
+
+				if i % CONTROL == 0 then
+					local g = math.tan(PI * math.min(pitch * 2 ^ (-fall * (1 - math.exp(-t / decay))), 16000) / RATE)
+					a1 = 1 / (1 + g * (g + k))
+					a2 = g * a1
+					a3 = g * a2
+				end
+
+				local amplitude = smooth(t / attack) * math.exp(-(t / decay) ^ 1.15) * gain
+				local shared = gaussian(random)
+				local v3 = shared + gaussian(random) * 0.5 - l2
+				local v1 = a1 * l1 + a2 * v3
+				local v2 = l2 + a2 * l1 + a3 * v3
+				l1, l2 = 2 * v1 - l1, 2 * v2 - l2
+				left[start + i] = left[start + i] + v1 * amplitude * gain_left
+				v3 = shared + gaussian(random) * 0.5 - r2
+				v1 = a1 * r1 + a2 * v3
+				v2 = r2 + a2 * r1 + a3 * v3
+				r1, r2 = 2 * v1 - r1, 2 * v2 - r2
+				right[start + i] = right[start + i] + v1 * amplitude * gain_right
+			end
 		end
 	end)
 end

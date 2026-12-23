@@ -72,6 +72,10 @@ local function transform_lines(re, im, count, length, stride_line, stride_item, 
 	end
 end
 
+function fft.Transform(re, im, size, inverse)
+	transform_lines(re, im, 1, size, 0, 1, inverse)
+end
+
 function fft.Transform2D(re, im, size, inverse)
 	transform_lines(re, im, size, size, size, 1, inverse)
 	transform_lines(re, im, size, size, 1, size, inverse)
