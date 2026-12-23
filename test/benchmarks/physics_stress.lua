@@ -1033,6 +1033,19 @@ if os.getenv("PROF") then
 	)
 end
 
+-- needs the jit.log fork (local_stuff/LuaJIT-Profiler/src/luajit), read the file with its tools/log_reader.lua. The sampler follows the thread that starts it, so it is started on the physics thread
+if os.getenv("JITLOG") then
+	physics.ExecDeferred(
+		[[
+		local _, path, traces = ...
+		require("jit.log").start(path, {traces = traces, profile = true, interval = 1})
+	]],
+		os.getenv("JITLOG"),
+		os.getenv("JITLOG_TRACES") ~= nil
+	)
+	step()
+end
+
 if os.getenv("ABORTS") == "1" then attach_abort_log() end
 
 local samples = {}
@@ -1051,6 +1064,10 @@ for i = 1, MEASURE_STEPS do
 		window_ms[#window_ms + 1] = window_sum / window_count
 		window_sum, window_count = 0, 0
 	end
+end
+
+if os.getenv("JITLOG") then
+	in_worker("require(\"jit.log\").stop()")
 end
 
 if tw then
