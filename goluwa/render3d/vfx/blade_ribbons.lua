@@ -46,6 +46,8 @@ ribbons.DEFAULTS = {
 	Wind = 0,
 	-- 1 is water: a thin clear film with a crest of foam that wears off into spray
 	Water = 0,
+	-- 1 is a broken picture: a white core with black blocks in it that is drawn out into rows whose channels come apart
+	Tech = 0,
 	-- how much the finished picture is broken where the ribbon is, see post/corruption.lua
 	Corrupt = 0,
 	-- metres: above 0 in square blocks this coarse, with red and blue apart by CorruptSplit
@@ -92,6 +94,7 @@ local Header = ffi.typeof([[struct {
 	float corrupt;
 	float corrupt_pixels;
 	float corrupt_split;
+	float tech;
 	float length;
 	int32_t count;
 	int32_t head;
@@ -166,6 +169,7 @@ function ribbons.Acquire(config)
 	header.corrupt = get(config, "Corrupt")
 	header.corrupt_pixels = get(config, "CorruptPixels")
 	header.corrupt_split = get(config, "CorruptSplit")
+	header.tech = get(config, "Tech")
 	header.length = 1
 	header.count = math.min(get(config, "Samples"), ribbons.MAX_SAMPLES)
 	header.head = 0
@@ -414,6 +418,7 @@ local common_glsl = [[
 		float corrupt;
 		float corrupt_pixels;
 		float corrupt_split;
+		float tech;
 		float length;
 		int count;
 		int head;
@@ -824,6 +829,42 @@ function ribbons.BuildPasses()
 							water = lerp(water, header.core_color * 0.8, white * 0.8);
 							light = lerp(light, water * header.strength, header.water);
 							hidden = header.water * max(film * 0.16 + threads * 0.22, white * 0.7);
+						}
+
+						if (header.tech > 0.0) {
+							float shown = grown * saturate(in_strip.w);
+							int beat = int(ribbon_draw.time * 15.0);
+							float place = smoothstep(0.5, 0.97, across) * step(across, 1.0);
+							// as many rows as there are pixels for
+							float rows = 220.0 / exp2(ceil(max(log2(pixel * 220.0), 0.0)));
+							int row = int(floor(across * rows));
+							int band = int(floor(across * 46.0));
+							float slip = step(ribbon_hash(int2(band, beat)), 0.25) * (ribbon_hash(int2(band + 90, beat)) - 0.5) * (0.1 + age * 0.6);
+							float wear = age * 0.75 + (1.0 - place) * 0.75 + (1.0 - shown) * 0.5;
+							float3 rgb = float3(0.0);
+
+							for (int i = 0; i < 3; i++) {
+								// the channels are read from places that drift apart
+								float x = along + header.seed + slip + float(i - 1) * (0.02 + age * 0.14);
+								float run = ribbon_noise(float2(x * 1.5 + ribbon_hash(int2(row, 7)) * 40.0, float(row) * 7.0)) * 0.7 + ribbon_noise(float2(x * 11.0, float(row) * 3.0)) * 0.3;
+								int2 cell = int2(int(floor(x * 9.0 + ribbon_hash(int2(band, 3)) * 5.0)), band);
+								float solid = step(ribbon_hash(cell), (1.0 - wear) * 1.2 - 0.55);
+								rgb[i] = max(solid, step(wear + 0.12, run) * (0.35 + 0.65 * ribbon_hash(int2(row, 19 + i))));
+							}
+
+							float2 at = float2(along + header.seed + slip, across);
+							float2 blocks = at * float2(7.0, 34.0);
+							float2 wedges = at * float2(3.5, 7.0) + float2(0.0, floor(at.x * 3.5) * 0.37);
+							int2 wedge = int2(floor(wedges));
+							// blocks, and larger wedges
+							float turned = ribbon_hash(wedge + int2(900, beat / 3)) * 6.2831853;
+							float black = max(
+								step(ribbon_hash(int2(floor(blocks)) + int2(700, beat / 3)), 0.14),
+								step(ribbon_hash(wedge + int2(800, beat / 3)), 0.3) * step(0.08, dot(frac(wedges) - 0.5, float2(cos(turned), sin(turned))))
+							) * place * step(age, 0.85) * step(0.05, shown);
+							rgb *= 1.0 - black;
+							light = lerp(light, rgb * header.core_color * header.strength, header.tech);
+							hidden = header.tech * max(black * 0.96, max(rgb.r, max(rgb.g, rgb.b)) * 0.85);
 						}
 
 						int2 texel = int2(frag_position.xy);
