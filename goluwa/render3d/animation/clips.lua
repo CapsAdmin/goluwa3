@@ -86,6 +86,7 @@ local EXPRESSION_KEYS = {
 	"Flicker",
 	"LensScale",
 	"Strength",
+	"RateScale",
 	"Offset",
 }
 local LAYERS = {}
@@ -427,9 +428,33 @@ do
 		config.Color = get_color(layer.Color, p)
 		config.EndColor = layer.EndColor and get_color(layer.EndColor, p)
 		config.CoreColor = layer.CoreColor and get_color(layer.CoreColor, p) or nil
+		state.rate = state.entity.particle_emitter_gpu:GetRate()
+		state.shape = state.entity.particle_emitter_gpu:GetShapeSize()
 		config.ExposureCompensation = layer.ExposureCompensation or vfx.exposure_compensation.trails
 
 		if layer.ScaleBy then config.Strength = config.Strength * p[layer.ScaleBy] end
+	-- Along = {from, to} lays a box emitter between two points, its ShapeSize y in parts of the distance
+
+		if v and layer.RateScale then
+			state.entity.particle_emitter_gpu:SetRate(state.rate * get(layer.RateScale, p, v))
+		end
+
+		if layer.Along then
+			local from, to = p[layer.Along[1]], p[layer.Along[2]]
+			local length = (to - from):GetLength()
+			local along = (to - from) / length
+			local shape = state.shape
+			state.entity.particle_emitter_gpu:SetShapeSize(Vec3(shape.x, length * shape.y, shape.z))
+			local across = UP:GetCross(along)
+			local transform = state.entity.transform
+			transform:SetPosition((from + to) / 2)
+
+			if across:GetLength() > 1e-3 then
+				transform:SetRotation(QuatFromAxis(math.acos(math.clamp(along.y, -1, 1)), across:GetNormalized()))
+			end
+
+			return
+		end
 
 		state.ribbon = ribbons.Acquire(config)
 		state.from, state.to = unpack(layer.Reach or {0, 1})

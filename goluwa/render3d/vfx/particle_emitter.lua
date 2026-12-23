@@ -491,7 +491,8 @@ function particle_emitter.Burst(emitter, count)
 	emitter.particle_state.burst = emitter.particle_state.burst + count
 end
 
-function particle_emitter.BurstAt(emitter, count, position, direction)
+-- velocity is that of what it comes from, of which the particles get InheritVelocity
+function particle_emitter.BurstAt(emitter, count, position, direction, velocity)
 	local state = emitter.particle_state
 	local queue = state.queue
 	local tail = state.queue_tail
@@ -502,7 +503,10 @@ function particle_emitter.BurstAt(emitter, count, position, direction)
 	queue[tail + 4] = direction.x
 	queue[tail + 5] = direction.y
 	queue[tail + 6] = direction.z
-	state.queue_tail = tail + 7
+	queue[tail + 7] = velocity and velocity.x or 0
+	queue[tail + 8] = velocity and velocity.y or 0
+	queue[tail + 9] = velocity and velocity.z or 0
+	state.queue_tail = tail + 10
 end
 
 function particle_emitter.Restart(emitter)
@@ -541,10 +545,10 @@ function particle_emitter.Sample(emitter, dt)
 		state.burst = state.burst + queue[head]
 		state.position:Set(queue[head + 1], queue[head + 2], queue[head + 3])
 		state.axis:Set(queue[head + 4], queue[head + 5], queue[head + 6])
-		state.velocity:Set(0, 0, 0)
+		state.velocity:Set(queue[head + 7], queue[head + 8], queue[head + 9])
 		state.moved = 0
 		state.sampled = false
-		head = head + 7
+		head = head + 10
 		state.queue_head = head
 
 		if head == state.queue_tail then state.queue_head, state.queue_tail = 1, 1 end

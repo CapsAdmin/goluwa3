@@ -376,7 +376,8 @@ gpu.system = particles.Register{
 			write_vec3(entry.position, state.position.x, state.position.y, state.position.z)
 			local following = emitter.RatePerMeter > 0 and state.moved > 1e-6
 
-			if following then
+			-- what it leaves behind is thrown backwards, but a box is laid along something and keeps its own way
+			if following and emitter.Shape ~= "box" then
 				write_vec3(
 					entry.axis,
 					(state.previous.x - state.position.x) / state.moved,
@@ -572,8 +573,8 @@ gpu.system = particles.Register{
 		p.life = lerp(e.life_min, e.life_max, r3.z);
 		// before the size, which is looked up by it
 		p.user.y = slot;
-		p.user.z = uint(e.uid);
 		p.width = emitter_size_at(e, index, p, 0.0);
+		p.user.z = uint(e.uid);
 		bool has_length = e.length_start > 0.0 || e.length_end > 0.0;
 		p.sprite = (e.stretch > 0.0 || has_length) ? float4(has_length ? e.length_start : e.stretch, -float(e.sprite_slot), 0.0, 1.0) : float4(r.x * 6.2831853, float(e.sprite_slot), 0.0, 1.0);
 
