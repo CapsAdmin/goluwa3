@@ -181,6 +181,8 @@ particle_emitter.gpu = {
 	{"Swirl", 0, ranged(-200, 200), "Motion"},
 	{"MinSpeed", 0, ranged(0, 100), "Motion"},
 	{"FlipRandom", 0, ranged(0, 1), "Look"},
+	-- sprites start level instead of turned at random
+	{"Upright", false, boolean, "Look"},
 	{"Orientation", "screen", particle_emitter.ORIENTATIONS, "Look"},
 	{"AlphaFromColor", false, boolean, "Look"},
 	{"SaturationJitter", 0, ranged(0, 1), "Look"},

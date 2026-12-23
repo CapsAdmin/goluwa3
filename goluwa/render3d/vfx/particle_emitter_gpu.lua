@@ -341,6 +341,7 @@ gpu.system = particles.Register{
 				{"swirl", "float"},
 				{"min_speed", "float"},
 				{"flip_random", "float"},
+				{"upright", "int"},
 				{"orientation", "int"},
 				{"alpha_from_color", "int"},
 				{"flatten", "float"},
@@ -478,6 +479,7 @@ gpu.system = particles.Register{
 			entry.swirl = emitter.Swirl
 			entry.min_speed = emitter.MinSpeed
 			entry.flip_random = emitter.FlipRandom
+			entry.upright = emitter.Upright and 1 or 0
 			entry.orientation = ORIENTATIONS[emitter.Orientation]
 			entry.alpha_from_color = emitter.AlphaFromColor and 1 or 0
 			entry.flatten = emitter.Flatten
@@ -588,7 +590,7 @@ gpu.system = particles.Register{
 		p.width = emitter_size_at(e, index, p, 0.0);
 		p.user.z = uint(e.uid);
 		bool has_length = e.length_start > 0.0 || e.length_end > 0.0;
-		p.sprite = (e.stretch > 0.0 || has_length) ? float4(has_length ? e.length_start : e.stretch, -float(e.sprite_slot), 0.0, 1.0) : float4(r.x * 6.2831853, float(e.sprite_slot), 0.0, 1.0);
+		p.sprite = (e.stretch > 0.0 || has_length) ? float4(has_length ? e.length_start : e.stretch, -float(e.sprite_slot), 0.0, 1.0) : float4(e.upright != 0 ? 0.0 : r.x * 6.2831853, float(e.sprite_slot), 0.0, 1.0);
 
 		if (has_length) p.spare |= 16u;
 
