@@ -351,7 +351,8 @@ local function step(emitter, runtime, dt)
 							)
 						ray_origin.x, ray_origin.y, ray_origin.z = p.px, p.py, p.pz
 						ray_direction.x, ray_direction.y, ray_direction.z = dx, dy, dz
-						local hit = raycast.CastClosest(ray_origin, ray_direction, distance + radius)
+						-- not characters: what rests on one would hang in the air once they move, and a ray poses their whole mesh
+						local hit = raycast.CastClosestUnskinned(ray_origin, ray_direction, distance + radius)
 						-- OnImpact takes the particle away by returning true, and lets it fly on by returning false
 						local taken
 

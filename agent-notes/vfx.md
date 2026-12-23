@@ -63,3 +63,4 @@ TAA keeps a faint copy of thin bright features, so fast thin effects leave gray 
 - A stretched particle that is as long as it moves writes no motion vector: motion blur on top of it smears it into a flat patch.
 
 Tests: `test/tests/render3d/sprites.lua`, `clips.lua`, `clip_mix.lua`, `screen_fields.lua`, `vfx_textures.lua`, and `addons/jrpg/tests/render3d/blade_trail.lua`.
+- CPU particles with `Collision = "rays"` do not hit skinned meshes: a ray against one poses every vertex of it on the CPU, once per character and frame.
