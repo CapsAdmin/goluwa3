@@ -251,10 +251,79 @@ local function fill_collider_bounds(list, count, out, pad)
 	end
 end
 
+-- a pair with a manifold still close to the pose it was built at only has that solved again
+local function solve_usable_manifold(solver, manifold)
+	if not manifold or manifold.last_rebuild_step < 0 then return false end
+
+	local recycled = manifold.last_rebuild_step < solver.CollideStamp
+	local squared = recycled and RECYCLE_SQUARED or REUSE_SQUARED
+	local rotation_dot = recycled and RECYCLE_ROTATION_DOT or STEP_REUSE_ROTATION_DOT
+
+	if
+		pair_solver_helpers.IsPoseInvalidated(manifold.solve_a, manifold.rebuild_pose_a, squared, rotation_dot) or
+		pair_solver_helpers.IsPoseInvalidated(manifold.solve_b, manifold.rebuild_pose_b, squared, rotation_dot)
+	then
+		return false
+	end
+
+	manifold.last_seen_step = solver.StepStamp
+	stats:Count("collider_pairs_reused")
+	contact_resolution.EnqueueManifold(manifold.solve_a, manifold.solve_b, manifold)
+	return true
+end
+
+local function get_solved_manifold(solver, collider_a, collider_b)
+	local manifold = contact_resolution.GetPairManifold(solver.PersistentManifolds, collider_a, collider_b)
+	return manifold and manifold.solve_a and manifold or nil
+end
+
+-- later substeps make no new collider pairs, so they only visit the ones that had a manifold after the collide substep
+local function reuse_collider_pairs(solver, pair, dt)
+	local contacts_a, contacts_b = pair.contacts_a, pair.contacts_b
+	local handled = false
+
+	for i = 1, pair.contact_count do
+		local collider_a, collider_b = contacts_a[i], contacts_b[i]
+		local manifold = get_solved_manifold(solver, collider_a, collider_b)
+
+		if solve_usable_manifold(solver, manifold) then
+			handled = true
+		elseif manifold then
+			stats:Count("collider_pairs_rebuilt")
+			local result, found = pair_solver_helpers.TryInvokePairHandler(solver, collider_a, collider_b, pair.entry_a, pair.entry_b, dt)
+
+			if found and result then handled = true end
+		end
+	end
+
+	return handled
+end
+
+local function begin_contact_list(solver, pair)
+	if not pair.contacts_a then
+		pair.contacts_a = {}
+		pair.contacts_b = {}
+	end
+
+	for i = pair.contact_count or 0, 1, -1 do
+		pair.contacts_a[i] = nil
+		pair.contacts_b[i] = nil
+	end
+
+	pair.contact_count = 0
+	pair.contact_stamp = solver.CollideStamp
+end
+
 function pair_solver_helpers.DispatchColliderPairs(solver, pair, dt, mode)
-	local step_stamp = solver.StepStamp
+	if mode ~= "collide" then
+		if pair.contact_stamp ~= solver.CollideStamp then return false end
+
+		return reuse_collider_pairs(solver, pair, dt)
+	end
+
 	local handled = false
 	local list_a, count_a, list_b, count_b
+	begin_contact_list(solver, pair)
 
 	do
 		local entry_a = pair.entry_a
@@ -316,9 +385,8 @@ function pair_solver_helpers.DispatchColliderPairs(solver, pair, dt, mode)
 
 	for i = 1, count_a do
 		for j = 1, count_b do
-			local manifold = contact_resolution.GetPairManifold(solver.PersistentManifolds, list_a[i], list_b[j])
-
-			if manifold and not manifold.solve_a then manifold = nil end
+			local collider_a, collider_b = list_a[i], list_b[j]
+			local manifold = get_solved_manifold(solver, collider_a, collider_b)
 
 			if
 				filter and
@@ -330,28 +398,22 @@ function pair_solver_helpers.DispatchColliderPairs(solver, pair, dt, mode)
 				goto continue
 			end
 
-			local usable = false
-
-			if manifold and manifold.last_rebuild_step >= 0 then
-				local recycled = manifold.last_rebuild_step < solver.CollideStamp
-				local squared = recycled and RECYCLE_SQUARED or REUSE_SQUARED
-				local rotation_dot = recycled and RECYCLE_ROTATION_DOT or STEP_REUSE_ROTATION_DOT
-				usable = not (
-					pair_solver_helpers.IsPoseInvalidated(manifold.solve_a, manifold.rebuild_pose_a, squared, rotation_dot) or
-					pair_solver_helpers.IsPoseInvalidated(manifold.solve_b, manifold.rebuild_pose_b, squared, rotation_dot)
-				)
-			end
-
-			if usable then
-				manifold.last_seen_step = step_stamp
-				stats:Count("collider_pairs_reused")
-				contact_resolution.EnqueueManifold(manifold.solve_a, manifold.solve_b, manifold)
+			if solve_usable_manifold(solver, manifold) then
 				handled = true
-			elseif mode == "collide" or manifold then
+			else
 				stats:Count("collider_pairs_rebuilt")
-				local result, found = pair_solver_helpers.TryInvokePairHandler(solver, list_a[i], list_b[j], pair.entry_a, pair.entry_b, dt)
+				local result, found = pair_solver_helpers.TryInvokePairHandler(solver, collider_a, collider_b, pair.entry_a, pair.entry_b, dt)
 
 				if found and result then handled = true end
+
+				manifold = get_solved_manifold(solver, collider_a, collider_b)
+			end
+
+			if manifold then
+				local count = pair.contact_count + 1
+				pair.contact_count = count
+				pair.contacts_a[count] = collider_a
+				pair.contacts_b[count] = collider_b
 			end
 
 			::continue::
