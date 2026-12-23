@@ -1095,7 +1095,7 @@ do
 		local latch = self.latch
 
 		if latch then
-			if not latch:IsHolding() or health and health:IsDead() then
+			if not latch:IsHolding() then
 				grab.Release(self.Owner, Vec3())
 			else
 				return self:UpdateLatched(latch, dt)

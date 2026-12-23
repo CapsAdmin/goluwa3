@@ -513,7 +513,7 @@ return {
 			Events = {
 				{At = 0.22, Type = "latch", Range = 2.6},
 				{At = 0.23, Type = "hit", Cut = {0, 0, 1}, Damage = 0.6, Range = 2.6},
-				{At = 0.7, Type = "release", Damage = 1.6, Inherit = 0, Throw = {5, 3, 3}},
+				{At = 0.7, Type = "release", Damage = 1.6, Inherit = 0, Throw = {-1.5, 3, 9}},
 			},
 		},
 		starfall = {

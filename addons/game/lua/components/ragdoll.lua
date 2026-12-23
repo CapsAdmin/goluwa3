@@ -1149,7 +1149,8 @@ end
 
 function META:IsLaunchDelayed()
 	local pose = self.Owner.character_pose
-	return pose and pose:IsFrozen()
+	-- one that dies in a grab stays in it until it is let go
+	return pose and (pose:IsFrozen() or self:IsHeld())
 end
 
 function META:Knockdown(velocity, source)
@@ -1163,6 +1164,7 @@ end
 
 function META:LaunchKnockdown(velocity, source)
 	self.knocked_by = source
+	self.delayed_knock = nil
 
 	if self.BoxRagdoll then
 		self:Throw(velocity)
@@ -1301,7 +1303,8 @@ function META:EnterBox()
 
 	local root = self.parts[1]
 	local half = math.max(root.definition.Radius, MIN_BOX_RADIUS * get_scale(self))
-	local center = root.body.Position:Copy()
+	self:UpdateTargets(0)
+	local center = root.target_position:Copy()
 	local rotation = owner.transform:GetRotation():Copy()
 	local entity = Entity.New{
 		Name = "corpse_box",
@@ -1328,8 +1331,8 @@ function META:EnterBox()
 	self.box_half = half
 	self.box_rotation = rotation
 	self.box_offset = rotation:GetConjugated():VecMul(owner.transform:GetPosition() - center)
-	self.root_rotation = rotation:GetConjugated() * root.body.Rotation
-	local tall = get_height_span(self, UP) > get_height_span(self, rotation:VecMul(Vec3(0, 0, 1)))
+	self.root_rotation = rotation:GetConjugated() * root.target_rotation
+	local tall = get_height_span(self, rotation:VecMul(UP)) > get_height_span(self, rotation:VecMul(Vec3(0, 0, 1)))
 	self.tumble_angle = tall and TUMBLE_ANGLE or FLAT_TUMBLE_ANGLE
 
 	if self:GetRig() then self.bones = {} end
@@ -1342,8 +1345,14 @@ function META:FollowBox(body)
 	transform:SetRotation(body.Rotation:Copy())
 end
 
+function META:IsHeld()
+	local pose = self.Owner.character_pose
+	return pose ~= nil and pose.state_args.held ~= nil
+end
+
+-- a body hangs limp in a grab already, so that it flies on in the pose it was thrown in
 function META:IsKnockoutPosed()
-	return self.Limp and self.BoxRagdoll and not self:HasLimp()
+	return self.BoxRagdoll and (self.Limp or self:IsHeld()) and not self:HasLimp()
 end
 
 function META:DriveKnockout(rig, animator, dt)
@@ -1364,7 +1373,8 @@ function META:DriveKnockout(rig, animator, dt)
 		self.drawn_position,
 		self.drawn_rotation,
 		dt,
-		get_scale(self)
+		get_scale(self),
+		self:IsHeld()
 	)
 end
 
@@ -1389,6 +1399,8 @@ function META:UpdateGetup(rig)
 	elseif
 		self.BoxRagdoll and
 		not self.Limp and
+		not self:IsHeld()
+		and
 		not self:HasLimp()
 		and
 		(

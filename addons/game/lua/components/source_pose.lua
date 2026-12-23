@@ -1380,7 +1380,7 @@ function META:Drive(dt)
 		if host then copy_to_armature(rig, host, owner.transform:GetScale().y) end
 	end
 
-	if not (ragdoll and ragdoll.Limp) then
+	if not knocked_out and not (ragdoll and ragdoll.Limp) then
 		if self.Profile == "gmod_player" then
 			self:AddDonorClips(animator.skeleton)
 			self:UpdatePlayer(animator, pose, dt)

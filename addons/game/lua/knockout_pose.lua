@@ -17,6 +17,8 @@ local DRAG = 10
 local SLACK = 0.35
 local SMOOTHING = 40
 local RAMP_RATE = 6
+-- what is held feels its weight, which a body in flight does not
+local HELD_WEIGHT = 30
 local rotation = Quat()
 local velocity = Vec3()
 local parent_rotation = Quat()
@@ -129,7 +131,7 @@ function knockout_pose.GetCore(rig)
 	return core
 end
 
-function knockout_pose.Drive(state, rig, animator, entity_position, entity_rotation, dt, scale)
+function knockout_pose.Drive(state, rig, animator, entity_position, entity_rotation, dt, scale, held)
 	if rig.held then return end
 
 	if state.entries and (state.rig ~= rig or animator.clip) then
@@ -259,7 +261,11 @@ function knockout_pose.Drive(state, rig, animator, entity_position, entity_rotat
 	state.time = state.time + dt
 	local ramp = math.min(state.time * RAMP_RATE, 1)
 	local inverse = entity_rotation:GetConjugated()
-	local acceleration = inverse:VecMul(state.acceleration)
+	local acceleration = state.acceleration
+
+	if held then acceleration = acceleration + Vec3(0, HELD_WEIGHT * ramp, 0) end
+
+	acceleration = inverse:VecMul(acceleration)
 	local length = acceleration:GetLength()
 
 	if length > MAX_ACCELERATION then

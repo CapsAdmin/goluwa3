@@ -6,6 +6,9 @@ local keyframes = import("lua/keyframes.lua")
 local actors = import("lua/actors.lua")
 local grab = {}
 local SWEEP_SHARE = 0.9
+local UP = Vec3(0, 1, 0)
+-- a blade goes through the chest, which is this far up to the shoulders a move carries a victim by
+local PIERCE_HEIGHT = 0.8
 
 function grab.GetBaseFrame(grabber, drawn)
 	local transform = grabber.transform
@@ -21,9 +24,58 @@ local LATCH = {}
 LATCH.__index = LATCH
 
 do
+	local WEIGHT = 16
+	local DRAG = 2.5
+	local turn = Quat()
+	local axis = Vec3()
+
+	-- a skewered body is stuck to the blade: it turns with it by the shortest way
+	function LATCH:FollowBlade(skewer, blade)
+		Quat.SetVecMul(axis, skewer.Rotation, self.BladeAxis)
+		local w = 1 + axis.x * blade.x + axis.y * blade.y + axis.z * blade.z
+
+		if w < 1e-4 then return end
+
+		turn:Set(
+			axis.y * blade.z - axis.z * blade.y,
+			axis.z * blade.x - axis.x * blade.z,
+			axis.x * blade.y - axis.y * blade.x,
+			w
+		)
+		turn:Normalize()
+		Quat.SetMul(skewer.Rotation, turn, skewer.Rotation:Copy())
+	end
+
+	-- all it is free to do is to swing around the blade, until its legs hang down
+	function LATCH:SwingAroundBlade(skewer, dt)
+		if not skewer then return end
+
+		local blade = skewer.Blade
+		Quat.SetVecMul(axis, skewer.Rotation, UP)
+		-- the torque of the weight along the blade
+		local torque = (axis.x * blade.z - axis.z * blade.x) * WEIGHT
+		skewer.Spin = (skewer.Spin + torque * dt) / (1 + DRAG * dt)
+		Quat.SetMul(skewer.Rotation, QuatFromAxis(skewer.Spin * dt, blade), skewer.Rotation:Copy())
+		skewer.Rotation:Normalize()
+	end
+end
+
+local function blend_rotation(from, to, weight, out)
+	local sign = from:Dot(to) < 0 and -1 or 1
+	out:Set(
+		from.x + (to.x * sign - from.x) * weight,
+		from.y + (to.y * sign - from.y) * weight,
+		from.z + (to.z * sign - from.z) * weight,
+		from.w + (to.w * sign - from.w) * weight
+	)
+	out:Normalize()
+	return out
+end
+
+do
 	local blended = Quat()
-	local inverse = Quat()
 	local blade = Vec3()
+	local pierce = Vec3()
 
 	local function get_node_position(weapon, name)
 		local m = weapon.prefab:GetNode(name).transform:GetWorldMatrix()
@@ -33,7 +85,7 @@ do
 	function LATCH:GetWantedFrame(position, rotation, drawn)
 		local grabber = self.Grabber
 		local def = self.Def
-		local weight = 1
+		local weight, impale, along = 1, 0, 1
 		local base_position, base_rotation = grab.GetBaseFrame(grabber, drawn)
 
 		if def then
@@ -48,31 +100,33 @@ do
 				end
 			end
 
-			local _, _, target = keyframes.EvaluateCarry(def, phase, self.Bones, self.Offset, self.Rotation)
+			keyframes.EvaluateCarry(def, phase, self.Bones, self.Offset, self.Rotation)
 			weight = keyframes.EvaluateAttach(def, phase)
-			local impale, along = keyframes.EvaluateImpale(def, phase)
-
-			if impale > 0.001 and self.Weapon and self.Weapon:IsValid() then
-				local bx, by, bz = get_node_position(self.Weapon, "blade_base")
-				local tx, ty, tz = get_node_position(self.Weapon, "blade_tip")
-				blade:Set(
-					bx + (tx - bx) * along - base_position.x,
-					by + (ty - by) * along - base_position.y,
-					bz + (tz - bz) * along - base_position.z
-				)
-				inverse:SetConjugated(base_rotation)
-				blade:CopyFrom(inverse:VecMul(blade))
-				self.Offset:Set(
-					self.Offset.x + (blade.x - target.x) * impale,
-					self.Offset.y + (blade.y - target.y) * impale,
-					self.Offset.z + (blade.z - target.z) * impale
-				)
-			end
+			impale, along = keyframes.EvaluateImpale(def, phase)
 		end
 
 		local offset = base_rotation:VecMul(self.Offset)
 		position:Set(base_position.x + offset.x, base_position.y + offset.y, base_position.z + offset.z)
 		Quat.SetMul(rotation, base_rotation, self.Rotation)
+		local skewer = drawn and self.DrawnSkewer or self.Skewer
+
+		if skewer and impale > 0.001 and self.Weapon:IsValid() then
+			local bx, by, bz = get_node_position(self.Weapon, "blade_base")
+			local tx, ty, tz = get_node_position(self.Weapon, "blade_tip")
+			blade:Set(tx - bx, ty - by, tz - bz)
+			local x, y, z = bx + blade.x * along, by + blade.y * along, bz + blade.z * along
+			blade:Normalize()
+			skewer.Blade:CopyFrom(blade)
+			self:FollowBlade(skewer, blade)
+			Quat.SetVecMul(pierce, skewer.Rotation, self.Anchor)
+			position:Set(
+				position.x + (x - pierce.x - position.x) * impale,
+				position.y + (y - pierce.y - position.y) * impale,
+				position.z + (z - pierce.z - position.z) * impale
+			)
+			blend_rotation(rotation, skewer.Rotation, impale, blended)
+			rotation:Set(blended.x, blended.y, blended.z, blended.w)
+		end
 
 		if weight < 1 then
 			local home_position, home_rotation = self.HomePosition, self.HomeRotation
@@ -81,14 +135,7 @@ do
 				home_position.y + (position.y - home_position.y) * weight,
 				home_position.z + (position.z - home_position.z) * weight
 			)
-			local sign = home_rotation:Dot(rotation) < 0 and -1 or 1
-			blended:Set(
-				home_rotation.x + (rotation.x * sign - home_rotation.x) * weight,
-				home_rotation.y + (rotation.y * sign - home_rotation.y) * weight,
-				home_rotation.z + (rotation.z * sign - home_rotation.z) * weight,
-				home_rotation.w + (rotation.w * sign - home_rotation.w) * weight
-			)
-			blended:Normalize()
+			blend_rotation(home_rotation, rotation, weight, blended)
 			rotation:Set(blended.x, blended.y, blended.z, blended.w)
 		end
 
@@ -114,9 +161,9 @@ end
 do
 	local SKIN = 0.02
 	local SLIDES = 3
+	local MAX_FRAME_TIME = 0.05
 	local BLOCKED_SPEED = 3
 	local BLOCKED_COOLDOWN = 0.25
-	local UP = Vec3(0, 1, 0)
 	local OPTIONS = {IgnoreRigidBodies = false}
 	local rotation = Quat()
 	local anchor = Vec3()
@@ -196,6 +243,7 @@ do
 	end
 
 	function LATCH:Step(position, dt)
+		self:SwingAroundBlade(self.Skewer, dt)
 		self:GetWantedFrame(position, rotation)
 		local blocked = self:Constrain(position, rotation, actors.GetCenter(self.Grabber))
 		self.blocked_cooldown = math.max(self.blocked_cooldown - dt, 0)
@@ -221,6 +269,7 @@ do
 			self.drawn_frame = frame
 			local grabber = self.Grabber
 			local drawn = self.DrawnPosition
+			self:SwingAroundBlade(self.DrawnSkewer, math.min(system.GetFrameTime(), MAX_FRAME_TIME))
 			self:GetWantedFrame(drawn, self.DrawnRotation, true)
 			local base = grab.GetBaseFrame(grabber, true)
 			local physical = grabber.transform:GetPosition()
@@ -307,6 +356,17 @@ function grab.GetCarryBones(victim, names)
 	return {[names[1]] = center, [names[2]] = center}
 end
 
+local function skewer(latch, grabber, victim)
+	local toward = actors.GetCenter(victim) - actors.GetCenter(grabber)
+	toward.y = 0
+	toward = toward:GetLength() > 1e-3 and
+		toward:GetNormalized() or
+		actors.GetForward(grabber)
+	latch.BladeAxis = latch.HomeRotation:GetConjugated():VecMul(toward)
+	latch.Skewer = {Rotation = latch.HomeRotation:Copy(), Blade = toward:Copy(), Spin = 0}
+	latch.DrawnSkewer = {Rotation = latch.HomeRotation:Copy(), Blade = toward:Copy(), Spin = 0}
+end
+
 local function snapshot_bones(bones, names)
 	local copy = {}
 
@@ -358,6 +418,15 @@ function grab.Latch(grabber, victim, options)
 		latch.Anchor = Vec3(0, actors.GetCenter(victim).y - victim.transform:GetPosition().y, 0)
 	end
 
+	if latch.Def and latch.Def.ImpaleKeys and latch.Weapon then
+		-- a victim without shoulders is carried by its centre, which is where the blade goes then
+		if bones[names[1]].m30 ~= bones[names[2]].m30 then
+			latch.Anchor.y = latch.Anchor.y * PIERCE_HEIGHT
+		end
+
+		skewer(latch, grabber, victim)
+	end
+
 	movement.latch = latch
 	grabber_pose.grab_latch = latch
 	victim.character_pose:SetState("held", "1")
@@ -384,12 +453,27 @@ function grab.Detach(victim)
 end
 
 function grab.Release(victim, velocity)
-	local grabber = victim.character_movement.latch.Grabber
+	local latch = victim.character_movement.latch
+	local grabber = latch.Grabber
+	local ragdoll = victim.ragdoll
+	local transform = victim.transform
+	local position, rotation = transform:GetPosition():Copy(), transform:GetRotation():Copy()
+
+	-- a blade swings far in a frame, and the physics placement is a frame older than what is on screen
+	if latch.drawn_frame then
+		position, rotation = latch.DrawnPosition, latch.DrawnRotation
+	end
+
 	grab.Detach(victim)
 	victim.character_movement:IgnoreImpacts()
 
-	if victim.ragdoll then
-		victim.ragdoll:Knockdown(velocity, grabber)
+	if ragdoll and ragdoll.BoxRagdoll then
+		-- letting go stands a character up, a body that is thrown flies on from how it was held
+		transform:SetPosition(position)
+		transform:SetRotation(rotation)
+		ragdoll:Knockdown(velocity, grabber)
+	elseif ragdoll then
+		ragdoll:Knockdown(velocity, grabber)
 	else
 		victim.rigid_body:SetVelocity(velocity)
 	end

@@ -695,7 +695,7 @@ T.TestPhysics("the greatsword impale lift pins the victim to the blade and slams
 		if grab.IsHeld(victim) then
 			held = true
 			grab.Get(victim):GetWantedFrame(position, rotation, true)
-			local chest = position + rotation:VecMul(Vec3(0, 1.08, 0))
+			local chest = position + rotation:VecMul(Vec3(0, 1.08 * 0.8, 0))
 			local point = node_position("blade_base"):GetLerped(0.7, node_position("blade_tip"))
 			pinned = math.min(pinned, (chest - point):GetLength())
 		end
@@ -730,6 +730,8 @@ T.TestPhysics("the sword heavens grasp skewers the victim, leaps with it and thr
 	local attacker_heights = {}
 
 	for _ = 1, 180 do
+		-- no rig carries the sword here
+		sword.transform:SetPosition(actors.GetCenter(attacker) + Vec3(0, 0.6, 0))
 		run(1 / 60, {attacker.character_pose, victim.character_pose})
 		top = math.max(top, actors.GetCenter(attacker).y)
 

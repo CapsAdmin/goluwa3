@@ -58,6 +58,8 @@ Rules the latch relies on:
 
 - The drawn victim is built on the grabber's drawn frame (`grab.GetBaseFrame(grabber, true)`), the physics placement (`LATCH:Step`) on the physics transform; never mix the two frames.
 - The victim is kept out of world geometry by a sweep from the grabber (whose capsule is always clear) toward the victim (`LATCH:Constrain`); the physics step and the render frame each constrain their own wanted frame.
+- A skewered victim (`impale` keys) takes only its place along the blade from the keys. Its rotation is its own (`LATCH.Skewer`, and `DrawnSkewer` for the drawn frame): the blade enters the chest along the direction the victim was stabbed from and stays locked to that axis of the body, which can only swing around the blade until the legs hang down. The `carry` rotation is for grips by hand.
+- An npc hangs limp in a hold (`ragdoll:IsKnockoutPosed`), and `grab.Release` throws it from the drawn placement, tilt and pose it was held in. A victim that dies in a hold stays in it, its corpse is launched by the release (`ragdoll:IsLaunchDelayed`).
 - Throw velocity comes from the keyed motion (`keyframes.EvaluateVictimVelocity`) plus `Throw`, never from measured motion, since the grabber's frame updates per rendered frame.
 - `keyframes.EvaluateBody/EvaluateCarry/EvaluateVictim` are pure functions of (move, phase, victim bones), the base for previews.
 
