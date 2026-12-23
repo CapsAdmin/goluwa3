@@ -3,10 +3,9 @@ local render2d = import("goluwa/render2d/render2d.lua")
 local system = import("goluwa/system.lua")
 local theme = import("goluwa/render2d/ui/theme.lua")
 local dialog = import("lua/dialog.lua")
+local subtitles = import("lua/subtitles.lua")
 local BAR_HEIGHT = 0.09
 local BAR_TIME = 0.8
-local TEXT_SIZE = 38
-local NAME_SIZE = 30
 local CHOICE_SIZE = 30
 local CHOICE_PADDING = 12
 local FADE_SPEED = 8
@@ -15,25 +14,6 @@ local bars = 0
 local text_alpha = 0
 local choice_rects = {}
 local hovered
-
-local function wrap(text, font, size, weight, width)
-	local lines = {}
-	local current = ""
-
-	for word in text:gmatch("%S+") do
-		local candidate = current == "" and word or current .. " " .. word
-
-		if current ~= "" and render2d.GetTextSize(candidate, font, size, weight) > width then
-			lines[#lines + 1] = current
-			current = word
-		else
-			current = candidate
-		end
-	end
-
-	lines[#lines + 1] = current
-	return lines
-end
 
 event.AddListener("DrawHUD", "dialog_hud", function()
 	local dt = system.GetUnscaledFrameTime()
@@ -57,36 +37,11 @@ event.AddListener("DrawHUD", "dialog_hud", function()
 	text_alpha = math.min(text_alpha + dt * FADE_SPEED, 1)
 
 	if state.phase == "speak" and state.text then
-		local size = TEXT_SIZE * S
-		local name = state.speaker == state.npc and state.script.Name or "You"
-		local lines = wrap(state.text, font, size, weight, w * 0.7)
-		local line_height = size * 1.25
-		local y = h - h * BAR_HEIGHT - 50 * S - #lines * line_height
-		render2d.DrawText{
-			text = name,
-			x = w * 0.15,
-			y = y - NAME_SIZE * S * 1.4,
-			font = font,
-			weight = weight,
-			size = NAME_SIZE * S,
-			foreground_color = active:GetColor("gold"),
-			background_color = true,
-		}
-
-		for i, line in ipairs(lines) do
-			local line_width = render2d.GetTextSize(line, font, size, weight)
-			render2d.DrawText{
-				text = line,
-				x = (w - line_width) / 2,
-				y = y + (i - 1) * line_height,
-				font = font,
-				weight = weight,
-				size = size,
-				foreground_color = light,
-				background_color = true,
-			}
-		end
-
+		subtitles.Draw(
+			state.speaker == state.npc and state.script.Name or "You",
+			state.text,
+			h - h * BAR_HEIGHT - 50 * S
+		)
 		return
 	end
 
