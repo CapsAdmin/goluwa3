@@ -25,6 +25,7 @@ blade_effects.Names = {
 	"trail",
 	"hit",
 	"slam",
+	"slam_steel",
 	"crescent",
 	"spin",
 	"pierce",
@@ -228,7 +229,7 @@ function blade_effects.GetGround(position, holder)
 	return hit and hit.position or nil
 end
 
--- look = {Color, EndColor, Size, Volume, Pitch}: how the weapon that does it looks and sounds
+-- look = {Color, EndColor, Size, Slam, Volume, Pitch}: how the weapon that does it looks and sounds
 function blade_effects.GetParams(look, forward, position, center, feet)
 	local flat = Vec3(forward.x, 0, forward.z):GetNormalized()
 	return {
@@ -283,6 +284,14 @@ function blade_effects.PlayMove(effect, look, holder, tip)
 
 	if cut then
 		p.cut = (p.right * cut[1] + UP * cut[2] + p.forward * cut[3]):GetNormalized()
+	end
+
+	-- what is thrown up: sparks of steel, or what the element is made of
+	if effect[2] == "slam" then
+		p.burst = UP
+		p.strength = p.size
+		p.wide = 80
+		clips.Play("jrpg_" .. look.Slam, p)
 	end
 
 	return clips.Play("jrpg_blade_" .. effect[2], p)

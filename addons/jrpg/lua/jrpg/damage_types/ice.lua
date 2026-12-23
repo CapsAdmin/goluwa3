@@ -10,6 +10,7 @@ return {
 		Cut = "ice_cut",
 		Impact = "ice_impact",
 		Projectile = "ice_projectile",
+		Slam = "ice_slam",
 		Slash = "ice_slash",
 		Trail = "ice_trail",
 	},

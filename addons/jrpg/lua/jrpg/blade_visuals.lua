@@ -64,6 +64,7 @@ function BladeVisuals:UpdateColor()
 	look.Color = STEEL:GetLerped(TRACE, script.TrailColor)
 	look.EndColor = STEEL:GetLerped(TRACE, script.TrailEndColor)
 	look.Trail = "blade_trail"
+	look.Slam = "blade_slam_steel"
 	look.SwingSound = nil
 	self:EndElement()
 	self.element_clip = nil
@@ -77,6 +78,7 @@ function BladeVisuals:UpdateColor()
 
 		if definition.Clips then
 			look.Trail = definition.Clips.Trail
+			look.Slam = definition.Clips.Slam
 			self.element_clip = definition.Clips.Blade
 		end
 

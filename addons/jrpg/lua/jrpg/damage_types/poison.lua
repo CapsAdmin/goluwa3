@@ -10,6 +10,7 @@ return {
 		Cut = "poison_cut",
 		Impact = "poison_impact",
 		Projectile = "poison_projectile",
+		Slam = "poison_slam",
 		Slash = "poison_slash",
 		Trail = "poison_trail",
 	},

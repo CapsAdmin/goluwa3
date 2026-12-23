@@ -10,6 +10,7 @@ return {
 		Cut = "holy_cut",
 		Impact = "holy_impact",
 		Projectile = "holy_projectile",
+		Slam = "holy_slam",
 		Slash = "holy_slash",
 		Trail = "holy_trail",
 	},

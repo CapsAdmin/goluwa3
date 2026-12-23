@@ -75,6 +75,32 @@ local function get_across(way)
 	return across:GetCross(way):GetNormalized()
 end
 
+local function grow_roots(position, reach, size)
+	clips.Play(
+		"jrpg_dark_ground",
+		{
+			position = position,
+			way = Vec3(1, 0, 0),
+			across = Vec3(0, 0, 1),
+			reach = reach,
+			round = true,
+			size = size,
+			spread = 40,
+			up = UP,
+			wide = 1,
+		}
+	)
+end
+
+clips.RegisterScript(
+	"dark_ground",
+	{
+		Event = function(p)
+			grow_roots(p.position + UP * 0.03, 7 * p.size, p.size)
+		end,
+	}
+)
+
 local function collapse(p)
 	clips.Play(
 		"jrpg_dark_collapse",
@@ -84,19 +110,10 @@ local function collapse(p)
 
 	if not hit then return end
 
-	clips.Play(
-		"jrpg_dark_ground",
-		{
-			position = p.position + DOWN * (hit.distance - 0.03),
-			way = Vec3(1, 0, 0),
-			across = Vec3(0, 0, 1),
-			reach = p.heavy and 8 or 5,
-			round = true,
-			size = p.heavy and 1.5 or 0.9,
-			spread = 40,
-			up = UP,
-			wide = 1,
-		}
+	grow_roots(
+		p.position + DOWN * (hit.distance - 0.03),
+		p.heavy and 8 or 5,
+		p.heavy and 1.5 or 0.9
 	)
 end
 

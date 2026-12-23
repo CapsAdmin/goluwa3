@@ -10,6 +10,7 @@ return {
 		Cut = "water_cut",
 		Impact = "water_impact",
 		Projectile = "water_projectile",
+		Slam = "water_slam",
 		Slash = "water_slash",
 		Trail = "water_trail",
 	},

@@ -22,6 +22,7 @@ return {
 		Cut = "dark_cut",
 		Impact = "dark_impact",
 		Projectile = "dark_projectile",
+		Slam = "dark_slam",
 		Slash = "dark_slash",
 		Trail = "dark_trail",
 	},

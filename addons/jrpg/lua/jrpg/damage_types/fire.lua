@@ -10,6 +10,7 @@ return {
 		Blade = "fire_blade",
 		Impact = "fire_impact",
 		Projectile = "fire_projectile",
+		Slam = "fire_slam",
 		Trail = "fire_trail",
 	},
 	Flicker = 0,

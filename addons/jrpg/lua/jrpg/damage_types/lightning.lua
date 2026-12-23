@@ -10,6 +10,7 @@ return {
 		Cut = "lightning_cut",
 		Impact = "lightning_impact",
 		Projectile = "lightning_projectile",
+		Slam = "lightning_slam",
 		Slash = "lightning_slash",
 		Trail = "lightning_trail",
 	},

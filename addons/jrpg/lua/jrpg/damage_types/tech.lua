@@ -10,6 +10,7 @@ return {
 		Cut = "tech_cut",
 		Impact = "tech_impact",
 		Projectile = "tech_projectile",
+		Slam = "tech_slam",
 		Slash = "tech_slash",
 		Trail = "tech_trail",
 	},

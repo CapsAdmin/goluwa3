@@ -3,8 +3,6 @@ return {
 	Tracks = {
 		crack = {{0, 0.5, "outQuint"}, {0.12, 1, "linear"}, {1, 1.04}},
 		crack_fade = {{0, 1, "outQuad"}, {0.2, 0.32, "linear"}, {1, 0}},
-		flare_fade = {{0, 1, "outCubic"}, {0.16, 0}, {1, 0}},
-		flare = {{0, 1.1, "outCubic"}, {0.2, 0.4}, {1, 0}},
 	},
 	Debris = {
 		blade_rocks = {
@@ -31,9 +29,6 @@ return {
 	},
 	Events = {
 		{0, Sound = {Name = "slam"}},
-		{0, Emitter = "blade_sparks", Count = "90 * p.size", Direction = "up"},
-		{0, Emitter = "blade_spray", Count = "60 * p.size", Direction = "up"},
-		{0, Emitter = "blade_embers", Count = "30 * p.size", Direction = "up"},
 		{0, Emitter = "blade_dust", Count = "26 * p.size", Direction = "up"},
 		{0, Debris = "blade_rocks", Count = 26, Direction = "up"},
 		{0, Flash = true, Lumen = "p.size * 70", NormalOffset = 0.5, Time = 0.45},
@@ -50,32 +45,6 @@ return {
 				Zoom = 0.015,
 			},
 		},
-		{
-			0,
-			Arc = {
-				BandReach = 0.7,
-				BandWidth = 0.035,
-				Bands = 3,
-				Count = 2,
-				EndColor = "color_end",
-				DelayStep = 0.05,
-				From = 0,
-				Grain = 0.8,
-				Inner = 0.5,
-				Life = 0.42,
-				Offset = {0, 0.05, 0},
-				Outer = 1.15,
-				Pitch = 0,
-				Samples = 48,
-				ScaleBy = "size",
-				Sheet = 0.06,
-				Spread = 7.5,
-				Strength = 0.22,
-				Taper = 0,
-				Time = 0.01,
-				To = 360,
-			},
-		},
 	},
 	Layers = {
 		{
@@ -88,16 +57,6 @@ return {
 			ScaleBy = "crack_size",
 			Texture = "ground_crack",
 			Tint = 0.9,
-		},
-		{
-			Type = "sprite",
-			Alpha = "flare_fade",
-			Brightness = 1.2,
-			Lift = 0.2,
-			Radius = "flare",
-			ScaleBy = "size",
-			Texture = "star",
-			Tint = 0.35,
 		},
 	},
 	Preview = {

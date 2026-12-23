@@ -214,6 +214,15 @@ clips.RegisterScript(
 		end,
 	}
 )
+-- a blade that hits the ground discharges into it
+clips.RegisterScript(
+	"lightning_ground",
+	{
+		Event = function(p)
+			crawl(p.position, p.size * 1.6, 11)
+		end,
+	}
+)
 -- between two places on a body
 clips.RegisterScript(
 	"lightning_body",

@@ -10,6 +10,7 @@ return {
 		Cut = "wind_cut",
 		Impact = "wind_impact",
 		Projectile = "wind_projectile",
+		Slam = "wind_slam",
 		Slash = "wind_slash",
 		Trail = "wind_trail",
 	},
