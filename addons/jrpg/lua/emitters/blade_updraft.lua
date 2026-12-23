@@ -1,0 +1,18 @@
+return {
+	Collision = "none",
+	Color = {Keys = {{0, {0.5, 0.9, 1, 0}}, {0.15, {0.5, 0.9, 1, 1}}, {1, {0.5, 0.9, 1, 0}}}},
+	Drag = {0.4, 1.6},
+	Emissive = 260000,
+	GravityScale = {-0.7, -0.15},
+	Inputs = {Tint = {DefaultColor = {0.5, 0.9, 1, 1}, Targets = {{"Color", "set"}}}},
+	Lifetime = {0.4, 1.3},
+	Lit = false,
+	MaxParticles = 768,
+	Rate = 0,
+	Shape = "disc",
+	ShapeSize = {3, 3, 3},
+	Size = {Keys = {{0, 0.0016}, {1, 0.0008}}, MaxKeys = {{0, 0.0055}, {1, 0.002}}},
+	Speed = {0.8, 7},
+	Spread = 4,
+	Stretch = 0.075,
+}

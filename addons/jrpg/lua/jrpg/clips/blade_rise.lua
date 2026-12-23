@@ -1,0 +1,47 @@
+return {
+	Duration = 0.6,
+	Events = {
+		{0, Sound = {Name = "rise"}, At = "center"},
+		{0, Emitter = "blade_dust", At = "ground", Count = 12, Direction = "up"},
+		{
+			0,
+			Arc = {
+				At = "center",
+				BandReach = 0.65,
+				BandWidth = 0.05,
+				Bands = 3,
+				Count = 2,
+				Crescent = 0.8,
+				DelayStep = 0.05,
+				EndColor = "color_end",
+				From = 215,
+				Inner = 0.75,
+				Jitter = {Roll = 14, Scale = 0.12},
+				Life = 0.42,
+				Outer = 1.8,
+				Roll = 90,
+				ScaleBy = "size",
+				Sheet = 0.08,
+				Speed = {0, 2.5, 1.5},
+				Strength = 0.5,
+				Time = 0.09,
+				To = 20,
+			},
+		},
+	},
+	Layers = {
+	},
+	Preview = {
+		Exposure = "night",
+		Params = {
+			center = "$chest",
+			color = {0.3, 0.85, 1, 1},
+			color_end = {0.1, 0.25, 1, 1},
+			forward = {0, 0, -1},
+			ground = "$ground",
+			right = {1, 0, 0},
+			size = 1,
+			up = {0, 1, 0},
+		},
+	},
+}

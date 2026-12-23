@@ -272,7 +272,15 @@ T.Test3D("the effects stage bursts one shot emitters and sweeps path emitters", 
 	T(stage.Drive.State.Spec.Length)["=="](6)
 	effects_stage.StopDrive(stage)
 	import("lua/jrpg/effects.lua")
-	local params = {color = Color(1, 0.5, 0.2, 1), base = Vec3(), tip = Vec3(), position = Vec3()}
+	local params = {
+		color = Color(1, 0.5, 0.2, 1),
+		color_end = Color(1, 0.1, 0, 1),
+		power = 1,
+		base = Vec3(),
+		tip = Vec3(),
+		center = Vec3(),
+		position = Vec3(),
+	}
 	local clip = effects_stage.PlayClip(stage, "jrpg_blade_trail", params, effects_drive.Defaults.blade, 0.2)
 	local first_tip = params.tip:Copy()
 	T((params.tip - params.base):GetLength() > 1)["=="](true)

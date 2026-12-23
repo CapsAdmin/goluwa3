@@ -9,13 +9,15 @@ T.Test3D("the blade trail clip follows the base and tip params and fades out whe
 	import("lua/jrpg/effects.lua")
 	local params = {
 		color = Color(1, 0.5, 0.2, 1),
-		overlay = "magic_generic",
+		color_end = Color(1, 0.1, 0, 1),
+		power = 1,
 		base = Vec3(0, 1, 0),
 		tip = Vec3(0, 2, 0),
+		center = Vec3(0, 1, 1),
 		position = Vec3(0, 2, 0),
 	}
 	local clip = clips.Play("jrpg_blade_trail", params, true)
-	T(clip.states[3].entity.transform:GetPosition():Distance(params.position))["<"](0.001)
+	T(clip.states[1].ribbon ~= nil)["=="](true)
 
 	for i = 1, 5 do
 		params.tip:Set(i * 0.2, 2, 0)
@@ -24,9 +26,7 @@ T.Test3D("the blade trail clip follows the base and tip params and fades out whe
 	end
 
 	T(clip.values.release)["=="](1)
-	local emitter = clip.states[3].entity.transform:GetPosition()
-	T(math.abs(emitter.x - 1) < 0.001)["=="](true)
-	T(clip.states[1].trail ~= nil)["=="](true)
+	T(clip.states[1].tip:Distance(params.tip))["<"](0.001)
 	clip:End(0.5)
 	T(clip:Update(0, 0.25))["=="](true)
 	T(math.abs(clip.values.release - 0.5) < 0.001)["=="](true)
@@ -38,17 +38,18 @@ T.Test3D("the blade trail clip follows the base and tip params and fades out whe
 	end
 end)
 
-T.Test3D("a swinging melee weapon plays one blade trail clip, feeds it the blade and ends it with the swing", function()
+T.Test3D("a swinging melee weapon plays one blade trail clip, feeds it the blade, turns its edge to the swing and ends the trail with it", function()
 	local Vec3 = import("goluwa/structs/vec3.lua")
+	local Quat = import("goluwa/structs/quat.lua")
 	local Entity = import("goluwa/entities/entity.lua")
+	local surface_overlays = import("goluwa/render3d/surfaces/overlays.lua")
 	local movesets = import("lua/movesets.lua")
-	local sounds = import("lua/sounds.lua")
-	local effects = import("lua/jrpg/effects.lua")
-	loadstring(import("lua/weapons/melee.lua").Source)()
-	local melee = import("goluwa/objects/objects.lua").GetRegistered("weapon_melee")
+	local actors = import("lua/actors.lua")
+	local BladeVisuals = import("lua/jrpg/blade_visuals.lua")
 	local swinging = true
 	local tip = Vec3(0, 2, 0)
 	local base = Vec3(0, 1, 0)
+	local edge
 
 	local function node(position)
 		return {
@@ -56,46 +57,63 @@ T.Test3D("a swinging melee weapon plays one blade trail clip, feeds it the blade
 				GetWorldMatrix = function()
 					return {GetTranslation = ||->position:Unpack()}
 				end,
+				GetWorldRotation = ||->Quat(0, 0, 0, 1),
+				SetRotation = function(_, rotation)
+					edge = rotation
+				end,
 			},
 		}
 	end
 
-	local nodes = {blade_base = node(base), blade_tip = node(tip)}
-	local self = {
+	local nodes = {
+		blade_base = node(base),
+		blade_tip = node(tip),
+		sword = node(base),
+		grip_shift = node(base),
+		blade_energy = {},
+	}
+	local visuals = BladeVisuals.New{
 		Owner = {
-			weapon = {IsEquipped = ||->true, IsSheathed = ||->false, Attributes = {}},
+			weapon = {IsSheathed = ||->false, Attributes = {}},
 			prefab = {GetNode = |_,name|->nodes[name]},
 		},
 		SwingPitch = 1,
+		EffectSize = 1,
+		EdgeCount = 1,
+		Sound = "sword",
 		TrailColor = Color(1, 1, 1, 1),
-		EndTrail = melee.EndTrail,
+		TrailEndColor = Color(0, 0, 1, 1),
 	}
-	local holder = {
-		transform = {GetPosition = ||->Vec3()},
-		character_pose = {GetActiveAction = ||->"swing", 0},
-		IsValid = ||->true,
-	}
-	self.GetHolder = ||->holder
-	local saved = {movesets.GetMove, movesets.IsSwinging, sounds.PlayRandom, effects.Visual}
+	local saved = {movesets.GetMove, movesets.IsSwinging, actors.GetCenter, surface_overlays.Add}
 	movesets.GetMove = ||->{}
-	movesets.IsSwinging = ||->swinging
-	sounds.PlayRandom = function() end
-	effects.Visual = true
-	melee.OnUpdate(self, 0.016)
-	local clip = self.blade
+	local swing = {Damage = 1}
+	movesets.IsSwinging = ||->swinging and swing or nil
+	actors.GetCenter = ||->Vec3(0, 1, 1)
+	surface_overlays.Add = ||->{
+		SetIntensity = function() end,
+		Remove = function() end,
+	}
+	local holder = {}
+	visuals:Update(0.016, holder, "swing", 0.1)
+	local clip = visuals.trail
 	T(clip ~= nil)["=="](true)
-	tip:Set(1, 2, 0)
-	melee.OnUpdate(self, 0.016)
-	T(self.blade)["=="](clip)
-	T(clip.params.tip.x)["=="](1)
+
+	for i = 1, 20 do
+		tip:Set(0, 2 + i * 0.3, 0)
+		visuals:Update(0.016, holder, "swing", 0.1 + i * 0.01)
+	end
+
+	T(visuals.trail)["=="](clip)
+	T(clip.params.tip.y)["=="](8)
 	T(clip.params.base.y)["=="](1)
-	T(clip.params.position.x)["=="](1)
+	T(clip.params.position.y)["=="](8)
+	T((edge:VecMul(Vec3(-1, 0, 0)) - Vec3(0, 1, 0)):GetLength() < 0.05)["=="](true)
 	swinging = false
-	melee.OnUpdate(self, 0.016)
-	T(self.blade)["=="](nil)
+	visuals:Update(0.016, holder, "swing", 0.5)
+	T(visuals.trail)["=="](nil)
 	T(clip.release_duration ~= nil)["=="](true)
 	clip:Stop()
-	movesets.GetMove, movesets.IsSwinging, sounds.PlayRandom, effects.Visual = unpack(saved)
+	movesets.GetMove, movesets.IsSwinging, actors.GetCenter, surface_overlays.Add = unpack(saved)
 
 	for _, child in ipairs(Entity.World:GetChildrenList()) do
 		child:Remove()

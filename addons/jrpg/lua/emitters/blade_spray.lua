@@ -1,0 +1,25 @@
+return {
+	Collision = "scene_depth",
+	Color = {
+		Keys = {
+			{0, {1, 0.95, 0.85, 1}},
+			{0.25, {1, 0.6, 0.2, 1}},
+			{0.7, {1, 0.22, 0.04, 1}},
+			{1, {0.6, 0.04, 0.01, 0}},
+		},
+	},
+	Drag = {2, 5},
+	Emissive = 550000,
+	GravityScale = {0.6, 1.5},
+	Lifetime = {0.2, 0.8},
+	Lit = false,
+	MaxParticles = 2048,
+	Rate = 0,
+	Restitution = 0.5,
+	Shape = "sphere",
+	ShapeSize = {0.12, 0.12, 0.12},
+	Size = {Keys = {{0, 0.0024}, {1, 0.0006}}, MaxKeys = {{0, 0.006}, {1, 0.0014}}},
+	Speed = {1.5, 14},
+	Spread = 180,
+	Stretch = 0.03,
+}

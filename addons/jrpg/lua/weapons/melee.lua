@@ -8,20 +8,22 @@ local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local slash = import("lua/jrpg/slash.lua")
 local movesets = import("lua/movesets.lua")
-local damage_types = import("lua/jrpg/damage_types.lua")
 local actors = import("lua/actors.lua")
 local grab = import("lua/grab.lua")
 local damage = import("lua/damage.lua")
 local effects = import("lua/jrpg/effects.lua")
-local sounds = import("lua/sounds.lua")
-local clips = import("goluwa/render3d/animation/clips.lua")
+local BladeVisuals = effects.Visual and import("lua/jrpg/blade_visuals.lua")
 local META = objects.CreateTemplate("weapon_melee")
 META:StartStorable()
 META:GetSet("Moveset", "sword")
 META:GetSet("Damage", 22)
 META:GetSet("Range", 1.7)
 META:GetSet("SwingPitch", 1)
-META:GetSet("TrailColor", Color(0.85, 0.92, 1, 1))
+META:GetSet("TrailColor", Color(0.25, 0.85, 1, 1))
+META:GetSet("TrailEndColor", Color(0.08, 0.2, 1, 1))
+META:GetSet("Sound", "sword")
+META:GetSet("EdgeCount", 1)
+META:GetSet("EffectSize", 1)
 META:GetSet("Guard", 0.6)
 META:GetSet("Parry", 0.18)
 META:EndStorable()
@@ -37,8 +39,6 @@ local MAX_COMMAND_GAP = 30
 local PULL_GAP = 1.4
 local PULL_TIME = 0.35
 local NO_STAMINA = Color(1, 0.8, 0.3, 1)
-local TRAIL_RELEASE = 1
-local SWING_SOUNDS = {"npc/zombie/claw_miss1.wav", "npc/zombie/claw_miss2.wav"}
 
 function META:Initialize()
 	self.combo = 0
@@ -241,7 +241,9 @@ function META:Hit(hit, forward)
 		hit.Damage,
 		hit.Range or self.Range,
 		"slash",
-		weapon.Attributes
+		weapon.Attributes,
+		nil,
+		self.TrailColor
 	)
 
 	local blocked, landed = false, false
@@ -428,7 +430,8 @@ function META:OnMoveCanceled(move, wall_hit)
 			"slash",
 			weapon.Attributes,
 			wall_hit.Damage,
-			self.Damage * wall_hit.Damage * weapon:GetDamageScale()
+			self.Damage * wall_hit.Damage * weapon:GetDamageScale(),
+			self.TrailColor
 		)
 	end
 
@@ -512,10 +515,6 @@ function META:OnWeaponHolster()
 	self.queued = nil
 end
 
-local function get_world_position(node)
-	return Vec3(node.transform:GetWorldMatrix():GetTranslation())
-end
-
 function META:OnUpdate(dt)
 	if not effects.Visual then return end
 
@@ -528,50 +527,8 @@ function META:OnUpdate(dt)
 		name, phase, rewinding = pose:GetActiveAction()
 	end
 
-	local move = name and movesets.GetMove(name)
-	local swing = move and not rewinding and movesets.IsSwinging(move, phase)
-
-	if swing and swing ~= self.swing then
-		sounds.PlayRandom(SWING_SOUNDS, holder.transform:GetPosition(), 0.7, math.randomf(1, 1.3) * self.SwingPitch)
-	end
-
-	if self.swing and swing ~= self.swing then self:EndTrail() end
-
-	self.swing = swing
-
-	if not swing then return end
-
-	local instance = self.Owner.prefab
-	local base = get_world_position(instance:GetNode("blade_base"))
-	local tip = get_world_position(instance:GetNode("blade_tip"))
-
-	if not self.blade then
-		local attributes = weapon.Attributes
-		self.color = #attributes > 0 and damage_types.MixColor(attributes) or self.TrailColor
-		self.blade = clips.Play(
-			"jrpg_blade_trail",
-			{
-				color = self.color,
-				overlay = damage_types.Get(attributes[1] or "slash").Overlay,
-				overlay_color = #attributes > 0 and self.color or nil,
-				base = base:Copy(),
-				tip = tip:Copy(),
-				position = tip:Copy(),
-			}
-		)
-	end
-
-	local params = self.blade.params
-	params.base:Set(base.x, base.y, base.z)
-	params.tip:Set(tip.x, tip.y, tip.z)
-	params.position:Set(tip.x, tip.y, tip.z)
-end
-
-function META:EndTrail()
-	if not self.blade then return end
-
-	self.blade:End(TRAIL_RELEASE)
-	self.blade = nil
+	self.visuals = self.visuals or BladeVisuals.New(self)
+	self.visuals:Update(dt, pose and weapon:IsEquipped() and holder or nil, name, phase, rewinding)
 end
 
 function META:OnRemove()
@@ -584,7 +541,7 @@ function META:OnRemove()
 
 	self:LowerGuard()
 
-	if self.blade then self.blade:Stop() end
+	if self.visuals then self.visuals:Remove() end
 end
 
 return META:Register()

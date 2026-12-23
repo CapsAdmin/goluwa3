@@ -56,6 +56,7 @@ TAA keeps a faint copy of thin bright features, so fast thin effects leave gray 
 - Alpha blended effects are order dependent: smoke drawn in front of fire hides it.
 - Emitter slots are shared by every gpu emitter, so cache bursts by a small set of keys.
 - Holes in raster sized blocks, or a missing half of a quad, for a frame or two when something large and translucent appears is the deferred fragment pool overflowing (`translucent/fragments.lua`, it only grows after the fact); `r_translucent_deferred 0` tells. Unlit pixels that emit nothing take no room in it.
+- A glow texture is 8 bits: drawn very bright, its last steps show as rings. Dither it (`vfx_textures/star.lua`).
 - A stretched particle that is as long as it moves writes no motion vector: motion blur on top of it smears it into a flat patch.
 
 Tests: `test/tests/render3d/sprites.lua`, `clips.lua`, `clip_mix.lua`, `screen_fields.lua`, `vfx_textures.lua`, and `addons/jrpg/tests/render3d/blade_trail.lua`.

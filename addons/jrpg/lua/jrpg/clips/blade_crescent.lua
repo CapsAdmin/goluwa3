@@ -1,0 +1,42 @@
+return {
+	Duration = 0.7,
+	Events = {
+		{0, Sound = {Name = "crescent"}, At = "center"},
+		{
+			0,
+			Arc = {
+				At = "center",
+				BandReach = 0.72,
+				BandWidth = 0.07,
+				Bands = 3,
+				Crescent = 1,
+				Cut = true,
+				EndColor = "color_end",
+				From = 172,
+				Inner = 0.7,
+				Life = 0.5,
+				Outer = 1.55,
+				ScaleBy = "size",
+				Sheet = 0.08,
+				Speed = {0, 0, 9},
+				Spread = 0.6,
+				Strength = 0.5,
+				Time = 0.07,
+				To = 8,
+			},
+		},
+	},
+	Layers = {},
+	Preview = {
+		Exposure = "night",
+		Params = {
+			center = "$chest",
+			color = {0.3, 0.85, 1, 1},
+			color_end = {0.1, 0.25, 1, 1},
+			cut = {1, 0.3, 0},
+			forward = {0, 0, -1},
+			right = {1, 0, 0},
+			size = 1,
+		},
+	},
+}

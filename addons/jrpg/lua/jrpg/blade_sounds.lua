@@ -1,0 +1,751 @@
+local synth = import("goluwa/audio/synth.lua")
+local generated = import("goluwa/audio/generated.lua")
+local sounds = import("lua/sounds.lua")
+-- the voices of the blades, made by goluwa/audio/synth.lua the first time the game runs and read from the disk cache after
+-- that. Every one is a few dry layers: the air it moves, the steel that is struck and the weight below. Nothing in them is
+-- tuned to a chord or glitters, that is for what an element adds. Steel only rings
+-- when it hits something: in a swing it sounds like a bell
+local blade_sounds = {}
+blade_sounds.Recipes = {}
+blade_sounds.Paths = {}
+local ready = {}
+local last = {}
+local function add(name, variants, seconds, make)
+	blade_sounds.Recipes[name] = {Variants = variants, Seconds = seconds, Make = make}
+end
+
+add(
+	"swing_sword",
+	4,
+	1.2,
+	function(s)
+		local side = s:Random(-1, 1) > 0 and 0.45 or -0.45
+		s:Whoosh{
+			Time = 0.4,
+			From = 240,
+			Through = s:Random(1200, 1700),
+			To = 380,
+			Q = 0.8,
+			Sharpness = 1.7,
+			Peak = 0.4,
+			Pan = {-side, side},
+		}
+		s:Whoosh{
+			At = 0.03,
+			Time = 0.34,
+			From = 1700,
+			Through = s:Random(7500, 9500),
+			To = 2400,
+			Sharpness = 2.4,
+			Pan = {-side, side},
+			Gain = -8,
+		}
+		s:Reverb{T60 = {0.4, 0.5, 0.3}, Gain = -20}
+		return s:Finish{Drive = 1.1}
+	end
+)
+
+add(
+	"swing_greatsword",
+	3,
+	1.5,
+	function(s)
+		local side = s:Random(-1, 1) > 0 and 0.4 or -0.4
+		s:Whoosh{
+			Time = 0.62,
+			From = 70,
+			Through = s:Random(330, 460),
+			To = 95,
+			Q = 0.7,
+			Sharpness = 1.5,
+			Peak = 0.45,
+			Flutter = 0.55,
+			Pan = {-side, side},
+		}
+		s:Whoosh{
+			At = 0.08,
+			Time = 0.46,
+			From = 500,
+			Through = s:Random(2300, 3100),
+			To = 700,
+			Sharpness = 2,
+			Pan = {-side, side},
+			Gain = -7,
+		}
+		s:Crackle{
+			At = 0.1,
+			Time = 0.8,
+			Count = 110,
+			Early = 1.3,
+			Low = 700,
+			High = 6000,
+			Length = {0.3, 3},
+			Gain = -15,
+		}
+		s:Reverb{T60 = {0.55, 0.6, 0.3}, Gain = -19}
+		return s:Finish{Drive = 1.4}
+	end
+)
+
+add(
+	"swing_rapier",
+	4,
+	0.95,
+	function(s)
+		s:Whoosh{
+			Time = 0.22,
+			From = 900,
+			Through = s:Random(4200, 5600),
+			To = 1400,
+			Q = 1.2,
+			Sharpness = 2,
+			Peak = 0.35,
+			Flutter = 0.15,
+		}
+		s:Whoosh{
+			At = 0.01,
+			Time = 0.18,
+			From = 5000,
+			Through = 13000,
+			To = 6000,
+			Sharpness = 2,
+			Gain = -7,
+		}
+		s:Reverb{T60 = {0.3, 0.45, 0.35}, Gain = -20}
+		return s:Finish{}
+	end
+)
+
+add(
+	"swing_reaper",
+	3,
+	1.5,
+	function(s)
+		local side = s:Random(-1, 1) > 0 and 0.6 or -0.6
+		s:Whoosh{
+			Time = 0.55,
+			From = 150,
+			Through = s:Random(800, 1050),
+			To = 190,
+			Q = 1.6,
+			Sharpness = 1.5,
+			Flutter = 0.5,
+			Pan = {-side, side},
+		}
+		s:Whoosh{
+			At = 0.05,
+			Time = 0.42,
+			From = 1200,
+			Through = 5200,
+			To = 900,
+			Q = 1.8,
+			Sharpness = 2.2,
+			Gain = -9,
+		}
+		s:Reverb{T60 = {0.7, 0.9, 0.4}, Gain = -17}
+		return s:Finish{Drive = 1.1}
+	end
+)
+
+add(
+	"swing_shovel",
+	3,
+	1.2,
+	function(s)
+		s:Whoosh{
+			Time = 0.5,
+			From = 110,
+			Through = s:Random(520, 700),
+			To = 150,
+			Q = 0.9,
+			Sharpness = 1.6,
+			Flutter = 0.7,
+		}
+		s:Whoosh{
+			At = 0.06,
+			Time = 0.36,
+			From = 900,
+			Through = 3300,
+			To = 1100,
+			Sharpness = 2,
+			Flutter = 0.6,
+			Gain = -9,
+		}
+		s:Reverb{T60 = {0.45, 0.5, 0.25}, Gain = -20}
+		return s:Finish{Drive = 1.2}
+	end
+)
+
+add(
+	"hit",
+	5,
+	1.4,
+	function(s)
+		s:Crackle{
+			Time = 0.018,
+			Count = 16,
+			Early = 1.5,
+			Low = 1500,
+			High = 7000,
+			Length = {0.5, 3.5},
+			Gain = 1,
+		}
+		s:Thump{
+			From = s:Random(170, 220),
+			To = 52,
+			Drop = 0.03,
+			Decay = 0.1,
+			Dirt = 0.75,
+			Drive = 2.6,
+			Gain = -1,
+		}
+		s:Whoosh{
+			Time = 0.24,
+			From = 7000,
+			Through = s:Random(2600, 3600),
+			To = 450,
+			Peak = 0.05,
+			Sharpness = 1.1,
+			Q = 0.7,
+			Gain = -3,
+		}
+		s:Struck{
+			At = 0.002,
+			Frequency = {850, 1300},
+			Decay = 0.45,
+			Strike = 1.3,
+			Bright = 0.85,
+			Bend = 0.02,
+			Gain = -11,
+		}
+		s:Crackle{
+			At = 0.02,
+			Time = 0.75,
+			Count = 110,
+			Early = 2.8,
+			Low = 2400,
+			High = 11000,
+			Length = {0.15, 1.2},
+			Gain = -13,
+		}
+		s:Reverb{T60 = {0.45, 0.6, 0.35}, Gain = -18}
+		return s:Finish{Drive = 1.6}
+	end
+)
+
+add(
+	"hit_heavy",
+	4,
+	2,
+	function(s)
+		s:Crackle{
+			Time = 0.03,
+			Count = 26,
+			Early = 1.4,
+			Low = 700,
+			High = 5500,
+			Length = {1, 7},
+			Gain = 1,
+		}
+		s:Thump{
+			From = s:Random(130, 165),
+			To = 36,
+			Drop = 0.05,
+			Decay = 0.2,
+			Dirt = 0.8,
+			Drive = 3.2,
+			Gain = 2,
+		}
+		s:Whoosh{
+			Time = 0.5,
+			From = 4500,
+			Through = s:Random(1500, 2100),
+			To = 200,
+			Peak = 0.04,
+			Sharpness = 1.2,
+			Q = 0.6,
+			Gain = -2,
+		}
+		s:Struck{
+			At = 0.003,
+			Frequency = {260, 340},
+			Ratios = synth.PLATE,
+			Decay = 0.78,
+			Strike = 2.5,
+			Bright = 0.86,
+			Gain = -9,
+		}
+		s:Struck{
+			At = 0.006,
+			Frequency = {900, 1150},
+			Decay = 0.54,
+			Strike = 1.2,
+			Bright = 0.85,
+			Gain = -14,
+		}
+		s:Crackle{
+			At = 0.03,
+			Time = 1.1,
+			Count = 170,
+			Early = 2.6,
+			Low = 1500,
+			High = 10000,
+			Length = {0.2, 2},
+			Gain = -13,
+		}
+		s:Reverb{T60 = {0.75, 0.85, 0.4}, Gain = -17}
+		return s:Finish{Drive = 2}
+	end
+)
+
+add(
+	"slam",
+	3,
+	2.8,
+	function(s)
+		s:Thump{
+			From = 115,
+			To = 30,
+			Drop = 0.07,
+			Decay = 0.34,
+			Dirt = 0.85,
+			Drive = 3.5,
+			Gain = 3,
+		}
+		s:Thump{
+			At = 0.075,
+			From = 80,
+			To = 27,
+			Drop = 0.1,
+			Decay = 0.5,
+			Dirt = 0.9,
+			Drive = 2,
+			Gain = -3,
+		}
+		s:Crackle{
+			Time = 0.05,
+			Count = 34,
+			Early = 1.3,
+			Low = 400,
+			High = 4000,
+			Length = {1.5, 11},
+			Gain = 0,
+		}
+		s:Whoosh{
+			Time = 1.3,
+			From = 3000,
+			Through = s:Random(850, 1100),
+			To = 90,
+			Peak = 0.02,
+			Sharpness = 1.6,
+			Q = 0.55,
+			Flutter = 0.6,
+			Gain = -2,
+		}
+		-- what it threw up coming down again
+		s:Crackle{
+			At = 0.18,
+			Time = 1.5,
+			Count = 130,
+			Early = 1.5,
+			Low = 170,
+			High = 1700,
+			Length = {3, 18},
+			Q = 1.1,
+			Gain = -9,
+		}
+		s:Struck{
+			At = 0.004,
+			Frequency = {150, 190},
+			Ratios = synth.PLATE,
+			Decay = 1.08,
+			Strike = 4,
+			Bright = 0.85,
+			Gain = -8,
+		}
+		s:Crackle{
+			At = 0.03,
+			Time = 1.2,
+			Count = 160,
+			Early = 2.2,
+			Low = 1800,
+			High = 9000,
+			Length = {0.2, 1.8},
+			Gain = -15,
+		}
+		s:Reverb{T60 = {1.1, 1.1, 0.45}, Predelay = 0.025, Scale = 2, Gain = -16}
+		return s:Finish{Drive = 2.2, HighPass = 24}
+	end
+)
+
+add(
+	"crescent",
+	3,
+	1.9,
+	function(s)
+		s:Thump{From = 230, To = 60, Drop = 0.05, Decay = 0.14, Dirt = 0.6, Gain = -5}
+		s:Whoosh{
+			Time = 0.95,
+			From = 700,
+			Through = s:Random(2700, 3600),
+			To = 260,
+			Peak = 0.1,
+			Sharpness = 1.3,
+			Q = 0.9,
+			Flutter = 0.35,
+		}
+		s:Whoosh{
+			Time = 0.8,
+			From = 5000,
+			Through = 11000,
+			To = 2200,
+			Peak = 0.08,
+			Sharpness = 1.6,
+			Gain = -7,
+		}
+		s:Reverb{T60 = {0.7, 0.95, 0.5}, Scale = 2, Gain = -16}
+		return s:Finish{Drive = 1.4}
+	end
+)
+
+add(
+	"spin",
+	2,
+	1.8,
+	function(s)
+		for i = 0, 2 do
+			local at = i * 0.17
+			s:Whoosh{
+				At = at,
+				Time = 0.36,
+				From = 180,
+				Through = s:Random(900, 1300) + i * 250,
+				To = 300,
+				Q = 0.8,
+				Sharpness = 1.8,
+				Pan = {-0.8, 0.8},
+				Gain = -2 + i,
+			}
+			s:Whoosh{
+				At = at + 0.02,
+				Time = 0.3,
+				From = 1500,
+				Through = 6500 + i * 900,
+				To = 2000,
+				Sharpness = 2.4,
+				Pan = {0.8, -0.8},
+				Gain = -10 + i,
+			}
+		end
+
+		s:Reverb{T60 = {0.55, 0.7, 0.4}, Gain = -18}
+		return s:Finish{Drive = 1.3}
+	end
+)
+
+add(
+	"pierce",
+	3,
+	1.3,
+	function(s)
+		s:Crackle{
+			Time = 0.008,
+			Count = 8,
+			Low = 3500,
+			High = 10000,
+			Length = {0.3, 1.5},
+			Gain = 0,
+		}
+		s:Whoosh{
+			Time = 0.3,
+			From = 1500,
+			Through = s:Random(8500, 11500),
+			To = 1800,
+			Peak = 0.12,
+			Sharpness = 1.4,
+			Q = 1.2,
+		}
+		s:Thump{From = 260, To = 75, Drop = 0.025, Decay = 0.07, Dirt = 0.6, Gain = -5}
+		s:Reverb{T60 = {0.4, 0.65, 0.45}, Gain = -18}
+		return s:Finish{Drive = 1.3}
+	end
+)
+
+add(
+	"charge",
+	2,
+	1.7,
+	function(s)
+		-- a decay played backwards draws everything in
+		local swell = synth.New(0.6, s.random[0] % 65536)
+		swell:Crackle{Time = 0.45, Count = 70, Early = 2, Low = 1500, High = 8000, Gain = -14}
+		swell:Reverse()
+		s:Mix(swell)
+		s:Whoosh{
+			Time = 0.72,
+			From = 110,
+			Through = 2600,
+			To = 700,
+			Peak = 0.84,
+			Sharpness = 2.2,
+			Q = 1,
+			Flutter = 0.5,
+			Gain = -3,
+		}
+		-- and then it holds
+		s:Thump{At = 0.6, From = 150, To = 60, Decay = 0.12, Dirt = 0.5, Gain = -7}
+		s:Reverb{T60 = {0.6, 0.8, 0.45}, Gain = -17}
+		return s:Finish{Drive = 1.3}
+	end
+)
+
+add(
+	"dash",
+	3,
+	1.1,
+	function(s)
+		s:Thump{From = 200, To = 58, Drop = 0.04, Decay = 0.09, Dirt = 0.8, Gain = -4}
+		s:Whoosh{
+			Time = 0.4,
+			From = 350,
+			Through = s:Random(2600, 3500),
+			To = 500,
+			Peak = 0.2,
+			Sharpness = 1.6,
+			Q = 0.8,
+			Pan = {-0.5, 0.5},
+		}
+		s:Whoosh{
+			Time = 0.3,
+			From = 3000,
+			Through = 9000,
+			To = 4000,
+			Peak = 0.2,
+			Sharpness = 2,
+			Gain = -8,
+		}
+		s:Reverb{T60 = {0.4, 0.55, 0.35}, Gain = -18}
+		return s:Finish{Drive = 1.3}
+	end
+)
+
+add(
+	"rise",
+	2,
+	1.7,
+	function(s)
+		s:Thump{From = 160, To = 46, Drop = 0.05, Decay = 0.16, Dirt = 0.7, Gain = -2}
+		s:Whoosh{
+			Time = 0.75,
+			From = 220,
+			Through = s:Random(1700, 2300),
+			To = 5200,
+			Peak = 0.3,
+			Sharpness = 1.4,
+			Q = 0.9,
+			Flutter = 0.4,
+		}
+		s:Crackle{
+			At = 0.02,
+			Time = 0.8,
+			Count = 80,
+			Early = 1.8,
+			Low = 2000,
+			High = 9000,
+			Length = {0.2, 1.5},
+			Gain = -16,
+		}
+		s:Reverb{T60 = {0.65, 0.85, 0.45}, Scale = 2, Gain = -17}
+		return s:Finish{Drive = 1.4}
+	end
+)
+
+add(
+	"finish",
+	3,
+	3.4,
+	function(s)
+		s:Crackle{
+			Time = 0.05,
+			Count = 40,
+			Early = 1.3,
+			Low = 700,
+			High = 7000,
+			Length = {1, 8},
+			Gain = 2,
+		}
+		s:Thump{
+			From = 145,
+			To = 29,
+			Drop = 0.08,
+			Decay = 0.42,
+			Dirt = 0.85,
+			Drive = 3.6,
+			Gain = 3,
+		}
+		s:Whoosh{
+			Time = 1.5,
+			From = 6000,
+			Through = s:Random(1700, 2300),
+			To = 120,
+			Peak = 0.02,
+			Sharpness = 1.5,
+			Q = 0.55,
+			Flutter = 0.5,
+			Gain = 0,
+		}
+
+		for i = 1, 5 do
+			s:Whoosh{
+				At = 0.02 + i * 0.045,
+				Time = 0.2,
+				From = 1500,
+				Through = s:Random(4000, 8500),
+				To = 1500,
+				Q = 1.3,
+				Sharpness = 2.2,
+				Pan = {s:Random(-0.9, 0.9), s:Random(-0.9, 0.9)},
+				Gain = -8,
+			}
+		end
+
+		s:Struck{
+			Frequency = {210, 260},
+			Ratios = synth.PLATE,
+			Decay = 1.44,
+			Strike = 3,
+			Bright = 0.87,
+			Gain = -8,
+		}
+		s:Struck{
+			At = 0.01,
+			Frequency = {980, 1240},
+			Decay = 0.96,
+			Strike = 1.2,
+			Bright = 0.85,
+			Gain = -11,
+		}
+		s:Crackle{
+			At = 0.05,
+			Time = 1.8,
+			Count = 300,
+			Early = 2.2,
+			Low = 1500,
+			High = 11000,
+			Length = {0.2, 1.8},
+			Gain = -12,
+		}
+		s:Reverb{T60 = {1.3, 1.4, 0.6}, Predelay = 0.02, Scale = 2.5, Gain = -15}
+		return s:Finish{Drive = 2.2, HighPass = 24, Fade = 0.4}
+	end
+)
+
+add(
+	"draw",
+	3,
+	1.9,
+	function(s)
+		-- along the sheath and the edge out of it
+		s:Whoosh{
+			Time = 0.26,
+			From = 2600,
+			Through = s:Random(6500, 8000),
+			To = 9000,
+			Peak = 0.75,
+			Sharpness = 0.8,
+			Q = 4,
+			Flutter = 0.8,
+			Gain = -4,
+		}
+		s:Whoosh{
+			Time = 0.3,
+			From = 500,
+			Through = 1900,
+			To = 1200,
+			Peak = 0.7,
+			Sharpness = 1.2,
+			Q = 1,
+			Flutter = 0.7,
+			Gain = -8,
+		}
+		s:Thump{At = 0.2, From = 120, To = 48, Decay = 0.14, Dirt = 0.6, Gain = -9}
+		s:Whoosh{
+			At = 0.16,
+			Time = 0.6,
+			From = 130,
+			Through = 1500,
+			To = 420,
+			Peak = 0.25,
+			Sharpness = 1.6,
+			Flutter = 0.5,
+			Gain = -8,
+		}
+		s:Reverb{T60 = {0.5, 0.75, 0.45}, Gain = -18}
+		return s:Finish{Drive = 1.2}
+	end
+)
+
+local index = 0
+local names = {}
+
+for name in pairs(blade_sounds.Recipes) do
+	names[#names + 1] = name
+end
+
+table.sort(names)
+
+for _, name in ipairs(names) do
+	local recipe = blade_sounds.Recipes[name]
+	local paths = {}
+
+	for variant = 1, recipe.Variants do
+		index = index + 1
+		paths[variant] = generated.Register(
+			("generated/blades/%s_%d.lua"):format(name, variant),
+			{
+				seed = #name * 131 + variant * 977 + index,
+				channels = 2,
+				sample_rate = synth.SAMPLE_RATE,
+				sources = {generated.SourceOf(add), generated.SourceOf(synth.New)},
+				make = function(seed)
+					return recipe.Make(synth.New(recipe.Seconds, seed))
+				end,
+			}
+		)
+	end
+
+	blade_sounds.Paths[name] = paths
+	ready[name] = {}
+end
+
+if AUDIO and CLIENT then
+	-- one of each first, so that there is something to hear soon the first time
+	for variant = 1, 8 do
+		for _, name in ipairs(names) do
+			local path = blade_sounds.Paths[name][variant]
+
+			if path then
+				generated.Queue(path, function()
+					local key = path:sub(#"sound/" + 1)
+					sounds.Preload(key)
+					ready[name][#ready[name] + 1] = key
+				end)
+			end
+		end
+	end
+end
+
+function blade_sounds.Play(name, position, volume, pitch)
+	local list = ready[name]
+
+	if #list == 0 then return end
+
+	local pick = math.random(#list)
+
+	if list[pick] == last[name] then pick = pick % #list + 1 end
+
+	last[name] = list[pick]
+	sounds.Play(list[pick], position, volume, pitch)
+end
+
+return blade_sounds

@@ -1,0 +1,25 @@
+return {
+	Collision = "scene_depth",
+	Color = {
+		Keys = {
+			{0, {1, 0.93, 0.78, 1}},
+			{0.18, {1, 0.62, 0.22, 1}},
+			{0.6, {1, 0.27, 0.05, 1}},
+			{1, {0.7, 0.05, 0.01, 0}},
+		},
+	},
+	Drag = {1.6, 4.5},
+	Emissive = 700000,
+	Friction = 0.25,
+	GravityScale = {0.5, 1.4},
+	Lifetime = {0.22, 1.05},
+	Lit = false,
+	MaxParticles = 3072,
+	Rate = 0,
+	Restitution = 0.45,
+	Shape = "point",
+	Size = {Keys = {{0, 0.0028}, {1, 0.0008}}, MaxKeys = {{0, 0.0075}, {1, 0.0016}}},
+	Speed = {3, 23},
+	Spread = 24,
+	Stretch = 0.032,
+}

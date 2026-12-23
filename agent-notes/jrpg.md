@@ -25,14 +25,22 @@ A port of the gmod jrpg addon in the `jrpg` addon (`addons/jrpg/lua/jrpg/`, comp
 
 ## Melee and movesets
 
-Every melee weapon (`sword`, `greatsword`, `rapier`, `reaper`, `shovel`) runs one script, `lua/weapons/melee.lua` (`weapon_melee`), parameterized by script values (`Moveset`, `Damage`, `Range`, ...); the weapon files only describe the model. A moveset (`lua/jrpg/movesets/<name>.lua`, registry in `addons/game/lua/movesets.lua`) is plain data: no `Vec3`, no code, so tools can write it back with `table.to_source`. `movesets.Register` validates it (`movesets.Validate` names each error by path). Npc movesets are `addons/game/lua/npc_movesets/<npc>.lua`.
+Every melee weapon (`sword`, `greatsword`, `rapier`, `reaper`, `shovel`) runs one script, `lua/weapons/melee.lua` (`weapon_melee`), parameterized by script values (`Moveset`, `Damage`, `Range`, ...); the weapon files only describe the model and its colors. A moveset (`lua/jrpg/movesets/<name>.lua`, registry in `addons/game/lua/movesets.lua`) is plain data: no `Vec3`, no code, so tools can write it back with `table.to_source`. `movesets.Register` validates it (`movesets.Validate` names each error by path). Npc movesets are `addons/game/lua/npc_movesets/<npc>.lua`.
 
 - Slots: `Combo` (light chain), `Heavy`, `Air`, `Dash`, context slots (`movesets.Slots`, picked by `weapon_melee:PickMove`: crouch, plunge, air heavy, evade, vault), `Guard` (a blocking pose), `Special` (a cinematic move on reload) and `Moves`.
 - A move is one timeline on a 0..1 clock (fractions of `Duration`). `Keys` are keyframes for motion and attachment tracks (`addons/game/lua/keyframes.lua`); `motion` orbits and drives the attacker around an anchor fixed when the move starts, through `character_movement:Drive`. `Overlays` are pose blocks on the aim, hand, torso, head and pelvis tracks (static `Poses` or animated `Gestures`, crossfading where they overlap), compiled by `keyframes.CompileOverlays` into plain key rows. `Clips` are model sequence segments, the base layer for creatures. `Locks` pin the victim (`character_movement:Pin`) over phase ranges. `Events` (`hit`, `latch`, `release`, and `strike`/`cast` for creatures) run on the authority only. `Shots` and `Faces` are presentation, read on every client from the replicated pose action phase.
 - Events and keys can be linked to a clip or pose block (`movesets.ResolveClipLinks`) so they stay on the same frame of the animation when the block is moved or trimmed.
 - Put a `hit` at the time of the move's contact pose key: hitstop freezes the attacker where the hit lands, so an early hit freezes the blade short of the target.
+- `Effects` is the presentation track of a melee move: `{phase, name, At = "tip" | "center" | "feet" | "ground", Size, Time, Cut}`, where name is one of `blade_effects.MoveNames` (`crescent`, `spin`, `pierce`, `charge`, `dash`, `rise`, `slam`, `finish`), the clip `lua/jrpg/clips/blade_<name>.lua` tinted by the weapon. Only big moves (a charge, a slam, a finisher) have them, an ordinary swing has its trail and nothing else.
 - Guards: holding back and secondary raises a blade guard; the shield blocks with the left hand. Both hand `rpg:SetGuard{...}` a table that `ModifyDamage` reads. A hit shortly after raising a blade guard is a parry.
+- A move that dashes past its victim needs a `motion` that goes around it (over 1.2 m at 50 to 60 degrees), or the body stops at the victim and the runner takes it for a wall and rewinds. `Rewind = false` keeps a cinematic move going.
 - Each move is registered as the pose action `<moveset>_<move>`; `movesets.GetMove(action)` maps it back.
+
+## How a blade looks and sounds
+
+- Models are generated: `lua/blades/blades.lua` is a [procedural](procedural.md) library with a generator per weapon in `lua/blades/generators/`, built from `forge.lua` (profiles along a blade) as a `body` and an `energy` part. `weapons/blade.lua` makes the prefab nodes.
+- `lua/jrpg/blade_visuals.lua`, one per held weapon, drives everything per frame from the replicated pose action: the glow of the energy part (overlay kind `blade_energy`), the trail clip while a hit's `Swing` lasts, the move's `Effects`, and the edge: the hand holds the blade one way through a move, so it rolls the blade in the grip until an edge leads (`EdgeCount` 1 or 2).
+- `lua/jrpg/blade_effects.lua` plays the clips (`PlayMove`, `Hit`, `Draw`) and registers the clip events `Sound` and `Shake`; `blade_sounds.lua` has the sounds. A weapon without an element looks and sounds like steel with a trace of its color (`STEEL`, `TRACE`): no runes, chords or glitter, those are for what an element adds. An element rolled on the weapon replaces its color in all of it.
 
 ## Editors
 

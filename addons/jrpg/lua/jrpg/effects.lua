@@ -20,13 +20,14 @@ end
 
 local fire_impact = new_event(
 	"jrpg_impact",
-	function(position, normal, type_name, strength, cut, direction, damage)
-		effects.ShowImpact(position, normal, type_name, strength, cut, direction, damage)
+	function(position, normal, type_name, strength, cut, direction, damage, color)
+		effects.ShowImpact(position, normal, type_name, strength, cut, direction, damage, color)
 	end,
 	enabled
 )
 
-function effects.Impact(position, normal, type_name, strength, cut, direction, damage)
+-- color is that of the blade when it was one
+function effects.Impact(position, normal, type_name, strength, cut, direction, damage, color)
 	fire_impact(
 		position,
 		normal,
@@ -34,7 +35,8 @@ function effects.Impact(position, normal, type_name, strength, cut, direction, d
 		strength,
 		cut or false,
 		direction or normal,
-		damage or false
+		damage or false,
+		color or false
 	)
 end
 
@@ -105,6 +107,7 @@ local Health = import("lua/components/health.lua")
 local Rpg = import("lua/components/rpg.lua")
 local WHITE = Color(1, 1, 1, 1)
 local effect_exposure = import("lua/jrpg/effect_exposure.lua")
+local blade_effects = import("lua/jrpg/blade_effects.lua")
 
 for category, amount in pairs(effect_exposure) do
 	vfx.SetExposureCompensation(category, amount)
@@ -471,7 +474,11 @@ do
 		{"Duration", "Loop", "Follow", "Tracks", "Events", "Layers", "Type", "Preview"}
 	)
 	effects.ClipFiles = files
-	effects.ClipNames = {"orb", "projectile", "impact", "magic_circle", "blade_trail"}
+	effects.ClipNames = {"orb", "projectile", "impact", "magic_circle"}
+
+	for _, name in ipairs(blade_effects.Names) do
+		effects.ClipNames[#effects.ClipNames + 1] = "blade_" .. name
+	end
 
 	function effects.UpdateClip(name, data)
 		files:Remember(name, data)
@@ -491,8 +498,25 @@ do
 	end
 end
 
-function effects.ShowImpact(position, normal, type_name, strength, cut, direction, damage)
+function effects.ShowImpact(position, normal, type_name, strength, cut, direction, damage, color)
 	local definition = damage_types.Get(type_name)
+
+	if cut and color then
+		blade_effects.Hit(
+			position,
+			normal,
+			cut,
+			direction,
+			definition.Physical and color or definition.Color,
+			math.clamp(strength, 0.3, 2.5)
+		)
+
+		if definition.Physical then
+			sounds.PlayRandom(SLASH_SOUNDS, position, 0.6, math.randomf(0.85, 1.15))
+			return
+		end
+	end
+
 	local cut_scale = math.clamp((damage or SLASH_DAMAGE) / SLASH_DAMAGE, SLASH_MIN_SCALE, SLASH_MAX_SCALE)
 	strength = math.clamp(strength or 1, 0.3, 2)
 	clips.Play(

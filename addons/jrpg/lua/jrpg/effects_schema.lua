@@ -13,7 +13,7 @@ local effects_drive = import("lua/jrpg/effects_drive.lua")
 local particle_emitter = import("goluwa/render3d/vfx/particle_emitter.lua")
 local effects_schema = {}
 local EXPRESSION = "a number, the name of a track or param, or an expression: p.<param>, v.<track>, v.time, math functions"
-local LAYER_TYPES = {"sprite", "quad", "orb", "gpu_trail", "emitter", "slash", "custom"}
+local LAYER_TYPES = {"sprite", "quad", "orb", "gpu_trail", "emitter", "slash", "custom", "blade_ribbon", "streak"}
 
 local function sorted_names(source)
 	local names = {}

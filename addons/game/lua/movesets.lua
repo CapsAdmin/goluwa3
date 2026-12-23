@@ -82,6 +82,7 @@ local MOVE_KEYS = {
 	Keys = true,
 	Events = true,
 	Shots = true,
+	Effects = true,
 	Faces = true,
 	Locks = true,
 	Follow = true,
@@ -117,6 +118,7 @@ local EVENT_TYPES = {
 	},
 }
 movesets.EventTypes = EVENT_TYPES
+local EFFECT_FIELDS = {At = "string", Size = "number", Time = "number", Cut = "table"}
 local KEY_FIELDS = {ease = true, hold = true, Block = true, Edge = true, Time = true}
 local OVERLAY_FIELDS = {In = true, Out = true, Speed = true, FadeIn = true, FadeOut = true}
 local LINK_EDGES = {arrive = true, depart = true}
@@ -325,6 +327,25 @@ local function validate_move(move, poses, gestures, path)
 	end
 
 	last = 0
+
+	for i, effect in ipairs(move.Effects or {}) do
+		local at = path .. ".Effects[" .. i .. "]"
+		assert(
+			type(effect[1]) == "number" and effect[1] >= last and effect[1] <= 1,
+			at .. " needs a time in order between 0 and 1"
+		)
+		assert(type(effect[2]) == "string", at .. " needs the name of an effect")
+
+		for key, value in pairs(effect) do
+			assert(
+				key == 1 or key == 2 or EFFECT_FIELDS[key] == type(value),
+				at .. " has an unknown or mistyped field " .. tostring(key)
+			)
+		end
+
+		last = effect[1]
+	end
+
 	last = 0
 
 	for i, lock in ipairs(move.Locks or {}) do
@@ -784,6 +805,7 @@ do
 		"Overlays",
 		"Keys",
 		"Shots",
+		"Effects",
 		"Faces",
 		"Locks",
 		"Follow",

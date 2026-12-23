@@ -1,0 +1,260 @@
+local Color = import("goluwa/structs/color.lua")
+local Vec3 = import("goluwa/structs/vec3.lua")
+local clips = import("goluwa/render3d/animation/clips.lua")
+local surface_overlays = import("goluwa/render3d/surfaces/overlays.lua")
+local prefab = import("goluwa/entities/prefab.lua")
+local actors = import("lua/actors.lua")
+local movesets = import("lua/movesets.lua")
+local damage_types = import("lua/jrpg/damage_types.lua")
+local blade = import("lua/weapons/blade.lua")
+local blade_effects = import("lua/jrpg/blade_effects.lua")
+local blade_sounds = import("lua/jrpg/blade_sounds.lua")
+-- what a melee weapon looks and sounds like while it is held, sheathed and swung: the glow of its energy, the ribbon behind
+-- the blade, the side of the blade that leads and the effects its moves ask for
+local BladeVisuals = {}
+BladeVisuals.__index = BladeVisuals
+local ROLL_AXIS = Vec3(0, 0, 1)
+local TRAIL_RELEASE = 0.05
+local EDGE_SPEED = 7
+local EDGE_RATE = 26
+local EDGE_RETURN_RATE = 7
+local GLOW_SHEATHED = 0.02
+local GLOW_IDLE = 0.03
+local GLOW_MOVE = 0.035
+local GLOW_SWING = 0.06
+local GLOW_CHARGE = 0.3
+local GLOW_RISE = 14
+local GLOW_FALL = 3.5
+local TWO_PI = math.pi * 2
+-- what a blade without an element leaves in the air is steel with a trace of the color of its weapon
+local STEEL = Color(0.8, 0.88, 1, 1)
+local TRACE = 0.3
+
+function BladeVisuals.New(script)
+	return setmetatable(
+		{
+			script = script,
+			look = {Size = script.EffectSize, Volume = 1, Pitch = script.SwingPitch ^ 0.35},
+			base = Vec3(),
+			tip = Vec3(),
+			center = Vec3(),
+			last_tip = Vec3(),
+			velocity = Vec3(),
+			roll = 0,
+			glow = 0,
+			phase = 0,
+			next_effect = 1,
+		},
+		BladeVisuals
+	)
+end
+
+function BladeVisuals:UpdateColor()
+	local script = self.script
+	local attributes = script.Owner.weapon.Attributes
+
+	if self.attributes == attributes then return end
+
+	self.attributes = attributes
+	local look = self.look
+	look.Color = STEEL:GetLerped(TRACE, script.TrailColor)
+	look.EndColor = STEEL:GetLerped(TRACE, script.TrailEndColor)
+	local energy_color = script.TrailColor
+
+	if #attributes > 0 then
+		look.Color = damage_types.MixColor(attributes)
+		look.EndColor = damage_types.Get(attributes[1]).EndColor or look.Color
+		energy_color = look.Color
+	end
+
+	local energy = script.Owner.prefab:GetNode("blade_energy")
+
+	if #attributes > 0 then
+		prefab.Suppress()
+		energy.model:SetMaterialConfig(blade.GetEnergyMaterial(look.Color))
+		prefab.Unsuppress()
+	end
+
+	if self.overlay then self.overlay:Remove(0.1) end
+
+	self.overlay = surface_overlays.Add(
+		energy.visual,
+		"blade_energy",
+		{
+			ColorA = energy_color,
+			ColorB = Color(1, 1, 1, 1),
+			UVScale = {1, 1},
+			Intensity = 0,
+		}
+	)
+end
+
+function BladeVisuals:UpdateGlow(dt, target)
+	local rate = target > self.glow and GLOW_RISE or GLOW_FALL
+	self.glow = self.glow + (target - self.glow) * (1 - math.exp(-rate * dt))
+	self.overlay:SetIntensity(math.floor(self.glow * 128 + 0.5) / 128)
+end
+
+-- the hand holds the blade one way through a whole move, so the blade turns in the grip to meet what it is swung at with its edge
+function BladeVisuals:UpdateEdge(dt, moving)
+	local tip, last, velocity = self.tip, self.last_tip, self.velocity
+	velocity:Set((tip.x - last.x) / dt, (tip.y - last.y) / dt, (tip.z - last.z) / dt)
+	last:Set(tip.x, tip.y, tip.z)
+
+	if not moving and self.roll == 0 then return end
+
+	local target, rate = 0, EDGE_RETURN_RATE
+	local instance = self.script.Owner.prefab
+
+	if moving then
+		local to_local = instance:GetNode("sword").transform:GetWorldRotation():GetConjugated()
+		local along = to_local:VecMul(velocity)
+		local speed = math.sqrt(along.x * along.x + along.y * along.y)
+		target = self.roll
+
+		if speed > EDGE_SPEED then
+			target = math.atan2(-along.y, -along.x)
+			rate = EDGE_RATE
+
+			if self.script.EdgeCount == 2 then
+				target = target - math.pi * math.floor(target / math.pi + 0.5)
+			end
+		end
+	end
+
+	local turn = TWO_PI / self.script.EdgeCount
+	local difference = target - self.roll
+	difference = difference - turn * math.floor(difference / turn + 0.5)
+	self.roll = self.roll + difference * (1 - math.exp(-rate * dt))
+	self.roll = self.roll - turn * math.floor(self.roll / turn + 0.5)
+
+	if not moving and math.abs(self.roll) < 0.01 then self.roll = 0 end
+
+	prefab.Suppress()
+	instance:GetNode("grip_shift").transform:SetRotation(QuatFromAxis(self.roll, ROLL_AXIS))
+	prefab.Unsuppress()
+end
+
+function BladeVisuals:UpdateEffects(holder, name, phase, rewinding)
+	if name ~= self.action or name and phase < self.phase - 0.1 then
+		self.next_effect = 1
+
+		if self.charge then
+			if name ~= self.action then self.charge:Stop() end
+
+			self.charge = nil
+		end
+	end
+
+	self.action = name
+	self.phase = phase or 0
+
+	if not name then return end
+
+	local move = movesets.GetMove(name)
+	local list = move and move.Effects
+
+	if not list or rewinding then return end
+
+	while list[self.next_effect] and list[self.next_effect][1] <= phase do
+		local effect = list[self.next_effect]
+		self.next_effect = self.next_effect + 1
+		local clip = blade_effects.PlayMove(effect, self.look, holder, self.tip)
+
+		if effect[2] == "charge" then self.charge = clip end
+	end
+end
+
+function BladeVisuals:UpdateTrail(holder, swing)
+	if swing ~= self.swing then
+		if self.trail then self:EndTrail() end
+
+		if swing then
+			blade_sounds.Play(
+				"swing_" .. self.script.Sound,
+				self.tip,
+				0.4 + 0.2 * math.min(swing.Damage or 1, 2),
+				math.randomf(0.94, 1.08)
+			)
+		end
+	end
+
+	self.swing = swing
+
+	if not swing then return end
+
+	if not self.trail then
+		local look = self.look
+		self.trail = clips.Play(
+			"jrpg_blade_trail",
+			{
+				color = look.Color,
+				color_end = look.EndColor,
+				power = math.clamp(0.75 + 0.25 * (swing.Damage or 1), 0.8, 1.5),
+				base = self.base:Copy(),
+				tip = self.tip:Copy(),
+				center = self.center:Copy(),
+				position = self.tip:Copy(),
+			}
+		)
+	end
+
+	local params = self.trail.params
+	params.base:Set(self.base.x, self.base.y, self.base.z)
+	params.tip:Set(self.tip.x, self.tip.y, self.tip.z)
+	params.center:Set(self.center.x, self.center.y, self.center.z)
+	params.position:Set(self.tip.x, self.tip.y, self.tip.z)
+end
+
+function BladeVisuals:EndTrail()
+	self.trail:End(TRAIL_RELEASE)
+	self.trail = nil
+end
+
+function BladeVisuals:Update(dt, holder, name, phase, rewinding)
+	local instance = self.script.Owner.prefab
+	self.base:Set(instance:GetNode("blade_base").transform:GetWorldMatrix():GetTranslation())
+	self.tip:Set(instance:GetNode("blade_tip").transform:GetWorldMatrix():GetTranslation())
+	self:UpdateColor()
+	local held = holder ~= nil
+	local swing
+
+	if held then
+		local center = actors.GetCenter(holder)
+		self.center:Set(center.x, center.y, center.z)
+		local move = name and movesets.GetMove(name)
+		swing = move and not rewinding and movesets.IsSwinging(move, phase) or nil
+	end
+
+	local drawn = held and not self.script.Owner.weapon:IsSheathed()
+
+	if drawn and self.drawn == false then
+		self.glow = GLOW_CHARGE
+		blade_effects.Draw(self.look, holder, self.base, self.tip)
+	end
+
+	self.drawn = drawn
+	self:UpdateEdge(dt, held and name ~= nil)
+	self:UpdateEffects(holder, name, phase, rewinding)
+	self:UpdateTrail(holder, swing)
+	self:UpdateGlow(
+		dt,
+		self.charge and
+			GLOW_CHARGE or
+			swing and
+			GLOW_SWING or
+			name and
+			GLOW_MOVE or
+			drawn and
+			GLOW_IDLE or
+			GLOW_SHEATHED
+	)
+end
+
+function BladeVisuals:Remove()
+	if self.trail then self.trail:Stop() end
+
+	if self.charge then self.charge:Stop() end
+end
+
+return BladeVisuals

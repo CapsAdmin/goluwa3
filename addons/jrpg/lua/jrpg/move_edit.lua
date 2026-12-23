@@ -986,6 +986,8 @@ function move_edit.Transform(move, grabbed, anchor, scale, offset, snap)
 
 	if move.Faces then move_edit.Sort(move.Faces) end
 
+	if move.Effects then move_edit.Sort(move.Effects) end
+
 	if move.Locks then move_edit.Sort(move.Locks) end
 
 	if move.Clips then move_edit.Sort(move.Clips) end
@@ -1330,6 +1332,13 @@ function move_edit.Rows(move, data, get_wave, get_gesture_wave, open)
 	rows[#rows + 1] = {Name = "shots", Color = "positive", Keys = shot_keys}
 	rows[#rows + 1] = {Name = "faces", Color = "neutral", Keys = face_keys}
 	rows[#rows + 1] = {Name = "locks", Color = "prefab", Keys = lock_keys}
+	local effect_keys = {}
+
+	for _, effect in ipairs(move.Effects or {}) do
+		effect_keys[#effect_keys + 1] = {Time = effect[1], Label = effect[2], Entry = effect, List = "Effects"}
+	end
+
+	rows[#rows + 1] = {Name = "effects", Color = "positive", Keys = effect_keys}
 
 	for _, event_type in ipairs(move_edit.GetEventTypes(move)) do
 		local keys = {}

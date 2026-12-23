@@ -18,7 +18,7 @@ local function to_attacker_side(normal, to_attacker)
 	return normal
 end
 
-function slash.StrikeWorld(holder, forward, cut, range, type_name, attributes, scale, amount)
+function slash.StrikeWorld(holder, forward, cut, range, type_name, attributes, scale, amount, color)
 	local center = actors.GetCenter(holder)
 	local hit_any = false
 	local world_points = {}
@@ -48,7 +48,8 @@ function slash.StrikeWorld(holder, forward, cut, range, type_name, attributes, s
 					scale,
 					cut,
 					(cut + trace.normal * SPRAY_TILT):GetNormalized(),
-					amount
+					amount,
+					color
 				)
 				hit_any = true
 			end
@@ -68,7 +69,8 @@ function slash.Strike(
 	range,
 	type_name,
 	attributes,
-	target
+	target,
+	color
 )
 	local center = actors.GetCenter(holder)
 	local strike = center + forward * (range * 0.55)
@@ -158,10 +160,11 @@ function slash.Strike(
 							math.randomf(-SPRAY_JITTER, SPRAY_JITTER)
 						)
 					):GetNormalized(),
-					amount
+					amount,
+					color
 				)
 			else
-				effects.Impact(point, normal, attributes[1] or type_name, scale, cut, nil, amount)
+				effects.Impact(point, normal, attributes[1] or type_name, scale, cut, nil, amount, color)
 			end
 
 			hits[#hits + 1] = {
@@ -175,7 +178,7 @@ function slash.Strike(
 		end
 	end
 
-	local hit_world = slash.StrikeWorld(holder, forward, cut, range, type_name, attributes, scale, amount)
+	local hit_world = slash.StrikeWorld(holder, forward, cut, range, type_name, attributes, scale, amount, color)
 
 	if hit_world then hit_any = true end
 

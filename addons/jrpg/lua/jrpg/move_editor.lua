@@ -25,6 +25,7 @@ local move_stage = import("lua/jrpg/move_stage.lua")
 local data_history = import("lua/data_history.lua")
 local camera_shots = import("lua/camera_shots.lua")
 local faces = import("lua/faces.lua")
+local blade_effects = import("lua/jrpg/blade_effects.lua")
 local damage_types = import("lua/jrpg/damage_types.lua")
 local input = import("goluwa/input.lua")
 local physics = import("goluwa/physics.lua")
@@ -1366,7 +1367,8 @@ function move_editor.BuildItems(session, changed)
 
 	if selection.Entry then
 		local entry, list = selection.Entry, selection.List
-		local shot = list == "Shots"
+		local shot, effect = list == "Shots", list == "Effects"
+		local kind = shot and "shot" or effect and "effect" or "face"
 		local children = {
 			number_node(
 				"key/time",
@@ -1381,12 +1383,17 @@ function move_editor.BuildItems(session, changed)
 		}
 		local names = {}
 
-		for name in pairs(shot and camera_shots.Shots or faces.Presets) do
-			names[#names + 1] = name
+		if effect then
+			names = table.shallow_copy(blade_effects.MoveNames)
+		else
+			for name in pairs(shot and camera_shots.Shots or faces.Presets) do
+				names[#names + 1] = name
+			end
+
+			table.sort(names)
+			table.insert(names, 1, shot and camera_shots.Battle or "none")
 		end
 
-		table.sort(names)
-		table.insert(names, 1, shot and camera_shots.Battle or "none")
 		local options = {}
 
 		for i, name in ipairs(names) do
@@ -1395,7 +1402,7 @@ function move_editor.BuildItems(session, changed)
 
 		children[#children + 1] = {
 			Key = "key/value",
-			Text = shot and "shot" or "face",
+			Text = kind,
 			Type = "enum",
 			Value = entry[2] or "none",
 			Options = options,
@@ -1405,7 +1412,7 @@ function move_editor.BuildItems(session, changed)
 			end,
 		}
 
-		if not shot then
+		if kind == "face" then
 			children[#children + 1] = {
 				Key = "key/victim",
 				Text = "victim",
@@ -1419,7 +1426,7 @@ function move_editor.BuildItems(session, changed)
 			}
 		end
 
-		items[#items + 1] = {Key = "key", Text = shot and "shot" or "face", Expanded = true, Children = children}
+		items[#items + 1] = {Key = "key", Text = kind, Expanded = true, Children = children}
 		return items
 	end
 
@@ -2447,6 +2454,9 @@ local MoveEditor = react.Component(
 									h.changed(true)
 								elseif name == "faces" then
 									move_editor.Select(session, {Entry = move_edit.AddEntry(move, "Faces", time, {"neutral"}), List = "Faces"})
+									h.changed(true)
+								elseif name == "effects" then
+									move_editor.Select(session, {Entry = move_edit.AddEntry(move, "Effects", time, {"crescent"}), List = "Effects"})
 									h.changed(true)
 								else
 									move_editor.Select(session, {Event = move_edit.AddEvent(move, name, time)})
