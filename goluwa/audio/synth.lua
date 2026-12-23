@@ -392,6 +392,188 @@ function META:Crackle(options)
 	end)
 end
 
+-- lightning as heard from Distance (m) next to it. A crooked channel Height (m) tall is only used for when its sound arrives
+-- and from where: it runs one way for a while and then another, and a stretch that lies across the way to the listener is
+-- heard all at once, which is a clap. Branches fill what is between the claps, with too few of them it sounds chopped. What
+-- is heard is noise, for the air and the ground break up every shock wave on the way: the highs are gone after Air (m) more to go, the mids after some more, and the lows swell up after the crack by Boom
+-- (seconds). Strokes strike the same channel again, Gap = {from, to} seconds apart. Tail (dB) of it comes back from all around
+-- and takes Ring seconds to die, Low and High (dB) are how loud those bands are
+function META:Thunder(options)
+	local SOUND_SPEED = 343
+	local random = self.random
+	local distance, height = options.Distance or 12, options.Height or 300
+	local air = options.Air or 40
+	local gap = options.Gap or {0.035, 0.09}
+	local tail, ring = db(options.Tail or -16) ^ 2, options.Ring or 0.5
+	local low_gain, high_gain = db(options.Low or 0), db(options.High or 0)
+
+	self:AddLayer(options, options.Time, function(left, right, frames)
+		local blocks = math.floor(frames / CONTROL) + 2
+		local arrived = {}
+
+		for i = 1, 6 do
+			arrived[i] = float_array(blocks)
+		end
+
+		local arrivals, count, nearest = {}, 0, math.huge
+		local step = height / 700
+		local trunk = {{distance, 0, 0}}
+
+		for channel = 0, options.Branches or 14 do
+			local from = trunk[channel == 0 and 1 or math.floor(self:Random(1, #trunk + 0.999))]
+			local x, y, z = from[1], from[2], from[3]
+			local left_to_go = channel == 0 and height * 1.5 or height * self:Random(0.1, 0.5)
+			local share = channel == 0 and 1 or self:Random(0.15, 0.7)
+
+			while left_to_go > 0 do
+				local lean, turn = self:Random(0, 1.25), self:Random(0, 2 * PI)
+				local dx, dy, dz = math.sin(lean) * math.cos(turn), math.cos(lean), math.sin(lean) * math.sin(turn)
+				local loud = share * self:Random(0.35, 1) ^ 2
+				local run = self:Random(0.01, 0.07) * height
+				left_to_go = left_to_go - run
+
+				if channel == 0 then trunk[#trunk + 1] = {x, y, z} end
+
+				for _ = 1, math.ceil(run / step) do
+					x, y, z = x + dx * step, y + dy * step, z + dz * step
+					local away = math.sqrt(x * x + y * y + z * z)
+					local facing = (dx * x + dy * y + dz * z) / away
+					count = count + 1
+					nearest = math.min(nearest, away)
+					arrivals[count] = {
+						away,
+						loud * self:Random(0, 1) * (
+							1.1 - facing * facing
+						) * (
+							distance / away
+						) ^ 1.1,
+						math.clamp(z / away, -0.8, 0.8),
+					}
+				end
+			end
+		end
+
+		local at, strength = 0, 1
+
+		for _ = 1, options.Strokes or 1 do
+			for i = 1, count do
+				local arrival = arrivals[i]
+				local extra = arrival[1] - nearest
+				local place = (at + extra / SOUND_SPEED) * RATE / CONTROL
+				local block = math.floor(place)
+
+				if block < blocks then
+					local energy = arrival[2] * strength
+					local to_left, to_right = energy * (1 - arrival[3]), energy * (1 + arrival[3])
+					local mid, high = math.exp(-extra / (air * 7)), math.exp(-extra / air)
+					arrived[1][block] = arrived[1][block] + to_left
+					arrived[2][block] = arrived[2][block] + to_right
+					arrived[3][block] = arrived[3][block] + to_left * mid
+					arrived[4][block] = arrived[4][block] + to_right * mid
+					arrived[5][block] = arrived[5][block] + to_left * high
+					arrived[6][block] = arrived[6][block] + to_right * high
+				end
+			end
+
+			at = at + self:Random(gap[1], gap[2])
+			strength = strength * self:Random(0.35, 1)
+		end
+
+		local boom = options.Boom or 0.03
+		-- how long an arrival is smeared in seconds, low to high
+		local keep_low = math.exp(-CONTROL / RATE / (boom * 2))
+		local keep_mid, keep_high = math.exp(-CONTROL / RATE / 0.012), math.exp(-CONTROL / RATE / 0.005)
+		-- a part of every arrival comes late, or the claps would shut like doors
+		local late_mid, late_high = math.exp(-CONTROL / RATE / 0.07), math.exp(-CONTROL / RATE / 0.035)
+		local rise = 1 - math.exp(-CONTROL / RATE / boom)
+		local ring_low, ring_mid = math.exp(-CONTROL / RATE / ring), math.exp(-CONTROL / RATE / (ring * 0.55))
+		local cut_low, cut_mid, cut_high = 1 - math.exp(-2 * PI * 130 / RATE),
+		1 - math.exp(-2 * PI * 1500 / RATE),
+		1 - math.exp(-2 * PI * 2600 / RATE)
+		local cut_hiss = 1 - math.exp(-2 * PI * 5500 / RATE)
+		local cut_floor = 1 - math.exp(-2 * PI * 220 / RATE)
+		-- how loud it is varies at every scale, from the whole of it down to a few ms
+		local OCTAVES = 7
+		local uneven = float_array(blocks)
+
+		for octave = 1, OCTAVES do
+			local length = 0.25 * 0.5 ^ (octave - 1) * RATE / CONTROL
+			local from, to, place = self:Random(-1, 1), self:Random(-1, 1), 0
+
+			for block = 0, blocks - 1 do
+				uneven[block] = uneven[block] + (from + (to - from) * place * place * (3 - 2 * place)) * 0.3
+				place = place + 1 / length
+
+				if place >= 1 then
+					place = place - 1
+					from, to = to, self:Random(-1, 1)
+				end
+			end
+		end
+
+		-- close by both ears hear much the same
+		local common = float_array(frames)
+
+		for i = 0, frames - 1 do
+			common[i] = noise(random)
+		end
+
+		for side = 1, 2 do
+			local out = side == 1 and left or right
+			local l_mid, l_high = 0, 0
+			local lows, mids, highs = arrived[side], arrived[side + 2], arrived[side + 4]
+			local e_low, e_mid, e_high, swell, r_low, r_mid = 0, 0, 0, 0, 0, 0
+			local a_low, a_mid, a_high = 0, 0, 0
+			local low, lower, mid, middle, floor, rest, hiss = 0, 0, 0, 0, 0, 0, 0
+
+			for block = 0, blocks - 2 do
+				e_low = e_low * keep_low + lows[block]
+				swell = swell + (e_low - swell) * rise
+				e_mid = e_mid * keep_mid + mids[block]
+				e_high = e_high * keep_high + highs[block]
+				l_mid = l_mid * late_mid + mids[block] * 0.22
+				l_high = l_high * late_high + highs[block] * 0.18
+				local rough = math.exp(uneven[block])
+				r_low = r_low * ring_low + lows[block] * tail
+				r_mid = r_mid * ring_mid + mids[block] * tail
+				local b_low = math.sqrt(swell * 0.3 + r_low) * 11 * low_gain * rough ^ 0.5
+				local b_mid = math.sqrt(e_mid + l_mid + r_mid) * 4.5 * rough
+				local b_high = math.sqrt(e_high + l_high) * 1.6 * high_gain * rough
+
+				for i = 0, math.min(CONTROL, frames - block * CONTROL) - 1 do
+					tick()
+					local f = i / CONTROL
+					local value = common[block * CONTROL + i] * 0.8 + noise(random) * 0.6
+					low = low + (value - low) * cut_low
+					lower = lower + (low - lower) * cut_low
+					mid = mid + (value - mid) * cut_mid
+					middle = middle + (mid - middle) * cut_mid
+					floor = floor + (middle - floor) * cut_floor
+					rest = rest + (value - rest) * cut_high
+					hiss = hiss + (value - rest - hiss) * cut_hiss
+					out[block * CONTROL + i] = lower * (
+							a_low + (
+								b_low - a_low
+							) * f
+						) * 1.6 + (
+							middle - floor
+						) * (
+							a_mid + (
+								b_mid - a_mid
+							) * f
+						) + hiss * (
+							a_high + (
+								b_high - a_high
+							) * f
+						)
+				end
+
+				a_low, a_mid, a_high = b_low, b_mid, b_high
+			end
+		end
+	end)
+end
+
 -- gas that comes up in something thick: Count bubbles over Time, Early like Shimmer's, each a tone between Low and High (Hz)
 -- that slides up by Rise octaves while it closes, Length = {shortest, longest} ms, the low ones longest
 function META:Bubbles(options)
@@ -682,8 +864,8 @@ function META:Reverb(options)
 	end
 end
 
--- the finished samples: without rumble below HighPass (Hz), leaned into by Drive, at peak 0.9 and faded out over the last Fade
--- of it
+-- the finished samples: without rumble below HighPass (Hz), leaned into by Drive, at a peak of Level (0.9) and faded out over
+-- the last Fade of it
 function META:Finish(options)
 	local left, right, frames = self.left, self.right, self.frames
 	local out = float_array(frames * 2)
@@ -700,7 +882,7 @@ function META:Finish(options)
 	end
 
 	local drive = options.Drive or 1
-	local scale = 0.9 / math.tanh(drive)
+	local scale = (options.Level or 0.9) / math.tanh(drive)
 	local fade = math.floor(frames * (options.Fade or 0.3))
 
 	for i = 0, frames - 1 do
