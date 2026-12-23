@@ -7,23 +7,15 @@ local splashes = import("lua/splashes.lua")
 local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
-local Vec2 = import("goluwa/structs/vec2.lua")
 local weapon_effects = {}
-local FORCE_SPEED_SCALE = 0.3
 local TOOL_COLOR = Color(0.3, 0.7, 1, 1)
 local TOOL_TRACE_TIME = 0.15
 local TOOL_TRACE_RADIUS = 0.012
-local IMPACT_SPL = 105
-local IMPACT_KEEP = 0.08
 local vfx
-local clips
+local bullet_impacts
 local sounds
 local sprites
-local sound_profiles
 local Beam
-local runtime_decals
-local impact_decals
-local blood
 weapon_effects.Muzzles = {}
 
 function weapon_effects.RegisterMuzzle(name, config)
@@ -54,35 +46,13 @@ local function enabled()
 end
 
 local function init()
-	if clips then return end
+	if vfx then return end
 
 	vfx = import("goluwa/render3d/vfx/vfx.lua")
-	clips = import("goluwa/render3d/animation/clips.lua")
 	sprites = import("goluwa/render3d/vfx/sprites.lua")
 	sounds = import("lua/sounds.lua")
-	sound_profiles = import("lua/sound_profiles.lua")
 	Beam = import("goluwa/render3d/vfx/beam.lua")
-	runtime_decals = import("goluwa/render3d/surfaces/runtime_decals.lua")
-	impact_decals = import("lua/impact_decals.lua")
-	blood = import("lua/blood.lua")
-	clips.Define(
-		"weapon_hit",
-		{
-			Duration = 0,
-			Events = {
-				{0, Emitter = "hit_position", Count = 24, Direction = "normal"},
-				{0, Emitter = "hit_normal", Count = 16, Direction = "normal"},
-				{
-					0,
-					Emitter = "hit_force",
-					Count = 16,
-					Direction = "force_direction",
-					When = "force_direction",
-					Inputs = {Strength = "speed"},
-				},
-			},
-		}
-	)
+	bullet_impacts = import("lua/bullet_impacts.lua")
 	event.AddListener("Update", "weapon_effects", weapon_effects.Draw)
 end
 
@@ -92,14 +62,8 @@ local TRACER_SPEED = 220
 local TRACER_LENGTH = 2.2
 local TRACER_WIDTH = 0.014
 local TRACER_BRIGHTNESS = 150
-local MAX_HOLES = 256
-local HOLE_DEPTH = 0.05
-local HOLE_FADE = 2
-local HOLE_LIFE = 120
 local muzzles = {}
 local tracers = {}
-local holes = {}
-local hole_cursor = 0
 local tracer_pool = {}
 
 function weapon_effects.Draw(dt)
@@ -182,27 +146,6 @@ function weapon_effects.Draw(dt)
 	end
 end
 
-local function add_hole(position, normal, target, size, kind)
-	hole_cursor = hole_cursor % MAX_HOLES + 1
-
-	if holes[hole_cursor] then runtime_decals.Remove(holes[hole_cursor]) end
-
-	local material, width = impact_decals.Get(kind)
-	width = width * size * math.randomf(0.85, 1.15)
-	local body = target:IsValid() and target.rigid_body
-	holes[hole_cursor] = runtime_decals.Add{
-		Position = position,
-		Normal = normal,
-		Material = material,
-		Size = Vec2(width, width),
-		Depth = HOLE_DEPTH,
-		Angle = math.randomf(0, math.pi * 2),
-		Lifetime = HOLE_LIFE,
-		Fade = HOLE_FADE,
-		Parent = body and not body:IsStatic() and target or nil,
-	}
-end
-
 local function add_tracer(start, finish)
 	local t = table.remove(tracer_pool) or {start = Vec3(), direction = Vec3()}
 	local dx, dy, dz = finish.x - start.x, finish.y - start.y, finish.z - start.z
@@ -263,16 +206,7 @@ weapon_effects.Hit = new_event(
 	"weapon_hit",
 	function(weapon, position, normal, force)
 		init()
-		local length = force:GetLength()
-		clips.Play(
-			"weapon_hit",
-			{
-				position = position,
-				normal = normal,
-				force_direction = length > 0 and force / length or nil,
-				speed = math.ceil(length * FORCE_SPEED_SCALE * 4) / 4,
-			}
-		)
+		bullet_impacts.Burst(position, normal, force)
 	end,
 	enabled,
 	get_owner_client
@@ -282,35 +216,19 @@ local function shot(origin, position, normal, force, target, surface, size)
 	init()
 	add_tracer(origin, position)
 	splashes.Bullet(origin, position)
-	local length = force:GetLength()
-	clips.Play(
-		"weapon_hit",
+	event.Call(
+		"Impact",
 		{
-			position = position,
-			normal = normal,
-			force_direction = length > 0 and force / length or nil,
-			speed = math.ceil(length * FORCE_SPEED_SCALE * 4) / 4,
+			Kind = "bullet",
+			Strength = size,
+			Other = target,
+			Surface = surface,
+			Position = position,
+			Normal = normal,
+			Force = force,
+			Size = size,
 		}
 	)
-	local paths = sound_profiles.Get().GetBulletImpact(surface)
-	sounds.Play(
-		paths[math.random(#paths)],
-		position,
-		sounds.SPLToVolume(IMPACT_SPL),
-		math.randomf(0.95, 1.05),
-		nil,
-		nil,
-		nil,
-		IMPACT_KEEP
-	)
-	local kind = impact_decals.GetKind(surface)
-	add_hole(position, normal, target, size, kind)
-
-	if kind == "flesh" then
-		-- out of the far side along the shot, and a little back toward the shooter
-		blood.Burst(position, length > 0 and force / length or normal * -1)
-		blood.Burst(position, normal, 4)
-	end
 end
 
 weapon_effects.Bullet = new_event(
@@ -343,19 +261,6 @@ weapon_effects.TracerFrom = new_event(
 	end,
 	enabled
 )
-
-function weapon_effects.CountHoles()
-	return #holes
-end
-
-function weapon_effects.ClearHoles()
-	for i = #holes, 1, -1 do
-		runtime_decals.Remove(holes[i])
-		holes[i] = nil
-	end
-
-	hole_cursor = 0
-end
 
 do
 	local pool = {}

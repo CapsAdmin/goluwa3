@@ -6,6 +6,8 @@ T.Test3D("weapon events burst their emitters: the hit, the force, the muzzle fla
 	local vfx = import("goluwa/render3d/vfx/vfx.lua")
 	local sounds = import("lua/sounds.lua")
 	local weapon_effects = import("lua/weapon_effects.lua")
+	local bullet_impacts = import("lua/bullet_impacts.lua")
+	import("addons/game/lua/autorun/render_3d/bullet_impacts.lua")
 	import("lua/damage.lua")
 	local saved_play = sounds.Play
 	sounds.Play = function() end
@@ -20,7 +22,7 @@ T.Test3D("weapon events burst their emitters: the hit, the force, the muzzle fla
 	T(vfx.HasBurst("hit_force:Strength=3"))["=="](true)
 	weapon_effects.ToolTrace(weapon, Vec3(0, 1, 3), Vec3(0, 0, -1))
 	T(vfx.HasBurst("tool_hit"))["=="](true)
-	weapon_effects.ClearHoles()
+	bullet_impacts.ClearHoles()
 	weapon_effects.Bullet(weapon, Vec3(0, 1, -3), Vec3(0, 0, 1), Vec3(0, 0, -4), NULL, "concrete", 1)
 	weapon_effects.Bullet(
 		weapon,
@@ -31,8 +33,8 @@ T.Test3D("weapon events burst their emitters: the hit, the force, the muzzle fla
 		"flesh",
 		1
 	)
-	T(weapon_effects.CountHoles())["=="](2)
-	weapon_effects.ClearHoles()
+	T(bullet_impacts.CountHoles())["=="](2)
+	bullet_impacts.ClearHoles()
 	sounds.Play = saved_play
 
 	for _, child in ipairs(Entity.World:GetChildrenList()) do
@@ -51,6 +53,8 @@ T.Test3D("bullet holes are marks that stay on what moves and go with it", functi
 	local runtime_decals = import("goluwa/render3d/surfaces/runtime_decals.lua")
 	local sounds = import("lua/sounds.lua")
 	local weapon_effects = import("lua/weapon_effects.lua")
+	local bullet_impacts = import("lua/bullet_impacts.lua")
+	import("addons/game/lua/autorun/render_3d/bullet_impacts.lua")
 	local saved_play = sounds.Play
 	sounds.Play = function() end
 	local muzzle = Entity.New{transform = {Position = Vec3(0, 1, 0)}}
@@ -65,7 +69,7 @@ T.Test3D("bullet holes are marks that stay on what moves and go with it", functi
 			return 0
 		end,
 	}
-	weapon_effects.ClearHoles()
+	bullet_impacts.ClearHoles()
 	runtime_decals.Clear()
 	weapon_effects.Bullet(weapon, Vec3(0, 1, -3), Vec3(0, 0, 1), Vec3(0, 0, -4), crate, "concrete", 1)
 	T(#runtime_decals.Query(Vec3(0, 1, -3)))["=="](1)
@@ -76,7 +80,7 @@ T.Test3D("bullet holes are marks that stay on what moves and go with it", functi
 	crate:Remove()
 	runtime_decals.Prepare(pipeline)
 	T(runtime_decals.GetCount())["=="](0)
-	weapon_effects.ClearHoles()
+	bullet_impacts.ClearHoles()
 	sounds.Play = saved_play
 
 	for _, child in ipairs(Entity.World:GetChildrenList()) do
@@ -96,6 +100,8 @@ T.Test3D("shooting flesh throws blood that flies out of the body and marks what 
 	local runtime_decals = import("goluwa/render3d/surfaces/runtime_decals.lua")
 	local sounds = import("lua/sounds.lua")
 	local weapon_effects = import("lua/weapon_effects.lua")
+	local bullet_impacts = import("lua/bullet_impacts.lua")
+	import("addons/game/lua/autorun/render_3d/bullet_impacts.lua")
 	local blood = import("lua/blood.lua")
 	local saved_play = sounds.Play
 	sounds.Play = function() end
@@ -111,7 +117,7 @@ T.Test3D("shooting flesh throws blood that flies out of the body and marks what 
 		Size = Vec3(0.6, 1, 0.6),
 		RigidBody = {MotionType = "kinematic"},
 	}
-	weapon_effects.ClearHoles()
+	bullet_impacts.ClearHoles()
 	runtime_decals.Clear()
 	blood.Clear()
 	weapon_effects.Bullet(weapon, Vec3(0, 1.5, 0.3), Vec3(0, 0, 1), Vec3(0, 0, -4), body, "flesh", 1)
@@ -125,7 +131,7 @@ T.Test3D("shooting flesh throws blood that flies out of the body and marks what 
 	T(#runtime_decals.Query(Vec3(0, 1.5, 0.3), 0.3))["=="](1)
 	T(#runtime_decals.Query(Vec3(0, 0, 0), 6))["=="](blood.CountSplats() + 1)
 	blood.Clear()
-	weapon_effects.ClearHoles()
+	bullet_impacts.ClearHoles()
 	T(runtime_decals.GetCount())["=="](0)
 	sounds.Play = saved_play
 
