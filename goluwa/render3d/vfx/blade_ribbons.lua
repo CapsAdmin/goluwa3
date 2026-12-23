@@ -46,6 +46,8 @@ ribbons.DEFAULTS = {
 	Wind = 0,
 	-- 1 is water: a thin clear film with a crest of foam that wears off into spray
 	Water = 0,
+	-- 1 is dark: black fibres that are eaten away and crumble, with a hair of light where it still eats and fine writing in it
+	Dark = 0,
 	-- 1 is a broken picture: a white core with black blocks in it that is drawn out into rows whose channels come apart
 	Tech = 0,
 	-- how much the finished picture is broken where the ribbon is, see post/corruption.lua
@@ -91,6 +93,7 @@ local Header = ffi.typeof([[struct {
 	float veil;
 	float wind;
 	float water;
+	float dark;
 	float corrupt;
 	float corrupt_pixels;
 	float corrupt_split;
@@ -166,6 +169,7 @@ function ribbons.Acquire(config)
 	header.veil = get(config, "Veil")
 	header.wind = get(config, "Wind")
 	header.water = get(config, "Water")
+	header.dark = get(config, "Dark")
 	header.corrupt = get(config, "Corrupt")
 	header.corrupt_pixels = get(config, "CorruptPixels")
 	header.corrupt_split = get(config, "CorruptSplit")
@@ -415,6 +419,7 @@ local common_glsl = [[
 		float veil;
 		float wind;
 		float water;
+		float dark;
 		float corrupt;
 		float corrupt_pixels;
 		float corrupt_split;
@@ -587,6 +592,26 @@ function ribbons.BuildPasses()
 						float away = length((p - c - middle) * float2(0.7, 1.0)) / size;
 						float soft = clamp(fwidth(p.y) / size, 0.25, 1.0);
 						return step(ribbon_hash(cell), chance) * (1.0 - smoothstep(1.0 - soft, 1.0 + soft * 0.3, away));
+					}
+
+					// distance to a sign nobody can read: a line that goes on between the points of a small grid
+					float ribbon_sign(float2 p, int2 cell) {
+						float best = 9.0;
+						float2 from = float2(0.0);
+
+						for (int i = 0; i < 6; i++) {
+							int2 at = cell * 7 + int2(i * 131, i * 57);
+							float2 to = (floor(float2(ribbon_hash(at), ribbon_hash(at + int2(19, 401))) * float2(2.99, 3.99)) - float2(1.0, 1.5)) * float2(0.3, 0.27);
+
+							if (i > 0 && ribbon_hash(at + int2(77, 5)) < 0.85) {
+								float2 way = to - from;
+								best = min(best, length(p - from - way * saturate(dot(p - from, way) / max(dot(way, way), 1e-4))));
+							}
+
+							from = to;
+						}
+
+						return best;
 					}
 
 					void main() {
@@ -829,6 +854,43 @@ function ribbons.BuildPasses()
 							water = lerp(water, header.core_color * 0.8, white * 0.8);
 							light = lerp(light, water * header.strength, header.water);
 							hidden = header.water * max(film * 0.16 + threads * 0.22, white * 0.7);
+						}
+
+						if (header.dark > 0.0) {
+							float shown = grown * saturate(in_strip.w);
+							float x = along + header.seed;
+							float2 drag = float2(ribbon_noise(float2(x * 2.6, across * 5.0 + age * 1.5)), ribbon_noise(float2(x * 3.1 + 31.0, across * 4.0 - age * 1.5))) - 0.5;
+							float2 q = float2(x, across) + drag * float2(0.3, 0.12) * (0.35 + age);
+							// fibres along the swing that get as fine across as there are pixels for
+							float rot = 0.0;
+							float weight = 0.5;
+							float2 octave = q * float2(1.5, 17.0);
+
+							for (int i = 0; i < 7; i++) {
+								float seen = 1.0 - smoothstep(0.25, 0.7, octave.y / max(abs(q.y), 0.05) * pixel);
+								rot += weight * lerp(0.5, ribbon_noise(octave + float(i) * 17.3), seen);
+								octave *= float2(2.35, 1.85);
+								weight *= 0.74;
+							}
+
+							rot = (rot * 0.592 - 0.5) * 1.35 + 0.5;
+
+							float body = smoothstep(0.42, 0.86, across) * (1.0 - smoothstep(0.96, 1.08, across));
+							float gone = 0.98 - body * shown * (0.61 - 0.46 * age);
+							float by = rot - gone;
+							float black = smoothstep(0.0, 0.03, by);
+							float eats = exp(-abs(by - 0.012) * 170.0) * smoothstep(0.5, 0.75, ribbon_noise(q * float2(7.0, 24.0) + 50.0));
+							// roots in what is left
+							float root = abs(ribbon_noise(q * float2(5.0, 30.0) + 80.0) - 0.5) + abs(ribbon_noise(q * float2(16.0, 70.0) + 13.0) - 0.5) * 0.35;
+							root = (1.0 - smoothstep(0.02, 0.05, root)) * black;
+							// and script too fine to read, in places
+							float2 page = float2(x * 58.0, across * 50.0);
+							int2 cell = int2(floor(page));
+							float written = 1.0 - smoothstep(0.03, 0.03 + clamp(fwidth(page.y), 0.04, 0.5), ribbon_sign(frac(page) - 0.5, cell + int2(0, int(ribbon_hash(cell) * 40.0))));
+							written *= black * smoothstep(0.5, 0.62, ribbon_noise(q * float2(2.5, 7.0) + 5.0)) * (1.0 - age);
+							float3 glow = header.color * (eats * 0.9 + root * 0.35 + written * 0.4) + header.core_color * eats * eats * 0.35;
+							light = lerp(light, glow * header.strength * shown, header.dark);
+							hidden = header.dark * black * 0.97;
 						}
 
 						if (header.tech > 0.0) {
