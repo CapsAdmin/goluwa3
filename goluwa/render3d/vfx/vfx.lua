@@ -57,7 +57,9 @@ do
 	end
 
 	local function shade_texture(texture, definition)
-		texture:Shade("#line 1 1\n" .. definition.Source)
+		-- a source is the body of shade, or it brings its own next to other functions
+		local whole = definition.Source:find("float4 shade(", 1, true)
+		texture:Shade((whole and glsl_common.GetNoiseGLSL() or "") .. "#line 1 1\n" .. definition.Source)
 	end
 
 	local function get_flipbook_source(definition, entry)
