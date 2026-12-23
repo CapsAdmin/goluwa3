@@ -1,5 +1,7 @@
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
+local event = import("goluwa/event.lua")
+local water = import("goluwa/render3d/water/impacts.lua")
 local clips = import("goluwa/render3d/animation/clips.lua")
 local surface_overlays = import("goluwa/render3d/surfaces/overlays.lua")
 local prefab = import("goluwa/entities/prefab.lua")
@@ -26,6 +28,11 @@ local GLOW_CHARGE = 0.3
 local GLOW_RISE = 14
 local GLOW_FALL = 3.5
 local TWO_PI = math.pi * 2
+-- a blade swung through water splashes every so many metres that it cuts
+local WATER_SPACING = 0.35
+local WATER_SPEED = 3
+local WATER_STEP = 0.25
+local UP = Vec3(0, 1, 0)
 -- how hard the element on a blade burns
 local HEAT_IDLE = 0.4
 local HEAT_MOVE = 1
@@ -43,6 +50,7 @@ function BladeVisuals.New(script)
 			tip = Vec3(),
 			center = Vec3(),
 			last_tip = Vec3(),
+			last_cut = Vec3(),
 			velocity = Vec3(),
 			roll = 0,
 			glow = 0,
@@ -272,6 +280,39 @@ function BladeVisuals:EndElement()
 	self.element = nil
 end
 
+function BladeVisuals:UpdateWater(holder, swing)
+	if not swing then
+		self.cutting = false
+		return
+	end
+
+	if self.velocity:GetLength() < WATER_SPEED then return end
+
+	local base, tip = self.base, self.tip
+	local x, y, z = water.FindCrossing(base.x, base.y, base.z, tip.x, tip.y, tip.z, WATER_STEP)
+
+	if not x then return end
+
+	local position = Vec3(x, y, z)
+
+	if self.cutting and (position - self.last_cut):GetLength() < WATER_SPACING then return end
+
+	self.cutting = true
+	self.last_cut:Set(position.x, position.y, position.z)
+	event.Call(
+		"Impact",
+		{
+			Kind = "blade",
+			Strength = self.look.Size,
+			Entity = holder,
+			Surface = "water",
+			Position = position,
+			Normal = UP,
+			Force = self.velocity:Copy(),
+		}
+	)
+end
+
 function BladeVisuals:Update(dt, holder, name, phase, rewinding)
 	local instance = self.script.Owner.prefab
 	self.base:Set(instance:GetNode("blade_base").transform:GetWorldMatrix():GetTranslation())
@@ -298,6 +339,7 @@ function BladeVisuals:Update(dt, holder, name, phase, rewinding)
 	self:UpdateEdge(dt, held and name ~= nil)
 	self:UpdateEffects(holder, name, phase, rewinding)
 	self:UpdateTrail(holder, swing)
+	self:UpdateWater(holder, swing)
 	self:UpdateElement(
 		dt,
 		drawn and (self.charge and HEAT_CHARGE or name and HEAT_MOVE or HEAT_IDLE) or nil,

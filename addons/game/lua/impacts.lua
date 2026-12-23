@@ -16,6 +16,10 @@ function impacts.GetStrength(mass, speed)
 	return (0.5 * mass * speed * speed / STRENGTH_ENERGY) ^ (1 / 3)
 end
 
+function impacts.GetEnergy(strength)
+	return strength ^ 3 * STRENGTH_ENERGY
+end
+
 function impacts.GetSurface(hit)
 	local terrain_data = hit.entity.terrain_data
 
@@ -34,7 +38,8 @@ function impacts.GetSurface(hit)
 		"default"
 end
 
--- Kind is what strikes: "foot", "bullet" and "strike" (weapon_effects.lua), "blast" or "blunt", which is any body
+-- Kind is what strikes: "foot", "bullet" and "strike" (weapon_effects.lua), "blast", "blade" (cutting water) or
+-- "blunt", which is any body
 function impacts.Fire(kind, entity, part, hit, speed, mass, size, other_hit)
 	local surface, material = impacts.GetSurface(hit)
 	event.Call(

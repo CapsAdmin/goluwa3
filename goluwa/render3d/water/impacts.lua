@@ -62,7 +62,7 @@ end
 
 -- puts a source on the water. volume in cubic metres (negative pulls the surface down), radius of what made it, foam and
 -- spray in 0 .. a few, velocity the body's. kind says what made it, for listeners (sounds): "slam" (a body entering), "leave",
--- "wake" (a body moving along or bobbing), "bullet", "blast", or anything else
+-- "wake" (a body moving along or bobbing), "bullet", "blast", "step", "blade", or anything else
 function impacts.Add(x, y, z, volume, radius, ocean, foam, spray, vx, vy, vz, kind)
 	local d = get_data()
 	local info = {

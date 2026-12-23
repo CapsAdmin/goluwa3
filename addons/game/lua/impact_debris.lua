@@ -9,10 +9,14 @@ local runtime_decals = import("goluwa/render3d/surfaces/runtime_decals.lua")
 local emitters = import("lua/emitters.lua")
 local sound_profiles = import("lua/sound_profiles.lua")
 local sounds = import("lua/sounds.lua")
+local splashes = import("lua/splashes.lua")
 -- what breaks off a surface that is struck. The surface decides what flies, the kind of the impact in what shape and its
 -- strength (impacts.GetStrength) how much
 local impact_debris = {}
 local MAX_DISTANCE = 60
+-- wet ground raises no dust, and under this much water nothing is thrown out of it
+local WET_DEPTH = 0.02
+local COVERED_DEPTH = 0.5
 local MIN_BLUNT_STRENGTH = 0.5
 -- a body that tumbles or settles against the same thing throws debris this often at most, seconds
 local INTERVAL = 0.15
@@ -272,11 +276,11 @@ local function get_away(normal, force)
 	return away:Normalize()
 end
 
-function kinds.bullet(material, info)
-	local position, strength = info.Position, info.Strength
+function kinds.bullet(material, info, strength, wet)
+	local position = info.Position
 	local direction = get_away(info.Normal, info.Force)
 
-	if material.Dust then
+	if material.Dust and not wet then
 		emitters.Burst(
 			"bullet_dust",
 			position,
@@ -304,8 +308,8 @@ end
 -- something held or thrown that is no bullet: the same, without the hole
 kinds.strike = kinds.bullet
 
-function kinds.blunt(material, info)
-	if not material.Skirt or info.Strength < MIN_BLUNT_STRENGTH then return end
+function kinds.blunt(material, info, strength, wet)
+	if not material.Skirt or strength < MIN_BLUNT_STRENGTH then return end
 
 	local now = system.GetElapsedTime()
 	local row = last_blunt[info.Entity]
@@ -321,8 +325,12 @@ function kinds.blunt(material, info)
 	local profile = sound_profiles.Get()
 	-- the softer of the two gives way, and something soft breaks little off stone
 	local hardness = profile.GetImpact(info.OtherSurface).hardness - profile.GetImpact(info.Surface).hardness
-	local strength = info.Strength * math.clamp(1 + hardness, 0.1, 1)
-	emitters.Burst(material.Skirt, info.Position, info.Normal, count(45 * info.Strength, MAX_DUST))
+
+	if not wet then
+		emitters.Burst(material.Skirt, info.Position, info.Normal, count(45 * strength, MAX_DUST))
+	end
+
+	strength = strength * math.clamp(1 + hardness, 0.1, 1)
 
 	if strength >= MIN_BLUNT_STRENGTH then
 		vfx.Debris(material.ChipsKey, info.Position, info.Normal, count(5 * strength, MAX_CHIPS))
@@ -334,11 +342,15 @@ function kinds.blunt(material, info)
 	end
 end
 
-function kinds.blast(material, info)
-	local position, normal, strength = info.Position, info.Normal, info.Strength
+function kinds.blast(material, info, strength, wet)
+	local position, normal = info.Position, info.Normal
 	vfx.Debris(material.Blast.Chunks, position, normal, count(9 * strength, MAX_CHUNKS))
 	vfx.Debris(material.ChipsKey, position, normal, count(8 * strength, MAX_CHIPS))
-	emitters.Burst(material.Blast.Dust, position, normal, count(55 * strength, MAX_DUST))
+
+	if not wet then
+		emitters.Burst(material.Blast.Dust, position, normal, count(55 * strength, MAX_DUST))
+	end
+
 	crack(material.Blast.Crack, position, normal, strength)
 	crash(material.Blast.Crash, position, strength)
 end
@@ -363,7 +375,11 @@ function impact_debris.Show(info)
 		return
 	end
 
-	show(material, info)
+	local depth = splashes.GetDepth(info.Position)
+
+	if depth >= COVERED_DEPTH then return end
+
+	show(material, info, info.Strength * (1 - depth / COVERED_DEPTH), depth > WET_DEPTH)
 end
 
 return impact_debris

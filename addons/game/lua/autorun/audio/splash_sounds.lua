@@ -365,6 +365,9 @@ local budget = MAX_PER_SECOND
 local budget_time = 0
 
 water_impacts.AddListener(function(info)
+	-- the footsteps play recordings of it
+	if info.kind == "step" then return end
+
 	local now = system.GetElapsedTime()
 	budget = math.min(budget + (now - budget_time) * MAX_PER_SECOND, MAX_PER_SECOND)
 	budget_time = now

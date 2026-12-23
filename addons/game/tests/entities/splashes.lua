@@ -78,3 +78,25 @@ T.TestPhysics("a blast near the water throws it up, harder the closer, and one f
 	T(#blast(0.5))["=="](1)
 	T(#blast(5))["=="](0)
 end)
+
+T.TestPhysics("a slam on the bed of shallow water throws it up, less the deeper it is, and dry ground leaves it alone", function()
+	local pool = spawn_pool()
+	T(splashes.GetDepth(Vec3(0, -6, 0)))[">"](5.9)
+	T(splashes.GetDepth(Vec3(0, 1, 0)))["=="](0)
+
+	local function slam(y)
+		return collect(function()
+			splashes.Show{Kind = "blast", Strength = 3, Position = Vec3(1, y, 2)}
+		end)
+	end
+
+	local shallow, deeper = slam(-0.2), slam(-0.8)
+	T(#shallow)["=="](1)
+	T(shallow[1].kind)["=="]("blast")
+	T(math.abs(shallow[1].y))["<"](0.01)
+	T(#deeper)["=="](1)
+	T(deeper[1].spray)["<"](shallow[1].spray)
+	T(#slam(-3))["=="](0)
+	T(#slam(0.5))["=="](0)
+	pool:Remove()
+end)
