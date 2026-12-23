@@ -107,6 +107,20 @@ local function get_spawn_options(kind)
 	end
 end
 
+-- an entry like those of the asset index, for a prefab that is listed here under its own label
+local function make_prefab_entry(name, label, spawn_name, kind)
+	local category = assets.categories.prefabs
+	return {
+		category = "prefabs",
+		root = category.roots[1],
+		name = name,
+		path = category.get_path(name),
+		label = label,
+		spawn_name = spawn_name,
+		kind = kind,
+	}
+end
+
 local function make_weapon_entries(category)
 	local entries = {}
 
@@ -115,14 +129,7 @@ local function make_weapon_entries(category)
 
 		if definition.Category ~= category then goto continue end
 
-		entries[#entries + 1] = {
-			category = "prefabs",
-			name = name,
-			path = name,
-			label = definition.DisplayName ?? name,
-			spawn_name = name,
-			kind = "weapon",
-		}
+		entries[#entries + 1] = make_prefab_entry(name, definition.DisplayName ?? name, name, "weapon")
 		::continue::
 	end
 
@@ -133,14 +140,7 @@ local function make_interactive_entries()
 	local entries = {}
 
 	for _, name in ipairs(interactives.Names) do
-		entries[#entries + 1] = {
-			category = "prefabs",
-			name = interactives.GetPrefabName(name),
-			path = interactives.GetPrefabName(name),
-			label = name,
-			spawn_name = name,
-			kind = "interactive",
-		}
+		entries[#entries + 1] = make_prefab_entry(interactives.GetPrefabName(name), name, name, "interactive")
 	end
 
 	return entries
@@ -150,14 +150,7 @@ local function make_vehicle_entries()
 	local entries = {}
 
 	for _, name in ipairs(vehicles.Names) do
-		entries[#entries + 1] = {
-			category = "prefabs",
-			name = vehicles.GetPrefabName(name),
-			path = vehicles.GetPrefabName(name),
-			label = vehicles.Definitions[name].DisplayName,
-			spawn_name = name,
-			kind = "vehicle",
-		}
+		entries[#entries + 1] = make_prefab_entry(vehicles.GetPrefabName(name), vehicles.Definitions[name].DisplayName, name, "vehicle")
 	end
 
 	return entries
@@ -167,15 +160,18 @@ local function make_npc_entries()
 	local entries = {}
 
 	for _, name in ipairs(npcs.GetNames()) do
-		local kinematic = npcs.IsKinematic(name)
-		entries[#entries + 1] = {
-			category = kinematic and "animals" or "prefabs",
-			name = kinematic and name or npcs.GetPrefabName(name),
-			path = kinematic and name or npcs.GetPrefabName(name),
-			label = name,
-			spawn_name = name,
-			kind = "npc",
-		}
+		if npcs.IsKinematic(name) then
+			entries[#entries + 1] = {
+				category = "animals",
+				name = name,
+				path = name,
+				label = name,
+				spawn_name = name,
+				kind = "npc",
+			}
+		else
+			entries[#entries + 1] = make_prefab_entry(npcs.GetPrefabName(name), name, name, "npc")
+		end
 	end
 
 	return entries
@@ -206,14 +202,7 @@ local function make_prefab_entries(category)
 		local info = prefab.definitions[name].info
 
 		if (info.Category or "other") == category then
-			entries[#entries + 1] = {
-				category = "prefabs",
-				name = name,
-				path = name,
-				label = info.Label or name,
-				spawn_name = name,
-				kind = "prefab",
-			}
+			entries[#entries + 1] = make_prefab_entry(name, info.Label or name, name, "prefab")
 		end
 	end
 
