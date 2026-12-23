@@ -438,6 +438,7 @@ function Polygon3D:UseVertexBuffer(vertex_buffer, index_buffer, aabb, uniform_ex
 	)
 end
 
+-- vertices beyond vertex_count stay as they are
 function Polygon3D:UpdateVertexArray(vertices, vertex_count)
 	local mesh = self.mesh
 	assert(
@@ -445,8 +446,8 @@ function Polygon3D:UpdateVertexArray(vertices, vertex_count)
 		"UpdateVertexArray needs a Dynamic polygon: its extras buffer is shared"
 	)
 	vertex_layout.SplitInto(vertices, vertex_count, mesh.vertex_buffer.data, mesh.extras.data)
-	mesh.vertex_buffer:Upload()
-	mesh.extras:Upload()
+	mesh.vertex_buffer:Upload(vertex_count)
+	mesh.extras:Upload(vertex_count)
 end
 
 local CHAIN_FIELDS = {"chain_mid", "chain_tip"}

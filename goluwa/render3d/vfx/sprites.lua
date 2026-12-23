@@ -421,6 +421,7 @@ event.AddListener("LateUpdate", "sprite_batches", function()
 			table.remove(listed, i)
 		else
 			local floats = batch.floats
+			local changed = math.max(count, batch.last_count) * 4
 
 			for vertex = count * 4, batch.last_count * 4 - 1 do
 				local f = vertex * VERTEX_FLOATS
@@ -431,7 +432,7 @@ event.AddListener("LateUpdate", "sprite_batches", function()
 			local aabb = batch.polygon.AABB
 			aabb.min_x, aabb.min_y, aabb.min_z = batch.min_x, batch.min_y, batch.min_z
 			aabb.max_x, aabb.max_y, aabb.max_z = batch.max_x, batch.max_y, batch.max_z
-			batch.polygon:UpdateVertexArray(batch.vertices, batch.vertex_count)
+			batch.polygon:UpdateVertexArray(batch.vertices, changed)
 			batch.primitive.visual_primitive:SetLocalAABB(aabb)
 			batch.entity.visual:BuildAABB()
 

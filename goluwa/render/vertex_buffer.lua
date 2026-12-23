@@ -139,8 +139,9 @@ function VertexBuffer.New(vertices, vertex_attributes, name, mode)
 	return self
 end
 
-function VertexBuffer:Upload()
-	self.buffer:CopyData(self.data, self.byte_size)
+-- count: only that many vertices, from the first
+function VertexBuffer:Upload(count)
+	self.buffer:CopyData(self.data, count and self.byte_size / self.vertex_count * count or self.byte_size)
 end
 
 function VertexBuffer:GetBuffer()
