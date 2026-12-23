@@ -603,7 +603,18 @@ end
 
 function META:IsTalking()
 	return self.talking ~= nil and
+		self.talking:IsValid() and
 		system.GetElapsedTime() - self.talking_time < TALK_TIMEOUT
+end
+
+-- stands still, faces the entity and looks it in the eyes until StopTalking
+function META:TalkTo(entity)
+	self.talking = entity
+	self.talking_time = system.GetElapsedTime()
+end
+
+function META:StopTalking()
+	self.talking = nil
 end
 
 function META:OnUsed(user)
@@ -617,8 +628,7 @@ function META:OnUsed(user)
 	end
 
 	self:Stop()
-	self.talking = user
-	self.talking_time = system.GetElapsedTime()
+	self:TalkTo(user)
 	dialog.Begin(self.Owner, user, script)
 	return true
 end
@@ -626,7 +636,7 @@ end
 event.AddListener("DialogEnded", "ai_controller", function(npc)
 	local agent = npc:IsValid() and npc.ai_controller
 
-	if agent then agent.talking = nil end
+	if agent then agent:StopTalking() end
 end)
 
 function META:FollowLeader(position, leader, start_distance)
@@ -1203,23 +1213,17 @@ function META:NextCommand(dt)
 		end
 	end
 
-	if not target and self:IsTalking() then
-		local talking_position = self.talking.transform:GetPosition()
-		local delta = math.normalizeangle(math.atan2(position.x - talking_position.x, position.z - talking_position.z) - yaw)
-		local step = self.TurnSpeed * dt
-		yaw = yaw + math.clamp(delta, -step, step)
-		self.yaw = yaw
-	end
-
 	local movement = owner.character_movement
 	local view = cmd.view
+	local focus = target or self:IsTalking() and self.talking
 
-	if target then
+	if focus then
+		local fighting = target ~= nil and self:CanFight()
 		local eye = position + movement:GetViewOffset()
-		local target_movement = target.character_movement
-		local aim = target.transform:GetPosition() + Vec3(
+		local target_movement = focus.character_movement
+		local aim = focus.transform:GetPosition() + Vec3(
 				0,
-				self:CanFight() and
+				fighting and
 					target_movement:GetHeight() * TARGET_CHEST or
 					target_movement:GetEyeOffset().y,
 				0
@@ -1236,7 +1240,7 @@ function META:NextCommand(dt)
 		local pitch = math.atan2(dy, math.sqrt(dx * dx + dz * dz))
 
 		if
-			self:CanFight() and
+			fighting and
 			not stunned and
 			math.abs(delta) < AIM_TOLERANCE and
 			self.time >= self.next_fire and
