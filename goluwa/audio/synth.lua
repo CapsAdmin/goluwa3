@@ -363,6 +363,8 @@ function META:Crackle(options)
 	local length = options.Length or {0.3, 3}
 	local low, high = options.Low or 1500, options.High or 9000
 	local k = 1 / (options.Q or 1.5)
+	-- how long a grain takes to come in, milliseconds: next to nothing is a click, a few are something soft or wet
+	local attack = math.max((options.Attack or 0) * 0.001 * RATE, 6)
 
 	self:AddLayer(options, options.Time + length[2] * 0.008, function(left, right, frames)
 		for _ = 1, options.Count do
@@ -380,7 +382,7 @@ function META:Crackle(options)
 
 			for i = 0, math.min(math.floor(decay * 7), frames - start) - 1 do
 				tick()
-				local x = noise(random) * math.exp(-i / decay) * math.min(i / 6, 1)
+				local x = noise(random) * math.exp(-i / decay) * math.min(i / attack, 1)
 				local v3 = x - s2
 				local v1 = a1 * s1 + a2 * v3
 				local v2 = s2 + a2 * s1 + a3 * v3
