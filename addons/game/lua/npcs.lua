@@ -1,3 +1,4 @@
+local Quat = import("goluwa/structs/quat.lua")
 local prefab = import("goluwa/entities/prefab.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local GridNav = import("goluwa/navigation/grid_nav.lua")
@@ -159,6 +160,11 @@ local builtin = {
 		RefillDelay = 0.25,
 		Speaker = "Dr. Breen",
 		Taunts = taunts.breen,
+		Hair = {
+			Model = "models/hair/breen/swept_back.lua",
+			Bone = "ValveBiped.Bip01_Head1",
+			Rotation = Quat(-0.455, -0.455, 0.5413, 0.5413),
+		},
 		Biped = true,
 		Player = true,
 		Model = "models/player/breen.mdl",
@@ -481,6 +487,69 @@ function npcs.Register(name, info)
 		AngerCap = info.AngerCap,
 		LoyaltyCap = info.LoyaltyCap,
 	}
+	local entities = {
+		{
+			guid = "root",
+			components = {
+				model = info.Model and {ModelPath = info.Model} or nil,
+				animator = info.Model and {} or nil,
+				eyes = info.Model and {AutoBlink = true, AutoLook = true} or nil,
+				character_pose = {},
+				source_pose = info.Model and
+					{
+						IdleSequence = info.Idle,
+						WalkSequence = info.Walk,
+						RunSequence = info.Run,
+						Profile = info.Player and "gmod_player" or "creature",
+						Mirror = info.Biped,
+						OwnsArmature = info.Biped,
+						LegIK = info.Legs,
+						LegRig = info.LegRig,
+					} or
+					nil,
+				procedural_pose = info.Outfit and {} or nil,
+				player_avatar = info.Outfit and {Outfit = info.Outfit} or nil,
+				attachment_points = info.Biped and {} or nil,
+				ai_controller = npc,
+				usable = not info.Dummy and {Prompt = info.Dialog and "talk" or "follow"} or nil,
+				weapon_holder = info.Biped and {} or nil,
+				ragdoll = (
+						info.Biped or
+						info.Model
+					)
+					and
+					{
+						CorpseTime = 20,
+						CheapCorpse = true,
+						BoxRagdoll = true,
+						Profile = not info.Biped and "model" or info.Ragdoll,
+					} or
+					nil,
+				npc_sounds = info.Sounds and {Sounds = info.Sounds} or nil,
+				speech = info.Speaker and {Speaker = info.Speaker} or nil,
+				taunts = info.Taunts and {Lines = info.Taunts} or nil,
+				surface_exposure = RENDER_3D and {} or nil,
+				health = {
+					Health = info.Health or 50,
+					MaxHealth = info.Health or 50,
+					RefillDelay = info.RefillDelay or info.Dummy and 4 or 0,
+				},
+			},
+		},
+	}
+
+	if info.Hair then
+		entities[2] = {
+			guid = "hair",
+			parent = "root",
+			properties = {Name = "hair"},
+			components = {
+				transform = {Attachment = info.Hair.Bone, Rotation = info.Hair.Rotation},
+				visual = {ModelPath = info.Hair.Model},
+			},
+		}
+	end
+
 	return prefab.Register(
 		npcs.GetPrefabName(name),
 		{
@@ -491,56 +560,7 @@ function npcs.Register(name, info)
 				input("WalkSpeed", "number", npc.WalkSpeed),
 				input("RunSpeed", "number", npc.RunSpeed),
 			},
-			entities = {
-				{
-					guid = "root",
-					components = {
-						model = info.Model and {ModelPath = info.Model} or nil,
-						animator = info.Model and {} or nil,
-						eyes = info.Model and {AutoBlink = true, AutoLook = true} or nil,
-						character_pose = {},
-						source_pose = info.Model and
-							{
-								IdleSequence = info.Idle,
-								WalkSequence = info.Walk,
-								RunSequence = info.Run,
-								Profile = info.Player and "gmod_player" or "creature",
-								Mirror = info.Biped,
-								OwnsArmature = info.Biped,
-								LegIK = info.Legs,
-								LegRig = info.LegRig,
-							} or
-							nil,
-						procedural_pose = info.Outfit and {} or nil,
-						player_avatar = info.Outfit and {Outfit = info.Outfit} or nil,
-						attachment_points = info.Biped and {} or nil,
-						ai_controller = npc,
-						usable = not info.Dummy and {Prompt = info.Dialog and "talk" or "follow"} or nil,
-						weapon_holder = info.Biped and {} or nil,
-						ragdoll = (
-								info.Biped or
-								info.Model
-							)
-							and
-							{
-								CorpseTime = 20,
-								CheapCorpse = true,
-								BoxRagdoll = true,
-								Profile = not info.Biped and "model" or info.Ragdoll,
-							} or
-							nil,
-						npc_sounds = info.Sounds and {Sounds = info.Sounds} or nil,
-						speech = info.Speaker and {Speaker = info.Speaker} or nil,
-						taunts = info.Taunts and {Lines = info.Taunts} or nil,
-						surface_exposure = RENDER_3D and {} or nil,
-						health = {
-							Health = info.Health or 50,
-							MaxHealth = info.Health or 50,
-							RefillDelay = info.RefillDelay or info.Dummy and 4 or 0,
-						},
-					},
-				},
-			},
+			entities = entities,
 		}
 	)
 end
