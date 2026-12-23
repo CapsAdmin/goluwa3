@@ -1,0 +1,38 @@
+return {
+	Loop = true,
+	Layers = {
+		{
+			Type = "gpu_trail",
+			Alpha = "fade",
+			Color = {1, 1, 1, 1},
+			Count = 4,
+			EndColor = {0.7, 0.25, 0.25, 1},
+			ExposureCompensation = 0.95,
+			Points = 26,
+			Radius = 0.085,
+			RadiusJitter = 0.5,
+			Script = "fire_orbit",
+			Strength = 0.7,
+			Taper = 0.5,
+			Texture = "tendril",
+			UVScale = 1.8,
+		},
+		{
+			Type = "sprite",
+			Alpha = "fade",
+			Brightness = 0.02,
+			Radius = "p.size * 1.7",
+			Texture = "glow",
+			Tint = 1,
+		},
+		{
+			Type = "sprite",
+			Alpha = "fade",
+			Brightness = 0.35,
+			Radius = "p.size * 0.7",
+			Texture = "glow",
+			Tint = 0.9,
+		},
+	},
+	Preview = {Params = {color = {1, 0.49, 0.1, 1}, fade = 1, position = "$chest", size = 0.2}},
+}

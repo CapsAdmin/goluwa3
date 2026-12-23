@@ -6,6 +6,7 @@ local Color = import("goluwa/structs/color.lua")
 local SphereShape = import("goluwa/physics/shapes/sphere.lua")
 local damage = import("lua/damage.lua")
 local damage_types = import("lua/jrpg/damage_types.lua")
+local emitters = import("lua/emitters.lua")
 local actors = import("lua/actors.lua")
 local effects = import("lua/jrpg/effects.lua")
 local clips = import("goluwa/render3d/animation/clips.lua")
@@ -22,6 +23,7 @@ META:GetSet("LifeTime", 6)
 META:GetSet("Radius", 0.12)
 META:GetSet("Bounced", false)
 local CASTER_GRACE = 0.35
+local EMITTER_LEAD = 0.06
 local FADE_TIME = 3
 local BOUNCE_GRAVITY = 0.6
 local BOUNCE_RESTITUTION = 0.65
@@ -259,8 +261,9 @@ function META:BuildVisuals()
 
 	self.color = color
 	self.glow = glow
+	local own = damage_types.Get(types[1]).Clips
 	self.clip = clips.Play(
-		"jrpg_projectile",
+		"jrpg_" .. (own and own.Projectile or "projectile"),
 		{
 			position = Vec3(),
 			color = color,
@@ -277,18 +280,21 @@ function META:BuildVisuals()
 	self.debris_emitters = {}
 
 	for i, type_name in ipairs(types) do
-		local properties = effects.GetParticleProperties(
-			damage_types.Get(type_name),
-			{
-				Rate = 90,
-				Playing = true,
-				MaxParticles = 384,
-				Spread = 180,
-				Size = {Keys = {{0, PARTICLE_SIZE}, {1, 0}}},
-				Sparkle = 1,
-				GravityScale = 0,
-			}
-		)
+		local flames = damage_types.Get(type_name).ProjectileEmitter
+		local properties = flames and
+			emitters.Get(flames) or
+			effects.GetParticleProperties(
+				damage_types.Get(type_name),
+				{
+					Rate = 90,
+					Playing = true,
+					MaxParticles = 384,
+					Spread = 180,
+					Size = {Keys = {{0, PARTICLE_SIZE}, {1, 0}}},
+					Sparkle = 1,
+					GravityScale = 0,
+				}
+			)
 		self.emitters[i] = effects.vfx.CreateEmitter("magic_projectile_" .. type_name, properties)
 	end
 
@@ -347,8 +353,11 @@ function META:UpdateVisuals(dt)
 		end
 	end
 
+	-- what it leaves behind shows a few frames late, which would leave a gap behind something this fast
+	local ahead = self.Bounced and position or position + self.velocity * EMITTER_LEAD
+
 	for _, emitter in ipairs(self.emitters) do
-		emitter.transform:SetPosition(position:Copy())
+		emitter.transform:SetPosition(ahead:Copy())
 	end
 
 	for _, emitter in ipairs(self.debris_emitters) do

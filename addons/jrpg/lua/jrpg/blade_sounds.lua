@@ -10,6 +10,7 @@ blade_sounds.Recipes = {}
 blade_sounds.Paths = {}
 local ready = {}
 local last = {}
+
 local function add(name, variants, seconds, make)
 	blade_sounds.Recipes[name] = {Variants = variants, Seconds = seconds, Make = make}
 end
@@ -637,6 +638,95 @@ add(
 		}
 		s:Reverb{T60 = {1.3, 1.4, 0.6}, Predelay = 0.02, Scale = 2.5, Gain = -15}
 		return s:Finish{Drive = 2.2, HighPass = 24, Fade = 0.4}
+	end
+)
+
+-- fire: a low soft roar with things that snap in it, over the dry sound of the blade
+add(
+	"fire_swing",
+	4,
+	1.2,
+	function(s)
+		local side = s:Random(-1, 1) > 0 and 0.4 or -0.4
+		s:Whoosh{
+			Time = 0.75,
+			From = 90,
+			Through = s:Random(300, 420),
+			To = 110,
+			Q = 0.7,
+			Sharpness = 1.1,
+			Peak = 0.3,
+			Flutter = 0.8,
+			Pan = {-side, side},
+		}
+		s:Whoosh{
+			At = 0.03,
+			Time = 0.5,
+			From = 500,
+			Through = s:Random(1300, 1900),
+			To = 400,
+			Q = 0.6,
+			Peak = 0.25,
+			Flutter = 0.9,
+			Gain = -11,
+		}
+		s:Crackle{
+			At = 0.1,
+			Time = 0.7,
+			Count = 26,
+			Early = 1.4,
+			Low = 900,
+			High = 5000,
+			Length = {0.4, 4},
+			Gain = -14,
+		}
+		s:Reverb{T60 = {0.4, 0.4, 0.2}, Gain = -20}
+		return s:Finish{Drive = 1.3}
+	end
+)
+
+add(
+	"fire_hit",
+	4,
+	1.9,
+	function(s)
+		s:Thump{From = 120, To = 42, Decay = 0.16, Drop = 0.06, Dirt = 0.8}
+		s:Whoosh{
+			Time = 1,
+			From = 260,
+			Through = s:Random(380, 560),
+			To = 90,
+			Q = 0.6,
+			Sharpness = 1.1,
+			Peak = 0.12,
+			Flutter = 0.85,
+			Gain = -2,
+		}
+		-- what it touches sizzles
+		s:Whoosh{
+			At = 0.05,
+			Time = 1.2,
+			From = 3500,
+			Through = s:Random(5200, 6800),
+			To = 4200,
+			Q = 0.7,
+			Sharpness = 1.6,
+			Peak = 0.15,
+			Flutter = 0.6,
+			Gain = -17,
+		}
+		s:Crackle{
+			At = 0.05,
+			Time = 1.3,
+			Count = 70,
+			Early = 1.7,
+			Low = 1200,
+			High = 7000,
+			Length = {0.3, 4},
+			Gain = -11,
+		}
+		s:Reverb{T60 = {0.6, 0.5, 0.25}, Gain = -18}
+		return s:Finish{Drive = 1.5}
 	end
 )
 

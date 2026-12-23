@@ -1,0 +1,28 @@
+return {
+	InheritVelocity = 0.5,
+	Collision = "none",
+	Color = {
+		Keys = {
+			{0, {0.09, 0.08, 0.08, 0}},
+			{0.2, {0.09, 0.08, 0.08, 0.22}},
+			{1, {0.13, 0.13, 0.14, 0}},
+		},
+	},
+	Drag = {1, 2},
+	FlipbookFps = 12,
+	FlipbookRandomStart = true,
+	Flow = 0.7,
+	GravityScale = {-0.16, -0.08},
+	Lifetime = {0.9, 1.8},
+	Lit = true,
+	MaxParticles = 128,
+	Rate = 0,
+	Shader = "puff",
+	ShaderParams = {FadeStart = 0.2, Sprite = "smoke"},
+	Shape = "sphere",
+	ShapeSize = {0.2, 0.2, 0.2},
+	Size = {Keys = {{0, 0.1}, {1, 0.4}}, MaxKeys = {{0, 0.18}, {1, 0.7}}},
+	Speed = {0.1, 0.6},
+	Spin = {-25, 25},
+	Spread = 180,
+}

@@ -1,0 +1,27 @@
+return {
+	Collision = "scene_depth",
+	Color = {
+		Keys = {
+			{0, {1, 0.8, 0.45, 1}},
+			{0.2, {1, 0.45, 0.1, 1}},
+			{0.7, {0.9, 0.14, 0.02, 1}},
+			{1, {0.35, 0.03, 0.01, 0}},
+		},
+	},
+	Drag = {0.8, 2},
+	Emissive = 420000,
+	Flow = 1.6,
+	FlowScale = 0.8,
+	GravityScale = {0.12, 0.5},
+	Lifetime = {0.6, 1.8},
+	Lit = false,
+	MaxParticles = 512,
+	OnHit = "stick",
+	Rate = 0,
+	Shape = "sphere",
+	ShapeSize = {0.15, 0.15, 0.15},
+	Size = {Keys = {{0, 0.003}, {1, 0.001}}, MaxKeys = {{0, 0.009}, {1, 0.003}}},
+	Sparkle = 0.4,
+	Speed = {0.8, 4.5},
+	Spread = 180,
+}

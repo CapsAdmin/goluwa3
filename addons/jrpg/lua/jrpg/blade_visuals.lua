@@ -26,6 +26,10 @@ local GLOW_CHARGE = 0.3
 local GLOW_RISE = 14
 local GLOW_FALL = 3.5
 local TWO_PI = math.pi * 2
+-- how hard the element on a blade burns
+local HEAT_IDLE = 0.4
+local HEAT_MOVE = 1
+local HEAT_CHARGE = 2
 -- what a blade without an element leaves in the air is steel with a trace of the color of its weapon
 local STEEL = Color(0.8, 0.88, 1, 1)
 local TRACE = 0.3
@@ -59,11 +63,23 @@ function BladeVisuals:UpdateColor()
 	local look = self.look
 	look.Color = STEEL:GetLerped(TRACE, script.TrailColor)
 	look.EndColor = STEEL:GetLerped(TRACE, script.TrailEndColor)
+	look.Trail = "blade_trail"
+	look.SwingSound = nil
+	self:EndElement()
+	self.element_clip = nil
 	local energy_color = script.TrailColor
 
 	if #attributes > 0 then
+		local definition = damage_types.Get(attributes[1])
 		look.Color = damage_types.MixColor(attributes)
-		look.EndColor = damage_types.Get(attributes[1]).EndColor or look.Color
+		look.EndColor = definition.EndColor or look.Color
+		look.SwingSound = definition.SwingSound
+
+		if definition.Clips then
+			look.Trail = definition.Clips.Trail
+			self.element_clip = definition.Clips.Blade
+		end
+
 		energy_color = look.Color
 	end
 
@@ -176,6 +192,15 @@ function BladeVisuals:UpdateTrail(holder, swing)
 				0.4 + 0.2 * math.min(swing.Damage or 1, 2),
 				math.randomf(0.94, 1.08)
 			)
+
+			if self.look.SwingSound then
+				blade_sounds.Play(
+					self.look.SwingSound,
+					self.tip,
+					0.3 + 0.2 * math.min(swing.Damage or 1, 2),
+					math.randomf(0.9, 1.1)
+				)
+			end
 		end
 	end
 
@@ -186,7 +211,7 @@ function BladeVisuals:UpdateTrail(holder, swing)
 	if not self.trail then
 		local look = self.look
 		self.trail = clips.Play(
-			"jrpg_blade_trail",
+			"jrpg_" .. look.Trail,
 			{
 				color = look.Color,
 				color_end = look.EndColor,
@@ -209,6 +234,40 @@ end
 function BladeVisuals:EndTrail()
 	self.trail:End(TRAIL_RELEASE)
 	self.trail = nil
+end
+
+-- what the element does along the blade for as long as it is drawn
+function BladeVisuals:UpdateElement(dt, heat, swinging)
+	if not self.element_clip then return end
+
+	if not heat then return self:EndElement() end
+
+	if not self.element then
+		self.element = clips.Play(
+			"jrpg_" .. self.element_clip,
+			{
+				base = self.base,
+				tip = self.tip,
+				center = self.center,
+				position = self.tip,
+				color = self.look.Color,
+				heat = heat,
+				wind = 0,
+			}
+		)
+	end
+
+	local params = self.element.params
+	params.heat = heat
+	-- what winds around the blade would be drawn out into straight lines by a swing
+	params.wind = math.clamp(params.wind + (swinging and -dt * 12 or dt * 2), 0, 1)
+end
+
+function BladeVisuals:EndElement()
+	if not self.element then return end
+
+	self.element:Stop()
+	self.element = nil
 end
 
 function BladeVisuals:Update(dt, holder, name, phase, rewinding)
@@ -237,6 +296,11 @@ function BladeVisuals:Update(dt, holder, name, phase, rewinding)
 	self:UpdateEdge(dt, held and name ~= nil)
 	self:UpdateEffects(holder, name, phase, rewinding)
 	self:UpdateTrail(holder, swing)
+	self:UpdateElement(
+		dt,
+		drawn and (self.charge and HEAT_CHARGE or name and HEAT_MOVE or HEAT_IDLE) or nil,
+		name ~= nil
+	)
 	self:UpdateGlow(
 		dt,
 		self.charge and
@@ -253,6 +317,8 @@ end
 
 function BladeVisuals:Remove()
 	if self.trail then self.trail:Stop() end
+
+	self:EndElement()
 
 	if self.charge then self.charge:Stop() end
 end

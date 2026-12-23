@@ -5,12 +5,21 @@ return {
 	EndColor = {0.8, 0.12, 0.02, 1},
 	Apply = {{Remove = "frozen"}, {Add = "fire", Divisor = 100}},
 	Adjectives = {"hot", "molten", "burning", "flaming", "scorching"},
+	-- the clips it plays instead of those every element has
+	Clips = {
+		Blade = "fire_blade",
+		Impact = "fire_impact",
+		Projectile = "fire_projectile",
+		Trail = "fire_trail",
+	},
 	Flicker = 0,
 	Glow = 1.3,
-	HitSounds = {"ambient/fire/mtov_flame2.wav", "ambient/fire/ignite.wav"},
+	HitSounds = {},
 	Light = 1.5,
 	Names = {"fire", "flames", "embers"},
-	Overlay = "status_fire",
+	Overlay = "heated",
+	ProjectileEmitter = "fire_projectile",
+	SwingSound = "fire_swing",
 	Particles = {
 		Drag = 2,
 		GravityScale = -0.6,

@@ -6,6 +6,7 @@ local system = import("goluwa/system.lua")
 local timer = import("goluwa/timer.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
+local Matrix44 = import("goluwa/structs/matrix44.lua")
 local damage_types = import("lua/jrpg/damage_types.lua")
 local status_effects = import("lua/jrpg/status_effects.lua")
 local actors = import("lua/actors.lua")
@@ -105,9 +106,12 @@ local sounds = import("lua/sounds.lua")
 local StatusEffects = import("lua/components/status_effects.lua")
 local Health = import("lua/components/health.lua")
 local Rpg = import("lua/components/rpg.lua")
+local biped = import("lua/biped.lua")
 local WHITE = Color(1, 1, 1, 1)
+local UP = Vec3(0, 1, 0)
 local effect_exposure = import("lua/jrpg/effect_exposure.lua")
 local blade_effects = import("lua/jrpg/blade_effects.lua")
+import("lua/jrpg/fire_tendrils.lua")
 
 for category, amount in pairs(effect_exposure) do
 	vfx.SetExposureCompensation(category, amount)
@@ -467,6 +471,17 @@ clips.RegisterScript(
 		end,
 	}
 )
+clips.RegisterScript(
+	"fire_burst_tendrils",
+	{
+		Event = function(p)
+			clips.Play(
+				"jrpg_fire_tendrils",
+				{position = p.position, burst = p.burst, reach = 2.5 + 2 * p.strength}
+			)
+		end,
+	}
+)
 
 do
 	local files = data_files.New(
@@ -474,7 +489,18 @@ do
 		{"Duration", "Loop", "Follow", "Tracks", "Events", "Layers", "Type", "Preview"}
 	)
 	effects.ClipFiles = files
-	effects.ClipNames = {"orb", "projectile", "impact", "magic_circle"}
+	effects.ClipNames = {
+		"orb",
+		"projectile",
+		"impact",
+		"magic_circle",
+		"fire_blade",
+		"fire_trail",
+		"fire_impact",
+		"fire_projectile",
+		"fire_tendrils",
+		"fire_lick",
+	}
 
 	for _, name in ipairs(blade_effects.Names) do
 		effects.ClipNames[#effects.ClipNames + 1] = "blade_" .. name
@@ -515,6 +541,25 @@ function effects.ShowImpact(position, normal, type_name, strength, cut, directio
 			sounds.PlayRandom(SLASH_SOUNDS, position, 0.6, math.randomf(0.85, 1.15))
 			return
 		end
+	end
+
+	if definition.Clips then
+		strength = math.clamp(strength or 1, 0.3, 2)
+		clips.Play(
+			"jrpg_" .. definition.Clips.Impact,
+			{
+				position = position:Copy(),
+				normal = normal,
+				up = UP,
+				burst = (normal + UP):GetNormalized(),
+				direction = direction,
+				color = definition.Color,
+				strength = strength,
+				volume = 0.5 + 0.3 * strength,
+				lumen = 30 * strength * definition.Light,
+			}
+		)
+		return
 	end
 
 	local cut_scale = math.clamp((damage or SLASH_DAMAGE) / SLASH_DAMAGE, SLASH_MIN_SCALE, SLASH_MAX_SCALE)
@@ -578,7 +623,10 @@ do
 		effects.PlayOverlay(
 			entity,
 			"hit_flash",
-			{Duration = FLASH_TIME, ColorA = definition.Physical and WHITE or definition.Color}
+			{
+				Duration = FLASH_TIME,
+				ColorA = definition.Physical and WHITE or definition.Color,
+			}
 		)
 	end
 end
@@ -847,6 +895,42 @@ do
 	local SPAWN_RATE = 70
 	local EMITTER_BUDGET = 16
 	local emitter_count = 0
+	local LIMBS = {
+		{"head", "neck", 0.07},
+		{"back", "chest", 0.13},
+		{"chest", "body", 0.13},
+		{"forearm_r", "upperarm_r", 0.05},
+		{"hand_r", "forearm_r", 0.04},
+		{"forearm_l", "upperarm_l", 0.05},
+		{"hand_l", "forearm_l", 0.04},
+		{"calf_r", "thigh_r", 0.07},
+		{"foot_r", "calf_r", 0.05},
+		{"calf_l", "thigh_l", 0.07},
+		{"foot_l", "calf_l", 0.05},
+	}
+	local from_matrix, to_matrix = Matrix44(), Matrix44()
+
+	-- somewhere on the outside of a random limb, or around the center of what has none
+	local function get_body_point(entity, center)
+		local parts = entity.ragdoll and entity.ragdoll.parts
+
+		if parts and parts[1] then return table.random(parts).body:GetPosition() end
+
+		local rig = entity.animator and entity.animator:GetRig()
+		local angle = math.random() * math.pi * 2
+
+		if not rig or not biped.HasBone(rig, "calf_r") then
+			return center + Vec3(math.cos(angle) * 0.2, math.randomf(-0.3, 0.3), math.sin(angle) * 0.2)
+		end
+
+		local limb = LIMBS[math.random(#LIMBS)]
+		local from = Vec3(biped.GetBone(rig, limb[1], from_matrix):GetTranslation())
+		local to = Vec3(biped.GetBone(rig, limb[2], to_matrix):GetTranslation())
+		local point = from:GetLerped(math.random(), to)
+		point.x = point.x + math.cos(angle) * limb[3]
+		point.z = point.z + math.sin(angle) * limb[3]
+		return entity.transform:GetWorldMatrix():TransformVector(point)
+	end
 
 	local function release_status_overlays(state)
 		for _, handle in ipairs(state.handles) do
@@ -948,6 +1032,53 @@ do
 			end,
 		},
 	}
+	layers[#layers + 1] = {
+		When = "body_emitters",
+		Setup = function(p, state)
+			state.emitters = {}
+			state.carry = {}
+			state.last = p.position:Copy()
+			state.velocity = Vec3()
+
+			for i, entry in ipairs(p.body_emitters) do
+				if entry.Emitter then
+					state.emitters[i] = vfx.CreateEmitter("jrpg_status_" .. entry.Emitter, emitters.Get(entry.Emitter))
+				end
+
+				state.carry[i] = math.random()
+			end
+		end,
+		-- an emitter takes one burst a frame, so what a frame asks for comes from one place on the body
+		Update = function(p, v, state, dt)
+			local amount = math.min(p.amount, 1)
+
+			if dt > 0 then
+				state.velocity = state.velocity:GetLerped(math.min(dt * 20, 1), (p.position - state.last) / dt)
+				state.last = p.position:Copy()
+			end
+
+			for i, entry in ipairs(p.body_emitters) do
+				local carry = state.carry[i] + entry.Rate * (0.55 + 0.45 * amount) * dt
+				local count = math.floor(carry)
+				state.carry[i] = carry - count
+
+				if count > 0 then
+					local point = get_body_point(p.entity, p.position)
+
+					if entry.Clip then
+						clips.Play("jrpg_" .. entry.Clip, {position = point, burst = UP, reach = entry.Reach})
+					else
+						state.emitters[i].particle_emitter_gpu:BurstAt(count, point, UP, state.velocity)
+					end
+				end
+			end
+		end,
+		Remove = function(p, state)
+			for _, emitter in pairs(state.emitters) do
+				vfx.StopEmitter(emitter, 2)
+			end
+		end,
+	}
 
 	for i = 1, 3 do
 		layers[#layers + 1] = {
@@ -1018,6 +1149,7 @@ do
 							color = definition.Color,
 							amount = amount,
 							particles = definition.Particles,
+							body_emitters = definition.BodyEmitters,
 							orbit = definition.Orbit,
 							position = Vec3(),
 						}
