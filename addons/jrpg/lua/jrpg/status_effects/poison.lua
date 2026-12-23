@@ -1,7 +1,7 @@
 return {
 	Name = "poison",
 	Label = "PSN",
-	Color = {0.35, 1, 0.3, 1},
+	Color = {0.35, 1, 0.08, 1},
 	Think = {
 		Attributes = {"poison"},
 		Damage = {Base = 1, PerAmount = 4},
@@ -12,13 +12,11 @@ return {
 	Max = 1,
 	Negative = true,
 	Overlay = "status_poison",
-	Particles = {
-		Drag = 3,
-		Emissive = 150000,
-		GravityScale = -0.1,
-		Lifetime = {0.8, 1.6},
-		Size = {Keys = {{0, 0.03}, {1, 0.07}}},
-		Speed = {0.05, 0.25},
+	-- what comes off all over the body, Rate a second at full strength
+	BodyEmitters = {
+		{Emitter = "goo_body_drip", Rate = 34},
+		{Emitter = "goo_body_bubbles", Rate = 26},
+		{Emitter = "goo_body_fumes", Rate = 10},
 	},
 	Rate = 1,
 }

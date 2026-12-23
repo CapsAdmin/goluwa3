@@ -816,6 +816,124 @@ add(
 	end
 )
 
+-- poison: acid. Something thick that slaps and bubbles, under the hiss of what it eats
+add(
+	"poison_swing",
+	4,
+	1.3,
+	function(s)
+		local side = s:Random(-1, 1) > 0 and 0.4 or -0.4
+		s:Whoosh{
+			Time = 0.5,
+			From = 160,
+			Through = s:Random(520, 760),
+			To = 200,
+			Q = 1.4,
+			Sharpness = 1.4,
+			Peak = 0.35,
+			Flutter = 0.95,
+			Pan = {-side, side},
+		}
+		s:Bubbles{
+			At = 0.06,
+			Time = 0.55,
+			Count = 22,
+			Early = 1.2,
+			Low = 260,
+			High = 1500,
+			Gain = -7,
+		}
+		s:Whoosh{
+			At = 0.05,
+			Time = 0.85,
+			From = 5200,
+			Through = s:Random(6500, 8000),
+			To = 4600,
+			Q = 0.7,
+			Sharpness = 1.1,
+			Peak = 0.25,
+			Flutter = 0.7,
+			Gain = -11,
+		}
+		s:Reverb{T60 = {0.3, 0.4, 0.3}, Gain = -21}
+		return s:Finish{Drive = 1.2}
+	end
+)
+
+add(
+	"poison_hit",
+	4,
+	2.4,
+	function(s)
+		-- the slap
+		s:Thump{
+			From = s:Random(190, 240),
+			To = 62,
+			Drop = 0.035,
+			Decay = 0.075,
+			Dirt = 0.9,
+			Drive = 2.4,
+			Gain = -1,
+		}
+		s:Crackle{
+			Time = 0.07,
+			Count = 40,
+			Early = 1.4,
+			Low = 350,
+			High = 2600,
+			Length = {2, 11},
+			Q = 2.2,
+			Gain = 1,
+		}
+		-- what it threw up landing
+		s:Crackle{
+			At = 0.14,
+			Time = 0.6,
+			Count = 26,
+			Early = 1.2,
+			Low = 500,
+			High = 2400,
+			Length = {2, 9},
+			Q = 2.6,
+			Gain = -9,
+		}
+		s:Bubbles{
+			At = 0.04,
+			Time = 1.2,
+			Count = 38,
+			Early = 1.5,
+			Low = 170,
+			High = 1300,
+			Gain = -6,
+		}
+		-- it eats
+		s:Whoosh{
+			At = 0.03,
+			Time = 1.9,
+			From = 7500,
+			Through = s:Random(6000, 7200),
+			To = 4200,
+			Q = 0.6,
+			Sharpness = 0.9,
+			Peak = 0.1,
+			Flutter = 0.55,
+			Gain = -5,
+		}
+		s:Crackle{
+			At = 0.08,
+			Time = 1.6,
+			Count = 420,
+			Early = 1.5,
+			Low = 3500,
+			High = 12000,
+			Length = {0.15, 1.2},
+			Gain = -10,
+		}
+		s:Reverb{T60 = {0.45, 0.5, 0.35}, Gain = -19}
+		return s:Finish{Drive = 1.4, Fade = 0.3}
+	end
+)
+
 add(
 	"draw",
 	3,

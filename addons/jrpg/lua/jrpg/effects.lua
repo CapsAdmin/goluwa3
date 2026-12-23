@@ -113,6 +113,7 @@ local effect_exposure = import("lua/jrpg/effect_exposure.lua")
 local blade_effects = import("lua/jrpg/blade_effects.lua")
 import("lua/jrpg/fire_tendrils.lua")
 import("lua/jrpg/ice_crystals.lua")
+import("lua/jrpg/goo_strands.lua")
 
 for category, amount in pairs(effect_exposure) do
 	vfx.SetExposureCompensation(category, amount)
@@ -508,6 +509,13 @@ do
 		"ice_slash",
 		"ice_tail_break",
 		"ice_projectile",
+		"poison_blade",
+		"poison_trail",
+		"poison_impact",
+		"poison_slash",
+		"poison_cut",
+		"poison_strands",
+		"poison_projectile",
 	}
 
 	for _, name in ipairs(blade_effects.Names) do

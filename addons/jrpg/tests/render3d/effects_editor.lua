@@ -81,7 +81,7 @@ T.Test3D("the effects editor loads, edits, undoes and checks every effect defini
 	shader_row.OnChange(nil, "snow")
 	T(session.Data.ShaderParams.Sway)["=="](0.35)
 	T(#effects_editor.GetProblems(session))["=="](0)
-	effects_editor.Load(session, "status effects", "poison")
+	effects_editor.Load(session, "status effects", "decay")
 	session.Data.Particles.Shader = "snow"
 	session.Data.Particles.ShaderParams = {Sway = 0.2}
 	T(find_text(effects_editor.BuildItems(session, handlers), "Sway").Max)["=="](3)
