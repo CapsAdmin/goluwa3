@@ -159,7 +159,6 @@ local ROLL_MIN = 0.5
 local ROLL_DECAY = 0.6
 local ROLL_EXIT = 0.25
 local ROLL_FLOOR = 0.3
-local DRIVE_MAX_SPEED = 25
 local HANG_RISE_SPEED = 1
 local HANG_HOLD = 0.9
 
@@ -203,6 +202,8 @@ function META:Lunge(direction, distance, delay, duration)
 		elapsed = 0,
 	}
 end
+
+META.DRIVE_MAX_SPEED = 25
 
 function META:Drive(position, vertical)
 	self.drive_target:CopyFrom(position)
@@ -1397,9 +1398,9 @@ do
 					local dx, dz = (drive.x - position.x) / dt, (drive.z - position.z) / dt
 					local speed = math.sqrt(dx * dx + dz * dz)
 
-					if speed > DRIVE_MAX_SPEED then
-						dx, dz = dx / speed * DRIVE_MAX_SPEED, dz / speed * DRIVE_MAX_SPEED
-						speed = DRIVE_MAX_SPEED
+					if speed > META.DRIVE_MAX_SPEED then
+						dx, dz = dx / speed * META.DRIVE_MAX_SPEED, dz / speed * META.DRIVE_MAX_SPEED
+						speed = META.DRIVE_MAX_SPEED
 					end
 
 					x, z = dx, dz
@@ -1407,7 +1408,7 @@ do
 					driven = true
 
 					if self.drive_vertical then
-						local dy = math.clamp((drive.y - position.y) / dt, -DRIVE_MAX_SPEED, DRIVE_MAX_SPEED)
+						local dy = math.clamp((drive.y - position.y) / dt, -META.DRIVE_MAX_SPEED, META.DRIVE_MAX_SPEED)
 
 						if dy > 0 or not grounded then
 							y = dy
@@ -1512,8 +1513,8 @@ do
 			local velocity = (target - position) / dt
 			local speed = velocity:GetLength()
 
-			if speed > DRIVE_MAX_SPEED then
-				velocity = velocity / speed * DRIVE_MAX_SPEED
+			if speed > META.DRIVE_MAX_SPEED then
+				velocity = velocity / speed * META.DRIVE_MAX_SPEED
 			end
 
 			body:SetVelocity(velocity)

@@ -180,7 +180,9 @@ do
 			local position = owner.rigid_body:GetPosition()
 			local dx, dz = position.x - self.drive_x, position.z - self.drive_z
 			local speed = math.sqrt(dx * dx + dz * dz) / dt
-			local blocked = self.drive_speed > WALL_MIN_SPEED and speed < self.drive_speed * WALL_RATIO
+			-- what a hit held still has further to go than it can move in a tick
+			local wanted = math.min(self.drive_speed, owner.character_movement.DRIVE_MAX_SPEED)
+			local blocked = wanted > WALL_MIN_SPEED and speed < wanted * WALL_RATIO
 			self.wall_ticks = blocked and self.wall_ticks + 1 or 0
 
 			if self.wall_ticks >= WALL_TICKS then
