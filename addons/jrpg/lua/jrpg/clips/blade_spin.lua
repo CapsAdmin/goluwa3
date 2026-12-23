@@ -2,6 +2,8 @@ return {
 	Duration = 0.7,
 	Events = {
 		{0, Sound = {Name = "spin"}, At = "center"},
+		{0.17, Sound = {Name = "spin", Volume = 1.15, Pitch = 1.1}, At = "center"},
+		{0.34, Sound = {Name = "spin", Volume = 1.3, Pitch = 1.2}, At = "center"},
 		{0, Emitter = "blade_dust", At = "ground", Count = 10, Direction = "up"},
 		{
 			0,

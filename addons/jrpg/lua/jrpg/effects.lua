@@ -21,14 +21,14 @@ end
 
 local fire_impact = new_event(
 	"jrpg_impact",
-	function(position, normal, type_name, strength, cut, direction, damage, color)
-		effects.ShowImpact(position, normal, type_name, strength, cut, direction, damage, color)
+	function(position, normal, type_name, strength, cut, direction, damage, color, pitch)
+		effects.ShowImpact(position, normal, type_name, strength, cut, direction, damage, color, pitch)
 	end,
 	enabled
 )
 
--- color is that of the blade when it was one
-function effects.Impact(position, normal, type_name, strength, cut, direction, damage, color)
+-- color and pitch are those of the blade when it was one
+function effects.Impact(position, normal, type_name, strength, cut, direction, damage, color, pitch)
 	fire_impact(
 		position,
 		normal,
@@ -37,7 +37,8 @@ function effects.Impact(position, normal, type_name, strength, cut, direction, d
 		cut or false,
 		direction or normal,
 		damage or false,
-		color or false
+		color or false,
+		pitch or 1
 	)
 end
 
@@ -674,7 +675,7 @@ local HEAVY = 1.5
 local RIGHT = Vec3(1, 0, 0)
 local FORWARD = Vec3(0, 0, 1)
 
-function effects.ShowImpact(position, normal, type_name, strength, cut, direction, damage, color)
+function effects.ShowImpact(position, normal, type_name, strength, cut, direction, damage, color, pitch)
 	local definition = damage_types.Get(type_name)
 
 	if cut and color then
@@ -686,13 +687,11 @@ function effects.ShowImpact(position, normal, type_name, strength, cut, directio
 			definition.Physical and color or definition.Color,
 			math.clamp(strength, 0.3, 2.5),
 			definition.Clips and definition.Clips.Cut,
-			definition.SteelVolume
+			definition.SteelVolume,
+			pitch
 		)
 
-		if definition.Physical then
-			sounds.PlayRandom(SLASH_SOUNDS, position, sounds.SPLToVolume(98), math.randomf(0.85, 1.15))
-			return
-		end
+		if definition.Physical then return end
 	end
 
 	if definition.Clips then

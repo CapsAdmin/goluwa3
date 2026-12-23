@@ -29,6 +29,8 @@ META:GetSet("Parry", 0.18)
 META:EndStorable()
 local BUTTON = usercmd.BUTTON
 local DASH_SPEED = 3
+-- how much of what tells the swings of the weapons apart is heard in their hits
+local HIT_PITCH = 0.65
 local VAULT_REACH = 3.5
 local STICK = 0.5
 local GUARD_ANGLE = 0.35
@@ -243,7 +245,8 @@ function META:Hit(hit, forward)
 		"slash",
 		weapon.Attributes,
 		nil,
-		self.TrailColor
+		self.TrailColor,
+		self.SwingPitch ^ HIT_PITCH
 	)
 
 	local blocked, landed = false, false
@@ -438,7 +441,8 @@ function META:OnMoveCanceled(move, wall_hit)
 			weapon.Attributes,
 			wall_hit.Damage,
 			self.Damage * wall_hit.Damage * weapon:GetDamageScale(),
-			self.TrailColor
+			self.TrailColor,
+			self.SwingPitch ^ HIT_PITCH
 		)
 	end
 
