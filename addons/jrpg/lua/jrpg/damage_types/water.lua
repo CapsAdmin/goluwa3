@@ -16,6 +16,7 @@ return {
 		Slash = "water_slash",
 		Trail = "water_trail",
 	},
+	Flight = {Bow = 0.34, Lift = 0.45, Rush = 0.3, Speed = 34, Swirl = 0.2, Turns = 0.1},
 	Flicker = 0,
 	Glow = 1,
 	HitSounds = {},

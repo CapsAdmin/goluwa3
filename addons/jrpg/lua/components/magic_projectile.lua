@@ -2,52 +2,39 @@ local objects = import("goluwa/objects/objects.lua")
 local network = import("goluwa/network/network.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
-local Color = import("goluwa/structs/color.lua")
 local SphereShape = import("goluwa/physics/shapes/sphere.lua")
 local damage = import("lua/damage.lua")
 local damage_types = import("lua/jrpg/damage_types.lua")
-local emitters = import("lua/emitters.lua")
+local magic_flight = import("lua/jrpg/magic_flight.lua")
 local actors = import("lua/actors.lua")
 local effects = import("lua/jrpg/effects.lua")
-local clips = import("goluwa/render3d/animation/clips.lua")
+local magic_visuals = effects.Visual and import("lua/jrpg/magic_visuals.lua")
 local META = objects.CreateTemplate("magic_projectile")
 META.Network = {
 	Types = {"string", 1, "reliable"},
 	Damage = {"number", 1, "reliable"},
-	Bounced = {"boolean", 1, "reliable"},
 }
 META:GetSet("Types", "generic")
 META:GetSet("Damage", 30)
-META:GetSet("Speed", 11)
-META:GetSet("LifeTime", 6)
-META:GetSet("Radius", 0.12)
-META:GetSet("Bounced", false)
+-- how much longer than its way it flies on when it met nothing
+META:GetSet("LifeTime", 0.5)
 local CASTER_GRACE = 0.35
-local EMITTER_LEAD = 0.06
-local FADE_TIME = 3
-local BOUNCE_GRAVITY = 0.6
-local BOUNCE_RESTITUTION = 0.65
-local BOUNCE_MIN_SPEED = 1
-local STEER_START = 0.15
-local STEER_RATE = 7
-local TRAIL_POINTS = 20
-local LENS_SCALE = 0.5
-local TRAIL_RADIUS = 0.012
-local PARTICLE_SIZE = 0.01
 local PROJECTILE_GROUP = 0x4000
+local UP = Vec3(0, 1, 0)
+-- the way the hand went when nothing says so
+local HAND = {x = 0.5, y = 0.7}
 
 function META:Initialize()
 	self.time = 0
+	self.over = 0
 	self.velocity = Vec3()
-	self.fade_time = 0
 	self.pending_hit = nil
-	self.step_velocity = Vec3()
 	self.type_list = {}
 	self:AddGlobalEvent("Update")
 	self:AddGlobalEvent("PhysicsUpdate")
 end
 
-function META.Cast(position, caster, direction, target, target_point, types, amount)
+function META.Cast(position, caster, direction, target, target_point, types, amount, hand)
 	local projectile = Entity.New{
 		Name = "magic_projectile",
 		transform = {Position = position},
@@ -56,12 +43,7 @@ function META.Cast(position, caster, direction, target, target_point, types, amo
 			Mass = 0.05,
 			AutomaticMass = false,
 			GravityScale = 0,
-			Restitution = 1,
-			RestitutionCombineMode = "max",
-			Friction = 0.6,
-			RollingFriction = 0.3,
-			AngularDamping = 2,
-			LinearDamping = 0.2,
+			LinearDamping = 0,
 			CCD = true,
 			CanSleep = false,
 			CollisionGroup = PROJECTILE_GROUP,
@@ -70,17 +52,33 @@ function META.Cast(position, caster, direction, target, target_point, types, amo
 		magic_projectile = {Types = types, Damage = amount},
 		network = SERVER and {} or nil,
 	}
-	projectile.magic_projectile:Launch(caster, direction, target, target_point)
+	projectile.magic_projectile:Launch(caster, direction, target, target_point, hand)
 	return projectile
 end
 
-function META:Launch(caster, direction, target, target_point)
+function META:Launch(caster, direction, target, target_point, hand)
 	self.caster = caster
 	self.target = target
 	self.target_point = target_point
-	local side = Vec3(math.randomf(-1, 1), math.randomf(0.2, 1), math.randomf(-1, 1))
-	self.velocity = (direction + side * 0.45):GetNormalized() * self.Speed
-	self.Owner.rigid_body:SetVelocity(self.velocity)
+	local position = self.Owner.transform:GetPosition():Copy()
+	local flight = damage_types.Get(self:GetTypeList()[1]).Flight
+	self.target_point = self:GetTargetPoint() or position + direction * flight.Speed
+
+	if target == caster then
+		self.flight = magic_flight.NewLoop(flight, position, self.target_point, direction)
+	else
+		self.flight = magic_flight.New(
+			flight,
+			position,
+			self.target_point,
+			hand or HAND,
+			function(from, to)
+				return damage.Sweep(from, to - from, caster) == nil
+			end
+		)
+	end
+
+	self.velocity = direction * flight.Speed
 end
 
 function META:GetTypeList()
@@ -100,7 +98,7 @@ function META:GetTargetPoint()
 	local target = self.target
 
 	if target and target:IsValid() and not (target.health and target.health:IsDead()) then
-		return actors.GetCenter(target)
+		self.target_point = actors.GetCenter(target)
 	end
 
 	return self.target_point
@@ -138,263 +136,91 @@ function META:Explode(position, normal, victim, part)
 	end
 
 	for _, type_name in ipairs(types) do
-		effects.Impact(position, normal, type_name, victim and 1.2 or 0.8, nil, direction)
+		effects.Impact(position, normal, type_name, victim and 1.2 or 0.9, nil, direction)
 	end
 
+	self.end_position = position
 	self.Owner:Remove()
 end
 
-function META:OnPhysicsUpdate()
-	self.step_velocity = self.Owner.rigid_body:GetVelocity():Copy()
-end
+function META:OnPhysicsUpdate(dt)
+	if not self.flight or self.pending_hit then return end
 
-function META:OnCollisionEnter(other, info)
-	if not network.HasAuthority() or other == self.caster and self.time < CASTER_GRACE then
-		return
-	end
-
-	local victim = damage.GetVictim(other)
-
-	if
-		not self.Bounced and
-		victim.health and
-		victim ~= self.caster and
-		not victim.health:IsDead()
-	then
-		if not self.pending_hit then
-			self.pending_hit = {entity = other, normal = info.normal, velocity = self.step_velocity}
-		end
-
-		return
-	end
-
-	local incoming = self.step_velocity
-	local normal = info.normal
-
-	if incoming:GetDot(normal) > 0 then normal = normal * -1 end
-
-	local into = incoming:GetDot(normal)
-	local outward = math.max(-into * BOUNCE_RESTITUTION, BOUNCE_MIN_SPEED)
-	self.Owner.rigid_body:SetVelocity(incoming - normal * into + normal * outward)
-
-	if not self.Bounced and not self.pending_hit then
-		self.pending_hit = {
-			entity = other,
-			body = info.other_body or other.rigid_body,
-			normal = normal,
-			velocity = incoming,
-		}
-	end
-end
-
-function META:ResolveHit(hit)
 	local body = self.Owner.rigid_body
-	local position = body:GetPosition()
-	local victim, part = damage.GetVictim(hit.entity)
-	self.velocity = hit.velocity
+	local next_position = self.flight:Step(dt, self:GetTargetPoint())
 
-	if victim.health and victim ~= self.caster and not victim.health:IsDead() then
-		if hit.entity.ragdoll_part then part = hit.entity.ragdoll_part.Group end
-
-		self:Explode(position, hit.normal, victim, part)
-		return
-	end
-
-	if hit.body and hit.body:IsDynamic() then
-		hit.body:ApplyImpulse(hit.velocity:GetNormalized() * 3, position)
-	end
-
-	local direction = self:GetBurstDirection(hit.velocity, hit.normal)
-	body:SetGravityScale(BOUNCE_GRAVITY)
-	self:SetBounced(true)
-
-	for _, type_name in ipairs(self:GetTypeList()) do
-		effects.Impact(position, hit.normal, type_name, 0.8, nil, direction)
-	end
-end
-
-function META:Simulate(dt)
-	local body = self.Owner.rigid_body
-
-	if self.pending_hit then
-		local hit = self.pending_hit
-		self.pending_hit = nil
-		self:ResolveHit(hit)
-		return
-	end
-
-	if self.Bounced then
-		if self.fade_time >= FADE_TIME then self.Owner:Remove() end
-
-		return
-	end
-
-	local position = body:GetPosition()
-	local target_point = self:GetTargetPoint()
-
-	if target_point and self.time > STEER_START then
-		local to_target = target_point - position
-		local distance = to_target:GetLength()
-
-		if distance > 1e-3 then
-			local desired = to_target / distance * self.Speed
-			local steer = math.min((self.time - STEER_START) * STEER_RATE * dt, 1)
-			self.velocity = self.velocity + (desired - self.velocity) * steer
-		end
+	if next_position then
+		self.velocity = (next_position - body:GetPosition()) / dt
+	else
+		self.over = self.over + dt
 	end
 
 	body:SetVelocity(self.velocity)
-
-	if self.time > self.LifeTime then
-		self:Explode(position, self.velocity:GetNormalized() * -1)
-	end
 end
 
-function META:BuildVisuals()
-	local types = self:GetTypeList()
-	local color = damage_types.MixColor(types)
-	local glow = 1
-
-	for _, type_name in ipairs(types) do
-		glow = math.max(glow, damage_types.Get(type_name).Glow)
+function META:OnCollisionEnter(other, info)
+	if
+		not network.HasAuthority() or
+		self.pending_hit or
+		other == self.caster and
+		(
+			self.time < CASTER_GRACE or
+			self.target ~= other
+		)
+	then
+		return
 	end
 
-	self.color = color
-	self.glow = glow
-	local own = damage_types.Get(types[1]).Clips
-	self.clip = clips.Play(
-		"jrpg_" .. (own and own.Projectile or "projectile"),
-		{
-			position = Vec3(),
-			color = color,
-			size = 0,
-			fade = 1,
-			flicker = 1,
-			lens_scale = LENS_SCALE,
-			trail_radius = TRAIL_RADIUS * glow,
-		},
-		true
-	)
-	self.emitters = {}
-	self.emitters_playing = true
-	self.debris_emitters = {}
+	local normal = info.normal
 
-	for i, type_name in ipairs(types) do
-		local flames = damage_types.Get(type_name).ProjectileEmitter
-		local properties = flames and
-			emitters.Get(flames) or
-			effects.GetParticleProperties(
-				damage_types.Get(type_name),
-				{
-					Rate = 90,
-					Playing = true,
-					MaxParticles = 384,
-					Spread = 180,
-					Size = {Keys = {{0, PARTICLE_SIZE}, {1, 0}}},
-					Sparkle = 1,
-					GravityScale = 0,
-				}
-			)
-		self.emitters[i] = effects.vfx.CreateEmitter("magic_projectile_" .. type_name, properties)
-	end
+	if self.velocity:GetDot(normal) > 0 then normal = normal * -1 end
 
-	for _, type_name in ipairs(types) do
-		local debris = damage_types.Get(type_name).Debris
-
-		if debris and debris.Trail then
-			self.debris_emitters[#self.debris_emitters + 1] = effects.CreateDebrisEmitter(type_name, debris.Trail)
-		end
-	end
-
-	self.light = Entity.New{
-		Name = "magic_projectile_light",
-		transform = {},
-		light_point = {
-			Range = 10,
-			OcclusionMap = false,
-			Lumen = 10,
-			Color = Color(color.r, color.g, color.b, 1),
-		},
+	self.pending_hit = {
+		entity = other,
+		body = info.other_body or other.rigid_body,
+		normal = normal,
+		position = self.Owner.rigid_body:GetPosition():Copy(),
 	}
-	self.light:SetTransient(true)
 end
 
-function META:UpdateVisuals(dt)
-	if not self.clip then self:BuildVisuals() end
+function META:ResolveHit(hit)
+	local victim, part = damage.GetVictim(hit.entity)
 
-	local position = self.Owner.transform:GetPosition()
-	local flicker = 1
+	if victim.health and not victim.health:IsDead() then
+		if hit.entity.ragdoll_part then part = hit.entity.ragdoll_part.Group end
 
-	for _, type_name in ipairs(self:GetTypeList()) do
-		if damage_types.Get(type_name).Flicker > 0 then
-			flicker = 0.4 + math.random() * 1.2
-		end
+		return self:Explode(hit.position, hit.normal, victim, part)
 	end
 
-	local fade = 1 - math.min(self.fade_time / FADE_TIME, 1)
-	local appear = math.min(self.time * 6, 1) * fade
-	local size = 0.16 * self.glow * appear
-	local p = self.clip.params
-	p.position:Set(position.x, position.y, position.z)
-	p.size = size
-	p.fade = fade
-	p.flicker = flicker
-	self.clip:Update(0, dt)
-
-	if self.Bounced and self.emitters_playing then
-		self.emitters_playing = false
-
-		for _, emitter in ipairs(self.emitters) do
-			emitter.particle_emitter_gpu:SetPlaying(false)
-		end
-
-		for _, emitter in ipairs(self.debris_emitters) do
-			emitter.particle_emitter_cpu:SetPlaying(false)
-		end
+	if hit.body and hit.body:IsDynamic() then
+		hit.body:ApplyImpulse(self.velocity:GetNormalized() * 3, hit.position)
 	end
 
-	-- what it leaves behind shows a few frames late, which would leave a gap behind something this fast
-	local ahead = self.Bounced and position or position + self.velocity * EMITTER_LEAD
-
-	for _, emitter in ipairs(self.emitters) do
-		emitter.transform:SetPosition(ahead:Copy())
-	end
-
-	for _, emitter in ipairs(self.debris_emitters) do
-		emitter.transform:SetPosition(position:Copy())
-	end
-
-	self.light.transform:SetPosition(position:Copy())
-	self.light.light_point:SetLumen(12 * flicker * appear)
+	self:Explode(hit.position, hit.normal)
 end
 
 function META:OnUpdate(dt)
 	self.time = self.time + dt
 
-	if self.Bounced then self.fade_time = self.fade_time + dt end
+	if magic_visuals then
+		if not self.visuals then
+			self.visuals = magic_visuals.NewProjectile(self:GetTypeList())
+		end
 
-	if effects.Visual then self:UpdateVisuals(dt) end
+		self.visuals:Update(dt, Vec3(self.Owner.transform:GetWorldMatrix():GetTranslation()))
+	end
 
-	if network.HasAuthority() and self.caster then
-		self:Simulate(math.min(dt, 0.05))
+	if not self.flight then return end
+
+	if self.pending_hit then
+		self:ResolveHit(self.pending_hit)
+	elseif self.over > self.LifeTime then
+		self:Explode(self.Owner.rigid_body:GetPosition():Copy(), UP)
 	end
 end
 
 function META:OnRemove()
-	if not self.clip then return end
-
-	self.clip:Remove()
-	self.light:Remove()
-
-	for _, emitter in ipairs(self.emitters) do
-		emitter.particle_emitter_gpu:SetPlaying(false)
-		effects.vfx.RemoveDelayed(emitter, 1.5)
-	end
-
-	for _, emitter in ipairs(self.debris_emitters) do
-		emitter.particle_emitter_cpu:SetPlaying(false)
-		effects.vfx.RemoveDelayed(emitter, 4)
-	end
+	if self.visuals then self.visuals:Remove(self.end_position) end
 end
 
 return META:Register()

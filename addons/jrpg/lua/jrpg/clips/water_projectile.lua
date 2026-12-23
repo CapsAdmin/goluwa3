@@ -1,7 +1,7 @@
 return {
 	Loop = true,
 	Layers = {
-		{Type = "emitter", Emitter = "water_core", Linger = 0.3},
+		{Type = "emitter", At = "ahead", Emitter = "water_core", Inputs = {Scale = "scale"}, Linger = 0.5},
 		{
 			Type = "gpu_trail",
 			Alpha = "fade",
@@ -10,24 +10,14 @@ return {
 			EndColor = {0.7, 0.85, 1, 1},
 			ExposureCompensation = 1.1,
 			Points = 8,
-			Radius = 0.035,
-			RadiusJitter = 0.6,
+			Radius = 0.03,
+			RadiusJitter = 0.5,
 			Script = "fire_orbit",
 			Strength = 0.35,
 			Taper = 0.5,
 			Texture = "water_strand",
 			UVScale = 1.6,
 		},
-		{
-			Type = "sprite",
-			Alpha = "fade",
-			Brightness = 0.015,
-			Radius = "p.size * 1.7",
-			Texture = "glow",
-			Tint = 1,
-		},
 	},
-	Preview = {
-		Params = {color = {0.25, 0.55, 1, 1}, fade = 1, position = "$chest", size = 0.2},
-	},
+	Preview = {Params = {ahead = "$chest", color = {0.25, 0.55, 1, 1}, fade = 1, position = "$chest", scale = 1, size = 0.2}},
 }

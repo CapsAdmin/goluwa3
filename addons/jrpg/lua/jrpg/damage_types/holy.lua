@@ -76,6 +76,7 @@ return {
 			WearAway = 0.3,
 		},
 	},
+	Flight = {Bow = 0.5, Lift = 0.92, MaxBow = 6, Rush = 0.7, Speed = 38},
 	Flicker = 0,
 	Glow = 1.4,
 	HitSounds = {},

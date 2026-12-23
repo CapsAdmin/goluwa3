@@ -4,6 +4,7 @@ local movesets = import("lua/movesets.lua")
 local damage_types = import("lua/jrpg/damage_types.lua")
 weapons.Roller = import("lua/jrpg/weapon_stats.lua")
 import("lua/jrpg/stagger.lua")
+import("lua/jrpg/cast_gestures.lua")
 weapons.AddRootComponent("item_highlight", {})
 keyframes.AddPoses(import("lua/jrpg/movesets/poses.lua"))
 

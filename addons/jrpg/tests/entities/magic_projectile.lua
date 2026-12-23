@@ -2,48 +2,34 @@ local T = import("test/environment.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local BoxShape = import("goluwa/physics/shapes/box.lua")
-local SphereShape = import("goluwa/physics/shapes/sphere.lua")
 local physics = import("goluwa/physics.lua")
+local magic_projectile = import("lua/components/magic_projectile.lua")
+local damage_types = import("lua/jrpg/damage_types.lua")
 
-T.TestPhysics("magic projectiles bounce off the world and fade out", function()
+T.TestPhysics("magic projectiles of every element arc to their target and burst there, sooner than a second", function()
 	local wall = Entity.New{
-		transform = {Position = Vec3(0, 0, -6), Scale = Vec3(20, 20, 1)},
+		transform = {Position = Vec3(0, 0, -10), Scale = Vec3(40, 40, 1)},
 		rigid_body = {MotionType = "static", Shape = BoxShape.New(Vec3(1, 1, 1))},
 	}
-	local caster = Entity.New{transform = {Position = Vec3(0, 0, 0)}}
-	local projectile = Entity.New{
-		transform = {Position = Vec3(0, 0, -1)},
-		rigid_body = {
-			Shape = SphereShape.New(0.12),
-			Mass = 0.05,
-			AutomaticMass = false,
-			GravityScale = 0,
-			Restitution = 1,
-			RestitutionCombineMode = "max",
-			CCD = true,
-			CanSleep = false,
-		},
-		magic_projectile = {Types = "fire", Damage = 10},
-	}
-	local component = projectile.magic_projectile
-	component:Launch(caster, Vec3(0, 0, -1), nil, nil)
-	component.velocity = Vec3(0, 0, -11)
-	projectile.rigid_body:SetVelocity(component.velocity)
-	local bounced_at
 
-	for i = 1, 400 do
-		physics.UpdateFixed(1 / 60)
+	for _, name in ipairs(damage_types.Names) do
+		local projectile = magic_projectile.Cast(Vec3(), nil, Vec3(0, 0, -1), nil, Vec3(0, 0, -9.5), name, 10)
+		local component = projectile.magic_projectile
+		local strayed, last = 0, nil
+		local steps = 0
 
-		if not projectile:IsValid() then break end
-
-		component:OnUpdate(1 / 60)
-
-		if component.Bounced and not bounced_at then
-			bounced_at = i
-			T(projectile.rigid_body:GetVelocity().z)[">"](0)
+		while projectile:IsValid() and steps < 60 do
+			steps = steps + 1
+			physics.UpdateFixed(1 / 60)
+			last = projectile.rigid_body:GetPosition():Copy()
+			strayed = math.max(strayed, math.sqrt(last.x ^ 2 + last.y ^ 2))
+			component:OnUpdate(1 / 60)
 		end
+
+		T(projectile:IsValid())["=="](false)
+		T(strayed)[">"](0.4)
+		T((last - Vec3(0, 0, -9.5)):GetLength())["<"](1)
 	end
 
-	T(bounced_at ~= nil)["=="](true)
-	T(projectile:IsValid())["=="](false)
+	wall:Remove()
 end)

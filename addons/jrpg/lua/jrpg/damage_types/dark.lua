@@ -28,6 +28,7 @@ return {
 		Slash = "dark_slash",
 		Trail = "dark_trail",
 	},
+	Flight = {Bow = 0.36, Lift = 0.1, Rush = 0.8, Speed = 34, Swirl = 0.12, Turns = 0.3},
 	Flicker = 0,
 	Glow = 0.8,
 	HitOverlay = {Kind = "eaten", Time = 1.3},

@@ -15,6 +15,7 @@ return {
 		Slam = "fire_slam",
 		Trail = "fire_trail",
 	},
+	Flight = {Bow = 0.32, Lift = 0.3, Speed = 36, Swirl = 0.16, Turns = 0.16},
 	Flicker = 0,
 	Glow = 1.3,
 	HitSounds = {},

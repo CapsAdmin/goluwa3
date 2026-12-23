@@ -119,6 +119,7 @@ import("lua/jrpg/lightning_arcs.lua")
 import("lua/jrpg/wind_wisps.lua")
 import("lua/jrpg/water_jets.lua")
 import("lua/jrpg/dark_rot.lua")
+import("lua/jrpg/magic_orbs.lua")
 import("lua/jrpg/tech_burst.lua")
 
 for category, amount in pairs(effect_exposure) do
@@ -485,7 +486,7 @@ clips.RegisterScript(
 		Event = function(p)
 			clips.Play(
 				"jrpg_fire_tendrils",
-				{position = p.position, burst = p.burst, reach = 2.5 + 2 * p.strength}
+				{position = p.position, burst = p.burst, reach = math.min(4.5 * p.strength, 2.5 + 2 * p.strength)}
 			)
 		end,
 	}
@@ -541,8 +542,9 @@ do
 	)
 	effects.ClipFiles = files
 	effects.ClipNames = {
-		"orb",
 		"projectile",
+		"magic_trail",
+		"magic_release",
 		"impact",
 		"magic_circle",
 		"fire_blade",

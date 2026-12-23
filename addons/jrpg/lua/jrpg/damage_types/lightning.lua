@@ -16,6 +16,7 @@ return {
 		Slash = "lightning_slash",
 		Trail = "lightning_trail",
 	},
+	Flight = {Bow = 0.1, Every = 1.6, Jump = 0.45, Lift = 0.4, Rush = 0.1, Speed = 75},
 	Flicker = 1,
 	Glow = 1,
 	HitSounds = {},

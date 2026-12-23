@@ -1,0 +1,28 @@
+return {
+	Attach = 1,
+	Collision = "none",
+	Color = {Keys = {{0, {1, 1, 1, 1}}, {0.85, {1, 1, 1, 1}}, {1, {1, 1, 1, 0}}}},
+	Drag = 0,
+	Emissive = 500,
+	ExposureCompensation = 1.1,
+	FlipRandom = 0.5,
+	GravityScale = 0,
+	Inputs = {
+		Scale = {
+			Default = 1,
+			Targets = {{"Size", "scale"}, {"Speed", "scale"}, {"Length", "scale"}},
+		},
+	},
+	Length = 0.42,
+	Lifetime = {0.14, 0.42},
+	Lit = false,
+	MaxParticles = 128,
+	Rate = 80,
+	SaturationJitter = 0,
+	Shader = "sprite",
+	ShaderParams = {Sprite = "crystal"},
+	Shape = "point",
+	Size = {0.12, 0.22},
+	Speed = {0.1, 0.9},
+	Spread = 180,
+}

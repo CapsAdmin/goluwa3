@@ -16,6 +16,7 @@ return {
 		Slash = "ice_slash",
 		Trail = "ice_trail",
 	},
+	Flight = {Bow = 0.12, Lift = 0.3, Rush = 0.75, Speed = 48},
 	Flicker = 0,
 	Glow = 1,
 	HitSounds = {},

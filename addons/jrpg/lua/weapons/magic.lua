@@ -1,6 +1,5 @@
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
-local effect_exposure = import("lua/jrpg/effect_exposure.lua")
 local magic = {}
 magic.Values = {
 	WorldSize = Vec3(0.16, 0.16, 0.16),
@@ -33,64 +32,38 @@ function magic.CreateNodes(color)
 				},
 			},
 		},
-		{
-			guid = "motes",
-			parent = "orb",
-			properties = {Name = "motes"},
-			components = {
-				transform = {},
-				particle_emitter_gpu = {
-					MaxParticles = 96,
-					Rate = 24,
-					Spread = 180,
-					Speed = {0.05, 0.25},
-					Lifetime = {0.3, 0.8},
-					Size = {Keys = {{0, 0.005}, {1, 0}}},
-					Drag = 2,
-					GravityScale = -0.15,
-					Lit = false,
-					Sparkle = 1,
-					SaturationJitter = 0.35,
-					Emissive = 2e5,
-					ExposureCompensation = effect_exposure.particles,
-					Color = {
-						Keys = {
-							{0, Color(color.r, color.g, color.b, 1)},
-							{1, Color(color.r, color.g, color.b, 0)},
-						},
-					},
-				},
-			},
-		},
 	}
 end
 
 magic.Source = [=====[
-local bit = require("bit")
 local objects = import("goluwa/objects/objects.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local magic_projectile = import("lua/components/magic_projectile.lua")
 local damage = import("lua/damage.lua")
-local damage_types = import("lua/jrpg/damage_types.lua")
 local effects = import("lua/jrpg/effects.lua")
-local clips = import("goluwa/render3d/animation/clips.lua")
-local sounds = import("lua/sounds.lua")
+local cast_gestures = import("lua/jrpg/cast_gestures.lua")
+local magic_visuals = effects.Visual and import("lua/jrpg/magic_visuals.lua")
 local META = objects.CreateTemplate("weapon_magic")
 META:StartStorable()
 META:GetSet("Element", "generic")
 META:GetSet("ManaCost", 15)
 META:GetSet("Damage", 30)
-META:GetSet("CastTime", 0.45)
+META:GetSet("CastTime", 0.5)
 META:GetSet("Range", 60)
 META:EndStorable()
 local NO_MANA = Color(0.5, 0.6, 1, 1)
-local HAND_OFFSET = 0.3
-local HAND_DROP = 0.35
-local ORB_SIZE = 0.05
+-- where the hand is when the spell leaves it, from the eye in the frame of the aim
+local HAND_FORWARD = 0.65
+local HAND_SIDE = 0.18
+local HAND_DROP = 0.2
+-- casting again within this goes on with the next gesture
+local COMBO_WINDOW = 0.6
 
 function META:Initialize()
-	self.left = false
+	self.gesture = 0
+	self.since_cast = math.huge
+	self.release_in = nil
 	self.was_active = false
 	self.seen_actions = nil
 	self:AddGlobalEvent("Update")
@@ -100,7 +73,7 @@ function META:GetCaster()
 	return self.Owner:GetParent()
 end
 
-function META:Cast(cmd, self_target)
+function META:Cast(self_target)
 	local caster = self:GetCaster()
 	local rpg = caster.rpg
 
@@ -109,24 +82,29 @@ function META:Cast(cmd, self_target)
 		return false
 	end
 
-	local equipped = self.Owner.weapon:GetEquipped()
+	if self.since_cast > self.CastTime + COMBO_WINDOW then self.gesture = 0 end
 
-	if equipped == "left" then
-		self.left = true
-	elseif caster.weapon_holder:GetWeapon("left") then
-		self.left = false
-	else
-		self.left = not self.left
-	end
+	self.gesture = self.gesture % #cast_gestures.List + 1
+	self.since_cast = 0
+	self.left = self.Owner.weapon:GetEquipped() == "left"
+	self.self_target = self_target
+	self.release_in = self.CastTime * cast_gestures.RELEASE
+	caster.character_pose:PlayAction(
+		cast_gestures.List[self.gesture].Name .. (self.left and "_l" or "_r"),
+		self.CastTime
+	)
+end
 
-	caster.character_pose:PlayAction(self.left and "cast_l" or "cast_r", self.CastTime)
-	local view = cmd.aim
+function META:Release(view)
+	local caster = self:GetCaster()
 	local forward = view:GetForward()
+	local side = self.left and -1 or 1
 	local eye = caster.transform:GetPosition() + caster.character_movement:GetViewOffset()
-	local origin = eye + forward * 0.4 + view:GetRight() * (self.left and -HAND_OFFSET or HAND_OFFSET) - Vec3(0, HAND_DROP, 0)
+	local origin = eye + forward * HAND_FORWARD + view:GetRight() * (HAND_SIDE * side) - Vec3(0, HAND_DROP, 0)
+	local hand = cast_gestures.List[self.gesture].Hand
 	local target, target_point
 
-	if self_target then
+	if self.self_target then
 		target = caster
 	else
 		local hit = damage.Sweep(eye, forward * self.Range, caster)
@@ -144,73 +122,81 @@ function META:Cast(cmd, self_target)
 		end
 	end
 
-	magic_projectile.Cast(origin, caster, forward, target, target_point, self.Element, self.Damage)
+	magic_projectile.Cast(
+		origin,
+		caster,
+		forward,
+		target,
+		target_point,
+		self.Element,
+		self.Damage,
+		{x = hand.x * side, y = hand.y}
+	)
 end
 
-function META:OnWeaponPrimary(cmd)
-	return self:Cast(cmd, false)
+function META:OnWeaponPrimary()
+	return self:Cast(false)
 end
 
-function META:OnWeaponSecondary(cmd)
-	return self:Cast(cmd, true)
+function META:OnWeaponSecondary()
+	return self:Cast(true)
 end
 
-local function get_world_position(node)
-	return Vec3(node.transform:GetWorldMatrix():GetTranslation())
+function META:OnWeaponThink(dt, cmd)
+	self.since_cast = self.since_cast + dt
+
+	if not self.release_in then return end
+
+	self.release_in = self.release_in - dt
+
+	if self.release_in > 0 then return end
+
+	self.release_in = nil
+	self:Release(cmd.aim)
 end
 
-function META:OnUpdate()
-	if not effects.Visual then return end
+function META:OnWeaponHolster()
+	self.release_in = nil
+end
 
+function META:OnUpdate(dt)
+	if not magic_visuals then return end
+
+	if not self.visuals then self.visuals = magic_visuals.NewHeld(self.Element) end
+
+	local visuals = self.visuals
 	local orb = self.Owner.prefab:GetNode("orb")
-
-	if not self.orb then
-		self.orb = clips.Play(
-			"jrpg_orb",
-			{
-				position = Vec3(),
-				color = damage_types.Get(self.Element).Color,
-				size = ORB_SIZE,
-				alpha = 1,
-				flicker = 1,
-				lens_scale = 1,
-			},
-			true
-		)
-	end
-
-	local p = self.orb.params
-	p.position:Set(get_world_position(orb):Unpack())
-	p.alpha = orb.visibility_hidden and 0 or 1
-	self.orb:Update(0, 0)
-
+	local position = Vec3(orb.transform:GetWorldMatrix():GetTranslation())
 	local caster = self:GetCaster()
+	local pose = caster:IsValid() and caster.character_pose
+	local active = pose and self.Owner.weapon:IsEquipped() or false
 
-	if not caster:IsValid() or not caster.character_pose then
-		self.was_active = false
-		return
-	end
+	if active then
+		if not self.was_active then
+			self.seen_actions = pose.Actions
+			visuals:Wield(caster, position)
+		end
 
-	local active = self.Owner.weapon:IsEquipped()
-	local definition = damage_types.Get(self.Element)
-	local pose = caster.character_pose
+		local action, phase = pose:GetActiveAction()
 
-	if active and not self.was_active then
-		effects.ShowMagicCircle(caster, definition.Color, 0.85, 2, 1.2, true)
-		sounds.Play("ambient/water/distant_drip2.wav", caster.transform:GetPosition(), 0.8, 0.75)
+		if not cast_gestures.Is(action) then
+			self.thrown = true
+		elseif self.seen_actions ~= pose.Actions then
+			self.seen_actions = pose.Actions
+			self.thrown = false
+			visuals:WindUp(position, self.CastTime * cast_gestures.RELEASE)
+		elseif not self.thrown and phase >= cast_gestures.RELEASE then
+			self.thrown = true
+			visuals:Release(caster, position, pose.aim:GetForward())
+		end
 	end
 
 	self.was_active = active
+	visuals:Update(dt, position, not orb.visibility_hidden)
+end
 
-	if active and self.seen_actions ~= pose.Actions then
-		self.seen_actions = pose.Actions
-		local action = pose:GetActiveAction()
-
-		if action == "cast_l" or action == "cast_r" then
-			effects.ShowMagicCircle(caster, definition.Color, 0.55, 1, 1, false)
-			sounds.Play("ambient/levels/citadel/portal_beam_shoot5.wav", caster.transform:GetPosition(), 0.5, 1.6)
-		end
-	end
+function META:OnRemove()
+	if self.visuals then self.visuals:Remove() end
 end
 
 return META:Register()

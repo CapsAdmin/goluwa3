@@ -77,6 +77,7 @@ return {
 			WearAway = 0.25,
 		},
 	},
+	Flight = {Bow = 0.26, Lift = 0.2, Speed = 42, Swirl = 0.5, Turns = 0.14},
 	Flicker = 0,
 	Glow = 0.8,
 	HitSounds = {},

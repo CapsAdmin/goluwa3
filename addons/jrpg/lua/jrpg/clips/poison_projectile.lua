@@ -1,15 +1,7 @@
 return {
 	Loop = true,
 	Layers = {
-		{Type = "emitter", Emitter = "goo_core", Linger = 0.3},
-		{
-			Type = "sprite",
-			Alpha = "fade",
-			Brightness = 0.015,
-			Radius = "p.size * 1.7",
-			Texture = "glow",
-			Tint = 1,
-		},
+		{Type = "emitter", At = "ahead", Emitter = "goo_core", Inputs = {Scale = "scale"}, Linger = 0.5},
 	},
-	Preview = {Params = {color = {0.4, 1, 0.35, 1}, fade = 1, position = "$chest", size = 0.2}},
+	Preview = {Params = {ahead = "$chest", color = {0.4, 1, 0.35, 1}, fade = 1, position = "$chest", scale = 1, size = 0.2}},
 }

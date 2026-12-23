@@ -16,6 +16,7 @@ return {
 		Slash = "tech_slash",
 		Trail = "tech_trail",
 	},
+	Flight = {Bow = 0.14, Every = 1.9, Jump = 0.8, Lift = 0.5, Rush = 0, Speed = 52, Square = true},
 	Flicker = 0.2,
 	Glow = 1,
 	HitSounds = {},

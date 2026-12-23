@@ -1,6 +1,7 @@
 local Color = import("goluwa/structs/color.lua")
 local data_files = import("goluwa/data_files.lua")
 local status_effects = import("lua/jrpg/status_effects.lua")
+local magic_flight = import("lua/jrpg/magic_flight.lua")
 local damage_types = {}
 damage_types.Files = data_files.New("lua/jrpg/damage_types/", {"Name", "DisplayName", "Color", "EndColor", "Apply"})
 damage_types.List = {}
@@ -74,6 +75,7 @@ do
 		definition.Overlay = definition.Overlay or "magic_generic"
 		definition.Flicker = definition.Flicker or 0
 		definition.Light = definition.Light or 1
+		definition.Flight = table.merge(table.shallow_copy(magic_flight.DEFAULTS), definition.Flight or {})
 		definition.Adjectives = definition.Adjectives or {name}
 		definition.Names = definition.Names or {name}
 		definition.DisplayName = definition.DisplayName or name:sub(1, 1):upper() .. name:sub(2)

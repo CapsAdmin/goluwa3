@@ -16,6 +16,7 @@ return {
 		Slash = "poison_slash",
 		Trail = "poison_trail",
 	},
+	Flight = {Bow = 0.34, Lift = 0.9, Rush = 0.2, Speed = 30},
 	Flicker = 0,
 	Glow = 0.8,
 	HitSounds = {},
