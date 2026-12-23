@@ -139,6 +139,7 @@ function module.CreateStubBody(data)
 		)
 	local body = {
 		Name = data.Name,
+		ActivityStamp = 0,
 		Enabled = data.Enabled ~= false,
 		CollisionEnabled = data.CollisionEnabled ~= false,
 		Owner = data.Owner,

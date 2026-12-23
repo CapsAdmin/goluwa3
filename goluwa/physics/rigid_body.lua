@@ -72,6 +72,8 @@ RigidBody:GetSet("GroundRollingFriction", 0)
 RigidBody:GetSet("GroundEntity", nil)
 RigidBody:GetSet("GroundBody", nil)
 RigidBody.ActivityEpoch = 0
+-- the epoch the body's own activity last changed in
+RigidBody.ActivityStamp = 0
 RigidBody.ActivityChanges = {}
 RigidBody.TransformDirtyBodies = {}
 RigidBody.SyncedBodies = {}
@@ -93,6 +95,7 @@ end
 function RigidBody:OnActivityChanged()
 	self:QueuePublish()
 	RigidBody.ActivityEpoch = RigidBody.ActivityEpoch + 1
+	self.ActivityStamp = RigidBody.ActivityEpoch
 
 	if self.ActivityQueued then return end
 
@@ -1884,6 +1887,7 @@ RigidBody.FieldLayout = {
 	"SyncStamp",
 	"SolverBatchStamp",
 	"SolverBatchSlot",
+	"ActivityStamp",
 	"IslandRank",
 	"TraceOwner",
 	"BuoyancyCells",

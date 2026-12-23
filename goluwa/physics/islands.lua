@@ -690,8 +690,25 @@ function islands.UpdateSimulationIslands(bodies, candidate_pairs, constraints, s
 
 	for i = 1, #candidate_pairs do
 		local pair = candidate_pairs[i]
+		local body_a, body_b = nil, nil
+		local settled_epoch = pair.settled_epoch
 
-		if pair.settled_epoch == activity_epoch then
+		if settled_epoch ~= activity_epoch then
+			body_a = pair.entry_a.body
+			body_b = pair.entry_b.body
+
+			-- nothing about a pair of sleeping bodies changes until one of them does
+			if
+				settled_epoch and
+				settled_epoch >= body_a.ActivityStamp and
+				settled_epoch >= body_b.ActivityStamp
+			then
+				settled_epoch = activity_epoch
+				pair.settled_epoch = activity_epoch
+			end
+		end
+
+		if settled_epoch == activity_epoch then
 			local key = pair.settled_key
 			local link = pair.settled_link
 
@@ -705,8 +722,8 @@ function islands.UpdateSimulationIslands(bodies, candidate_pairs, constraints, s
 			end
 		end
 
-		local body_a = pair.entry_a.body
-		local body_b = pair.entry_b.body
+		body_a = body_a or pair.entry_a.body
+		body_b = body_b or pair.entry_b.body
 		local dynamic_a = is_dynamic_body(body_a)
 		local dynamic_b = is_dynamic_body(body_b)
 		local key = get_pair_key(pair.entry_a, pair.entry_b)
