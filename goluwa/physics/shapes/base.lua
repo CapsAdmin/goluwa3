@@ -6,6 +6,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local mass_properties = import("goluwa/physics/shapes/mass_properties.lua")
 local sample_points = import("goluwa/physics/shapes/sample_points.lua")
 local META = objects.CreateTemplate("physics_shape_base")
+META.UnorderedInstances = true
 
 function META:BuildSweptLocalAABB(collider, position, rotation, world_aabb, out)
 	if not (collider and world_aabb) then return nil end

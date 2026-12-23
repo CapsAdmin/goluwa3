@@ -152,11 +152,22 @@ do
 		if obj.__removed_from_instances then return end
 
 		local instances = obj.Instances
+		local index = obj.__instance_index
 		local removed = false
 
-		if instances then
+		if instances and obj.UnorderedInstances then
+			-- the last instance takes the place of the removed one, a type with thousands of instances cannot search and shift its list for each
+			if index and instances[index] == obj then
+				local count = #instances
+				local last = instances[count]
+				instances[index] = last
+				last.__instance_index = index
+				instances[count] = nil
+				removed = true
+			end
+		elseif instances then
 			-- removals only move an instance towards the front, so it is at or below the index it was inserted at
-			for i = math.min(obj.__instance_index or #instances, #instances), 1, -1 do
+			for i = math.min(index or #instances, #instances), 1, -1 do
 				if instances[i] == obj then
 					list.remove(instances, i)
 					removed = true

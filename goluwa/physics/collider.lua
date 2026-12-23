@@ -6,6 +6,7 @@ local ConvexShape = import("goluwa/physics/shapes/convex.lua")
 local HeightmapShape = import("goluwa/physics/shapes/heightmap.lua")
 local MeshShape = import("goluwa/physics/shapes/mesh.lua")
 local META = objects.CreateTemplate("physics_collider")
+META.UnorderedInstances = true
 
 local function copy_position(position)
 	if position and position.Copy then return position:Copy() end
