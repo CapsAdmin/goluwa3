@@ -536,24 +536,26 @@ local function collect_visuals(entity, out)
 	end
 end
 
-local HIT_OVERLAY = {Duration = 0.35, FadeIn = 0.05, FadeOut = 0.5, Intensity = 0.8}
+do
+	local FLASH_TIME = 0.06
+	-- a hit is told of by what lands it and by the damage it deals, which is one flash
+	local SAME_HIT = 0.05
+	local flashes = setmetatable({}, {__mode = "k"})
 
-function effects.ShowHitOverlay(entity, type_name)
-	if not entity:IsValid() then return end
+	function effects.ShowHitOverlay(entity, type_name)
+		if not entity:IsValid() then return end
 
-	local definition = damage_types.Get(type_name)
-	local config = HIT_OVERLAY
+		local time = system.GetElapsedTime()
 
-	if not definition.Physical then
-		config = table.shallow_copy(HIT_OVERLAY)
-		config.ColorA = definition.Color
-	end
+		if flashes[entity] and time - flashes[entity] < SAME_HIT then return end
 
-	local visuals = {}
-	collect_visuals(entity, visuals)
-
-	for _, visual in ipairs(visuals) do
-		surface_overlays.Add(visual, definition.Overlay, config)
+		flashes[entity] = time
+		local definition = damage_types.Get(type_name)
+		effects.PlayOverlay(
+			entity,
+			"hit_flash",
+			{Duration = FLASH_TIME, ColorA = definition.Physical and WHITE or definition.Color}
+		)
 	end
 end
 
@@ -643,17 +645,6 @@ event.AddListener("LateUpdate", "jrpg_overlays", function()
 	end
 end)
 
-clips.RegisterScript(
-	"jrpg_flash",
-	{
-		Update = function(p, v)
-			effects.AddOverlay(p.entity, p.color, p.intensity * v.decay, 0)
-		end,
-	}
-)
-effects.ClipNames[#effects.ClipNames + 1] = "flash"
-effects.UpdateClip("flash", import("lua/jrpg/clips/flash.lua"))
-
 do
 	local LOW_HEALTH = 0.25
 	local LOW_HEALTH_COLOR = Color(1, 0.1, 0.05, 1)
@@ -703,15 +694,7 @@ function effects.ShowDamage(entity, type_name, amount, max_health, raw_amount, p
 	local fraction = math.abs(amount) / math.max(max_health, 1)
 
 	if Rpg.IsLocal() then
-		clips.Play(
-			"jrpg_flash",
-			{
-				entity = entity,
-				color = definition.Color,
-				intensity = 0.6 + math.min(fraction * 6, 1.5),
-				duration = math.clamp(math.abs(amount) / 50, 0.35, 1.5),
-			}
-		)
+		effects.ShowHitOverlay(entity, type_name)
 
 		if players.IsLocal(entity) and amount > 0 then
 			screen_shake.Add(math.min(fraction * 0.6, 0.12), 1, 0.4)
