@@ -1,0 +1,47 @@
+return {
+	Loop = true,
+	Layers = {
+		{
+			Type = "emitter",
+			At = "tip",
+			Emitter = "ice_tail",
+			Inputs = {Power = "power"},
+			Linger = 1.5,
+		},
+		{
+			Type = "emitter",
+			At = "tip",
+			Emitter = "ice_tail_rime",
+			Inputs = {Power = "power"},
+			Linger = 1.5,
+		},
+		{Script = "ice_tail_breaks"},
+		{
+			Type = "blade_ribbon",
+			Color = {0.3, 0.68, 1, 1},
+			CoreColor = {0.85, 0.97, 1, 1},
+			EndColor = {0.05, 0.2, 0.55, 1},
+			ExposureCompensation = 1.1,
+			Frost = 1,
+			Life = 0.55,
+			Samples = 48,
+			ScaleBy = "power",
+			Strength = 0.6,
+			Taper = 0.3,
+		},
+	},
+	Preview = {
+		Drive = {Type = "blade", From = 160, Length = 1.1, Reach = 0.3, Time = 0.5, To = 20},
+		Exposure = "night",
+		Params = {
+			base = "$chest",
+			center = "$chest",
+			color = {0.6, 0.82, 1, 1},
+			position = "$chest",
+			power = 1,
+			tip = "$chest",
+		},
+		Release = 1,
+		Stage = "gizmo",
+	},
+}

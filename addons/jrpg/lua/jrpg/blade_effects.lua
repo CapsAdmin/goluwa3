@@ -300,8 +300,8 @@ function blade_effects.Draw(look, holder, base, tip)
 	return clips.Play("jrpg_blade_draw", p)
 end
 
--- strength is how hard it was, 1 for a plain swing
-function blade_effects.Hit(position, normal, cut, direction, color, strength)
+-- strength is how hard it was, 1 for a plain swing. clip is played instead of the sparks of steel
+function blade_effects.Hit(position, normal, cut, direction, color, strength, clip)
 	local flat = Vec3(-normal.x, 0, -normal.z)
 
 	if flat:GetLength() < 0.1 then flat = Vec3(cut.x, 0, cut.z) end
@@ -326,7 +326,7 @@ function blade_effects.Hit(position, normal, cut, direction, color, strength)
 	p.direction = direction
 	p.back = direction * -1 + normal * 0.6
 	blade_sounds.Play(strength >= HEAVY and "hit_heavy" or "hit", position, p.volume, p.pitch)
-	return clips.Play("jrpg_blade_hit", p)
+	return clips.Play("jrpg_" .. (clip or "blade_hit"), p)
 end
 
 return blade_effects

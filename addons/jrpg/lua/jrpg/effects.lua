@@ -112,6 +112,7 @@ local UP = Vec3(0, 1, 0)
 local effect_exposure = import("lua/jrpg/effect_exposure.lua")
 local blade_effects = import("lua/jrpg/blade_effects.lua")
 import("lua/jrpg/fire_tendrils.lua")
+import("lua/jrpg/ice_crystals.lua")
 
 for category, amount in pairs(effect_exposure) do
 	vfx.SetExposureCompensation(category, amount)
@@ -500,6 +501,13 @@ do
 		"fire_projectile",
 		"fire_tendrils",
 		"fire_lick",
+		"ice_blade",
+		"ice_trail",
+		"ice_impact",
+		"ice_cut",
+		"ice_slash",
+		"ice_tail_break",
+		"ice_projectile",
 	}
 
 	for _, name in ipairs(blade_effects.Names) do
@@ -534,7 +542,8 @@ function effects.ShowImpact(position, normal, type_name, strength, cut, directio
 			cut,
 			direction,
 			definition.Physical and color or definition.Color,
-			math.clamp(strength, 0.3, 2.5)
+			math.clamp(strength, 0.3, 2.5),
+			definition.Clips and definition.Clips.Cut
 		)
 
 		if definition.Physical then
@@ -546,13 +555,17 @@ function effects.ShowImpact(position, normal, type_name, strength, cut, directio
 	if definition.Clips then
 		strength = math.clamp(strength or 1, 0.3, 2)
 		clips.Play(
-			"jrpg_" .. definition.Clips.Impact,
+			"jrpg_" .. (cut and definition.Clips.Slash or definition.Clips.Impact),
 			{
 				position = position:Copy(),
 				normal = normal,
 				up = UP,
 				burst = (normal + UP):GetNormalized(),
 				direction = direction,
+				cut = cut,
+				-- the way what a cut throws out goes
+				lean = cut and (cut + normal * 0.15):GetNormalized(),
+				spread = 26,
 				color = definition.Color,
 				strength = strength,
 				volume = 0.5 + 0.3 * strength,

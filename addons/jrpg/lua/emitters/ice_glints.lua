@@ -1,0 +1,26 @@
+return {
+	Collision = "none",
+	Color = {
+		Keys = {
+			{0, {0.85, 0.96, 1, 1}},
+			{0.4, {0.5, 0.8, 1, 1}},
+			{0.85, {0.25, 0.55, 1, 1}},
+			{1, {0.1, 0.3, 0.8, 0}},
+		},
+	},
+	Drag = {2, 4.5},
+	Emissive = 330000,
+	Flow = 1.6,
+	FlowScale = 1.1,
+	GravityScale = {0.01, 0.06},
+	Lifetime = {0.7, 2.2},
+	Lit = false,
+	MaxParticles = 768,
+	Rate = 20,
+	Shape = "box",
+	ShapeSize = {0.05, 0.92, 0.05},
+	Size = {Keys = {{0, 0.0025}, {1, 0.0012}}, MaxKeys = {{0, 0.007}, {1, 0.003}}},
+	Sparkle = 1,
+	Speed = {0.05, 0.9},
+	Spread = 180,
+}

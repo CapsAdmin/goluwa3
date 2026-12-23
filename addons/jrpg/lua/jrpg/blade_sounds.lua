@@ -730,6 +730,92 @@ add(
 	end
 )
 
+-- ice: air so cold it hisses, with frost that ticks and splits in it. No ringing, that would be a bell
+add(
+	"ice_swing",
+	4,
+	1.2,
+	function(s)
+		local side = s:Random(-1, 1) > 0 and 0.4 or -0.4
+		s:Whoosh{
+			Time = 0.6,
+			From = 2600,
+			Through = s:Random(5200, 7000),
+			To = 3200,
+			Q = 0.6,
+			Sharpness = 1.4,
+			Peak = 0.3,
+			Flutter = 0.35,
+			Pan = {-side, side},
+		}
+		s:Crackle{
+			At = 0.08,
+			Time = 0.75,
+			Count = 60,
+			Early = 1.3,
+			Low = 3500,
+			High = 13000,
+			Length = {0.15, 1},
+			Gain = -8,
+		}
+		s:Reverb{T60 = {0.3, 0.5, 0.5}, Gain = -19}
+		return s:Finish{}
+	end
+)
+
+add(
+	"ice_hit",
+	4,
+	1.7,
+	function(s)
+		-- it splits, then the pieces come down
+		s:Crackle{
+			Time = 0.05,
+			Count = 30,
+			Early = 1.2,
+			Low = 1800,
+			High = 9000,
+			Length = {0.4, 4},
+			Gain = 1,
+		}
+		s:Thump{From = 200, To = 70, Decay = 0.08, Drop = 0.03, Dirt = 0.7, Gain = -4}
+		s:Crackle{
+			At = 0.09,
+			Time = 0.12,
+			Count = 34,
+			Early = 1.2,
+			Low = 2500,
+			High = 10000,
+			Length = {0.3, 2.5},
+			Gain = -5,
+		}
+		s:Crackle{
+			At = 0.15,
+			Time = 1,
+			Count = 90,
+			Early = 1.8,
+			Low = 4000,
+			High = 14000,
+			Length = {0.15, 1.4},
+			Gain = -9,
+		}
+		s:Whoosh{
+			At = 0.02,
+			Time = 0.9,
+			From = 6000,
+			Through = s:Random(4200, 5400),
+			To = 2600,
+			Q = 0.6,
+			Sharpness = 1.4,
+			Peak = 0.08,
+			Flutter = 0.4,
+			Gain = -12,
+		}
+		s:Reverb{T60 = {0.5, 0.7, 0.5}, Gain = -16}
+		return s:Finish{Drive = 1.4}
+	end
+)
+
 add(
 	"draw",
 	3,
