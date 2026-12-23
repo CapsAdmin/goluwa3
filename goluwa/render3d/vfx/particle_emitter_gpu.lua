@@ -570,9 +570,10 @@ gpu.system = particles.Register{
 		p.velocity.y -= gravity * elapsed;
 		p.age = elapsed;
 		p.life = lerp(e.life_min, e.life_max, r3.z);
-		p.width = emitter_size_at(e, index, p, 0.0);
+		// before the size, which is looked up by it
 		p.user.y = slot;
 		p.user.z = uint(e.uid);
+		p.width = emitter_size_at(e, index, p, 0.0);
 		bool has_length = e.length_start > 0.0 || e.length_end > 0.0;
 		p.sprite = (e.stretch > 0.0 || has_length) ? float4(has_length ? e.length_start : e.stretch, -float(e.sprite_slot), 0.0, 1.0) : float4(r.x * 6.2831853, float(e.sprite_slot), 0.0, 1.0);
 
