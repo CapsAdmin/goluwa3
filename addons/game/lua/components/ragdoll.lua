@@ -18,6 +18,7 @@ local RagdollPart = import("lua/components/ragdoll_part.lua")
 local CharacterMovement = import("lua/components/character_movement.lua")
 local aim_pose = import("lua/aim_pose.lua")
 local knockout_pose = import("lua/knockout_pose.lua")
+local getup_pose = import("lua/getup_pose.lua")
 local character_scale = import("lua/character_scale.lua")
 local META = objects.CreateTemplate("ragdoll")
 META.Network = {Limp = {"boolean", 0.1, "reliable", to_owner = true}}
@@ -62,25 +63,25 @@ local PART_MAX_SPEED = 40
 local JOINT_FRICTION = 0.05
 local CHEAP_ANGULAR_DAMPING = 3
 local MIN_BOX_RADIUS = 0.075
-local BOX_ANGULAR_DAMPING = 0.5
-local BOX_ROLLING_FRICTION = 20
-local knockout_local = Vec3()
-local KNOCKOUT_TURN_RATE = 24
-local LANDING_PROBE = 0.08
-local LANDING_DELAY = 0.3
-local LANDED_ANGULAR_DAMPING = 4
+local LANDING_PROBE = 0.04
+local LANDED_ANGULAR_DAMPING = 6
 local LANDED_LINEAR_DAMPING = 1.5
-local DOWN = Vec3(0, -1, 0)
+local LANDED_MAX_SPIN = 5
 local LANDING_OPTIONS = {IgnoreRigidBodies = false, IgnoreKinematicBodies = false}
-local KNOCKOUT_REST_SPEED = 0.1
-local KNOCKOUT_REST_TIME = 1
-local KNOCKOUT_GETUP_TIME = 0.5
-local knockout_rest = Quat()
-local knockout_lying = Quat()
-local knockout_fly = Quat()
-local knockout_up = Vec3(0, 1, 0)
-local knockout_back = Vec3()
-local knockout_fly_dir = Vec3()
+-- how far a thrown body turns before it hits the ground: a little past lying flat, so that its shoulders land first
+local TUMBLE_ANGLE = math.rad(112)
+local FLAT_TUMBLE_ANGLE = math.rad(165)
+local TUMBLE_MIN_RATE = 1.5
+local TUMBLE_MAX_RATE = 11
+local FLIP_SPEED = 8.5
+local TUMBLE_TWIST = 0.9
+local MIN_AIRTIME = 0.35
+local MAX_AIRTIME = 2
+local MAX_FLIGHT_TIME = 8
+local LANDED_REST_SPEED = 0.5
+local LANDED_REST_TIME = 0.45
+local LANDED_MIN_TIME = 0.8
+local LANDED_MAX_TIME = 3
 local RELEASE_JITTER = 0.4
 local RELEASE_SPIN = 1.5
 local TOUCH_MARGIN = 0.02
@@ -110,6 +111,7 @@ local pose_bone_rotation = Quat()
 local pose_bone_direction = Vec3()
 local pose_bone_frame = Quat()
 local blend_position = Vec3()
+local part_axis = Vec3()
 
 function META:Initialize()
 	if self.initialized then return end
@@ -711,7 +713,7 @@ end
 
 function META:MakeDynamic(part, keep_pose, jitter)
 	local body = part.body
-	local cheap = self.CheapCorpse and self.Owner.health:IsDead()
+	local cheap = self.CheapCorpse and (self.landed or self.Owner.health:IsDead())
 	local parent = part.parent
 
 	if not keep_pose then
@@ -789,10 +791,11 @@ function META:MakeDynamic(part, keep_pose, jitter)
 
 	body:SetCollisionEnabled(true)
 	body:SetCollisionMask(-1)
-	body:SetCollideWorldOnly(self.CorpseWorldOnly and self.Owner.health:IsDead())
+	body:SetCollideWorldOnly(self.landed or self.CorpseWorldOnly and self.Owner.health:IsDead())
 	body:SetCCD(not cheap)
 
-	if cheap then self:SetCheapSleep(part) end
+	-- a living body would fall asleep propped up on its head and feet
+	if cheap and self.Owner.health:IsDead() then self:SetCheapSleep(part) end
 
 	body:SetMaxLinearSpeed(PART_MAX_SPEED)
 	body:SetFrictionCombineMode("multiply")
@@ -1162,17 +1165,7 @@ function META:LaunchKnockdown(velocity, source)
 	self.knocked_by = source
 
 	if self.BoxRagdoll then
-		if self.box_entity then
-			local body = self.box_entity.rigid_body
-			self.box_time = 0
-			self.knockout_getup = nil
-			self.knockout_quiet = 0
-			body:SetVelocity(velocity)
-			body:Wake()
-		else
-			self:EnterBox(velocity:Copy())
-		end
-
+		self:Throw(velocity)
 		return
 	end
 
@@ -1226,7 +1219,73 @@ function META:OnTakeDamage(info)
 	end
 end
 
-function META:EnterBox(velocity)
+local function get_height_span(self, direction)
+	local lowest, highest = math.huge, -math.huge
+
+	for _, part in ipairs(self.parts) do
+		local axis = part.target_rotation:VecMul(UP)
+		local middle = part.target_position:Dot(direction)
+		local reach = math.abs(axis:Dot(direction)) * part.half + part.definition.Radius
+		lowest = math.min(lowest, middle - reach)
+		highest = math.max(highest, middle + reach)
+	end
+
+	return highest - lowest
+end
+
+local function is_landing(entity)
+	return not (
+		entity.ragdoll_part or
+		entity.character_movement or
+		entity.rigid_body and
+		entity.rigid_body.BoxRagdoll
+	)
+end
+
+-- the head goes along with the push and the feet stay behind, so a body lands on its back, face or side by how it was facing,
+-- and it turns just fast enough to come down lying
+function META:GetTumble(velocity, position, rotation)
+	local length = math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z)
+	local forward = self.box_rotation:VecMul(Vec3(0, 0, 1))
+	local x, z = forward.x, forward.z
+
+	if length > 0.5 then x, z = velocity.x / length, velocity.z / length end
+
+	local gravity = -self.parts[1].body:GetPhysics().Gravity.y
+	local hit = physics.RayCast(position, Vec3(0, -1, 0), GROUND_PROBE * 2, self.Owner, is_landing)
+	local fall = hit and math.max(hit.distance - self.box_half, 0) or GROUND_PROBE
+	local airtime = math.clamp(
+		(velocity.y + math.sqrt(velocity.y * velocity.y + 2 * gravity * fall)) / gravity,
+		MIN_AIRTIME,
+		MAX_AIRTIME
+	)
+	local up = rotation:VecMul(UP)
+	local tilt = math.atan2(up.x * x + up.z * z, up.y)
+	local angle = self.tumble_angle - tilt
+
+	if length > FLIP_SPEED then angle = angle + math.pi * 2 end
+
+	local rate = math.clamp(angle / airtime, TUMBLE_MIN_RATE, TUMBLE_MAX_RATE)
+	local twist = math.randomf(-TUMBLE_TWIST, TUMBLE_TWIST)
+	return Vec3(z * rate + up.x * twist, up.y * twist, -x * rate + up.z * twist)
+end
+
+function META:Throw(velocity)
+	if self.landed then
+		self:ThrowParts(velocity)
+		return
+	end
+
+	if not self.box_entity then self:EnterBox() end
+
+	local body = self.box_entity.rigid_body
+	self.box_time = 0
+	body:SetVelocity(velocity)
+	body:SetAngularVelocity(self:GetTumble(velocity, body.Position, body.Rotation))
+	body:Wake()
+end
+
+function META:EnterBox()
 	local owner = self.Owner
 
 	if not self.parts[1] then self:Build() end
@@ -1242,10 +1301,11 @@ function META:EnterBox(velocity)
 
 	local root = self.parts[1]
 	local half = math.max(root.definition.Radius, MIN_BOX_RADIUS * get_scale(self))
-	local center = owner.transform:GetPosition() + Vec3(0, half, 0)
+	local center = root.body.Position:Copy()
+	local rotation = owner.transform:GetRotation():Copy()
 	local entity = Entity.New{
 		Name = "corpse_box",
-		transform = {Position = center:Copy(), Rotation = Quat(0, 0, 0, 1)},
+		transform = {Position = center:Copy(), Rotation = rotation:Copy()},
 		rigid_body = {
 			Shape = SphereShape.New(half),
 			MotionType = "dynamic",
@@ -1254,91 +1314,36 @@ function META:EnterBox(velocity)
 			Friction = CharacterMovement.RagdollFriction,
 			FrictionCombineMode = "multiply",
 			LinearDamping = PART_LINEAR_DAMPING,
-			AngularDamping = BOX_ANGULAR_DAMPING,
+			AngularDamping = 0,
 			CollisionMask = -1,
 		},
 	}
 	local body = entity.rigid_body
-	body:SetRollingFriction(BOX_ROLLING_FRICTION)
-	body:SetRollingFrictionCombineMode("max")
 	body:SetCollideWorldOnly(true)
 	body:SetCCD(false)
-	body:SetSleepLinearThreshold(self.CheapSleepThreshold)
-	body:SetSleepAngularThreshold(self.CheapSleepThreshold)
 	body:SetMaxLinearSpeed(PART_MAX_SPEED)
-	body:SetVelocity(velocity)
 	body.BoxRagdoll = self
 	self.box_entity = entity
 	self.box_held = 0
-	self.box_age = 0
-	self.box_offset = owner.transform:GetPosition() - center
-	self.box_rotation = owner.transform:GetRotation():Copy()
-	self.knockout_pelvis = self.box_rotation:GetConjugated():VecMul(owner.transform:GetPosition() - root.body.Position)
 	self.box_half = half
-	self.knockout_time = 0
-	self.knockout_quiet = 0
-	self.knockout_getup = nil
-	self.knockout_rotation = self.box_rotation:Copy()
-	local forward = self.box_rotation:VecMul(Vec3(0, 0, -1))
-	self.knockout_dir = Vec3(forward.x, 0, forward.z):GetNormalized()
+	self.box_rotation = rotation
+	self.box_offset = rotation:GetConjugated():VecMul(owner.transform:GetPosition() - center)
+	self.root_rotation = rotation:GetConjugated() * root.body.Rotation
+	local tall = get_height_span(self, UP) > get_height_span(self, rotation:VecMul(Vec3(0, 0, 1)))
+	self.tumble_angle = tall and TUMBLE_ANGLE or FLAT_TUMBLE_ANGLE
+
+	if self:GetRig() then self.bones = {} end
 end
 
-function META:UpdateKnockoutRotation(body, dt)
-	local velocity = body.Velocity
-	local speed = velocity:GetLength()
-	local direction = self.knockout_dir
-	self.knockout_time = self.knockout_time + dt
-	local time = self.knockout_time
-	local flight = knockout_pose.GetFactor(speed, time)
-	local lie = math.min(time * 3, 1)
-
-	if self.knockout_getup then
-		lie = 1 - math.min((time - self.knockout_getup) / KNOCKOUT_GETUP_TIME, 1)
-		flight = 0
-	end
-
-	if speed / knockout_pose.FullSpeed > 0.1 then
-		local length = math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z)
-
-		if length > 1e-3 then
-			direction:Set(-velocity.x / length, 0, -velocity.z / length)
-		end
-	end
-
-	knockout_rest:SetLookDirection(direction, knockout_up)
-	knockout_back:Set(-direction.x, 0, -direction.z)
-	knockout_lying:SetLookDirection(knockout_up, knockout_back)
-	local target = knockout_rest:Interpolate(knockout_lying, lie)
-
-	if flight > 0 then
-		knockout_fly_dir:Set(-velocity.x / speed, -velocity.y / speed, -velocity.z / speed)
-		knockout_fly:SetLookDirection(knockout_fly_dir, knockout_up)
-		target = target:Interpolate(knockout_fly, flight)
-	end
-
-	local rotation = self.knockout_rotation:Interpolate(target, math.min(dt * KNOCKOUT_TURN_RATE, 1))
-	self.knockout_rotation = rotation
-	local position = body.Position
-	local pivot = lie * (1 - flight)
-	local feet, pelvis = self.box_offset, self.knockout_pelvis
-	knockout_local:Set(
-		feet.x + (pelvis.x - feet.x) * pivot,
-		feet.y + (pelvis.y - feet.y) * pivot,
-		feet.z + (pelvis.z - feet.z) * pivot
-	)
-	Quat.SetVecMul(world_offset, rotation, knockout_local)
-	self.Owner.transform:SetPosition(
-		Vec3(
-			position.x + world_offset.x,
-			position.y + world_offset.y,
-			position.z + world_offset.z
-		)
-	)
-	self.Owner.transform:SetRotation(rotation:Copy())
+function META:FollowBox(body)
+	local transform = self.Owner.transform
+	Quat.SetVecMul(world_offset, body.Rotation, self.box_offset)
+	transform:SetPosition(body.Position + world_offset)
+	transform:SetRotation(body.Rotation:Copy())
 end
 
 function META:IsKnockoutPosed()
-	return self.Limp and self.BoxRagdoll and not self.landed
+	return self.Limp and self.BoxRagdoll and not self:HasLimp()
 end
 
 function META:DriveKnockout(rig, animator, dt)
@@ -1347,36 +1352,70 @@ function META:DriveKnockout(rig, animator, dt)
 	if not state then
 		state = knockout_pose.New()
 		self.knockout_state = state
+		self.driven_rig = nil
+		self.free_set = {}
 	end
 
-	local box = self.box_entity
-	local ground = box and box.rigid_body.Position.y - self.box_half
+	self:RememberFrame()
 	knockout_pose.Drive(
 		state,
 		rig,
 		animator,
-		self.Owner.transform:GetPosition(),
-		self.Owner.transform:GetRotation(),
+		self.drawn_position,
+		self.drawn_rotation,
 		dt,
-		self.Owner.health:IsDead(),
-		ground,
-		self.box_half,
 		get_scale(self)
 	)
 end
 
+-- once the parts drive the rig they take over from the pose it is in, which has to stay on it until they have read it
 function META:ClearKnockout(rig, animator)
-	knockout_pose.Release(self.knockout_state, rig, animator)
+	if self:HasLimp() then
+		animator.clip_dirty = true
+		animator.dirty = true
+	else
+		knockout_pose.Release(self.knockout_state, rig, animator)
+	end
+
 	self.knockout_state = nil
+end
+
+-- called before anything poses the rig, which is then still as it was last drawn: lying on the ground
+function META:UpdateGetup(rig)
+	local getup = self.getup
+
+	if getup then
+		if not self.Limp then getup_pose.Release(getup) end
+	elseif
+		self.BoxRagdoll and
+		not self.Limp and
+		not self:HasLimp()
+		and
+		(
+			self.driven_rig or
+			self.knockout_state
+		)
+	then
+		self.getup = getup_pose.New(rig, self.drawn_position, self.drawn_rotation, get_scale(self))
+	end
+
+	if self.Limp then self.getup = nil end
+end
+
+function META:ApplyGetup(dt)
+	self:RememberFrame()
+
+	if not getup_pose.Apply(self.getup, self.drawn_position, self.drawn_rotation, dt) then
+		self.getup = nil
+	end
 end
 
 -- a held box is what the physgun carries, the networked part it grabbed follows the box so clients can still point the beam at something
 function META:GrabBox(grabbed_body)
-	if not self.box_entity then self:EnterBox(Vec3()) end
+	if not self.box_entity then self:EnterBox() end
 
 	local body = self.box_entity.rigid_body
 	self.box_held = self.box_held + 1
-	self.box_static = nil
 
 	if not self.box_proxy then
 		local proxy = self.parts[1]
@@ -1401,24 +1440,166 @@ end
 function META:UngrabBox()
 	self.box_held = math.max(self.box_held - 1, 0)
 	self.box_time = 0
-	self.knockout_quiet = 0
-	self.knockout_getup = nil
 end
 
-function META:StandFromBox()
+local function read_drawn_bones(self)
+	local rig = self:GetRig()
+
+	if not rig then return end
+
+	if self.profile.Model then
+		self:ReadPoseBones(rig)
+
+		for _, definition in ipairs(self.profile.Parts) do
+			self.bones[definition.Bone] = self.pose_bones[definition.Bone]
+		end
+	else
+		read_biped_bones(self, rig)
+	end
+end
+
+local function touches(self, hit, velocity, min_speed)
+	local normal, point = hit.normal, hit.position
+
+	if velocity:Dot(normal) > -min_speed then return false end
+
+	for _, part in ipairs(self.parts) do
+		local position, rotation = self:GetPartTarget(part.definition)
+		Quat.SetVecMul(part_axis, rotation, UP)
+		local height = (
+				position.x - point.x
+			) * normal.x + (
+				position.y - point.y
+			) * normal.y + (
+				position.z - point.z
+			) * normal.z
+
+		if
+			height - math.abs(part_axis:Dot(normal)) * part.half < part.definition.Radius + LANDING_PROBE
+		then
+			return true
+		end
+	end
+
+	return false
+end
+
+function META:HasBoxLanded(body, dt)
+	if self.box_time >= MAX_FLIGHT_TIME then return true end
+
+	local position, velocity = body.Position, body.Velocity
+	read_drawn_bones(self)
+	local reach = self.box_offset:GetLength() * 1.5 + self.box_half
+	local hit = physics.RayCast(position, Vec3(0, -1, 0), reach, self.Owner, is_landing, LANDING_OPTIONS)
+
+	if hit and touches(self, hit, velocity, 0) then return true end
+
+	local speed = velocity:GetLength()
+
+	if speed < 1 then return false end
+
+	hit = physics.RayCast(
+		position,
+		velocity / speed,
+		reach + speed * dt,
+		self.Owner,
+		is_landing,
+		LANDING_OPTIONS
+	)
+	return hit and touches(self, hit, velocity, 1)
+end
+
+function META:ThrowParts(velocity)
+	local root = self.parts[1].body
+	local rotation = root.Rotation * self.root_rotation:GetConjugated()
+	local spin = self:GetTumble(velocity, root.Position, rotation)
+	self.landed_time = 0
+	self.landed_quiet = 0
+
+	if self.corpse_static then self:ThawCorpse() end
+
+	for _, part in ipairs(self.parts) do
+		if not part.frozen then
+			part.body:SetVelocity(velocity + spin:GetCross(part.body.Position - root.Position))
+			part.body:SetAngularVelocity(spin)
+			part.body:Wake()
+		end
+	end
+end
+
+-- a body flies as one box with the procedural pose and, once any of it touches something, turns into the part ragdoll in that
+-- exact pose, so that it crumples, slides and comes to rest on whatever is there
+function META:LandBox()
+	local body = self.box_entity.rigid_body
+	local velocity, spin, center = body.Velocity:Copy(), body.AngularVelocity:Copy(), body.Position:Copy()
+	spin = spin * math.min(LANDED_MAX_SPIN / math.max(spin:GetLength(), 1e-3), 1)
+	read_drawn_bones(self)
+	self.landed = true
+	self.landed_time = 0
+	self.landed_quiet = 0
+	self:RemoveBox()
+	self:UpdateTargets(0)
+
+	for _, part in ipairs(self.parts) do
+		part.pose_velocity:CopyFrom(velocity + spin:GetCross(part.target_position - center))
+	end
+
+	self:UpdateLimp(0)
+
+	for _, part in ipairs(self.parts) do
+		part.body:SetAngularVelocity(spin)
+		part.body:SetAngularDamping(LANDED_ANGULAR_DAMPING)
+		part.body:SetLinearDamping(LANDED_LINEAR_DAMPING)
+	end
+end
+
+function META:UpdateLanded(dt)
+	self:UpdateLimp(dt)
+	local root = self.parts[1].body
+	local position = root.Position
+	self.Owner.transform:SetPosition(Vec3(position.x, position.y - self.box_half, position.z))
+	self.Owner.transform:SetRotation(QuatFromAxis(self:GetStandYaw(), UP))
+
+	if self.grabs > 0 or self.frozen_count > 0 then
+		self.landed_time = 0
+		self.landed_quiet = 0
+		return
+	end
+
+	self.landed_time = self.landed_time + dt
+	self.landed_quiet = root.Velocity:GetLength() < LANDED_REST_SPEED and self.landed_quiet + dt or 0
+
+	if
+		self.landed_time >= LANDED_MAX_TIME or
+		(
+			self.landed_time >= LANDED_MIN_TIME and
+			self.landed_quiet >= LANDED_REST_TIME
+		)
+	then
+		self:StandUp()
+	end
+end
+
+-- upright, turned so that the body gets there from how it lies by the shortest way
+function META:GetStandYaw()
+	local turn = self.parts[1].body.Rotation * (
+			self.box_rotation * self.root_rotation
+		):GetConjugated()
+	local forward = self.box_rotation:VecMul(Vec3(0, 0, -1))
+	return 2 * math.atan2(turn.y, turn.w) + math.atan2(-forward.x, -forward.z)
+end
+
+function META:StandUp()
 	local owner = self.Owner
-	local root = self.box_entity.rigid_body.Position
+	local root = self.parts[1].body.Position:Copy()
+	local yaw = self:GetStandYaw()
 	local hit = physics.RayCast(Vec3(root.x, root.y + 0.3, root.z), Vec3(0, -1, 0), GROUND_PROBE, owner)
 	local position = Vec3(root.x, hit and hit.position.y + STAND_HEIGHT or root.y, root.z)
-	owner.transform:SetRotation(self.box_rotation)
-	self:RemoveBox()
-	self.global_active = false
-	self.dead_time = 0
-	self.corpse_age = 0
-	self.flinging = false
-	self.thrown = false
-	self.fling = 0
-	self:SetLimp(false)
+	owner.transform:SetRotation(QuatFromAxis(yaw, UP))
+
+	if owner.ai_controller then owner.ai_controller.yaw = yaw end
+
+	self:Capture()
 	local movement = owner.character_movement
 	self.resetting = true
 	movement:Reset(self.limp_mode)
@@ -1429,39 +1610,9 @@ function META:StandFromBox()
 	for _, part in ipairs(self.parts) do
 		self:DrivePart(part, true)
 	end
-end
 
--- a dead body flies as the box with the procedural pose and, once it touches the ground, turns into the part ragdoll in that exact pose so it settles for real
-function META:LandBox()
-	local velocity = self.box_entity.rigid_body.Velocity:Copy()
-	local rig = self:GetRig()
-
-	if rig then
-		if self.profile.Model then
-			self:ReadPoseBones(rig)
-
-			for _, definition in ipairs(self.profile.Parts) do
-				self.bones[definition.Bone] = self.pose_bones[definition.Bone]
-			end
-		else
-			self.bones = {}
-			read_biped_bones(self, rig)
-		end
-	end
-
-	self.landed = true
-	self:RemoveBox()
-	self:UpdateTargets(0)
-
-	for _, part in ipairs(self.parts) do
-		part.pose_velocity:CopyFrom(velocity)
-	end
-
-	self:UpdateLimp(0)
-
-	for _, part in ipairs(self.parts) do
-		part.body:SetAngularDamping(LANDED_ANGULAR_DAMPING)
-		part.body:SetLinearDamping(LANDED_LINEAR_DAMPING)
+	if owner.character_pose then
+		owner.character_pose:PlayAction("getup", getup_pose.Duration)
 	end
 end
 
@@ -1473,60 +1624,16 @@ function META:UpdateBox(dt)
 		self:DrivePart(self.box_proxy, true, body.Position, body.Rotation)
 	end
 
-	self.box_age = self.box_age + dt
+	self:FollowBox(body)
 
-	if
-		owner.health:IsDead() and
-		self.box_age >= LANDING_DELAY and
-		self.box_held == 0 and
-		physics.RayCast(body.Position, DOWN, self.box_half + LANDING_PROBE, owner, nil, LANDING_OPTIONS)
-	then
-		self:LandBox()
+	if self.box_held > 0 or body:IsStatic() then
+		self.box_time = 0
 		return
 	end
 
-	self:UpdateKnockoutRotation(body, dt)
+	self.box_time = self.box_time + dt
 
-	if not owner.health:IsDead() then
-		if self.box_held > 0 or body:IsStatic() then
-			self.box_time = 0
-			self.knockout_quiet = 0
-			self.knockout_getup = nil
-			return
-		end
-
-		self.box_time = self.box_time + dt
-		local quiet = body.Velocity:GetLength() < KNOCKOUT_REST_SPEED
-		self.knockout_quiet = quiet and self.knockout_quiet + dt or 0
-
-		if
-			not self.knockout_getup and
-			(
-				self.knockout_quiet >= KNOCKOUT_REST_TIME or
-				self.box_time >= SETTLE_MAX_TIME
-			)
-		then
-			self.knockout_getup = self.knockout_time
-		end
-
-		local stand = self.knockout_getup and
-			self.knockout_time - self.knockout_getup >= KNOCKOUT_GETUP_TIME
-
-		if stand then self:StandFromBox() end
-
-		return
-	end
-
-	if not self.box_static and self.box_held == 0 and not body:GetAwake() then
-		self.box_static = true
-		body:SetMotionType("static")
-	end
-
-	if self.CorpseTime > 0 then
-		self.dead_time = self.dead_time + dt
-
-		if self.dead_time >= self.CorpseTime then owner:Remove() end
-	end
+	if self:HasBoxLanded(body, dt) then self:LandBox() end
 end
 
 function META:RemoveBox()
@@ -1540,7 +1647,6 @@ function META:RemoveBox()
 
 	self.box_entity:Remove()
 	self.box_entity = nil
-	self.box_static = nil
 	self.walking = nil
 end
 
@@ -1583,20 +1689,15 @@ end
 function META:LaunchDeath(info)
 	if not self.parts[1] then self:Build() end
 
-	if self.BoxRagdoll then
+	if self.BoxRagdoll and not self.landed then
 		self.dead_time = 0
 		self.corpse_age = 0
+		local box = self.box_entity
+		local velocity = (box and box.rigid_body or self.Owner.rigid_body):GetVelocity():Copy()
 
-		if not self.box_entity then
-			self:EnterBox(self.Owner.rigid_body:GetVelocity():Copy())
-		end
+		if info.Force then velocity = velocity + info.Force end
 
-		local body = self.box_entity.rigid_body
-
-		if info.Force and info.Position and info.Force:GetLength() > 1e-3 then
-			body:ApplyImpulse(info.Force * body:GetMass(), info.Position)
-		end
-
+		self:Throw(velocity)
 		return
 	end
 
@@ -1847,7 +1948,7 @@ function META:UpdateLimp(dt)
 	self.time = self.time + dt
 	local owner = self.Owner
 	local dead = owner.health:IsDead()
-	local global = dead and 1 or 0
+	local global = (dead or self.landed) and 1 or 0
 
 	if self.knock then
 		self.hold = {value = SETTLE_LIMP, held = false, timer = 0, target = SETTLE_LIMP}
@@ -2049,6 +2150,11 @@ function META:OnPhysicsUpdate(dt)
 				end
 			end
 
+			return
+		end
+
+		if self.landed then
+			self:UpdateLanded(dt)
 			return
 		end
 
@@ -2316,8 +2422,15 @@ do
 		end
 	end
 
+	-- where the rig is drawn this frame
+	function META:RememberFrame()
+		self.drawn_rotation = get_entity_frame(self):Copy()
+		self.drawn_position = entity_position:Copy()
+	end
+
 	function META:DriveRig(rig, armature)
-		local entity_rotation = get_entity_frame(self)
+		self:RememberFrame()
+		local entity_rotation = self.drawn_rotation
 
 		if self.profile.Model then
 			if not self.frames then self:BuildFrames() end

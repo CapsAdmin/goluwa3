@@ -98,7 +98,7 @@ for name, bone in pairs{
 end
 
 for _, name in ipairs{"zombie", "barney"} do
-	T.Test3D("a revived " .. name .. " blends from the corpse towards the standing pose", function()
+	T.Test3D("a revived " .. name .. " gets up from how the corpse lies to the standing pose", function()
 		steam.MountSourceGame("gmod")
 
 		if not vfs.IsFile("models/zombie/classic.mdl") then
@@ -132,15 +132,26 @@ for _, name in ipairs{"zombie", "barney"} do
 		T(root.body.Position.y)["<"](0.5)
 		npc.health:Revive()
 
-		T.WaitUntil(function()
-			step(npc, 1 / 60)
-			return npc.ragdoll.blend ~= nil
-		end, 5)
+		local function get_drawn_chest()
+			local ragdoll = npc.ragdoll
+			local chest = Vec3(npc.animator:GetRig():GetBonePosition("ValveBiped.Bip01_Spine2"))
+			return ragdoll.drawn_position + ragdoll.drawn_rotation:VecMul(chest)
+		end
 
-		T(root.body.Position.y)["<"](0.5)
-		step(npc, 3 / 60)
-		T(root.body.Position.y)["<"](0.5)
-		T(root.target_position.y)[">"](0.5)
+		local lying
+
+		for _ = 1, 300 do
+			lying = get_drawn_chest()
+			step(npc, 1 / 60)
+
+			if npc.ragdoll.getup then break end
+		end
+
+		T(npc.ragdoll.Limp)["=="](false)
+		T(get_drawn_chest():Distance(lying))["<"](0.05)
+		step(npc, 0.8)
+		T(npc.ragdoll.getup)["=="](nil)
+		T(npc.ragdoll.knockout_state)["=="](nil)
 		npc:Remove()
 		ground:Remove()
 		physics.ResetState()

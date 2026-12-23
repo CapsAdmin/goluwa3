@@ -1,32 +1,31 @@
-local ffi = require("ffi")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local knockout_pose = {}
-knockout_pose.FullSpeed = 5.7
 local X, Y, Z = Vec3(1, 0, 0), Vec3(0, 1, 0), Vec3(0, 0, 1)
 local MIN_MASS = 0.006
 local SWING_LIMIT = 1.6
 local TWIST_LIMIT = 0.5
 local CORE_SWING_LIMIT = 0.3
 local CORE_PUSH = 0.35
-local SNAP_RATE = 8
-local SNAP_MIN_MASS = 0.3
-local MAX_SNAP = 1
 local CORE_TWIST_LIMIT = 0.15
 local MAX_ACCELERATION = 60
 local MAX_DT = 1 / 30
 local MAX_STEP = 1 / 120
 local KICK = 1.2
-local DRAG = 9
-local SLACK = 0.1
+local DRAG = 10
+local SLACK = 0.35
 local SMOOTHING = 40
 local RAMP_RATE = 6
 local rotation = Quat()
 local velocity = Vec3()
+local parent_rotation = Quat()
+local offset = Vec3()
+local bone_matrix = Matrix44()
+local CORE_MASS = 0.55
 
 -- a bone weighs what the skin hangs on it and on everything below it, so the core is heavy and the tips of the limbs are light
-local function get_masses(rig)
+function knockout_pose.GetMasses(rig)
 	local skeleton = rig.skeleton
 	local masses = skeleton.KnockoutMass
 
@@ -75,20 +74,62 @@ end
 function knockout_pose.New()
 	return {
 		time = 0,
-		speed = 0,
 		entries = nil,
 		position = nil,
 		velocity = Vec3(),
 		acceleration = Vec3(),
-		shift = Vec3(),
 	}
 end
 
-function knockout_pose.GetFactor(speed, time)
-	return math.min(speed / knockout_pose.FullSpeed, 1) * math.min(time * RAMP_RATE, 1)
+local function read_world(world, index, out_rotation)
+	local w = index * 12
+	bone_matrix.m00, bone_matrix.m10, bone_matrix.m20 = world[w], world[w + 1], world[w + 2]
+	bone_matrix.m01, bone_matrix.m11, bone_matrix.m21 = world[w + 4], world[w + 5], world[w + 6]
+	bone_matrix.m02, bone_matrix.m12, bone_matrix.m22 = world[w + 8], world[w + 9], world[w + 10]
+	bone_matrix:GetRotation(out_rotation)
+	return world[w + 3], world[w + 7], world[w + 11]
 end
 
-function knockout_pose.Drive(state, rig, animator, position, entity_rotation, dt, dead, ground, margin, scale)
+-- where every bone is in its parent as the rig is drawn now, with whatever aims, solves or drives it, 7 floats per bone like a pose
+function knockout_pose.ReadLocals(rig, out)
+	if rig.dirty then rig:Compute() end
+
+	local skeleton, world = rig.skeleton, rig.world
+
+	for index = 0, skeleton.BoneCount - 1 do
+		local parent = skeleton.parents[index]
+		local x, y, z = read_world(world, index, rotation)
+
+		if parent >= 0 then
+			local px, py, pz = read_world(world, parent, parent_rotation)
+			parent_rotation:Conjugate()
+			offset:Set(x - px, y - py, z - pz)
+			Quat.SetVecMul(offset, parent_rotation, offset)
+			Quat.SetMul(rotation, parent_rotation, rotation)
+			x, y, z = offset.x, offset.y, offset.z
+		end
+
+		local p = index * 7
+		out[p], out[p + 1], out[p + 2] = x, y, z
+		out[p + 3], out[p + 4], out[p + 5], out[p + 6] = rotation.x, rotation.y, rotation.z, rotation.w
+	end
+
+	return out
+end
+
+-- the last bone that still carries most of the body
+function knockout_pose.GetCore(rig)
+	local masses = knockout_pose.GetMasses(rig)
+	local core = 0
+
+	for index = 0, rig.skeleton.BoneCount - 1 do
+		if masses[index] >= CORE_MASS then core = index end
+	end
+
+	return core
+end
+
+function knockout_pose.Drive(state, rig, animator, entity_position, entity_rotation, dt, scale)
 	if rig.held then return end
 
 	if state.entries and (state.rig ~= rig or animator.clip) then
@@ -101,41 +142,17 @@ function knockout_pose.Drive(state, rig, animator, position, entity_rotation, dt
 		entries = {}
 		state.entries = entries
 		state.rig = rig
-		rig:ClearBones()
 		local skeleton = rig.skeleton
-		local pose_data, bind = rig.pose.data, skeleton.BindLocal
-
-		-- the animation carries the facing of the model on its root bones, the bind pose of a source rig faces a quarter turn off
-		for index = 0, skeleton.BoneCount - 1 do
-			if skeleton.parents[index] >= 0 then
-				ffi.copy(pose_data + index * 7, bind + index * 7, 28)
-			end
-		end
-
+		knockout_pose.ReadLocals(rig, rig.pose.data)
+		rig:ClearBones()
 		rig.dirty = true
 		animator.clip = nil
 		animator.clip_dirty = false
 		animator.fade = nil
 		animator.dirty = false
 		local names, parents = skeleton.BoneNames, skeleton.parents
-		local masses = get_masses(rig)
-		state.roots = {}
-		state.core_bones = {}
-
-		for index = 0, skeleton.BoneCount - 1 do
-			if parents[index] < 0 then
-				local p = index * 7
-				state.roots[#state.roots + 1] = {
-					name = names[index + 1],
-					inverse = Quat(pose_data[p + 3], pose_data[p + 4], pose_data[p + 5], pose_data[p + 6]):GetConjugated(),
-					matrix = Matrix44():Identity(),
-				}
-			end
-
-			if masses[index] >= SNAP_MIN_MASS then
-				state.core_bones[#state.core_bones + 1] = index * 12
-			end
-		end
+		local masses = knockout_pose.GetMasses(rig)
+		state.core = knockout_pose.GetCore(rig) * 12
 
 		for index = 0, skeleton.BoneCount - 1 do
 			local mass = masses[index]
@@ -208,6 +225,14 @@ function knockout_pose.Drive(state, rig, animator, position, entity_rotation, dt
 		end
 	end
 
+	local world = rig.world
+
+	if rig.dirty then rig:Compute() end
+
+	local position = entity_position + entity_rotation:VecMul(
+			Vec3(world[state.core + 3], world[state.core + 7], world[state.core + 11]) * scale
+		)
+
 	if state.position and dt > 0 then
 		local previous = state.velocity
 		velocity:Set(
@@ -227,11 +252,10 @@ function knockout_pose.Drive(state, rig, animator, position, entity_rotation, dt
 			previous.y + (velocity.y - previous.y) * blend,
 			previous.z + (velocity.z - previous.z) * blend
 		)
-		state.speed = previous:GetLength()
 	end
 
 	animator.dirty = false
-	state.position = position:Copy()
+	state.position = position
 	state.time = state.time + dt
 	local ramp = math.min(state.time * RAMP_RATE, 1)
 	local inverse = entity_rotation:GetConjugated()
@@ -243,54 +267,9 @@ function knockout_pose.Drive(state, rig, animator, position, entity_rotation, dt
 	end
 
 	local travel = inverse:VecMul(state.velocity)
-	local slack = dead and ramp or 0
 	local step_time = math.min(dt, MAX_DT)
 	local steps = math.ceil(step_time / MAX_STEP)
 	local step = steps > 0 and step_time / steps or 0
-	local world = rig.world
-	local shift = state.shift
-	local rx, ry, rz = 2 * (
-			entity_rotation.x * entity_rotation.y - entity_rotation.w * entity_rotation.z
-		),
-	1 - 2 * (
-			entity_rotation.x * entity_rotation.x + entity_rotation.z * entity_rotation.z
-		),
-	2 * (
-			entity_rotation.y * entity_rotation.z + entity_rotation.w * entity_rotation.x
-		)
-	local target_x, target_y, target_z = 0, 0, 0
-
-	if ground then
-		local lowest = math.huge
-
-		for _, o in ipairs(state.core_bones) do
-			local height = rx * (
-					world[o + 3] - shift.x
-				) + ry * (
-					world[o + 7] - shift.y
-				) + rz * (
-					world[o + 11] - shift.z
-				)
-
-			if height < lowest then lowest = height end
-		end
-
-		local lift = math.clamp(ground - (position.y + lowest * scale - margin), -MAX_SNAP, MAX_SNAP) / scale
-		target_x, target_y, target_z = rx * lift, ry * lift, rz * lift
-	end
-
-	local blend = math.min(dt * SNAP_RATE, 1)
-	shift:Set(
-		shift.x + (target_x - shift.x) * blend,
-		shift.y + (target_y - shift.y) * blend,
-		shift.z + (target_z - shift.z) * blend
-	)
-
-	for _, root in ipairs(state.roots) do
-		local local_shift = root.inverse:VecMul(shift)
-		root.matrix:SetTranslation(local_shift.x, local_shift.y, local_shift.z)
-		rig:SetBone(root.name, root.matrix, "local")
-	end
 
 	for _, entry in ipairs(entries) do
 		local angle, speed, limits, rest = entry.angle, entry.speed, entry.limits, entry.slack
@@ -328,7 +307,7 @@ function knockout_pose.Drive(state, rig, animator, position, entity_rotation, dt
 				local push = axis == 1 and push_x or axis == 2 and push_y or push_z
 				speed[axis] = speed[axis] + (
 						stiffness * (
-							rest[axis] * slack - angle[axis]
+							rest[axis] * ramp - angle[axis]
 						) - brake * speed[axis] + push
 					) * step
 				local value = angle[axis] + speed[axis] * step
@@ -362,10 +341,6 @@ function knockout_pose.Release(state, rig, animator)
 
 	for _, entry in ipairs(state.entries or {}) do
 		rig:ClearBone(entry.name)
-	end
-
-	for _, root in ipairs(state.roots or {}) do
-		rig:ClearBone(root.name)
 	end
 
 	rig:Compute()

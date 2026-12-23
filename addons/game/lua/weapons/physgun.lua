@@ -400,7 +400,7 @@ function META:TryAcquireBody(cmd)
 	local part = body.Owner.ragdoll_part
 	local box_ragdoll = body.BoxRagdoll or part and part.Character.ragdoll.BoxRagdoll and part.Character.ragdoll
 
-	if box_ragdoll then
+	if box_ragdoll and not box_ragdoll.landed then
 		self.held_character = box_ragdoll.Owner
 		body = box_ragdoll:GrabBox(body)
 

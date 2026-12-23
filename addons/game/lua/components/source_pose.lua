@@ -1316,6 +1316,7 @@ function META:Drive(dt)
 			(
 				ragdoll.Limp or
 				ragdoll.knockout_state or
+				ragdoll.getup or
 				ragdoll:HasLimp()
 			)
 		)
@@ -1347,7 +1348,12 @@ function META:Drive(dt)
 		return
 	end
 
-	if ragdoll and ragdoll.driven_rig then ragdoll:ClearRig() end
+	if ragdoll then ragdoll:UpdateGetup(rig) end
+
+	-- the knockout pose starts from what is drawn, so it is the one to clear the rig then
+	if ragdoll and ragdoll.driven_rig and not ragdoll:IsKnockoutPosed() then
+		ragdoll:ClearRig()
+	end
 
 	if ragdoll and ragdoll.knockout_state and not ragdoll:IsKnockoutPosed() then
 		ragdoll:ClearKnockout(rig, animator)
@@ -1406,6 +1412,14 @@ function META:Drive(dt)
 
 	if ragdoll and ragdoll:HasLimp() then
 		ragdoll:DriveRig(rig, host and host.armature)
+		animator:Refresh()
+	end
+
+	if ragdoll and ragdoll.getup then
+		ragdoll:ApplyGetup(dt)
+
+		if host then copy_to_armature(rig, host, owner.transform:GetScale().y) end
+
 		animator:Refresh()
 	end
 end

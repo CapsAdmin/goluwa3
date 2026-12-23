@@ -13,4 +13,11 @@ return {
 			if latch then latch:GetRenderFrame(position, rotation) end
 		end,
 	},
+	-- getting up is posed by getup_pose, this only keeps the character from doing anything else meanwhile
+	getup = {
+		Kind = "action",
+		Group = "melee",
+		Stun = true,
+		Locomotion = false,
+	},
 }
