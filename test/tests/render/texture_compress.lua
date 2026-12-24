@@ -365,13 +365,7 @@ T.Test3D("streamed textures keep small mips and swap in bigger ones", function()
 	T(texture:GetMipMapLevels())["=="](6)
 	T(stream.drop)["=="](1)
 	T(stream.bytes)["=="](stream.bytes_from[2])
-	texture:RequestStreamLevel(3)
-
-	T.WaitUntilReal(function()
-		return stream.pending ~= nil
-	end, 10, "the smaller mips to decode")
-
-	texture:UploadStreamLevel(stream.pending, 3)
+	texture:ShrinkStreamLevel(3)
 
 	T.WaitUntilReal(
 		function()
@@ -379,7 +373,7 @@ T.Test3D("streamed textures keep small mips and swap in bigger ones", function()
 			return not stream.uploading
 		end,
 		10,
-		"the upload to finish"
+		"the smaller mips to be copied"
 	)
 
 	T(texture:GetImage().width)["=="](8)

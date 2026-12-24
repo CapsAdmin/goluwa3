@@ -646,7 +646,7 @@ function Texture.New(config)
 			local default_usage = {"sampled", "transfer_dst", "transfer_src", "color_attachment"}
 
 			if is_compressed then
-				default_usage = {"sampled", "transfer_dst"}
+				default_usage = {"sampled", "transfer_dst", stream and "transfer_src" or nil}
 			elseif not buffer_data and Texture.SupportsShade(format) then
 				default_usage[5] = "storage"
 			end
@@ -729,6 +729,8 @@ function Texture.New(config)
 
 		if stream then
 			self.stream = stream
+			-- shrinking copies from an image that frames on any queue may be reading, so its layout can't change for it
+			self.sampled_layout = "general"
 			streamed_textures[self] = true
 		end
 
@@ -1193,13 +1195,13 @@ function Texture:UploadCompressed(data, vulkan_info)
 
 	render.TransitionResourceFrom(
 		self,
-		"shader_read_only_optimal",
+		self.sampled_layout,
 		{
 			cmd = cmd,
 			srcStage = "transfer",
 			srcAccess = "transfer_write",
-			dstStage = "fragment",
-			dstAccess = "shader_read",
+			dstStage = "all_commands",
+			dstAccess = "memory_read",
 			base_mip_level = 0,
 			level_count = mip_count,
 		}
@@ -1309,13 +1311,16 @@ do
 			if upload.fence:IsSignaled() then
 				queue:RetireFence(upload.fence)
 				upload.cmd:Remove()
-				give_staging_back(upload.staging)
+
+				if upload.staging then give_staging_back(upload.staging) end
+
 				free_fences[#free_fences + 1] = upload.fence
 				table.remove(inflight, i)
 				local texture = upload.texture
 				local stream = upload.stream
 				stream.target = nil
 				stream.uploading = false
+				stream.shrinking = false
 
 				if texture:IsValid() then
 					retired[#retired + 1] = {image = texture.image, view = texture.view, frame = frame}
@@ -1395,20 +1400,19 @@ do
 		stream.pending = nil
 	end
 
-	-- the new image replaces the resident one only once the upload finished (PollStreamUploads): a frame recorded
-	-- earlier must never sample it before it is written
-	function Texture:UploadStreamLevel(pending, drop)
+	-- the new image has the mips from `drop` on and replaces the resident one only once it is written (PollStreamUploads):
+	-- a frame recorded earlier must never sample it before that
+	local function submit_stream_image(self, drop, copy_mip, staging)
 		local stream = self.stream
-		local kept, staging = pending.info, pending.staging
-		stream.pending = nil
-		local device = render.GetDevice()
+		local mips = stream.file_mips
+		local mip_count = #mips - drop
 		local image = render.CreateImage{
-			width = kept.width,
-			height = kept.height,
+			width = mips[drop + 1].width,
+			height = mips[drop + 1].height,
 			format = self.format,
-			usage = {"sampled", "transfer_dst"},
+			usage = {"sampled", "transfer_dst", "transfer_src"},
 			properties = "device_local",
-			mip_levels = kept.mip_count,
+			mip_levels = mip_count,
 			pooled = true,
 		}
 		image:SetDebugName(tostring(self.config.path) .. " image")
@@ -1432,18 +1436,17 @@ do
 				dstStage = "transfer",
 				dstAccess = "transfer_write",
 				base_mip_level = 0,
-				level_count = kept.mip_count,
+				level_count = mip_count,
 			}
 		)
 
-		for mip = 1, kept.mip_count do
-			local info = kept.mip_info[mip]
-			cmd:CopyBufferToImageMip(staging, image, info.width, info.height, mip - 1, info.offset, info.size)
+		for mip = 0, mip_count - 1 do
+			copy_mip(cmd, image, mip, mips[drop + mip + 1])
 		end
 
 		render.TransitionResourceFrom(
 			image,
-			"shader_read_only_optimal",
+			self.sampled_layout,
 			{
 				cmd = cmd,
 				srcStage = "transfer",
@@ -1451,14 +1454,15 @@ do
 				dstStage = "all_commands",
 				dstAccess = "memory_read",
 				base_mip_level = 0,
-				level_count = kept.mip_count,
+				level_count = mip_count,
 			}
 		)
 		cmd:End()
 		local fence = table.remove(free_fences) or
-			import("goluwa/render/vulkan/internal/fence.lua").New(device)
+			import("goluwa/render/vulkan/internal/fence.lua").New(render.GetDevice())
 		fence:Reset()
 		render.GetQueue():SubmitNoWait(cmd, fence)
+		stream.target = drop
 		stream.uploading = true
 		inflight[#inflight + 1] = {
 			fence = fence,
@@ -1469,8 +1473,44 @@ do
 			image = image,
 			view = view,
 			drop = drop,
-			mip_levels = kept.mip_count,
+			mip_levels = mip_count,
 		}
+	end
+
+	function Texture:UploadStreamLevel(pending, drop)
+		local staging, mip_info = pending.staging, pending.info.mip_info
+		self.stream.pending = nil
+
+		submit_stream_image(
+			self,
+			drop,
+			function(cmd, image, mip, size)
+				local info = mip_info[mip + 1]
+				cmd:CopyBufferToImageMip(staging, image, size.width, size.height, mip, info.offset, info.size)
+			end,
+			staging
+		)
+	end
+
+	-- the smaller mips are in the resident image already, no need to read the file
+	function Texture:ShrinkStreamLevel(drop)
+		local stream = self.stream
+		local source = self.image
+		local skipped = drop - stream.drop
+		assert(skipped > 0, "can only shrink to a smaller mip")
+		stream.shrinking = true
+
+		submit_stream_image(self, drop, function(cmd, image, mip, size)
+			cmd:CopyImageToImage{
+				src_image = source,
+				dst_image = image,
+				src_layout = "general",
+				src_mip_level = mip + skipped,
+				dst_mip_level = mip,
+				width = size.width,
+				height = size.height,
+			}
+		end)
 	end
 end
 

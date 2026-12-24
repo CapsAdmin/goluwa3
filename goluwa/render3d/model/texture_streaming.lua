@@ -17,6 +17,7 @@ local PASS_FRAMES = 12
 local MAX_LOADING = 8
 local MAX_STARTS = 4
 local MAX_UPLOADS = 3
+local MAX_SHRINKS = 4
 local UPLOAD_BYTES = 24 * 1024 * 1024
 local MIN_DISTANCE = 0.25
 local tan, sqrt, floor, log, max, min = math.tan, math.sqrt, math.floor, math.log, math.max, math.min
@@ -225,7 +226,8 @@ function texture_streaming.Update()
 		if stream.pending then
 			total = total + stream.bytes_from[stream.target + 1] - stream.bytes
 		elseif stream.loading or stream.uploading then
-			loading = loading + 1
+			if not stream.shrinking then loading = loading + 1 end
+
 			total = total + stream.bytes_from[stream.target + 1] - stream.bytes
 		elseif stream.wanted < stream.drop then
 			n_up = n_up + 1
@@ -272,12 +274,10 @@ function texture_streaming.Update()
 		table.sort(down, by_unneeded)
 
 		for i = 1, n_down do
-			if starts >= MAX_STARTS or loading >= MAX_LOADING or to_free <= 0 then break end
+			if i > MAX_SHRINKS or to_free <= 0 then break end
 
-			down[i]:RequestStreamLevel(down[i].stream.wanted)
+			down[i]:ShrinkStreamLevel(down[i].stream.wanted)
 			to_free = to_free - down[i].stream.saving
-			starts = starts + 1
-			loading = loading + 1
 		end
 	end
 
