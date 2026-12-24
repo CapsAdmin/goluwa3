@@ -3,7 +3,7 @@
 A port of the gmod jrpg addon in the `jrpg` addon (`addons/jrpg/lua/jrpg/`, components in `addons/jrpg/lua/components/`), which depends on `game`. Console: `!rpg` toggles it on the local player (`!rpg cheat` pins mana and stamina), `!level <attribute>` spends attribute points, `!status <name> <amount>` applies a status to yourself.
 
 - Being in rpg mode is having the `rpg` component (mana, stamina, xp, level, attributes; stats persist per player in `data/jrpg/`). `jrpg.SetEnabled(entity, on)` adds it and restores the old health and speeds when removed; the weapons are the saved inventory in both modes, it never gives or takes any. A jump is as high without rpg mode while a jrpg weapon is in hand (`move.jump_speed` in `PlayerMove`), only levels of the jump attribute add to it. `RPGEnabled`/`RPGDisabled` events drive the battle camera.
-- Presentation (jrpg HUD, damage numbers, item highlights, damage flashes) only shows for the local player in rpg mode (`jrpg.IsLocalEnabled()`). Health bars above entities show in any mode: for 5 seconds after their health changes, while they have a status effect, and always for the battlecam's target. Gameplay (statuses, projectiles, npc fights) runs regardless.
+- Presentation (jrpg HUD, damage numbers, item highlights, damage flashes) only shows for the local player in rpg mode (`jrpg.IsLocalEnabled()`). Health bars above entities show in any mode: for 5 seconds after their health changes, while they have a status effect, and always for the battlecam's target. Whoever has an `rpg` component (npcs with a blade too) gets stamina and mana under it. Gameplay (statuses, projectiles, npc fights) runs regardless.
 
 ## Damage
 

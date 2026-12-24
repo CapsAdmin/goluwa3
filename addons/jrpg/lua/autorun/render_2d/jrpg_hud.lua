@@ -70,6 +70,13 @@ local XP_HEIGHT = 6
 local NPC_WIDTH = 110
 local NPC_TARGET_WIDTH = 170
 local NPC_HEIGHT = 6
+-- stamina and mana under the health, for who has them
+local NPC_RESOURCES = {
+	{key = "stamina", max = "MaxStamina", value = "Stamina"},
+	{key = "mana", max = "MaxMana", value = "Mana"},
+}
+local NPC_RESOURCE_SIZE = 0.65
+local NPC_RESOURCE_GAP = 4
 local NPC_LIFT = 0.25
 local NPC_VISIBLE_TIME = 5
 local NPC_FADE_TIME = 0.5
@@ -741,6 +748,9 @@ local function get_record(health)
 		anchor = Vec3(),
 		name = "",
 		status = nil,
+		rpg = nil,
+		stamina = nil,
+		mana = nil,
 	}
 	records[health] = record
 	tracked[#tracked + 1] = record
@@ -756,6 +766,13 @@ local function draw_npc_bar(camera, record, alpha, is_target, w, h, S)
 	local bar_h = (is_target and NPC_HEIGHT * 1.5 or NPC_HEIGHT) * S
 	local x = screen.x - width / 2
 	local y = screen.y
+	local rpg = record.rpg
+	local resource_h = bar_h * NPC_RESOURCE_SIZE
+	local resource_step = resource_h + NPC_RESOURCE_GAP * S
+
+	-- the rows go up from where the health alone would be, not down over the head
+	if rpg then y = y - #NPC_RESOURCES * resource_step end
+
 	local color = jrpg.Colors.health:GetLerped(1 - math.min(record.shown * 2, 1), NPC_LOW)
 
 	if record.shown < 0.25 then color = DANGER end
@@ -774,6 +791,27 @@ local function draw_npc_bar(camera, record, alpha, is_target, w, h, S)
 		color,
 		alpha
 	)
+
+	if rpg then
+		for i, resource in ipairs(NPC_RESOURCES) do
+			local resource_color = jrpg.Colors[resource.key]
+
+			if resource.key == "stamina" and rpg:IsStunned() then
+				resource_color = resource_color:GetLerped(0.5 + 0.5 * math.sin(system.GetElapsedTime() * 14), DANGER)
+			end
+
+			draw_bar(
+				x,
+				y + bar_h + NPC_RESOURCE_GAP * S + (i - 1) * resource_step,
+				width,
+				resource_h,
+				{value = record[resource.key], segments = 0},
+				resource_color,
+				alpha
+			)
+		end
+	end
+
 	text(
 		record.name,
 		x,
@@ -783,7 +821,7 @@ local function draw_npc_bar(camera, record, alpha, is_target, w, h, S)
 		is_target and WHITE or MUTED,
 		alpha
 	)
-	draw_status_icons(record.status, x + width, y + bar_h + 6 * S, 16 * S, alpha, true)
+	draw_status_icons(record.status, x + width, screen.y + bar_h + 6 * S, 16 * S, alpha, true)
 end
 
 local function update_label(record, owner)
@@ -806,6 +844,16 @@ end
 
 local function update_record(record, health, now, dt)
 	record.status = health.Owner.status_effects
+	local rpg = health.Owner.rpg
+	record.rpg = rpg
+
+	if rpg then
+		for _, resource in ipairs(NPC_RESOURCES) do
+			local fraction = math.clamp(rpg[resource.value] / math.max(rpg[resource.max], 1), 0, 1)
+			local shown = record[resource.key] or fraction
+			record[resource.key] = shown + (fraction - shown) * math.min(dt * SMOOTH_SPEED, 1)
+		end
+	end
 
 	if health.Health ~= record.health then
 		record.time = now
@@ -865,6 +913,7 @@ local function draw_npcs(rig, camera, w, h, now, dt)
 
 			record.removed_time = record.removed_time or now
 			record.status = nil
+			record.rpg = nil
 			local age = now - record.removed_time
 			local alpha = math.min((NPC_LINGER - age) / NPC_FADE_TIME, 1)
 
