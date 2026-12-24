@@ -7,6 +7,7 @@ local polyhedron_cache = import("goluwa/physics/polyhedron/cache.lua")
 local segment_geometry = import("goluwa/physics/segment_geometry.lua")
 local toi = import("goluwa/physics/toi.lua")
 local triangle_geometry = import("goluwa/physics/triangle_geometry.lua")
+local Quat = import("goluwa/structs/quat.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local helpers = {}
 local EPSILON = physics_constants.EPSILON
@@ -541,7 +542,55 @@ do
 	end
 end
 
+local is_path_apart
+
+do
+	local APART_MARGIN = 0.01
+	local unrotate = Quat()
+	local from, to = Vec3(), Vec3()
+
+	-- next to a target that does not turn the path is a straight line, so it stays outside of a face when both of its ends are
+	function is_path_apart(context, start_sample, end_sample)
+		local state = context.target_state
+		local faces = context.target_polyhedron.faces
+		local rotation = state.previous_rotation
+
+		if not faces or rotation ~= state.current_rotation then return false end
+
+		local origin, movement, fraction = state.previous_position, state.movement, context.max_fraction
+		Quat.SetConjugated(unrotate, rotation)
+		from:Set(start_sample.x - origin.x, start_sample.y - origin.y, start_sample.z - origin.z)
+		to:Set(
+			end_sample.x - origin.x - movement.x * fraction,
+			end_sample.y - origin.y - movement.y * fraction,
+			end_sample.z - origin.z - movement.z * fraction
+		)
+		Quat.SetVecMul(from, unrotate, from)
+		Quat.SetVecMul(to, unrotate, to)
+		local vertices = context.target_polyhedron.vertices
+		local limit = context.radius + APART_MARGIN
+
+		for i = 1, #faces do
+			local face = faces[i]
+			local point, normal = vertices[face.indices[1]], face.normal
+			local x, y, z = normal.x, normal.y, normal.z
+			local plane = point.x * x + point.y * y + point.z * z + limit * math.sqrt(x * x + y * y + z * z)
+
+			if
+				from.x * x + from.y * y + from.z * z > plane and
+				to.x * x + to.y * y + to.z * z > plane
+			then
+				return true
+			end
+		end
+
+		return false
+	end
+end
+
 local function select_capsule_polyhedron_body_hit(context, start_sample, end_sample)
+	if is_path_apart(context, start_sample, end_sample) then return nil end
+
 	context.start_sample = start_sample
 	context.end_sample = end_sample
 	local delta = end_sample - start_sample
@@ -612,11 +661,32 @@ do
 	local PROJECTED_POINT = Vec3()
 	local FACE_NORMAL = Vec3()
 
+	-- a sweep evaluates many points against one pose of the target
+	local function get_world_vertices(scratch, polyhedron, position, rotation)
+		if
+			scratch.polyhedron == polyhedron and
+			scratch.position == position and
+			scratch.rotation == rotation
+		then
+			return scratch.vertices
+		end
+
+		scratch.polyhedron = polyhedron
+		scratch.position:CopyFrom(position)
+		scratch.rotation:CopyFrom(rotation)
+		scratch.vertices = polyhedron_cache.FillPolyhedronWorldVertices(polyhedron, position, rotation, scratch.vertices or nil)
+		return scratch.vertices
+	end
+
 	function helpers.GetPolyhedronContactForPointAtPose(collider, polyhedron, point, radius, position, rotation, movement_world)
-		local scratch = collider.point_polyhedron_contact_scratch or {}
-		collider.point_polyhedron_contact_scratch = scratch
-		local vertices = polyhedron_cache.FillPolyhedronWorldVertices(polyhedron, position, rotation, scratch.vertices)
-		scratch.vertices = vertices
+		local scratch = collider.point_polyhedron_contact_scratch
+
+		if not scratch then
+			scratch = {polyhedron = false, vertices = false, position = Vec3(), rotation = Quat()}
+			collider.point_polyhedron_contact_scratch = scratch
+		end
+
+		local vertices = get_world_vertices(scratch, polyhedron, position, rotation)
 		local faces = polyhedron.faces
 		local best_distance = -math.huge
 		local best_normal = nil
