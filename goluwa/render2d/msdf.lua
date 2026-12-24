@@ -183,10 +183,139 @@ local function compute_contour_sides(edges, fill_rule)
 	return sides
 end
 
+-- fonts draw a glyph out of shapes that lie over each other, or that cross themselves. what is left of the edges is the
+-- outline of all of it together, the parts that are buried inside would make holes
+local get_visible_edges
+
+do
+	local EPSILON = 1e-9
+	local OFFSET = 1e-3
+
+	local function is_inside(edges, x, y)
+		local winding = 0
+
+		for i = 1, #edges do
+			local a, b = edges[i].p0, edges[i].p1
+
+			if (a.y > y) ~= (b.y > y) then
+				if a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x) > x then
+					winding = winding + (b.y > a.y and 1 or -1)
+				end
+			end
+		end
+
+		return winding ~= 0
+	end
+
+	local function by_position(a, b)
+		return a.t < b.t
+	end
+
+	local function is_between(t)
+		return t > EPSILON and t < 1 - EPSILON
+	end
+
+	local function add_cut(cuts, i, t, point)
+		cuts[i] = cuts[i] or {}
+		table.insert(cuts[i], {t = t, point = point})
+	end
+
+	-- both edges get the very same point, so that there is no gap between what is left of them
+	local function find_cuts(edges)
+		local cuts = {}
+
+		for i = 1, #edges do
+			local a = edges[i]
+			local ax, ay = a.p0.x, a.p0.y
+			local adx, ady = a.p1.x - ax, a.p1.y - ay
+			local min_x, max_x = math.min(ax, a.p1.x), math.max(ax, a.p1.x)
+			local min_y, max_y = math.min(ay, a.p1.y), math.max(ay, a.p1.y)
+
+			for j = i + 1, #edges do
+				local b = edges[j]
+				local bx, by, cx, cy = b.p0.x, b.p0.y, b.p1.x, b.p1.y
+
+				if
+					math.max(bx, cx) >= min_x and
+					math.min(bx, cx) <= max_x and
+					math.max(by, cy) >= min_y and
+					math.min(by, cy) <= max_y
+				then
+					local bdx, bdy = cx - bx, cy - by
+					local determinant = adx * bdy - ady * bdx
+
+					if math.abs(determinant) > EPSILON then
+						local t = ((bx - ax) * bdy - (by - ay) * bdx) / determinant
+						local u = ((bx - ax) * ady - (by - ay) * adx) / determinant
+
+						if t > -EPSILON and t < 1 + EPSILON and u > -EPSILON and u < 1 + EPSILON then
+							local point = {x = ax + adx * t, y = ay + ady * t}
+
+							if is_between(t) then add_cut(cuts, i, t, point) end
+
+							if is_between(u) then add_cut(cuts, j, u, point) end
+						end
+					end
+				end
+			end
+		end
+
+		return cuts
+	end
+
+	function get_visible_edges(edges)
+		local cuts = find_cuts(edges)
+
+		if not next(cuts) and edges[1].contour == edges[#edges].contour then
+			return edges
+		end
+
+		local out = {}
+
+		local function add(edge, p0, p1)
+			local dx, dy = p1.x - p0.x, p1.y - p0.y
+			local length = math.sqrt(dx * dx + dy * dy)
+
+			if length < EPSILON then return end
+
+			local x, y = (p0.x + p1.x) / 2, (p0.y + p1.y) / 2
+			local nx, ny = -dy / length * OFFSET, dx / length * OFFSET
+
+			if is_inside(edges, x + nx, y + ny) and is_inside(edges, x - nx, y - ny) then
+				return
+			end
+
+			out[#out + 1] = {p0 = p0, p1 = p1, channel = edge.channel, contour = edge.contour}
+		end
+
+		for i, edge in ipairs(edges) do
+			local from = edge.p0
+
+			if cuts[i] then
+				table.sort(cuts[i], by_position)
+
+				for _, cut in ipairs(cuts[i]) do
+					add(edge, from, cut.point)
+					from = cut.point
+				end
+			end
+
+			add(edge, from, edge.p1)
+		end
+
+		return out
+	end
+end
+
 local function create_edge_buffer(edges, channel_override, fill_rule)
+	local sides = compute_contour_sides(edges, fill_rule)
+
+	if fill_rule == "nonzero" and #edges > 0 then
+		edges = get_visible_edges(edges)
+	end
+
 	local count = #edges
 	local edge_data = ffi.new("float[?]", count * 6)
-	local sides = compute_contour_sides(edges, fill_rule)
 
 	for i, edge in ipairs(edges) do
 		local idx = (i - 1) * 6
@@ -204,7 +333,7 @@ local function create_edge_buffer(edges, channel_override, fill_rule)
 		usage = {"storage_buffer"},
 	}
 	edge_buffer:CopyData(edge_data, count * 6 * 4)
-	return edge_buffer
+	return edge_buffer, count
 end
 
 function M.Build(opts)
@@ -221,7 +350,7 @@ function M.Build(opts)
 
 	if not msdf_mode then channel_override = 7 end
 
-	local edge_buffer = create_edge_buffer(edges, channel_override, fill_rule)
+	local edge_buffer, edge_count = create_edge_buffer(edges, channel_override, fill_rule)
 	local texture = render.ExecuteCommand(function(cmd)
 		local p = get_pipelines()
 		local tex_final = Texture.New{
@@ -238,7 +367,7 @@ function M.Build(opts)
 		}
 		local pipe = p.combine
 		pipe.current_max_dist = spread
-		pipe.current_num_edges = #edges
+		pipe.current_num_edges = edge_count
 		pipe.current_even_odd = fill_rule == "evenodd" and 1 or 0
 		pipe.current_pseudo = msdf_mode and 1 or 0
 		pipe:Bind(cmd, {storage = {tex_final}, buffers = {edge_buffer}})
