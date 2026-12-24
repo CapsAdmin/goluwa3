@@ -15,6 +15,7 @@ local function create_slot(binding_index, capacity, name)
 		capacity = capacity,
 		name = name,
 		registry = setmetatable({}, {__mode = "k"}),
+		found = setmetatable({}, {__mode = "k"}),
 		entries = {},
 		free = {},
 		pending = {},

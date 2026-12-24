@@ -234,7 +234,7 @@ local function get_sampler_slot_cache_key(config)
 	return hash
 end
 
-local function acquire_sampled_texture_index(self, slot, tex)
+local function find_sampled_texture_index(self, slot, tex)
 	local _, hash = pipeline_common.resolve_sampler_binding(self, tex)
 	local sub_key = hash == nil and
 		NIL_SAMPLER_CONFIG_CACHE_KEY or
@@ -259,6 +259,44 @@ local function acquire_sampled_texture_index(self, slot, tex)
 	end
 
 	return bindless.Acquire(self.bindless, slot, tex, sub_key, build_texture_descriptor_entry(self, tex))
+end
+
+-- every pipeline variant asks for the same textures every frame, so the index found last time is kept for each sampler
+-- config of a pipeline and only checked against what it was found for
+local function acquire_sampled_texture_index(self, slot, tex)
+	local pipeline_key = get_sampler_binding_cache_key(self.sampler_config)
+	local found = slot.found[pipeline_key]
+
+	if not found then
+		found = setmetatable({}, {__mode = "k"})
+		slot.found[pipeline_key] = found
+	end
+
+	local config = tex.GetSamplerConfig and tex:GetSamplerConfig()
+	local index = found[tex]
+
+	if index then
+		local entry = slot.entries[index + 1]
+
+		if
+			entry and
+			entry.texture == tex and
+			entry.texture_config == config and
+			entry.view == tex:GetView()
+			and
+			entry.layout == (
+				tex.sampled_layout or
+				"shader_read_only_optimal"
+			)
+		then
+			return index
+		end
+	end
+
+	index = find_sampled_texture_index(self, slot, tex)
+	slot.entries[index + 1].texture_config = config
+	found[tex] = index
+	return index
 end
 
 local function get_texture_index(self, tex)
