@@ -12,6 +12,7 @@ local blade = import("lua/weapons/blade.lua")
 local blade_effects = import("lua/jrpg/blade_effects.lua")
 local blade_sounds = import("lua/jrpg/blade_sounds.lua")
 local magic_visuals = import("lua/jrpg/magic_visuals.lua")
+local spells = import("lua/jrpg/spells.lua")
 -- what a melee weapon looks and sounds like while it is held, sheathed and swung: the glow of its energy, the ribbon behind
 -- the blade, the side of the blade that leads and the effects its moves ask for
 local BladeVisuals = {}
@@ -317,7 +318,10 @@ function BladeVisuals:UpdateFocus(dt, holder, name, phase, rewinding, drawn)
 			local first = movesets.GetEvent(move, "spell")
 
 			if first and phase < first.At then
-				focus:WindUp(head, (first.At - phase) * move.Duration / self.script.Owner.weapon.RateMultiplier)
+				focus:WindUp(
+					head,
+					(first.At - phase) * move.Duration / self.script.Owner.weapon.RateMultiplier
+				)
 			end
 		end
 
@@ -325,7 +329,8 @@ function BladeVisuals:UpdateFocus(dt, holder, name, phase, rewinding, drawn)
 
 		while move.Events[self.next_cast] and phase >= move.Events[self.next_cast].At do
 			if move.Events[self.next_cast].Type == "spell" then
-				focus:Release(holder, head, holder.character_pose.aim:GetForward())
+				local up = spells.Get(move.Events[self.next_cast].Spell).Up
+				focus:Release(holder, head, up and UP or holder.character_pose.aim:GetForward())
 			end
 
 			self.next_cast = self.next_cast + 1
@@ -350,7 +355,9 @@ function BladeVisuals:UpdateWater(holder, swing)
 
 	local position = Vec3(x, y, z)
 
-	if self.cutting and (position - self.last_cut):GetLength() < WATER_SPACING then return end
+	if self.cutting and (position - self.last_cut):GetLength() < WATER_SPACING then
+		return
+	end
 
 	self.cutting = true
 	self.last_cut:Set(position.x, position.y, position.z)
@@ -388,7 +395,9 @@ function BladeVisuals:Update(dt, holder, name, phase, rewinding)
 	if drawn and self.drawn == false then
 		self.glow = GLOW_CHARGE
 
-		if not self.focus then blade_effects.Draw(self.look, holder, self.base, self.tip) end
+		if not self.focus then
+			blade_effects.Draw(self.look, holder, self.base, self.tip)
+		end
 	end
 
 	self.drawn = drawn

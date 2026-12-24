@@ -56,6 +56,14 @@ effects.Damage = new_event(
 	end,
 	enabled
 )
+-- types are the elements of the spell, with commas between them
+effects.Strike = new_event(
+	"jrpg_strike",
+	function(position, normal, types, radius)
+		effects.ShowStrike(position, normal, types, radius)
+	end,
+	enabled
+)
 effects.Text = new_event(
 	"jrpg_text",
 	function(entity, text, color)
@@ -552,6 +560,7 @@ do
 		"magic_release",
 		"impact",
 		"magic_circle",
+		"strike_mark",
 		"fire_blade",
 		"fire_trail",
 		"fire_impact",
@@ -753,6 +762,79 @@ function effects.ShowImpact(position, normal, type_name, strength, cut, directio
 	end
 
 	sounds.PlayRandom(definition.HitSounds, position, sounds.SPLToVolume(101), 1)
+end
+
+do
+	local STRENGTH = 2
+	-- the size of the slam in the middle, whose wave runs out to about the rim, and of those around it, for a radius of 1
+	local MIDDLE, AROUND = 0.42, 0.3
+	local COUNT = 7
+	local STAGGER = 0.025
+
+	-- only the middle one has a wave, all of them together are a tangle of rings
+	local function slam(definition, position, normal, size, no_arcs)
+		local p = blade_effects.GetParams(
+			{
+				Color = definition.Color,
+				EndColor = definition.EndColor or definition.Color,
+				Size = size,
+			},
+			FORWARD,
+			position + normal * 0.05,
+			position,
+			position
+		)
+		p.burst = normal
+		p.strength = size
+		p.wide = 80
+		p.no_arcs = no_arcs
+		clips.Play("jrpg_" .. definition.Clips.Slam, p)
+	end
+
+	-- a heavy hit of each element in the middle, and its slams all over the place that was marked
+	function effects.ShowStrike(position, normal, types, radius)
+		types = types:split(",")
+		local right = normal:GetCross(math.abs(normal.z) < 0.9 and FORWARD or RIGHT):GetNormalized()
+		local forward = normal:GetCross(right)
+		local turn = math.random() * math.pi * 2
+
+		for i, type_name in ipairs(types) do
+			local definition = damage_types.Get(type_name)
+			effects.ShowImpact(position + normal * 0.1, normal, type_name, i == 1 and STRENGTH or 1, nil, normal)
+
+			if definition.Clips and definition.Clips.Slam then
+				slam(definition, position, normal, radius * MIDDLE)
+			end
+
+			-- what comes down on it, light when the element has nothing of its own
+			local strike = not definition.Clips and "holy_shaft" or definition.Clips.Strike
+
+			if strike then
+				clips.Play(
+					"jrpg_" .. strike,
+					{position = position + UP * 1.2, color = definition.Color, up = UP}
+				)
+			end
+		end
+
+		for i = 1, COUNT do
+			local definition = damage_types.Get(types[i % #types + 1])
+			local angle = turn + i / COUNT * math.pi * 2
+			local out = radius * math.randomf(0.5, 0.8)
+			local place = position + right * (math.cos(angle) * out) + forward * (math.sin(angle) * out)
+
+			timer.Delay(i * STAGGER, function()
+				if definition.Clips and definition.Clips.Slam then
+					slam(definition, place, normal, radius * AROUND, true)
+				else
+					effects.BurstType(definition.Name, place, normal, 40, nil, 25)
+				end
+			end)
+		end
+
+		local first = damage_types.Get(types[1])
+		vfx.Flash(position + normal, first.Color, 120 * first.Light, 0.35)
+	end
 end
 
 local overlays = {}

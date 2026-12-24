@@ -3,6 +3,7 @@ return {
 	DisplayName = "Poison",
 	Color = {0.35, 1, 0.08, 1},
 	EndColor = {0.12, 0.45, 0.02, 1},
+	Sigil = {5, 2, -0.7},
 	Apply = {{Add = "poison", Divisor = 100}},
 	Adjectives = {"poisonous", "venomous", "toxic", "infected", "diseased"},
 	Clips = {

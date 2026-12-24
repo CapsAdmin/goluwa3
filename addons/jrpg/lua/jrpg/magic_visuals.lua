@@ -193,6 +193,47 @@ do
 end
 
 do
+	local Mark = {}
+	Mark.__index = Mark
+	-- the part of its clip after which it lands
+	local LANDS = 0.6
+
+	-- where a spell is about to land. What gathers there sounds like the orb of its element
+	function magic_visuals.NewMark(types, position, normal, radius, time)
+		local definition = damage_types.Get(types[1])
+		local color = damage_types.MixColor(types)
+		local self = setmetatable({position = position, left = time}, Mark)
+		self.sound = flight_sounds.New(types, position)
+		self.clip = clips.Play(
+			"jrpg_strike_mark",
+			{
+				position = position,
+				normal = normal,
+				radius = radius,
+				duration = time / LANDS,
+				color = color,
+				light = definition.Light,
+				sigil = definition.Sigil,
+			}
+		)
+		vfx.Flash(position + normal * 0.5, color, 12 * definition.Light, time)
+		return self
+	end
+
+	function Mark:Update(dt)
+		self.left = self.left - dt
+		self.sound:Update(dt, self.position)
+	end
+
+	-- it burns out by itself after it landed
+	function Mark:Remove()
+		self.sound:Stop()
+
+		if self.left > 0.1 then self.clip:Stop() end
+	end
+end
+
+do
 	local Held = {}
 	Held.__index = Held
 	local SIZE = 0.055

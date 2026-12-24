@@ -1,6 +1,7 @@
 return {
 	Combo = {"sweep", "arc", "lift"},
-	Heavy = "ward",
+	Heavy = "strike",
+	CrouchHeavy = "ward",
 	ComboWindow = 0.6,
 	Hold = "light",
 	Poses = {
@@ -60,6 +61,14 @@ return {
 			pelvis = {0, 0.01, 0, 0},
 			torso = 0.1,
 		},
+		-- the staff driven at the ground, its head towards what it strikes
+		struck = {
+			aim = {0, -0.1},
+			hand = {-0.02, -0.06, -0.24, -0.55, 0, 0},
+			head = {0.4},
+			pelvis = {0, -0.1, -0.08, 0},
+			torso = -0.25,
+		},
 		sweep_right = {
 			aim = {-0.3, 0},
 			hand = {0.08, 0.02, 0.08, 0.35, 0, -0.95},
@@ -84,6 +93,15 @@ return {
 				{0.33, "cast_forward", ease = "in"},
 				{0.46, "lift_high", ease = "out"},
 				{0.56, "lift_high"},
+			},
+		},
+		strike = {
+			Duration = 1,
+			Keys = {
+				{0.3, "raised", ease = "out"},
+				{0.42, "raised"},
+				{0.52, "struck", ease = "in"},
+				{0.72, "struck"},
 			},
 		},
 		sweep = {
@@ -112,7 +130,13 @@ return {
 			Blend = 0.22,
 			Overlays = {{0, 1, "arc", FadeIn = 0.19, FadeOut = 0.3}},
 			Events = {
-				{At = 0.41, Type = "spell", Spell = "projectile", From = {0.05, 0.25, 1.1}, Bow = {-1, 0.25}},
+				{
+					At = 0.41,
+					Type = "spell",
+					Spell = "projectile",
+					From = {0.05, 0.25, 1.1},
+					Bow = {-1, 0.25},
+				},
 			},
 		},
 		lift = {
@@ -123,7 +147,24 @@ return {
 			Blend = 0.22,
 			Overlays = {{0, 1, "lift", FadeIn = 0.21, FadeOut = 0.28}},
 			Events = {
-				{At = 0.4, Type = "spell", Spell = "projectile", From = {0.08, 0.5, 0.9}, Bow = {0.35, 1}},
+				{
+					At = 0.4,
+					Type = "spell",
+					Spell = "projectile",
+					From = {0.08, 0.5, 0.9},
+					Bow = {0.35, 1},
+				},
+			},
+		},
+		strike = {
+			Duration = 1,
+			Stamina = 0,
+			Cancel = 0.8,
+			Free = true,
+			Blend = 0.22,
+			Overlays = {{0, 1, "strike", FadeIn = 0.24, FadeOut = 0.28}},
+			Events = {
+				{At = 0.4, Type = "spell", Spell = "strike", From = {0.12, 0.45, 0.35}},
 			},
 		},
 		sweep = {
@@ -134,7 +175,13 @@ return {
 			Blend = 0.22,
 			Overlays = {{0, 1, "sweep", FadeIn = 0.19, FadeOut = 0.3}},
 			Events = {
-				{At = 0.41, Type = "spell", Spell = "projectile", From = {0.2, 0.25, 1.1}, Bow = {1, 0.25}},
+				{
+					At = 0.41,
+					Type = "spell",
+					Spell = "projectile",
+					From = {0.2, 0.25, 1.1},
+					Bow = {1, 0.25},
+				},
 			},
 		},
 		ward = {
@@ -144,7 +191,13 @@ return {
 			Blend = 0.22,
 			Overlays = {{0, 1, "ward", FadeIn = 0.24, FadeOut = 0.25}},
 			Events = {
-				{At = 0.43, Type = "spell", Spell = "projectile", Target = "self", From = {0.12, 0.38, 0.35}},
+				{
+					At = 0.43,
+					Type = "spell",
+					Spell = "projectile",
+					Target = "self",
+					From = {0.12, 0.38, 0.35},
+				},
 			},
 		},
 	},

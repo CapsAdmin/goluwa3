@@ -3,6 +3,7 @@ return {
 	DisplayName = "Water",
 	Color = {0.25, 0.55, 1, 1},
 	EndColor = {0.6, 0.85, 1, 1},
+	Sigil = {9, 3, -0.8},
 	Apply = {{Remove = "fire"}},
 	Adjectives = {"soggy", "doused", "soaked", "rainy", "misty", "wet"},
 	Clips = {

@@ -3,6 +3,7 @@ return {
 	DisplayName = "Wind",
 	Color = {0.75, 1, 0.9, 1},
 	EndColor = {0.35, 0.7, 0.6, 1},
+	Sigil = {5, 2, 1.3},
 	Apply = {{Add = "confused", Divisor = 200}},
 	Adjectives = {"windy", "stormy", "gusty", "drafty", "airy", "windswept"},
 	Clips = {

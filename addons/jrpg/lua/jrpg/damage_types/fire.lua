@@ -3,6 +3,7 @@ return {
 	DisplayName = "Fire",
 	Color = {1, 0.49, 0.1, 1},
 	EndColor = {0.8, 0.12, 0.02, 1},
+	Sigil = {7, 3, 0.9},
 	Apply = {{Remove = "frozen"}, {Add = "fire", Divisor = 100}},
 	Adjectives = {"hot", "molten", "burning", "flaming", "scorching"},
 	-- the clips it plays instead of those every element has

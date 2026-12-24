@@ -3,6 +3,7 @@ return {
 	DisplayName = "Holy",
 	Color = {1, 0.82, 0.55, 1},
 	EndColor = {1, 1, 0.9, 1},
+	Sigil = {12, 5, 0},
 	Apply = {{HealAttacker = 0.25}},
 	Adjectives = {"angelic", "divine", "spiritual", "sublime", "celestial", "spirited"},
 	Clips = {
@@ -14,6 +15,7 @@ return {
 		Projectile = "holy_projectile",
 		Slam = "holy_slam",
 		Slash = "holy_slash",
+		Strike = "holy_shaft",
 		Trail = "holy_trail",
 	},
 	Debris = {

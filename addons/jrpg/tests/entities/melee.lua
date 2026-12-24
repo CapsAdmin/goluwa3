@@ -1282,7 +1282,11 @@ T.TestPhysics("a slam that hits nobody lands on the ground, and a wall in front 
 	run(0.1)
 	Entity.New{
 		transform = {Position = Vec3(0, 2, -2.5), Scale = Vec3(10, 6, 1)},
-		rigid_body = {MotionType = "static", WorldGeometry = true, Shape = BoxShape.New(Vec3(1, 1, 1))},
+		rigid_body = {
+			MotionType = "static",
+			WorldGeometry = true,
+			Shape = BoxShape.New(Vec3(1, 1, 1)),
+		},
 	}
 	T(slam())["=="](true)
 end)
@@ -1329,4 +1333,47 @@ T.TestPhysics("a staff casts with its own elements and statuses while its holder
 	T(caster.health:GetHealth() > 50)["=="](true)
 	caster.rpg:SetMana(0)
 	T(melee:StartMove(movesets.Get("staff").Moves.sweep, true))["=="](false)
+end)
+
+T.TestPhysics("a strike hits everyone inside of its mark a moment after it was cast, and not its caster or who left", function()
+	create_ground()
+	local caster = create_character(Vec3(0, 0.05, 0))
+	local near = create_character(Vec3(0, 0.05, -4), 1000)
+	local rim = create_character(Vec3(2.2, 0.05, -4), 1000)
+	local outside = create_character(Vec3(-4, 0.05, -4), 1000)
+	jrpg.SetEnabled(caster, true)
+	local holder = caster.weapon_holder
+	holder:FindWeapon("weapon_staff"):Remove()
+	local staff = holder:Give("weapon_staff", {rarity = "common", bonus = 0, names = {"water"}})
+	holder:Equip(staff, "right")
+	run(0.3)
+	local health = caster.health:GetHealth()
+	staff.weapon_melee:Request("heavy", command(caster, 1), true)
+	T(caster.character_pose.Action)["=="]("staff_strike")
+	local strike
+
+	local function find()
+		for _, entity in ipairs(Entity.World:GetChildren()) do
+			if entity.magic_strike then return entity end
+		end
+	end
+
+	for _ = 1, 60 do
+		run(1 / 60, {caster.character_pose})
+		strike = find()
+
+		if strike then break end
+	end
+
+	T(strike ~= nil)["=="](true)
+	T((strike.transform:GetPosition() - Vec3(0, 0, -4)):GetLength())["<"](0.6)
+	strike.magic_strike:OnUpdate(0.3)
+	T(near.health:GetHealth())["=="](1000)
+	strike.magic_strike:OnUpdate(0.4)
+	T(find())["=="](nil)
+	T(near.health:GetHealth() < 1000)["=="](true)
+	T(rim.health:GetHealth() < 1000)["=="](true)
+	T(rim.health:GetHealth() > near.health:GetHealth())["=="](true)
+	T(outside.health:GetHealth())["=="](1000)
+	T(caster.health:GetHealth())["=="](health)
 end)

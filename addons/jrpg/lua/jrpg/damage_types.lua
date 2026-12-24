@@ -73,6 +73,7 @@ do
 		definition.ParticleBase = DEFAULT_PARTICLES
 		definition.Glow = definition.Glow or 1
 		definition.Overlay = definition.Overlay or "magic_generic"
+		definition.Sigil = definition.Sigil or {8, 3, 0.6}
 		definition.Flicker = definition.Flicker or 0
 		definition.Light = definition.Light or 1
 		definition.Flight = table.merge(table.shallow_copy(magic_flight.DEFAULTS), definition.Flight or {})

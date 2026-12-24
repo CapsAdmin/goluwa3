@@ -9,6 +9,7 @@ local emitter_data = import("goluwa/render3d/vfx/emitter_data.lua")
 local data_files = import("goluwa/data_files.lua")
 local ribbons = import("goluwa/render3d/vfx/blade_ribbons.lua")
 local screen_fields = import("goluwa/render3d/post/screen_fields.lua")
+local sigils = import("goluwa/render3d/vfx/sigils.lua")
 local corruption = import("goluwa/render3d/post/corruption.lua")
 local system = import("goluwa/system.lua")
 local clips = {}
@@ -90,6 +91,10 @@ local EXPRESSION_KEYS = {
 	"RateScale",
 	"Strength",
 	"Offset",
+	"Reveal",
+	"Charge",
+	"Flare",
+	"Dissolve",
 }
 local LAYERS = {}
 
@@ -201,6 +206,44 @@ do
 	end
 
 	LAYERS.quad = QUAD
+end
+
+do
+	-- a magic circle on the ground, see sigils.lua. Figure or the param sigil is {folds, step, twist}
+	local SIGIL = {}
+
+	function SIGIL.Setup(layer, p, state)
+		local figure = p.sigil or layer.Figure
+		local color = p.color
+		state.sigil = sigils.Acquire{
+			color = {color.r, color.g, color.b},
+			folds = figure[1],
+			step = figure[2],
+			twist = figure[3],
+		}
+	end
+
+	function SIGIL.Update(layer, p, v, state)
+		local sigil = state.sigil
+
+		-- there were too many
+		if not sigil then return end
+
+		sigil.position = p.position
+		sigil.normal = p.normal
+		sigil.radius = get(layer.Radius, p, v)
+		sigil.alpha = get(layer.Alpha, p, v)
+		sigil.reveal = get(layer.Reveal, p, v)
+		sigil.charge = get(layer.Charge, p, v)
+		sigil.flare = get(layer.Flare, p, v)
+		sigil.dissolve = get(layer.Dissolve, p, v)
+	end
+
+	function SIGIL.Remove(layer, p, state)
+		if state.sigil then state.sigil:Release() end
+	end
+
+	LAYERS.sigil = SIGIL
 end
 
 do
@@ -567,7 +610,7 @@ clips.RegisterEvent("Arc", function(entry)
 	local offset = arc.Offset or {0, 0, 0}
 	local speed = arc.Speed
 	return function(p)
-		if entry.When and not p[entry.When] then return end
+		if entry.When and not p[entry.When] or p.no_arcs then return end
 
 		local size = (arc.ScaleBy and p[arc.ScaleBy] or 1)
 		local forward, right = p.forward, p.right

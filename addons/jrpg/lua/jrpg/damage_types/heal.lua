@@ -3,6 +3,7 @@ return {
 	DisplayName = "Heal",
 	Color = {0.55, 1, 0.6, 1},
 	EndColor = {0.9, 1, 0.9, 1},
+	Sigil = {10, 3, 0.5},
 	Apply = {
 		{Remove = "poison"},
 		{Remove = "decay"},

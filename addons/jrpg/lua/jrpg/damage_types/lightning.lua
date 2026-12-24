@@ -3,6 +3,7 @@ return {
 	DisplayName = "Lightning",
 	Color = {0.7, 0.78, 1, 1},
 	EndColor = {0.35, 0.4, 1, 1},
+	Sigil = {7, 3, 0},
 	Apply = {{Divisor = 50, Max = "lightning"}},
 	Adjectives = {"shocking", "electrical", "electrifying", "charged"},
 	Clips = {

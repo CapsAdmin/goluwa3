@@ -13,7 +13,7 @@ local effects_drive = import("lua/jrpg/effects_drive.lua")
 local particle_emitter = import("goluwa/render3d/vfx/particle_emitter.lua")
 local effects_schema = {}
 local EXPRESSION = "a number, the name of a track or param, or an expression: p.<param>, v.<track>, v.time, math functions"
-local LAYER_TYPES = {"sprite", "quad", "orb", "gpu_trail", "emitter", "slash", "custom", "blade_ribbon", "streak"}
+local LAYER_TYPES = {"sprite", "quad", "orb", "gpu_trail", "emitter", "slash", "custom", "blade_ribbon", "streak", "sigil"}
 
 local function sorted_names(source)
 	local names = {}
@@ -141,6 +141,7 @@ local schemas = {
 			{
 				Apply = {Template = {Add = "poison", Divisor = 100}},
 				Knockback = {Min = 0, Max = 20},
+				Sigil = {Description = "the star in its magic circle: points, how many of them a line goes past, how far the middle is turned (radians)"},
 			}
 		),
 		Root = {
@@ -214,6 +215,11 @@ local schemas = {
 			["Layers.Alpha"] = expression(),
 			["Layers.Radius"] = expression(),
 			["Layers.Brightness"] = expression(),
+			["Layers.Reveal"] = expression("how much of a sigil is written, 0 to 1: " .. EXPRESSION),
+			["Layers.Charge"] = expression("how far out from its middle a sigil has filled with light, 0 to 1: " .. EXPRESSION),
+			["Layers.Flare"] = expression("how much brighter a sigil burns: " .. EXPRESSION),
+			["Layers.Dissolve"] = expression("how much of a sigil has come apart, 0 to 1: " .. EXPRESSION),
+			["Layers.Figure"] = {Description = "a star for a sigil: points, how many of them a line goes past, how far the middle is turned (radians)"},
 			["Layers.Scale"] = expression(),
 			["Layers.Yaw"] = expression(),
 			["Layers.Size"] = expression(),

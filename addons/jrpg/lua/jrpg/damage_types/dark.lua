@@ -3,6 +3,7 @@ return {
 	DisplayName = "Dark",
 	Color = {0.55, 0.16, 1, 1},
 	EndColor = {0.1, 0.01, 0.25, 1},
+	Sigil = {9, 4, -0.5},
 	Apply = {{Add = "decay", Divisor = 150}},
 	Adjectives = {
 		"eerie",

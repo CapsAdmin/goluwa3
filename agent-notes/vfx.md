@@ -64,3 +64,4 @@ TAA keeps a faint copy of thin bright features, so fast thin effects leave gray 
 
 Tests: `test/tests/render3d/sprites.lua`, `clips.lua`, `clip_mix.lua`, `screen_fields.lua`, `vfx_textures.lua`, and `addons/jrpg/tests/render3d/blade_trail.lua`.
 - CPU particles with `Collision = "rays"` do not hit skinned meshes: a ray against one poses every vertex of it on the CPU, once per character and frame.
+- Magic circles are `goluwa/render3d/vfx/sigils.lua` (clip layer `sigil`): drawn in the shader from the depth buffer onto whatever ground is within `REACH`, no textures. Steep surfaces are left out, feet and other flat things near the ground are not. At most `MAX` at once, `Acquire` returns nil past that.
