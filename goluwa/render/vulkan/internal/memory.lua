@@ -79,17 +79,26 @@ function Memory:OnRemove()
 		local pending = Memory.pending_release_by_name
 		pending[name] = (pending[name] or 0) + size
 
-		device:DeferRelease(function()
-			vulkan.lib.vkFreeMemory(device_ptr, memory_ptr, nil)
-			Memory.pending_release_bytes = Memory.pending_release_bytes - size
-			pending[name] = pending[name] - size
+		device:DeferRelease(
+			function()
+				vulkan.lib.vkFreeMemory(device_ptr, memory_ptr, nil)
+				Memory.pending_release_bytes = Memory.pending_release_bytes - size
+				pending[name] = pending[name] - size
 
-			if pending[name] == 0 then pending[name] = nil end
+				if pending[name] == 0 then pending[name] = nil end
 
-			Memory.total_freed_count = (Memory.total_freed_count or 0) + 1
-			Memory.total_freed_bytes = (Memory.total_freed_bytes or 0) + (tonumber(self.size) or 0)
-		end)
+				Memory.total_freed_count = (Memory.total_freed_count or 0) + 1
+				Memory.total_freed_bytes = (Memory.total_freed_bytes or 0) + (tonumber(self.size) or 0)
+			end,
+			self.unused and 0 or nil
+		)
 	end
+end
+
+-- for memory the gpu is known to be done with: frees it now instead of with the next submission
+function Memory:RemoveUnused()
+	self.unused = true
+	self:Remove()
 end
 
 return Memory:Register()

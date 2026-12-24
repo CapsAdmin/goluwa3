@@ -102,6 +102,7 @@ function Buffer.New(config)
 		device = device,
 		mapped_data = nil,
 		mesh_storage = mesh_storage,
+		keep_mapped = config.keep_mapped,
 	}
 	local requirements = device:GetBufferMemoryRequirements(self)
 	local allocate_flags
@@ -319,7 +320,7 @@ end
 function Buffer:Unmap()
 	if self.pool_allocation then
 		self.mapped_data = nil
-	elseif self.mapped_data then
+	elseif self.mapped_data and not self.keep_mapped then
 		vulkan.lib.vkUnmapMemory(self.device.ptr[0], self.memory.ptr[0])
 		self.mapped_data = nil
 	end

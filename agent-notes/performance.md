@@ -80,6 +80,7 @@ Measure with `vulkan_memory.Instances` grouped by `debug_name` (`vram_dump`) and
 
 - `r_max_texture_size` drops mips above that size at upload, for `path` textures only.
 - Streaming (`Texture.New{stream = true}`, `r_texture_streaming`, `r_texture_stream_budget`) is driven by `goluwa/render3d/model/texture_streaming.lua`; decoding runs on workers and the main thread never waits on a stream. Test it by teleporting a `View` around and printing frame times, with `r_texture_streaming=0` as the control.
+- A driver allocation or free costs about a millisecond of cpu time. Images that come and go while the game runs pass `pooled = true` to `render.CreateImage` and share 68 MiB blocks (`goluwa/render/vulkan/internal/image_pool.lua`, best fit, "streamed images memory" in `vram_dump`), and stream uploads reuse mapped staging buffers. What is left of an upload is the copy of its pixels.
 
 ## Caches and the slow first start
 

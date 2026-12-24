@@ -1212,6 +1212,46 @@ do
 	local retired = {}
 	local free_fences = {}
 	local RETIRE_FRAMES = 16
+	-- buffers of past uploads, kept mapped for the next ones: getting new memory costs more than the copy into it
+	local free_staging = {}
+	local free_staging_bytes = 0
+	local MIN_STAGING_SIZE = 2 ^ 20
+	local MAX_FREE_STAGING_BYTES = 96 * 2 ^ 20
+
+	local function take_staging(size)
+		local best
+
+		for i, staging in ipairs(free_staging) do
+			if staging.size >= size and (not best or staging.size < free_staging[best].size) then
+				best = i
+			end
+		end
+
+		if best then
+			local staging = table.remove(free_staging, best)
+			free_staging_bytes = free_staging_bytes - staging.size
+			return staging
+		end
+
+		return Buffer.New{
+			device = render.GetDevice(),
+			size = math.max(2 ^ math.ceil(math.log(size, 2)), MIN_STAGING_SIZE),
+			usage = "transfer_src",
+			properties = {"host_visible", "host_coherent"},
+			label = "texture stream staging",
+			keep_mapped = true,
+		}
+	end
+
+	local function give_staging_back(staging)
+		if free_staging_bytes + staging.size > MAX_FREE_STAGING_BYTES then
+			staging:Remove()
+			return
+		end
+
+		free_staging[#free_staging + 1] = staging
+		free_staging_bytes = free_staging_bytes + staging.size
+	end
 
 	function Texture.GetStreamed()
 		return streamed_textures
@@ -1244,7 +1284,7 @@ do
 			if upload.fence:IsSignaled() then
 				queue:RetireFence(upload.fence)
 				upload.cmd:Remove()
-				upload.staging:Remove()
+				give_staging_back(upload.staging)
 				free_fences[#free_fences + 1] = upload.fence
 				table.remove(inflight, i)
 				local texture = upload.texture
@@ -1309,6 +1349,7 @@ do
 			usage = {"sampled", "transfer_dst"},
 			properties = "device_local",
 			mip_levels = kept.mip_count,
+			pooled = true,
 		}
 		image:SetDebugName(tostring(self.config.path) .. " image")
 		local view_config = self.config.view or {}
@@ -1319,13 +1360,7 @@ do
 			component_b = view_config.component_b,
 			component_a = view_config.component_a,
 		}
-		local staging = Buffer.New{
-			device = device,
-			size = kept.data_size,
-			usage = "transfer_src",
-			properties = {"host_visible", "host_coherent"},
-			name = "texture stream staging",
-		}
+		local staging = take_staging(kept.data_size)
 		staging:CopyData(data, kept.data_size)
 		local cmd = render.GetCommandPool():AllocateCommandBuffer()
 		cmd:Begin()

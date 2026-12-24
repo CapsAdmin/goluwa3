@@ -5,6 +5,7 @@ local ImageView = import("goluwa/render/vulkan/internal/image_view.lua")
 local CommandPool = import("goluwa/render/vulkan/internal/command_pool.lua")
 local Fence = import("goluwa/render/vulkan/internal/fence.lua")
 local Memory = import("goluwa/render/vulkan/internal/memory.lua")
+local image_pool = import("goluwa/render/vulkan/internal/image_pool.lua")
 local Image = objects.CreateTemplate("vulkan_image")
 local VkImageBox = ffi.typeof("$[1]", vulkan.vk.VkImage)
 
@@ -84,11 +85,22 @@ function Image.New(config)
 	}
 	local requirements = config.device:GetImageMemoryRequirements(self)
 	assert(requirements.size > 0)
+	local type_index = config.device.physical_device:FindMemoryType(requirements.memoryTypeBits, config.properties or "device_local")
+
+	if config.pooled then
+		self.pool_allocation = image_pool.Allocate(config.device, type_index, requirements.size, requirements.alignment)
+
+		if self.pool_allocation then
+			self:BindMemory()
+			return self
+		end
+	end
+
 	self.memory = Memory.New(
 		config.device,
 		{
 			size = requirements.size,
-			type_index = config.device.physical_device:FindMemoryType(requirements.memoryTypeBits, config.properties or "device_local"),
+			type_index = type_index,
 			label = string.format(
 				"image %dx%dx%d format=%s usage=%s size=%d",
 				config.width,
@@ -105,8 +117,14 @@ function Image.New(config)
 end
 
 function Image:BindMemory()
+	local allocation = self.pool_allocation
 	vulkan.assert(
-		vulkan.lib.vkBindImageMemory(self.device.ptr[0], self.ptr[0], self.memory.ptr[0], 0),
+		vulkan.lib.vkBindImageMemory(
+			self.device.ptr[0],
+			self.ptr[0],
+			(allocation and allocation.block.memory or self.memory).ptr[0],
+			allocation and allocation.offset or 0
+		),
 		"failed to bind image memory"
 	)
 end
@@ -119,9 +137,12 @@ function Image:OnRemove()
 		local device_ptr = device.ptr[0]
 		local image_ptr = self.ptr[0]
 		self.ptr[0] = nil
+		local pool_allocation = self.pool_allocation
 
 		device:DeferRelease(function()
 			vulkan.lib.vkDestroyImage(device_ptr, image_ptr, nil)
+
+			if pool_allocation then image_pool.Free(pool_allocation) end
 		end)
 	end
 
