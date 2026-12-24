@@ -1,4 +1,5 @@
 local event = import("goluwa/event.lua")
+local list = import("goluwa/list.lua")
 local system = import("goluwa/system.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local screen_fields = {}
@@ -35,7 +36,7 @@ function screen_fields.Add(config)
 end
 
 function screen_fields.Remove(field)
-	table.remove_value(screen_fields.fields, field)
+	list.remove_value(screen_fields.fields, field)
 end
 
 function screen_fields.Clear()
