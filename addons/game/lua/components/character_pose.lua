@@ -886,6 +886,7 @@ function META:OnUpdate(dt)
 		self:SetState("roll", movement:GetRollKind())
 		self:SetState("skid", movement:IsSkidding() and "on" or nil)
 		self:SetState("slide", movement:IsSliding() and "on" or nil)
+		self:SetState("step", movement:IsStepping() and "on" or nil)
 	end
 
 	self:UpdateAnimations(dt)

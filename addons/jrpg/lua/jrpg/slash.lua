@@ -153,41 +153,44 @@ function slash.Strike(
 			}
 			damage.Deal(victim, info)
 
-			if info.Block then
-				-- the guard shows the steel of it, what is left is the element
-				if attributes[1] then
-					effects.Impact(point, surface or normal, attributes[1], scale * GUARDED_SCALE)
+			-- who dodged was not touched
+			if info.Block ~= "dodge" then
+				if info.Block then
+					-- the guard shows the steel of it, what is left is the element
+					if attributes[1] then
+						effects.Impact(point, surface or normal, attributes[1], scale * GUARDED_SCALE)
+					end
+				elseif surface then
+					effects.Impact(
+						point,
+						surface,
+						attributes[1] or type_name,
+						scale,
+						cut,
+						(
+							cut + surface * SPRAY_TILT + Vec3(
+								math.randomf(-SPRAY_JITTER, SPRAY_JITTER),
+								math.randomf(-SPRAY_JITTER, SPRAY_JITTER),
+								math.randomf(-SPRAY_JITTER, SPRAY_JITTER)
+							)
+						):GetNormalized(),
+						amount,
+						color,
+						pitch
+					)
+				else
+					effects.Impact(point, normal, attributes[1] or type_name, scale, cut, nil, amount, color, pitch)
 				end
-			elseif surface then
-				effects.Impact(
-					point,
-					surface,
-					attributes[1] or type_name,
-					scale,
-					cut,
-					(
-						cut + surface * SPRAY_TILT + Vec3(
-							math.randomf(-SPRAY_JITTER, SPRAY_JITTER),
-							math.randomf(-SPRAY_JITTER, SPRAY_JITTER),
-							math.randomf(-SPRAY_JITTER, SPRAY_JITTER)
-						)
-					):GetNormalized(),
-					amount,
-					color,
-					pitch
-				)
-			else
-				effects.Impact(point, normal, attributes[1] or type_name, scale, cut, nil, amount, color, pitch)
-			end
 
-			hits[#hits + 1] = {
-				victim = victim,
-				point = point,
-				normal = normal,
-				part = part,
-				block = info.Block,
-			}
-			hit_any = true
+				hits[#hits + 1] = {
+					victim = victim,
+					point = point,
+					normal = normal,
+					part = part,
+					block = info.Block,
+				}
+				hit_any = true
+			end
 		end
 	end
 

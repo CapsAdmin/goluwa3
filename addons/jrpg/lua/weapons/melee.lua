@@ -353,6 +353,7 @@ function META:Hit(move, hit, forward)
 		if
 			knock and
 			victim_hit.block ~= "block" and
+			victim_hit.block ~= "parry" and
 			(
 				alive or
 				ragdoll and

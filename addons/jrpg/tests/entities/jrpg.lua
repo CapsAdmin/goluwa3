@@ -214,6 +214,69 @@ T.TestPhysics("attributes scale damage, a raised shield blocks and a roll dodges
 	T(victim.health:GetHealth() < 180)["=="](true)
 end)
 
+T.TestPhysics("a jump to the side is a step that dodges with a weapon in hand and a jump without", function()
+	local usercmd = import("goluwa/network/usercmd.lua")
+	local BUTTON = usercmd.BUTTON
+	local attacker = create_character(Vec3(0, 0.05, -2))
+	local player = create_character(Vec3(0, 0.05, 0))
+	jrpg.SetEnabled(player, true)
+	local pressed = 0
+
+	function player.ai_controller:NextCommand()
+		local cmd = self.cmd
+		cmd.mode = "walk"
+		cmd.pressed = pressed
+		cmd.buttons = bit.bor(BUTTON.ACTIVE, pressed)
+		cmd.forward, cmd.side = 0, 1
+		pressed = 0
+		return cmd
+	end
+
+	local movement = player.character_movement
+	local transform = player.transform
+
+	local function jump()
+		pressed = BUTTON.JUMP
+		physics.UpdateFixed(1 / 60)
+		physics.UpdateFixed(1 / 60)
+	end
+
+	for _ = 1, 20 do
+		physics.UpdateFixed(1 / 60)
+	end
+
+	local health, stamina = player.health:GetHealth(), player.rpg:GetStamina()
+	local x = transform:GetPosition().x
+	jump()
+	T(movement:IsStepping())["=="](true)
+	local slash = import("lua/jrpg/slash.lua")
+	local forward = import("lua/actors.lua").GetForward(attacker) * -1
+	local _, _, hits = slash.Strike(attacker, nil, forward, Vec3(1, 0, 0), 10, 1, 4, "slash", {})
+	T(#hits)["=="](0)
+	T(player.rpg:GetStamina())["=="](stamina - jrpg.StepCost)
+	damage.Deal(player, {Attacker = attacker, Damage = 30})
+	T(player.health:GetHealth())["=="](health)
+
+	for _ = 1, 20 do
+		physics.UpdateFixed(1 / 60)
+	end
+
+	T(movement:IsStepping())["=="](false)
+	T(transform:GetPosition().x - x)[">"](1)
+	T(transform:GetPosition().y)["<"](0.1)
+	damage.Deal(player, {Attacker = attacker, Damage = 30})
+	T(player.health:GetHealth())["<"](health)
+	player.weapon_holder:Unequip(player.weapon_holder:GetWeapon("right"))
+
+	for _ = 1, 40 do
+		physics.UpdateFixed(1 / 60)
+	end
+
+	jump()
+	T(movement:IsStepping())["=="](false)
+	T(player.rigid_body:GetVelocity().y)[">"](1)
+end)
+
 T.TestPhysics("kills give experience and levels give attribute points", function()
 	local player = create_character(Vec3(0, 0.05, 0))
 	jrpg.SetEnabled(player, true)

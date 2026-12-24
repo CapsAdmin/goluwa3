@@ -43,6 +43,8 @@ for _, name in ipairs{"health", "mana", "stamina"} do
 end
 
 jrpg.RollCost = 30
+jrpg.StepCost = 15
+local STEP_STICK = 0.5
 local BLOCK_SPEED = 0.45
 local PARRY_RANGE = 4
 -- what a plain swing of the sword does, for how hard a blow looks on a guard
@@ -237,6 +239,7 @@ event.AddListener("ModifyDamage", "jrpg", function(victim, info)
 		if
 			(
 				victim.character_movement:IsRolling() or
+				victim.character_movement:IsStepping() or
 				movesets.IsDodging(pose)
 			) and
 			not magic and
@@ -244,6 +247,7 @@ event.AddListener("ModifyDamage", "jrpg", function(victim, info)
 			not info.Status
 		then
 			info.Cancel = true
+			info.Block = "dodge"
 			effects.Text(victim, "DODGE", jrpg.Colors.neon)
 			return
 		end
@@ -416,6 +420,48 @@ event.AddListener("CanRoll", "jrpg", function(entity)
 		rpg:DrainStamina(jrpg.RollCost)
 end)
 
+-- with a weapon in hand a jump to a side stays low and dodges, and so does one backwards unless the weapon has an evade
+-- of its own for that
+local function try_step(entity, move, cmd)
+	local weapon = entity.weapon_holder and entity.weapon_holder:GetWeapon("right")
+	local melee = weapon and weapon.weapon_melee
+
+	if not melee then return end
+
+	-- the weapon looks at the button after this, and does nothing with somebody who is in the air already
+	if melee:GetJumpKind(cmd) then
+		move.jump_pressed = false
+		return
+	end
+
+	local forward, side = cmd.forward, cmd.side
+
+	if forward > STEP_STICK or forward > -STEP_STICK and math.abs(side) < STEP_STICK then
+		return
+	end
+
+	local movement, rpg = entity.character_movement, entity.rpg
+	local runner = entity.move_runner
+	local x, z = move.move.x, move.move.z
+	local length = math.sqrt(x * x + z * z)
+
+	if length < 1e-3 or runner and runner:IsPlaying() then return end
+
+	move.jump_pressed = false
+
+	if
+		movement:CanStep() and
+		not rpg:IsStunned()
+		and
+		status_effects.GetSpeedScale(entity) > 0 and
+		rpg:GetStamina() >= jrpg.StepCost
+	then
+		if network.HasAuthority() then rpg:DrainStamina(jrpg.StepCost) end
+
+		movement:StartStep(x / length, z / length)
+	end
+end
+
 event.AddListener("PlayerMove", "jrpg", function(entity, move)
 	local scale = status_effects.GetSpeedScale(entity)
 	local rpg = entity.rpg
@@ -424,6 +470,8 @@ event.AddListener("PlayerMove", "jrpg", function(entity, move)
 		local movement = entity.character_movement
 		local cmd = movement:GetCommand()
 		local pose = entity.character_pose
+
+		if move.jump_pressed and move.grounded then try_step(entity, move, cmd) end
 
 		if not rpg:IsSprintAllowed(cmd) then
 			move.wish_speed = math.min(move.wish_speed, movement:GetGroundSpeed())

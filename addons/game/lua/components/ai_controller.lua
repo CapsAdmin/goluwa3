@@ -1262,6 +1262,8 @@ function META:NextCommand(dt)
 		-- with somewhere to go it is a roll
 		if back_x and intent.Roll then
 			cmd.buttons = bit.bor(cmd.buttons, BUTTON.CROUCH)
+		elseif back_x and intent.Step then
+			cmd.buttons = bit.bor(cmd.buttons, BUTTON.JUMP)
 		end
 
 		if runner and runner.move and runner.move.Speed then aim = runner.frame.point end

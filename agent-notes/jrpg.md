@@ -79,7 +79,7 @@ Desktop programs, all editing the plain data and applying it live through the re
 
 ## Stagger, knockdown and hitstop
 
-`lua/jrpg/stagger.lua` grades each hit by the share of the health the victim had before it, so the same blow reacts harder as the victim weakens: a small hit flinches, a larger one staggers (hitstop freeze on both, then one of the four stumbles in [characters.md](characters.md) and a lunge along with it on the victim), a large one on a victim with a `ragdoll` knocks it down (`ragdoll:Knockdown`). A killing melee hit also throws the corpse. A victim held by a grab only gets hitstop.
+`lua/jrpg/stagger.lua` grades each hit by the share of the health the victim had before it, so the same blow reacts harder as the victim weakens: a small hit flinches, a larger one staggers (hitstop freeze on both, then one of the four stumbles in [characters.md](characters.md) and a lunge along with it on the victim), a large one on a victim with a `ragdoll` knocks it down (`ragdoll:Knockdown`). A killing melee hit also throws the corpse. A victim held by a grab only gets hitstop, one held in place by the `Locks` of a move staggers on every hit however small, without hitstop and without moving. Whoever dodges as a lock begins is not held by it.
 
 - Hitstop is a render hold (`character_pose:Freeze`): the transform and rigs keep returning their frozen state (`transform:SetFrozen`, `Rig:SetHeld`) while movement and physics run underneath, and the drawing snaps to the current state on release. An action that starts under it is drawn once first, so the victim of a cut is held in the first pose of its stumble.
 - Stagger and hit reactions follow `info.Direction` and the hit `info.Part`.
@@ -111,6 +111,8 @@ Desktop programs, all editing the plain data and applying it live through the re
 
 - Everybody rolls their own `duelist.Traits` (how often they guard, how fast they react, when they are tired). A swing in reach is judged once, after the reaction time; a tired npc backs off until it is rested; a stunned or recovering target is punished. `duelist.Choices` weighs light, heavy and special.
 - Guards need stamina, so such an npc gets an `rpg` component with `rpg.npc = true` and keeps its own health.
+- Dodging: a roll (crouch and a direction), a step (jump to a side with a weapon in hand, or back with the staff, `try_step` in `jrpg.lua`; it also holds back the jump where the weapon does an evade or vault, since `character_movement` runs before the weapon), and the `Dodge` window of a move (jump backwards is the `Evade` move of a melee weapon). All avoid only what is not magic. `info.Block` is `"dodge"` then and `slash.Strike` leaves the victim out of its hits, so nothing knocks it around.
+- `Light` is how many of an npc's dodges are steps instead of rolls.
 - `Nimble` is the share of the swings they would guard against that they roll out of instead, sideways or back, just before the hit and not over an edge. They hold their own attack for it. It costs `jrpg.RollCost` stamina like for a player, and magic is never rolled from. `PlanMelee` asks for it with `Roll` and a `Move`.
 - They guard against spells cast at them too (`get_last_spell`, from the move and not from what flies). The staff can not guard.
 - `examples/jrpg_duels.lua` lets them fight headless in several processes and prints win rates, a matrix and what every move dealt. Settings are environment variables listed at its top. It uses common rolls without attributes, and measures how npcs use a weapon, not what a player gets out of it.

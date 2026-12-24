@@ -21,6 +21,10 @@ stagger.FreezeFraction = 0.2
 stagger.Hitstop = 0.08
 stagger.MaxHitstop = 0.16
 stagger.Knockback = 0.8
+-- somebody a move holds in place reels from each of its hits, faster than from a blow of its own
+stagger.HeldDuration = 0.8
+-- the length of a push is how far the feet step along with it, and they stay where they are
+local HELD_PUSH = 0.01
 local CUT_SHARE = 0.6
 local TEXT = Color(1, 0.85, 0.35, 1)
 
@@ -36,6 +40,11 @@ function stagger.GetHitstop(amount, threshold)
 	return math.lerp(math.clamp(amount / threshold - 1, 0, 1), stagger.Hitstop, stagger.MaxHitstop)
 end
 
+local function is_pinned(victim)
+	local movement = victim.character_movement
+	return movement ~= nil and movement:IsPinned()
+end
+
 -- returns how long the victim is out of it
 function stagger.Apply(victim, attacker, push, hitstop, part, direction, cut, text)
 	local freeze = stagger.Duration * stagger.FreezeFraction
@@ -43,10 +52,16 @@ function stagger.Apply(victim, attacker, push, hitstop, part, direction, cut, te
 
 	if cut then pose:Freeze(freeze, true) end
 
-	pose:PlayAction("stagger", stagger.Duration, part, push * stagger.Knockback)
+	local pinned = is_pinned(victim)
+	pose:PlayAction(
+		"stagger",
+		stagger.Duration,
+		part,
+		push * (pinned and HELD_PUSH or stagger.Knockback)
+	)
 	local movement = victim.character_movement
 
-	if movement then
+	if movement and not pinned then
 		movement:Lunge(
 			push,
 			stagger.Knockback,
@@ -190,6 +205,12 @@ event.AddListener("HealthDamaged", "jrpg_stagger", function(victim, amount, max_
 		return
 	end
 
+	if forced == "" and amount < threshold and is_pinned(victim) and not info.Block then
+		info.Staggered = true
+		victim.character_pose:PlayAction("stagger", stagger.HeldDuration, info.Part, push * HELD_PUSH)
+		return
+	end
+
 	if forced == "flinch" or forced == "" and amount < threshold then return end
 
 	info.Staggered = true
@@ -201,10 +222,7 @@ event.AddListener("HealthDamaged", "jrpg_stagger", function(victim, amount, max_
 
 	if
 		victim.ragdoll and
-		not (
-			victim.character_movement and
-			victim.character_movement:IsPinned()
-		)
+		not is_pinned(victim)
 		and
 		forced ~= "stagger" and
 		(

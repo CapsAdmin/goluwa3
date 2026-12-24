@@ -32,6 +32,7 @@ function META:IsPlaying()
 end
 
 function META:Begin(move, duration, listener, authority, target)
+	self.lock_escaped = nil
 	local pose = self.Owner.character_pose
 	self.move = move
 	self.listener = listener
@@ -270,7 +271,17 @@ do
 			local victim = movesets.GetVictim(pose)
 
 			if victim and victim.character_movement then
-				victim.character_movement:Pin(LOCK_PIN)
+				local movement = victim.character_movement
+
+				-- who dodges as it takes hold is not held for the rest of the move either
+				if self.lock_escaped == nil then
+					self.lock_escaped = movement:IsRolling() or
+						movement:IsStepping() or
+						victim.character_pose ~= nil and
+						movesets.IsDodging(victim.character_pose)
+				end
+
+				if not self.lock_escaped then movement:Pin(LOCK_PIN) end
 			end
 		end
 

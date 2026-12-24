@@ -186,7 +186,30 @@ local SLIDE = {
 	LeadArm = {0.3, 0.7, 0.3},
 	OtherArm = {-1.1, 0.7, 0},
 }
+-- low over wide feet, the leg on that side reaches and the other one has pushed off
+local STEP = {
+	Hips = 0.55,
+	Behind = -0.05,
+	Ahead = 0.3,
+	Under = -0.3,
+	Spread = 0.05,
+	Lean = 0.16,
+	Twist = 0.25,
+	Curl = -0.3,
+	Nod = 0.15,
+	LeadArm = {-0.2, 0.5, 0.5},
+	OtherArm = {0.4, 0.4, 0.5},
+}
 footwork.Animations = {
+	step = {
+		Kind = "state",
+		Enter = 0.05,
+		Exit = 0.16,
+		Locomotion = false,
+		Bones = function(bones, inst, pose)
+			brace(bones, inst, pose, STEP)
+		end,
+	},
 	skid = {
 		Kind = "state",
 		Enter = 0.07,

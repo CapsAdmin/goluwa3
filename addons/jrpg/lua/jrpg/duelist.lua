@@ -17,6 +17,8 @@ duelist.Traits = {
 	Caution = {0.25, 0.9},
 	-- the share of those that it rolls away from instead
 	Nimble = {0, 0.7},
+	-- and how many of those are a quick step instead of a roll
+	Light = {0, 1},
 	-- seconds from the start of a swing until the guard is up
 	Reaction = {0.16, 0.38},
 	-- how often the guard is up while it waits to attack
@@ -44,6 +46,8 @@ local BREATHING_ROOM = 1.6
 local LAST_STAMINA = 12
 -- how long before a hit it rolls, in seconds. Nothing cuts it for the 0.4 s of a roll
 local ROLL_LEAD = {0.08, 0.3}
+-- a step is over sooner
+local STEP_LEAD = {0.05, 0.15}
 local ROLL_WAYS = {"left", "right", "back"}
 -- there has to be ground this far away in the way it rolls, not further down than the drop
 local ROLL_DISTANCE = 2.5
@@ -102,8 +106,8 @@ local function get_next_hit(runner)
 	end
 end
 
-local function can_afford_roll(rpg)
-	return rpg:GetStamina() >= jrpg.RollCost + LAST_STAMINA
+local function can_afford(rpg, cost)
+	return rpg:GetStamina() >= cost + LAST_STAMINA
 end
 
 -- one of the ways around the target at random, the first that does not lead over an edge
@@ -246,11 +250,12 @@ local function watch(ai, mind)
 							linger = random(LINGER),
 						}
 						-- a roll does nothing against magic
+						seen.steps = math.random() < mind.Light
 						seen.rolls = seen.guards and
 							get_next_hit(runner) ~= nil and
-							can_afford_roll(rpg) and
+							can_afford(rpg, seen.steps and jrpg.StepCost or jrpg.RollCost) and
 							math.random() < mind.Nimble
-						seen.lead = random(ROLL_LEAD)
+						seen.lead = random(seen.steps and STEP_LEAD or ROLL_LEAD)
 						mind.seen[runner] = seen
 					end
 
@@ -266,6 +271,7 @@ local function watch(ai, mind)
 							-- what still comes after the roll is guarded against
 							seen.rolls = false
 							mind.roll = pick_roll(owner, other)
+							mind.steps = seen.steps
 							mind.roll_until = ai.time + next_hit
 						end
 					elseif seen.guards then
@@ -280,7 +286,8 @@ end
 
 -- what an npc with a blade is up to, called every tick it is able to do something. `Button` is what it would attack
 -- with, `Guard` the button to hold, `Wait` keeps it from attacking and `Move` is "back", "left", "right" or "stay"
--- where it does not just close in, `Roll` goes there with a roll
+-- where it does not just close in, `Roll` goes there with a roll and `Step` with a quick
+-- step, or what the weapon does for a step back
 function duelist.Plan(ai, target, melee, reach)
 	local owner = ai.Owner
 
@@ -298,7 +305,7 @@ function duelist.Plan(ai, target, melee, reach)
 	end
 
 	local intent, rpg = mind.intent, owner.rpg
-	local rolling = owner.character_movement:IsRolling()
+	local rolling = owner.character_movement:IsRolling() or owner.character_movement:IsStepping()
 	local time = ai.time
 	local shield = owner.weapon_holder:GetWeapon("left")
 	local guard = shield and
@@ -307,7 +314,7 @@ function duelist.Plan(ai, target, melee, reach)
 		melee:CanGuard() and
 		owner.weapon_holder:GetWeapon("right").weapon.SecondaryButton or
 		nil
-	intent.Guard, intent.Move, intent.Wait, intent.Roll = nil, nil, false, false
+	intent.Guard, intent.Move, intent.Wait, intent.Roll, intent.Step = nil, nil, false, false, false
 	local attacking = owner.move_runner ~= nil and owner.move_runner:IsPlaying()
 	local stamina = rpg:GetStamina() / rpg:GetMaxStamina()
 	local helpless = is_stunned(target)
@@ -342,7 +349,9 @@ function duelist.Plan(ai, target, melee, reach)
 		intent.Wait = true
 		intent.Move = mind.roll or "stay"
 		-- the guard has to come down before it can roll
-		intent.Roll = mind.roll ~= nil and not owner.character_pose:IsBlocking()
+		local able = mind.roll ~= nil and not owner.character_pose:IsBlocking()
+		intent.Roll = able and not mind.steps
+		intent.Step = able and mind.steps
 		return intent
 	end
 

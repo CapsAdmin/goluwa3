@@ -175,6 +175,12 @@ local SLIDE_BRAKE = 2
 local ROLL_DECAY = 0.6
 local ROLL_EXIT = 0.25
 local ROLL_FLOOR = 0.3
+-- a quick step to a side, upright. It starts at this many roll speeds and ends at a walk
+local STEP_TIME = 0.24
+local STEP_SPEED = 2.7
+local STEP_END = 0.6
+-- until the feet are ready for another one
+local STEP_REST = 0.18
 local HANG_RISE_SPEED = 1
 local HANG_HOLD = 0.9
 
@@ -191,6 +197,26 @@ end
 
 function META:IsRolling()
 	return self.roll ~= nil and not self.roll.leaving
+end
+
+function META:IsStepping()
+	return self.step ~= nil
+end
+
+function META:CanStep()
+	return self.step == nil and
+		self.step_rest <= 0 and
+		self.roll == nil and
+		self.drive == nil and
+		self.lunge == nil and
+		self.was_grounded
+end
+
+-- a direction on the ground in the world, of length 1
+function META:StartStep(x, z)
+	self.skid = nil
+	self.slide = nil
+	self.step = {time = 0, x = x, z = z}
 end
 
 function META:IsSkidding()
@@ -283,6 +309,7 @@ function META:Initialize()
 	self.dead = false
 	self.flat_ground_time = 0
 	self.step_hold_time = 0
+	self.step_rest = 0
 	self.air_time = 0
 	self.fly_speed_multiplier = 1
 	self.Owner.transform.RenderOffset = Vec3()
@@ -336,6 +363,8 @@ function META:Reset(mode)
 	self.jumping = false
 	self.air_time = 0
 	self.roll = nil
+	self.step = nil
+	self.step_rest = 0
 	self.skid = nil
 	self.slide = nil
 	self.Swimming = false
@@ -391,6 +420,7 @@ do
 			self.was_grounded = false
 			self.Swimming = false
 			self.roll = nil
+			self.step = nil
 			self.skid = nil
 			self.slide = nil
 			self.lunge = nil
@@ -423,6 +453,7 @@ do
 			self.was_grounded = false
 			self.Swimming = false
 			self.roll = nil
+			self.step = nil
 			self.skid = nil
 			self.slide = nil
 			self.lunge = nil
@@ -446,6 +477,7 @@ do
 			self.ground_body = nil
 			self.was_grounded = false
 			self.roll = nil
+			self.step = nil
 			self.skid = nil
 			self.slide = nil
 			self.lunge = nil
@@ -1443,7 +1475,29 @@ do
 				jump_requested = false
 			end
 
-			local driven = self:IsRolling()
+			local step = self.step
+			self.step_rest = math.max(self.step_rest - dt, 0)
+
+			if step then
+				step.time = step.time + dt
+
+				if
+					step.time >= STEP_TIME or
+					not grounded or
+					self.drive or
+					self.lunge or
+					pose and
+					pose:IsStunned()
+				then
+					self.step = nil
+					self.step_rest = STEP_REST
+					step = nil
+				else
+					jump_requested = false
+				end
+			end
+
+			local driven = self:IsRolling() or step ~= nil
 			local lunge = self.lunge
 
 			if lunge and not frozen then
@@ -1485,6 +1539,7 @@ do
 				not driven and
 				not self.drive and
 				not self.roll and
+				not step and
 				not (
 					pose and
 					pose:IsStunned()
@@ -1498,7 +1553,12 @@ do
 
 			local slide, skid = self.slide, self.skid
 
-			if slide then
+			if step then
+				local left = 1 - step.time / STEP_TIME
+				local speed = self.RollSpeed * math.lerp(left, STEP_END, STEP_SPEED)
+				x, z = step.x * speed, step.z * speed
+				wish_speed = 0
+			elseif slide then
 				local speed = x * slide.x + z * slide.z - self.RollSpeed * SLIDE_BRAKE * dt
 				x, z = slide.x * speed, slide.z * speed
 				wish_speed = 0
