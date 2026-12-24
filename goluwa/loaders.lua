@@ -4,6 +4,7 @@ local event = import("goluwa/event.lua")
 local tasks = import("goluwa/tasks.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local vfs = import("goluwa/vfs.lua")
+local scene_loading = import("goluwa/render3d/core/scene_loading.lua")
 local loaders = {}
 local registered = {}
 pvars.StartGroup("Loader", "Load window", {prefix = "load_"})
@@ -16,6 +17,11 @@ loaders.chain_levels_pvar = pvars.Setup2{
 	key = "load_chain_levels",
 	default = false,
 	help = "load the neighbouring levels of a chapter together, joined at their landmarks",
+}
+local at_once_pvar = pvars.Setup2{
+	key = "load_maps_at_once",
+	default = true,
+	help = "load a map and collect the garbage that leaves in one go, off spreads both over frames. that takes longer but the window keeps responding",
 }
 pvars.EndGroup()
 
@@ -46,7 +52,6 @@ end
 
 function loaders.Find(name)
 	local loader_name, rest = name:match("^(%w+):(.+)$")
-
 	local named = loader_name and get_loader(loader_name)
 
 	if named then
@@ -83,7 +88,21 @@ function loaders.Load(name)
 	local loader, id, loader_name = loaders.Find(name)
 	loaders.loaded_map = loader_name .. ":" .. id
 	event.Call("SceneLoad", name)
+
+	if not loaders.LoadsAtOnce() then return loader.Load(id) end
+
+	scene_loading.at_once = true
+
+	event.AddListener("PostUpdate", "load_maps_at_once", function()
+		scene_loading.at_once = false
+		return event.destroy_tag
+	end)
+
 	return tasks.RunBlocking(loader.Load, id)
+end
+
+function loaders.LoadsAtOnce()
+	return at_once_pvar:Get() or not tasks.IsEnabled()
 end
 
 local function get_sorted_loaders()

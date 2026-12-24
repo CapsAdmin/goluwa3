@@ -7,6 +7,7 @@ local utility = import("goluwa/utility.lua")
 local load_cache = import("goluwa/load_cache.lua")
 local tasks = import("goluwa/tasks.lua")
 local vfs = import("goluwa/vfs.lua")
+local scene_loading = import("goluwa/render3d/core/scene_loading.lua")
 local thread_pool = import("goluwa/thread_pool.lua")
 local assets = import("goluwa/assets.lua")
 model_loader.model_decoders = model_loader.model_decoders or {}
@@ -137,6 +138,10 @@ local function fail_model_load(loads, path, reason)
 end
 
 function model_loader.LoadModel(path, callback, callback2, on_fail, config)
+	if scene_loading.at_once and tasks.IsEnabled() then
+		return tasks.RunBlocking(model_loader.LoadModel, path, callback, callback2, on_fail, config)
+	end
+
 	local loads = model_loader.model_loads
 	local key = config and path .. "|" .. table.serialize_sorted(config) or path
 

@@ -1,6 +1,8 @@
 local readiness = import("goluwa/readiness.lua")
 local scene_loading = {}
 scene_loading.pending = 0
+-- while a map loads in one go, and in the frame after it where the players and what they wear spawn
+scene_loading.at_once = false
 
 function scene_loading.Begin()
 	scene_loading.pending = scene_loading.pending + 1

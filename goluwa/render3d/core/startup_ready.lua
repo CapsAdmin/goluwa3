@@ -1,5 +1,7 @@
 local event = import("goluwa/event.lua")
 local startup = import("goluwa/startup.lua")
+local system = import("goluwa/system.lua")
+local loaders = import("goluwa/loaders.lua")
 local scene = import("goluwa/entities/scene.lua")
 local scene_rt = import("goluwa/render3d/scene/rt.lua")
 local instances = import("goluwa/render3d/scene/instances.lua")
@@ -11,6 +13,9 @@ local last_version
 local quiet_since
 local snapshot
 local normal_gc_pause
+local collector_stopped = false
+local COLLECT_TIME = 0.1
+local COLLECT_STEP = 256
 pvars.StartGroup("Engine", "Loading", {prefix = "loading_"})
 pvars.Setup2{
 	key = "r_loading_gc_pause",
@@ -27,6 +32,46 @@ event.AddListener("SceneLoad", "startup_gc_pause", function()
 	normal_gc_pause = normal_gc_pause or collectgarbage("setpause", pvars.Get("r_loading_gc_pause"))
 end)
 
+-- what a load leaves behind takes the collector seconds of work, which is noticed less right when the load ends than
+-- spread over the first minute of play. Like the load itself it is done in one go or in slices,
+-- between which the window keeps responding
+event.AddListener("Update", "startup_collect", function()
+	if not normal_gc_pause or scene_loading.at_once then return end
+
+	if scene_loading.IsLoading() or scene.IsSpawning() then
+		if collector_stopped then
+			collectgarbage("restart")
+			collector_stopped = false
+		end
+
+		return
+	end
+
+	-- the end of the cycle decides when the next one starts
+	collectgarbage("setpause", normal_gc_pause)
+
+	if loaders.LoadsAtOnce() then
+		collectgarbage()
+		normal_gc_pause = nil
+		collector_stopped = false
+		return
+	end
+
+	local deadline = system.GetTime() + COLLECT_TIME
+
+	repeat
+		if collectgarbage("step", COLLECT_STEP) then
+			normal_gc_pause = nil
+			collector_stopped = false
+			return
+		end	
+	until system.GetTime() > deadline
+
+	-- or it goes on by itself with every allocation of the frame, for longer than the slice
+	collectgarbage("stop")
+	collector_stopped = true
+end)
+
 event.AddListener("Update", "startup_ready", function(dt)
 	if startup.IsReady() or not scene_rt.readied then return end
 
@@ -35,6 +80,7 @@ event.AddListener("Update", "startup_ready", function(dt)
 	if
 		scene_loading.IsLoading() or
 		scene.IsSpawning() or
+		normal_gc_pause or
 		instances.version ~= last_version
 	then
 		last_version = instances.version
@@ -45,13 +91,6 @@ event.AddListener("Update", "startup_ready", function(dt)
 
 	if now - quiet_since >= QUIET_TIME and dt < MAX_FRAME_TIME then
 		startup.SetReady(quiet_since, snapshot)
-
-		if normal_gc_pause then
-			collectgarbage("setpause", normal_gc_pause)
-			-- the threshold from the raised pause stays until a cycle ends, start one now
-			collectgarbage("restart")
-			normal_gc_pause = nil
-		end
 
 		if os.getenv("GOLUWA_STARTUP_REPORT") == "1" then
 			logn("[startup]\n", startup.GetReport())
