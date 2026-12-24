@@ -416,11 +416,14 @@ function module.Attach(audio)
 		return self:Play(0)
 	end
 
+	-- also what is still loading and was to play once it is there
 	function Sound:Stop()
+		self.play_on_ready = nil
 		clear_sound_slot(self, true)
 	end
 
 	function Sound:Cut()
+		self.play_on_ready = nil
 		clear_sound_slot(self, true, true)
 	end
 
