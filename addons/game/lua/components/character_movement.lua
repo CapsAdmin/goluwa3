@@ -618,7 +618,12 @@ end
 
 local UP = Vec3(0, 1, 0)
 local DOWN = Vec3(0, -1, 0)
-local GROUND_RAY_OPTIONS = {IncludeRigidBodies = true, IgnoreKinematicBodies = false}
+local NOT_RAGDOLL_PARTS = bit.bnot(usercmd.RAGDOLL_PART_COLLISION_GROUP)
+local GROUND_RAY_OPTIONS = {
+	IncludeRigidBodies = true,
+	IgnoreKinematicBodies = false,
+	GroupMask = NOT_RAGDOLL_PARTS,
+}
 
 -- a sharp turn at speed: the character keeps going the way it went while its feet brake
 function META:UpdateSkid(x, z, move, wish_speed)
@@ -699,7 +704,12 @@ local FLAT_GROUND_MEMORY = 0.15
 local STEP_HOLD_TIME = 0.12
 local STEP_SMOOTH_SPEED = 8
 local STEP_SMOOTH_MIN_SPEED = 1
-local STEP_OPTIONS = {Rotation = nil, IgnoreRigidBodies = false, IgnoreKinematicBodies = false}
+local STEP_OPTIONS = {
+	Rotation = nil,
+	IgnoreRigidBodies = false,
+	IgnoreKinematicBodies = false,
+	GroupMask = NOT_RAGDOLL_PARTS,
+}
 
 local function ignore_ragdoll_parts(owner)
 	return owner.ragdoll_part == nil

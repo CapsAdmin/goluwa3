@@ -4,6 +4,12 @@ local RigidBody = import("goluwa/physics/rigid_body.lua")
 local trace_break = import("goluwa/jit/tracebreak.lua")
 local sweep_candidates = {}
 
+-- a query that only hits some collision groups, decided here so it needs no filter from the main state
+local function is_masked_out(body, options)
+	local groups = options and options.GroupMask
+	return groups and bit.band(groups, body.CollisionGroup or 1) == 0
+end
+
 local function should_skip_rigid_body(body, ignore_entity, filter_fn, options)
 	if not body then return true end
 
@@ -35,12 +41,7 @@ local function should_skip_rigid_body(body, ignore_entity, filter_fn, options)
 		return true
 	end
 
-	-- a query that only hits some collision groups, decided here so it needs no filter from the main state
-	local groups = options and options.GroupMask
-
-	if groups and bit.band(groups, body.CollisionGroup or 1) == 0 then
-		return true
-	end
+	if is_masked_out(body, options) then return true end
 
 	if filter_fn and not filter_fn(owner, body) then return true end
 
@@ -537,7 +538,7 @@ local function append_rigid_body_candidate(entry)
 	local body = entry.body
 	local query = candidate_query
 
-	if not body:IsValid() then return end
+	if not body:IsValid() or is_masked_out(body, query.options) then return end
 
 	local bounds = entry.bounds
 
@@ -713,7 +714,9 @@ do
 	local function visit_entry(entry, context, limit)
 		local body = entry.body
 
-		if not body:IsValid() then return limit end
+		if not body:IsValid() or is_masked_out(body, context.options) then
+			return limit
+		end
 
 		return visit_body(
 			body,
