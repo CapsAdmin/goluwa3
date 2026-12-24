@@ -388,3 +388,39 @@ T.Test3D("Raycast reads one based polygon indices", function()
 	T(raycast.CastClosestFromSource(source, Vec3(5, 0, 5), Vec3(0, 0, -1), 20))["=="](nil)
 	ent:Remove()
 end)
+
+T.Test3D("Raycast finds a dynamic visual at rest, and at once where it or its parent moved to", function()
+	local system = import("goluwa/system.lua")
+	local Visual = import("goluwa/entities/components/visual.lua")
+	local down = Vec3(0, -1, 0)
+
+	local function hits(entity, x)
+		local hit = raycast.CastClosest(Vec3(x, 510, 500), down, 20)
+		return (hit and hit.entity == entity) or false
+	end
+
+	local parent = shapes.Box{Position = Vec3(500, 500, 500), Size = Vec3(1, 1, 1), Collision = false}
+	parent:AddComponent("rigid_body", {MotionType = "kinematic"})
+	local child = shapes.Box{Position = Vec3(4, 0, 0), Size = Vec3(1, 1, 1), Collision = false}
+	child:SetParent(parent)
+	T(hits(parent, 500))["=="](true)
+	local frame = system.GetFrameNumber()
+
+	for i = 1, 5 do
+		system.SetFrameNumber(frame + i)
+		Visual.Library.GetRayAcceleration()
+	end
+
+	-- both are filed in the grid now
+	T(parent.visual.scene_box ~= nil)["=="](true)
+	T(child.visual.scene_box ~= nil)["=="](true)
+	T(hits(parent, 500))["=="](true)
+	T(hits(child, 504))["=="](true)
+	parent.transform:SetPosition(Vec3(600, 500, 500))
+	T(hits(parent, 500))["=="](false)
+	T(hits(parent, 600))["=="](true)
+	T(hits(child, 604))["=="](true)
+	parent:Remove()
+	T(hits(parent, 600))["=="](false)
+	system.SetFrameNumber(frame)
+end)

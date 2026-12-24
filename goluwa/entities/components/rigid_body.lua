@@ -474,6 +474,10 @@ function META:InvalidateTransform()
 	if transform then
 		transform.LocalMatrixDirty = true
 		transform.WorldMatrixDirty = true
+		local visual = self.Owner.visual
+
+		if visual then visual.Library.Loosen(visual) end
+
 		transform:InvalidateChildWorldMatrices()
 	end
 end

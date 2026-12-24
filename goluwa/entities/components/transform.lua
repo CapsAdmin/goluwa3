@@ -294,6 +294,8 @@ function META:OnReparented()
 
 	if self.Owner.spatial_indexed then spatial.NoteMoved(self.Owner) end
 
+	if self.Owner.visual then self.Owner.visual.Library.Loosen(self.Owner.visual) end
+
 	self:InvalidateChildWorldMatrices()
 end
 

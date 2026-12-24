@@ -26,6 +26,7 @@ local terrain_shadow = import("goluwa/render3d/shadows/terrain_shadow.lua")
 local model_loader = import("goluwa/render3d/model/loader.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local system = import("goluwa/system.lua")
+local spatial = import("goluwa/entities/spatial.lua")
 local vfs = import("goluwa/vfs.lua")
 local ffi = require("ffi")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
@@ -180,6 +181,75 @@ local function is_visual_dynamic(component)
 end
 
 visual.IsVisualDynamic = is_visual_dynamic
+-- rays find a dynamic visual that rests by its box in the grid of entities/spatial.lua, and look at every one that
+-- does not (loose_components). it is taken out of the grid the moment it moves or its bounds change
+local LOOSE_FRAMES = 2
+
+local function loosen(component)
+	component.loosened_frame = system.GetFrameNumber()
+	local box = component.scene_box
+
+	if not box then return end
+
+	spatial.RemoveBox(box)
+	component.scene_box = nil
+	registry_insert(component.scene_acceleration_owner.loose_components, "scene_loose_index", component)
+end
+
+visual.Loosen = loosen
+
+local function leave_ray_lists(acceleration, component)
+	if component.scene_box then
+		spatial.RemoveBox(component.scene_box)
+		component.scene_box = nil
+	end
+
+	registry_remove(acceleration.loose_components, "scene_loose_index", component)
+end
+
+-- one that is interpolated between physics steps, held by a bone or frozen is somewhere else without a word
+local function is_change_noticed(component)
+	local owner = component.Owner
+	local transform = owner.transform
+
+	if not transform or transform:IsFrameDynamic() then return false end
+
+	while transform do
+		if transform.FrozenWorldMatrix then return false end
+
+		owner = owner:GetParent()
+		transform = owner and owner:IsValid() and owner.transform
+	end
+
+	return true
+end
+
+local function file_resting_components(acceleration)
+	local frame = system.GetFrameNumber()
+
+	if acceleration.filed_frame == frame then return end
+
+	acceleration.filed_frame = frame
+	local loose = acceleration.loose_components
+
+	for i = #loose, 1, -1 do
+		local component = loose[i]
+
+		if
+			frame - component.loosened_frame >= LOOSE_FRAMES and
+			is_change_noticed(component)
+		then
+			local bounds = component:GetWorldAABB()
+			local box = bounds and spatial.AddBox(component, bounds)
+
+			if box then
+				component.scene_box = box
+				registry_remove(loose, "scene_loose_index", component)
+			end
+		end
+	end
+end
+
 visual.WakeDynamic = scene_bridge.WakeDynamic
 -- a visual that keeps moving (by a script, with no body under it: moved on MOVING_STREAK frames, each at most two after
 -- the one before) is followed per frame like one on a moving body, and goes back to being static once it has stood
@@ -219,6 +289,7 @@ end
 
 -- moved by something above it: followed per frame if dynamic, and its bounds looked at again
 function visual.NoteMoved(component)
+	loosen(component)
 	note_motion(component)
 	scene_bridge.WakeDynamic(component)
 	visual.aabb_scan_candidates[component] = true
@@ -373,6 +444,12 @@ end
 
 local function set_component_scene_items(acceleration, component, main_kind, shadow_kind, bounds)
 	if component.scene_acceleration_owner ~= acceleration then
+		if component.scene_box then
+			spatial.RemoveBox(component.scene_box)
+			component.scene_box = nil
+		end
+
+		component.scene_loose_index = nil
 		component.scene_acceleration_owner = acceleration
 		component.scene_acceleration_item = nil
 		component.scene_shadow_acceleration_item = nil
@@ -387,11 +464,14 @@ local function set_component_scene_items(acceleration, component, main_kind, sha
 	end
 
 	registry_remove(acceleration.dynamic_components, "scene_dynamic_index", component)
+	leave_ray_lists(acceleration, component)
 
 	if main_kind == "static" then
 		component.scene_acceleration_item = add_pending_scene_item(acceleration.pending, component, bounds)
 	elseif main_kind == "dynamic" then
 		registry_insert(acceleration.dynamic_components, "scene_dynamic_index", component)
+		component.loosened_frame = system.GetFrameNumber()
+		registry_insert(acceleration.loose_components, "scene_loose_index", component)
 	end
 
 	if component.scene_shadow_acceleration_item then
@@ -557,6 +637,7 @@ local function rebuild_scene_acceleration()
 		dead_count = 0,
 		shadow_dead_count = 0,
 		dynamic_components = {},
+		loose_components = {},
 		dynamic_shadow_components = {},
 		non_aabb_shadow_components = {},
 	}
@@ -1322,6 +1403,7 @@ function Visual:SetCullDistance(distance)
 end
 
 function Visual:InvalidateRenderEntries()
+	loosen(self)
 	self.RenderEntriesDirty = true
 	self.HasIgnoreZRenderEntries = false
 	self.HasOpaqueRenderEntries = false
@@ -1349,6 +1431,7 @@ end
 
 -- a primitive moved under it: the same render entries, placed and bounded again when next asked for
 function Visual:InvalidatePrimitivePlacement()
+	loosen(self)
 	note_motion(self)
 	self.PrimitivePlacementDirty = true
 	self.WorldAABBCache = nil
@@ -1896,6 +1979,7 @@ function Visual:BuildAABB()
 		return self:GetAABB()
 	end
 
+	loosen(self)
 	local bounds = create_empty_aabb()
 
 	for _, entry in ipairs(self.RenderEntries) do
@@ -2804,6 +2888,7 @@ do
 
 	function visual.InvalidateSceneAcceleration(component)
 		if component then
+			loosen(component)
 			note_motion(component)
 
 			-- a visual without static scene items (dynamic, or outside the scene) is followed by the per frame dynamic walk
@@ -2969,6 +3054,14 @@ do
 
 	function visual.GetSceneAcceleration()
 		return ensure_scene_acceleration()
+	end
+
+	-- the scene for rays: tree and pending hold what is static, spatial.WalkRay finds the dynamic visuals at rest and
+	-- loose_components are the ones to look at one by one
+	function visual.GetRayAcceleration()
+		local acceleration = ensure_scene_acceleration()
+		file_resting_components(acceleration)
+		return acceleration
 	end
 
 	function visual.GetMaterialUsersVersion()

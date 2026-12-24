@@ -7,6 +7,7 @@ local triangle_geometry = import("goluwa/physics/triangle_geometry.lua")
 local raycast = {}
 import.loaded["goluwa/render3d/core/raycast.lua"] = raycast
 local Visual = import("goluwa/entities/components/visual.lua")
+local spatial = import("goluwa/entities/spatial.lua")
 local skinning = import("goluwa/render3d/animation/skinning.lua")
 local BVH_BUILD_TRIANGLE_THRESHOLD = 8
 local BVH_LEAF_TRIANGLE_COUNT = 8
@@ -136,13 +137,13 @@ local function build_static_model_source(models)
 	return source
 end
 
-local scene_source = {traversal_context = {node_stack = {}, tmin_stack = {}}}
+local scene_source = {grid = true, traversal_context = {node_stack = {}, tmin_stack = {}}}
 
 local function get_scene_source()
-	local acceleration = Visual.Library.GetSceneAcceleration()
+	local acceleration = Visual.Library.GetRayAcceleration()
 	scene_source.tree = acceleration.tree
 	scene_source.pending = acceleration.pending
-	scene_source.dynamic_models = acceleration.dynamic_components
+	scene_source.dynamic_models = acceleration.loose_components
 	return scene_source
 end
 
@@ -1117,6 +1118,46 @@ local function visit_model_bvh_leaf_collect(node, context, best_hit, best_distan
 	return best_hit, best_distance
 end
 
+local function visit_grid_closest(model, context, closest_distance)
+	local hit = test_model_closest(
+		context.ray,
+		model,
+		context.filter_fn,
+		context.a,
+		context.b,
+		context.c,
+		context.d,
+		context.e,
+		context.f,
+		closest_distance,
+		false
+	)
+
+	if hit and hit.distance < closest_distance then
+		context.grid_hit = hit
+		return hit.distance
+	end
+
+	return closest_distance
+end
+
+local function visit_grid_collect(model, context, limit)
+	collect_model_hits(
+		context.ray,
+		model,
+		context.filter_fn,
+		context.a,
+		context.b,
+		context.c,
+		context.d,
+		context.e,
+		context.f,
+		context.hits,
+		false
+	)
+	return limit
+end
+
 local find_closest_hit_in_source
 
 local function find_closest_hit(ray, filter_fn, a, b, c, d, e, f)
@@ -1154,6 +1195,27 @@ find_closest_hit_in_source = function(source, ray, filter_fn, a, b, c, d, e, f)
 		local hit = test_model_closest(ray, item.component, filter_fn, a, b, c, d, e, f, closest_distance, false)
 
 		if hit and hit.distance < closest_distance then
+			closest_hit = hit
+			closest_distance = hit.distance
+		end
+	end
+
+	if source.grid then
+		local traversal_context = source.traversal_context
+		traversal_context.ray = ray
+		traversal_context.filter_fn = filter_fn
+		traversal_context.a = a
+		traversal_context.b = b
+		traversal_context.c = c
+		traversal_context.d = d
+		traversal_context.e = e
+		traversal_context.f = f
+		traversal_context.grid_hit = nil
+		spatial.WalkRay(ray, closest_distance, visit_grid_closest, traversal_context)
+		local hit = traversal_context.grid_hit
+
+		if hit then
+			traversal_context.grid_hit = nil
 			closest_hit = hit
 			closest_distance = hit.distance
 		end
@@ -1204,6 +1266,20 @@ local function collect_hits_in_source(source, ray, filter_fn, a, b, c, d, e, f)
 
 	for _, item in ipairs(source.pending) do
 		collect_model_hits(ray, item.component, filter_fn, a, b, c, d, e, f, hits, false)
+	end
+
+	if source.grid then
+		local traversal_context = source.traversal_context
+		traversal_context.ray = ray
+		traversal_context.filter_fn = filter_fn
+		traversal_context.a = a
+		traversal_context.b = b
+		traversal_context.c = c
+		traversal_context.d = d
+		traversal_context.e = e
+		traversal_context.f = f
+		traversal_context.hits = hits
+		spatial.WalkRay(ray, ray.max_distance, visit_grid_collect, traversal_context)
 	end
 
 	for _, model in ipairs(source.dynamic_models) do
