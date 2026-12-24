@@ -199,8 +199,17 @@ event.AddListener("ModifyDamage", "jrpg", function(victim, info)
 
 		if rpg then
 			info.Damage = info.Damage / rpg:GetStat(magic and "magic_defense" or "physical_defense")
+		end
 
-			if rpg:IsStunned() then info.Damage = info.Damage * STUNNED_DAMAGE end
+		-- what somebody helpless takes, shown with the damage
+		if not info.Status then
+			if stagger.IsStaggered(victim) then
+				info.Multiplier = victim.stagger:GetMultiplier()
+			elseif rpg and rpg:IsStunned() then
+				info.Multiplier = STUNNED_DAMAGE
+			end
+
+			if info.Multiplier then info.Damage = info.Damage * info.Multiplier end
 		end
 
 		local guard = guards.Get(victim)
@@ -235,6 +244,7 @@ event.AddListener("ModifyDamage", "jrpg", function(victim, info)
 					effects.Text(victim, "PARRY", jrpg.Colors.neon)
 
 					if attacker.character_pose and actors.IsAlive(attacker) then
+						stagger.Fill(attacker, stagger.ParryFill)
 						stagger.Apply(attacker, victim, to_attacker, stagger.MaxHitstop, nil, to_attacker, true)
 					end
 
@@ -252,19 +262,20 @@ event.AddListener("ModifyDamage", "jrpg", function(victim, info)
 
 				if broken then
 					pose:SetBlocking(false)
-					-- open for as long as the stagger lasts
-					rpg:Stun(
-						stagger.Apply(
-							victim,
-							attacker,
-							to_attacker * -1,
-							stagger.MaxHitstop,
-							nil,
-							info.Direction or to_attacker * -1,
-							info.Type == "slash",
-							false
-						)
+					-- an npc is staggered by it, a player only open for as long as they reel
+					local gauge = stagger.Fill(victim, 1)
+					local staggers = gauge ~= nil and gauge:CanEnter()
+					local reel = staggers and stagger.Enter or stagger.Apply
+					local duration = reel(
+						victim,
+						attacker,
+						to_attacker * -1,
+						stagger.MaxHitstop,
+						nil,
+						info.Direction or to_attacker * -1,
+						info.Type == "slash"
 					)
+					rpg:Stun(staggers and gauge.Duration or duration)
 					rpg:SetStamina(rpg:GetMaxStamina() * BROKEN_STAMINA)
 				else
 					pose:PlayGuardHit(to_attacker * -1, info.Damage)
@@ -326,7 +337,8 @@ event.AddListener("HealthDamaged", "jrpg", function(entity, amount, max_health, 
 		amount,
 		max_health,
 		info.Damage,
-		info.Position:GetLength() > 0 and info.Position or nil
+		info.Position:GetLength() > 0 and info.Position or false,
+		info.Multiplier or false
 	)
 	local knockback = math.max(info.Knockback or 0, damage_types.Get(info.Type).Knockback or 0)
 
@@ -338,7 +350,14 @@ event.AddListener("HealthDamaged", "jrpg", function(entity, amount, max_health, 
 	knockback = knockback * (info.KnockbackScale or 1)
 	local body = entity.rigid_body
 
-	if knockback > 0 and body and amount > 0 and attacker and attacker:IsValid() then
+	if
+		knockback > 0 and
+		body and
+		amount > 0 and
+		attacker and
+		attacker:IsValid() and
+		not stagger.IsAnchored(entity)
+	then
 		local push = flat_direction(actors.GetCenter(attacker), actors.GetCenter(entity)) * knockback
 		push.y = knockback * 0.8
 		body:SetVelocity(body:GetVelocity() + push)

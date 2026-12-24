@@ -1237,6 +1237,9 @@ function META:NextCommand(dt)
 	local view = cmd.view
 	local focus = target or self:IsTalking() and self.talking
 
+	-- too dazed to follow anybody
+	if pose and pose:IsWeakened() then focus = nil end
+
 	if focus then
 		local fighting = target ~= nil and self:CanFight()
 		local eye = position + movement:GetViewOffset()

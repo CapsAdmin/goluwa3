@@ -467,7 +467,9 @@ function grab.Release(victim, velocity)
 	grab.Detach(victim)
 	victim.character_movement:IgnoreImpacts()
 
-	if ragdoll and ragdoll.BoxRagdoll then
+	if ragdoll and not ragdoll:CanBeKnockedDown() then
+		victim.rigid_body:SetVelocity(Vec3())
+	elseif ragdoll and ragdoll.BoxRagdoll then
 		-- letting go stands a character up, a body that is thrown flies on from how it was held
 		transform:SetPosition(position)
 		transform:SetRotation(rotation)

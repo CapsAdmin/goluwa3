@@ -160,20 +160,21 @@ end)
 T.TestPhysics("a hit over the threshold freezes both fighters and staggers the victim", function()
 	create_ground()
 	local attacker = create_character(Vec3(0, 0.05, 0))
-	local victim = create_character(Vec3(0, 0.05, -1.5))
+	local victim = create_character(Vec3(0, 0.05, -1.5), 200)
 	damage.Deal(victim, {Attacker = attacker, Damage = 10, Direction = Vec3(0, 0, -1)})
 	T(victim.character_pose:IsFrozen())["=="](false)
 	damage.Deal(
 		victim,
-		{Attacker = attacker, Damage = 40, Direction = Vec3(0, 0, -1), Type = "blunt"}
+		{Attacker = attacker, Damage = 55, Direction = Vec3(0, 0, -1), Type = "blunt"}
 	)
 	T(victim.character_pose:IsFrozen())["=="](false)
 	T(attacker.character_pose:IsFrozen())["=="](false)
 	T(victim.character_pose.Action)["=="]("stagger")
 	run(1.2, {victim.character_pose})
+	victim.stagger:SetAmount(0)
 	damage.Deal(
 		victim,
-		{Attacker = attacker, Damage = 40, Direction = Vec3(0, 0, -1), Type = "slash"}
+		{Attacker = attacker, Damage = 55, Direction = Vec3(0, 0, -1), Type = "slash"}
 	)
 	T(victim.character_pose:IsFrozen())["=="](true)
 	T(attacker.character_pose:IsFrozen())["=="](true)
@@ -194,6 +195,49 @@ T.TestPhysics("a hit over the threshold freezes both fighters and staggers the v
 	T(victim.character_pose:IsStunned())["=="](false)
 end)
 
+T.TestPhysics("a full gauge staggers an npc, which is helpless and takes more from every hit until it runs out", function()
+	create_ground()
+	local attacker = create_character(Vec3(0, 0.05, 0))
+	local victim = create_character(Vec3(0, 0.05, -1.5), 1000)
+	local pose = victim.character_pose
+	victim.health:SetHealth(1000)
+
+	local function hit(amount)
+		local before = victim.health:GetHealth()
+		damage.Deal(
+			victim,
+			{
+				Attacker = attacker,
+				Damage = amount,
+				Direction = Vec3(0, 0, -1),
+				Type = "blunt",
+			}
+		)
+		return before - victim.health:GetHealth()
+	end
+
+	for _ = 1, 4 do
+		hit(30)
+	end
+
+	T(victim.stagger:IsStaggered())["=="](false)
+	T(hit(35))["~"](35, 1e-3)
+	T(victim.stagger:IsStaggered())["=="](true)
+	run(1.6, {pose})
+	T(pose:IsStunned())["=="](true)
+	T(hit(10))["~"](15, 1e-3)
+	T(hit(10))["~"](16, 1e-3)
+
+	for _ = 1, victim.stagger.Duration * 60 + 1 do
+		victim.stagger:OnUpdate(1 / 60)
+	end
+
+	T(victim.stagger:IsStaggered())["=="](false)
+	run(1, {pose})
+	T(pose:IsStunned())["=="](false)
+	T(hit(10))["~"](10, 1e-3)
+end)
+
 T.TestPhysics("a killing slash freezes both fighters without the stagger action", function()
 	create_ground()
 	local attacker = create_character(Vec3(0, 0.05, 0))
@@ -208,18 +252,28 @@ T.TestPhysics("a killing slash freezes both fighters without the stagger action"
 	T(victim.character_pose.Action ~= "stagger")["=="](true)
 end)
 
-T.TestPhysics("a hit over half the victim's health knocks a ragdoll victim down and it stands back up", function()
+T.TestPhysics("nothing knocks a staggered npc down or throws it, not even the hit that staggers it", function()
 	create_ground()
 	local attacker = create_character(Vec3(0, 0.05, 0))
-	local victim = create_character(Vec3(0, 0.05, -1.5), 100, true)
-	run(1, {victim.character_pose})
-	damage.Deal(victim, {Attacker = attacker, Damage = 40, Direction = Vec3(0, 0, -1)})
+	local victim = create_character(Vec3(0, 0.05, -1.5), 200, true)
+	local poses = {victim.character_pose}
+	run(1, poses)
+	damage.Deal(
+		victim,
+		{Attacker = attacker, Damage = 160, Direction = Vec3(0, 0, -1), Type = "slash"}
+	)
+	T(victim.stagger:IsStaggered())["=="](true)
+	run(1.5, poses)
 	T(victim.ragdoll.Limp)["=="](false)
-	damage.Deal(victim, {Attacker = attacker, Damage = 40, Direction = Vec3(0, 0, -1)})
-	run(0.2, {victim.character_pose})
+	victim.ragdoll:Knockdown(Vec3(0, 3, -9), attacker)
+	run(1, poses)
+	T(victim.ragdoll.Limp)["=="](false)
+	T(victim.transform:GetPosition().z > -3)["=="](true)
+	victim.stagger:Leave()
+	victim.ragdoll:Knockdown(Vec3(0, 3, -9), attacker)
+	run(0.2, poses)
 	T(victim.ragdoll.Limp)["=="](true)
-	T(victim.health:IsDead())["=="](false)
-	run(8, {victim.character_pose})
+	run(8, poses)
 	T(victim.ragdoll.Limp)["=="](false)
 end)
 

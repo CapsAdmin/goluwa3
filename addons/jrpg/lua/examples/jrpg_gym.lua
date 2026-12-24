@@ -584,6 +584,14 @@ local function get_label(dummy)
 		if dummy.broke then lines[#lines + 1] = "broke in " .. dummy.broke .. " hits" end
 	end
 
+	local gauge = dummy.entity.stagger
+
+	if gauge and gauge:GetAmount() > 0 then
+		lines[#lines + 1] = gauge:IsStaggered() and
+			string.format("STAGGERED x%.1f", gauge:GetMultiplier()) or
+			string.format("stagger %d%%", gauge:GetAmount() * 100)
+	end
+
 	if dummy.hits > 0 then
 		local spent = dummy.last_hit - dummy.first_hit
 		lines[#lines + 1] = string.format("%d hits, %.1f damage", dummy.hits, dummy.dealt)

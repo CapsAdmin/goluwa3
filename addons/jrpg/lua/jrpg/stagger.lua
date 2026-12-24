@@ -7,7 +7,13 @@ local grab = import("lua/grab.lua")
 local animations = import("lua/animations.lua")
 local stumble_pose = import("lua/stumble_pose.lua")
 local effects = import("lua/jrpg/effects.lua")
+import("lua/components/stagger.lua")
+local weakened_pose = import("lua/weakened_pose.lua")
 local stagger = {}
+-- the damage that fills the gauge of an npc, the same for a lot of health and for little, and what else fills it
+stagger.GaugeDamage = 150
+stagger.ParryFill = 0.35
+-- the share of the full health a single hit has to take to have somebody reel or fall
 stagger.Fraction = 0.25
 stagger.MinDamage = 20
 stagger.KnockdownFraction = 0.5
@@ -28,12 +34,12 @@ local HELD_PUSH = 0.01
 local CUT_SHARE = 0.6
 local TEXT = Color(1, 0.85, 0.35, 1)
 
-function stagger.GetThreshold(before)
-	return math.max(stagger.MinDamage, before * stagger.Fraction)
+function stagger.GetThreshold(max_health)
+	return math.max(stagger.MinDamage, max_health * stagger.Fraction)
 end
 
-function stagger.GetKnockdownThreshold(before)
-	return math.max(stagger.KnockdownMinDamage, before * stagger.KnockdownFraction)
+function stagger.GetKnockdownThreshold(health)
+	return math.max(stagger.KnockdownMinDamage, health * stagger.KnockdownFraction)
 end
 
 function stagger.GetHitstop(amount, threshold)
@@ -49,8 +55,41 @@ local function is_held(victim, attacker)
 	return runner ~= nil and runner ~= false and runner:IsHolding(victim)
 end
 
--- returns how long the victim is out of it
-function stagger.Apply(victim, attacker, push, hitstop, part, direction, cut, text)
+function stagger.IsStaggered(entity)
+	return entity.stagger ~= nil and entity.stagger:IsStaggered()
+end
+
+-- staggered, or about to be once what holds them lets go. Nothing throws or pushes them out of reach then
+function stagger.IsAnchored(entity)
+	return entity.stagger ~= nil and
+		entity.stagger:GetAmount() > 0 and
+		(
+			entity.stagger:IsStaggered() or
+			entity.stagger:GetAmount() >= 1
+		)
+end
+
+event.AddListener("CanKnockdown", "jrpg_stagger", function(entity)
+	if stagger.IsAnchored(entity) then return false end
+end)
+
+-- players have no gauge
+function stagger.Fill(entity, share)
+	if not entity.ai_controller or not entity.character_pose or entity.health:IsDead() then
+		return
+	end
+
+	local forced = entity.character_pose:GetForcedReaction()
+
+	if forced == "flinch" or forced == "knockdown" then return end
+
+	local gauge = entity:EnsureComponent("stagger")
+	gauge:Fill(share)
+	return gauge
+end
+
+-- has somebody reel for a moment, which is less than being staggered. Returns how long they are out of it
+function stagger.Apply(victim, attacker, push, hitstop, part, direction, cut)
 	local freeze = stagger.Duration * stagger.FreezeFraction
 	local pose = victim.character_pose
 
@@ -86,10 +125,14 @@ function stagger.Apply(victim, attacker, push, hitstop, part, direction, cut, te
 		attacker.character_pose:Freeze(freeze)
 	end
 
-	if text ~= false then effects.Text(victim, "STAGGER", TEXT) end
-
 	effects.Stagger(victim, attacker or victim, hitstop, direction)
 	return stagger.Duration + (cut and freeze or 0)
+end
+
+-- they reel from what did it and go down on their knees
+function stagger.Enter(victim, attacker, push, hitstop, part, direction, cut)
+	victim.stagger:Enter()
+	return stagger.Apply(victim, attacker, push, hitstop, part, direction, cut)
 end
 
 function stagger.GetKnockdownVelocity(push, power)
@@ -153,7 +196,7 @@ event.AddListener("HealthDamaged", "jrpg_stagger", function(victim, amount, max_
 	if not victim.character_pose then return end
 
 	local before = victim.health:GetHealth() + amount
-	local threshold = stagger.GetThreshold(before)
+	local threshold = stagger.GetThreshold(max_health)
 	local attacker = info.Attacker
 	local push = Vec3()
 
@@ -172,7 +215,8 @@ event.AddListener("HealthDamaged", "jrpg_stagger", function(victim, amount, max_
 		actors.GetForward(victim) * -1
 	local direction = info.Direction or push
 	local hitstop = stagger.GetHitstop(amount, threshold)
-	local knockdown = stagger.GetKnockdownThreshold(before)
+	-- a corpse flies by how much more than enough it was
+	local knockdown = stagger.GetKnockdownThreshold(victim.health:IsDead() and before or max_health)
 	local cut = info.Type == "slash"
 
 	if victim.health:IsDead() then
@@ -202,6 +246,25 @@ event.AddListener("HealthDamaged", "jrpg_stagger", function(victim, amount, max_
 	end
 
 	local forced = victim.character_pose:GetForcedReaction()
+
+	if stagger.IsStaggered(victim) then
+		victim.stagger:Raise()
+
+		-- they are down already, only a move that holds them moves them
+		if not is_held(victim, attacker) and not grab.IsHeld(victim) then
+			info.Staggered = true
+			victim.character_pose:PlayAction("weakened_hit", weakened_pose.HitDuration, info.Part, push)
+			return
+		end
+	elseif info.Block ~= "broken" then
+		local gauge = stagger.Fill(victim, amount / stagger.GaugeDamage)
+
+		if gauge and gauge:CanEnter() then
+			info.Staggered = true
+			stagger.Enter(victim, attacker, push, hitstop, info.Part, direction, cut)
+			return
+		end
+	end
 
 	-- a guard break has staggered already, only a knockdown is more than that
 	if info.Block == "broken" and forced == "" and amount < knockdown then

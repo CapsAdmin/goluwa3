@@ -1,3 +1,4 @@
+local event = import("goluwa/event.lua")
 local objects = import("goluwa/objects/objects.lua")
 local network = import("goluwa/network/network.lua")
 local usercmd = import("goluwa/network/usercmd.lua")
@@ -1162,9 +1163,16 @@ function META:Knockdown(velocity, source)
 	self:LaunchKnockdown(velocity, source)
 end
 
+function META:CanBeKnockedDown()
+	return self.Owner.health:IsDead() or event.Call("CanKnockdown", self.Owner) ~= false
+end
+
 function META:LaunchKnockdown(velocity, source)
-	self.knocked_by = source
 	self.delayed_knock = nil
+
+	if not self:CanBeKnockedDown() then return end
+
+	self.knocked_by = source
 	local runner = self.Owner.move_runner
 
 	-- it would go on where it stopped once the body is up again, and pull it back there

@@ -3,6 +3,7 @@ local Matrix44 = import("goluwa/structs/matrix44.lua")
 local aim_pose = import("lua/aim_pose.lua")
 local stumble_pose = import("lua/stumble_pose.lua")
 local guard_pose = import("lua/guard_pose.lua")
+local weakened_pose = import("lua/weakened_pose.lua")
 local LIMB_ANGLE = 0.9
 local LIMB_ATTACK = 0.06
 local LIMB_HOLD = 0.05
@@ -97,6 +98,28 @@ return {
 			inst.stumble = stumble_pose.GetDirection(inst.push_x, inst.push_z)
 		end,
 		Bones = stumble_pose.Apply,
+	},
+	-- on the knees and helpless for as long as the state is on
+	weakened = {
+		Kind = "state",
+		Enter = 0.35,
+		Exit = 0.6,
+		Stun = true,
+		Locomotion = false,
+		CreatureUpsideDown = true,
+		Body = weakened_pose.ApplyBody,
+		Bones = weakened_pose.Apply,
+	},
+	-- a hit on somebody who is, the weakened state poses it
+	weakened_hit = {
+		Kind = "action",
+		Group = "flinch",
+		Passive = true,
+		Exit = 0.2,
+		Init = function(inst, pose)
+			set_push_direction(inst, pose)
+			inst.stumble = stumble_pose.GetDirection(inst.push_x, inst.push_z)
+		end,
 	},
 	flinch = {
 		Kind = "action",

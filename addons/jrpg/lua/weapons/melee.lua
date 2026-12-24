@@ -329,6 +329,7 @@ function META:Hit(move, hit, forward)
 		local push = actors.GetCenter(holder) - actors.GetCenter(victim)
 		push.y = 0
 		push = push:GetLength() > 1e-3 and push:GetNormalized() or forward * -1
+		stagger.Fill(holder, stagger.ParryFill)
 		stagger.Apply(holder, victim, push, stagger.MaxHitstop, nil, push, true)
 	elseif hit_world and #hits == 0 or blocked and not landed then
 		self:GetRunner():Rewind()
@@ -376,7 +377,15 @@ function META:Hit(move, hit, forward)
 				push = -math.min(-push, math.max(gap:GetLength() - PULL_GAP, 0) / PULL_TIME)
 			end
 
-			local velocity = Vec3(-forward.z, 0, forward.x) * knock.x + Vec3(0, knock.y, 0) + forward * push
+			local side = knock.x
+
+			-- pulled closer or up in the air, but never away
+			if alive and stagger.IsAnchored(victim) then
+				side = 0
+				push = math.min(push, 0)
+			end
+
+			local velocity = Vec3(-forward.z, 0, forward.x) * side + Vec3(0, knock.y, 0) + forward * push
 
 			if not (ragdoll and ragdoll:AddKnock(velocity)) then
 				local body = victim.rigid_body

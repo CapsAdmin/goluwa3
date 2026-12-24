@@ -75,6 +75,7 @@ local NPC_RESOURCES = {
 	{key = "stamina", max = "MaxStamina", value = "Stamina"},
 	{key = "mana", max = "MaxMana", value = "Mana"},
 }
+local STAGGER_COLOR = Color(1, 0.4, 0.85, 1)
 local NPC_RESOURCE_SIZE = 0.65
 local NPC_RESOURCE_GAP = 4
 local NPC_LIFT = 0.25
@@ -749,6 +750,8 @@ local function get_record(health)
 		name = "",
 		status = nil,
 		rpg = nil,
+		stagger = nil,
+		stagger_amount = nil,
 		stamina = nil,
 		mana = nil,
 	}
@@ -769,10 +772,10 @@ local function draw_npc_bar(camera, record, alpha, is_target, w, h, S)
 	local rpg = record.rpg
 	local resource_h = bar_h * NPC_RESOURCE_SIZE
 	local resource_step = resource_h + NPC_RESOURCE_GAP * S
-
 	-- the rows go up from where the health alone would be, not down over the head
-	if rpg then y = y - #NPC_RESOURCES * resource_step end
-
+	local gauge = record.stagger
+	local rows = (rpg and #NPC_RESOURCES or 0) + (gauge and 1 or 0)
+	y = y - rows * resource_step
 	local color = jrpg.Colors.health:GetLerped(1 - math.min(record.shown * 2, 1), NPC_LOW)
 
 	if record.shown < 0.25 then color = DANGER end
@@ -812,6 +815,33 @@ local function draw_npc_bar(camera, record, alpha, is_target, w, h, S)
 		end
 	end
 
+	if gauge then
+		local staggered = gauge:IsStaggered()
+		local pulse = 0.5 + 0.5 * math.sin(system.GetElapsedTime() * 9)
+		draw_bar(
+			x,
+			y + bar_h + NPC_RESOURCE_GAP * S + (rows - 1) * resource_step,
+			width,
+			resource_h,
+			{value = record.stagger_amount, segments = 0},
+			staggered and STAGGER_COLOR:GetLerped(pulse * 0.6, WHITE) or STAGGER_COLOR,
+			alpha
+		)
+
+		if staggered then
+			text(
+				("STAGGERED x%.1f"):format(gauge:GetMultiplier()),
+				x + width / 2,
+				y - 42 * S,
+				HEADING,
+				math.floor((is_target and 17 or 15) * S),
+				STAGGER_COLOR:GetLerped(pulse * 0.5, WHITE),
+				alpha,
+				0.5
+			)
+		end
+	end
+
 	text(
 		record.name,
 		x,
@@ -846,6 +876,15 @@ local function update_record(record, health, now, dt)
 	record.status = health.Owner.status_effects
 	local rpg = health.Owner.rpg
 	record.rpg = rpg
+	local gauge = health.Owner.stagger
+	record.stagger = gauge and (gauge:IsStaggered() or gauge:GetAmount() > 0) and gauge or nil
+
+	if record.stagger then
+		local shown = record.stagger_amount or 0
+		record.stagger_amount = shown + (gauge:GetAmount() - shown) * math.min(dt * SMOOTH_SPEED, 1)
+	else
+		record.stagger_amount = nil
+	end
 
 	if rpg then
 		for _, resource in ipairs(NPC_RESOURCES) do
@@ -895,6 +934,8 @@ local function draw_npcs(rig, camera, w, h, now, dt)
 				alpha = math.max(alpha, 1)
 			end
 
+			if record.stagger and record.stagger:IsStaggered() then alpha = 1 end
+
 			if alpha > 0 then
 				update_label(record, owner)
 				draw_npc_bar(camera, record, alpha, is_target, w, h, S)
@@ -914,6 +955,7 @@ local function draw_npcs(rig, camera, w, h, now, dt)
 			record.removed_time = record.removed_time or now
 			record.status = nil
 			record.rpg = nil
+			record.stagger = nil
 			local age = now - record.removed_time
 			local alpha = math.min((NPC_LINGER - age) / NPC_FADE_TIME, 1)
 

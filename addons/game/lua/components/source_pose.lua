@@ -225,6 +225,14 @@ function META:SwitchSequence(animator, sequence, override, redirect)
 	if redirect and redirect.StartTime then animator:SetTime(redirect.StartTime) end
 end
 
+local function is_upside_down(pose)
+	for i = 1, #pose.anims do
+		if pose.anims[i].def.CreatureUpsideDown then return true end
+	end
+
+	return false
+end
+
 local function find_creature_sequence(pose, clips)
 	local anims = pose.anims
 
@@ -289,6 +297,19 @@ function META:UpdateCreature(animator, skeleton, pose, dt)
 	end
 
 	self.reaction_inst = nil
+
+	-- on its back it kicks as if it could still run
+	if is_upside_down(pose) and skeleton.ClipsByName[self.RunSequence] then
+		self:ReleaseClip(animator)
+
+		if self.sequence ~= self.RunSequence then
+			self:SwitchSequence(animator, self.RunSequence)
+		end
+
+		animator:SetSpeed(pose:GetTimeScale() * pose.rate_variation)
+		return
+	end
+
 	local action, phase = pose:GetActiveAction()
 	local move = action and movesets.GetMove(action)
 	local segment, time, _, other, other_time, weight
@@ -1189,7 +1210,8 @@ function META:UpdateCreatureLimbs(rig, pose, dt)
 		end
 	end
 
-	if self.character.health:IsDead() then return end
+	-- there is no ground for the feet to find
+	if self.character.health:IsDead() or is_upside_down(pose) then return end
 
 	bones[root] = rig:GetBone(root)
 

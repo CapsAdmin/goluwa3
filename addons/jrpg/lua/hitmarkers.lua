@@ -10,6 +10,8 @@ hitmarkers.FontWeight = "Bold"
 local bounds = AABB(0, 0, 0, 0, 0, 0)
 local JITTER = 0.12
 local marks = {}
+-- of what a stagger multiplied the damage by, next to the number
+local MULTIPLIER_SIZE = 0.6
 local REPLACE_FADE = 0.1
 local FADE = 0.28
 -- degrees
@@ -36,11 +38,17 @@ local MISSED = {size = 20, life = 0.6, slam = 0.2, tint = 1}
 local TEXT = {size = 22, life = 1.5, slam = 0.5, tint = 0.75, line = 0.8}
 local DAMAGE_LINE = Color(1, 0.35, 0.3, 1)
 local HEAL_LINE = Color(0.4, 1, 0.5, 1)
+local STAGGERED = Color(1, 0.4, 0.85, 1)
 local MISS = Color(0.75, 0.78, 0.85, 1)
 local foreground = Color(1, 1, 1, 1)
 local background = Color(0, 0, 0, 1)
 -- filled in again for every digit
-local glyph = {foreground_color = foreground, background_color = background, skew_x = SLANT, blur_intensity = 1.5}
+local glyph = {
+	foreground_color = foreground,
+	background_color = background,
+	skew_x = SLANT,
+	blur_intensity = 1.5,
+}
 local glow_line
 
 local function get_anchor(owner, top)
@@ -84,7 +92,7 @@ local function get_tier(fraction)
 	end
 end
 
-function hitmarkers.Add(owner, amount, max_health, now, position, color)
+function hitmarkers.Add(owner, amount, max_health, now, position, color, multiplier)
 	local tier, text
 
 	if amount == 0 then
@@ -92,7 +100,11 @@ function hitmarkers.Add(owner, amount, max_health, now, position, color)
 	elseif amount < 0 then
 		tier, text, color = HEAL, "+" .. math.ceil(-amount), color or HEAL_LINE
 	else
-		tier, text, color = get_tier(amount / math.max(max_health, 1)), tostring(math.ceil(amount)), color or DAMAGE_LINE
+		tier, text, color = get_tier(amount / math.max(max_health, 1)),
+		tostring(math.ceil(amount)),
+		color or DAMAGE_LINE
+
+		if multiplier then color = STAGGERED end
 	end
 
 	for _, other in ipairs(marks) do
@@ -102,6 +114,7 @@ function hitmarkers.Add(owner, amount, max_health, now, position, color)
 	end
 
 	local mark = add(owner, now, position, tier, text, color)
+	mark.multiplier = multiplier and amount > 0 and ("x%.1f"):format(multiplier) or nil
 	mark.last_position = mark.last_position + Vec3(
 			math.randomf(-JITTER, JITTER),
 			math.randomf(-JITTER, JITTER),
@@ -150,7 +163,7 @@ local function draw_line(color, width, y, age, life, alpha)
 	render2d.SetTexture(nil)
 end
 
-local function draw_glyph(mark, text, x, w, h, age, alpha)
+local function draw_glyph(mark, text, x, w, h, age, alpha, size)
 	if age < 0 then return end
 
 	local tier, color = mark.tier, mark.color
@@ -165,7 +178,7 @@ local function draw_glyph(mark, text, x, w, h, age, alpha)
 	glyph.text = text
 	glyph.font = hitmarkers.Font
 	glyph.weight = hitmarkers.FontWeight
-	glyph.size = tier.size
+	glyph.size = size or tier.size
 	glyph.x = x
 	glyph.y = -h / 2 - above * tier.slam * tier.size * 0.35
 	glyph.scale = 1 + above * tier.slam - 0.08 * tier.slam * math.sin(math.clamp((age - LAND) / 0.12, 0, 1) * math.pi)
@@ -217,6 +230,21 @@ function hitmarkers.Draw(camera, screen_w, screen_h, now, dt)
 						local advance = render2d.GetTextSize(character, font, size, weight)
 						draw_glyph(mark, character, x, advance, h, age - (n - 1) * STAGGER, left)
 						x = x + advance
+					end
+
+					if mark.multiplier then
+						local small = tier.size * MULTIPLIER_SIZE
+						local small_w, small_h = render2d.GetTextSize(mark.multiplier, font, small, weight)
+						draw_glyph(
+							mark,
+							mark.multiplier,
+							x + small * 0.35,
+							small_w,
+							small_h,
+							age - #text * STAGGER,
+							left,
+							small
+						)
 					end
 				end
 

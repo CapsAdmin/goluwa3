@@ -365,6 +365,11 @@ function META:IsStunned()
 	return false
 end
 
+-- on the knees, or on the back for a creature
+function META:IsWeakened()
+	return self.state_args.weakened ~= nil
+end
+
 function META:GetActiveAction()
 	local anims = self.anims
 

@@ -271,6 +271,11 @@ function stumble_pose.GetDirection(push_x, push_z)
 	return push_z > 0 and "back" or "forward"
 end
 
+-- the values of one track of a stumble, "spine" for one
+function stumble_pose.Sample(stumble, track, phase, out)
+	return animations.SampleKeys(stumbles[stumble][track], phase, out, TRACKS[track])
+end
+
 local TOE_DROP = 5
 local FEET = {"foot_r", "foot_l"}
 local frame = body_pose.NewFrame()

@@ -16,6 +16,8 @@ end
 
 rigs.antlion = {
 	Root = "Antlion.Body_Bone",
+	-- how high its back is, as a share of its height
+	BackHeight = 0.75,
 	Legs = chains(
 		"Antlion.",
 		{

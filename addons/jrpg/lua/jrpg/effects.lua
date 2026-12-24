@@ -51,8 +51,8 @@ effects.HitOverlay = new_event(
 )
 effects.Damage = new_event(
 	"jrpg_damage",
-	function(entity, type_name, amount, max_health, raw_amount, position)
-		effects.ShowDamage(entity, type_name, amount, max_health, raw_amount, position)
+	function(entity, type_name, amount, max_health, raw_amount, position, multiplier)
+		effects.ShowDamage(entity, type_name, amount, max_health, raw_amount, position, multiplier)
 	end,
 	enabled
 )
@@ -1119,7 +1119,8 @@ do
 	end)
 end
 
-function effects.ShowDamage(entity, type_name, amount, max_health, raw_amount, position)
+-- multiplier is what a stagger made of it, false without one
+function effects.ShowDamage(entity, type_name, amount, max_health, raw_amount, position, multiplier)
 	if not entity:IsValid() then return end
 
 	local definition = damage_types.Get(type_name)
@@ -1139,7 +1140,8 @@ function effects.ShowDamage(entity, type_name, amount, max_health, raw_amount, p
 		max_health,
 		system.GetElapsedTime(),
 		position,
-		definition.Color
+		definition.Color,
+		multiplier
 	)
 end
 
