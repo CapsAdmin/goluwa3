@@ -536,14 +536,17 @@ do
 	end
 end
 
-function biped.ReadBones(rig, bones)
+-- kept is the caller's own table of matrices, written again every time
+function biped.ReadBones(rig, bones, kept)
 	for _, entry in ipairs(biped.Bones) do
 		local name, parent = entry[1], entry[2]
 
 		if biped.HasBone(rig, name) then
-			bones[name] = biped.GetBone(rig, name)
+			kept[name] = biped.GetBone(rig, name, kept[name])
+			bones[name] = kept[name]
 		elseif parent then
-			bones[name] = IDENTITY:GetMultiplied(bones[parent])
+			kept[name] = IDENTITY:GetMultiplied(bones[parent], kept[name])
+			bones[name] = kept[name]
 		end
 	end
 end

@@ -540,7 +540,7 @@ T.Test3D("source models without a head or a foot bone still pose, mirror and rag
 
 		checked[path] = missing
 		local bones = {}
-		biped.ReadBones(rig, bones)
+		biped.ReadBones(rig, bones, {})
 
 		for name in pairs(biped.SourceBones) do
 			T(bones[name] ~= nil)["=="](true)

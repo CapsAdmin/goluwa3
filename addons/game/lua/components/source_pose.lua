@@ -135,6 +135,7 @@ function META:Initialize()
 	self.move_y = 0
 	self.sequence = ""
 	self.bones = {}
+	self.read_bones = {}
 	self.ground_sink = 0
 	self.idle_bones = {}
 	self.look_head = Matrix44()
@@ -980,7 +981,7 @@ do
 			biped.ClearBone(rig, name, outfit_bones)
 		end
 
-		biped.ReadBones(rig, bones)
+		biped.ReadBones(rig, bones, self.read_bones)
 
 		if weapon and hold < 0.999 then
 			for name, matrix in pairs(bones) do
@@ -1286,7 +1287,7 @@ function META:UpdateCreatureLegs(rig, pose, dt)
 
 	if self.character.health:IsDead() then return end
 
-	biped.ReadBones(rig, bones)
+	biped.ReadBones(rig, bones, self.read_bones)
 	self:UpdateGroundSink(self.character, pose, dt)
 	local body_scale = self:GetBodyScale()
 

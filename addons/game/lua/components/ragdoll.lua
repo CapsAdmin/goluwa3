@@ -194,7 +194,7 @@ local function scale_bone(matrix, scale)
 end
 
 local function read_biped_bones(self, rig)
-	biped.ReadBones(rig, self.bones)
+	biped.ReadBones(rig, self.bones, {})
 	local scale = get_scale(self)
 
 	if scale ~= 1 then
