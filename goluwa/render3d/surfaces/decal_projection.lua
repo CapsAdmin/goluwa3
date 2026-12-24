@@ -318,7 +318,7 @@ do
 		local extent_z = math.abs(right.z) * hx + math.abs(up.z) * hy + math.abs(back.z) * hz
 		frame.fragments = {}
 		frame.cell = get_cell(origin.x, origin.z)
-		receivers:ForEachTriangle(
+		receivers.ForEachTriangle(
 			origin.x - extent_x,
 			origin.y - extent_y,
 			origin.z - extent_z,

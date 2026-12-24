@@ -242,7 +242,7 @@ function decal_piles.Build(decal, material, receivers)
 
 	local min, max = frame.origin - extent, frame.origin + extent
 	local bounds = decal_piles.GetBounds(decal)
-	receivers:ForEachTriangle(
+	receivers.ForEachTriangle(
 		min.x,
 		min.y,
 		min.z,

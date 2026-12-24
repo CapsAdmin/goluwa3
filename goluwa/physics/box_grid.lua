@@ -1,4 +1,4 @@
--- boxes filed in the cells of a grid they touch, for rays through a world where things come, go and move. a box that
+-- boxes filed in the cells of a grid they touch, to find those along a ray or in a box while they come, go and move. a box that
 -- moves is taken out and filed again, which costs little, where a tree would have to be built anew
 local box_grid = {}
 local Grid = {}
@@ -242,7 +242,8 @@ local function visit_boxes(boxes, context, limit)
 	local ix, iy, iz = context.ix, context.iy, context.iz
 	local serial = context.serial
 
-	for i = 1, #boxes do
+	-- backwards, as taking one out puts the last one in its place
+	for i = #boxes, 1, -1 do
 		local box = boxes[i]
 
 		if box and box.serial ~= serial then
@@ -293,6 +294,60 @@ function Grid:WalkRay(ray, limit, visit, context)
 	end
 
 	return limit
+end
+
+local function visit_touching(boxes, bounds, serial, visit, context)
+	for i = #boxes, 1, -1 do
+		local box = boxes[i]
+
+		if
+			box and
+			box.serial ~= serial and
+			box.min_x <= bounds.max_x and
+			box.max_x >= bounds.min_x and
+			box.min_y <= bounds.max_y and
+			box.max_y >= bounds.min_y and
+			box.min_z <= bounds.max_z and
+			box.max_z >= bounds.min_z
+		then
+			box.serial = serial
+			visit(box.item, context)
+		end
+	end
+end
+
+-- calls visit(item, context) once for every box that touches bounds, in no particular order. visit may take boxes
+-- out, but not walk the grid again
+function Grid:WalkBox(bounds, visit, context)
+	self.serial = self.serial + 1
+	local serial = self.serial
+	visit_touching(self.wide, bounds, serial, visit, context)
+
+	for _, level in ipairs(self.levels) do
+		local size, used, cells = level.size, level.bounds, level.cells
+		local min_x = math.max(floor(bounds.min_x / size), used.low_x)
+		local min_y = math.max(floor(bounds.min_y / size), used.low_y)
+		local min_z = math.max(floor(bounds.min_z / size), used.low_z)
+		local max_x = math.min(floor(bounds.max_x / size), used.high_x)
+		local max_y = math.min(floor(bounds.max_y / size), used.high_y)
+		local max_z = math.min(floor(bounds.max_z / size), used.high_z)
+
+		if min_x <= max_x and min_y <= max_y and min_z <= max_z then
+			if (max_x - min_x + 1) * (max_y - min_y + 1) * (max_z - min_z + 1) > #level.boxes then
+				visit_touching(level.boxes, bounds, serial, visit, context)
+			else
+				for x = min_x, max_x do
+					for y = min_y, max_y do
+						for z = min_z, max_z do
+							local cell = cells[get_cell_key(x, y, z)]
+
+							if cell then visit_touching(cell, bounds, serial, visit, context) end
+						end
+					end
+				end
+			end
+		end
+	end
 end
 
 return box_grid

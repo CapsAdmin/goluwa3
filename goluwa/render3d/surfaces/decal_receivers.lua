@@ -1,46 +1,6 @@
 local Visual = import("goluwa/entities/components/visual.lua")
+local AABB = import("goluwa/structs/aabb.lua")
 local decal_receivers = {}
-decal_receivers.__index = decal_receivers
-local CELL_SIZE = 32
-
-local function cell_key(x, z)
-	return (x + 32768) * 65536 + z + 32768
-end
-
-local function add(cells, component)
-	local aabb = component:GetWorldAABB()
-
-	if not aabb or aabb.min_x > aabb.max_x then return end
-
-	for x = math.floor(aabb.min_x / CELL_SIZE), math.floor(aabb.max_x / CELL_SIZE) do
-		for z = math.floor(aabb.min_z / CELL_SIZE), math.floor(aabb.max_z / CELL_SIZE) do
-			local key = cell_key(x, z)
-			local cell = cells[key]
-
-			if not cell then
-				cell = {}
-				cells[key] = cell
-			end
-
-			cell[#cell + 1] = component
-		end
-	end
-end
-
-function decal_receivers.New()
-	local self = setmetatable({}, decal_receivers)
-	self.cells = {}
-	self.stamp = 0
-	self.stamps = {}
-
-	for _, component in ipairs(Visual.Instances) do
-		if component.ReceivesDecals and not component.Loading then
-			add(self.cells, component)
-		end
-	end
-
-	return self
-end
 
 local function visit_polygon(
 	polygon,
@@ -201,32 +161,30 @@ local function visit_component(component, min_x, min_y, min_z, max_x, max_y, max
 	end
 end
 
--- extra are visuals that are not in the grid (piles built after it), each visited once with the grid's
-function decal_receivers:ForEachTriangle(min_x, min_y, min_z, max_x, max_y, max_z, callback, context, extra)
-	self.stamp = self.stamp + 1
-	local stamp, stamps, cells = self.stamp, self.stamps, self.cells
+local query_aabb = AABB(0, 0, 0, 0, 0, 0)
+local found = {}
 
-	for x = math.floor(min_x / CELL_SIZE), math.floor(max_x / CELL_SIZE) do
-		for z = math.floor(min_z / CELL_SIZE), math.floor(max_z / CELL_SIZE) do
-			local cell = cells[cell_key(x, z)]
+local function find_receiver(component)
+	if component.ReceivesDecals and not component.Loading then
+		found[#found + 1] = component
+	end
+end
 
-			if cell then
-				for _, component in ipairs(cell) do
-					if stamps[component] ~= stamp then
-						stamps[component] = stamp
-						visit_component(component, min_x, min_y, min_z, max_x, max_y, max_z, callback, context)
-					end
-				end
-			end
-		end
+-- extra are visuals that do not receive decals but are to be visited too (the piles below one)
+function decal_receivers.ForEachTriangle(min_x, min_y, min_z, max_x, max_y, max_z, callback, context, extra)
+	query_aabb.min_x, query_aabb.min_y, query_aabb.min_z = min_x, min_y, min_z
+	query_aabb.max_x, query_aabb.max_y, query_aabb.max_z = max_x, max_y, max_z
+	table.clear(found)
+	Visual.Library.VisitBox(query_aabb, find_receiver)
+
+	-- the triangles are looked at after the search, inside of it the jit makes them half as fast
+	for _, component in ipairs(found) do
+		visit_component(component, min_x, min_y, min_z, max_x, max_y, max_z, callback, context)
 	end
 
 	if extra then
 		for _, component in ipairs(extra) do
-			if stamps[component] ~= stamp then
-				stamps[component] = stamp
-				visit_component(component, min_x, min_y, min_z, max_x, max_y, max_z, callback, context)
-			end
+			visit_component(component, min_x, min_y, min_z, max_x, max_y, max_z, callback, context)
 		end
 	end
 end

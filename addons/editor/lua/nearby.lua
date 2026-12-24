@@ -1,44 +1,59 @@
 local Visual = import("goluwa/entities/components/visual.lua")
+local AABB = import("goluwa/structs/aabb.lua")
 local nearby = {}
+local FIRST_REACH = 4
+local LAST_REACH = 65536
 
+local function visit(visual, query)
+	if visual.Owner:GetTransient() then return end
+
+	local aabb = visual:GetWorldAABB()
+	local dx = math.max(aabb.min_x - query.x, 0, query.x - aabb.max_x)
+	local dy = math.max(aabb.min_y - query.y, 0, query.y - aabb.max_y)
+	local dz = math.max(aabb.min_z - query.z, 0, query.z - aabb.max_z)
+	local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+
+	if distance <= query.reach then
+		table.insert(query.found, {entity = visual.Owner, distance = distance})
+	end
+end
+
+local function by_distance(a, b)
+	return a.distance < b.distance
+end
+
+-- looks further and further until enough is within reach
 function nearby.Collect(position, max_count)
-	local px, py, pz = position.x, position.y, position.z
-	local best = {}
-	local worst = math.huge
+	local query = {x = position.x, y = position.y, z = position.z, reach = FIRST_REACH}
 
-	for _, visual in ipairs(Visual.Instances) do
-		if visual.Is3D and visual.Visible and not visual.Owner:GetTransient() then
-			local aabb = visual:GetWorldAABB()
+	while true do
+		query.found = {}
+		local reach = query.reach
+		Visual.Library.VisitBox(
+			AABB(
+				query.x - reach,
+				query.y - reach,
+				query.z - reach,
+				query.x + reach,
+				query.y + reach,
+				query.z + reach
+			),
+			visit,
+			query
+		)
 
-			if aabb and aabb.min_x <= aabb.max_x then
-				local dx = math.max(aabb.min_x - px, 0, px - aabb.max_x)
-				local dy = math.max(aabb.min_y - py, 0, py - aabb.max_y)
-				local dz = math.max(aabb.min_z - pz, 0, pz - aabb.max_z)
-				local distance_sq = dx * dx + dy * dy + dz * dz
+		if #query.found >= max_count or reach == math.huge then break end
 
-				if #best < max_count or distance_sq < worst then
-					local index = #best + 1
-
-					while index > 1 and best[index - 1].distance_sq > distance_sq do
-						best[index] = best[index - 1]
-						index = index - 1
-					end
-
-					best[index] = {entity = visual.Owner, distance_sq = distance_sq}
-
-					if #best > max_count then best[#best] = nil end
-
-					if #best == max_count then worst = best[#best].distance_sq end
-				end
-			end
-		end
+		query.reach = reach < LAST_REACH and reach * 4 or math.huge
 	end
 
-	for _, info in ipairs(best) do
-		info.distance = math.sqrt(info.distance_sq)
+	table.sort(query.found, by_distance)
+
+	for i = #query.found, max_count + 1, -1 do
+		query.found[i] = nil
 	end
 
-	return best
+	return query.found
 end
 
 return nearby

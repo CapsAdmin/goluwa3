@@ -237,7 +237,7 @@ function META:BuildRoad()
 	}
 end
 
-function META:Project(receivers, layer)
+function META:Project(layer)
 	local projection = self.Projection
 
 	if projection == "road" then
@@ -260,7 +260,7 @@ function META:Project(receivers, layer)
 	end
 
 	if projection == "objects" or projection == "terrain_objects" then
-		list.extend(fragments, decal_projection.Objects(frame, receivers))
+		list.extend(fragments, decal_projection.Objects(frame, decal_receivers))
 	end
 
 	return fragments
@@ -270,7 +270,6 @@ do
 	local pending = {}
 	local head = 1
 	local queued = {}
-	local receivers
 	local placed = {}
 	local LISTENER = "decal_projection"
 
@@ -293,11 +292,6 @@ do
 
 				if projection == "planar" or projection == "objects" or world.TerrainHeight then
 					queued[decal] = nil
-
-					if projection == "objects" or projection == "terrain_objects" then
-						receivers = receivers or decal_receivers.New()
-					end
-
 					local touched = touched_by_world[world]
 
 					if not touched then
@@ -307,7 +301,7 @@ do
 
 					world:SetDecalFragments(
 						decal,
-						decal:Project(receivers, decal.Projection ~= "road" and decal:TakeLayer(placed) or 0),
+						decal:Project(decal.Projection ~= "road" and decal:TakeLayer(placed) or 0),
 						touched
 					)
 				else
@@ -323,7 +317,7 @@ do
 		startup.Add("decal projection (per frame budget)", started)
 
 		if head > #pending and not next(queued) then
-			pending, head, receivers, placed = {}, 1, nil, {}
+			pending, head, placed = {}, 1, {}
 			event.RemoveListener("Update", LISTENER)
 		end
 	end
@@ -363,7 +357,6 @@ do
 		end
 
 		table.sort(ordered, by_order)
-		local receivers
 
 		-- piles rest on the ones below them, so a pile waits for every lower one
 		for _, decal in ipairs(ordered) do
@@ -378,8 +371,7 @@ do
 				above:QueuePile()
 			end
 
-			receivers = receivers or decal_receivers.New()
-			decal_piles.Build(decal, material, receivers)
+			decal_piles.Build(decal, material, decal_receivers)
 		end
 
 		if not next(pending) then event.RemoveListener("Update", LISTENER) end

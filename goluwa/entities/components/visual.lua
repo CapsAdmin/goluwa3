@@ -142,18 +142,39 @@ local function mark_scene_component_dirty(component, structure)
 	visual.shadow_visible_list_version = (visual.shadow_visible_list_version or 0) + 1
 end
 
-local function next_shadow_change_version()
-	visual.shadow_change_version_counter = (visual.shadow_change_version_counter or 0) + 1
-	return visual.shadow_change_version_counter
-end
-
 visual.shadow_changed_components = setmetatable({}, {__mode = "k"})
 
+local function forget_shadow_change(component)
+	local newer, older = component.newer_shadow_change, component.older_shadow_change
+	component.newer_shadow_change, component.older_shadow_change = nil, nil
+
+	if newer then
+		newer.older_shadow_change = older
+	elseif visual.latest_shadow_change == component then
+		visual.latest_shadow_change = older
+	end
+
+	if older then older.newer_shadow_change = newer end
+end
+
+-- the visuals are linked in the order they last changed, so what changed since some moment is found without looking
+-- at the rest
 local function mark_shadow_change(component)
 	if not component then return end
 
 	visual.shadow_changed_components[component] = true
-	component.shadow_change_version = next_shadow_change_version()
+	visual.shadow_change_version_counter = (visual.shadow_change_version_counter or 0) + 1
+	component.shadow_change_version = visual.shadow_change_version_counter
+	forget_shadow_change(component)
+
+	if component.scene_removed then return end
+
+	local latest = visual.latest_shadow_change
+	component.older_shadow_change = latest
+
+	if latest then latest.newer_shadow_change = component end
+
+	visual.latest_shadow_change = component
 end
 
 local function is_visual_dynamic(component)
@@ -181,7 +202,7 @@ local function is_visual_dynamic(component)
 end
 
 visual.IsVisualDynamic = is_visual_dynamic
--- rays find a visual that rests by its box in the grid of the scene, and look at every one that does not
+-- rays and boxes find a visual that rests by its box in the grid of the scene, and look at every one that does not
 -- (loose_components). it is taken out of the grid the moment it moves or its bounds change
 local GRID_CELL_SIZE = 8
 local LOOSE_FRAMES = 2
@@ -304,7 +325,6 @@ local function add_scene_acceleration_item(items, component, bounds)
 		component = component,
 		world_aabb = bounds,
 		cull_distance = component.CullDistance,
-		shadow_change_version = component.shadow_change_version or 0,
 		min_x = bounds.min_x,
 		min_y = bounds.min_y,
 		min_z = bounds.min_z,
@@ -349,55 +369,6 @@ local function annotate_tree_max_cull_distance(node, items)
 	return node.max_cull_distance
 end
 
-local function annotate_tree_max_shadow_change_version(node, items)
-	if not node then return 0 end
-
-	if node.first then
-		local max_shadow_change_version = 0
-
-		for i = node.first, node.last do
-			local shadow_change_version = items[i].shadow_change_version or 0
-
-			if shadow_change_version > max_shadow_change_version then
-				max_shadow_change_version = shadow_change_version
-			end
-		end
-
-		node.max_shadow_change_version = max_shadow_change_version
-		return max_shadow_change_version
-	end
-
-	local left_version = annotate_tree_max_shadow_change_version(node.left, items)
-	local right_version = annotate_tree_max_shadow_change_version(node.right, items)
-	node.max_shadow_change_version = math.max(left_version, right_version)
-	return node.max_shadow_change_version
-end
-
-local function is_aabb_intersecting(a, b)
-	if not a or not b then return true end
-
-	return not (
-		a.min_x > b.max_x or
-		b.min_x > a.max_x or
-		a.min_y > b.max_y or
-		b.min_y > a.max_y or
-		a.min_z > b.max_z or
-		b.min_z > a.max_z
-	)
-end
-
-local function can_use_shadow_aabb_cull(component, render_entries)
-	render_entries = render_entries or component:GetRenderEntries()
-
-	for _, entry in ipairs(render_entries) do
-		local material = component:GetResolvedMaterial(entry)
-
-		if material and material:HasHeightMap() then return false end
-	end
-
-	return true
-end
-
 local function classify_scene_component(component)
 	if component.scene_removed or not component.Visible or component.RaysOnly then
 		return false, false
@@ -407,34 +378,21 @@ local function classify_scene_component(component)
 
 	if not render_entries[1] then return false, false end
 
-	local shadow_aabb_cull = component.CastShadows and can_use_shadow_aabb_cull(component, render_entries)
-
-	if is_visual_dynamic(component) then
-		return "dynamic",
-		component.CastShadows and (shadow_aabb_cull and "dynamic" or "non_aabb") or false
-	end
+	if is_visual_dynamic(component) then return "dynamic", component.CastShadows end
 
 	local bounds = component:GetWorldAABB()
-	local has_bounds = bounds and bounds.min_x <= bounds.max_x or false
-	local shadow_kind = false
 
-	if component.CastShadows then
-		if not shadow_aabb_cull then
-			shadow_kind = "non_aabb"
-		elseif has_bounds then
-			shadow_kind = "static"
-		end
-	end
+	if not bounds or bounds.min_x > bounds.max_x then return false, false end
 
-	return has_bounds and "static" or false, shadow_kind, bounds
+	return "static", component.CastShadows, bounds
 end
 
-local function remove_scene_item(acceleration, pending_field, dead_field, item)
+local function remove_scene_item(acceleration, item)
 	if item.pending_index then
-		registry_remove(acceleration[pending_field], "pending_index", item)
+		registry_remove(acceleration.pending, "pending_index", item)
 	else
 		item.dead = true
-		acceleration[dead_field] = acceleration[dead_field] + 1
+		acceleration.dead_count = acceleration.dead_count + 1
 	end
 end
 
@@ -444,20 +402,25 @@ local function add_pending_scene_item(pending, component, bounds)
 	return item
 end
 
-local function set_component_scene_items(acceleration, component, main_kind, shadow_kind, bounds)
+local function set_component_scene_items(acceleration, component, main_kind, casts_shadow, bounds)
 	if component.scene_acceleration_owner ~= acceleration then
 		component.scene_box = nil
 		component.scene_loose_index = nil
 		component.scene_acceleration_owner = acceleration
 		component.scene_acceleration_item = nil
-		component.scene_shadow_acceleration_item = nil
 		component.scene_dynamic_index = nil
-		component.scene_dynamic_shadow_index = nil
-		component.scene_non_aabb_shadow_index = nil
+		component.scene_casts_shadow = nil
 	end
 
+	local was_caster = component.scene_casts_shadow
+	local was_followed = component.scene_dynamic_index
+	component.scene_casts_shadow = casts_shadow or nil
+
+	-- its bounds may arrive long after the change that brought it
+	if casts_shadow and not was_caster then mark_shadow_change(component) end
+
 	if component.scene_acceleration_item then
-		remove_scene_item(acceleration, "pending", "dead_count", component.scene_acceleration_item)
+		remove_scene_item(acceleration, component.scene_acceleration_item)
 		component.scene_acceleration_item = nil
 	end
 
@@ -473,35 +436,9 @@ local function set_component_scene_items(acceleration, component, main_kind, sha
 		registry_insert(acceleration.loose_components, "scene_loose_index", component)
 	end
 
-	if component.scene_shadow_acceleration_item then
-		remove_scene_item(
-			acceleration,
-			"shadow_pending",
-			"shadow_dead_count",
-			component.scene_shadow_acceleration_item
-		)
-		component.scene_shadow_acceleration_item = nil
-	end
-
-	local previous_shadow_kind = component.scene_dynamic_shadow_index and
-		"dynamic" or
-		component.scene_non_aabb_shadow_index and
-		"non_aabb" or
-		false
-	registry_remove(acceleration.dynamic_shadow_components, "scene_dynamic_shadow_index", component)
-	registry_remove(acceleration.non_aabb_shadow_components, "scene_non_aabb_shadow_index", component)
-
-	if shadow_kind == "static" then
-		component.scene_shadow_acceleration_item = add_pending_scene_item(acceleration.shadow_pending, component, bounds)
-	elseif shadow_kind == "dynamic" then
-		registry_insert(acceleration.dynamic_shadow_components, "scene_dynamic_shadow_index", component)
-	elseif shadow_kind == "non_aabb" then
-		registry_insert(acceleration.non_aabb_shadow_components, "scene_non_aabb_shadow_index", component)
-	end
-
-	if shadow_kind and shadow_kind == previous_shadow_kind then
+	if casts_shadow and was_followed and main_kind == "dynamic" then
 		visual.shadow_changed_components[component] = true
-	else
+	elseif was_caster then
 		acceleration.shadow_caster_aabb = nil
 	end
 end
@@ -546,7 +483,7 @@ local function refresh_material_users(component, in_scene)
 	component.scene_materials = materials
 end
 
-local function build_scene_tree(items, annotate_shadow_versions)
+local function build_scene_tree(items)
 	for _, item in ipairs(items) do
 		item.pending_index = nil
 	end
@@ -563,25 +500,21 @@ local function build_scene_tree(items, annotate_shadow_versions)
 	tree.components = tree.items
 	tree.items = nil
 	annotate_tree_max_cull_distance(tree.root, tree.components)
-
-	if annotate_shadow_versions then
-		annotate_tree_max_shadow_change_version(tree.root, tree.components)
-	end
-
 	tree.traversal_context = {node_stack = {}}
 	return tree
 end
 
-local function rebuild_scene_tree_if_stale(acceleration, tree_field, pending_field, dead_field, annotate_shadow_versions)
-	local tree = acceleration[tree_field]
-	local pending = acceleration[pending_field]
+-- built when the cpu has to find what the camera sees, which it does not while the gpu culls
+local function get_visible_tree(acceleration)
+	local tree = acceleration.tree
+	local pending = acceleration.pending
 	local count = tree and #tree.components or 0
 
 	if
 		#pending <= math.max(32, count * 0.1) and
-		acceleration[dead_field] <= math.max(256, count * 0.25)
+		acceleration.dead_count <= math.max(256, count * 0.25)
 	then
-		return
+		return tree
 	end
 
 	local items = {}
@@ -596,21 +529,10 @@ local function rebuild_scene_tree_if_stale(acceleration, tree_field, pending_fie
 		items[#items + 1] = item
 	end
 
-	acceleration[tree_field] = build_scene_tree(items, annotate_shadow_versions)
-	acceleration[pending_field] = {}
-	acceleration[dead_field] = 0
-end
-
--- built when the cpu has to find what the camera sees, which it does not while the gpu culls
-local function get_visible_tree(acceleration)
-	rebuild_scene_tree_if_stale(acceleration, "tree", "pending", "dead_count", false)
+	acceleration.tree = build_scene_tree(items)
+	acceleration.pending = {}
+	acceleration.dead_count = 0
 	return acceleration.tree
-end
-
--- built when a shadow map asks what changed in it
-local function get_shadow_tree(acceleration)
-	rebuild_scene_tree_if_stale(acceleration, "shadow_tree", "shadow_pending", "shadow_dead_count", true)
-	return acceleration.shadow_tree
 end
 
 local function reset_visible_caches(acceleration)
@@ -645,19 +567,15 @@ local function rebuild_scene_acceleration()
 	local acceleration = {
 		grid = box_grid.New(GRID_CELL_SIZE),
 		pending = {},
-		shadow_pending = {},
 		dead_count = 0,
-		shadow_dead_count = 0,
 		dynamic_components = {},
 		loose_components = {},
-		dynamic_shadow_components = {},
-		non_aabb_shadow_components = {},
 	}
 
 	for _, component in ipairs(Visual.Instances) do
-		local main_kind, shadow_kind, bounds = classify_scene_component(component)
-		set_component_scene_items(acceleration, component, main_kind, shadow_kind, bounds)
-		refresh_material_users(component, main_kind or shadow_kind)
+		local main_kind, casts_shadow, bounds = classify_scene_component(component)
+		set_component_scene_items(acceleration, component, main_kind, casts_shadow, bounds)
+		refresh_material_users(component, main_kind)
 		scene_bridge.UpdateVisual(component, is_visual_dynamic(component))
 	end
 
@@ -680,11 +598,11 @@ local function patch_scene_acceleration(acceleration)
 
 	for component, structure in pairs(dirty) do
 		if component:IsValid() then
-			local main_kind, shadow_kind, bounds = classify_scene_component(component)
-			set_component_scene_items(acceleration, component, main_kind, shadow_kind, bounds)
+			local main_kind, casts_shadow, bounds = classify_scene_component(component)
+			set_component_scene_items(acceleration, component, main_kind, casts_shadow, bounds)
 			-- a component whose bounds arrive after its render entries (a streamed terrain tile) joins the scene
 			-- without a structure change, and its materials would never know about it
-			local in_scene = (main_kind or shadow_kind) and true or false
+			local in_scene = main_kind and true or false
 
 			if structure or in_scene ~= (component.scene_material_users ~= nil) then
 				refresh_material_users(component, in_scene)
@@ -2260,97 +2178,33 @@ do
 	visual.shadow_prime_versions = setmetatable({}, {__mode = "k"})
 	visual.shadow_visible_list_version = 0
 	visual.shadow_change_version_counter = 0
+	visual.latest_shadow_change = nil
 	visual.shadow_casters = visual.shadow_casters or {}
 	visual.forward_overlay_components = visual.forward_overlay_components or {}
 	visual.translucent_components = visual.translucent_components or {}
-
-	local function get_shadow_tree_volume_change_version(query_aabb)
-		local acceleration = ensure_scene_acceleration()
-		local max_version = 0
-		local tree = get_shadow_tree(acceleration)
-
-		if tree then
-			local node_stack = tree.traversal_context.node_stack
-			node_stack[1] = tree.root
-			local stack_size = 1
-
-			while stack_size > 0 do
-				local node = node_stack[stack_size]
-				node_stack[stack_size] = nil
-				stack_size = stack_size - 1
-
-				if is_aabb_intersecting(node.aabb, query_aabb) then
-					if (node.max_shadow_change_version or 0) > max_version then
-						if node.first then
-							for i = node.first, node.last do
-								local item = tree.components[i]
-
-								if not item.dead and is_aabb_intersecting(item.world_aabb, query_aabb) then
-									max_version = math.max(max_version, item.shadow_change_version or 0)
-								end
-							end
-						else
-							if node.right then
-								stack_size = stack_size + 1
-								node_stack[stack_size] = node.right
-							end
-
-							if node.left then
-								stack_size = stack_size + 1
-								node_stack[stack_size] = node.left
-							end
-						end
-					end
-				end
-			end
-		end
-
-		for _, item in ipairs(acceleration.shadow_pending) do
-			if is_aabb_intersecting(item.world_aabb, query_aabb) then
-				max_version = math.max(max_version, item.shadow_change_version or 0)
-			end
-		end
-
-		return max_version
-	end
 
 	function visual.TouchShadowChange(component)
 		mark_shadow_change(component)
 	end
 
-	local function get_cached_component_world_aabb(component, version)
-		if component.shadow_volume_aabb_version ~= version then
-			component.shadow_volume_aabb_version = version
-			component.shadow_volume_aabb = component:GetWorldAABB() or false
-		end
+	-- whether a caster in the box changed after shadow_change_version_counter was at version
+	function visual.HasShadowChanged(box, version)
+		ensure_scene_acceleration()
+		local component = visual.latest_shadow_change
 
-		return component.shadow_volume_aabb or nil
-	end
+		while component and component.shadow_change_version > version do
+			local older = component.older_shadow_change
 
-	function visual.GetShadowVolumeChangeVersion(query_aabb)
-		local acceleration = ensure_scene_acceleration()
-		local max_version = get_shadow_tree_volume_change_version(query_aabb)
+			if component.scene_casts_shadow then
+				local bounds = component:GetWorldAABB()
 
-		for _, component in ipairs(acceleration.dynamic_shadow_components or {}) do
-			local version = component.shadow_change_version or 0
-
-			if
-				is_aabb_intersecting(get_cached_component_world_aabb(component, version), query_aabb)
-			then
-				max_version = math.max(max_version, version)
+				if bounds and bounds:IsBoxIntersecting(box) then return true end
 			end
+
+			component = older
 		end
 
-		for _, component in ipairs(acceleration.non_aabb_shadow_components or {}) do
-			local version = component.shadow_change_version or 0
-			local world_aabb = get_cached_component_world_aabb(component, version)
-
-			if not world_aabb or is_aabb_intersecting(world_aabb, query_aabb) then
-				max_version = math.max(max_version, version)
-			end
-		end
-
-		return max_version
+		return false
 	end
 
 	local function extract_frustum_planes(proj_view_matrix, out_planes)
@@ -2808,7 +2662,7 @@ do
 			note_motion(component)
 
 			-- a visual without static scene items (dynamic, or outside the scene) is followed by the per frame dynamic walk
-			if component.scene_acceleration_item or component.scene_shadow_acceleration_item then
+			if component.scene_acceleration_item then
 				mark_scene_component_dirty(component)
 			end
 
@@ -2901,6 +2755,14 @@ do
 		return visual.shadow_visible_list_version or 0
 	end
 
+	local EVERYWHERE = AABB(-math.huge, -math.huge, -math.huge, math.huge, math.huge, math.huge)
+
+	local function expand_by_caster(component, out)
+		if component.scene_casts_shadow then
+			AABB.Expand(out, component.scene_box or component:GetWorldAABB())
+		end
+	end
+
 	function visual.GetShadowCasterWorldAABB()
 		local acceleration = ensure_scene_acceleration()
 		local changed = visual.shadow_changed_components
@@ -2911,10 +2773,7 @@ do
 			for component in pairs(changed) do
 				if
 					component.scene_acceleration_owner == acceleration and
-					(
-						component.scene_dynamic_shadow_index or
-						component.scene_non_aabb_shadow_index
-					)
+					component.scene_casts_shadow
 				then
 					local box = component:GetWorldAABB()
 
@@ -2929,26 +2788,7 @@ do
 		table.clear(changed)
 		out = AABB(math.huge, math.huge, math.huge, -math.huge, -math.huge, -math.huge)
 		acceleration.shadow_caster_aabb = out
-		local tree = get_shadow_tree(acceleration)
-
-		if tree then AABB.Expand(out, tree.root.aabb) end
-
-		for _, item in ipairs(acceleration.shadow_pending) do
-			AABB.Expand(out, item.world_aabb)
-		end
-
-		for _, component in ipairs(acceleration.dynamic_shadow_components) do
-			local box = component:GetWorldAABB()
-
-			if box then AABB.Expand(out, box) end
-		end
-
-		for _, component in ipairs(acceleration.non_aabb_shadow_components) do
-			local box = component:GetWorldAABB()
-
-			if box then AABB.Expand(out, box) end
-		end
-
+		visual.VisitBox(EVERYWHERE, expand_by_caster, out)
 		return out.min_x <= out.max_x and out or nil
 	end
 
@@ -2961,6 +2801,19 @@ do
 		local acceleration = ensure_scene_acceleration()
 		file_resting_components(acceleration)
 		return acceleration
+	end
+
+	-- calls visit(component, context) for every visual of the scene whose bounds touch the box, in no particular order.
+	-- visit may not look for others
+	function visual.VisitBox(box, visit, context)
+		local acceleration = visual.GetRayAcceleration()
+		acceleration.grid:WalkBox(box, visit, context)
+
+		for _, component in ipairs(acceleration.loose_components) do
+			local bounds = component:GetWorldAABB()
+
+			if bounds and bounds:IsBoxIntersecting(box) then visit(component, context) end
+		end
 	end
 
 	function visual.GetMaterialUsersVersion()
@@ -3236,6 +3089,7 @@ function Visual:OnRemove()
 	scene_bridge.RemoveVisual(self)
 	self.RenderEntries = {}
 	self:InvalidateRenderEntries()
+	forget_shadow_change(self)
 	visual.scene_dirty_components[self] = nil
 	local acceleration = visual.scene_acceleration
 
@@ -3580,8 +3434,8 @@ Visual.FieldLayout = {
 	"WorldAABBCacheVersion",
 	"WorldAABBCacheSource",
 	"shadow_change_version",
-	"shadow_volume_aabb",
-	"shadow_volume_aabb_version",
+	"newer_shadow_change",
+	"older_shadow_change",
 	"shadow_registry_index",
 	"scene_instances",
 	"scene_removed",
@@ -3590,7 +3444,6 @@ Visual.FieldLayout = {
 	"scene_material_users",
 	"scene_acceleration_owner",
 	"scene_acceleration_item",
-	"scene_shadow_acceleration_item",
 	"billboard_pending",
 	"planar_card_pending",
 	"planar_card_entity",

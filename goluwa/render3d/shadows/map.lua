@@ -677,12 +677,10 @@ local function get_shadow_scene_world_aabb()
 	return scene_bounds_cache.aabb
 end
 
-local function get_shadow_volume_change_version(shadow_map, cascade_idx)
+local function has_cascade_changed(shadow_map, cascade_idx)
 	local world_aabb = shadow_map:GetCascadeWorldAABB(cascade_idx)
-
-	if not world_aabb then return nil end
-
-	return Visual.Library.GetShadowVolumeChangeVersion(world_aabb)
+	return not world_aabb or
+		Visual.Library.HasShadowChanged(world_aabb, shadow_map.cascade[cascade_idx].last_shadow_change_version)
 end
 
 local function build_shadow_cascade_update_mask(self)
@@ -738,14 +736,9 @@ local function build_shadow_cascade_update_mask(self)
 
 	if camera_moved or camera_turned then return mask end
 
-	local shadow_volume_change_version = get_shadow_volume_change_version(self, farthest_cascade_idx)
-	local world_changed = shadow_volume_change_version == nil or
-		shadow_volume_change_version > (
-			farthest_cascade.last_shadow_volume_change_version or
-			0
-		)
-
-	if not world_changed then mask[farthest_cascade_idx] = false end
+	if not has_cascade_changed(self, farthest_cascade_idx) then
+		mask[farthest_cascade_idx] = false
+	end
 
 	return mask
 end
@@ -759,10 +752,6 @@ local function render_shadow_map_pass(self, cascade_index, is_first_in_batch, is
 	local camera = render3d.GetCamera()
 	self:MarkCascadeRendered(
 		cascade_index,
-		cascade_index == self:GetCascadeCount() and
-			self.policy.farthest_cascade_update_mode == "world_changed" and
-			get_shadow_volume_change_version(self, cascade_index) or
-			nil,
 		camera and camera:GetPosition() or nil,
 		camera and camera:GetRotation():GetForward() or nil
 	)
@@ -851,7 +840,7 @@ function ShadowMap.New(config)
 				cull_aabb = AABB(-1, -1, -1, 1, 1, 1),
 				light_space_matrix = Matrix44(),
 				frustum_planes = ffi.new("float[?]", FRUSTUM_PLANE_COMPONENT_COUNT),
-				last_shadow_volume_change_version = 0,
+				last_shadow_change_version = 0,
 				last_camera_position = nil,
 				last_rendered_frame = nil,
 				is_sampleable = false,
@@ -1283,12 +1272,12 @@ function ShadowMap:GetCascadeWorldAABB(cascade_index)
 	return cascade.world_cull_aabb
 end
 
-function ShadowMap:MarkCascadeRendered(cascade_index, shadow_volume_change_version, camera_position, camera_forward)
+function ShadowMap:MarkCascadeRendered(cascade_index, camera_position, camera_forward)
 	local cascade = self.cascade[cascade_index]
 
 	if not cascade then return end
 
-	cascade.last_shadow_volume_change_version = shadow_volume_change_version or cascade.last_shadow_volume_change_version or 0
+	cascade.last_shadow_change_version = Visual.Library.shadow_change_version_counter or 0
 	cascade.last_camera_position = camera_position and camera_position:Copy() or nil
 	cascade.last_camera_forward = camera_forward and camera_forward:Copy() or nil
 	cascade.last_rendered_frame = system.GetFrameNumber and system.GetFrameNumber() or 0

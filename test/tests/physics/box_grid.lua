@@ -20,7 +20,7 @@ local function touches(ray, box, limit)
 	return near <= far
 end
 
-T.Test("box grid rays find every box they touch once, while boxes come and go", function()
+T.Test("box grid rays and boxes find every box they touch once, while boxes come and go", function()
 	local seed = 77
 
 	local function random(low, high)
@@ -86,6 +86,35 @@ T.Test("box grid rays find every box they touch once, while boxes come and go", 
 				max_z = b.max_z + 0.02,
 			}
 			T(touches(ray, grown, limit + 0.1))["=="](true)
+		end
+
+		local reach = step % 20 == 0 and math.huge or random(0, 60)
+		local origin = ray.origin
+		local area = {
+			min_x = origin.x - reach,
+			min_y = origin.y - reach,
+			min_z = origin.z - reach,
+			max_x = origin.x + reach,
+			max_y = origin.y + reach,
+			max_z = origin.z + reach,
+		}
+		found = {}
+		grid:WalkBox(area, visit, found)
+
+		for i, box in pairs(boxes) do
+			local b = box.bounds
+			local gap = math.max(
+				b.min_x - area.max_x,
+				area.min_x - b.max_x,
+				b.min_y - area.max_y,
+				area.min_y - b.max_y,
+				b.min_z - area.max_z,
+				area.min_z - b.max_z
+			)
+
+			if gap <= 0 then T(found[i])["=="](1) end
+
+			if gap > 0.02 then T(found[i])["=="](nil) end
 		end
 
 		local moved = 1 + math.floor(random(0, 599))
