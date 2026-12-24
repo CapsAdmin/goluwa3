@@ -1,4 +1,5 @@
 local AABB = import("goluwa/structs/aabb.lua")
+local BVH = import("goluwa/physics/bvh.lua")
 local RigidBody = import("goluwa/physics/rigid_body.lua")
 local trace_break = import("goluwa/jit/tracebreak.lua")
 local sweep_candidates = {}
@@ -576,6 +577,124 @@ local function collect_rigid_body_candidates(physics, world_aabb, ignore_entity,
 	end
 
 	return out
+end
+
+do
+	local walk = {}
+
+	local function visit_body(body, bounds, context, limit)
+		if not bounds then return limit end
+
+		local hit, distance = BVH.RayAABBIntersection(context.ray, bounds)
+
+		if not hit or distance > limit then return limit end
+
+		local options = context.effective_options
+
+		if
+			options.IgnoreRigidBodies ~= false and
+			not should_query_body_as_world(body, options)
+		then
+			return limit
+		end
+
+		if options.IgnoreWorld == true and body.WorldGeometry == true then
+			return limit
+		end
+
+		if
+			should_skip_rigid_body(body, context.ignore_entity, context.filter_fn, context.options)
+		then
+			return limit
+		end
+
+		return context.visit(body, context.context, limit)
+	end
+
+	local function is_entry_moved(entry, body)
+		local position = body.Position
+		return entry.px ~= position.x or entry.py ~= position.y or entry.pz ~= position.z
+	end
+
+	local function visit_entry(entry, context, limit)
+		local body = entry.body
+
+		if not body:IsValid() then return limit end
+
+		return visit_body(
+			body,
+			is_entry_moved(entry, body) and
+				get_rigid_body_candidate_aabb(body) or
+				entry.bounds,
+			context,
+			limit
+		)
+	end
+
+	-- the cells of a body are those it was tracked in, so one that is new or was put somewhere else since is not
+	-- necessarily in one along the ray
+	local function visit_untracked(bodies, body_entries, skip_dirty, context, limit)
+		for i = 1, #bodies do
+			local body = bodies[i]
+
+			if body:IsValid() and not (skip_dirty and body.TransformDirty) then
+				local entry = body_entries[body]
+
+				if not entry or is_entry_moved(entry, body) then
+					limit = visit_body(body, get_rigid_body_candidate_aabb(body), context, limit)
+				end
+			end
+		end
+
+		return limit
+	end
+
+	-- calls visit(body, context, limit) for the bodies whose bounds the ray touches within limit, about nearest first.
+	-- visit returns the limit to go on with. a body may come more than once
+	function sweep_candidates.WalkRay(physics, ray, limit, ignore_entity, filter_fn, options, visit, context)
+		local effective_options = options or EMPTY_OPTIONS
+		local broadphase = physics.broadphase
+		walk.ray = ray
+		walk.ignore_entity = ignore_entity
+		walk.filter_fn = filter_fn
+		walk.options = options
+		walk.effective_options = effective_options
+		walk.visit = visit
+		walk.context = context
+
+		if effective_options.IgnoreRigidBodies ~= false or not broadphase then
+			if
+				effective_options.IgnoreRigidBodies ~= false and
+				effective_options.IgnoreWorld == true
+			then
+				return limit
+			end
+
+			local bodies = effective_options.IgnoreRigidBodies ~= false and
+				RigidBody.WorldGeometryBodies or
+				RigidBody.Instances
+
+			for i = 1, #bodies do
+				local body = bodies[i]
+
+				if body:IsValid() then
+					limit = visit_body(body, get_rigid_body_candidate_aabb(body), walk, limit)
+				end
+			end
+
+			return limit
+		end
+
+		limit = broadphase:WalkRay(ray, limit, visit_entry, walk)
+		local body_entries = broadphase.BodyEntries
+
+		if not broadphase.TrackedEpoch then
+			return visit_untracked(RigidBody.Instances, body_entries, false, walk, limit)
+		end
+
+		limit = visit_untracked(RigidBody.TransformDirtyBodies, body_entries, false, walk, limit)
+		return visit_untracked(RigidBody.SyncedBodies, body_entries, true, walk, limit)
+	end
 end
 
 sweep_candidates.ShouldSkipRigidBody = should_skip_rigid_body

@@ -1,5 +1,6 @@
 local AABB = import("goluwa/structs/aabb.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
+local box_grid = import("goluwa/physics/box_grid.lua")
 local stats = import("goluwa/physics/stats.lua")
 local trace_break = import("goluwa/jit/tracebreak.lua")
 local broadphase = {}
@@ -237,6 +238,7 @@ local function index_overflow_entry(self, entry, bounds)
 		return
 	end
 
+	box_grid.ExpandCellBounds(self.OverflowCellBounds, min_x, min_y, min_z, max_x, max_y, max_z)
 	entry.overflow_cell_keys = entry.overflow_cell_keys or {}
 	local keys = entry.overflow_cell_keys
 
@@ -460,6 +462,8 @@ local function assign_entry_cells(self, entry, bounds)
 		return
 	end
 
+	box_grid.ExpandCellBounds(self.CellBounds, min_x, min_y, min_z, max_x, max_y, max_z)
+
 	for cell_x = min_x, max_x do
 		for cell_y = min_y, max_y do
 			for cell_z = min_z, max_z do
@@ -543,6 +547,8 @@ function broadphase.New(config)
 			LooseOverflowEntries = {},
 			BodyEntries = table.weak("k"),
 			Cells = {},
+			CellBounds = box_grid.CreateCellBounds(),
+			OverflowCellBounds = box_grid.CreateCellBounds(),
 			Pairs = {},
 			ActivePairs = {},
 			ChangedEntries = {},
@@ -563,6 +569,8 @@ function Broadphase:ResetState()
 	self.LooseOverflowEntries = {}
 	self.BodyEntries = table.weak("k")
 	self.Cells = {}
+	self.CellBounds = box_grid.CreateCellBounds()
+	self.OverflowCellBounds = box_grid.CreateCellBounds()
 	self.Pairs = {}
 	self.ActivePairs = {}
 	self.ChangedEntries = {}
@@ -704,6 +712,57 @@ function Broadphase:QueryOverflowAABB(aabb, out)
 	end
 
 	return out
+end
+
+do
+	local walk = {}
+
+	local function visit_entries(entries, context, limit)
+		local stamp = context.stamp
+
+		for i = 1, #entries do
+			local entry = entries[i]
+
+			if entry.query_stamp ~= stamp then
+				entry.query_stamp = stamp
+				limit = context.visit(entry, context.context, limit)
+			end
+		end
+
+		return limit
+	end
+
+	local function visit_cell(context, x, y, z, limit)
+		local cell = context.cells[get_cell_key(x, y, z)]
+
+		if cell then return visit_entries(cell.entries, context, limit) end
+
+		return limit
+	end
+
+	-- calls visit(entry, context, limit) once for every entry in the cells along the ray, the big ones first and then
+	-- nearest first. visit returns the limit to go on with, so the nearest hit ends the walk early
+	function Broadphase:WalkRay(ray, limit, visit, context)
+		self.QueryStamp = self.QueryStamp + 1
+		walk.stamp = self.QueryStamp
+		walk.visit = visit
+		walk.context = context
+		limit = visit_entries(self.LooseOverflowEntries, walk, limit)
+		walk.cells = self.OverflowCells
+		limit = box_grid.WalkCells(
+				ray,
+				limit,
+				self.CellSize * OVERFLOW_CELL_SCALE,
+				self.OverflowCellBounds,
+				#self.OverflowEntries,
+				visit_cell,
+				walk
+			) or
+			visit_entries(self.OverflowEntries, walk, limit)
+		walk.cells = self.Cells
+		return box_grid.WalkCells(ray, limit, self.CellSize, self.CellBounds, #self.Entries, visit_cell, walk) or
+			visit_entries(self.Entries, walk, limit)
+	end
 end
 
 function Broadphase:RemoveBody(body)

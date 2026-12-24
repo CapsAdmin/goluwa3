@@ -51,6 +51,18 @@ T.TestPhysics("ray casts return the nearest of many bodies, before and after the
 	end
 end)
 
+T.TestPhysics("a ray without an end hits a box, also after the box was put somewhere else", function()
+	local box = create_box(Vec3(10, 0, 0))
+	create_box(Vec3(300, 0, 300))
+	physics.Update(1 / 60)
+	T(physics.RayCast(Vec3(), Vec3(1, 0, 0), math.huge, nil, nil, OPTIONS).distance)["~"](9.5, 1e-3)
+	T(physics.RayCast(Vec3(), Vec3(1, 0, 0), nil, nil, nil, OPTIONS).distance)["~"](9.5, 1e-3)
+	box.transform:SetPosition(Vec3(0, 0, 200))
+	physics.Update(1 / 60)
+	T(physics.RayCast(Vec3(), Vec3(1, 0, 0), nil, nil, nil, OPTIONS) == nil)["=="](true)
+	T(physics.RayCast(Vec3(), Vec3(0, 0, 1), nil, nil, nil, OPTIONS).distance)["~"](199.5, 1e-2)
+end)
+
 T.TestPhysics("ray casts miss bodies inside the ray bounds but off the ray", function()
 	local beside = create_box(Vec3(10, 0, 2))
 	T(physics.RayCast(Vec3(0, 0, 0), DIAGONAL, 30, nil, nil, OPTIONS) == nil)["=="](true)

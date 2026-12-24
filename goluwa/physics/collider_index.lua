@@ -106,19 +106,24 @@ function collider_index.IsIndexed(body)
 	return #body:GetColliders() >= MIN_INDEXED_COLLIDERS and body:IsStatic()
 end
 
-function collider_index.Query(body, aabb, out)
-	local colliders = body:GetColliders()
-	local total = #colliders
-
-	if total < MIN_INDEXED_COLLIDERS or not body:IsStatic() then
-		return colliders, total
-	end
+local function get_index(body, colliders)
+	if #colliders < MIN_INDEXED_COLLIDERS or not body:IsStatic() then return nil end
 
 	local index = body.ColliderIndex
 
 	if not (index and is_index_current(index, body, colliders)) then
 		index = build_index(body, colliders)
 	end
+
+	return index
+end
+
+function collider_index.Query(body, aabb, out)
+	local colliders = body:GetColliders()
+	local total = #colliders
+	local index = get_index(body, colliders)
+
+	if not index then return colliders, total end
 
 	local context = query_context
 	context.aabb = aabb
@@ -138,6 +143,45 @@ function collider_index.Query(body, aabb, out)
 	stats:Count("collider_index_total", total)
 	stats:Count("collider_index_returned", count)
 	return out, count
+end
+
+do
+	local walk = {node_stack = {}, tmin_stack = {}}
+
+	local function visit_ray_leaf(node, context, result, limit)
+		for i = node.first, node.last do
+			local hit, distance = BVH.RayAABBIntersection(context.ray, context.bounds[i])
+
+			if hit and distance <= limit then
+				limit = context.visit(context.items[i], context.context, limit)
+			end
+		end
+
+		return result, limit
+	end
+
+	-- calls visit(collider, context, limit) for the colliders the ray may hit within limit. visit returns the limit
+	-- to go on with
+	function collider_index.WalkRay(body, ray, limit, visit, context)
+		local colliders = body:GetColliders()
+		local index = get_index(body, colliders)
+
+		if not index then
+			for i = 1, #colliders do
+				limit = visit(colliders[i], context, limit)
+			end
+
+			return limit
+		end
+
+		walk.ray = ray
+		walk.bounds = index.bounds
+		walk.items = index.tree.items
+		walk.visit = visit
+		walk.context = context
+		local _, nearest = BVH.TraverseRay(ray, index.tree.root, visit_ray_leaf, walk, nil, limit)
+		return nearest
+	end
 end
 
 return collider_index
