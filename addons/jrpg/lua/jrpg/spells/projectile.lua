@@ -1,7 +1,7 @@
 local magic_projectile = import("lua/components/magic_projectile.lua")
 return {
 	Mana = 15,
-	Damage = 30,
+	Damage = 28,
 	Range = 60,
 	Cast = function(cast)
 		return magic_projectile.Cast(

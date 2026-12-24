@@ -205,7 +205,7 @@ T.TestPhysics("attributes scale damage, a raised shield blocks and a roll dodges
 	local stamina = victim.rpg:GetStamina()
 	damage.Deal(victim, {Attacker = attacker, Damage = 30})
 	T(victim.health:GetHealth())["=="](180)
-	T(victim.rpg:GetStamina())["=="](stamina - 30)
+	T(victim.rpg:GetStamina())["=="](stamina - 30 * shield.guard.Cost)
 	shield:SetRaised(victim, false)
 	victim.character_movement.roll = {time = 0, forward = 1, side = 0, kind = "forward"}
 	damage.Deal(victim, {Attacker = attacker, Damage = 30})

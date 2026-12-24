@@ -1,5 +1,5 @@
 -- npcs fight each other headless and faster than time, in several processes, and what came of it is printed:
--- luajit glw --headless lua ./addons/jrpg/lua/examples/jrpg_duels.lua
+-- luajit glw --headless --no-audio lua ./addons/jrpg/lua/examples/jrpg_duels.lua
 -- BUDGET (seconds it takes), JOBS (processes), SEED, HEALTH, LIMIT (seconds until a fight is a draw) and
 -- WEAPONS ("sword,sword+shield") are read from the environment
 local event = import("goluwa/event.lua")
@@ -395,7 +395,7 @@ local function work()
 	local pairings = {}
 
 	for i, a in ipairs(WEAPONS) do
-		for j = i, #WEAPONS do
+		for j = i + 1, #WEAPONS do
 			pairings[#pairings + 1] = {a, WEAPONS[j]}
 		end
 	end
@@ -450,7 +450,7 @@ local function gather()
 		workers[i] = assert(
 			io.popen(
 				(
-					"WORKER=1 JOBS=%d SEED=%d luajit glw --headless --exit-on-error lua ./addons/jrpg/lua/examples/jrpg_duels.lua 2>&1"
+					"WORKER=1 JOBS=%d SEED=%d luajit glw --headless --no-audio --exit-on-error lua ./addons/jrpg/lua/examples/jrpg_duels.lua 2>&1"
 				):format(JOBS, SEED * JOBS + i)
 			)
 		)

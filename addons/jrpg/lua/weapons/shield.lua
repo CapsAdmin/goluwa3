@@ -46,9 +46,9 @@ function META:Initialize()
 	self.guard = {
 		Weapon = self.Owner,
 		Physical = 1,
-		Magic = 0.5,
+		Magic = 0.8,
 		Angle = 0.2,
-		Cost = 1,
+		Cost = 0.6,
 		Parry = 0,
 		Raised = 0,
 	}

@@ -42,12 +42,14 @@ for _, name in ipairs{"health", "mana", "stamina"} do
 	jrpg.Loadout[#jrpg.Loadout + 1] = "weapon_potion_" .. name
 end
 
-local ROLL_COST = 30
+jrpg.RollCost = 30
 local BLOCK_SPEED = 0.45
 local PARRY_RANGE = 4
 -- what a plain swing of the sword does, for how hard a blow looks on a guard
 local PLAIN_DAMAGE = 22
 local STUNNED_DAMAGE = 3
+-- the share of the stamina somebody whose guard broke has when they are back, or the next hit would break it again
+local BROKEN_STAMINA = 0.4
 
 function jrpg.IsEnabled(entity)
 	return entity.rpg ~= nil
@@ -300,6 +302,7 @@ event.AddListener("ModifyDamage", "jrpg", function(victim, info)
 							false
 						)
 					)
+					rpg:SetStamina(rpg:GetMaxStamina() * BROKEN_STAMINA)
 				else
 					pose:PlayGuardHit(to_attacker * -1, info.Damage)
 				end
@@ -410,7 +413,7 @@ event.AddListener("CanRoll", "jrpg", function(entity)
 		not rpg:IsStunned()
 		and
 		status_effects.GetSpeedScale(entity) > 0 and
-		rpg:DrainStamina(ROLL_COST)
+		rpg:DrainStamina(jrpg.RollCost)
 end)
 
 event.AddListener("PlayerMove", "jrpg", function(entity, move)

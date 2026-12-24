@@ -27,11 +27,11 @@ return {
 	Source = melee.Source,
 	ScriptValues = {
 		Moveset = "shovel",
-		Damage = 26,
+		Damage = 35,
 		Range = 2.2,
 		SwingPitch = 0.75,
 		Guard = 0.6,
-		Parry = 0.15,
+		Parry = 0.2,
 		TrailColor = COLOR,
 		TrailEndColor = Color(1, 0.2, 0.04, 1),
 		Sound = "shovel",

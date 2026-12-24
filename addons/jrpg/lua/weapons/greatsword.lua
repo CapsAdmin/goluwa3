@@ -31,7 +31,7 @@ return {
 		Range = 2.4,
 		SwingPitch = 0.65,
 		Guard = 0.75,
-		Parry = 0.12,
+		Parry = 0.16,
 		TrailColor = COLOR,
 		TrailEndColor = Color(0.8, 0.06, 0.02, 1),
 		Sound = "greatsword",

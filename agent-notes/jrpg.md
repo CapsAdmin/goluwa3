@@ -83,7 +83,7 @@ Desktop programs, all editing the plain data and applying it live through the re
 
 - Hitstop is a render hold (`character_pose:Freeze`): the transform and rigs keep returning their frozen state (`transform:SetFrozen`, `Rig:SetHeld`) while movement and physics run underneath, and the drawing snaps to the current state on release. An action that starts under it is drawn once first, so the victim of a cut is held in the first pose of its stumble.
 - Stagger and hit reactions follow `info.Direction` and the hit `info.Part`.
-- A broken guard always staggers its holder, whatever the damage. `rpg:Stun` lasts as long as that stagger (`stagger.Apply` returns it), the time hits do `STUNNED_DAMAGE`.
+- A broken guard always staggers its holder, whatever the damage. `rpg:Stun` lasts as long as that stagger (`stagger.Apply` returns it), the time hits do `STUNNED_DAMAGE`. They come back with `BROKEN_STAMINA` of their stamina, or the next hit would break the guard again.
 - To test reactions: `weapon_debug`, the npc spawn options (`npcs.Spawn` `Reaction`, `Health`, `God`: `character_pose.ForcedReaction`, `health.Unkillable`), and the `breen` dummy which revives after dying (`RefillDelay`).
 
 ## Weapon rarity and statuses
@@ -111,6 +111,8 @@ Desktop programs, all editing the plain data and applying it live through the re
 
 - Everybody rolls their own `duelist.Traits` (how often they guard, how fast they react, when they are tired). A swing in reach is judged once, after the reaction time; a tired npc backs off until it is rested; a stunned or recovering target is punished. `duelist.Choices` weighs light, heavy and special.
 - Guards need stamina, so such an npc gets an `rpg` component with `rpg.npc = true` and keeps its own health.
-- They do not react to projectiles, and the staff can not guard.
+- `Nimble` is the share of the swings they would guard against that they roll out of instead, sideways or back, just before the hit and not over an edge. They hold their own attack for it. It costs `jrpg.RollCost` stamina like for a player, and magic is never rolled from. `PlanMelee` asks for it with `Roll` and a `Move`.
+- They guard against spells cast at them too (`get_last_spell`, from the move and not from what flies). The staff can not guard.
 - `examples/jrpg_duels.lua` lets them fight headless in several processes and prints win rates, a matrix and what every move dealt. Settings are environment variables listed at its top. It uses common rolls without attributes, and measures how npcs use a weapon, not what a player gets out of it.
+- With common weapons at 200 health all of them win 44 to 55% against the others, single pairings are still uneven. Win rates of one run are off by up to 8%, so compare several seeds before changing anything.
 - A box floor in a scene needs `Friction`, or knocked down bodies slide 20 m and the two lose each other.

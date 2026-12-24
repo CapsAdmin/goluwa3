@@ -25,11 +25,11 @@ return {
 	Source = melee.Source,
 	ScriptValues = {
 		Moveset = "reaper",
-		Damage = 18,
+		Damage = 34,
 		Range = 1.9,
 		SwingPitch = 0.85,
 		Guard = 0.5,
-		Parry = 0.15,
+		Parry = 0.2,
 		TrailColor = COLOR,
 		TrailEndColor = Color(0, 0.35, 0.5, 1),
 		Sound = "reaper",

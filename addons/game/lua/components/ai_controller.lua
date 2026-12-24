@@ -1158,8 +1158,16 @@ function META:NextCommand(dt)
 
 					if intent and intent.Move then
 						-- it goes on looking at the target, so the way there is not a way to turn to
-						if intent.Move == "back" and distance > 1e-3 then
-							back_x, back_z = -offset.x / distance, -offset.z / distance
+						if distance > 1e-3 then
+							local x, z = offset.x / distance, offset.z / distance
+
+							if intent.Move == "back" then
+								back_x, back_z = -x, -z
+							elseif intent.Move == "left" then
+								back_x, back_z = z, -x
+							elseif intent.Move == "right" then
+								back_x, back_z = -z, x
+							end
 						end
 					elseif melee_reach > melee.Range * MELEE_STAND_SHARE and distance > 1e-3 then
 						self.dir_x, self.dir_z = offset.x / distance, offset.z / distance
@@ -1249,6 +1257,11 @@ function META:NextCommand(dt)
 
 		if intent and intent.Guard then
 			cmd.buttons = bit.bor(cmd.buttons, intent.Guard)
+		end
+
+		-- with somewhere to go it is a roll
+		if back_x and intent.Roll then
+			cmd.buttons = bit.bor(cmd.buttons, BUTTON.CROUCH)
 		end
 
 		if runner and runner.move and runner.move.Speed then aim = runner.frame.point end

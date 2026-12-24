@@ -24,7 +24,7 @@ return {
 	Source = melee.Source,
 	ScriptValues = {
 		Moveset = "sword",
-		Damage = 22,
+		Damage = 19,
 		Range = 1.7,
 		TrailColor = COLOR,
 		TrailEndColor = Color(0.08, 0.2, 1, 1),

@@ -29,7 +29,7 @@ META:GetSet("EdgeCount", 1)
 META:GetSet("Focus", false)
 META:GetSet("EffectSize", 1)
 META:GetSet("Guard", 0.6)
-META:GetSet("Parry", 0.18)
+META:GetSet("Parry", 0.22)
 META:EndStorable()
 META.GuardPitch = 1
 local BUTTON = usercmd.BUTTON
@@ -40,7 +40,7 @@ local HIT_PITCH = 0.65
 local VAULT_REACH = 3.5
 local STICK = 0.5
 local GUARD_ANGLE = 0.35
-local GUARD_COST = 1.5
+local GUARD_COST = 1.3
 local GUARD_MAGIC = 0.5
 local HOLD_HEAVY = 0.3
 local MAX_COMMAND_GAP = 30

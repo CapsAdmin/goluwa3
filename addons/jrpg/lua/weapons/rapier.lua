@@ -25,11 +25,11 @@ return {
 	Source = melee.Source,
 	ScriptValues = {
 		Moveset = "rapier",
-		Damage = 12,
+		Damage = 16,
 		Range = 1.9,
 		SwingPitch = 1.35,
 		Guard = 0.4,
-		Parry = 0.25,
+		Parry = 0.3,
 		TrailColor = COLOR,
 		TrailEndColor = Color(0.25, 0.12, 1, 1),
 		Sound = "rapier",

@@ -43,6 +43,8 @@ function sounds.CreateSource(path)
 end
 
 function sounds.SPLToVolume(spl_at_1m)
+	if not audio then return 0 end
+
 	return audio.SPLToVolume(spl_at_1m - 20 * math.log10(REFERENCE_DISTANCE))
 end
 
