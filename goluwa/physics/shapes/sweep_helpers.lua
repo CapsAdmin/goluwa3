@@ -463,7 +463,9 @@ local function collect_capsule_segment_samples(collider, position, rotation, out
 
 	for i = 0, count - 1 do
 		local t = count == 1 and 0 or i / (count - 1)
-		out[i + 1] = a + (b - a) * t
+		local sample = out[i + 1] or Vec3()
+		out[i + 1] = sample
+		sample:Set(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t)
 	end
 
 	for i = count + 1, #out do
@@ -510,6 +512,11 @@ local evaluate_capsule_polyhedron_target_contact
 do
 	local point = Vec3()
 	local movement = Vec3()
+	local position = Vec3()
+	local rotation = Quat()
+	-- a search only keeps the last contact it accepted, which one that is rejected must not write over
+	local accepted = {normal = Vec3(), position = Vec3(), point = Vec3()}
+	local spare = {normal = Vec3(), position = Vec3(), point = Vec3()}
 
 	function evaluate_capsule_polyhedron_target_contact(context, t)
 		if t == nil then
@@ -525,19 +532,24 @@ do
 			start_sample.y + movement.y * alpha,
 			start_sample.z + movement.z * alpha
 		)
-		local position, rotation_t = helpers.GetTargetPose(context.target_state, t, context.max_fraction)
+		local state = context.target_state
+		local start, moved = state.previous_position, state.movement
+		position:Set(start.x + moved.x * t, start.y + moved.y * t, start.z + moved.z * t)
+		Quat.SetInterpolated(rotation, state.previous_rotation, state.current_rotation, alpha)
 		local contact = helpers.GetPolyhedronContactForPointAtPose(
 			context.target_collider,
 			context.target_polyhedron,
 			point,
 			context.radius,
 			position,
-			rotation_t,
-			movement
+			rotation,
+			movement,
+			spare
 		)
 
-		if contact and contact.normal:Dot(movement) > EPSILON then return nil end
+		if not contact or contact.normal:Dot(movement) > EPSILON then return nil end
 
+		accepted, spare = spare, accepted
 		return contact
 	end
 end
@@ -609,9 +621,9 @@ local function select_capsule_polyhedron_body_hit(context, start_sample, end_sam
 
 	return {
 		t = raw_hit.t,
-		point = raw_hit.point,
-		position = raw_hit.position,
-		normal = raw_hit.normal,
+		point = raw_hit.point:Copy(),
+		position = raw_hit.position:Copy(),
+		normal = raw_hit.normal:Copy(),
 	}
 end
 
@@ -660,6 +672,7 @@ end
 do
 	local PROJECTED_POINT = Vec3()
 	local FACE_NORMAL = Vec3()
+	local NORMAL = Vec3()
 
 	-- a sweep evaluates many points against one pose of the target
 	local function get_world_vertices(scratch, polyhedron, position, rotation)
@@ -678,7 +691,8 @@ do
 		return scratch.vertices
 	end
 
-	function helpers.GetPolyhedronContactForPointAtPose(collider, polyhedron, point, radius, position, rotation, movement_world)
+	-- with out the contact is written into its vectors
+	function helpers.GetPolyhedronContactForPointAtPose(collider, polyhedron, point, radius, position, rotation, movement_world, out)
 		local scratch = collider.point_polyhedron_contact_scratch
 
 		if not scratch then
@@ -721,12 +735,16 @@ do
 				end
 			end
 
-			if best_face then best_normal = Vec3(best_x, best_y, best_z) end
+			if best_face then best_normal = NORMAL:Set(best_x, best_y, best_z) end
 		end
 
 		if not best_normal then return nil end
 
-		PROJECTED_POINT:CopyFrom(point):Sub(best_normal * best_distance)
+		PROJECTED_POINT:Set(
+			point.x - best_x * best_distance,
+			point.y - best_y * best_distance,
+			point.z - best_z * best_distance
+		)
 		local surface = PROJECTED_POINT
 
 		if best_distance > 0 then
@@ -790,11 +808,15 @@ do
 
 		if not best_normal then return nil end
 
-		return {
-			normal = best_normal,
-			position = surface:Copy(),
-			point = point - best_normal * radius,
-		}
+		out = out or {normal = Vec3(), position = Vec3(), point = Vec3()}
+		out.normal:CopyFrom(best_normal)
+		out.position:CopyFrom(surface)
+		out.point:Set(
+			point.x - best_normal.x * radius,
+			point.y - best_normal.y * radius,
+			point.z - best_normal.z * radius
+		)
+		return out
 	end
 end
 

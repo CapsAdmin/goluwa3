@@ -154,19 +154,17 @@ end
 
 structs.AddGetFunc(META, "Lerp", "Lerped")
 
+function META.SetInterpolated(out, a, b, t)
+	local x, y, z, w = b.x, b.y, b.z, b.w
+
+	if a:Dot(b) < 0 then x, y, z, w = -x, -y, -z, -w end
+
+	out.x, out.y, out.z, out.w = a.x + (x - a.x) * t, a.y + (y - a.y) * t, a.z + (z - a.z) * t, a.w + (w - a.w) * t
+	return out:Normalize()
+end
+
 function META:Interpolate(other, t)
-	local target = other
-
-	if self:Dot(target) < 0 then
-		target = CTOR(-other.x, -other.y, -other.z, -other.w)
-	end
-
-	return CTOR(
-		self.x + (target.x - self.x) * t,
-		self.y + (target.y - self.y) * t,
-		self.z + (target.z - self.z) * t,
-		self.w + (target.w - self.w) * t
-	):GetNormalized()
+	return META.SetInterpolated(CTOR(), self, other, t)
 end
 
 function META:Dot(vec)
