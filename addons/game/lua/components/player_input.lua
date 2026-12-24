@@ -460,7 +460,14 @@ function META:OnPreUpdate(dt)
 
 	if self.mouse_trapped then
 		third_person.ApplyRelativeMovement(self, dt)
-		camera_modes.ApplyMovement(self, dt, input.IsMouseDown("button_1") or input.IsMouseDown("button_2"))
+		camera_modes.ApplyMovement(
+			self,
+			dt,
+			input.IsMouseDown("button_1") or
+				input.IsMouseDown("button_2") or
+				input.IsKeyDown("f") and
+				self.Owner.weapon_holder:GetTertiaryWeapon() ~= nil
+		)
 	end
 
 	local movement = self.Owner.character_movement

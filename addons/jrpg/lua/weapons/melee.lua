@@ -173,7 +173,12 @@ function META:IsHeld(cmd)
 
 	if self.held_kind == "light" then return weapon:IsPrimaryDown(cmd) end
 
-	if self.held_kind == "heavy" then return weapon:IsSecondaryDown(cmd) end
+	if self.held_kind == "heavy" then
+		return weapon:IsTertiaryDown(cmd) or
+			not self:CanGuard()
+			and
+			weapon:IsSecondaryDown(cmd)
+	end
 
 	return usercmd.HasButton(cmd, BUTTON.ACTIVE) and
 		usercmd.HasButton(cmd, BUTTON.RELOAD)
@@ -206,14 +211,12 @@ function META:OnGuardHit(kind)
 	if self.visuals then self.visuals.glow:Flash(GLOW_HIT[kind]) end
 end
 
+function META:CanGuard()
+	return movesets.Get(self.Moveset).Guard ~= nil
+end
+
 function META:WantsGuard(cmd)
-	local weapon = self.Owner.weapon
-
-	if not weapon:IsSecondaryDown(cmd) or not movesets.Get(self.Moveset).Guard then
-		return false
-	end
-
-	return self.guarding or cmd.forward < -STICK
+	return self:CanGuard() and self.Owner.weapon:IsSecondaryDown(cmd)
 end
 
 function META:SetGuarding(up)
@@ -257,22 +260,14 @@ function META:UpdateGuard(cmd)
 	if up then self.Owner.weapon:SetDrawn(true) end
 end
 
--- pulling back is for the guard, where there is one
-function META:WantsHeavy(cmd)
-	return not self.guarding and
-		(
-			cmd.forward >= -STICK or
-			not movesets.Get(self.Moveset).Guard
-		)
-end
-
 function META:OnWeaponPrimary(cmd)
 	self:Request("light", cmd, true)
 	return false
 end
 
+-- what can not guard has the heavy attack there too
 function META:OnWeaponSecondary(cmd)
-	if self:WantsHeavy(cmd) then self:Request("heavy", cmd, true) end
+	if not self:CanGuard() then self:Request("heavy", cmd, true) end
 
 	return false
 end
@@ -283,7 +278,7 @@ function META:OnWeaponPredictPrimary(cmd)
 end
 
 function META:OnWeaponPredictSecondary(cmd)
-	if self:WantsHeavy(cmd) then self:Request("heavy", cmd, false) end
+	if not self:CanGuard() then self:Request("heavy", cmd, false) end
 
 	return false
 end
@@ -549,6 +544,12 @@ function META:Step(dt, cmd, authority)
 		if authority and self.guarding then self:SetGuarding(false) end
 
 		self:Request("special", cmd, authority)
+	end
+
+	if self.Owner.weapon:WasTertiaryPressed(cmd) then
+		if authority and self.guarding then self:SetGuarding(false) end
+
+		self:Request("heavy", cmd, authority)
 	end
 
 	if authority then self:UpdateGuard(cmd) end

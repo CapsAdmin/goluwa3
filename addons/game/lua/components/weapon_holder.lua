@@ -331,20 +331,36 @@ function META:ApplySelection(cmd)
 	if weapon and weapon.weapon:CanEquip(where) then self:Equip(weapon, where) end
 end
 
+-- the weapon in the hands that the third button belongs to, the right hand first
+function META:GetTertiaryWeapon()
+	local right = self:GetWeapon("right")
+
+	if right and right.weapon.Tertiary then return right end
+
+	local left = self:GetWeapon("left")
+
+	if left and left.weapon.Tertiary then return left end
+end
+
+-- the left mouse button is the right hand, which attacks, whatever the left hand holds
 function META:GetButtons(weapon)
 	local equipped = weapon.weapon.Equipped
+	local owner = self:GetTertiaryWeapon()
 
 	if equipped == "right" or equipped == "left" then
+		local tertiary = owner == weapon and BUTTON.ATTACK3 or 0
 		local other = self:GetWeapon(equipped == "right" and "left" or "right")
 
 		if other and other ~= weapon then
-			return equipped == "left" and BUTTON.ATTACK1 or BUTTON.ATTACK2, 0
+			return equipped == "left" and BUTTON.ATTACK2 or BUTTON.ATTACK1, 0, tertiary
 		end
 
-		return BUTTON.ATTACK1, BUTTON.ATTACK2
+		if weapon.weapon.Shield then return BUTTON.ATTACK2, 0, tertiary end
+
+		return BUTTON.ATTACK1, BUTTON.ATTACK2, tertiary
 	end
 
-	return BUTTON.ATTACK3, 0
+	return owner and 0 or BUTTON.ATTACK3, 0, 0
 end
 
 function META:HasAuthority()

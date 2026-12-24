@@ -28,6 +28,7 @@ local PROBES = {
 	probe_wand = {Slot = 3},
 	probe_shield = {Slot = 4, Offhand = true},
 	probe_lamp = {Slot = 5, Mount = "chest"},
+	probe_blade = {Slot = 6, Tertiary = true},
 }
 
 local function create()
@@ -81,19 +82,32 @@ local function create()
 	return holder, given, press, select, done
 end
 
-T.Test("given weapons go to their default place and while dual wielding each mouse button fires its own hand", function()
+T.Test("given weapons go to their default place and while dual wielding the left mouse button fires the right hand", function()
 	local holder, given, press, _, done = create()
 	T(holder:GetWeapon("right"))["=="](given.probe_sword)
 	T(holder:GetWeapon("left"))["=="](given.probe_shield)
 	T(holder:GetWeapon("chest"))["=="](given.probe_lamp)
 	T(given.probe_shield.weapon:GetModel().transform:GetAttachment())["=="]("grip_l")
 	T(given.probe_lamp.weapon:GetModel().transform:GetAttachment())["=="]("chest")
-	T(press(BUTTON.ATTACK1))["=="]("probe_shield primary")
-	T(press(BUTTON.ATTACK2))["=="]("probe_sword primary")
+	T(press(BUTTON.ATTACK1))["=="]("probe_sword primary")
+	T(press(BUTTON.ATTACK2))["=="]("probe_shield primary")
 	T(press(BUTTON.ATTACK3))["=="]("probe_lamp primary")
 	holder:EmptyLeftHand()
 	T(press(BUTTON.ATTACK1))["=="]("probe_sword primary")
 	T(press(BUTTON.ATTACK2))["=="]("probe_sword secondary")
+	done()
+end)
+
+T.Test("a weapon in the hand that uses the third button keeps it from what is worn", function()
+	local holder, given, press, select, done = create()
+	local blade = holder:Give("probe_blade")
+	T(press(BUTTON.ATTACK3))["=="]("probe_lamp primary")
+	select("probe_blade")
+	T(holder:GetWeapon("right"))["=="](blade)
+	T(press(BUTTON.ATTACK3))["=="]("")
+	T(blade.weapon.TertiaryButton)["=="](BUTTON.ATTACK3)
+	select("probe_sword")
+	T(press(BUTTON.ATTACK3))["=="]("probe_lamp primary")
 	done()
 end)
 

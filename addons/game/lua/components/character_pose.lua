@@ -6,6 +6,7 @@ local Quat = import("goluwa/structs/quat.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local pose_variation = import("lua/pose_variation.lua")
 local animations = import("lua/animations/definitions.lua")
+local guard_pose = import("lua/guard_pose.lua")
 local character_scale = import("lua/character_scale.lua")
 local impacts = import("lua/impacts.lua")
 -- metres that sliding feet go between two impacts, and how far ahead of the body they brake
@@ -94,6 +95,8 @@ local REFRESH_MAX_FRAMES = 3
 local FLINCH_DURATION = 0.4
 local FLINCH_FULL_DAMAGE = 20
 local FLINCH_MIN_STRENGTH = 0.25
+local GUARD_FULL_DAMAGE = 40
+local GUARD_MIN_STRENGTH = 0.75
 
 function META:Initialize()
 	self.pitch = Quat(0, 0, 0, 1)
@@ -805,8 +808,22 @@ function META:RegisterShot()
 	self:SetShots(self.Shots + 1)
 end
 
+-- a guard took a hit that came along the direction
+function META:PlayGuardHit(direction, damage)
+	self:PlayAction(
+		"guard_hit",
+		guard_pose.Duration,
+		nil,
+		direction,
+		math.clamp(damage / GUARD_FULL_DAMAGE, GUARD_MIN_STRENGTH, 1)
+	)
+end
+
 function META:OnTakeDamage(info)
 	if info.Staggered or info.Status or info.Damage <= 0 then return end
+
+	-- the guard has reacted already
+	if info.Block then return end
 
 	local ragdoll = self.Owner.ragdoll
 	local part = ragdoll and ragdoll:FindPart(info.Part)

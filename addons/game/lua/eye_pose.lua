@@ -3,6 +3,7 @@ local Quat = import("goluwa/structs/quat.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local physics = import("goluwa/physics.lua")
 local aim_pose = import("lua/aim_pose.lua")
+local guard_pose = import("lua/guard_pose.lua")
 local animations = import("lua/animations.lua")
 local pose_variation = import("lua/pose_variation.lua")
 local impacts = import("lua/impacts.lua")
@@ -181,6 +182,10 @@ function eye_pose.Compute(state, bones, owner, dt)
 	local seat_weight = animations.GetWeight(pose, "seat")
 	local seat = seat_weight > 0.001 and pose:GetSeatComponent() or nil
 	eye_height = math.lerp(seat_weight, eye_height, SEAT_EYE_HEIGHT)
+	local hit = guard_pose.GetHit(pose)
+	eye_height = eye_height + (
+			guard_pose.Pelvis[2] * animations.GetWeight(pose, "block") - guard_pose.HitSink * math.abs(hit)
+		) * scale
 	local sides = state.sides
 	pose.hold_wanted = posed_right ~= nil or posed_left ~= nil
 
@@ -235,7 +240,7 @@ function eye_pose.Compute(state, bones, owner, dt)
 	local rotation = tilt * QuatFromAxis(state.roll, lean) * scratch * view
 	torso:Identity():RotatePitch(math.asin(math.clamp(look.y, -1, 1)) * TORSO_PITCH)
 	tilted_torso:SetMul(tilt, torso)
-	local upright = Vec3(0, eye_height - BODY_DROP, 0) - FORWARD * EYE_RADIUS
+	local upright = Vec3(0, eye_height - BODY_DROP, hit * guard_pose.HitShift * scale) - FORWARD * EYE_RADIUS
 	local center = tilt:VecMul(upright)
 	local pupil = center + lean * EYE_RADIUS
 	write(bones.root, ZERO, scratch:Identity())
@@ -323,7 +328,7 @@ function eye_pose.Compute(state, bones, owner, dt)
 		local shield_rotation
 
 		if sign == -1 and shield > 0.001 then
-			local at, turned = aim_pose.GetShield(pose)
+			local at, turned = aim_pose.GetShield(pose, hit * guard_pose.HitShield)
 			target = target + (shoulder + at * ARM_LENGTH - target) * shield
 			grip_weight = math.max(grip_weight, shield)
 			shield_rotation = turned

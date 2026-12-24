@@ -32,7 +32,8 @@ Every melee weapon (`sword`, `greatsword`, `rapier`, `reaper`, `shovel`) and the
 - Events and keys can be linked to a clip or pose block (`movesets.ResolveClipLinks`) so they stay on the same frame of the animation when the block is moved or trimmed.
 - Put a `hit` at the time of the move's contact pose key: hitstop freezes the attacker where the hit lands, so an early hit freezes the blade short of the target.
 - `Effects` is the presentation track of a melee move: `{phase, name, At = "tip" | "center" | "feet" | "ground", Size, Time, Cut}`, where name is one of `blade_effects.MoveNames` (`crescent`, `spin`, `pierce`, `charge`, `dash`, `rise`, `slam`, `finish`), the clip `lua/jrpg/clips/blade_<name>.lua` tinted by the weapon. Only big moves (a charge, a slam, a finisher) have them, an ordinary swing has its trail and nothing else. A `slam`, a `finish` and a `pierce` are two clips: `blade_<name>` (sound, light, shake, rocks) for every weapon, and what is thrown out, `blade_<name>_steel` (sparks, rings) or `Clips.Slam`, `Clips.Finish` and `Clips.Pierce` of the element (`OWN` in `blade_effects.lua`).
-- Guards: holding back and secondary raises a blade guard; the shield blocks with the left hand. Both hand `rpg:SetGuard{...}` a table that `ModifyDamage` reads. Its `Weapon` is where `effects.Guard` plays `guard_block`, `guard_parry` or `guard_break` (clips, `blade_effects.Guard`), in the color of that weapon. A guarded cut has no impact of its own, only the one of its element. A hit shortly after raising a blade guard is a parry.
+- Buttons: left mouse attacks, right mouse guards (the shield if there is one, or else the blade), F is the heavy and R the special. The staff can not guard, so its heavy is on the right mouse button too.
+- Guards: holding secondary raises a blade guard; the shield blocks with the left hand. Both hand `rpg:SetGuard{...}` a table that `ModifyDamage` reads. Its `Weapon` is where `effects.Guard` plays `guard_block`, `guard_parry` or `guard_break` (clips, `blade_effects.Guard`), in the color of that weapon. A guarded cut has no impact of its own, only the one of its element. A hit shortly after raising a blade guard is a parry.
 - A move that dashes past its victim needs a `motion` that goes around it (over 1.2 m at 50 to 60 degrees), or the body stops at the victim and the runner takes it for a wall and rewinds. `Rewind = false` keeps a cinematic move going.
 - Each move is registered as the pose action `<moveset>_<move>`; `movesets.GetMove(action)` maps it back.
 
@@ -82,6 +83,7 @@ Desktop programs, all editing the plain data and applying it live through the re
 
 - Hitstop is a render hold (`character_pose:Freeze`): the transform and rigs keep returning their frozen state (`transform:SetFrozen`, `Rig:SetHeld`) while movement and physics run underneath, and the drawing snaps to the current state on release. An action that starts under it is drawn once first, so the victim of a cut is held in the first pose of its stumble.
 - Stagger and hit reactions follow `info.Direction` and the hit `info.Part`.
+- A broken guard always staggers its holder, whatever the damage. `rpg:Stun` lasts as long as that stagger (`stagger.Apply` returns it), the time hits do `STUNNED_DAMAGE`.
 - To test reactions: `weapon_debug`, the npc spawn options (`npcs.Spawn` `Reaction`, `Health`, `God`: `character_pose.ForcedReaction`, `health.Unkillable`), and the `breen` dummy which revives after dying (`RefillDelay`).
 
 ## Weapon rarity and statuses

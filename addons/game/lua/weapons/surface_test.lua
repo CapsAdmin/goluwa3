@@ -6,6 +6,7 @@ local HANDLE = {Color = Color(0.1, 0.1, 0.1, 1), Roughness = 0.9, Metallic = 0}
 local CONE = {Color = Color(0.2, 0.2, 0.22, 1), Roughness = 0.4, Metallic = 0.6}
 return {
 	Values = {
+		Tertiary = true,
 		WorldSize = Vec3(0.05, 0.18, 0.28),
 		WorldCenter = Vec3(0, 0.03, -0.12),
 		Stance = "pistol",
@@ -45,7 +46,7 @@ function META:Select(cmd)
 		self.kind_index = self.kind_index % math.max(#weapon_effects.GetSurfaceConditionNames(), 1) + 1
 	end
 
-	if usercmd.WasPressed(cmd, usercmd.BUTTON.ATTACK3) then
+	if self.Owner.weapon:WasTertiaryPressed(cmd) then
 		self.radius_index = self.radius_index % #RADII + 1
 	end
 end

@@ -36,7 +36,8 @@ function stagger.GetHitstop(amount, threshold)
 	return math.lerp(math.clamp(amount / threshold - 1, 0, 1), stagger.Hitstop, stagger.MaxHitstop)
 end
 
-function stagger.Apply(victim, attacker, push, hitstop, part, direction, cut)
+-- returns how long the victim is out of it
+function stagger.Apply(victim, attacker, push, hitstop, part, direction, cut, text)
 	local freeze = stagger.Duration * stagger.FreezeFraction
 	local pose = victim.character_pose
 
@@ -66,8 +67,10 @@ function stagger.Apply(victim, attacker, push, hitstop, part, direction, cut)
 		attacker.character_pose:Freeze(freeze)
 	end
 
-	effects.Text(victim, "STAGGER", TEXT)
+	if text ~= false then effects.Text(victim, "STAGGER", TEXT) end
+
 	effects.Stagger(victim, attacker or victim, hitstop, direction)
+	return stagger.Duration + (cut and freeze or 0)
 end
 
 function stagger.GetKnockdownVelocity(push, power)
@@ -180,6 +183,12 @@ event.AddListener("HealthDamaged", "jrpg_stagger", function(victim, amount, max_
 	end
 
 	local forced = victim.character_pose:GetForcedReaction()
+
+	-- a guard break has staggered already, only a knockdown is more than that
+	if info.Block == "broken" and forced == "" and amount < knockdown then
+		info.Staggered = true
+		return
+	end
 
 	if forced == "flinch" or forced == "" and amount < threshold then return end
 

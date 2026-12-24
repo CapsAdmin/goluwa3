@@ -7,6 +7,7 @@ local COLOR = Color(0.62, 0.7, 1, 1)
 local TILT = math.rad(90)
 return {
 	Values = {
+		Tertiary = true,
 		WorldSize = Vec3(0.28, 0.06, 1.7),
 		WorldCenter = FORWARD * 0.1,
 		WorldMass = 2,

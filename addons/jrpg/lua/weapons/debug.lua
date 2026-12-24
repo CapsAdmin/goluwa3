@@ -1,6 +1,7 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
 return {
 	Values = {
+		Tertiary = true,
 		WorldSize = Vec3(0.1, 0.1, 0.1),
 		Slot = 9.5,
 		DisplayName = "Debug",
@@ -69,7 +70,7 @@ function META:Select(cmd)
 		return "type"
 	end
 
-	if usercmd.WasPressed(cmd, usercmd.BUTTON.ATTACK3) then
+	if self.Owner.weapon:WasTertiaryPressed(cmd) then
 		self.aimed = not self.aimed
 		return "aim"
 	end

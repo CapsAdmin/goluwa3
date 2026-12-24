@@ -801,7 +801,7 @@ T.TestPhysics("a hit of a move that kills throws the body like a knockdown and f
 	T(victim.ragdoll.thrown)["=="](true)
 end)
 
-T.TestPhysics("back and secondary raise the blade guard, which parries when fresh and blocks part of a hit after", function()
+T.TestPhysics("secondary raises the blade guard, which parries when fresh and blocks part of a hit after", function()
 	create_ground()
 	local player = create_character(Vec3(0, 0.05, 0))
 	local enemy = create_character(Vec3(0, 0.05, -1.5), 1000)
@@ -816,7 +816,7 @@ T.TestPhysics("back and secondary raise the blade guard, which parries when fres
 	local open = health - player.health:GetHealth()
 	T(open > 0)["=="](true)
 	local script = blade.weapon_melee
-	script:Step(1 / 60, command(player, -1, BUTTON.ATTACK2), true)
+	script:Step(1 / 60, command(player, 0, BUTTON.ATTACK2), true)
 	T(player.character_pose:IsBlocking())["=="](true)
 	T(player.character_pose.state_args.greatsword_guard)["=="]("")
 	health = player.health:GetHealth()
@@ -1148,7 +1148,7 @@ T.TestPhysics("a swing blocked by a guard is canceled, a swing that breaks the g
 	blocker.ai_controller:Teleport(Vec3(0, 0.05, -1.8), math.pi)
 	run(0.1)
 	local script = shield.weapon_melee
-	script:Step(1 / 60, command(blocker, -1, BUTTON.ATTACK2), true)
+	script:Step(1 / 60, command(blocker, 0, BUTTON.ATTACK2), true)
 	script.guard.Raised = script.guard.Raised - 1
 	script.UpdateGuard = function() end
 	T(blocker.character_pose:IsBlocking())["=="](true)
@@ -1176,7 +1176,7 @@ T.TestPhysics("a swing blocked by a guard is canceled, a swing that breaks the g
 	weak.ai_controller:Teleport(Vec3(6, 0.05, -1.8), math.pi)
 	run(0.1)
 	local weak_script = guard.weapon_melee
-	weak_script:Step(1 / 60, command(weak, -1, BUTTON.ATTACK2), true)
+	weak_script:Step(1 / 60, command(weak, 0, BUTTON.ATTACK2), true)
 	weak_script.guard.Raised = weak_script.guard.Raised - 1
 	weak_script.UpdateGuard = function() end
 	weak.rpg:SetStamina(1)

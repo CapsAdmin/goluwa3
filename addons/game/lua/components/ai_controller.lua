@@ -38,7 +38,7 @@ local AMBIENT = {"ambient"}
 local MELEE_STAND_SHARE = 0.8
 -- seconds a button is held for a move that goes on for as long as it is
 local CHANNEL_TIME = {0.8, 2}
-local MELEE_BUTTONS = {BUTTON.ATTACK1, BUTTON.ATTACK1, BUTTON.ATTACK2, BUTTON.RELOAD}
+local MELEE_BUTTONS = {BUTTON.ATTACK1, BUTTON.ATTACK1, BUTTON.ATTACK3, BUTTON.RELOAD}
 local IDLE_MIN = 5
 local IDLE_MAX = 14
 local THINK_INTERVAL = 0.1

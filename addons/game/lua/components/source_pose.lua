@@ -5,6 +5,7 @@ local biped = import("lua/biped.lua")
 local rig_profiles = import("lua/rig_profiles.lua")
 local vfs = import("goluwa/vfs.lua")
 local aim_pose = import("lua/aim_pose.lua")
+local guard_pose = import("lua/guard_pose.lua")
 local leg_pose = import("lua/leg_pose.lua")
 local bone_keys = import("lua/bone_keys.lua")
 local pose_variation = import("lua/pose_variation.lua")
@@ -1019,7 +1020,10 @@ do
 
 		local shield = aim_pose.UpdateShield(self, pose, holder, dt) * (1 - layer)
 
-		if shield > 0.001 then aim_pose.SolveShield(bones, pose, shield) end
+		if shield > 0.001 then
+			guard_pose.ApplyStance(bones, pose, shield)
+			aim_pose.SolveShield(bones, pose, shield, guard_pose.GetHit(pose) * guard_pose.HitShield)
+		end
 
 		local body_scale = self:GetBodyScale()
 

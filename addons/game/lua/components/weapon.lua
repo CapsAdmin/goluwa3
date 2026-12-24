@@ -68,6 +68,8 @@ META:GetSet("DamageMultiplier", 1)
 META:GetSet("Rarity", "")
 META:GetSet("Title", "")
 META:IsSet("Rollable", false)
+-- it has a use for the third button, which what is worn on the body does not get while it is in a hand
+META:IsSet("Tertiary", false)
 META:GetSet("Sheath", "")
 META:GetSet("SheathOffset", Vec3())
 META:GetSet("SheathRotation", Quat(0, 0, 0, 1))
@@ -87,6 +89,7 @@ META:GetSet("Equipped", "")
 META:IsSet("Drawn", false)
 META:GetSet("PrimaryButton", BUTTON.ATTACK1)
 META:GetSet("SecondaryButton", BUTTON.ATTACK2)
+META:GetSet("TertiaryButton", BUTTON.ATTACK3)
 
 function META:Initialize()
 	self:AddGlobalEvent("SourceGameMounted")
@@ -437,6 +440,16 @@ function META:WasSecondaryPressed(cmd)
 		usercmd.WasPressed(cmd, self.SecondaryButton)
 end
 
+function META:IsTertiaryDown(cmd)
+	return usercmd.HasButton(cmd, BUTTON.ACTIVE) and
+		usercmd.HasButton(cmd, self.TertiaryButton)
+end
+
+function META:WasTertiaryPressed(cmd)
+	return usercmd.HasButton(cmd, BUTTON.ACTIVE) and
+		usercmd.WasPressed(cmd, self.TertiaryButton)
+end
+
 local function fire(self, cmd, press, has_ammo, reload)
 	if has_ammo then
 		local delay = self.Owner:CallLocalEvent(press, cmd)
@@ -454,7 +467,17 @@ local function fire(self, cmd, press, has_ammo, reload)
 	return self.DryFireDelay, false
 end
 
-local function run(self, dt, cmd, primary, secondary, think, press_primary, press_secondary)
+local function run(
+	self,
+	dt,
+	cmd,
+	primary,
+	secondary,
+	tertiary,
+	think,
+	press_primary,
+	press_secondary
+)
 	local owner = self.Owner
 	self.time = self.time + dt
 
@@ -464,6 +487,7 @@ local function run(self, dt, cmd, primary, secondary, think, press_primary, pres
 
 	self.PrimaryButton = primary
 	self.SecondaryButton = secondary
+	self.TertiaryButton = tertiary or 0
 	owner:CallLocalEvent(think, dt, cmd)
 
 	if not usercmd.HasButton(cmd, BUTTON.ACTIVE) then return end
@@ -513,26 +537,28 @@ local function run(self, dt, cmd, primary, secondary, think, press_primary, pres
 	end
 end
 
-function META:Think(dt, cmd, primary, secondary)
+function META:Think(dt, cmd, primary, secondary, tertiary)
 	run(
 		self,
 		dt,
 		cmd,
 		primary,
 		secondary,
+		tertiary,
 		"OnWeaponThink",
 		"OnWeaponPrimary",
 		"OnWeaponSecondary"
 	)
 end
 
-function META:Predict(dt, cmd, primary, secondary)
+function META:Predict(dt, cmd, primary, secondary, tertiary)
 	run(
 		self,
 		dt,
 		cmd,
 		primary,
 		secondary,
+		tertiary,
 		"OnWeaponPredictThink",
 		"OnWeaponPredictPrimary",
 		"OnWeaponPredictSecondary"

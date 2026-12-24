@@ -22,7 +22,7 @@ Half-Life 2 weapons use `hl2.HeldModel(key, path, barrel)` (`addons/hl2/lua/hl2.
 
 ## Buttons
 
-The holder thinks every equipped weapon on the authority with the buttons `holder:GetButtons(weapon)` assigns (alone in the hands: primary and secondary mouse buttons; dual wielding: each mouse button is its hand's primary; a mount: `ATTACK3`). HUDs use the same function. Weapons that read buttons themselves use `weapon:IsPrimaryDown(cmd)`, `WasPrimaryPressed`, `IsSecondaryDown`, `WasSecondaryPressed`, never `BUTTON.ATTACK1/2`, so they work in either hand. Returning `false` from `OnWeaponPrimary`/`OnWeaponSecondary` means nothing fired (no shot counter, no recoil); a number is the delay before that button fires again. A weapon with `ScrollInput` gets the mouse wheel as `cmd.scroll` (like holding a prop) instead of it switching weapons.
+The holder thinks every equipped weapon on the authority with the buttons `holder:GetButtons(weapon)` assigns (alone in the hands: primary and secondary mouse buttons; dual wielding: the left mouse button is the primary of the right hand and the right one that of the left; a `Shield` is always the right mouse button; a mount: `ATTACK3`, which is F). A weapon with `Tertiary` takes `ATTACK3` while it is in a hand, so the flashlight does not get it (`IsTertiaryDown`, `WasTertiaryPressed`). HUDs use the same function. Weapons that read buttons themselves use `weapon:IsPrimaryDown(cmd)`, `WasPrimaryPressed`, `IsSecondaryDown`, `WasSecondaryPressed`, never `BUTTON.ATTACK1/2`, so they work in either hand. Returning `false` from `OnWeaponPrimary`/`OnWeaponSecondary` means nothing fired (no shot counter, no recoil); a number is the delay before that button fires again. A weapon with `ScrollInput` gets the mouse wheel as `cmd.scroll` (like holding a prop) instead of it switching weapons.
 
 ## Ammo
 
@@ -50,7 +50,7 @@ The crowbar and stunstick hit what they run into on the way down, not what is in
 
 Drivers pose `holder:GetPosedWeapon("right")` and `("left")` (equipped weapons with `PoseArms`). A left hand weapon mirrors the right hand hold, a two handed one puts the left hand on its `SupportGrip`. The aim and ik are described in [characters.md](characters.md).
 
-A left hand weapon with `Shield` (and `PoseArms = false`) is carried by `aim_pose.SolveShield`: hand and rotation come from `ShieldLowered` and `ShieldRaised` in the space of the body, blended by the `block` state, so its tip points down whatever the animation does with the arm. It lets go while the whole body is animated (rolls, seats, swimming) or an action needs the left hand.
+A left hand weapon with `Shield` (and `PoseArms = false`) is carried by `aim_pose.SolveShield`: hand and rotation come from `ShieldLowered` and `ShieldRaised` in the space of the body, blended by the `block` state, so its tip points down whatever the animation does with the arm. While it is raised the body stands braced behind it, and a hit that any guard takes plays `guard_hit` (`pose:PlayGuardHit`), which pushes the body and the shield in; both are numbers in `lua/guard_pose.lua`. It lets go while the whole body is animated (rolls, seats, swimming) or an action needs the left hand.
 
 ## Grabbing
 

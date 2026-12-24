@@ -23,7 +23,7 @@ aim_pose.BlockReach = -0.18
 -- where a shield is from the left shoulder, in lengths of the arm, and which way its face looks: out to the side while it
 -- hangs there, along the view while it blocks. The pitch brings its tip forward
 aim_pose.ShieldLowered = {Offset = Vec3(-0.22, -0.66, -0.36), Yaw = 0.6, Pitch = 0.28}
-aim_pose.ShieldRaised = {Offset = Vec3(-0.1, -0.12, -0.66), Yaw = 0, Pitch = 0.2}
+aim_pose.ShieldRaised = {Offset = Vec3(-0.08, -0.12, -0.56), Yaw = 0, Pitch = 0.2}
 -- how much of looking up and down a raised shield follows
 aim_pose.ShieldAim = 0.6
 -- looking down does not bring the tip further back than this
@@ -631,7 +631,8 @@ do
 	end
 
 	-- the way a shield is turned and where the hand is from the shoulder, in lengths of the arm
-	function aim_pose.GetShield(pose)
+	-- `hit` is how far it is pushed in, in the same
+	function aim_pose.GetShield(pose, hit)
 		local raised = animations.GetWeight(pose, "block")
 		local low, high = aim_pose.ShieldLowered, aim_pose.ShieldRaised
 		local a, b = low.Offset, high.Offset
@@ -644,7 +645,7 @@ do
 		shield_offset:Set(
 			math.lerp(raised, a.x, shield_offset.x),
 			math.lerp(raised, a.y, shield_offset.y),
-			math.lerp(raised, a.z, shield_offset.z)
+			math.lerp(raised, a.z, shield_offset.z + hit)
 		)
 		aim_pose.SetWrist(
 			shield_rotation,
@@ -656,14 +657,14 @@ do
 	end
 
 	-- the left arm taken from where it is to where it carries a shield. The rotation of the hand is that of the shield
-	function aim_pose.SolveShield(bones, pose, weight)
+	function aim_pose.SolveShield(bones, pose, weight, hit)
 		for i, name in ipairs(LEFT.shoulder_chain) do
 			aim_pose.CopyMatrix(left_start[i], bones[name])
 		end
 
 		local upper, lower, hand = bones.upperarm_l, bones.forearm_l, bones.hand_l
 		local length = get_length(lower, upper) + get_length(hand, lower)
-		local at, turned = aim_pose.GetShield(pose)
+		local at, turned = aim_pose.GetShield(pose, hit)
 		shield_position:Set(upper.m30 + at.x * length, upper.m31 + at.y * length, upper.m32 + at.z * length)
 		aim_pose.SolveGrip(bones, -1, shield_position, turned)
 

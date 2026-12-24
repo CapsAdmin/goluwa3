@@ -6,6 +6,7 @@ local FORWARD = import("goluwa/render3d/core/orientation.lua").FORWARD_VECTOR
 local COLOR = Color(0.2, 1, 0.45, 1)
 return {
 	Values = {
+		Tertiary = true,
 		WorldSize = Vec3(1.1, 0.08, 1.7),
 		WorldCenter = FORWARD * 0.4,
 		WorldMass = 4,

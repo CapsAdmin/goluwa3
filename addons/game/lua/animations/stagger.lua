@@ -2,6 +2,7 @@ local Quat = import("goluwa/structs/quat.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
 local aim_pose = import("lua/aim_pose.lua")
 local stumble_pose = import("lua/stumble_pose.lua")
+local guard_pose = import("lua/guard_pose.lua")
 local LIMB_ANGLE = 0.9
 local LIMB_ATTACK = 0.06
 local LIMB_HOLD = 0.05
@@ -72,6 +73,16 @@ local function set_push(inst, pose)
 	return math.sqrt(push.x ^ 2 + push.z ^ 2)
 end
 
+local function set_push_direction(inst, pose)
+	local length = set_push(inst, pose)
+
+	if length > 1e-3 then
+		inst.push_x, inst.push_z = inst.push_x / length, inst.push_z / length
+	else
+		inst.push_x, inst.push_z = 0, 1
+	end
+end
+
 return {
 	-- the length of the direction is how far the character is pushed, which the feet step along with
 	stagger = {
@@ -94,14 +105,19 @@ return {
 		Exit = 0.15,
 		Init = function(inst, pose)
 			inst.limb = PARTS[inst.part]
-			local length = set_push(inst, pose)
-
-			if length > 1e-3 then
-				inst.push_x, inst.push_z = inst.push_x / length, inst.push_z / length
-			else
-				inst.push_x, inst.push_z = 0, 1
-			end
+			set_push_direction(inst, pose)
 		end,
 		Bones = apply_limb,
+	},
+	-- a hit that a guard took
+	guard_hit = {
+		Kind = "action",
+		Group = "flinch",
+		Passive = true,
+		GuardHit = true,
+		Exit = 0.2,
+		Blend = 0.08,
+		Init = set_push_direction,
+		Bones = guard_pose.ApplyHit,
 	},
 }

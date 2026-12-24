@@ -255,7 +255,7 @@ local function next_command(self, dt)
 			if dummy.held % TAP_TIME <= PRESS_TIME then
 				cmd.buttons = bit.bor(
 					cmd.buttons,
-					station.Kind == "heavy" and weapon.SecondaryButton or weapon.PrimaryButton
+					station.Kind == "heavy" and weapon.TertiaryButton or weapon.PrimaryButton
 				)
 			end
 
@@ -265,9 +265,6 @@ local function next_command(self, dt)
 		cmd.buttons = bit.bor(cmd.buttons, dummy.shield.weapon.PrimaryButton)
 	elseif station.Guard then
 		cmd.buttons = bit.bor(cmd.buttons, weapon.SecondaryButton)
-
-		-- a blade is raised by pulling back
-		if not entity.character_pose:IsBlocking() then cmd.forward, cmd.side = -1, 0 end
 	end
 
 	cmd.pressed = bit.band(cmd.buttons, bit.bnot(previous))

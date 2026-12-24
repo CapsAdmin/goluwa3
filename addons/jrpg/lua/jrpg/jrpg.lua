@@ -45,7 +45,6 @@ end
 local ROLL_COST = 30
 local BLOCK_SPEED = 0.45
 local PARRY_RANGE = 4
-local STUN_TIME = 2
 -- what a plain swing of the sword does, for how hard a blow looks on a guard
 local PLAIN_DAMAGE = 22
 local STUNNED_DAMAGE = 3
@@ -287,8 +286,22 @@ event.AddListener("ModifyDamage", "jrpg", function(victim, info)
 				local broken = rpg:GetStamina() <= 0 and not rpg:IsCheat()
 
 				if broken then
-					rpg:Stun(STUN_TIME)
 					pose:SetBlocking(false)
+					-- open for as long as the stagger lasts
+					rpg:Stun(
+						stagger.Apply(
+							victim,
+							attacker,
+							to_attacker * -1,
+							stagger.MaxHitstop,
+							nil,
+							info.Direction or to_attacker * -1,
+							info.Type == "slash",
+							false
+						)
+					)
+				else
+					pose:PlayGuardHit(to_attacker * -1, info.Damage)
 				end
 
 				info.Block = broken and "broken" or "block"
