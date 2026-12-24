@@ -46,6 +46,21 @@ function damage.GetVictim(entity)
 	return entity, 1
 end
 
+do
+	local aimed_at
+
+	local function is_target_or_aimed_at(entity)
+		return entity == aimed_at or is_target(entity)
+	end
+
+	-- whether nothing is in the way of a shot at the target. reaching its capsule is enough, where a shot goes on to the hitboxes in it
+	function damage.CanReach(origin, movement, attacker, target)
+		aimed_at = target
+		local hit = physics.Sweep(origin, movement, 0, attacker, is_target_or_aimed_at, TRACE_OPTIONS)
+		return not hit or hit.entity ~= nil and damage.GetVictim(hit.entity) == target
+	end
+end
+
 function damage.Deal(victim, info)
 	assert(network.HasAuthority(), "damage is only dealt by the authority")
 	damage.Info(info)

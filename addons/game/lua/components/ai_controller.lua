@@ -972,6 +972,65 @@ function META:OnMoveInterrupted() end
 
 function META:OnMoveCanceled() end
 
+do
+	local candidates, offsets, distances = {}, {}, {}
+
+	-- the nearest first, so the first one that can be seen is it and nobody further away costs a sweep
+	local function get_nearest_visible(eye, owner, count)
+		while count > 0 do
+			local nearest = 1
+
+			for i = 2, count do
+				if distances[i] < distances[nearest] then nearest = i end
+			end
+
+			local candidate = candidates[nearest]
+
+			if damage.CanReach(eye, offsets[nearest], owner, candidate) then
+				return candidate
+			end
+
+			candidates[nearest], candidates[count] = candidates[count], nil
+			offsets[nearest], distances[nearest] = offsets[count], distances[count]
+			count = count - 1
+		end
+	end
+
+	function META:GetNearestVisibleHostile(eye)
+		local owner = self.Owner
+		-- a chest is straight above its feet, so everything within reach of the eye stands within this column
+		local healths, found = spatial.Gather("health", eye.x, eye.z, self.AttackRange)
+		local count = 0
+
+		for i = 1, found, 4 do
+			local candidate = healths[i].Owner
+			local controller = candidate.player_controller or candidate.ai_controller
+
+			if
+				controller and
+				controller ~= self and
+				candidate.character_movement and
+				not controller.far and
+				not candidate.health:IsDead()
+				and
+				self:IsHostileTo(candidate)
+			then
+				local offset = candidate.transform:GetPosition() + Vec3(0, candidate.character_movement:GetHeight() * TARGET_CHEST, 0) - eye
+				local distance = offset:GetLength()
+
+				if distance < self.AttackRange then
+					count = count + 1
+					candidates[count], offsets[count], distances[count] = candidate, offset, distance
+				end
+			end
+		end
+
+		local seen = get_nearest_visible(eye, owner, count)
+		table.clear(candidates)
+		return seen
+	end
+end
+
 function META:LookForHostiles(position)
 	if self.time < self.next_target then return end
 
@@ -979,39 +1038,8 @@ function META:LookForHostiles(position)
 
 	if self.AngerCap <= 0 or not self:CanFight() then return end
 
-	local owner = self.Owner
-	local eye = position + owner.character_movement:GetViewOffset()
-	local nearest = self.AttackRange
-	local seen
-	-- a chest is straight above its feet, so everything within reach of the eye stands within this column
-	local healths, count = spatial.Gather("health", eye.x, eye.z, nearest)
-
-	for i = 1, count, 4 do
-		local candidate = healths[i].Owner
-		local controller = candidate.player_controller or candidate.ai_controller
-
-		if
-			controller and
-			controller ~= self and
-			candidate.character_movement and
-			not controller.far and
-			not candidate.health:IsDead()
-			and
-			self:IsHostileTo(candidate)
-		then
-			local offset = candidate.transform:GetPosition() + Vec3(0, candidate.character_movement:GetHeight() * TARGET_CHEST, 0) - eye
-			local distance = offset:GetLength()
-
-			if distance < nearest then
-				local hit = damage.Sweep(eye, offset, owner)
-
-				if not hit or (hit.entity and damage.GetVictim(hit.entity) == candidate) then
-					nearest = distance
-					seen = candidate
-				end
-			end
-		end
-	end
+	local eye = position + self.Owner.character_movement:GetViewOffset()
+	local seen = self:GetNearestVisibleHostile(eye)
 
 	if not seen then return end
 
