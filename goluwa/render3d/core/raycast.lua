@@ -2,7 +2,7 @@ local ffi = require("ffi")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local render2d = import("goluwa/render2d/render2d.lua")
-local BVH = import("goluwa/physics/bvh.lua")
+local BVH = import("goluwa/spatial/bvh.lua")
 local triangle_geometry = import("goluwa/physics/triangle_geometry.lua")
 local raycast = {}
 import.loaded["goluwa/render3d/core/raycast.lua"] = raycast
@@ -40,9 +40,9 @@ local function create_ray(origin, direction, max_distance)
 	tbl.direction = direction:GetNormalized()
 	tbl.max_distance = max_distance or math.huge
 	tbl.inv_direction = Vec3(
-		tbl.direction.x ~= 0 and 1 / tbl.direction.x or math.huge,
-		tbl.direction.y ~= 0 and 1 / tbl.direction.y or math.huge,
-		tbl.direction.z ~= 0 and 1 / tbl.direction.z or math.huge
+		BVH.GetInverse(tbl.direction.x),
+		BVH.GetInverse(tbl.direction.y),
+		BVH.GetInverse(tbl.direction.z)
 	)
 	return tbl
 end
@@ -62,9 +62,9 @@ local function transform_ray(ray, world_to_local)
 	tbl.direction = local_direction
 	tbl.max_distance = ray.max_distance
 	tbl.inv_direction = Vec3(
-		local_dir_x ~= 0 and 1 / local_dir_x or math.huge,
-		local_dir_y ~= 0 and 1 / local_dir_y or math.huge,
-		local_dir_z ~= 0 and 1 / local_dir_z or math.huge
+		BVH.GetInverse(local_dir_x),
+		BVH.GetInverse(local_dir_y),
+		BVH.GetInverse(local_dir_z)
 	)
 	return tbl
 end

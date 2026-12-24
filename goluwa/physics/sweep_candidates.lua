@@ -1,5 +1,5 @@
 local AABB = import("goluwa/structs/aabb.lua")
-local BVH = import("goluwa/physics/bvh.lua")
+local BVH = import("goluwa/spatial/bvh.lua")
 local RigidBody = import("goluwa/physics/rigid_body.lua")
 local trace_break = import("goluwa/jit/tracebreak.lua")
 local sweep_candidates = {}

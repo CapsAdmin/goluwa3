@@ -1,6 +1,6 @@
 local AABB = import("goluwa/structs/aabb.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
-local box_grid = import("goluwa/physics/box_grid.lua")
+local box_grid = import("goluwa/spatial/box_grid.lua")
 local stats = import("goluwa/physics/stats.lua")
 local trace_break = import("goluwa/jit/tracebreak.lua")
 local broadphase = {}

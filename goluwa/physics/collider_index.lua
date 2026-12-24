@@ -1,4 +1,4 @@
-local BVH = import("goluwa/physics/bvh.lua")
+local BVH = import("goluwa/spatial/bvh.lua")
 local stats = import("goluwa/physics/stats.lua")
 local AABB = import("goluwa/structs/aabb.lua")
 local collider_index = {}

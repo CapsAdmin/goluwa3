@@ -2,7 +2,7 @@ local ffi = require("ffi")
 local objects = import("goluwa/objects/objects.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
 local AABB = import("goluwa/structs/aabb.lua")
-local BVH = import("goluwa/physics/bvh.lua")
+local BVH = import("goluwa/spatial/bvh.lua")
 local brush_hull = import("goluwa/physics/brush_hull.lua")
 local Matrix33 = import("goluwa/structs/matrix33.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
@@ -149,9 +149,9 @@ local function create_ray(origin, direction, max_distance)
 		max_distance = max_distance or math.huge,
 	}
 	ray.inv_direction = Vec3(
-		ray.direction.x ~= 0 and 1 / ray.direction.x or math.huge,
-		ray.direction.y ~= 0 and 1 / ray.direction.y or math.huge,
-		ray.direction.z ~= 0 and 1 / ray.direction.z or math.huge
+		BVH.GetInverse(ray.direction.x),
+		BVH.GetInverse(ray.direction.y),
+		BVH.GetInverse(ray.direction.z)
 	)
 	return ray
 end

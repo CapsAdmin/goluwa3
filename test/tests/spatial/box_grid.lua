@@ -1,5 +1,5 @@
 local T = import("test/environment.lua")
-local box_grid = import("goluwa/physics/box_grid.lua")
+local box_grid = import("goluwa/spatial/box_grid.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 
 local function touches(ray, box, limit)

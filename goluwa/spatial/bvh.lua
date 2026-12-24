@@ -3,6 +3,13 @@ local ffi = require("ffi")
 local trace_break = import("goluwa/jit/tracebreak.lua")
 local bvh = {}
 bvh.DefaultLeafItemCount = bvh.DefaultLeafItemCount or 8
+-- stands in for the inverse of a direction of 0: endless times nothing would not be a number
+local PARALLEL = 1e30
+
+-- one axis of ray.inv_direction
+function bvh.GetInverse(direction)
+	return direction ~= 0 and 1 / direction or PARALLEL
+end
 
 function bvh.RayAABBIntersection(ray, bounds)
 	local tx1 = (bounds.min_x - ray.origin.x) * ray.inv_direction.x

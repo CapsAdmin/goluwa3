@@ -1,10 +1,12 @@
 -- boxes filed in the cells of a grid they touch, to find those along a ray or in a box while they come, go and move. a box that
 -- moves is taken out and filed again, which costs little, where a tree would have to be built anew
+local bvh = import("goluwa/spatial/bvh.lua")
 local box_grid = {}
 local Grid = {}
 Grid.__index = Grid
 local floor = math.floor
 local huge = math.huge
+local get_inverse = bvh.GetInverse
 -- a box over more cells than this goes to the next coarser level, and past the last one it is looked at by every ray
 local MAX_BOX_CELLS = 64
 local LEVEL_COUNT = 2
@@ -13,8 +15,6 @@ local LEVEL_SCALE = 8
 local MARGIN = 0.01
 local CELL_RANGE = 65535
 local KEY_STRIDE = 131072
--- stands in for the inverse of a direction of 0: endless times nothing would not be a number
-local PARALLEL = 1e30
 
 local function get_cell_key(x, y, z)
 	return ((x + CELL_RANGE) * KEY_STRIDE + y + CELL_RANGE) * KEY_STRIDE + z + CELL_RANGE
@@ -39,10 +39,6 @@ function box_grid.ExpandCellBounds(bounds, min_x, min_y, min_z, max_x, max_y, ma
 	bounds.high_x = math.max(bounds.high_x, max_x)
 	bounds.high_y = math.max(bounds.high_y, max_y)
 	bounds.high_z = math.max(bounds.high_z, max_z)
-end
-
-local function get_inverse(direction)
-	return direction ~= 0 and 1 / direction or PARALLEL
 end
 
 local function get_first_cell(position, size, low, high)

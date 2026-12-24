@@ -1,5 +1,5 @@
 local T = import("test/environment.lua")
-local bvh = import("goluwa/physics/bvh.lua")
+local bvh = import("goluwa/spatial/bvh.lua")
 
 local function make_items(count, seed)
 	local items = {}

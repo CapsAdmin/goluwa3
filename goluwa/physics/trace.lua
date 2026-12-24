@@ -2,7 +2,7 @@ local mesh_surface_contact = import("goluwa/physics/mesh_surface_contact.lua")
 local sweep_candidates = import("goluwa/physics/sweep_candidates.lua")
 local collider_index = import("goluwa/physics/collider_index.lua")
 local stats = import("goluwa/physics/stats.lua")
-local BVH = import("goluwa/physics/bvh.lua")
+local BVH = import("goluwa/spatial/bvh.lua")
 local AABB = import("goluwa/structs/aabb.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local trace = {}
@@ -11,15 +11,10 @@ local normalize_query_options = sweep_candidates.NormalizeOptions
 -- an endless ray still gets a length: shapes multiply by it
 local MAX_RAY_EXTENT = 1e6
 local MIN_DIRECTION_LENGTH = 0.00001
--- stands in for the inverse of a direction of 0: endless times nothing would not be a number
-local PARALLEL = 1e30
+local get_inverse = BVH.GetInverse
 local ray_aabb = AABB(0, 0, 0, 0, 0, 0)
 local ray_bodies = {}
 local ray_colliders = {}
-
-local function get_inverse(direction)
-	return direction ~= 0 and 1 / direction or PARALLEL
-end
 
 local function trace_collider(collider, query, limit)
 	stats:Count("traced_colliders")

@@ -1,5 +1,5 @@
 local AABB = import("goluwa/structs/aabb.lua")
-local BVH = import("goluwa/physics/bvh.lua")
+local BVH = import("goluwa/spatial/bvh.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local triangle_mesh = {}
 local TRIANGLE_BVH_THRESHOLD = 24
