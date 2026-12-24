@@ -36,6 +36,8 @@ local NO_DEFINITION = {}
 local NO_DRIVES = {}
 local AMBIENT = {"ambient"}
 local MELEE_STAND_SHARE = 0.8
+-- seconds a button is held for a move that goes on for as long as it is
+local CHANNEL_TIME = {0.8, 2}
 local MELEE_BUTTONS = {BUTTON.ATTACK1, BUTTON.ATTACK1, BUTTON.ATTACK2, BUTTON.RELOAD}
 local IDLE_MIN = 5
 local IDLE_MAX = 14
@@ -1250,9 +1252,17 @@ function META:NextCommand(dt)
 			)
 		then
 			self.next_fire = self.time + self.FireInterval * math.randomf(0.7, 1.3)
-			cmd.buttons = bit.bor(cmd.buttons, melee and MELEE_BUTTONS[math.random(#MELEE_BUTTONS)] or BUTTON.ATTACK1)
+			self.fire_button = melee and MELEE_BUTTONS[math.random(#MELEE_BUTTONS)] or BUTTON.ATTACK1
+			self.hold_until = self.time + math.randomf(CHANNEL_TIME[1], CHANNEL_TIME[2])
+			cmd.buttons = bit.bor(cmd.buttons, self.fire_button)
 			aim_yaw = aim_yaw + math.randomf(-self.AimError, self.AimError)
 			pitch = pitch + math.randomf(-self.AimError, self.AimError)
+		elseif fighting and not stunned and self.fire_button and self.time < self.hold_until then
+			local runner = self.Owner.move_runner
+
+			if runner and runner.move and runner.move.Channel then
+				cmd.buttons = bit.bor(cmd.buttons, self.fire_button)
+			end
 		end
 
 		local flat = math.cos(pitch)

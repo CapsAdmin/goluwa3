@@ -12,6 +12,12 @@ local blade_effects = import("lua/jrpg/blade_effects.lua")
 local blade_sounds = import("lua/jrpg/blade_sounds.lua")
 local sounds = import("lua/sounds.lua")
 local flight_sounds = import("lua/jrpg/flight_sounds.lua")
+local lances = import("goluwa/render3d/vfx/lances.lua")
+local sigils = import("goluwa/render3d/vfx/sigils.lua")
+local magic_stream = import("lua/jrpg/magic_stream.lua")
+local physics = import("goluwa/physics.lua")
+local bolts = import("goluwa/render3d/vfx/bolts.lua")
+local event = import("goluwa/event.lua")
 -- what a spell looks and sounds like in the head of a staff, when it is thrown and in the air. It is the clips the element has for
 -- blades: Trail is drawn behind whatever moves, Pierce leaves the staff with it, Blade burns around the head
 local magic_visuals = {}
@@ -242,6 +248,354 @@ do
 end
 
 do
+	local Beam = {}
+	Beam.__index = Beam
+	-- metres a second that its end leaves the staff at once it is let go
+	local TAIL = 55
+	-- emitters take one burst a frame, so every kind has a few to be in more places
+	local PLACES = 3
+	local MAX_RATE = 260
+	-- metres a second its particles are taken along
+	local CARRY = 9
+	-- it does nothing where it should end while it is still swinging over there
+	local NEAR = 0.6
+	local RISE, FALL = 8, 5
+	-- the circles it goes through as it leaves the staff: how far along, how large, how fast they open
+	local CIRCLES = {{0.22, 0.3, 5}, {0.5, 0.17, 3.5}}
+	local IMPACT_EVERY = 0.22
+	local IMPACT_STRENGTH = 0.5
+	local ORB = 0.13
+	local LUMEN = 22
+	local BOLT_EVERY = 0.035
+	local LINGER = 3
+	-- what let go of its staff and fades
+	local fading = {}
+
+	local function create_light(color)
+		local light = Entity.New{
+			Name = "magic_beam_light",
+			transform = {},
+			light_point = {
+				Range = 8,
+				OcclusionMap = false,
+				Lumen = 0,
+				Color = Color(color.r, color.g, color.b, 1),
+			},
+		}
+		light:SetTransient(true)
+		return light
+	end
+
+	local function is_level(entity)
+		return not entity.ragdoll_part and not entity.character_movement
+	end
+
+	local function scale_size(size, scale)
+		if type(size) == "number" then return size * scale end
+
+		return {size[1] * scale, size[2] * scale}
+	end
+
+	-- what a staff pours out: a shaft through two small circles in the air, and what it does where it ends
+	function magic_visuals.NewBeam(types)
+		local definition = damage_types.Get(types[1])
+		local color = damage_types.MixColor(types)
+		local self = setmetatable(
+			{
+				types = types,
+				definition = definition,
+				color = color,
+				time = 0,
+				level = 0,
+				reach = 0,
+				impact = 0,
+				bolt = 0,
+				turn = 1,
+				circles = {},
+			},
+			Beam
+		)
+		local config = table.shallow_copy(definition.Beam)
+		local last = definition.EndColor or color
+		config.Color = {color.r, color.g, color.b}
+		config.EndColor = {last.r, last.g, last.b}
+		self.lances = {{lance = lances.Acquire(config)}}
+
+		for _, wind in ipairs(config.Winds or {}) do
+			local thin = table.shallow_copy(config)
+			thin.Core = config.Core * wind.Core
+			thin.Brightness = (config.Brightness or 1) * 0.6
+			thin.Strands = 0
+			thin.Sheath = config.Sheath * 0.5
+			self.lances[#self.lances + 1] = {
+				lance = lances.Acquire(thin),
+				wind = {
+					Radius = wind.Radius,
+					Turns = wind.Turns,
+					phase = (wind.Phase or 0) * math.pi * 2,
+				},
+			}
+		end
+
+		self.stream = magic_stream.New(definition.Flight, {
+			Stiff = config.Stiff,
+			Damping = config.Damping,
+			Drift = config.Drift,
+			Wild = config.Wild,
+			Restless = config.Restless,
+		}, function(from, to)
+			local way = to - from
+			local length = way:GetLength()
+
+			if length < 0.01 then return 1 end
+
+			local hit = physics.RayCast(from, way / length, length, nil, is_level)
+			return hit and hit.distance / length or 1
+		end)
+		self.emitters = {}
+
+		for i, entry in ipairs(config.Emitters or {}) do
+			local places = {}
+
+			for j = 1, PLACES do
+				local properties = emitters.Get(entry[1])
+				properties.Rate = 0
+				properties.RatePerMeter = 0
+				properties.InheritVelocity = 0.35
+
+				if entry.Size then properties.Size = scale_size(properties.Size, entry.Size) end
+
+				places[j] = vfx.CreateEmitter("magic_beam_" .. entry[1], properties)
+			end
+
+			self.emitters[i] = {places = places, rate = entry[2], carry = 0}
+		end
+
+		for i = 1, #CIRCLES do
+			local figure = definition.Sigil
+			self.circles[i] = sigils.Acquire{
+				color = config.Color,
+				folds = figure[1],
+				step = figure[2],
+				twist = figure[3],
+				floating = true,
+			}
+		end
+
+		self.lights = {create_light(color), create_light(color)}
+		return self
+	end
+
+	-- out is the way it leaves the staff by, reach how much of its way it went so far (0 to 1), normal that of what it meets
+	function Beam:Update(dt, from, out, to, reach, normal)
+		self.time = self.time + dt
+		self.level = math.min(self.level + dt * RISE, 1)
+		self.reach = reach
+		self.tail = 0
+		self.from, self.out, self.to = from:Copy(), out:Copy(), to:Copy()
+
+		if not self.sound then self.sound = flight_sounds.New(self.types, from) end
+
+		self.sound:Update(dt, from)
+		self.stream:Update(dt, from, out, to)
+		self:Draw()
+		self:EmitAlong(dt)
+		self:StrikeAlong(dt)
+		local tip = self.stream:GetPosition(1)
+		local there = normal and reach >= 1 and (tip - to):GetLength() < NEAR
+		self.lights[2].light_point:SetLumen(there and LUMEN * self.definition.Light or 0)
+
+		if not there then
+			self:HideOrb()
+			return
+		end
+
+		self:UpdateOrb(dt, tip + normal * 0.05)
+		self.impact = self.impact - dt
+
+		-- it went over to something else
+		if self.met and (self.met - to):GetLength() > NEAR then self.impact = 0 end
+
+		self.met = to:Copy()
+
+		if self.impact <= 0 then
+			self.impact = IMPACT_EVERY
+			self.turn = self.turn % #self.types + 1
+			local way = self.stream:GetDirection(1)
+			local back = (normal * 0.7 + (way - normal * (2 * way:GetDot(normal))) * 0.5):GetNormalized()
+			effects.ShowImpact(to, normal, self.types[self.turn], IMPACT_STRENGTH, nil, back)
+		end
+	end
+
+	function Beam:GetRandomPlace()
+		return self.tail + (self.reach - self.tail) * math.random()
+	end
+
+	function Beam:EmitAlong(dt)
+		local stream = self.stream
+		local long = stream.distance * (self.reach - self.tail)
+
+		for _, emitter in ipairs(self.emitters) do
+			emitter.carry = emitter.carry + math.min(emitter.rate * long, MAX_RATE) * dt
+
+			for _, place in ipairs(emitter.places) do
+				local count = math.min(math.ceil(emitter.carry / PLACES), math.floor(emitter.carry))
+
+				if count > 0 then
+					emitter.carry = emitter.carry - count
+					local u = self:GetRandomPlace()
+					local way = stream:GetDirection(u)
+					place.particle_emitter_gpu:BurstAt(count, stream:GetPosition(u), way, way * CARRY)
+				end
+			end
+		end
+	end
+
+	-- arcs that jump from one place on it to another
+	function Beam:StrikeAlong(dt)
+		if not self.definition.Beam.Bolts then return end
+
+		self.bolt = self.bolt - dt
+
+		if self.bolt > 0 then return end
+
+		self.bolt = BOLT_EVERY
+		local stream = self.stream
+		local part = math.randomf(0.15, 0.4) * self.reach
+		local at = math.random() * (self.reach - part)
+		local from, to = stream:GetPosition(at), stream:GetPosition(at + part)
+		bolts.Strike(
+			from,
+			to,
+			{
+				Bow = stream:GetPosition(at + part * 0.5) - (from + to) * 0.5,
+				Branches = {1, 4},
+				Brightness = {0.5, 1},
+				Reach = 0.3,
+				Rough = 0.07,
+				Strokes = {1, 2},
+				Width = {0.002, 0.005},
+			}
+		)
+	end
+
+	function Beam:Draw()
+		local level, stream = self.level, self.stream
+		local last = lances.POINTS - 1
+
+		for _, entry in ipairs(self.lances) do
+			local lance = entry.lance
+
+			if lance then
+				lance.alpha = math.min(self.time * RISE, 1)
+
+				for i = 0, last do
+					local x, y, z = stream:Get(self.tail + (self.reach - self.tail) * i / last, entry.wind)
+					lance:SetPoint(i, x, y, z, self.tail * stream.distance)
+				end
+			end
+		end
+
+		for i, circle in ipairs(CIRCLES) do
+			local sigil = self.circles[i]
+
+			if sigil then
+				local u = math.min(circle[1] / stream.distance, 1)
+				local open = 1 - (1 - math.min(self.time * circle[3], 1)) ^ 3
+				sigil.position = stream:GetPosition(u)
+				sigil.normal = stream:GetDirection(u)
+				sigil.radius = circle[2] * (0.4 + 0.6 * open) * (1.35 - 0.35 * level)
+				sigil.reveal = open
+				sigil.charge = open
+				sigil.flare = 0.25
+				sigil.alpha = level * 0.55
+			end
+		end
+
+		self.lights[1].transform:SetPosition(stream:GetPosition(0.1))
+		self.lights[1].light_point:SetLumen(LUMEN * 0.6 * self.definition.Light * level)
+		self.lights[2].transform:SetPosition(stream:GetPosition(0.96))
+	end
+
+	function Beam:UpdateOrb(dt, position)
+		if not self.orb then
+			self.orb = clips.Play(
+				"jrpg_" .. get_clips(self.definition).Projectile,
+				{
+					position = position:Copy(),
+					ahead = position:Copy(),
+					color = self.definition.Color,
+					scale = ORB / ORB_SIZE,
+					size = 0,
+					fade = 1,
+				},
+				true
+			)
+		end
+
+		local p = self.orb.params
+		p.position:Set(position.x, position.y, position.z)
+		p.ahead:Set(position.x, position.y, position.z)
+		p.size = ORB * self.level * math.randomf(0.85, 1.15)
+		self.orb:Update(0, dt)
+	end
+
+	function Beam:HideOrb()
+		if not self.orb then return end
+
+		self.orb:Remove()
+		self.orb = nil
+	end
+
+	function Beam:Remove()
+		self:HideOrb()
+
+		if self.sound then self.sound:Stop() end
+
+		fading[#fading + 1] = self
+	end
+
+	event.AddListener("Update", "jrpg_fading_beams", function(dt)
+		for i = #fading, 1, -1 do
+			local self = fading[i]
+			self.level = math.max(self.level - dt * FALL, 0)
+
+			-- the rest of it flies on to where it went
+			if self.from then
+				self.stream:Update(dt, self.from, self.out, self.to)
+				self.tail = self.tail + dt * TAIL / self.stream.distance
+			end
+
+			if self.from and self.tail < self.reach then
+				self.lights[2].light_point:SetLumen(0)
+				self:Draw()
+				self:EmitAlong(dt)
+			else
+				table.remove(fading, i)
+
+				for _, entry in ipairs(self.lances) do
+					if entry.lance then entry.lance:Release() end
+				end
+
+				for _, emitter in ipairs(self.emitters) do
+					for _, place in ipairs(emitter.places) do
+						vfx.StopEmitter(place, LINGER)
+					end
+				end
+
+				for _, sigil in pairs(self.circles) do
+					sigil:Release()
+				end
+
+				for _, light in ipairs(self.lights) do
+					light:Remove()
+				end
+			end
+		end
+	end)
+end
+
+do
 	local Held = {}
 	Held.__index = Held
 	local SIZE = 0.055
@@ -318,6 +672,11 @@ do
 
 	function Held:WindUp(hand, time)
 		self:Sweep(hand:Copy(), hand, 0.32, 0.9, time, 0.1, math.random() * math.pi * 2, 0.45)
+		self.heat = HEAT_CAST
+	end
+
+	-- something still pours out of it
+	function Held:Burn()
 		self.heat = HEAT_CAST
 	end
 

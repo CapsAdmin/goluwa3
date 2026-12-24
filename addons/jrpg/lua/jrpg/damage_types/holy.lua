@@ -4,6 +4,22 @@ return {
 	Color = {1, 0.82, 0.55, 1},
 	EndColor = {1, 1, 0.9, 1},
 	Sigil = {12, 5, 0},
+	Beam = {
+		Core = 0.045,
+		Emitters = {{"holy_projectile", 60}},
+		Orbit = 2.4,
+		Rough = 0,
+		Sheath = 0.4,
+		Speed = 12,
+		Spin = 5,
+		Stiff = 6,
+		Strands = 4,
+		Twist = 2.5,
+		Winds = {
+			{Core = 0.25, Radius = 0.16, Turns = 0.25},
+			{Core = 0.25, Phase = 0.5, Radius = 0.16, Turns = 0.25},
+		},
+	},
 	Apply = {{HealAttacker = 0.25}},
 	Adjectives = {"angelic", "divine", "spiritual", "sublime", "celestial", "spirited"},
 	Clips = {

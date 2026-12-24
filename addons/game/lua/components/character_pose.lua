@@ -366,7 +366,11 @@ function META:GetActiveAction()
 	local anims = self.anims
 
 	for i = #anims, 1, -1 do
-		if anims[i].def.Kind == "action" and not anims[i].def.Passive and not anims[i].leaving then
+		if
+			anims[i].def.Kind == "action" and
+			not anims[i].def.Passive and
+			not anims[i].leaving
+		then
 			return anims[i].def.Name, anims[i].phase, anims[i].rewind ~= nil
 		end
 	end
@@ -700,9 +704,9 @@ function META:UpdateAnimations(dt)
 
 			if left == 0 then inst.dead = true end
 		elseif kind == "action" then
-			if self.LandHold and def.Land then
-				inst.time = math.min(inst.time, def.Land * inst.duration)
-			end
+			local held = self.LandHold and (def.Land or def.Channel)
+
+			if held then inst.time = math.min(inst.time, held * inst.duration) end
 
 			inst.phase = math.min(inst.time / inst.duration, 1)
 

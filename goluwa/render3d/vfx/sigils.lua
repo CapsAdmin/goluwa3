@@ -46,6 +46,8 @@ function sigils.Acquire(config)
 			dissolve = 0,
 			seed = math.random() * 100,
 			start = get_time(),
+			-- it hangs in the air on its plane instead of lying on what is there
+			floating = config.floating or false,
 		},
 		META
 	)
@@ -97,7 +99,10 @@ local draw_block = {
 			local slot = i - 1
 			local place, up, color = block.place[slot], block.up[slot], block.color[slot]
 			local figure, state = block.figure[slot], block.state[slot]
-			place[0], place[1], place[2], place[3] = sigil.position.x, sigil.position.y, sigil.position.z, sigil.radius
+			place[0], place[1], place[2], place[3] = sigil.position.x,
+			sigil.position.y,
+			sigil.position.z,
+			sigil.floating and -sigil.radius or sigil.radius
 			up[0], up[1], up[2], up[3] = sigil.normal.x, sigil.normal.y, sigil.normal.z, now - sigil.start
 			color[0], color[1], color[2], color[3] = sigil.color[1], sigil.color[2], sigil.color[3], sigil.alpha
 			figure[0], figure[1], figure[2], figure[3] = sigil.folds, sigil.step, sigil.twist, sigil.seed
@@ -372,6 +377,7 @@ function sigils.BuildPasses()
 						};
 						int corner = CORNERS[vertex_id];
 						float4 place = sigil_draw.place[instance_id];
+						place.w = abs(place.w);
 						float3x3 frame = sigil_frame(sigil_draw.up[instance_id].xyz);
 						float3 box = float3(float(corner & 1), float((corner >> 1) & 1), float((corner >> 2) & 1)) * 2.0 - 1.0;
 						float reach = SIGIL_REACH * place.w;
@@ -399,6 +405,8 @@ function sigils.BuildPasses()
 					void main() {
 						int slot = int(in_slot + 0.5);
 						float4 place = sigil_draw.place[slot];
+						bool floating = place.w < 0.0;
+						place.w = abs(place.w);
 						float4 up = sigil_draw.up[slot];
 						float4 color = sigil_draw.color[slot];
 						float4 figure = sigil_draw.figure[slot];
@@ -414,11 +422,21 @@ function sigils.BuildPasses()
 						float3 light = float3(0.0);
 						float shade = 0.0;
 						float3 white = lerp(color.rgb, float3(1.0), 0.45);
+
+						if (floating) {
+							float t = dot(place.xyz - eye, up.xyz) / (abs(dot(ray, up.xyz)) < 1e-4 ? 1e-4 : dot(ray, up.xyz));
+
+							if (t < 0.05 || t > far) discard;
+
+							far = t;
+							world = eye + ray * t;
+						}
+
 						float3 rel = world - place.xyz;
 						float3 local = float3(dot(rel, frame[0]), dot(rel, frame[1]), dot(rel, frame[2]));
 						float reach = SIGIL_REACH * place.w;
 
-						if (depth > 0.0 && abs(local.y) < reach && length(local.xz) < place.w * 1.12) {
+						if ((floating || depth > 0.0) && abs(local.y) < reach && length(local.xz) < place.w * 1.12) {
 							// the way the surface faces, from the closer neighbour on each axis so that edges stay edges
 							float2 texel = 1.0 / float2(texture_size(TEXTURE(sigil_draw.depth_tex), 0));
 							float3 x0 = world - sigil_world(uv - float2(texel.x, 0.0), sigil_depth(uv - float2(texel.x, 0.0)));
@@ -428,7 +446,7 @@ function sigils.BuildPasses()
 							float3 dx = dot(x0, x0) < dot(x1, x1) ? x0 : x1;
 							float3 dy = dot(y0, y0) < dot(y1, y1) ? y0 : y1;
 							float3 normal = normalize(cross(dx, dy) + 1e-9);
-							float facing = smoothstep(0.35, 0.65, abs(dot(normal, up.xyz)));
+							float facing = floating ? 1.0 : smoothstep(0.35, 0.65, abs(dot(normal, up.xyz)));
 							float on = facing * (1.0 - smoothstep(0.7, 1.0, abs(local.y) / reach));
 							float grazing = max(abs(dot(ray, up.xyz)), 0.08);
 							float px = far * 2.0 / (abs(sigil_draw.projection[1][1]) * sigil_draw.output_size.y) / sqrt(grazing) / place.w;
@@ -438,11 +456,11 @@ function sigils.BuildPasses()
 							drawn *= on * (state.w > 0.0 ? eaten : 1.0);
 							// the lines burn, what is between them keeps its color
 							light += white * drawn.x * (1.0 + state.z * 1.6) + color.rgb * (drawn.y * (1.0 + state.z) + drawn.z * (1.0 + state.z * 0.25));
-							shade = saturate(drawn.x * 0.5 + (1.0 - smoothstep(0.9, 1.05, length(p))) * 0.3 * state.x * on * (1.0 - state.w));
+							shade = saturate(drawn.x * 0.5 + (1.0 - smoothstep(0.9, 1.05, length(p))) * (floating ? 0.0 : 0.3) * state.x * on * (1.0 - state.w));
 						}
 
 						// a curtain of light that stands on the rim, seen through from both sides
-						{
+						if (!floating) {
 							float3 from = eye - place.xyz;
 							float2 o = float2(dot(from, frame[0]), dot(from, frame[2])) / place.w;
 							float2 d = float2(dot(ray, frame[0]), dot(ray, frame[2])) / place.w;

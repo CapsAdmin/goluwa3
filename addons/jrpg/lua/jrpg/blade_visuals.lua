@@ -253,6 +253,11 @@ function BladeVisuals:UpdateTrail(holder, swing)
 	params.position:Set(self.tip.x, self.tip.y, self.tip.z)
 end
 
+-- the way it points
+function BladeVisuals:GetAlong()
+	return (self.tip - self.base):GetNormalized()
+end
+
 function BladeVisuals:EndTrail()
 	self.trail:End(TRAIL_RELEASE)
 	self.trail = nil
@@ -339,6 +344,10 @@ function BladeVisuals:UpdateFocus(dt, holder, name, phase, rewinding, drawn)
 			end
 
 			self.next_cast = self.next_cast + 1
+		end
+
+		if move.Channel and self.next_cast > 1 and phase <= move.Channel then
+			focus:Burn()
 		end
 	end
 

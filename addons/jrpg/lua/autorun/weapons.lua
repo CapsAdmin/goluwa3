@@ -6,7 +6,7 @@ import("lua/jrpg/stagger.lua")
 local spells = import("lua/jrpg/spells.lua")
 weapons.AddRootComponent("item_highlight", {})
 
-for _, name in ipairs{"projectile", "strike", "nova"} do
+for _, name in ipairs{"projectile", "strike", "nova", "beam"} do
 	spells.Register(name, import("lua/jrpg/spells/" .. name .. ".lua"))
 end
 

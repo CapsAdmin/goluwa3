@@ -6,6 +6,7 @@ translucent_extras.list = {
 	import("goluwa/render3d/vfx/trails.lua"),
 	import("goluwa/render3d/vfx/blade_ribbons.lua"),
 	import("goluwa/render3d/vfx/sigils.lua"),
+	import("goluwa/render3d/vfx/lances.lua"),
 	import("goluwa/render3d/surfaces/condition_sheets.lua"),
 }
 translucent_extras.post_list = {particles}

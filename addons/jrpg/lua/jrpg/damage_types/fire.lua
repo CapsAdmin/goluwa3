@@ -4,6 +4,23 @@ return {
 	Color = {1, 0.49, 0.1, 1},
 	EndColor = {0.8, 0.12, 0.02, 1},
 	Sigil = {7, 3, 0.9},
+	Beam = {
+		Core = 0.04,
+		Emitters = {{"fire_projectile", 26, Size = 0.5}, {"fire_embers", 22}},
+		Grain = 0.8,
+		Rough = 0.03,
+		Sheath = 1.3,
+		Speed = 14,
+		Spin = 6,
+		Stiff = 5,
+		Strands = 2,
+		Twist = 4,
+		Wild = 1.2,
+		Winds = {
+			{Core = 0.35, Radius = 0.16, Turns = 0.3},
+			{Core = 0.3, Radius = 0.24, Turns = 0.22},
+		},
+	},
 	Apply = {{Remove = "frozen"}, {Add = "fire", Divisor = 100}},
 	Adjectives = {"hot", "molten", "burning", "flaming", "scorching"},
 	-- the clips it plays instead of those every element has

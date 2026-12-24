@@ -8,7 +8,7 @@ local PLAIN = {"generic"}
 -- how far a spell stays off a wall that the weapon reaches into
 local WALL_GAP = 0.2
 
--- def = {Mana, Damage, Range = how far it finds a target, Up, Down = the way it leaves the weapon if not forwards, Cast = function(cast)}
+-- def = {Mana, Drain = the mana a second it takes for as long as it is held, Damage, Range = how far it finds a target, Up, Down = the way it leaves the weapon if not forwards, Cast = function(cast)}
 function spells.Register(name, def)
 	assert(type(def.Cast) == "function", "spell " .. name .. " needs a Cast function")
 	def.Name = name
@@ -50,7 +50,7 @@ end
 
 -- on the authority, at a spell event of a move. The origin is where the event says the weapon is instead of where its
 -- model is, a server does not pose anyone
-function spells.Cast(event, caster, weapon, aim)
+function spells.Cast(event, caster, weapon, aim, move)
 	local spell = spells.Get(event.Spell)
 	local info = weapon.weapon
 	local side = info:GetEquipped() == "left" and -1 or 1
@@ -77,6 +77,7 @@ function spells.Cast(event, caster, weapon, aim)
 	return spell.Cast{
 		Spell = spell,
 		Caster = caster,
+		Move = move,
 		Weapon = weapon,
 		Origin = eye + offset,
 		Direction = forward,

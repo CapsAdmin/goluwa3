@@ -141,6 +141,9 @@ local schemas = {
 			{
 				Apply = {Template = {Add = "poison", Divisor = 100}},
 				Knockback = {Min = 0, Max = 20},
+				Beam = {
+					Description = "how the shaft of a beam spell looks, see lances.lua, and how it moves, see magic_stream.lua (Flight goes for it too). Winds = {{Core, Radius, Turns, Phase}} are thinner ones around it, Emitters = {{name, particles a second and metre, Size}}, Bolts strikes lightning along it",
+				},
 				Sigil = {Description = "the star in its magic circle: points, how many of them a line goes past, how far the middle is turned (radians)"},
 			}
 		),

@@ -4,6 +4,22 @@ return {
 	Color = {0.55, 1, 0.6, 1},
 	EndColor = {0.9, 1, 0.9, 1},
 	Sigil = {10, 3, 0.5},
+	Beam = {
+		Core = 0.03,
+		Emitters = {{"holy_projectile", 30}},
+		Orbit = 2.6,
+		Rough = 0.01,
+		Sheath = 0.4,
+		Speed = 8,
+		Spin = 4,
+		Stiff = 5,
+		Strands = 3,
+		Twist = 3,
+		Winds = {
+			{Core = 0.35, Radius = 0.18, Turns = 0.22},
+			{Core = 0.35, Phase = 0.5, Radius = 0.18, Turns = 0.22},
+		},
+	},
 	Apply = {
 		{Remove = "poison"},
 		{Remove = "decay"},

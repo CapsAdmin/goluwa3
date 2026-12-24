@@ -43,6 +43,8 @@ local HOLD_HEAVY = 0.3
 local MAX_COMMAND_GAP = 30
 local PULL_GAP = 1.4
 local PULL_TIME = 0.35
+-- the least mana a held spell goes on with
+local CHANNEL_MANA = 1
 local NO_MANA = Color(0.5, 0.6, 1, 1)
 local NO_STAMINA = Color(1, 0.8, 0.3, 1)
 
@@ -150,7 +152,28 @@ function META:Request(kind, cmd, authority, chained)
 	local move, combo = self:PickMove(kind, cmd, chained)
 	self.combo = combo or 0
 
-	if move then self:StartMove(move, authority) end
+	if move then
+		self.held_kind = kind
+		self:StartMove(move, authority)
+	end
+end
+
+-- whether the button of the move goes on being held, and whoever holds it can go on
+function META:IsHeld(cmd)
+	local holder = self:GetHolder()
+	local weapon = self.Owner.weapon
+	local rpg = holder.rpg
+
+	if rpg and not rpg:IsCheat() and rpg:GetMana() < CHANNEL_MANA then return false end
+
+	if holder.character_movement:IsRolling() then return false end
+
+	if self.held_kind == "light" then return weapon:IsPrimaryDown(cmd) end
+
+	if self.held_kind == "heavy" then return weapon:IsSecondaryDown(cmd) end
+
+	return usercmd.HasButton(cmd, BUTTON.ACTIVE) and
+		usercmd.HasButton(cmd, BUTTON.RELOAD)
 end
 
 function META:GetJumpKind(cmd)
@@ -441,7 +464,7 @@ function META:OnMoveEvent(move, event, f)
 	if event.Type == "hit" then
 		self:Hit(move, event, self:GetRunner():GetStrikeForward())
 	elseif event.Type == "spell" then
-		spells.Cast(event, self:GetHolder(), self.Owner, self.aim)
+		spells.Cast(event, self:GetHolder(), self.Owner, self.aim, move)
 	elseif event.Type == "latch" then
 		self:Latch(move, event)
 	else
@@ -532,6 +555,8 @@ function META:Step(dt, cmd, authority)
 	else
 		self.hold = 0
 	end
+
+	if runner.move.Channel and not self:IsHeld(cmd) then runner:ReleaseChannel() end
 
 	local state, move = runner:Step(dt, authority, self.queued)
 

@@ -4,6 +4,18 @@ return {
 	Color = {0.6, 0.82, 1, 1},
 	EndColor = {0.9, 0.97, 1, 1},
 	Sigil = {6, 2, 0},
+	Beam = {
+		Core = 0.028,
+		Emitters = {{"ice_dust_trail", 70}, {"ice_projectile", 12, Size = 0.55}},
+		Grain = 1.6,
+		Rough = 0,
+		Sheath = 0.5,
+		Speed = 20,
+		Spin = 3,
+		Stiff = 9,
+		Strands = 4,
+		Twist = 7,
+	},
 	Apply = {{Remove = "fire"}, {Add = "frozen", Divisor = 100}},
 	Adjectives = {"cold", "frozen", "freezing", "chilled", "iced", "arctic", "frosted"},
 	Clips = {

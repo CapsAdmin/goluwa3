@@ -41,6 +41,7 @@ function META:Begin(move, duration, listener, authority, target)
 	self.slow_ticks = 0
 	self.land_time = 0
 	self.land_drop = 0
+	self.released = false
 	self.wall_ticks = 0
 	self.flinching = pose:IsPlaying("flinch")
 	self.drive_speed = 0
@@ -49,6 +50,7 @@ function META:Begin(move, duration, listener, authority, target)
 	self.rewind_origin = owner_origin(self.Owner)
 	local frame = movesets.NewFrame(self.Owner, move, self.frame, target)
 	self.anchor:CopyFrom(frame.point)
+
 	-- a free move leaves the turning and the walking to the player
 	if not move.Free then pose:SetFocusOn(frame.target, frame.point) end
 
@@ -64,6 +66,19 @@ function META:Begin(move, duration, listener, authority, target)
 	end
 
 	return frame
+end
+
+-- a move with a Channel stays there until this is called
+function META:ReleaseChannel()
+	self.released = true
+end
+
+-- whether it may still be held: it did not get past its Channel and nobody let go
+function META:IsChanneling(move)
+	return self.move == move and
+		not self.released and
+		not self.rewind_time and
+		self.time <= move.Channel * self.duration
 end
 
 function META:IsRewinding()
@@ -236,7 +251,16 @@ do
 			f = move.Land
 		end
 
-		if pose:IsLandHold() ~= landing then pose:SetLandHold(landing) end
+		local channeling = move.Channel ~= nil and f >= move.Channel and not self.released
+
+		if channeling then
+			self.time = move.Channel * self.duration
+			f = move.Channel
+		end
+
+		if pose:IsLandHold() ~= (landing or channeling) then
+			pose:SetLandHold(landing or channeling)
+		end
 
 		if authority and movesets.IsLocking(move, f) then
 			local victim = movesets.GetVictim(pose)
@@ -303,7 +327,17 @@ do
 			end
 		end
 
-		if f >= (early_cancel and move.Cancel or 1) and not event and not landing then
+		if
+			f >= (
+				early_cancel and
+				move.Cancel or
+				1
+			)
+			and
+			not event and
+			not landing and
+			not channeling
+		then
 			self.move = nil
 			return "finished", move
 		end

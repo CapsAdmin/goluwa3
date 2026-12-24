@@ -4,6 +4,22 @@ return {
 	Color = {0.25, 0.55, 1, 1},
 	EndColor = {0.6, 0.85, 1, 1},
 	Sigil = {9, 3, -0.8},
+	Beam = {
+		Core = 0.042,
+		Emitters = {{"water_projectile", 34}, {"water_drops", 14}},
+		Grain = 0.7,
+		Rough = 0.02,
+		Sheath = 1,
+		Speed = 18,
+		Spin = 11,
+		Stiff = 4,
+		Strands = 4,
+		Twist = 3,
+		Winds = {
+			{Core = 0.4, Radius = 0.15, Turns = 0.35},
+			{Core = 0.4, Phase = 0.5, Radius = 0.15, Turns = 0.35},
+		},
+	},
 	Apply = {{Remove = "fire"}},
 	Adjectives = {"soggy", "doused", "soaked", "rainy", "misty", "wet"},
 	Clips = {

@@ -80,6 +80,8 @@ local MOVE_KEYS = {
 	Relative = true,
 	Dodge = true,
 	Land = true,
+	-- the phase it stays at for as long as its button is held
+	Channel = true,
 	Keys = true,
 	Events = true,
 	Shots = true,
@@ -119,7 +121,14 @@ local EVENT_TYPES = {
 	-- Spell is cast from From (right, up and forward from the eye in the frame of the aim) at what is aimed at, or at
 	-- the caster with a Target of self
 	spell = {
-		keys = {Spell = "string", Target = "string", Damage = "number", From = 3, Bow = 2, Swing = 2},
+		keys = {
+			Spell = "string",
+			Target = "string",
+			Damage = "number",
+			From = 3,
+			Bow = 2,
+			Swing = 2,
+		},
 		required = {"Spell"},
 	},
 	latch = {keys = {Range = "number"}, required = {"Range"}},
@@ -259,10 +268,7 @@ local function validate_move(move, poses, gestures, path)
 		move.Blend == nil or type(move.Blend) == "number" and move.Blend > 0,
 		path .. ".Blend must be a number above 0"
 	)
-	assert(
-		move.Free == nil or type(move.Free) == "boolean",
-		path .. ".Free must be a boolean"
-	)
+	assert(move.Free == nil or type(move.Free) == "boolean", path .. ".Free must be a boolean")
 	assert(
 		move.Hover == nil or type(move.Hover) == "boolean",
 		path .. ".Hover must be a boolean"
@@ -280,6 +286,13 @@ local function validate_move(move, poses, gestures, path)
 			move.Land >= 0 and
 			move.Land <= 1,
 		path .. ".Land must be a phase between 0 and 1"
+	)
+	assert(
+		move.Channel == nil or
+			type(move.Channel) == "number" and
+			move.Channel >= 0 and
+			move.Channel <= 1,
+		path .. ".Channel must be a phase between 0 and 1"
 	)
 	assert(move.Keys or move.Clips or move.Overlays, path .. " needs Keys, Clips or Overlays")
 	local previous = {}
@@ -826,6 +839,7 @@ do
 		"Relative",
 		"Dodge",
 		"Land",
+		"Channel",
 		"Clips",
 		"Overlays",
 		"Keys",
@@ -991,7 +1005,9 @@ end
 function movesets.NewFrame(holder, move, frame, target)
 	local center = actors.GetCenter(holder)
 	local forward = actors.GetForward(holder)
-	target = target or not move.Free and movesets.FindTarget(holder, center, forward, move.Reach)
+	target = target or
+		not move.Free and
+		movesets.FindTarget(holder, center, forward, move.Reach)
 	frame.target = target or nil
 	frame.start = center:Copy()
 	frame.forward = forward

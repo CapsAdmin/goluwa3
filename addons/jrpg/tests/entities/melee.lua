@@ -1432,3 +1432,78 @@ T.TestPhysics("a nova bursts around its caster wherever they went, and throws ba
 	T(find())["=="](nil)
 	T(near.health:GetHealth())["=="](left)
 end)
+
+T.TestPhysics("a beam pours for as long as its button is held and there is mana for it", function()
+	create_ground()
+
+	-- both do only what they are told
+	local function create(position)
+		return Entity.New{
+			ComponentSet = {
+				"transform",
+				"player_controller",
+				"character_movement",
+				"character_pose",
+				"weapon_holder",
+				"health",
+			},
+			transform = {Position = position},
+			player_controller = {Source = "queue"},
+			health = {Health = 1000, MaxHealth = 1000},
+		}
+	end
+
+	local caster = create(Vec3(0, 0.05, 0))
+	local victim = create(Vec3(0, 0.05, -5))
+	jrpg.SetEnabled(caster, true)
+	local holder = caster.weapon_holder
+	holder:FindWeapon("weapon_staff"):Remove()
+	local staff = holder:Give("weapon_staff", {rarity = "common", bonus = 0, names = {}})
+	holder:Equip(staff, "right")
+	run(0.3)
+	local number = 0
+	local rpg = caster.rpg
+
+	local function find()
+		for _, entity in ipairs(Entity.World:GetChildren()) do
+			if entity.magic_beam then return entity end
+		end
+	end
+
+	local function hold(seconds, buttons)
+		for i = 1, math.floor(seconds * 60 + 0.5) do
+			local cmd = command(caster, 0, buttons, i == 1 and buttons or 0)
+			number = number + 1
+			cmd.number = number
+			cmd.mode = "walk"
+			-- at the chest
+			cmd.aim:SetLookDirection(Vec3(0, -0.08, -1))
+			caster.player_controller:PushCommands{cmd}
+			local idle = command(victim, 0, 0)
+			idle.number = number
+			idle.mode = "walk"
+			victim.player_controller:PushCommands{idle}
+			run(1 / 60, {caster.character_pose})
+
+			if find() then find().magic_beam:OnUpdate(1 / 60) end
+		end
+	end
+
+	rpg:SetMana(100)
+	hold(1.5, BUTTON.RELOAD)
+	T(find() ~= nil)["=="](true)
+	T(caster.character_pose.Action)["=="]("staff_beam")
+	T(victim.health:GetHealth())["<"](980)
+	T(rpg:GetMana())["<"](85)
+	-- let go
+	hold(0.1, 0)
+	T(find())["=="](nil)
+	local left = victim.health:GetHealth()
+	hold(1, 0)
+	T(victim.health:GetHealth())["=="](left)
+	-- out of mana
+	rpg:SetMana(12)
+	hold(0.9, BUTTON.RELOAD)
+	T(find())["=="](nil)
+	T(rpg:GetMana())["<"](12)
+end)

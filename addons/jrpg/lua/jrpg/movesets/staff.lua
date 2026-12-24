@@ -3,6 +3,7 @@ return {
 	Heavy = "strike",
 	Crouch = "nova",
 	CrouchHeavy = "ward",
+	Special = "beam",
 	ComboWindow = 0.6,
 	Hold = "light",
 	Poses = {
@@ -47,6 +48,14 @@ return {
 			head = {0.3},
 			pelvis = {0, 0.02, -0.05, 0.15},
 			torso = 0.2,
+		},
+		-- the staff held up in front, leaning towards the target, the weight behind it
+		poured = {
+			aim = {0.12, 0},
+			hand = {0, 0.1, -0.2, -0.4, 0, 0.05},
+			head = {0.4},
+			pelvis = {0.02, -0.08, 0.02, 0.15},
+			torso = -0.1,
 		},
 		-- the staff thrown up out of the ground, the chest open
 		burst = {
@@ -95,6 +104,14 @@ return {
 		},
 	},
 	Gestures = {
+		beam = {
+			Duration = 1,
+			Keys = {
+				{0.26, "raised", ease = "out"},
+				{0.42, "poured", ease = "in"},
+				{0.62, "poured"},
+			},
+		},
 		nova = {
 			Duration = 1,
 			Keys = {
@@ -149,6 +166,19 @@ return {
 		},
 	},
 	Moves = {
+		beam = {
+			Duration = 1,
+			Stamina = 0,
+			Cancel = 0.8,
+			-- it pours for as long as the button is held
+			Channel = 0.5,
+			Free = true,
+			Blend = 0.22,
+			Overlays = {{0, 1, "beam", FadeIn = 0.2, FadeOut = 0.3}},
+			Events = {
+				{At = 0.4, Type = "spell", Spell = "beam", From = {0.15, 0.4, 0.7}},
+			},
+		},
 		nova = {
 			Duration = 1,
 			Stamina = 0,

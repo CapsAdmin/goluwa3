@@ -349,6 +349,8 @@ event.AddListener("HealthDamaged", "jrpg", function(entity, amount, max_health, 
 		knockback = math.max(knockback, damage_types.Get(name).Knockback or 0)
 	end
 
+	-- what hits many times a second pushes less every time
+	knockback = knockback * (info.KnockbackScale or 1)
 	local body = entity.rigid_body
 
 	if knockback > 0 and body and amount > 0 and attacker and attacker:IsValid() then
