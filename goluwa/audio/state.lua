@@ -55,6 +55,7 @@ local slot_t = ffi.typeof(
 		bool spatial;
 		bool draining;
 		bool underwater_filter;
+		bool failed;
 		uint32_t loop_start;
 		uint32_t start_serial;
 		uint32_t param_serial;
@@ -123,6 +124,7 @@ audio.mixer_state_t = ffi.typeof(
 		uint64_t mixed_frames;
 		uint32_t debug_worker_stage;
 		uint64_t debug_mix_callbacks;
+		uint32_t debug_mix_failures;
 		float debug_output_peak_left;
 		float debug_output_peak_right;
 		float debug_limiter_gain;

@@ -207,8 +207,13 @@ do
 
 		if is_ignored(entity_a, entity_b) then return end
 
-		local normal = impact.normal
 		local mass = get_reduced_mass(impact.body_a, impact.body_b)
+
+		-- the physics thread reports an impact a frame late, what struck may have been removed since. With nothing left that
+		-- can move the mass is infinite, and so would be how hard and how loud it strikes
+		if mass == math.huge then return end
+
+		local normal = impact.normal
 		local hit_a = impact.hit_a or stand_in_hit(entity_a, impact.position, normal * -1)
 		local hit_b = impact.hit_b or stand_in_hit(entity_b, impact.position, normal)
 		fire_side(entity_b, hit_a, hit_b, impact.speed, mass, get_sounding_size(entity_a, entity_b))

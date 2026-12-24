@@ -279,3 +279,42 @@ T.Test("a looping sound goes back to where its loop starts", function()
 	assert_close(slot.playback_pos, 70, 0.01)
 	audio.StopAll()
 end)
+
+T.Test("a sound that does not mix to finite numbers is stopped and the mixer goes on", function()
+	local mix = import("goluwa/audio/mix.lua")
+	audio.StopAll()
+	audio.listener_motion = {}
+	audio.SetListenerPosition(Vec3(0, 0, 0))
+	audio.UpdateListenerMotion(audio.clock())
+	audio.UpdateCueGroups()
+	local mixer = mix.CreateMixer(audio.state, 44100, 512)
+	local out = ffi.new("float[?]", 1024)
+
+	local function render(blocks)
+		local peak = 0
+
+		for _ = 1, blocks do
+			mix.MixOutputBuffer(mixer, out, 1024)
+
+			for i = 0, 1023 do
+				T(out[i] - out[i])["=="](0)
+				peak = math.max(peak, math.abs(out[i]))
+			end
+		end
+
+		return peak
+	end
+
+	local good = new_test_source(44100, 1, 44100)
+	good:Play()
+	T(render(10))[">"](0)
+	local bad = new_test_source(44100, 1, 44100)
+	bad:SetPosition(Vec3(1, 0, 0))
+	bad:SetVolume(math.huge)
+	bad:Play()
+	render(10)
+	T(good:IsPlaying())["=="](true)
+	T(bad:IsPlaying())["=="](false)
+	T(render(10))[">"](0)
+	audio.StopAll()
+end)

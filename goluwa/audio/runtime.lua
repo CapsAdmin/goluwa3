@@ -488,6 +488,20 @@ function module.Attach(audio)
 			local state = audio.state.slots[slot]
 
 			if not state.active then
+				if state.failed then
+					state.failed = false
+					llog(
+						"stopped ",
+						sound:GetName(),
+						", it does not mix to finite numbers: volume ",
+						sound:GetMixVolume(),
+						" pitch ",
+						sound:GetPitch(),
+						" position ",
+						sound:GetPosition()
+					)
+				end
+
 				sound:SetPlaybackPosition(state.playback_pos)
 
 				if sound.slot == slot then sound.slot = nil end

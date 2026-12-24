@@ -367,6 +367,7 @@ function module.Attach(audio)
 		state.spatial = self:IsSpatial()
 		state.underwater_filter = self:IsSpatial() or self:IsWorldSound()
 		state.draining = false
+		state.failed = false
 		state.start_serial = state.start_serial + 1
 	end
 

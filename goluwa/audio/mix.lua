@@ -1100,6 +1100,55 @@ local function hear_underwater(mixer, out, frames)
 	mixer.underwater = amount
 end
 
+local function is_finite(x)
+	return x - x == 0
+end
+
+local function is_voice_finite(slot, voice)
+	local sum = slot.volume + slot.pitch
+
+	if slot.spatial then
+		for i = 0, 11 do
+			sum = sum + voice.air_state[i]
+		end
+
+		for i = 0, MAX_TAPS * 2 - 1 do
+			sum = sum + voice.tap_gain[i]
+		end
+
+		for b = 0, BUS_COUNT - 1 do
+			sum = sum + voice.send[b]
+		end
+	end
+
+	return is_finite(sum)
+end
+
+-- a NaN or infinity never leaves the filters, reverbs and the limiter again, and it silences the whole system's sound when
+-- it reaches the device: the sounds it came from are stopped and everything else starts over from clean state
+local function recover(mixer)
+	local state = mixer.state
+	state.debug_mix_failures = state.debug_mix_failures + 1
+
+	for i = 0, SLOT_COUNT - 1 do
+		local slot = state.slots[i]
+
+		if (slot.active or slot.draining) and not is_voice_finite(slot, mixer.voices[i]) then
+			slot.failed = slot.active
+			slot.active = false
+			slot.draining = false
+		end
+	end
+
+	local frames_done, clock_offset, mixer_clock = mixer.frames_done, mixer.clock_offset, mixer.clock
+
+	for key, value in pairs(mix.CreateMixer(state, mixer.sample_rate, mixer.max_frames)) do
+		mixer[key] = value
+	end
+
+	mixer.frames_done, mixer.clock_offset, mixer.clock = frames_done, clock_offset, mixer_clock
+end
+
 local function mix_block(mixer, out, frames)
 	local state = mixer.state
 	local sample_rate = mixer.sample_rate
@@ -1280,6 +1329,12 @@ local function mix_block(mixer, out, frames)
 	for i = 0, frames * 2 - 1 do
 		out[i] = (out[i] + flat_out[i]) * master_volume
 		raw_energy = raw_energy + out[i] * out[i]
+	end
+
+	if not is_finite(raw_energy) then
+		recover(mixer)
+		ffi.fill(out, frames * 8)
+		raw_energy = 0
 	end
 
 	state.debug_raw_rms = math.sqrt(raw_energy / (frames * 2))

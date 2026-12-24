@@ -373,6 +373,10 @@ function spatial.ScintillationDepth(mu2, frequency, distance, speed)
 	local length = spatial.TURBULENCE_LENGTH
 	local k = 2 * math.pi * frequency / speed
 	local fresnel = 4 * distance / (k * length * length)
+
+	-- atan(x) / x is 1 here, but 0 / 0 for a sound right at the listener
+	if fresnel < 1e-4 then return 0 end
+
 	local variance = 0.5 * spatial.PhaseVariance(mu2, frequency, distance, speed) * (
 			1 - math.atan(fresnel) / fresnel
 		)

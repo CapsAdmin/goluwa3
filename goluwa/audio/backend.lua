@@ -61,6 +61,7 @@ function module.Attach(audio)
 			backend_mode = audio.backend_mode,
 			worker_stage = tonumber(audio.state.debug_worker_stage) or 0,
 			mix_callbacks = tonumber(audio.state.debug_mix_callbacks) or 0,
+			mix_failures = tonumber(audio.state.debug_mix_failures) or 0,
 			output_peak_left = tonumber(audio.state.debug_output_peak_left) or 0,
 			output_peak_right = tonumber(audio.state.debug_output_peak_right) or 0,
 			mix_seconds = tonumber(audio.state.debug_mix_seconds) or 0,
