@@ -49,7 +49,8 @@ function META:Begin(move, duration, listener, authority, target)
 	self.rewind_origin = owner_origin(self.Owner)
 	local frame = movesets.NewFrame(self.Owner, move, self.frame, target)
 	self.anchor:CopyFrom(frame.point)
-	pose:SetFocusOn(frame.target, frame.point)
+	-- a free move leaves the turning and the walking to the player
+	if not move.Free then pose:SetFocusOn(frame.target, frame.point) end
 
 	if frame.target then camera_modes.AttackTarget(self.Owner, frame.target) end
 
@@ -114,6 +115,36 @@ function META:GetStrikeForward()
 end
 
 do
+	local function drive(self, f, dt)
+		local move, frame, owner = self.move, self.frame, self.Owner
+		local _, height = movesets.SampleMotion(move, f, frame, self.anchor, self.drive)
+		local body = owner.rigid_body
+
+		if move.Vertical then
+			self.drive.y = body:GetPosition().y + frame.start.y + height - self.land_drop - actors.GetCenter(owner).y
+		else
+			self.drive.y = body:GetPosition().y
+		end
+
+		if move.Speed then
+			local position = body:GetOriginPosition()
+			local dx, dz = self.drive.x - position.x, self.drive.z - position.z
+			local length = math.sqrt(dx * dx + dz * dz)
+			local lead = move.Speed * dt * RUN_LEAD
+
+			if length > lead then
+				self.drive.x = position.x + dx / length * lead
+				self.drive.z = position.z + dz / length * lead
+			end
+		end
+
+		local position = body:GetPosition()
+		local dx, dz = self.drive.x - position.x, self.drive.z - position.z
+		self.drive_speed = math.sqrt(dx * dx + dz * dz) / dt
+		self.drive_x, self.drive_z = position.x, position.z
+		owner.character_movement:Drive(self.drive, move.Vertical)
+	end
+
 	local function step(self, dt, authority, early_cancel)
 		local move = self.move
 		local owner = self.Owner
@@ -228,32 +259,8 @@ do
 			)
 		end
 
-		local _, height = movesets.SampleMotion(move, f, frame, self.anchor, self.drive)
-		local body = owner.rigid_body
+		if not move.Free then drive(self, f, dt) end
 
-		if move.Vertical then
-			self.drive.y = body:GetPosition().y + frame.start.y + height - self.land_drop - actors.GetCenter(owner).y
-		else
-			self.drive.y = body:GetPosition().y
-		end
-
-		if move.Speed then
-			local position = body:GetOriginPosition()
-			local dx, dz = self.drive.x - position.x, self.drive.z - position.z
-			local length = math.sqrt(dx * dx + dz * dz)
-			local lead = move.Speed * dt * RUN_LEAD
-
-			if length > lead then
-				self.drive.x = position.x + dx / length * lead
-				self.drive.z = position.z + dz / length * lead
-			end
-		end
-
-		local position = body:GetPosition()
-		local dx, dz = self.drive.x - position.x, self.drive.z - position.z
-		self.drive_speed = math.sqrt(dx * dx + dz * dz) / dt
-		self.drive_x, self.drive_z = position.x, position.z
-		owner.character_movement:Drive(self.drive, move.Vertical)
 		local event = move.Events[self.next_event]
 
 		while event and f >= event.At and not (landing and event.At >= move.Land) do

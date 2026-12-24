@@ -25,6 +25,7 @@ end
 
 local SET_KEYS = {
 	ComboWindow = true,
+	Hold = true,
 	Combo = true,
 	Heavy = true,
 	Air = true,
@@ -87,7 +88,11 @@ local MOVE_KEYS = {
 	Locks = true,
 	Follow = true,
 	Rewind = true,
+	Free = true,
+	-- seconds that it takes to go over into another move that blends, instead of being cut off
+	Blend = true,
 }
+local HOLDS = {light = true, heavy = true}
 local GRIP_HANDS = {right = true, left = true}
 local GUARD_ENTER = 0.08
 local GUARD_EXIT = 0.15
@@ -110,6 +115,12 @@ local EVENT_TYPES = {
 	cast = {
 		keys = {Element = "string", Damage = "number"},
 		required = {"Element", "Damage"},
+	},
+	-- Spell is cast from From (right, up and forward from the eye in the frame of the aim) at what is aimed at, or at
+	-- the caster with a Target of self
+	spell = {
+		keys = {Spell = "string", Target = "string", Damage = "number", From = 3, Bow = 2, Swing = 2},
+		required = {"Spell"},
 	},
 	latch = {keys = {Range = "number"}, required = {"Range"}},
 	release = {
@@ -243,6 +254,14 @@ local function validate_move(move, poses, gestures, path)
 	assert(
 		move.GripHands == nil or GRIP_HANDS[move.GripHands],
 		path .. ".GripHands must be right or left"
+	)
+	assert(
+		move.Blend == nil or type(move.Blend) == "number" and move.Blend > 0,
+		path .. ".Blend must be a number above 0"
+	)
+	assert(
+		move.Free == nil or type(move.Free) == "boolean",
+		path .. ".Free must be a boolean"
 	)
 	assert(
 		move.Hover == nil or type(move.Hover) == "boolean",
@@ -525,6 +544,7 @@ function movesets.Validate(name, def)
 		assert(SET_KEYS[key], name .. " has an unknown field " .. tostring(key))
 	end
 
+	assert(def.Hold == nil or HOLDS[def.Hold], name .. ".Hold must be light or heavy")
 	local poses = setmetatable(def.Poses or {}, {__index = keyframes.Poses})
 	local gestures = def.Gestures or {}
 
@@ -669,6 +689,7 @@ function movesets.Register(name, def, path)
 	def.Gestures = nil
 	def.Name = name
 	def.ComboWindow = def.ComboWindow or 0.5
+	def.Hold = def.Hold or "heavy"
 	def.Combo = def.Combo or {}
 
 	for move_name, move in pairs(def.Moves) do
@@ -676,8 +697,9 @@ function movesets.Register(name, def, path)
 		move.Action = name .. "_" .. move_name
 		move.Group = move.Group or "melee"
 		move.PoseWeapon = move.PoseWeapon ~= false
-		move.Face = move.Face ~= false
-		move.Rewind = move.Rewind ~= false
+		-- the legs of a free move are the player's: it neither turns to a target nor moves to it
+		move.Face = move.Face ~= false and not move.Free
+		move.Rewind = move.Rewind ~= false and not move.Free
 		move.Stamina = move.Stamina or 10
 		move.Reach = move.Reach or 4
 		move.Approach = move.Approach or 0.5
@@ -693,6 +715,8 @@ function movesets.Register(name, def, path)
 				event.Cut = Vec3(unpack(event.Cut))
 
 				if event.Knock then event.Knock = Vec3(unpack(event.Knock)) end
+			elseif event.Type == "spell" then
+				event.Swing = event.Swing or {event.At - SWING_LEAD, event.At + SWING_TRAIL}
 			elseif event.Type == "release" then
 				event.Throw = Vec3(unpack(event.Throw))
 			end
@@ -776,6 +800,7 @@ do
 		"Special",
 		"Guard",
 		"ComboWindow",
+		"Hold",
 		"Poses",
 		"Gestures",
 		"Moves",
@@ -810,6 +835,8 @@ do
 		"Locks",
 		"Follow",
 		"Rewind",
+		"Free",
+		"Blend",
 		"Events",
 		"At",
 		"Type",
@@ -964,8 +991,8 @@ end
 function movesets.NewFrame(holder, move, frame, target)
 	local center = actors.GetCenter(holder)
 	local forward = actors.GetForward(holder)
-	target = target or movesets.FindTarget(holder, center, forward, move.Reach)
-	frame.target = target
+	target = target or not move.Free and movesets.FindTarget(holder, center, forward, move.Reach)
+	frame.target = target or nil
 	frame.start = center:Copy()
 	frame.forward = forward
 	return movesets.Anchor(

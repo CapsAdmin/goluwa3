@@ -367,8 +367,8 @@ function radial_wheel:Draw(items, count, scroll, selected, cx, cy, S, theme, acc
 end
 
 local function weapon_element_color(weapon)
-	if weapon.weapon:GetCategory() == "magic" and weapon.weapon_magic then
-		return damage_types.GetColor(weapon.weapon_magic.Element)
+	if weapon.weapon:GetCategory() == "magic" then
+		return damage_types.GetColor(weapon.weapon.Attributes[1] or "generic")
 	end
 end
 
@@ -545,7 +545,7 @@ local function draw_ring(holder, cx, cy, S, dt)
 	local accent = NEON
 
 	if active and active.weapon:GetCategory() == "magic" then
-		accent = damage_types.GetColor(active.weapon_magic and active.weapon_magic.Element or "generic")
+		accent = weapon_element_color(active)
 	end
 
 	ring_color.r = smooth("ring_r", accent.r, dt, 6)

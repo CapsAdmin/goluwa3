@@ -98,7 +98,7 @@ local VICTIM_BONES = {
 }
 
 T.Test("every moveset move is a registered action and its hits are in order", function()
-	for _, name in ipairs{"sword", "greatsword", "rapier", "reaper", "shovel"} do
+	for _, name in ipairs{"sword", "greatsword", "rapier", "reaper", "shovel", "staff"} do
 		local set = movesets.Get(name)
 		T(#set.Combo > 0)["=="](true)
 		T(set.Heavy ~= nil)["=="](true)
@@ -1285,4 +1285,48 @@ T.TestPhysics("a slam that hits nobody lands on the ground, and a wall in front 
 		rigid_body = {MotionType = "static", WorldGeometry = true, Shape = BoxShape.New(Vec3(1, 1, 1))},
 	}
 	T(slam())["=="](true)
+end)
+
+T.TestPhysics("a staff casts with its own elements and statuses while its holder walks on, and not without mana", function()
+	create_ground()
+	local caster = create_character(Vec3(0, 0.05, 0))
+	local victim = create_character(Vec3(0, 0.05, -8), 1000)
+	jrpg.SetEnabled(caster, true)
+	caster.rpg:SetCheat(false)
+	caster.rpg:SetMana(15)
+	caster.health:SetHealth(50)
+	local holder = caster.weapon_holder
+	holder:FindWeapon("weapon_staff"):Remove()
+	local staff = holder:Give("weapon_staff", {rarity = "common", bonus = 0, names = {"fire", "leech"}})
+	holder:Equip(staff, "right")
+	run(0.3)
+	local seen
+	local event = import("goluwa/event.lua")
+
+	event.AddListener("HealthDamaged", staff, function(entity, _, _, info)
+		if info.Type == "magic" and not seen then seen = info end
+	end)
+
+	local melee = staff.weapon_melee
+	melee:Request("light", command(caster, 1), true)
+	T(caster.character_pose.Action)["=="]("staff_sweep")
+	T(caster.rpg:GetMana() < 15)["=="](true)
+	T(caster.character_movement.drive)["=="](nil)
+
+	for _ = 1, 100 do
+		run(1 / 60, {caster.character_pose})
+
+		for _, entity in ipairs(Entity.World:GetChildren()) do
+			if entity.magic_projectile then entity.magic_projectile:OnUpdate(1 / 60) end
+		end
+	end
+
+	event.RemoveListener("HealthDamaged", staff)
+	T(seen ~= nil)["=="](true)
+	T(seen.Attributes[1])["=="]("fire")
+	T(seen.Weapon)["=="](staff)
+	T(victim.health:GetHealth() < 1000)["=="](true)
+	T(caster.health:GetHealth() > 50)["=="](true)
+	caster.rpg:SetMana(0)
+	T(melee:StartMove(movesets.Get("staff").Moves.sweep, true))["=="](false)
 end)

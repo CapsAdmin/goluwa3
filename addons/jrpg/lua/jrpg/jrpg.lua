@@ -33,13 +33,10 @@ jrpg.Loadout = {
 	"weapon_rapier",
 	"weapon_reaper",
 	"weapon_shovel",
+	"weapon_staff",
 	"weapon_shield",
 	"weapon_debug",
 }
-
-for _, name in ipairs(damage_types.Names) do
-	jrpg.Loadout[#jrpg.Loadout + 1] = "weapon_magic_" .. name
-end
 
 for _, name in ipairs{"health", "mana", "stamina"} do
 	jrpg.Loadout[#jrpg.Loadout + 1] = "weapon_potion_" .. name
@@ -59,11 +56,25 @@ function jrpg.IsLocalEnabled()
 	return Rpg.IsLocal()
 end
 
+-- the staff to start with has an element, a common roll would leave it without one
+local function get_staff_roll()
+	local names = {}
+
+	for _, name in ipairs(damage_types.Names) do
+		if name ~= "generic" then names[#names + 1] = name end
+	end
+
+	local name = table.random(names)
+	return {rarity = "common", bonus = 0, names = {name}}
+end
+
 function jrpg.GiveLoadout(entity)
 	local holder = entity.weapon_holder
 
 	for _, name in ipairs(jrpg.Loadout) do
-		if not holder:FindWeapon(name) then holder:Give(name) end
+		if not holder:FindWeapon(name) then
+			holder:Give(name, name == "weapon_staff" and get_staff_roll() or nil)
+		end
 	end
 
 	holder:Equip(holder:FindWeapon("weapon_sword"), "right")

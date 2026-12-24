@@ -34,7 +34,7 @@ function META:Initialize()
 	self:AddGlobalEvent("PhysicsUpdate")
 end
 
-function META.Cast(position, caster, direction, target, target_point, types, amount, hand)
+function META.Cast(position, caster, direction, target, target_point, types, amount, hand, weapon)
 	local projectile = Entity.New{
 		Name = "magic_projectile",
 		transform = {Position = position},
@@ -52,6 +52,7 @@ function META.Cast(position, caster, direction, target, target_point, types, amo
 		magic_projectile = {Types = types, Damage = amount},
 		network = SERVER and {} or nil,
 	}
+	projectile.magic_projectile.weapon = weapon
 	projectile.magic_projectile:Launch(caster, direction, target, target_point, hand)
 	return projectile
 end
@@ -124,6 +125,7 @@ function META:Explode(position, normal, victim, part)
 			{
 				Attacker = self.caster,
 				Inflictor = self.Owner,
+				Weapon = self.weapon,
 				Damage = self.Damage,
 				Type = "magic",
 				Attributes = types,

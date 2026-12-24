@@ -6,12 +6,13 @@ move_edit.EventDefaults = {
 	hit = {Cut = {0, 0, 1}},
 	strike = {Damage = 10, Range = 2},
 	cast = {Element = "fire", Damage = 10},
+	spell = {Spell = "projectile"},
 	latch = {Range = 2.5},
 	release = {Damage = 1, Inherit = 1, Throw = {0, 1, 2}},
 }
-move_edit.EventTypes = {"hit", "strike", "cast", "latch", "release"}
+move_edit.EventTypes = {"hit", "strike", "cast", "spell", "latch", "release"}
 move_edit.ClipEventTypes = {strike = true, cast = true}
-move_edit.WeaponEventTypes = {hit = true, latch = true, release = true}
+move_edit.WeaponEventTypes = {hit = true, spell = true, latch = true, release = true}
 
 function move_edit.GetEventTypes(move)
 	local used = {}

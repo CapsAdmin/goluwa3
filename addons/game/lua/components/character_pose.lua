@@ -226,7 +226,17 @@ function META:StartAction(name, duration, part, strength)
 
 	if inst.def.Group then
 		for i = #anims, 1, -1 do
-			if anims[i].def.Group == inst.def.Group then table.remove(anims, i) end
+			local other = anims[i]
+
+			if other.def.Group == inst.def.Group and not other.leaving then
+				-- what replaces it starts out from rest, so the two add up to a crossfade
+				if other.def.Blend and inst.def.Blend then
+					other.leaving = 0
+					other.leaving_from = other.weight
+				else
+					table.remove(anims, i)
+				end
+			end
 		end
 	end
 
@@ -356,7 +366,7 @@ function META:GetActiveAction()
 	local anims = self.anims
 
 	for i = #anims, 1, -1 do
-		if anims[i].def.Kind == "action" and not anims[i].def.Passive then
+		if anims[i].def.Kind == "action" and not anims[i].def.Passive and not anims[i].leaving then
 			return anims[i].def.Name, anims[i].phase, anims[i].rewind ~= nil
 		end
 	end
@@ -683,7 +693,13 @@ function META:UpdateAnimations(dt)
 			inst.duration = scrub.duration
 		end
 
-		if kind == "action" then
+		if inst.leaving then
+			inst.leaving = inst.leaving + dt
+			local left = math.max(1 - inst.leaving / def.Blend, 0)
+			inst.weight = inst.leaving_from * left * left * (3 - 2 * left)
+
+			if left == 0 then inst.dead = true end
+		elseif kind == "action" then
 			if self.LandHold and def.Land then
 				inst.time = math.min(inst.time, def.Land * inst.duration)
 			end

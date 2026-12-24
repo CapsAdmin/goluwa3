@@ -5,10 +5,10 @@ local scene = import("goluwa/entities/scene.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 import("addons/jrpg/lua/autorun/weapons.lua")
 
-T.Test("Magic weapons come back with their element after serializing", function()
-	local magic = weapons.Spawn("weapon_magic_ice", Vec3())
-	local copy = scene.Deserialize(scene.SerializeEntities({magic}), Entity.World)[1]
-	magic:Remove()
-	T(copy.weapon_magic:GetElement())["=="]("ice")
+T.Test("A staff comes back with its moveset after serializing", function()
+	local staff = weapons.Spawn("weapon_staff", Vec3())
+	local copy = scene.Deserialize(scene.SerializeEntities({staff}), Entity.World)[1]
+	staff:Remove()
+	T(copy.weapon_melee:GetMoveset())["=="]("staff")
 	copy:Remove()
 end)

@@ -18,6 +18,7 @@ local LEVELS = {
 	swing_rapier = 100,
 	swing_reaper = 101,
 	swing_shovel = 100,
+	cast = 98,
 	hit = 103,
 	hit_heavy = 104.5,
 	draw = 98,
@@ -210,6 +211,8 @@ local LAYERS = {
 		recording("woosh/1", {}),
 		{Texture = "air_rapier", Gain = -7},
 	},
+	-- a spell as it leaves the staff, it starts at its loudest
+	cast = {recording("magic/magic_cast", {})},
 	swing_sword = {
 		recording("woosh/6", {}),
 		{Texture = "air_sword", Gain = -7},

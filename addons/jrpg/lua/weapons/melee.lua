@@ -10,6 +10,7 @@ local slash = import("lua/jrpg/slash.lua")
 local movesets = import("lua/movesets.lua")
 local actors = import("lua/actors.lua")
 local grab = import("lua/grab.lua")
+local spells = import("lua/jrpg/spells.lua")
 local damage = import("lua/damage.lua")
 local effects = import("lua/jrpg/effects.lua")
 local BladeVisuals = effects.Visual and import("lua/jrpg/blade_visuals.lua")
@@ -23,6 +24,8 @@ META:GetSet("TrailColor", Color(0.25, 0.85, 1, 1))
 META:GetSet("TrailEndColor", Color(0.08, 0.2, 1, 1))
 META:GetSet("Sound", "sword")
 META:GetSet("EdgeCount", 1)
+-- it casts from its head: what it throws hovers there while it is drawn
+META:GetSet("Focus", false)
 META:GetSet("EffectSize", 1)
 META:GetSet("Guard", 0.6)
 META:GetSet("Parry", 0.18)
@@ -40,6 +43,7 @@ local HOLD_HEAVY = 0.3
 local MAX_COMMAND_GAP = 30
 local PULL_GAP = 1.4
 local PULL_TIME = 0.35
+local NO_MANA = Color(0.5, 0.6, 1, 1)
 local NO_STAMINA = Color(1, 0.8, 0.3, 1)
 
 function META:Initialize()
@@ -71,12 +75,22 @@ function META:StartMove(move, authority)
 	local rpg = holder.rpg
 
 	if rpg then
+		local mana = spells.GetMana(move)
+
+		if not rpg:IsCheat() and rpg:GetMana() < mana then
+			if authority then effects.Text(holder, "NO MANA", NO_MANA) end
+
+			return false
+		end
+
 		if not authority then
 			if not rpg:IsCheat() and rpg:GetStamina() < move.Stamina then return false end
 		elseif not rpg:DrainStamina(move.Stamina) then
 			effects.Text(holder, "NO STAMINA", NO_STAMINA)
 			return false
 		end
+
+		if authority then rpg:DrainMana(mana) end
 	end
 
 	local weapon = self.Owner.weapon
@@ -205,15 +219,22 @@ function META:UpdateGuard(cmd)
 	if up ~= self.guarding then self:SetGuarding(up) end
 end
 
+-- pulling back is for the guard, where there is one
+function META:WantsHeavy(cmd)
+	return not self.guarding and
+		(
+			cmd.forward >= -STICK or
+			not movesets.Get(self.Moveset).Guard
+		)
+end
+
 function META:OnWeaponPrimary(cmd)
 	self:Request("light", cmd, true)
 	return false
 end
 
 function META:OnWeaponSecondary(cmd)
-	if not self.guarding and cmd.forward >= -STICK then
-		self:Request("heavy", cmd, true)
-	end
+	if self:WantsHeavy(cmd) then self:Request("heavy", cmd, true) end
 
 	return false
 end
@@ -224,9 +245,7 @@ function META:OnWeaponPredictPrimary(cmd)
 end
 
 function META:OnWeaponPredictSecondary(cmd)
-	if not self.guarding and cmd.forward >= -STICK then
-		self:Request("heavy", cmd, false)
-	end
+	if self:WantsHeavy(cmd) then self:Request("heavy", cmd, false) end
 
 	return false
 end
@@ -421,6 +440,8 @@ end
 function META:OnMoveEvent(move, event, f)
 	if event.Type == "hit" then
 		self:Hit(move, event, self:GetRunner():GetStrikeForward())
+	elseif event.Type == "spell" then
+		spells.Cast(event, self:GetHolder(), self.Owner, self.aim)
 	elseif event.Type == "latch" then
 		self:Latch(move, event)
 	else
@@ -463,6 +484,7 @@ end
 function META:Step(dt, cmd, authority)
 	local ticks = cmd.number - self.last_number
 	self.last_number = cmd.number
+	self.aim = cmd.aim
 
 	if ticks < 0 or ticks > MAX_COMMAND_GAP then ticks = 1 end
 
@@ -503,8 +525,9 @@ function META:Step(dt, cmd, authority)
 		self.hold = self.hold + dt
 
 		if self.hold >= HOLD_HEAVY and not self.queued then
-			self.queued = "heavy"
-			self.hold = -math.huge
+			self.queued = movesets.Get(self.Moveset).Hold
+			-- a held button goes through the combo, but only once to the heavy attack
+			self.hold = self.queued == "heavy" and -math.huge or 0
 		end
 	else
 		self.hold = 0

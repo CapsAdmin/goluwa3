@@ -309,9 +309,10 @@ event.AddListener("ModifyDamage", "jrpg_weapon_stats", function(victim, info)
 	if info.WeaponStatus or info.Status then return end
 
 	local attacker = info.Attacker
-	local inflictor = info.Inflictor
+	-- what a weapon throws is its own inflictor and says which weapon it came from
+	local inflictor = info.Weapon or info.Inflictor
 
-	if attacker and inflictor and inflictor.weapon then
+	if attacker and inflictor and inflictor:IsValid() and inflictor.weapon then
 		call_statuses(inflictor.weapon, "OnDamage", attacker, victim, info)
 	end
 

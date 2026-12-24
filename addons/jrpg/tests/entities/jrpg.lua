@@ -180,7 +180,7 @@ T.TestPhysics("rpg mode raises the stats, gives the loadout and puts everything 
 	T(entity.rpg:GetMana())["=="](entity.rpg:GetMaxMana())
 	T(entity.weapon_holder:GetWeapon("right"):GetName())["=="]("weapon_sword")
 	T(entity.weapon_holder:GetWeapon("left"):GetName())["=="]("weapon_shield")
-	T(entity.weapon_holder:FindWeapon("weapon_magic_fire") ~= nil)["=="](true)
+	T(#entity.weapon_holder:FindWeapon("weapon_staff").weapon.Attributes)["=="](1)
 	jrpg.SetEnabled(entity, false)
 	T(entity.rpg)["=="](nil)
 	T(entity.health:GetMaxHealth())["=="](100)

@@ -1,19 +1,23 @@
 local weapons = import("lua/weapons.lua")
 local keyframes = import("lua/keyframes.lua")
 local movesets = import("lua/movesets.lua")
-local damage_types = import("lua/jrpg/damage_types.lua")
 weapons.Roller = import("lua/jrpg/weapon_stats.lua")
 import("lua/jrpg/stagger.lua")
-import("lua/jrpg/cast_gestures.lua")
+local spells = import("lua/jrpg/spells.lua")
 weapons.AddRootComponent("item_highlight", {})
+
+for _, name in ipairs{"projectile"} do
+	spells.Register(name, import("lua/jrpg/spells/" .. name .. ".lua"))
+end
+
 keyframes.AddPoses(import("lua/jrpg/movesets/poses.lua"))
 
-for _, name in ipairs{"sword", "greatsword", "rapier", "reaper", "shovel"} do
+for _, name in ipairs{"sword", "greatsword", "rapier", "reaper", "shovel", "staff"} do
 	local path = "lua/jrpg/movesets/" .. name .. ".lua"
 	movesets.Register(name, import(path), path)
 end
 
-for _, name in ipairs{"sword", "greatsword", "rapier", "reaper", "shovel", "shield", "debug"} do
+for _, name in ipairs{"sword", "greatsword", "rapier", "reaper", "shovel", "staff", "shield", "debug"} do
 	local definition = import("lua/weapons/" .. name .. ".lua")
 	weapons.Register(
 		"weapon_" .. name,
@@ -21,22 +25,6 @@ for _, name in ipairs{"sword", "greatsword", "rapier", "reaper", "shovel", "shie
 		definition.Nodes,
 		definition.Source,
 		definition.ScriptValues
-	)
-end
-
-local magic = import("lua/weapons/magic.lua")
-
-for i, name in ipairs(damage_types.Names) do
-	local definition = damage_types.Get(name)
-	local values = table.shallow_copy(magic.Values)
-	values.Slot = magic.Values.Slot + i - 1
-	values.DisplayName = definition.DisplayName
-	weapons.Register(
-		"weapon_magic_" .. name,
-		values,
-		magic.CreateNodes(definition.Color),
-		magic.Source,
-		{Element = name}
 	)
 end
 

@@ -11,6 +11,7 @@ local damage_types = import("lua/jrpg/damage_types.lua")
 local blade = import("lua/weapons/blade.lua")
 local blade_effects = import("lua/jrpg/blade_effects.lua")
 local blade_sounds = import("lua/jrpg/blade_sounds.lua")
+local magic_visuals = import("lua/jrpg/magic_visuals.lua")
 -- what a melee weapon looks and sounds like while it is held, sheathed and swung: the glow of its energy, the ribbon behind
 -- the blade, the side of the blade that leads and the effects its moves ask for
 local BladeVisuals = {}
@@ -48,6 +49,7 @@ function BladeVisuals.New(script)
 			look = {Size = script.EffectSize, Volume = 1, Pitch = script.SwingPitch ^ 0.35},
 			base = Vec3(),
 			tip = Vec3(),
+			head = Vec3(),
 			center = Vec3(),
 			last_tip = Vec3(),
 			last_cut = Vec3(),
@@ -95,6 +97,13 @@ function BladeVisuals:UpdateColor()
 
 	local energy = script.Owner.prefab:GetNode("blade_energy")
 
+	if script.Focus then
+		if self.focus then self.focus:Remove() end
+
+		self.focus = magic_visuals.NewHeld(attributes[1] or "generic")
+		self.element_clip = nil
+	end
+
 	if #attributes > 0 then
 		prefab.Suppress()
 		energy.model:SetMaterialConfig(blade.GetEnergyMaterial(look.Color))
@@ -127,7 +136,7 @@ function BladeVisuals:UpdateEdge(dt, moving)
 	velocity:Set((tip.x - last.x) / dt, (tip.y - last.y) / dt, (tip.z - last.z) / dt)
 	last:Set(tip.x, tip.y, tip.z)
 
-	if not moving and self.roll == 0 then return end
+	if self.script.EdgeCount == 0 or not moving and self.roll == 0 then return end
 
 	local target, rate = 0, EDGE_RETURN_RATE
 	local instance = self.script.Owner.prefab
@@ -195,7 +204,8 @@ function BladeVisuals:UpdateTrail(holder, swing)
 	if swing ~= self.swing then
 		if self.trail then self:EndTrail() end
 
-		if swing then
+		-- a staff is silent until the spell leaves it
+		if swing and not self.focus then
 			blade_sounds.Play(
 				"swing_" .. self.script.Sound,
 				self.tip,
@@ -280,6 +290,51 @@ function BladeVisuals:EndElement()
 	self.element = nil
 end
 
+-- the spell that hovers in the head of a staff, winds up as a move begins and leaves with what the move casts
+function BladeVisuals:UpdateFocus(dt, holder, name, phase, rewinding, drawn)
+	local focus = self.focus
+
+	if not focus then return end
+
+	local head = self.head
+	head:Set(
+		(self.base.x + self.tip.x) / 2,
+		(self.base.y + self.tip.y) / 2,
+		(self.base.z + self.tip.z) / 2
+	)
+
+	if drawn and not self.focused then focus:Wield(holder, head) end
+
+	self.focused = drawn
+	local move = drawn and name and not rewinding and movesets.GetMove(name)
+
+	if not move then
+		self.cast = nil
+	else
+		if self.cast ~= move or phase < self.cast_phase then
+			self.cast = move
+			self.next_cast = 1
+			local first = movesets.GetEvent(move, "spell")
+
+			if first and phase < first.At then
+				focus:WindUp(head, (first.At - phase) * move.Duration / self.script.Owner.weapon.RateMultiplier)
+			end
+		end
+
+		self.cast_phase = phase
+
+		while move.Events[self.next_cast] and phase >= move.Events[self.next_cast].At do
+			if move.Events[self.next_cast].Type == "spell" then
+				focus:Release(holder, head, holder.character_pose.aim:GetForward())
+			end
+
+			self.next_cast = self.next_cast + 1
+		end
+	end
+
+	focus:Update(dt, head, drawn)
+end
+
 function BladeVisuals:UpdateWater(holder, swing)
 	if not swing then
 		self.cutting = false
@@ -332,7 +387,8 @@ function BladeVisuals:Update(dt, holder, name, phase, rewinding)
 
 	if drawn and self.drawn == false then
 		self.glow = GLOW_CHARGE
-		blade_effects.Draw(self.look, holder, self.base, self.tip)
+
+		if not self.focus then blade_effects.Draw(self.look, holder, self.base, self.tip) end
 	end
 
 	self.drawn = drawn
@@ -340,6 +396,7 @@ function BladeVisuals:Update(dt, holder, name, phase, rewinding)
 	self:UpdateEffects(holder, name, phase, rewinding)
 	self:UpdateTrail(holder, swing)
 	self:UpdateWater(holder, swing)
+	self:UpdateFocus(dt, holder, name, phase, rewinding, drawn)
 	self:UpdateElement(
 		dt,
 		drawn and (self.charge and HEAT_CHARGE or name and HEAT_MOVE or HEAT_IDLE) or nil,
@@ -365,6 +422,8 @@ function BladeVisuals:Remove()
 	self:EndElement()
 
 	if self.charge then self.charge:Stop() end
+
+	if self.focus then self.focus:Remove() end
 end
 
 return BladeVisuals
