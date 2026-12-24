@@ -72,10 +72,10 @@ end
 
 function META:OnRemove()
 	local owner = self.Owner
+	local health, movement = owner.health, owner.character_movement
 
-	if network.HasAuthority() and self.restore and owner:IsValid() then
-		local health = owner.health
-		local movement = owner.character_movement
+	-- they are gone already when the whole entity is removed
+	if network.HasAuthority() and self.restore and health and movement then
 		health:SetMaxHealth(self.restore.max_health)
 		health:SetHealth(math.min(health:GetHealth(), health:GetMaxHealth()))
 		movement:SetJumpSpeed(self.restore.jump_speed)

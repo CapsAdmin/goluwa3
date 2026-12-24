@@ -1,0 +1,261 @@
+local usercmd = import("goluwa/network/usercmd.lua")
+local movesets = import("lua/movesets.lua")
+local actors = import("lua/actors.lua")
+local spells = import("lua/jrpg/spells.lua")
+local MoveRunner = import("lua/components/move_runner.lua")
+local BUTTON = usercmd.BUTTON
+-- How an npc fights with a blade: it sees a swing come, takes a moment to react and guards if it is of that mind,
+-- hits back into an opening, and steps away to breathe once it is spent. Everyone decides for themselves and there is
+-- no parry in here, a guard that happens to go up late enough is one
+local duelist = {}
+-- what each npc is given at random the first time it fights
+duelist.Traits = {
+	-- the share of the swings it sees that it guards against
+	Caution = {0.25, 0.9},
+	-- seconds from the start of a swing until the guard is up
+	Reaction = {0.16, 0.38},
+	-- how often the guard is up while it waits to attack
+	Wary = {0, 0.5},
+	-- the share of its stamina below which it backs off, and the one it comes back with
+	Tired = {0.08, 0.3},
+	Rested = {0.5, 0.9},
+}
+duelist.Buttons = {
+	light = BUTTON.ATTACK1,
+	heavy = BUTTON.ATTACK3,
+	special = BUTTON.RELOAD,
+}
+-- how likely each attack is by what the target does
+duelist.Choices = {
+	open = {light = 2, heavy = 1, special = 1},
+	guarding = {light = 1, heavy = 3, special = 1},
+	stunned = {light = 1, heavy = 3, special = 2},
+}
+local THREAT_MARGIN = 0.8
+local LINGER = {0.08, 0.3}
+local JITTER = {0.8, 1.3}
+local STAY_GUARDED = 0.9
+local BREATHING_ROOM = 1.6
+local LAST_STAMINA = 12
+local ORDER = {"light", "heavy", "special"}
+local weights = {}
+
+local function random(range)
+	return math.randomf(range[1], range[2])
+end
+
+function duelist.RollTraits()
+	local traits = {}
+
+	for name, range in pairs(duelist.Traits) do
+		traits[name] = random(range)
+	end
+
+	return traits
+end
+
+-- a guard costs stamina, so whoever fights with one needs some. The health of an npc stays that of its kind
+function duelist.Enable(entity)
+	local health = entity.health
+	local current, max = health:GetHealth(), health:GetMaxHealth()
+	entity:AddComponent("rpg")
+	entity.rpg.npc = true
+	health:SetMaxHealth(max)
+	health:SetHealth(current)
+end
+
+-- seconds until the last hit of a swing, nil when nothing more comes of it
+local function get_last_hit(runner)
+	local events = runner.move.Events
+
+	for i = #events, runner.next_event, -1 do
+		if events[i].Type == "hit" then
+			return events[i].At * runner.duration - runner.time
+		end
+	end
+end
+
+local function get_range(entity)
+	local weapon = entity.weapon_holder and entity.weapon_holder:GetWeapon("right")
+	return weapon and weapon.weapon_melee and weapon.weapon_melee.Range or 1.7
+end
+
+local function is_stunned(entity)
+	return entity.rpg and entity.rpg:IsStunned() or entity.character_pose:IsStunned()
+end
+
+local function get_kind_move(set, kind)
+	if kind == "light" then return set.Combo[1] end
+
+	return kind == "heavy" and set.Heavy or set.Special
+end
+
+local function can_pay(rpg, move)
+	return move ~= nil and rpg:GetMana() >= spells.GetMana(move)
+end
+
+local function choose(ai, target, melee)
+	local set = movesets.Get(melee.Moveset)
+	local state = is_stunned(target) and
+		"stunned" or
+		target.character_pose:IsBlocking() and
+		"guarding" or
+		"open"
+	local total = 0
+
+	for i, kind in ipairs(ORDER) do
+		weights[i] = can_pay(ai.Owner.rpg, get_kind_move(set, kind)) and
+			duelist.Choices[state][kind] or
+			0
+		total = total + weights[i]
+	end
+
+	if total == 0 then return end
+
+	local pick = math.random() * total
+
+	for i, kind in ipairs(ORDER) do
+		pick = pick - weights[i]
+
+		if pick < 0 then return duelist.Buttons[kind] end
+	end
+end
+
+-- looks at every swing in reach of the npc and makes up its mind about each of them once. How long the guard should
+-- be up is extended by those it guards against
+local function watch(ai, mind)
+	local owner = ai.Owner
+	local center = actors.GetCenter(owner)
+	local rpg = owner.rpg
+	local guarding = owner.character_pose:IsBlocking()
+
+	for _, runner in ipairs(MoveRunner.Instances) do
+		local other = runner.Owner
+
+		if other ~= owner and runner.move and not runner:IsRewinding() then
+			local left = get_last_hit(runner)
+
+			if left and (runner.frame.target == owner or ai:IsHostileTo(other)) then
+				local offset = actors.GetCenter(other) - center
+
+				if
+					offset:GetLength() < get_range(other) + (
+						runner.move.Approach or
+						0
+					) + THREAT_MARGIN
+				then
+					local seen = mind.seen[runner]
+
+					-- the runner has a new origin for every move it begins
+					if not seen or seen.swing ~= runner.rewind_origin then
+						local nerve = rpg:GetStamina() < LAST_STAMINA and
+							0 or
+							guarding and
+							math.max(STAY_GUARDED, mind.Caution)
+							or
+							mind.Caution
+						seen = {
+							swing = runner.rewind_origin,
+							guards = math.random() < nerve,
+							at = ai.time + mind.Reaction * random(JITTER),
+							linger = random(LINGER),
+						}
+						mind.seen[runner] = seen
+					end
+
+					if seen.guards then
+						mind.guard_from = math.min(mind.guard_from or math.huge, seen.at)
+						mind.guard_until = math.max(mind.guard_until, ai.time + left + seen.linger)
+					end
+				end
+			end
+		end
+	end
+end
+
+-- what an npc with a blade is up to, called every tick it is able to do something. `Button` is what it would attack
+-- with, `Guard` the button to hold, `Wait` keeps it from attacking and `Move` is "back" or "stay" where it does not
+-- just close in
+function duelist.Plan(ai, target, melee, reach)
+	local owner = ai.Owner
+
+	if not owner.rpg then duelist.Enable(owner) end
+
+	local mind = ai.duel
+
+	if not mind then
+		mind = duelist.RollTraits()
+		mind.seen = table.weak("k")
+		mind.guard_until = 0
+		mind.intent = {}
+		ai.duel = mind
+	end
+
+	local intent, rpg = mind.intent, owner.rpg
+	local time = ai.time
+	local shield = owner.weapon_holder:GetWeapon("left")
+	local guard = shield and
+		shield.weapon:IsShield() and
+		shield.weapon.PrimaryButton or
+		melee:CanGuard() and
+		owner.weapon_holder:GetWeapon("right").weapon.SecondaryButton or
+		nil
+	intent.Guard, intent.Move, intent.Wait = nil, nil, false
+	local attacking = owner.move_runner ~= nil and owner.move_runner:IsPlaying()
+	local stamina = rpg:GetStamina() / rpg:GetMaxStamina()
+	local helpless = is_stunned(target)
+	mind.tired = not helpless and stamina < (mind.tired and mind.Rested or mind.Tired)
+
+	if attacking then
+		mind.attacked = true
+	elseif mind.attacked then
+		mind.attacked = false
+		mind.wary = math.random() < mind.Wary
+	end
+
+	watch(ai, mind)
+
+	if time >= mind.guard_until then mind.guard_from = nil end
+
+	local threatened = mind.guard_from ~= nil and time >= mind.guard_from
+	local runner = target.move_runner
+
+	-- somebody who is stunned or was thrown back by the guard is hit before they are ready again
+	if helpless or runner and runner:IsRewinding() then
+		ai.next_fire = math.min(ai.next_fire, time + mind.Reaction)
+		threatened = false
+	end
+
+	if mind.tired then
+		intent.Wait = true
+		intent.Move = reach < get_range(target) + BREATHING_ROOM and "back" or "stay"
+	elseif threatened then
+		intent.Wait = true
+	end
+
+	local ready = not intent.Wait and time >= ai.next_fire and reach <= melee.Range
+
+	if ready and (not mind.choice or mind.choice_for ~= ai.next_fire) then
+		mind.choice, mind.choice_for = choose(ai, target, melee), ai.next_fire
+	end
+
+	intent.Button = mind.choice
+
+	if ready and not mind.choice then intent.Wait = true end
+
+	if guard and not attacking and not ready then
+		local waiting = mind.wary and
+			not mind.tired and
+			not helpless and
+			reach < get_range(target) + THREAT_MARGIN
+
+		if threatened or waiting then intent.Guard = guard end
+	end
+
+	-- the guard has to come down before a swing can begin
+	if ready and owner.character_pose:IsBlocking() then intent.Wait = true end
+
+	return intent
+end
+
+return duelist

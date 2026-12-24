@@ -120,6 +120,14 @@ function META:Cancel()
 	if pose and pose:IsLandHold() then pose:SetLandHold(false) end
 end
 
+-- something else took hold of the body
+function META:Interrupt()
+	local listener = self.listener
+	self:Cancel()
+
+	if listener and listener:IsValid() then listener:OnMoveInterrupted() end
+end
+
 function META:GetStrikeForward()
 	local owner = self.Owner
 	local forward = movesets.GetFocus(self.frame) - actors.GetCenter(owner)
@@ -171,18 +179,14 @@ do
 		end
 
 		if pose:IsStunned() then
-			local listener = self.listener
-			self:Cancel()
-			listener:OnMoveInterrupted()
+			self:Interrupt()
 			return "interrupted"
 		end
 
 		local flinching = pose:IsPlaying("flinch")
 
 		if flinching and not self.flinching then
-			local listener = self.listener
-			self:Cancel()
-			listener:OnMoveInterrupted()
+			self:Interrupt()
 			return "interrupted"
 		end
 

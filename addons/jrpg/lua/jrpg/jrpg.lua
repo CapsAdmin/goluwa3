@@ -389,7 +389,7 @@ event.AddListener("EntityKilled", "jrpg", function(victim)
 	victim.jrpg_attackers = nil
 
 	for attacker, dealt in pairs(attackers) do
-		if attacker:IsValid() and attacker.rpg then
+		if attacker:IsValid() and attacker.rpg and not attacker.rpg.npc then
 			local xp = math.floor(math.min(dealt, victim.health:GetMaxHealth()) * 2)
 			attacker.rpg:GiveXP(xp)
 			effects.Text(victim, "XP +" .. xp, jrpg.Colors.xp)

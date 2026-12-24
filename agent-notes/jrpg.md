@@ -104,3 +104,13 @@ Desktop programs, all editing the plain data and applying it live through the re
 
 - Every hit is logged with what it was before and after the guard, the stamina it cost and how long the guard had been up, or how late it came. `jrpg_gym.OnHit(entry)` gets the same for scripts, `jrpg_gym.Goto(name)` moves the player to a station.
 - To drive the player from a script replace `player_controller.NextCommand` on the instance and fill in and return `self.cmd` (weapons read the command from there).
+
+## Npc duelists
+
+`lua/jrpg/duelist.lua` is how an npc with a blade guards and picks its moves, called through `AIController:PlanMelee(target, melee, reach)` (an empty hook in `ai_controller.lua`), which returns `{Guard, Move, Wait, Button}`.
+
+- Everybody rolls their own `duelist.Traits` (how often they guard, how fast they react, when they are tired). A swing in reach is judged once, after the reaction time; a tired npc backs off until it is rested; a stunned or recovering target is punished. `duelist.Choices` weighs light, heavy and special.
+- Guards need stamina, so such an npc gets an `rpg` component with `rpg.npc = true` and keeps its own health.
+- They do not react to projectiles, and the staff can not guard.
+- `examples/jrpg_duels.lua` lets them fight headless in several processes and prints win rates, a matrix and what every move dealt. Settings are environment variables listed at its top. It uses common rolls without attributes, and measures how npcs use a weapon, not what a player gets out of it.
+- A box floor in a scene needs `Friction`, or knocked down bodies slide 20 m and the two lose each other.

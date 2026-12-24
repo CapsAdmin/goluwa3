@@ -673,6 +673,7 @@ local function ignore_ragdoll_parts(owner)
 end
 
 local CARRY = Vec3()
+local HEAD_SLIDE_SPEED = 3
 
 local function get_carry_velocity(carrier, point, dt)
 	local velocity = carrier.Velocity
@@ -1269,6 +1270,18 @@ do
 				impact = math.sqrt(lost_x * lost_x + lost_y * lost_y + lost_z * lost_z)
 			end
 
+			-- a drive sets whatever speed gets the body there in a tick. One that was cut short would throw it with that
+			if self.drove and not self.drive then
+				local flat = math.sqrt(x * x + z * z)
+				local limit = self.GroundSpeed * self.SprintMultiplier
+
+				if flat > limit then x, z = x / flat * limit, z / flat * limit end
+
+				y = math.min(y, self.JumpSpeed)
+			end
+
+			self.drove = self.drive ~= nil
+
 			if y <= 0 then self.jumping = false end
 
 			self.flat_ground_time = self.flat_ground_time - dt
@@ -1276,6 +1289,7 @@ do
 			local rising = y > self.LeaveGroundSpeed
 			local ground_normal
 			local ground_body
+			local off_x, off_z
 
 			if rising or self.jumping then
 				grounded = false
@@ -1295,6 +1309,18 @@ do
 				if found then
 					ground_normal = normal
 					ground_body = found_body
+
+					-- nobody stands on the head of another, which would carry them and push back
+					if found_body and found_body.Owner.character_movement then
+						local at, under = body:GetPosition(), found_body:GetPosition()
+						off_x, off_z = at.x - under.x, at.z - under.z
+						local length = math.sqrt(off_x * off_x + off_z * off_z)
+
+						if length < 1e-3 then off_x, off_z, length = 1, 0, 1 end
+
+						off_x, off_z = off_x / length * HEAD_SLIDE_SPEED, off_z / length * HEAD_SLIDE_SPEED
+						ground_body, base_x, base_y, base_z = nil, 0, 0, 0
+					end
 
 					if normal.y >= FLAT_GROUND_NORMAL_Y then
 						self.flat_ground_time = FLAT_GROUND_MEMORY
@@ -1553,6 +1579,8 @@ do
 					self.hang = math.max(self.hang - dt, 0)
 				end
 			end
+
+			if off_x and not driven then x, z = off_x, off_z end
 
 			if frozen then
 				x, y, z = 0, 0, 0

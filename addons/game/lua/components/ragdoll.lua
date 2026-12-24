@@ -1165,6 +1165,10 @@ end
 function META:LaunchKnockdown(velocity, source)
 	self.knocked_by = source
 	self.delayed_knock = nil
+	local runner = self.Owner.move_runner
+
+	-- it would go on where it stopped once the body is up again, and pull it back there
+	if runner and runner:IsPlaying() then runner:Interrupt() end
 
 	if self.BoxRagdoll then
 		self:Throw(velocity)

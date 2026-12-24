@@ -850,6 +850,9 @@ function META:GetMelee()
 	return weapon and weapon.weapon_melee
 end
 
+-- what an npc is up to with a melee weapon beyond walking up and swinging, see lua/jrpg/duelist.lua
+function META:PlanMelee(target, melee, reach) end
+
 function META:CanFight()
 	return self:IsArmed() or #self.Attacks > 0
 end
@@ -1122,8 +1125,9 @@ function META:NextCommand(dt)
 	self.target = target
 	local pose = owner.character_pose
 	local stunned = pose ~= nil and (pose:IsStunned() or pose:IsFrozen())
+	local back_x, back_z
 	local runner = owner.move_runner
-	local melee, melee_reach
+	local melee, melee_reach, intent
 
 	if runner and runner:IsPlaying() and runner.listener == self then
 		local state, ended = runner:Step(dt, true)
@@ -1150,8 +1154,14 @@ function META:NextCommand(dt)
 					offset.y = 0
 					local distance = offset:GetLength()
 					melee_reach = self:GetReach(position, target, distance)
+					intent = self:PlanMelee(target, melee, melee_reach)
 
-					if melee_reach > melee.Range * MELEE_STAND_SHARE and distance > 1e-3 then
+					if intent and intent.Move then
+						-- it goes on looking at the target, so the way there is not a way to turn to
+						if intent.Move == "back" and distance > 1e-3 then
+							back_x, back_z = -offset.x / distance, -offset.z / distance
+						end
+					elseif melee_reach > melee.Range * MELEE_STAND_SHARE and distance > 1e-3 then
 						self.dir_x, self.dir_z = offset.x / distance, offset.z / distance
 						self.chasing = true
 					end
@@ -1231,6 +1241,16 @@ function META:NextCommand(dt)
 				0
 			)
 
+		if back_x then
+			local sin, cos = math.sin(yaw), math.cos(yaw)
+			cmd.forward = -back_x * sin - back_z * cos
+			cmd.side = back_x * cos - back_z * sin
+		end
+
+		if intent and intent.Guard then
+			cmd.buttons = bit.bor(cmd.buttons, intent.Guard)
+		end
+
 		if runner and runner.move and runner.move.Speed then aim = runner.frame.point end
 
 		local dx, dy, dz = aim.x - eye.x, aim.y - eye.y, aim.z - eye.z
@@ -1244,6 +1264,11 @@ function META:NextCommand(dt)
 		if
 			fighting and
 			not stunned and
+			not (
+				intent and
+				intent.Wait
+			)
+			and
 			math.abs(delta) < AIM_TOLERANCE and
 			self.time >= self.next_fire and
 			(
@@ -1252,7 +1277,11 @@ function META:NextCommand(dt)
 			)
 		then
 			self.next_fire = self.time + self.FireInterval * math.randomf(0.7, 1.3)
-			self.fire_button = melee and MELEE_BUTTONS[math.random(#MELEE_BUTTONS)] or BUTTON.ATTACK1
+			self.fire_button = intent and
+				intent.Button or
+				melee and
+				MELEE_BUTTONS[math.random(#MELEE_BUTTONS)] or
+				BUTTON.ATTACK1
 			self.hold_until = self.time + math.randomf(CHANNEL_TIME[1], CHANNEL_TIME[2])
 			cmd.buttons = bit.bor(cmd.buttons, self.fire_button)
 			aim_yaw = aim_yaw + math.randomf(-self.AimError, self.AimError)
