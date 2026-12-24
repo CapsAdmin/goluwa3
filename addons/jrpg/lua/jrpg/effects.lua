@@ -27,7 +27,7 @@ local fire_impact = new_event(
 	enabled
 )
 
--- color and pitch are those of the blade when it was one
+-- color and pitch are those of the blade when it was one, a pitch of 0 is one that makes the sounds of its hits itself
 function effects.Impact(position, normal, type_name, strength, cut, direction, damage, color, pitch)
 	fire_impact(
 		position,
@@ -739,7 +739,7 @@ function effects.ShowImpact(position, normal, type_name, strength, cut, directio
 					math.ceil(definition.Debris.Count * strength * (cut and 0.75 or 1.5)),
 				color = definition.Color,
 				strength = strength,
-				volume = 0.5 + 0.3 * strength,
+				volume = pitch == 0 and 0 or 0.5 + 0.3 * strength,
 				lumen = 30 * strength * definition.Light,
 			}
 		)

@@ -2,7 +2,7 @@ local Color = import("goluwa/structs/color.lua")
 local prefab = import("goluwa/entities/prefab.lua")
 local surface_overlays = import("goluwa/render3d/surfaces/overlays.lua")
 local blade = import("lua/weapons/blade.lua")
--- the light that runs through the energy part of a weapon made by blade.Nodes
+-- the light that runs through the energy part of a weapon made by blade.Nodes. One without such a part has none
 local EnergyGlow = {}
 EnergyGlow.__index = EnergyGlow
 local RISE = 14
@@ -14,6 +14,8 @@ end
 
 -- elemental when the color is not the one the weapon was made with
 function EnergyGlow:SetColor(color, elemental)
+	if not self.node then return end
+
 	if elemental then
 		prefab.Suppress()
 		self.node.model:SetMaterialConfig(blade.GetEnergyMaterial(color))
@@ -43,6 +45,9 @@ end
 function EnergyGlow:Update(dt, target, fall)
 	local rate = target > self.level and RISE or fall or FALL
 	self.level = self.level + (target - self.level) * (1 - math.exp(-rate * dt))
+
+	if not self.overlay then return end
+
 	self.overlay:SetIntensity(math.floor(self.level * 128 + 0.5) / 128)
 end
 

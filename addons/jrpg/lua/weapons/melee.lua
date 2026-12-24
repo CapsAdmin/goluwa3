@@ -3,6 +3,7 @@ return {
 local objects = import("goluwa/objects/objects.lua")
 local network = import("goluwa/network/network.lua")
 local system = import("goluwa/system.lua")
+local sounds = import("lua/sounds.lua")
 local usercmd = import("goluwa/network/usercmd.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
@@ -27,6 +28,10 @@ META:GetSet("TrailColor", Color(0.25, 0.85, 1, 1))
 META:GetSet("TrailEndColor", Color(0.08, 0.2, 1, 1))
 META:GetSet("Sound", "sword")
 META:GetSet("EdgeCount", 1)
+-- what is heard instead of a blade when it is swung, when it meets a body and when it meets the world
+META:GetSet("SwingSounds", {})
+META:GetSet("FleshSounds", {})
+META:GetSet("HitSounds", {})
 -- it casts from its head: what it throws hovers there while it is drawn
 META:GetSet("Focus", false)
 META:GetSet("EffectSize", 1)
@@ -39,6 +44,7 @@ local GLOW_HIT = {block = 0.4, parry = 1.2, ["break"] = 1.5}
 local DASH_SPEED = 3
 -- how much of what tells the swings of the weapons apart is heard in their hits
 local HIT_PITCH = 0.65
+local HIT_SPL = 101
 local VAULT_REACH = 3.5
 local STICK = 0.5
 local GUARD_ANGLE = 0.35
@@ -294,6 +300,15 @@ function META:OnWeaponPredictSecondary(cmd)
 	return false
 end
 
+-- of its hits, 0 when it has sounds of its own for them
+function META:GetHitPitch()
+	return #self.HitSounds > 0 and 0 or self.SwingPitch ^ HIT_PITCH
+end
+
+function META:PlayHit(paths)
+	if #paths > 0 then sounds.EmitRandom(self.Owner, paths, HIT_SPL) end
+end
+
 local function is_slam(move)
 	for _, effect in ipairs(move.Effects or {}) do
 		if effect[2] == "slam" then return true end
@@ -305,7 +320,7 @@ end
 function META:Hit(move, hit, forward)
 	local weapon = self.Owner.weapon
 	local holder = self:GetHolder()
-	local _, _, hits, _, hit_world, hit_wall = slash.Strike(
+	local _, _, hits, _, hit_world, hit_wall, hit_corpse = slash.Strike(
 		holder,
 		self.Owner,
 		forward,
@@ -317,7 +332,7 @@ function META:Hit(move, hit, forward)
 		weapon.Attributes,
 		nil,
 		self.TrailColor,
-		self.SwingPitch ^ HIT_PITCH
+		self:GetHitPitch()
 	)
 
 	local blocked, landed = false, false
@@ -331,6 +346,12 @@ function META:Hit(move, hit, forward)
 	end
 
 	self.air_hit = self.air_hit or landed
+
+	if landed or hit_corpse then
+		self:PlayHit(self.FleshSounds)
+	elseif hit_world then
+		self:PlayHit(self.HitSounds)
+	end
 
 	-- a slam is meant for the ground, only a wall stops it
 	if is_slam(move) then hit_world = hit_wall end
@@ -537,8 +558,9 @@ function META:OnMoveCanceled(move, wall_hit)
 			wall_hit.Damage,
 			self.Damage * wall_hit.Damage * weapon:GetDamageScale(),
 			self.TrailColor,
-			self.SwingPitch ^ HIT_PITCH
+			self:GetHitPitch()
 		)
+		self:PlayHit(self.HitSounds)
 	end
 
 	self.queued = nil

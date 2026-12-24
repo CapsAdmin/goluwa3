@@ -5,6 +5,7 @@ local water = import("goluwa/render3d/water/impacts.lua")
 local clips = import("goluwa/render3d/animation/clips.lua")
 local prefab = import("goluwa/entities/prefab.lua")
 local actors = import("lua/actors.lua")
+local sounds = import("lua/sounds.lua")
 local movesets = import("lua/movesets.lua")
 local damage_types = import("lua/jrpg/damage_types.lua")
 local EnergyGlow = import("lua/jrpg/energy_glow.lua")
@@ -18,6 +19,7 @@ local BladeVisuals = {}
 BladeVisuals.__index = BladeVisuals
 local ROLL_AXIS = Vec3(0, 0, 1)
 local TRAIL_RELEASE = 0.05
+local SWING_SPL = 96
 local EDGE_SPEED = 7
 local EDGE_RATE = 26
 local EDGE_RETURN_RATE = 7
@@ -45,7 +47,12 @@ function BladeVisuals.New(script)
 	return setmetatable(
 		{
 			script = script,
-			look = {Size = script.EffectSize, Volume = 1, Pitch = script.SwingPitch ^ 0.35},
+			-- the moves of a weapon with sounds of its own are silent too
+			look = {
+				Size = script.EffectSize,
+				Volume = #script.SwingSounds > 0 and 0 or 1,
+				Pitch = script.SwingPitch ^ 0.35,
+			},
 			base = Vec3(),
 			tip = Vec3(),
 			head = Vec3(),
@@ -179,7 +186,14 @@ function BladeVisuals:UpdateTrail(holder, swing)
 		if self.trail then self:EndTrail() end
 
 		-- a staff is silent until the spell leaves it
-		if swing and not self.focus then
+		if swing and #self.script.SwingSounds > 0 then
+			sounds.PlayRandom(
+				self.script.SwingSounds,
+				self.tip,
+				sounds.SPLToVolume(SWING_SPL),
+				math.randomf(0.94, 1.08)
+			)
+		elseif swing and not self.focus then
 			blade_sounds.Play(
 				"swing_" .. self.script.Sound,
 				self.tip,
@@ -381,7 +395,7 @@ function BladeVisuals:Update(dt, holder, name, phase, rewinding)
 	if drawn and self.drawn == false then
 		self.glow:Flash(GLOW_CHARGE)
 
-		if not self.focus then
+		if not self.focus and #self.script.SwingSounds == 0 then
 			blade_effects.Draw(self.look, holder, self.base, self.tip)
 		end
 	end

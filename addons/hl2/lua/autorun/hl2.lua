@@ -3,7 +3,7 @@ local commands = import("goluwa/cli/commands.lua")
 local message = import("goluwa/network/message.lua")
 local network = import("goluwa/network/network.lua")
 local weapons = import("lua/weapons.lua")
-import("lua/hl2_swing.lua")
+local movesets = import("lua/movesets.lua")
 local weapon_effects = import("lua/weapon_effects.lua")
 local weapon_categories = import("lua/weapon_categories.lua")
 local players = import("goluwa/network/players.lua")
@@ -57,6 +57,12 @@ weapon_effects.RegisterMuzzle(
 	}
 )
 weapon_effects.RegisterMuzzle("hl2_rpg", {Size = 2.2, Lumen = 150})
+
+for _, name in ipairs{"crowbar", "stunstick"} do
+	local path = "lua/hl2_movesets/" .. name .. ".lua"
+	movesets.Register("hl2_" .. name, import(path), path)
+end
+
 local NAMES = {
 	"crowbar",
 	"stunstick",

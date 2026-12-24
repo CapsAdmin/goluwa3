@@ -80,6 +80,7 @@ T.Test3D("a swinging melee weapon plays one blade trail clip, feeds it the blade
 		SwingPitch = 1,
 		EffectSize = 1,
 		EdgeCount = 1,
+		SwingSounds = {},
 		Sound = "sword",
 		TrailColor = Color(1, 1, 1, 1),
 		TrailEndColor = Color(0, 0, 1, 1),

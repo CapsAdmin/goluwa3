@@ -1442,6 +1442,8 @@ local function pick(layer)
 end
 
 function blade_sounds.Play(name, position, volume, pitch)
+	if volume == 0 then return end
+
 	local sound = blade_sounds.Sounds[name]
 	volume = (volume or 1) * sounds.SPLToVolume(sound.Level)
 

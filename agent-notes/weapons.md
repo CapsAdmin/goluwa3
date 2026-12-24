@@ -32,7 +32,9 @@ The holder thinks every equipped weapon on the authority with the buttons `holde
 
 ## Half-Life 2 melee
 
-The crowbar and stunstick hit what they run into on the way down, not what is in front when the button is pressed (`addons/hl2/lua/hl2_swing.lua`, used by `hl2_gun.Melee`). A path of the hand and the tip through gmod's `range_melee`, measured from the drawn character, is swept every tick on the authority (which may not pose characters), turned with the aim. Each victim is hit once a swing; anything without health stops it. A change of the swing's clip or duration needs a new path. The jrpg swords do not trace their blade: a `hit` event checks a cone and `blade_base`/`blade_tip` are for the trail.
+The crowbar and stunstick run the melee script of the jrpg weapons (`weapon_melee`, see [jrpg.md](jrpg.md)), which is why the `hl2` addon depends on `jrpg`. Their movesets are `addons/hl2/lua/hl2_movesets/*.lua`, registered as `hl2_crowbar` and `hl2_stunstick` so that the move editor finds `weapon_<moveset>`. `hl2_melee.Nodes` puts the real model into the nodes the script needs (`sword`, `grip_shift`, `blade_base`, `blade_tip`) and leans it so its tip points along the blade; `Tip` is the end of the model as `hl2.HeldModel` places it. There is no `blade_energy` part, so nothing glows. The stunstick always carries the `lightning` attribute, which gives it its arcs, trail and shock. `SwingSounds`, `HitSounds` and `FleshSounds` of the script are the Half-Life 2 ones, heard instead of the whoosh, the steel and the crackle of the element (a hit pitch of 0 silences those). The `Effects` of their moves are silent as well, only guards still sound like those of every blade.
+
+They are `Automatic` with `Hold = "light"`: holding the button goes through the combo. A hold alone queues too late for swings under about 0.4 s. The `motion` of a move must not end closer than about 1.1 m: bodies touch at 0.96 m, and a move that wants to go closer takes the victim for a wall and rewinds before its hit.
 
 ## Bullets and effects
 

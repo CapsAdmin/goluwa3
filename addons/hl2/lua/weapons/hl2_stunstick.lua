@@ -1,44 +1,45 @@
-local nodes = import("lua/weapon_nodes.lua")
 local hl2 = import("lua/hl2.lua")
+local hl2_melee = import("lua/hl2_melee.lua")
+local melee = import("lua/weapons/melee.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 hl2.HeldModel("hl2_stunstick", "models/weapons/w_stunbaton.mdl")
 return {
 	Values = {
+		Tertiary = true,
 		WorldSize = Vec3(0.09, 0.42, 0.16),
 		WorldCenter = Vec3(-0.02, 0.12, -0.04),
 		Stance = "melee",
 		Slot = 1.2,
 		Category = "hl2",
 		DisplayName = "Stunstick",
-		FireRate = 0.8,
+		FireRate = 0.05,
 		Automatic = true,
 		HoldOffset = Vec3(0.1, -0.05, 0),
 		Replacement = "hl2_stunstick",
+		-- the arcs along it, the thunder of its hits and the shock they leave
+		Attributes = {"lightning"},
 	},
-	Nodes = {
-		nodes.Replacement(
-			Vec3(0.05, 0.42, 0.05),
-			Vec3(-0.02, 0.12, -0.04),
-			{Color = Color(0.12, 0.12, 0.13, 1), Roughness = 0.4, Metallic = 0.6}
-		),
-		nodes.Marker("muzzle", Vec3(-0.047, 0.33, -0.094)),
+	Nodes = hl2_melee.Nodes{
+		Size = Vec3(0.05, 0.42, 0.05),
+		Center = Vec3(-0.02, 0.12, -0.04),
+		Material = {Color = Color(0.12, 0.12, 0.13, 1), Roughness = 0.4, Metallic = 0.6},
+		Base = 0.14,
+		Tip = Vec3(-0.047, 0.33, -0.094),
 	},
-	Source = [=====[local objects = import("goluwa/objects/objects.lua")
-local hl2_gun = import("lua/hl2_gun.lua")
-local META = hl2_gun.Melee(
-	objects.CreateTemplate("weapon_hl2_stunstick"),
-	{
-		Damage = 40,
-		Length = 0.35,
-		Impulse = 6,
-		DamageType = "lightning",
-		Delay = 0.8,
+	Source = melee.Source,
+	ScriptValues = {
+		Moveset = "hl2_stunstick",
+		Damage = 17,
+		Range = 1.45,
+		SwingPitch = 1.3,
+		Guard = 0.4,
+		Parry = 0.28,
+		TrailColor = Color(0.7, 0.78, 1, 1),
+		TrailEndColor = Color(0.35, 0.4, 1, 1),
+		EdgeCount = 0,
 		SwingSounds = {"weapons/stunstick/stunstick_swing1.wav", "weapons/stunstick/stunstick_swing2.wav"},
 		HitSounds = {"weapons/stunstick/stunstick_impact1.wav", "weapons/stunstick/stunstick_impact2.wav"},
 		FleshSounds = {"weapons/stunstick/stunstick_fleshhit1.wav", "weapons/stunstick/stunstick_fleshhit2.wav"},
-	}
-)
-return META:Register()
-]=====],
+	},
 }

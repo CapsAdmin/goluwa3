@@ -331,7 +331,8 @@ function blade_effects.Draw(look, holder, base, tip)
 end
 
 -- strength is how hard it was, 1 for a plain swing. clip is played instead of the sparks of steel
--- steel is how loud the steel is next to what an element adds and pitch that of the weapon, both 1 when not given
+-- steel is how loud the steel is next to what an element adds and pitch that of the weapon, both 1 when not given. A pitch
+-- of 0 is silent
 function blade_effects.Hit(position, normal, cut, direction, color, strength, clip, steel, pitch)
 	local flat = Vec3(-normal.x, 0, -normal.z)
 
@@ -356,7 +357,11 @@ function blade_effects.Hit(position, normal, cut, direction, color, strength, cl
 	p.cut = cut
 	p.direction = direction
 	p.back = direction * -1 + normal * 0.6
-	blade_sounds.Play(strength >= HEAVY and "hit_heavy" or "hit", position, p.volume, p.pitch)
+
+	if pitch ~= 0 then
+		blade_sounds.Play(strength >= HEAVY and "hit_heavy" or "hit", position, p.volume, p.pitch)
+	end
+
 	return clips.Play("jrpg_" .. (clip or "blade_hit"), p)
 end
 
