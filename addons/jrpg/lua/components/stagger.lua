@@ -72,7 +72,7 @@ function META:Enter()
 		owner.move_runner:Interrupt()
 	end
 
-	effects.Text(owner, "STAGGERED", TEXT)
+	effects.Text(owner, "Staggered", TEXT)
 end
 
 function META:Leave()

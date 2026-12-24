@@ -69,6 +69,12 @@ local function draw_panels(canvas)
 	active:DrawHudPanel(316, 70, 90, 40, {opacity = 0.2})
 end
 
+local function draw_bands(canvas)
+	draw_backdrop(canvas)
+	theme.active:DrawHudBand(14, 14, 220, 36, {})
+	theme.active:DrawHudBand(14, 70, 220, 36, {side = "right"})
+end
+
 local function draw_keycap(canvas)
 	draw_backdrop(canvas)
 	theme.active:DrawKeycap(20, 20, 40, 36, "E", 22, 1)
@@ -210,11 +216,12 @@ return {
 			},
 			kit.Section{
 				Title = "Reticle",
-				Description = "theme.active:DrawReticle(x, y, size, {kind, alpha, time}). Kind is use for something you can interact with and target for a lock on. A locked target that can also be used shows the target reticle.",
+				Description = "theme.active:DrawReticle(x, y, size, {kind, alpha, time}). Kind is use for something you can interact with, prompt for the same with a use prompt beside it in the game world, and target for a lock on. A locked target that can also be used shows the target reticle.",
 			}{
 				kit.Wrap{
 					kit.Labeled("use", reticle("use")),
 					kit.Labeled("use, just used", reticle("use", true)),
+					kit.Labeled("prompt", reticle("prompt")),
 					kit.Labeled("target", reticle("target")),
 					kit.Labeled("target, just used", reticle("target", true)),
 					kit.Labeled("crosshair", reticle("crosshair")),
@@ -234,10 +241,11 @@ return {
 			},
 			kit.Section{
 				Title = "Panels and prompts",
-				Description = "theme.active:DrawHudPanel(x, y, w, h, {alpha, opacity, accent, accent_side, accent_from, accent_to}) backs the killfeed, vehicle readout, toolgun help and weapon cells. theme.active:DrawKeycap(x, y, w, h, text, size, alpha) draws a key in the use prompt.",
+				Description = "theme.active:DrawHudPanel(x, y, w, h, {alpha, opacity, accent, accent_side, accent_from, accent_to}) backs the vehicle readout, toolgun help and weapon cells. theme.active:DrawHudBand(x, y, w, h, {alpha, side}) is behind a line of text, in the killfeed and the use prompt. theme.active:DrawKeycap(x, y, w, h, text, size, alpha) draws a key in the use prompt.",
 			}{
 				kit.Wrap{
 					kit.Labeled("panel states", hud_canvas(draw_panels, 420, CANVAS)),
+					kit.Labeled("bands", hud_canvas(draw_bands, 248, CANVAS)),
 					kit.Labeled("keycap", hud_canvas(draw_keycap, 160, CANVAS)),
 				},
 			},

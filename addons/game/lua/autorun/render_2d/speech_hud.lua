@@ -7,7 +7,7 @@ local subtitles = import("lua/subtitles.lua")
 local Speech = import("lua/components/speech.lua")
 local EARSHOT = 20
 local BOTTOM = 0.86
-local GAP = 0.01
+local GAP = 0.027
 
 event.AddListener("DrawHUD", "speech_hud", function()
 	local player = players.GetLocal()

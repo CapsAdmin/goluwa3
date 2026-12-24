@@ -6,7 +6,7 @@ local dialog = import("lua/dialog.lua")
 local subtitles = import("lua/subtitles.lua")
 local BAR_HEIGHT = 0.09
 local BAR_TIME = 0.8
-local CHOICE_SIZE = 30
+local CHOICE_SIZE = 27
 local CHOICE_PADDING = 12
 local FADE_SPEED = 8
 local state = dialog.GetState()
@@ -26,7 +26,7 @@ event.AddListener("DrawHUD", "dialog_hud", function()
 	local ease = bars * bars * (3 - 2 * bars)
 	local active = theme.active
 	local light = active:GetColor("text_on_dark")
-	local font, weight = active:GetTextStyle("body_strong")
+	local font, weight = active:GetTextStyle("caption")
 	render2d.SetTexture(nil)
 	render2d.SetColor(0, 0, 0, 1)
 	render2d.DrawRect(0, 0, w, h * BAR_HEIGHT * ease)
@@ -97,7 +97,7 @@ event.AddListener("DrawHUD", "dialog_hud", function()
 		render2d.DrawText{
 			text = entry.Text,
 			x = x + padding * 2 + size * 1.3,
-			y = top + padding,
+			y = top + (row - select(2, render2d.GetTextSize(entry.Text, font, size, weight))) / 2,
 			font = font,
 			weight = weight,
 			size = size,

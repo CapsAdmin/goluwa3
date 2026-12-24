@@ -20,6 +20,8 @@ local amber = Color.FromHex("#e8c15a")
 local vermillion = Color.FromHex("#e04a33")
 local warm_white = Color.FromHex("#eef4ff")
 local border_steel = Color.FromHex("#2e5876")
+local band_light = Color.FromHex("#1d4a78")
+local target_color = Color.FromHex("#ff7a62")
 local WHITE = Color(1, 1, 1, 1)
 local BLACK = Color(0, 0, 0, 1)
 local settings = {}
@@ -221,6 +223,8 @@ function JRPGTheme:Initialize()
 			{
 				heading = {"Orbitron", "Bold"},
 				body_weak = {"Exo 2", "ExtraLight"},
+				-- what is said and what can be answered
+				caption = {"Exo 2", "Light"},
 				body = {"Exo 2", "Regular"},
 				body_strong = {"Exo 2", "Bold"},
 			}
@@ -2897,7 +2901,77 @@ function JRPGTheme:DrawProgressBar(size, state, color)
 	render2d.PopWorldMatrix()
 end
 
+-- a thin straight line that also has smooth edges at an angle
+function JRPGTheme:DrawHairline(x1, y1, x2, y2, width, color, alpha)
+	local dx, dy = x2 - x1, y2 - y1
+	set_color(color, alpha)
+	render2d.PushWorldMatrix()
+	render2d.Translatef(x1, y1)
+	render2d.Rotate(math.atan2(dy, dx))
+	render2d.DrawShape{x = 0, y = -width / 2, w = math.sqrt(dx * dx + dy * dy), h = width}
+	render2d.PopWorldMatrix()
+end
+
+-- four diagonal lines around the point that is aimed at, which stays free
+function JRPGTheme:DrawAimLines(x, y, scale, width, color, alpha)
+	local near, far = 5 * scale, 12 * scale
+
+	for i = 0, 3 do
+		local angle = math.pi / 4 + i * math.pi / 2
+		local cos, sin = math.cos(angle), math.sin(angle)
+		self:DrawHairline(x + cos * near, y + sin * near, x + cos * far, y + sin * far, width, color, alpha)
+	end
+end
+
+-- the corners of a diamond. what is locked on is warm, turns a little and has more in it
+function JRPGTheme:DrawDiamondReticle(x, y, size, state)
+	local target = state.kind == "target"
+	local a = state.alpha
+	local scale = size / 70
+	local color = target and target_color or self:GetColor("primary")
+	local light = self:GetColor("text_on_dark")
+	local radius = size * 0.57 + math.sin(state.time * 3) * 1.5 * scale
+	local width = math.max(1.6 * scale, 1)
+	render2d.SetTexture(self.Textures.GlowPoint)
+	set_color(ink, 0.3 * a)
+	render2d.DrawRectf(x - size * 0.9, y - size * 0.9, size * 1.8, size * 1.8)
+	render2d.PushBlendPreset("additive")
+	set_color(color, 0.14 * a * settings.glow)
+	render2d.DrawRectf(x - size * 0.75, y - size * 0.75, size * 1.5, size * 1.5)
+	render2d.PopBlendMode()
+	render2d.SetTexture(nil)
+
+	for i = 0, 3 do
+		local from, to = i * math.pi / 2, (i + 1) * math.pi / 2
+		local ax, ay = math.cos(from) * radius, math.sin(from) * radius
+		local bx, by = math.cos(to) * radius, math.sin(to) * radius
+		local dx, dy = (bx - ax) * 0.32, (by - ay) * 0.32
+		self:DrawHairline(x + ax, y + ay, x + ax + dx, y + ay + dy, width, color, a)
+		self:DrawHairline(x + bx, y + by, x + bx - dx, y + by - dy, width, color, a)
+
+		if target then
+			local cos, sin = math.cos(from), math.sin(from)
+			local near, far = radius + 4 * scale, radius + 12 * scale
+			self:DrawHairline(
+				x + cos * near,
+				y + sin * near,
+				x + cos * far,
+				y + sin * far,
+				width,
+				light,
+				0.95 * a
+			)
+		end
+	end
+
+	if target then self:DrawAimLines(x, y, scale, width, color, 0.85 * a) end
+end
+
 function JRPGTheme:DrawReticle(x, y, size, state)
+	if state.kind == "target" or state.kind == "prompt" then
+		return self:DrawDiamondReticle(x, y, size, state)
+	end
+
 	local a = state.alpha
 	local now = state.time
 	local scale = size / 70
@@ -2906,46 +2980,27 @@ function JRPGTheme:DrawReticle(x, y, size, state)
 
 	if state.kind == "crosshair" then
 		local color = state.blocked and self:GetColor("negative") or light
-		set_color(self:GetColor("actual_black"), 0.6 * a)
-		self:DrawDiamond(x, y, size * 1.8 + 2)
-		set_color(color, 0.9 * a)
-		self:DrawDiamond(x, y, size * 1.8)
+		-- the dark ones under them keep them visible against the sky
+		scale = size / 4
+		self:DrawAimLines(x, y, scale, 1.75, self:GetColor("actual_black"), 0.45 * a)
+		self:DrawAimLines(x, y, scale, 0.8, color, 0.95 * a)
 		return
 	end
 
 	render2d.PushBlendPreset("additive")
+	local accent = self:GetColor("primary")
+	local gold = self:GetColor("gold")
+	set_color(accent, 0.7 * a)
+	self:DrawCircle(x, y, size / 2 - 6 * scale, 1, 1)
 
-	if state.kind == "target" then
-		local danger = self:GetColor("negative")
-		local radius = size / 2 + math.sin(now * 6) * 3 * scale
-
-		for i = 0, 3 do
-			local angle = now * 1.5 + i * math.pi / 2
-			local dx = x + math.cos(angle) * radius
-			local dy = y + math.sin(angle) * radius
-			set_color(danger, 0.9 * a)
-			self:DrawDiamond(dx, dy, 9 * scale)
-			set_color(light, 0.8 * a)
-			self:DrawDiamond(dx, dy, 3 * scale)
-		end
-
-		set_color(danger, 0.5 * a)
-		self:DrawCircle(x, y, radius * 0.8, 1, 1)
-	else
-		local accent = self:GetColor("primary")
-		local gold = self:GetColor("gold")
-		set_color(accent, 0.7 * a)
-		self:DrawCircle(x, y, size / 2 - 6 * scale, 1, 1)
-
-		for i = 0, 3 do
-			local angle = now * -0.8 + i * math.pi / 2
-			local dx = x + math.cos(angle) * size / 2
-			local dy = y + math.sin(angle) * size / 2
-			set_color(gold, a)
-			self:DrawDiamond(dx, dy, 7 * scale)
-			set_color(light, 0.9 * a)
-			self:DrawDiamond(dx, dy, 2.5 * scale)
-		end
+	for i = 0, 3 do
+		local angle = now * -0.8 + i * math.pi / 2
+		local dx = x + math.cos(angle) * size / 2
+		local dy = y + math.sin(angle) * size / 2
+		set_color(gold, a)
+		self:DrawDiamond(dx, dy, 7 * scale)
+		set_color(light, 0.9 * a)
+		self:DrawDiamond(dx, dy, 2.5 * scale)
 	end
 
 	render2d.PopBlendMode()
@@ -2991,25 +3046,36 @@ function JRPGTheme:DrawHudPanel(x, y, w, h, state)
 	end
 end
 
+-- a dark strip with a lit line under it that fades out to the right, or to the left with side "right"
+function JRPGTheme:DrawHudBand(x, y, w, h, state)
+	local a = state.alpha or 1
+	local texture = state.side == "right" and self.ButtonFadeIn or self.ButtonFadeOut
+	render2d.SetTexture(texture)
+	set_color(ink, 0.8 * a)
+	render2d.DrawRectf(x, y, w, h)
+	set_color(band_light, 0.45 * a)
+	render2d.DrawRectf(x, y, w, h)
+	set_color(self:GetColor("primary"), 0.85 * a)
+	render2d.DrawRectf(x, y + h - 1, w, 1)
+	render2d.SetTexture(nil)
+end
+
 function JRPGTheme:DrawKeycap(x, y, w, h, text, size, alpha)
-	local gold = self:GetColor("gold")
-	local font, weight = self:GetTextStyle("body_strong")
+	local light = self:GetColor("text_on_dark")
+	local font, weight = self:GetTextStyle("body")
 	local text_w, text_h = render2d.GetTextSize(text, font, size, weight)
-	local cut = math.floor(math.min(w, h) * 0.22)
-	local cuts = {cut, 0, cut, 0}
-	self:DrawPlateGlow(x, y, w, h, cuts, gold, 0.18 * alpha, 6)
-	self:DrawPlate(
-		x,
-		y,
-		w,
-		h,
-		cuts,
-		{
-			{color = ink, alpha = 0.9 * alpha},
-			{color = gold, alpha = 0.18 * alpha, texture = self.FadeDown},
-			{color = gold, alpha = alpha, outline_width = -1},
-		}
-	)
+	render2d.DrawShape{
+		x = x,
+		y = y,
+		w = w,
+		h = h,
+		border_radius = math.min(w, h) * 0.22,
+		texture = false,
+		layers = {
+			{color = ink, alpha = 0.6 * alpha},
+			{color = light, alpha = 0.95 * alpha, outline_width = -1.2},
+		},
+	}
 	render2d.DrawText{
 		text = text,
 		font = font,
@@ -3017,7 +3083,7 @@ function JRPGTheme:DrawKeycap(x, y, w, h, text, size, alpha)
 		x = x + (w - text_w) / 2,
 		y = y + (h - text_h) / 2,
 		size = size,
-		foreground_color = gold,
+		foreground_color = light,
 		alpha = alpha,
 	}
 end

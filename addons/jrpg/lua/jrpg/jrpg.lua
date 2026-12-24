@@ -192,7 +192,7 @@ event.AddListener("ModifyDamage", "jrpg", function(victim, info)
 	elseif not magic and attacker ~= victim and not info.Status and is_dodging(victim) then
 		info.Cancel = true
 		info.Block = "dodge"
-		effects.Text(victim, "DODGE", jrpg.Colors.neon)
+		effects.Text(victim, "Dodge", jrpg.Colors.neon)
 		return
 	else
 		local pose = victim.character_pose
@@ -241,7 +241,7 @@ event.AddListener("ModifyDamage", "jrpg", function(victim, info)
 					info.Cancel = true
 					info.Block = "parry"
 					effects.Guard(guard.Weapon, "parry", to_attacker, info.Direction or false, strength)
-					effects.Text(victim, "PARRY", jrpg.Colors.neon)
+					effects.Text(victim, "Parry", jrpg.Colors.neon)
 
 					if attacker.character_pose and actors.IsAlive(attacker) then
 						stagger.Fill(attacker, stagger.ParryFill)
@@ -377,7 +377,7 @@ event.AddListener("EntityKilled", "jrpg", function(victim)
 		if attacker:IsValid() and attacker.rpg and not attacker.rpg.npc then
 			local xp = math.floor(math.min(dealt, victim.health:GetMaxHealth()) * 2)
 			attacker.rpg:GiveXP(xp)
-			effects.Text(victim, "XP +" .. xp, jrpg.Colors.xp)
+			effects.Text(victim, "+" .. xp .. " XP", jrpg.Colors.xp)
 		end
 	end
 end)

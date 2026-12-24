@@ -87,7 +87,7 @@ function META:StartMove(move, authority)
 		local mana = spells.GetMana(move)
 
 		if not rpg:IsCheat() and rpg:GetMana() < mana then
-			if authority then effects.Text(holder, "NO MANA", NO_MANA) end
+			if authority then effects.Text(holder, "No mana", NO_MANA) end
 
 			return false
 		end
@@ -95,7 +95,7 @@ function META:StartMove(move, authority)
 		if not authority then
 			if not rpg:IsCheat() and rpg:GetStamina() < move.Stamina then return false end
 		elseif not rpg:DrainStamina(move.Stamina) then
-			effects.Text(holder, "NO STAMINA", NO_STAMINA)
+			effects.Text(holder, "No stamina", NO_STAMINA)
 			return false
 		end
 

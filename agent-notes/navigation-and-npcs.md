@@ -74,6 +74,7 @@ A definition with a `Motor` (`ground`, `fly`, `swim`, `hop`) is a kinematic npc:
 ## Speech and taunts
 
 - `speech` component: `Say(path)` (authority) speaks a Source voice line with a subtitle, a moving mouth and the `Face` expression from `faces.lua`; `Silence()` cuts it. A definition's `Speaker` is the subtitle name and adds the component. The mouth follows the sound's own playback position, or a clock when there is no audio.
+- Everything said, in dialogs too, is drawn by `subtitles.lua`, placed by its baselines: `render2d.GetTextSize` ends at the last baseline, `render2d.GetTextMetrics` has the descent under it. Its font is the theme's `caption` text style.
 - `lip_sync.lua` reads the transcript and phoneme times from the `VDAT` chunk of a Source wav and looks mouth shapes up by phoneme code (not by name, the names are unreliable) in the game's `expressions/phonemes.txt`. The wavs hold no expressions: Source keeps those as flex tracks in `scenes/scenes.image`.
 - `faces.Show(rig, name, amount, mouth)`: a preset's `Scale` is the rig's flex scale and multiplies everything, the mouth and the eyelids too (they leave the eyes when exaggerated). Passing an `amount` shows the preset unscaled.
 - `taunts` component: per npc rules on the authority (greet, hurt, miss, idle, revive, ...) that pick from a definition's `Taunts` (`npc_taunts.lua`, a pool of lines or sequences per role). A caption in the game's closecaption file does not mean the recording exists.

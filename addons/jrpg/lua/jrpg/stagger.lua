@@ -154,7 +154,7 @@ function stagger.Knockdown(victim, attacker, push, hitstop, power, direction, cu
 		attacker.character_pose:Freeze(hitstop)
 	end
 
-	effects.Text(victim, "KNOCKDOWN", TEXT)
+	effects.Text(victim, "Knockdown", TEXT)
 	effects.Stagger(victim, attacker or victim, hitstop, direction)
 end
 

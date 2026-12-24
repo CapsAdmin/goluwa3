@@ -126,7 +126,7 @@ function META:OnWeaponThink(dt)
 		status_effects.Add(holder, "confused", 0.25, holder)
 
 		if status_effects.Get(holder, "confused") > 0.6 then
-			effects.Text(holder, "OVERLOAD", OVERLOAD)
+			effects.Text(holder, "Overload", OVERLOAD)
 		end
 	end
 end

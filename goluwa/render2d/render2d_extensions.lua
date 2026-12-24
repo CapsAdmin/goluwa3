@@ -663,6 +663,12 @@ do
 		return w, h
 	end
 
+	-- how far a line reaches above and below its baseline. the height of GetTextSize ends at the last baseline
+	function render2d.GetTextMetrics(font_name, size, weight)
+		local font = get_font(font_name or default_font_name, size or 14, weight or 0)
+		return font:GetAscent(), font:GetDescent()
+	end
+
 	function render2d.DrawText(tbl)
 		local text = tbl.text or ""
 		local x = tbl.x or 0
@@ -705,7 +711,7 @@ do
 			local sx = tbl.shadow_x or tbl.shadow_y or 2
 			local sy = tbl.shadow_y or tbl.shadow_x or 2
 			render2d.PushColor(shadow_color.r, shadow_color.g, shadow_color.b, shadow_color.a)
-			render2d.PushSDFSoftness(2)
+			render2d.PushSDFSoftness(tbl.shadow_softness or 2)
 			font:DrawText(text, x + sx, y + sy, spacing, align_x, align_y)
 			render2d.PopSDFSoftness()
 			render2d.PopColor()

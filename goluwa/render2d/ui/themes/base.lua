@@ -1708,6 +1708,11 @@ function BaseTheme:DrawHudPanel(x, y, w, h, state)
 	end
 end
 
+-- behind a line of text at an edge of the screen or beside something in the world. state: alpha, side: where it ends
+function BaseTheme:DrawHudBand(x, y, w, h, state)
+	self:DrawHudPanel(x, y, w, h, state)
+end
+
 function BaseTheme:DrawKeycap(x, y, w, h, text, size, alpha)
 	local light = self:GetColor("text_on_dark")
 	local dark = self:GetColor("actual_black")

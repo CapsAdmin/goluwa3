@@ -1123,7 +1123,6 @@ end
 function effects.ShowDamage(entity, type_name, amount, max_health, raw_amount, position, multiplier)
 	if not entity:IsValid() then return end
 
-	local definition = damage_types.Get(type_name)
 	local fraction = math.abs(amount) / math.max(max_health, 1)
 
 	if Rpg.IsLocal() then
@@ -1140,7 +1139,6 @@ function effects.ShowDamage(entity, type_name, amount, max_health, raw_amount, p
 		max_health,
 		system.GetElapsedTime(),
 		position,
-		definition.Color,
 		multiplier
 	)
 end
@@ -1177,7 +1175,7 @@ do
 		script:OnGuardHit(kind)
 
 		if kind == "break" then
-			effects.ShowText(weapon:GetParent(), "GUARD BREAK", BREAK_COLOR)
+			effects.ShowText(weapon:GetParent(), "Guard break", BREAK_COLOR)
 		end
 	end
 end
