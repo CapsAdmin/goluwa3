@@ -24,6 +24,7 @@ local meshes = import("goluwa/render3d/scene/meshes.lua")
 local physics = import("goluwa/physics.lua")
 local RigidBody = import("goluwa/physics/rigid_body.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
+local shared_block = import("goluwa/render3d/core/shared_block.lua")
 local fluid_volumes = {}
 fluid_volumes.MAX_VOLUMES = 16
 fluid_volumes.MAX_EMITTERS = 16
@@ -954,11 +955,12 @@ local fluid_volumes_pipelines = pipeline_registry.Register{
 							atmosphere.GetBlockLayout(),
 							unpack(light_occlusion.GetBlockLayout()),
 						},
-						Write = function(self, block)
+						-- the same for every volume of a frame
+						Write = shared_block.Writer(function(self, block)
 							medium_lighting.WriteLightsBlock(self, block)
 							light_occlusion.WriteOcclusionBlock(block)
 							return block
-						end,
+						end),
 					},
 				},
 				CustomDeclarations = [[
@@ -1594,9 +1596,11 @@ local function collect_pushers(volume, state, to_local, dt)
 	pushers.drag = 1 - math.exp(-fluid_volumes.PUSHER_DRAG * dt)
 end
 
-local function choose_light_slots(volume, state)
+local light_scores = {}
+
+local function choose_light_slots(state, lights, light_count)
 	local slots = state.light_slots
-	local scores = {}
+	local scores = light_scores
 
 	for k = 1, fluid_volumes.MAX_LIGHT_SLOTS do
 		slots[k] = -1
@@ -1604,22 +1608,23 @@ local function choose_light_slots(volume, state)
 	end
 
 	local to_local = state.to_local
-	local half = Vec3(state.nx, state.ny, state.nz) * (state.cell / 2)
-	local lights = render3d.GetLights()
+	local half_x, half_y, half_z = state.nx * state.cell / 2, state.ny * state.cell / 2, state.nz * state.cell / 2
+	local min_distance_squared = state.cell * state.cell
 
-	for index = 1, #lights do
+	for index = 0, light_count - 1 do
 		local light = lights[index]
+		local kind = light.position[3]
 
-		if light.Type ~= "light_sun" and light.Type ~= "light_directional" then
-			local range = light:GetEffectiveRange()
-			local x, y, z = to_local:TransformVectorUnpacked(light.Owner.transform:GetWorldMatrix():GetTranslation())
-			local dx = math.max(math.abs(x) - half.x, 0)
-			local dy = math.max(math.abs(y) - half.y, 0)
-			local dz = math.max(math.abs(z) - half.z, 0)
+		if kind == scene_lights.KIND_POINT or kind == scene_lights.KIND_SPOT then
+			local range = light.params[0]
+			local x, y, z = to_local:TransformVectorUnpacked(light.position[0], light.position[1], light.position[2])
+			local dx = math.max(math.abs(x) - half_x, 0)
+			local dy = math.max(math.abs(y) - half_y, 0)
+			local dz = math.max(math.abs(z) - half_z, 0)
 			local distance_squared = dx * dx + dy * dy + dz * dz
 
 			if distance_squared < range * range then
-				local score = light:GetPhotometricAmount() / math.max(distance_squared, state.cell * state.cell)
+				local score = light.color[3] / math.max(distance_squared, min_distance_squared)
 				local at = fluid_volumes.MAX_LIGHT_SLOTS + 1
 
 				while at > 1 and score > scores[at - 1] do
@@ -1632,7 +1637,7 @@ local function choose_light_slots(volume, state)
 						scores[k] = scores[k - 1]
 					end
 
-					slots[at] = index - 1
+					slots[at] = index
 					scores[at] = score
 				end
 			end
@@ -2181,6 +2186,7 @@ function fluid_volumes.Simulate(cmd)
 	local density = ensure_density_atlas()
 	render.TransitionResourceToComputeStorage(density, {cmd = cmd, srcStage = "compute"})
 	table.clear(density_rows)
+	local light_records, light_count = scene_lights.GetRecords(render3d.GetLights(), pipelines.light)
 
 	for i, volume in ipairs(active) do
 		local state = states[volume]
@@ -2259,7 +2265,7 @@ function fluid_volumes.Simulate(cmd)
 			end
 		end
 
-		choose_light_slots(volume, state)
+		choose_light_slots(state, light_records, light_count)
 		write_params(volume, state, 0)
 		dispatch(
 			cmd,

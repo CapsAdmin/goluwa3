@@ -20,6 +20,11 @@ scene_lights.capacity = scene_lights.MIN_CAPACITY
 scene_lights.MAX_CASCADES = directional_shadows.MAX_CASCADES
 scene_lights.MAX_POINT_SHADOWS = 32
 scene_lights.CHANGE_FRAMES = 60
+-- position[3] of a light record
+scene_lights.KIND_SUN = 0
+scene_lights.KIND_POINT = 1
+scene_lights.KIND_DIRECTIONAL = 2
+scene_lights.KIND_SPOT = 3
 scene_lights.NEVER_CHANGED = -0x40000000
 scene_lights.last_change_frame = scene_lights.NEVER_CHANGED
 
@@ -121,22 +126,22 @@ do
 		data.direction[3] = light.SourceRadius
 
 		if light.Type == "light_sun" then
-			data.position[3] = 0
+			data.position[3] = scene_lights.KIND_SUN
 			data.params[0] = 0
 			data.params[1] = 0
 			data.params[2] = 0
 		elseif light.Type == "light_point" then
-			data.position[3] = 1
+			data.position[3] = scene_lights.KIND_POINT
 			data.params[0] = light:GetEffectiveRange()
 			data.params[1] = 0
 			data.params[2] = 0
 		elseif light.Type == "light_directional" then
-			data.position[3] = 2
+			data.position[3] = scene_lights.KIND_DIRECTIONAL
 			data.params[0] = light:GetEffectiveRange()
 			data.params[1] = 0
 			data.params[2] = 0
 		elseif light.Type == "light_spot" then
-			data.position[3] = 3
+			data.position[3] = scene_lights.KIND_SPOT
 			data.params[0] = light:GetEffectiveRange()
 			data.params[1] = math.cos(math.rad(light.InnerCone))
 			data.params[2] = math.cos(math.rad(light.OuterCone))
@@ -274,7 +279,16 @@ do
 		ffi.copy(buffer:Map(), host, count * RECORD_SIZE)
 		upload.serial = render.frame_serial
 		upload.address = buffer:GetDeviceAddress()
+		upload.count = count
 		return upload.address
+	end
+
+	-- the records of this frame on the cpu, for code that goes through all lights: record i is light i of the shaders
+	function scene_lights.GetRecords(lights, pipeline)
+		if scene_lights.GetAddress(lights, pipeline) == 0 then return nil, 0 end
+
+		local upload = uploads[lights]
+		return upload.host, upload.count
 	end
 
 	function scene_lights.GetHash(lights)
