@@ -46,6 +46,8 @@ local ROLL_COST = 30
 local BLOCK_SPEED = 0.45
 local PARRY_RANGE = 4
 local STUN_TIME = 2
+-- what a plain swing of the sword does, for how hard a blow looks on a guard
+local PLAIN_DAMAGE = 22
 local STUNNED_DAMAGE = 3
 
 function jrpg.IsEnabled(entity)
@@ -199,10 +201,6 @@ event.AddListener("PlayerRespawn", "jrpg", function(entity)
 	entity.rpg:SetStunned(false)
 end)
 
-local function get_shield_point(victim, to_attacker)
-	return actors.GetCenter(victim) + to_attacker * 0.45
-end
-
 local function flat_direction(from, to)
 	local direction = to - from
 	direction.y = 0
@@ -265,6 +263,8 @@ event.AddListener("ModifyDamage", "jrpg", function(victim, info)
 			local to_attacker = flat_direction(actors.GetCenter(victim), actors.GetCenter(attacker))
 
 			if to_attacker:Dot(actors.GetForward(victim)) > guard.Angle then
+				local strength = info.Damage / PLAIN_DAMAGE
+
 				if
 					not magic and
 					system.GetElapsedTime() - guard.Raised <= guard.Parry and
@@ -272,7 +272,7 @@ event.AddListener("ModifyDamage", "jrpg", function(victim, info)
 				then
 					info.Cancel = true
 					info.Block = "parry"
-					effects.Block(victim, get_shield_point(victim, to_attacker), to_attacker, false)
+					effects.Guard(guard.Weapon, "parry", to_attacker, info.Direction or false, strength)
 					effects.Text(victim, "PARRY", jrpg.Colors.neon)
 
 					if attacker.character_pose and actors.IsAlive(attacker) then
@@ -292,7 +292,13 @@ event.AddListener("ModifyDamage", "jrpg", function(victim, info)
 				end
 
 				info.Block = broken and "broken" or "block"
-				effects.Block(victim, get_shield_point(victim, to_attacker), to_attacker, broken)
+				effects.Guard(
+					guard.Weapon,
+					broken and "break" or "block",
+					to_attacker,
+					info.Direction or false,
+					strength
+				)
 				info.Damage = info.Damage - blocked
 				info.Part = nil
 				info.Force = info.Force and info.Force * 0.2

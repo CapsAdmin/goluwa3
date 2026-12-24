@@ -106,5 +106,6 @@ import("lua/blades/generators/rapier.lua")
 import("lua/blades/generators/reaper.lua")
 import("lua/blades/generators/shovel.lua")
 import("lua/blades/generators/staff.lua")
+import("lua/blades/generators/shield.lua")
 blades.RegisterAll()
 return blades

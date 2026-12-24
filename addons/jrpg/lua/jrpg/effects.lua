@@ -78,10 +78,11 @@ effects.Text = new_event(
 	end,
 	enabled
 )
-effects.Block = new_event(
-	"jrpg_block",
-	function(entity, position, normal, broken)
-		effects.ShowBlock(entity, position, normal, broken)
+-- kind is block, parry or break
+effects.Guard = new_event(
+	"jrpg_guard",
+	function(weapon, kind, normal, direction, strength)
+		effects.ShowGuard(weapon, kind, normal, direction, strength)
 	end,
 	enabled
 )
@@ -669,6 +670,10 @@ do
 		effects.ClipNames[#effects.ClipNames + 1] = "blade_" .. name
 	end
 
+	for _, name in ipairs(blade_effects.GuardNames) do
+		effects.ClipNames[#effects.ClipNames + 1] = name
+	end
+
 	function effects.UpdateClip(name, data)
 		files:Remember(name, data)
 		clips.Define("jrpg_" .. name, data)
@@ -1144,40 +1149,34 @@ function effects.ShowText(entity, text, color)
 	end
 end
 
-function effects.ShowBlock(entity, position, normal, broken)
-	local key = broken and "jrpg_shield_break" or "jrpg_block"
+do
+	-- how far from the middle of a guard blows meet it, in parts of its length
+	local GUARD_SCATTER = 0.18
+	local GUARD_FACE = 0.1
+	local BREAK_COLOR = Color(1, 0.4, 0.3, 1)
 
-	if not vfx.HasBurst(key) then
-		vfx.DefineBurst(
-			key,
-			{
-				MaxParticles = 256,
-				Lit = false,
-				Spread = 50,
-				Speed = {1, broken and 6 or 4},
-				Lifetime = {0.15, 0.5},
-				Size = {Keys = {{0, 0.02}, {1, 0}}},
-				Drag = 1.5,
-				GravityScale = 0.8,
-				Emissive = 4e5,
-				Color = {Keys = {{0, Color(1, 0.95, 0.8, 1)}, {1, Color(1, 0.6, 0.2, 0)}}},
-			}
+	-- weapon is what holds the guard, normal the way to who struck and direction the way of the blow, false without one
+	function effects.ShowGuard(weapon, kind, normal, direction, strength)
+		if not weapon:IsValid() then return end
+
+		local base = Vec3(weapon.prefab:GetNode("blade_base").transform:GetWorldMatrix():GetTranslation())
+		local tip = Vec3(weapon.prefab:GetNode("blade_tip").transform:GetWorldMatrix():GetTranslation())
+		local at = 0.5 + math.randomf(-GUARD_SCATTER, GUARD_SCATTER)
+		local script = weapon.weapon_shield or weapon.weapon_melee
+		blade_effects.Guard(
+			"guard_" .. kind,
+			base + (tip - base) * at + normal * GUARD_FACE,
+			normal,
+			direction or normal,
+			script:GetGuardColor(),
+			math.clamp(strength, 0.3, 2),
+			script.GuardPitch
 		)
-	end
+		script:OnGuardHit(kind)
 
-	vfx.Burst(key, position, normal, broken and 80 or 30)
-	vfx.Flash(position + normal * 0.2, Color(1, 0.9, 0.7, 1), broken and 40 or 15, 0.2)
-	sounds.Play(
-		broken and
-			"physics/glass/glass_largesheet_break3.wav" or
-			"physics/metal/metal_solid_impact_bullet" .. math.random(1, 4) .. ".wav",
-		position,
-		sounds.SPLToVolume(broken and 104 or 100),
-		broken and 1 or math.randomf(0.9, 1.2)
-	)
-
-	if broken then
-		effects.ShowText(entity, "GUARD BREAK", Color(1, 0.4, 0.3, 1))
+		if kind == "break" then
+			effects.ShowText(weapon:GetParent(), "GUARD BREAK", BREAK_COLOR)
+		end
 	end
 end
 

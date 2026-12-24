@@ -40,6 +40,7 @@ blade_effects.Names = {
 	"finish",
 	"draw",
 }
+blade_effects.GuardNames = {"guard_block", "guard_parry", "guard_break"}
 -- the moves that throw something out: sparks of steel, or what the element is made of
 local OWN = {
 	finish = {Clip = "Finish", Spread = 130},
@@ -357,6 +358,32 @@ function blade_effects.Hit(position, normal, cut, direction, color, strength, cl
 	p.back = direction * -1 + normal * 0.6
 	blade_sounds.Play(strength >= HEAVY and "hit_heavy" or "hit", position, p.volume, p.pitch)
 	return clips.Play("jrpg_" .. (clip or "blade_hit"), p)
+end
+
+-- a guard that was hit at position, facing normal. cut is the way the blow went, kind one of GuardNames
+function blade_effects.Guard(kind, position, normal, cut, color, strength, pitch)
+	local p = blade_effects.GetParams(
+		{
+			Color = color,
+			EndColor = color,
+			Size = 0.6 + 0.4 * strength,
+			Volume = 0.6 + 0.35 * strength,
+			Pitch = (math.randomf(0.95, 1.06) - 0.08 * (strength - 1)) * pitch,
+		},
+		normal,
+		position,
+		position,
+		position
+	)
+	-- what of the blow is left goes along the guard
+	cut = cut - normal * cut:Dot(normal)
+	cut = cut:GetLength() > 0.2 and cut:GetNormalized() or p.right
+	p.normal = normal
+	p.cut = cut
+	p.across = cut:GetCross(normal):GetNormalized()
+	p.glance = (cut + normal * 0.6 + UP * 0.15):GetNormalized()
+	p.burst = (normal + UP * 0.35):GetNormalized()
+	return clips.Play("jrpg_" .. kind, p)
 end
 
 return blade_effects

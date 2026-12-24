@@ -28,7 +28,7 @@ function blade.GetEnergyMaterial(color)
 	}
 end
 
--- spec = {Model = one of lua/blades/generators, Color = of the parts that glow, Grip, Base, Tip = distances along the blade}
+-- spec = {Model = one of lua/blades/generators, Color = of the parts that glow, Tilt or Rotation in the hand, Grip, Base, Tip = distances along the blade}
 function blade.Nodes(spec)
 	local path = "models/blades/generators/" .. spec.Model .. ".lua"
 	return {
@@ -37,7 +37,9 @@ function blade.Nodes(spec)
 			parent = "model",
 			properties = {Name = "sword"},
 			components = {
-				transform = {Rotation = Quat():SetAngles(Vec3(spec.Tilt or blade.StanceTilt, 0, 0))},
+				transform = {
+					Rotation = spec.Rotation or Quat():SetAngles(Vec3(spec.Tilt or blade.StanceTilt, 0, 0)),
+				},
 			},
 		},
 		{

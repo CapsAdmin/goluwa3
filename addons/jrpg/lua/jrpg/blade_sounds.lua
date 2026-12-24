@@ -30,6 +30,9 @@ local LEVELS = {
 	rise = 101,
 	slam = 109,
 	finish = 109,
+	block = 104,
+	parry = 106.5,
+	guard_break = 109,
 	holy_chord = 106,
 	lightning_strike = 106,
 	wind_gust = 106,
@@ -190,6 +193,35 @@ texture(
 	end
 )
 
+-- hard thin pieces that burst apart and land one after the other
+texture(
+	"shatter",
+	4,
+	1.3,
+	function(s)
+		s:Crackle{
+			Time = 0.06,
+			Count = 60,
+			Early = 1.2,
+			Low = 1400,
+			High = 7500,
+			Length = {1.2, 9},
+			Gain = 0,
+		}
+		s:Crackle{
+			At = 0.05,
+			Time = 0.95,
+			Count = 70,
+			Early = 2,
+			Low = 2600,
+			High = 9000,
+			Length = {0.8, 6},
+			Gain = -8,
+		}
+		return s:Finish{}
+	end
+)
+
 local function recording(name, options)
 	options.Paths = {"sounds/jrpg/" .. name .. ".wav"}
 	return options
@@ -201,6 +233,19 @@ local function steel(options)
 		"sounds/jrpg/sword_impact/5.wav",
 		"sounds/jrpg/sword_impact/6.wav",
 	}
+	return options
+end
+
+-- steel on steel that is let ring, from where in the recordings it meets
+local function clang(options)
+	options.Paths = {
+		"sounds/jrpg/sword_impact/1.wav",
+		"sounds/jrpg/sword_impact/2.wav",
+		"sounds/jrpg/sword_impact/3.wav",
+		"sounds/jrpg/sword_impact/8.wav",
+	}
+	options.Start = 0.08
+	options.FadeIn = 0.004
 	return options
 end
 
@@ -290,6 +335,26 @@ local LAYERS = {
 		{Texture = "tear_heavy", Gain = -7},
 		{Texture = "ground", Gain = -8},
 		{Texture = "crumble", Gain = -11},
+	},
+	-- a dull body behind the clang, nothing is cut
+	block = {
+		clang{},
+		recording("impact/1", {Pitch = 0.8, Gain = -3}),
+	},
+	-- bright and short, with a ring that hangs on
+	parry = {
+		clang{Pitch = 1.3},
+		steel{Pitch = 1.45, Gain = -4},
+		recording("sword_ring/1", {Pitch = 1.25, Start = 0.38, FadeIn = 0.004, Gain = -5}),
+		recording("woosh/1", {Pitch = 1.4, Gain = -9}),
+	},
+	guard_break = {
+		clang{Pitch = 0.72},
+		recording("impact/1", {Pitch = 0.6}),
+		recording("impact/1", {Pitch = 0.42, Gain = -2}),
+		{Texture = "shatter", Gain = -5},
+		{Texture = "tear_heavy", Gain = -8},
+		{Texture = "ground", Gain = -8},
 	},
 }
 

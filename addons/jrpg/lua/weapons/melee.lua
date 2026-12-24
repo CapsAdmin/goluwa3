@@ -12,6 +12,7 @@ local actors = import("lua/actors.lua")
 local grab = import("lua/grab.lua")
 local spells = import("lua/jrpg/spells.lua")
 local damage = import("lua/damage.lua")
+local damage_types = import("lua/jrpg/damage_types.lua")
 local effects = import("lua/jrpg/effects.lua")
 local BladeVisuals = effects.Visual and import("lua/jrpg/blade_visuals.lua")
 local META = objects.CreateTemplate("weapon_melee")
@@ -30,7 +31,9 @@ META:GetSet("EffectSize", 1)
 META:GetSet("Guard", 0.6)
 META:GetSet("Parry", 0.18)
 META:EndStorable()
+META.GuardPitch = 1
 local BUTTON = usercmd.BUTTON
+local GLOW_HIT = {block = 0.4, parry = 1.2, ["break"] = 1.5}
 local DASH_SPEED = 3
 -- how much of what tells the swings of the weapons apart is heard in their hits
 local HIT_PITCH = 0.65
@@ -54,7 +57,7 @@ function META:Initialize()
 	self.hold = 0
 	self.last_number = 0
 	self.guarding = false
-	self.guard = {Angle = GUARD_ANGLE, Cost = GUARD_COST, Raised = 0}
+	self.guard = {Weapon = self.Owner, Angle = GUARD_ANGLE, Cost = GUARD_COST, Raised = 0}
 	self:AddGlobalEvent("Update")
 end
 
@@ -194,6 +197,15 @@ function META:GetJumpKind(cmd)
 	end
 end
 
+function META:GetGuardColor()
+	local attributes = self.Owner.weapon.Attributes
+	return #attributes > 0 and damage_types.MixColor(attributes) or self.TrailColor
+end
+
+function META:OnGuardHit(kind)
+	if self.visuals then self.visuals.glow:Flash(GLOW_HIT[kind]) end
+end
+
 function META:WantsGuard(cmd)
 	local weapon = self.Owner.weapon
 
@@ -240,6 +252,9 @@ function META:UpdateGuard(cmd)
 	local up = able and self:WantsGuard(cmd)
 
 	if up ~= self.guarding then self:SetGuarding(up) end
+
+	-- it would be put on the back while it still guards
+	if up then self.Owner.weapon:SetDrawn(true) end
 end
 
 -- pulling back is for the guard, where there is one

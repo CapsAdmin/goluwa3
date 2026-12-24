@@ -1017,6 +1017,10 @@ do
 			end
 		end
 
+		local shield = aim_pose.UpdateShield(self, pose, holder, dt) * (1 - layer)
+
+		if shield > 0.001 then aim_pose.SolveShield(bones, pose, shield) end
+
 		local body_scale = self:GetBodyScale()
 
 		for _, name in ipairs(aim_pose.Bones) do
@@ -1086,6 +1090,18 @@ do
 					matrix = gripped
 				elseif right or left then
 					matrix = aim_pose.GetFollowGripMatrix(matrix, is_right, turn)
+				end
+
+				-- a shield is turned as the hand is, not as the weapon in the other one is aimed
+				if not is_right and shield > 0.001 then
+					aim_pose.CopyMatrix(self.grip_follow, matrix)
+					aim_pose.BlendMatrix(
+						self.grip_blend,
+						self.grip_follow,
+						aim_pose.GetFollowGripMatrix(bones[name], false),
+						shield
+					)
+					matrix = self.grip_blend
 				end
 			end
 

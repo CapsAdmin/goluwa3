@@ -20,6 +20,15 @@ aim_pose.PalmOffset = Vec3(0.02, 0, -0.04)
 aim_pose.ElbowPole = Vec3(0.6, -1, 0.2)
 aim_pose.BlockOffset = Vec3(0.12, -0.02, 0)
 aim_pose.BlockReach = -0.18
+-- where a shield is from the left shoulder, in lengths of the arm, and which way its face looks: out to the side while it
+-- hangs there, along the view while it blocks. The pitch brings its tip forward
+aim_pose.ShieldLowered = {Offset = Vec3(-0.22, -0.66, -0.36), Yaw = 0.6, Pitch = 0.28}
+aim_pose.ShieldRaised = {Offset = Vec3(-0.1, -0.12, -0.66), Yaw = 0, Pitch = 0.2}
+-- how much of looking up and down a raised shield follows
+aim_pose.ShieldAim = 0.6
+-- looking down does not bring the tip further back than this
+aim_pose.ShieldMinPitch = 0.08
+local SHIELD_TIME = 0.2
 local ARMS = {
 	"clavicle_r",
 	"upperarm_r",
@@ -585,6 +594,84 @@ do
 			ZERO,
 			grip_roll
 		)
+	end
+end
+
+do
+	local shield_offset, shield_position = Vec3(), Vec3()
+	local shield_turn, shield_rotation = Quat(), Quat()
+	local offhand = Vec3()
+
+	-- how much of the left arm carries a shield, eased in state.shield: none of it while the whole body or the other
+	-- weapon has the arm
+	function aim_pose.UpdateShield(state, pose, holder, dt)
+		local left = holder and holder:GetWeapon("left")
+		local carries = left and
+			left.weapon:IsShield() and
+			not holder:IsSeated()
+			and
+			not pose.swimming and
+			not animations.HidesWeapons(pose)
+		local step = dt / SHIELD_TIME
+		state.shield = math.clamp((state.shield or 0) + (carries and step or -step), 0, 1)
+
+		if state.shield <= 0 then return 0 end
+
+		local free = 1 - aim_pose.GetOffhand(pose, offhand)
+
+		for i = 1, #pose.anims do
+			local inst = pose.anims[i]
+
+			if inst.def.Locomotion == false and not inst.moved then
+				free = math.min(free, 1 - inst.weight)
+			end
+		end
+
+		return state.shield * state.shield * (3 - 2 * state.shield) * math.max(free, 0)
+	end
+
+	-- the way a shield is turned and where the hand is from the shoulder, in lengths of the arm
+	function aim_pose.GetShield(pose)
+		local raised = animations.GetWeight(pose, "block")
+		local low, high = aim_pose.ShieldLowered, aim_pose.ShieldRaised
+		local a, b = low.Offset, high.Offset
+		local forward = pose.pitch:GetForward()
+		local yaw = math.atan2(-forward.x, -forward.z)
+		local pitch = math.asin(math.clamp(forward.y, -1, 1)) * aim_pose.ShieldAim
+		shield_offset:Set(b.x, b.y, b.z)
+		shield_turn:Identity():RotateYaw(yaw):RotatePitch(pitch)
+		Quat.SetVecMul(shield_offset, shield_turn, shield_offset)
+		shield_offset:Set(
+			math.lerp(raised, a.x, shield_offset.x),
+			math.lerp(raised, a.y, shield_offset.y),
+			math.lerp(raised, a.z, shield_offset.z)
+		)
+		aim_pose.SetWrist(
+			shield_rotation,
+			math.lerp(raised, low.Pitch, math.max(high.Pitch + pitch, aim_pose.ShieldMinPitch)),
+			math.lerp(raised, low.Yaw, high.Yaw + yaw),
+			0
+		)
+		return shield_offset, shield_rotation
+	end
+
+	-- the left arm taken from where it is to where it carries a shield. The rotation of the hand is that of the shield
+	function aim_pose.SolveShield(bones, pose, weight)
+		for i, name in ipairs(LEFT.shoulder_chain) do
+			aim_pose.CopyMatrix(left_start[i], bones[name])
+		end
+
+		local upper, lower, hand = bones.upperarm_l, bones.forearm_l, bones.hand_l
+		local length = get_length(lower, upper) + get_length(hand, lower)
+		local at, turned = aim_pose.GetShield(pose)
+		shield_position:Set(upper.m30 + at.x * length, upper.m31 + at.y * length, upper.m32 + at.z * length)
+		aim_pose.SolveGrip(bones, -1, shield_position, turned)
+
+		if weight >= 0.999 then return end
+
+		for i, name in ipairs(LEFT.shoulder_chain) do
+			aim_pose.BlendMatrix(bones[name], left_start[i], bones[name], weight)
+		end
 	end
 end
 

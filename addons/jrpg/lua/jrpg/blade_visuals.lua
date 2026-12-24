@@ -3,12 +3,11 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local event = import("goluwa/event.lua")
 local water = import("goluwa/render3d/water/impacts.lua")
 local clips = import("goluwa/render3d/animation/clips.lua")
-local surface_overlays = import("goluwa/render3d/surfaces/overlays.lua")
 local prefab = import("goluwa/entities/prefab.lua")
 local actors = import("lua/actors.lua")
 local movesets = import("lua/movesets.lua")
 local damage_types = import("lua/jrpg/damage_types.lua")
-local blade = import("lua/weapons/blade.lua")
+local EnergyGlow = import("lua/jrpg/energy_glow.lua")
 local blade_effects = import("lua/jrpg/blade_effects.lua")
 local blade_sounds = import("lua/jrpg/blade_sounds.lua")
 local magic_visuals = import("lua/jrpg/magic_visuals.lua")
@@ -27,8 +26,6 @@ local GLOW_IDLE = 0.03
 local GLOW_MOVE = 0.035
 local GLOW_SWING = 0.06
 local GLOW_CHARGE = 0.3
-local GLOW_RISE = 14
-local GLOW_FALL = 3.5
 local TWO_PI = math.pi * 2
 -- a blade swung through water splashes every so many metres that it cuts
 local WATER_SPACING = 0.35
@@ -57,7 +54,7 @@ function BladeVisuals.New(script)
 			last_cut = Vec3(),
 			velocity = Vec3(),
 			roll = 0,
-			glow = 0,
+			glow = EnergyGlow.New(script.Owner.prefab),
 			phase = 0,
 			next_effect = 1,
 		},
@@ -97,8 +94,6 @@ function BladeVisuals:UpdateColor()
 		energy_color = look.Color
 	end
 
-	local energy = script.Owner.prefab:GetNode("blade_energy")
-
 	if script.Focus then
 		if self.focus then self.focus:Remove() end
 
@@ -106,30 +101,7 @@ function BladeVisuals:UpdateColor()
 		self.element_clip = nil
 	end
 
-	if #attributes > 0 then
-		prefab.Suppress()
-		energy.model:SetMaterialConfig(blade.GetEnergyMaterial(look.Color))
-		prefab.Unsuppress()
-	end
-
-	if self.overlay then self.overlay:Remove(0.1) end
-
-	self.overlay = surface_overlays.Add(
-		energy.visual,
-		"blade_energy",
-		{
-			ColorA = energy_color,
-			ColorB = Color(1, 1, 1, 1),
-			UVScale = {1, 1},
-			Intensity = 0,
-		}
-	)
-end
-
-function BladeVisuals:UpdateGlow(dt, target)
-	local rate = target > self.glow and GLOW_RISE or GLOW_FALL
-	self.glow = self.glow + (target - self.glow) * (1 - math.exp(-rate * dt))
-	self.overlay:SetIntensity(math.floor(self.glow * 128 + 0.5) / 128)
+	self.glow:SetColor(energy_color, #attributes > 0)
 end
 
 -- the hand holds the blade one way through a whole move, so the blade turns in the grip to meet what it is swung at with its edge
@@ -407,7 +379,7 @@ function BladeVisuals:Update(dt, holder, name, phase, rewinding)
 	local drawn = held and not self.script.Owner.weapon:IsSheathed()
 
 	if drawn and self.drawn == false then
-		self.glow = GLOW_CHARGE
+		self.glow:Flash(GLOW_CHARGE)
 
 		if not self.focus then
 			blade_effects.Draw(self.look, holder, self.base, self.tip)
@@ -425,7 +397,7 @@ function BladeVisuals:Update(dt, holder, name, phase, rewinding)
 		drawn and (self.charge and HEAT_CHARGE or name and HEAT_MOVE or HEAT_IDLE) or nil,
 		name ~= nil
 	)
-	self:UpdateGlow(
+	self.glow:Update(
 		dt,
 		self.charge and
 			GLOW_CHARGE or

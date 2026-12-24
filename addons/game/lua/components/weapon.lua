@@ -51,6 +51,8 @@ META:IsSet("ScrollInput", false)
 META:GetSet("SupportGrip", Vec3())
 META:GetSet("SupportRoll", 0)
 META:IsSet("Offhand", false)
+-- carried upright on the left arm whatever else the arms do, and brought up in front to block
+META:IsSet("Shield", false)
 META:GetSet("HoldOffset", Vec3())
 META:GetSet("FireRate", 0.1)
 META:GetSet("Automatic", false)

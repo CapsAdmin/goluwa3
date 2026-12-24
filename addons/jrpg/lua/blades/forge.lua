@@ -440,6 +440,20 @@ function forge.Orb(mesh, along, across, height, radius, sides, uv)
 	forge.Rod(mesh, points, sides, nil, uv)
 end
 
+-- what is built into this instead of the mesh leans back by slope for each metre across, away from the middle
+function forge.Lean(mesh, slope)
+	return {
+		Vertex = function(_, x, y, z, nx, ny, nz, u, v)
+			nx = nx - slope * ny
+			local length = sqrt(nx * nx + ny * ny + nz * nz)
+			return mesh:Vertex(x, y + x * slope, z, nx / length, ny / length, nz / length, u, v)
+		end,
+		Triangle = function(_, a, b, c)
+			mesh:Triangle(a, b, c)
+		end,
+	}
+end
+
 -- energy runs along u from the grip to the tip, v is across
 function forge.FlowUV(from, to)
 	return function(along, width, height)

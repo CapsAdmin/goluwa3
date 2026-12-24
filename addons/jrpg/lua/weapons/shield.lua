@@ -1,34 +1,59 @@
-local nodes = import("lua/weapon_nodes.lua")
+local blade = import("lua/weapons/blade.lua")
 local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
-local FORWARD = import("goluwa/render3d/core/orientation.lua").FORWARD_VECTOR
-local SILVER = {Color = Color(0.32, 0.34, 0.38, 1), Roughness = 0.35, Metallic = 1}
-local TRIM = {Color = Color(0.75, 0.6, 0.3, 1), Roughness = 0.3, Metallic = 1}
-local box = nodes.Box
-local FACE = FORWARD * 0.06
+-- the energy of the sword it is carried with
+local COLOR = Color(0.25, 0.85, 1, 1)
 return {
 	Values = {
-		WorldSize = Vec3(0.44, 0.54, 0.08),
-		WorldCenter = Vec3(),
+		WorldSize = Vec3(0.5, 0.75, 0.12),
+		WorldCenter = Vec3(0, -0.095, -0.05),
 		Slot = 0,
 		DisplayName = "Shield",
 		Category = "defense",
 		Offhand = true,
+		Shield = true,
 		PoseArms = false,
 	},
-	Nodes = {
-		box("plate", Vec3(0.42, 0.52, 0.03), FACE, SILVER),
-		box("rim_top", Vec3(0.44, 0.03, 0.045), FACE + Vec3(0, 0.26, 0), TRIM),
-		box("rim_bottom", Vec3(0.44, 0.03, 0.045), FACE - Vec3(0, 0.26, 0), TRIM),
-		box("rim_left", Vec3(0.03, 0.52, 0.045), FACE - Vec3(0.21, 0, 0), TRIM),
-		box("rim_right", Vec3(0.03, 0.52, 0.045), FACE + Vec3(0.21, 0, 0), TRIM),
-		box("boss", Vec3(0.1, 0.1, 0.05), FACE + FORWARD * 0.03, TRIM),
+	-- its length stands up and its face looks away from the hand
+	Nodes = blade.Nodes{
+		Model = "shield",
+		Color = COLOR,
+		Rotation = QuatDeg3(0, 180, 0) * QuatDeg3(90, 0, 0),
+		Grip = 0,
+		Base = -0.44,
+		Tip = 0.19,
 	},
+	ScriptValues = {EnergyColor = COLOR},
 	Source = [=====[
 local objects = import("goluwa/objects/objects.lua")
 local network = import("goluwa/network/network.lua")
+local Color = import("goluwa/structs/color.lua")
+local damage_types = import("lua/jrpg/damage_types.lua")
+local effects = import("lua/jrpg/effects.lua")
+local EnergyGlow = effects.Visual and import("lua/jrpg/energy_glow.lua")
 local META = objects.CreateTemplate("weapon_shield")
-local GUARD = {Physical = 1, Magic = 0.5, Angle = 0.2, Cost = 1, Parry = 0, Raised = 0}
+META:StartStorable()
+META:GetSet("EnergyColor", Color(0.25, 0.85, 1, 1))
+META:EndStorable()
+local GLOW_IDLE = 0.03
+local GLOW_RAISED = 0.12
+local BREAK_FALL = 12
+local GLOW_HIT = {block = 0.7, parry = 1.6, ["break"] = 2}
+-- bigger than a blade, so it sounds lower
+META.GuardPitch = 0.86
+
+function META:Initialize()
+	self.guard = {
+		Weapon = self.Owner,
+		Physical = 1,
+		Magic = 0.5,
+		Angle = 0.2,
+		Cost = 1,
+		Parry = 0,
+		Raised = 0,
+	}
+	self:AddGlobalEvent("Update")
+end
 
 function META:GetHolder()
 	return self.Owner:GetParent()
@@ -39,7 +64,7 @@ function META:SetRaised(holder, up)
 	pose:SetBlocking(up)
 	pose:SetState("block", up and "" or nil)
 
-	if holder.rpg then holder.rpg:SetGuard(up and GUARD or nil) end
+	if holder.rpg then holder.rpg:SetGuard(up and self.guard or nil) end
 end
 
 function META:OnWeaponThink(dt, cmd)
@@ -64,6 +89,34 @@ end
 
 function META:OnWeaponHolster()
 	self:Lower()
+end
+
+function META:GetGuardColor()
+	local attributes = self.Owner.weapon.Attributes
+	return #attributes > 0 and damage_types.MixColor(attributes) or self.EnergyColor
+end
+
+function META:OnGuardHit(kind)
+	if self.glow then self.glow:Flash(GLOW_HIT[kind]) end
+end
+
+function META:OnUpdate(dt)
+	if not effects.Visual then return end
+
+	local attributes = self.Owner.weapon.Attributes
+	self.glow = self.glow or EnergyGlow.New(self.Owner.prefab)
+
+	if self.attributes ~= attributes then
+		self.attributes = attributes
+		self.glow:SetColor(self:GetGuardColor(), #attributes > 0)
+	end
+
+	local holder = self:GetHolder()
+	local held = self.Owner.weapon:IsEquipped() and holder:IsValid()
+	local raised = held and holder.character_pose and holder.character_pose:IsBlocking()
+	-- a broken guard has no energy until its holder is back
+	local broken = held and holder.rpg and holder.rpg:IsStunned()
+	self.glow:Update(dt, broken and 0 or raised and GLOW_RAISED or GLOW_IDLE, broken and BREAK_FALL)
 end
 
 function META:OnRemove()

@@ -83,6 +83,12 @@ return RenderPass.RegisterPass{
 				return clip.xy / max(clip.w, 0.0001) * 0.5 + 0.5;
 			}
 
+			// what is bent in from outside of the screen is its mirror image, not the other side of the screen
+			float3 sample_source(float2 uv, float2 size) {
+				uv = clamp(1.0 - abs(1.0 - abs(uv)), 0.5 / size, 1.0 - 0.5 / size);
+				return sample_texture(TEXTURE(sf_data.source_tex), uv).rgb;
+			}
+
 			void main() {
 				if (!pass_init()) return;
 				int2 size = texture_size(TEXTURE(sf_data.source_tex), 0);
@@ -136,9 +142,9 @@ return RenderPass.RegisterPass{
 					float t = (float(i) + jitter) / float(TAPS) - 0.5;
 					float2 sample_uv = base + blur * t;
 					float3 tap = float3(
-						sample_texture(TEXTURE(sf_data.source_tex), sample_uv + chroma * 0.5).r,
-						sample_texture(TEXTURE(sf_data.source_tex), sample_uv).g,
-						sample_texture(TEXTURE(sf_data.source_tex), sample_uv - chroma * 0.5).b
+						sample_source(sample_uv + chroma * 0.5, float2(size)).r,
+						sample_source(sample_uv, float2(size)).g,
+						sample_source(sample_uv - chroma * 0.5, float2(size)).b
 					);
 					sum += compress(tap, exposure);
 				}

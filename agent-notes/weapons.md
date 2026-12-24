@@ -50,6 +50,8 @@ The crowbar and stunstick hit what they run into on the way down, not what is in
 
 Drivers pose `holder:GetPosedWeapon("right")` and `("left")` (equipped weapons with `PoseArms`). A left hand weapon mirrors the right hand hold, a two handed one puts the left hand on its `SupportGrip`. The aim and ik are described in [characters.md](characters.md).
 
+A left hand weapon with `Shield` (and `PoseArms = false`) is carried by `aim_pose.SolveShield`: hand and rotation come from `ShieldLowered` and `ShieldRaised` in the space of the body, blended by the `block` state, so its tip points down whatever the animation does with the arm. It lets go while the whole body is animated (rolls, seats, swimming) or an action needs the left hand.
+
 ## Grabbing
 
 `lua/grab.lua` latches one character onto another: `grab.Latch(grabber, victim, opts)` and `grab.Release(victim, velocity)`. The victim becomes kinematic and collisionless (like a seat) and plays the `held` state. A move drives the hold from keyframe tracks (`carry`, `grip`, `impale`, `attach`; see `keyframes.lua` and [jrpg.md](jrpg.md)), solved from two snapshotted victim bones so any size of victim lands on the same hold. Only the authority latches.

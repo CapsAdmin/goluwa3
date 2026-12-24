@@ -4,6 +4,7 @@ local damage = import("lua/damage.lua")
 local actors = import("lua/actors.lua")
 local effects = import("lua/jrpg/effects.lua")
 local slash = {}
+local GUARDED_SCALE = 0.6
 local SPRAY_TILT = 0.4
 local SPRAY_JITTER = 0.12
 local WORLD_SAMPLES = {-0.8, -0.4, 0, 0.4, 0.8}
@@ -152,7 +153,12 @@ function slash.Strike(
 			}
 			damage.Deal(victim, info)
 
-			if surface then
+			if info.Block then
+				-- the guard shows the steel of it, what is left is the element
+				if attributes[1] then
+					effects.Impact(point, surface or normal, attributes[1], scale * GUARDED_SCALE)
+				end
+			elseif surface then
 				effects.Impact(
 					point,
 					surface,

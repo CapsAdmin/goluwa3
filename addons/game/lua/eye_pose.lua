@@ -259,6 +259,7 @@ function eye_pose.Compute(state, bones, owner, dt)
 	if knee_pole:GetLength() < 1e-3 then knee_pole = Vec3(0, 0, -1) end
 
 	knee_pole = knee_pole + (SEAT_KNEE_POLE - knee_pole) * seat_weight
+	local shield = aim_pose.UpdateShield(state, pose, holder, dt)
 
 	for i = 1, 2 do
 		local side = state.sides[i]
@@ -319,6 +320,15 @@ function eye_pose.Compute(state, bones, owner, dt)
 			end
 		end
 
+		local shield_rotation
+
+		if sign == -1 and shield > 0.001 then
+			local at, turned = aim_pose.GetShield(pose)
+			target = target + (shoulder + at * ARM_LENGTH - target) * shield
+			grip_weight = math.max(grip_weight, shield)
+			shield_rotation = turned
+		end
+
 		local seat_grip = seat and seat:GetLimbNode(sign == 1 and seat.HandRight or seat.HandLeft)
 
 		if seat_grip then
@@ -368,6 +378,14 @@ function eye_pose.Compute(state, bones, owner, dt)
 			end
 
 			hand_free:Lerp(grip_weight, hand_grip):Normalize()
+		end
+
+		if shield_rotation then
+			if hand_free:Dot(shield_rotation) < 0 then
+				hand_free:Set(-hand_free.x, -hand_free.y, -hand_free.z, -hand_free.w)
+			end
+
+			hand_free:Lerp(shield, shield_rotation):Normalize()
 		end
 
 		write(bones["hand_" .. name], hand, hand_free)
