@@ -733,8 +733,30 @@ end
 local sweep_world
 
 do
+	local LINE_MARGIN = 0.01
 	local segment = {direction = Vec3(), inv_direction = Vec3()}
 	local walk = {}
+
+	-- a long sweep has a box much bigger than what it goes through
+	local function is_near_line(body, origin, radius, length)
+		local bounds = get_rigid_body_candidate_aabb(body)
+
+		if not bounds then return true end
+
+		local inverse = segment.inv_direction
+		local x1, x2 = (bounds.min_x - radius - origin.x) * inverse.x, (bounds.max_x + radius - origin.x) * inverse.x
+		local y1, y2 = (bounds.min_y - radius - origin.y) * inverse.y, (bounds.max_y + radius - origin.y) * inverse.y
+		local z1, z2 = (bounds.min_z - radius - origin.z) * inverse.z, (bounds.max_z + radius - origin.z) * inverse.z
+		return math.max(math.min(x1, x2), math.min(y1, y2), math.min(z1, z2), 0) <= math.min(math.max(x1, x2), math.max(y1, y2), math.max(z1, z2), length)
+	end
+
+	local function fill_segment(origin, movement, length)
+		local dx, dy, dz = movement.x / length, movement.y / length, movement.z / length
+		segment.origin = origin
+		segment.direction:Set(dx, dy, dz)
+		segment.inv_direction:Set(BVH.GetInverse(dx), BVH.GetInverse(dy), BVH.GetInverse(dz))
+		segment.max_distance = length
+	end
 
 	local function visit_body(body, context, limit)
 		local hit = test_rigid_body_sweep(
@@ -767,12 +789,9 @@ do
 
 		if movement_length <= EPSILON then return nil end
 
+		fill_segment(origin, movement, movement_length)
+
 		if radius == 0 then
-			local dx, dy, dz = movement.x / movement_length, movement.y / movement_length, movement.z / movement_length
-			segment.origin = origin
-			segment.direction:Set(dx, dy, dz)
-			segment.inv_direction:Set(BVH.GetInverse(dx), BVH.GetInverse(dy), BVH.GetInverse(dz))
-			segment.max_distance = movement_length
 			walk.origin, walk.movement, walk.length = origin, movement, movement_length
 			walk.ignore_entity, walk.filter_fn, walk.options = ignore_entity, filter_fn, options
 			walk.best_hit, walk.best_fraction = nil, 1
@@ -798,11 +817,14 @@ do
 
 		for i = 1, #body_candidates do
 			local body = body_candidates[i]
-			local hit = test_rigid_body_sweep(origin, movement, radius, body, ignore_entity, filter_fn, options, best_fraction)
 
-			if hit and hit.fraction < best_fraction then
-				best_hit = hit
-				best_fraction = hit.fraction
+			if is_near_line(body, origin, radius + LINE_MARGIN, movement_length * best_fraction) then
+				local hit = test_rigid_body_sweep(origin, movement, radius, body, ignore_entity, filter_fn, options, best_fraction)
+
+				if hit and hit.fraction < best_fraction then
+					best_hit = hit
+					best_fraction = hit.fraction
+				end
 			end
 		end
 
