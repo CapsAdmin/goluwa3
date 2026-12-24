@@ -39,25 +39,7 @@ local function collect_rigid_body_candidates(...)
 end
 
 local empty_options = {}
-
-local function normalize_query_options(options)
-	if options == nil then return empty_options end
-
-	if options.IncludeRigidBodies ~= nil and options.IgnoreRigidBodies == nil then
-		options.IgnoreRigidBodies = not options.IncludeRigidBodies
-	end
-
-	if options.IncludeKinematicBodies ~= nil and options.IgnoreKinematicBodies == nil then
-		options.IgnoreKinematicBodies = not options.IncludeKinematicBodies
-	end
-
-	if options.IncludeWorld ~= nil and options.IgnoreWorld == nil then
-		options.IgnoreWorld = not options.IncludeWorld
-	end
-
-	return options
-end
-
+local normalize_query_options = sweep_candidates.NormalizeOptions
 local build_swept_aabb = AABB.FromSegment
 local ZERO_MOVEMENT = Vec3(0, 0, 0)
 local swept_aabb_scratch = AABB(0, 0, 0, 0, 0, 0)

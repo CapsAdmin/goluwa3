@@ -669,7 +669,7 @@ do
 		query_aabb.max_x, query_aabb.max_y, query_aabb.max_z = input:decode(), input:decode(), input:decode()
 		local ignore_entity = input:decode()
 		local filter_fn = read_query_filter()
-		local options = read_options()
+		local options = sweep_candidates.NormalizeOptions(read_options())
 		table.clear(query_out)
 		sweep_candidates.CollectRigidBodyCandidates(physics, query_aabb, ignore_entity, filter_fn, options, query_out)
 		reply_bodies(query_out)

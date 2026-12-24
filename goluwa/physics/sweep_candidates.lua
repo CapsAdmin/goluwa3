@@ -399,6 +399,26 @@ local function get_collider_candidate_aabb(collider)
 end
 
 local EMPTY_OPTIONS = {}
+
+-- options can say what a query includes or what it ignores, everything here goes by what it ignores
+local function normalize_query_options(options)
+	if options == nil then return EMPTY_OPTIONS end
+
+	if options.IncludeRigidBodies ~= nil and options.IgnoreRigidBodies == nil then
+		options.IgnoreRigidBodies = not options.IncludeRigidBodies
+	end
+
+	if options.IncludeKinematicBodies ~= nil and options.IgnoreKinematicBodies == nil then
+		options.IgnoreKinematicBodies = not options.IncludeKinematicBodies
+	end
+
+	if options.IncludeWorld ~= nil and options.IgnoreWorld == nil then
+		options.IgnoreWorld = not options.IncludeWorld
+	end
+
+	return options
+end
+
 local query_entry_cache = {}
 
 -- a body gets its broadphase entry when the step tracks it, until then it is only in the dirty list or, between the sync and the tracking, the synced list
@@ -697,6 +717,7 @@ do
 	end
 end
 
+sweep_candidates.NormalizeOptions = normalize_query_options
 sweep_candidates.ShouldSkipRigidBody = should_skip_rigid_body
 sweep_candidates.ShouldQueryBodyAsWorld = should_query_body_as_world
 sweep_candidates.GetRigidBodyCandidateAABB = get_rigid_body_candidate_aabb

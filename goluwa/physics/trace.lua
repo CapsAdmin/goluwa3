@@ -6,27 +6,8 @@ local BVH = import("goluwa/physics/bvh.lua")
 local AABB = import("goluwa/structs/aabb.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local trace = {}
-local EMPTY_OPTIONS = {}
 local get_candidate_aabb = sweep_candidates.GetRigidBodyCandidateAABB
-
-local function normalize_query_options(options)
-	if options == nil then return EMPTY_OPTIONS end
-
-	if options.IncludeRigidBodies ~= nil and options.IgnoreRigidBodies == nil then
-		options.IgnoreRigidBodies = not options.IncludeRigidBodies
-	end
-
-	if options.IncludeKinematicBodies ~= nil and options.IgnoreKinematicBodies == nil then
-		options.IgnoreKinematicBodies = not options.IncludeKinematicBodies
-	end
-
-	if options.IncludeWorld ~= nil and options.IgnoreWorld == nil then
-		options.IgnoreWorld = not options.IncludeWorld
-	end
-
-	return options
-end
-
+local normalize_query_options = sweep_candidates.NormalizeOptions
 -- an endless ray still gets a length: shapes multiply by it
 local MAX_RAY_EXTENT = 1e6
 local MIN_DIRECTION_LENGTH = 0.00001
