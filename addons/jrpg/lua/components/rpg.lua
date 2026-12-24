@@ -28,7 +28,8 @@ META:GetSet("AttributePoints", 0)
 META:IsSet("Cheat", false)
 META:IsSet("Stunned", false)
 local GROUND_SPEED = 110 * UNIT
-local JUMP_MULTIPLIER = 1.4
+-- how much higher a jump is in rpg mode, and without it with a jrpg weapon in hand
+META.JumpMultiplier = 1.4
 local CHEAT_AMOUNT = 9999
 local STAMINA_IDLE_REGEN = 60
 local STAMINA_WALK_REGEN = 20
@@ -103,7 +104,7 @@ function META:ApplyStats()
 	self:SetMaxStamina(attributes.ByName.stamina.Base + stats.stamina)
 	self:SetMana(math.min(self.Mana, self.MaxMana))
 	self:SetStamina(math.min(self.Stamina, self.MaxStamina))
-	movement:SetJumpSpeed(self.restore.jump_speed * (stats.jump * JUMP_MULTIPLIER) ^ 0.5)
+	movement:SetJumpSpeed(self.restore.jump_speed * (stats.jump * META.JumpMultiplier) ^ 0.5)
 	movement:SetGroundSpeed(GROUND_SPEED + stats.speed)
 end
 

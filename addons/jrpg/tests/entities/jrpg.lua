@@ -273,7 +273,7 @@ T.TestPhysics("a jump to the side is a step that dodges with a weapon in hand an
 	T(transform:GetPosition().y)["<"](0.1)
 	damage.Deal(player, {Attacker = attacker, Damage = 30})
 	T(player.health:GetHealth())["<"](health)
-	-- without rpg mode as well, where only blades are dodged
+	-- without rpg mode as well
 	jrpg.SetEnabled(player, false)
 
 	for _ = 1, 120 do
@@ -284,8 +284,9 @@ T.TestPhysics("a jump to the side is a step that dodges with a weapon in hand an
 	jump()
 	T(movement:IsStepping())["=="](true)
 	damage.Deal(player, {Attacker = attacker, Damage = 5, Type = "slash"})
-	T(player.health:GetHealth())["=="](health)
 	damage.Deal(player, {Attacker = attacker, Damage = 5})
+	T(player.health:GetHealth())["=="](health)
+	damage.Deal(player, {Attacker = attacker, Damage = 5, Type = "magic"})
 	T(player.health:GetHealth())["<"](health)
 
 	for _ = 1, 60 do

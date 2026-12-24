@@ -680,6 +680,7 @@ local MOVE = {
 	grounded = false,
 	jump_pressed = false,
 	jump_down = false,
+	jump_speed = 0,
 	pitch = 0,
 	dt = 0,
 }
@@ -1459,6 +1460,7 @@ do
 			MOVE.grounded = grounded
 			MOVE.jump_pressed = jump_requested
 			MOVE.jump_down = jump_down
+			MOVE.jump_speed = self.JumpSpeed
 			MOVE.pitch = math.asin(math.clamp(view:GetForward().y, -1, 1))
 			MOVE.dt = dt
 			MOVE.move:Set(move.x, move.y, move.z)
@@ -1529,7 +1531,7 @@ do
 			if impact > 0 then self:Impact(impact) end
 
 			if grounded and jump_requested then
-				y = self.JumpSpeed
+				y = MOVE.jump_speed
 				self.jumping = true
 				grounded = false
 				body:SetGrounded(false)

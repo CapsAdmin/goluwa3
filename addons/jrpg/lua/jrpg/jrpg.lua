@@ -189,18 +189,7 @@ event.AddListener("ModifyDamage", "jrpg", function(victim, info)
 		info.Damage = -math.abs(info.Damage)
 		info.Force = nil
 		info.Part = nil
-	elseif
-		-- without rpg mode only blades can be dodged, or a roll would do it to bullets in any game
-		(
-			rpg or
-			info.Type == "slash"
-		)
-		and
-		not magic and
-		attacker ~= victim and
-		not info.Status and
-		is_dodging(victim)
-	then
+	elseif not magic and attacker ~= victim and not info.Status and is_dodging(victim) then
 		info.Cancel = true
 		info.Block = "dodge"
 		effects.Text(victim, "DODGE", jrpg.Colors.neon)
@@ -437,6 +426,18 @@ local function try_step(entity, move, cmd)
 	end
 end
 
+local function holds_jrpg_weapon(entity)
+	local holder = entity.weapon_holder
+
+	if not holder then return false end
+
+	local right, left = holder:GetWeapon("right"), holder:GetWeapon("left")
+	return right ~= nil and
+		right.weapon_melee ~= nil or
+		left ~= nil and
+		left.weapon_shield ~= nil
+end
+
 event.AddListener("PlayerMove", "jrpg", function(entity, move)
 	local scale = status_effects.GetSpeedScale(entity)
 	local rpg = entity.rpg
@@ -451,6 +452,8 @@ event.AddListener("PlayerMove", "jrpg", function(entity, move)
 		if not rpg:IsSprintAllowed(cmd) then
 			move.wish_speed = math.min(move.wish_speed, movement:GetGroundSpeed())
 		end
+	elseif move.jump_pressed and holds_jrpg_weapon(entity) then
+		move.jump_speed = move.jump_speed * Rpg.JumpMultiplier ^ 0.5
 	end
 
 	if
