@@ -30,6 +30,7 @@ local network = import("goluwa/network/network.lua")
 local Color = import("goluwa/structs/color.lua")
 local damage_types = import("lua/jrpg/damage_types.lua")
 local effects = import("lua/jrpg/effects.lua")
+local guards = import("lua/jrpg/guards.lua")
 local EnergyGlow = effects.Visual and import("lua/jrpg/energy_glow.lua")
 local META = objects.CreateTemplate("weapon_shield")
 META:StartStorable()
@@ -63,15 +64,24 @@ function META:SetRaised(holder, up)
 	local pose = holder.character_pose
 	pose:SetBlocking(up)
 	pose:SetState("block", up and "" or nil)
-
-	if holder.rpg then holder.rpg:SetGuard(up and self.guard or nil) end
+	guards.Set(holder, up and self.guard or nil)
 end
 
 function META:OnWeaponThink(dt, cmd)
 	local holder = self:GetHolder()
 	local rpg = holder.rpg
 	local wants = self.Owner.weapon:IsPrimaryDown(cmd)
-	local able = not rpg or (rpg:GetStamina() > 0 and not rpg:IsStunned() and not holder.character_movement:IsRolling())
+	local movement = holder.character_movement
+	-- nor while they reel or a move holds them
+	local able = not movement:IsRolling() and
+		not movement:IsPinned()
+		and
+		not holder.character_pose:IsStunned()
+
+	if rpg then
+		able = able and rpg:GetStamina() > 0 and not rpg:IsStunned()
+	end
+
 	self:SetRaised(holder, wants and able)
 end
 

@@ -338,25 +338,28 @@ local function create_dummy(index, station)
 	return dummy
 end
 
+local WEAPONS = {
+	"weapon_sword",
+	"weapon_greatsword",
+	"weapon_rapier",
+	"weapon_reaper",
+	"weapon_shovel",
+	"weapon_staff",
+	"weapon_shield",
+}
+
 -- a player with a plain copy of every weapon, the ones it had could be better than they look
 local function setup_player(rig)
 	local holder = rig.weapon_holder
 
 	if not rig.rpg then jrpg.SetEnabled(rig, true) end
 
-	for _, name in ipairs(jrpg.Loadout) do
+	for _, name in ipairs(WEAPONS) do
 		local old = holder:FindWeapon(name)
 
-		if
-			old and
-			old.weapon.Category == "melee" or
-			name == "weapon_shield" or
-			name == "weapon_staff"
-		then
-			if old then old:Remove() end
+		if old then old:Remove() end
 
-			holder:Give(name, get_roll(name == "weapon_staff" and "fire" or nil))
-		end
+		holder:Give(name, get_roll(name == "weapon_staff" and "fire" or nil))
 	end
 
 	holder:Equip(holder:FindWeapon("weapon_sword"), "right")

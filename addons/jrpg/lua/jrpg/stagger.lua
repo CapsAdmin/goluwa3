@@ -40,9 +40,13 @@ function stagger.GetHitstop(amount, threshold)
 	return math.lerp(math.clamp(amount / threshold - 1, 0, 1), stagger.Hitstop, stagger.MaxHitstop)
 end
 
-local function is_pinned(victim)
+local function is_held(victim, attacker)
 	local movement = victim.character_movement
-	return movement ~= nil and movement:IsPinned()
+
+	if movement and movement:IsPinned() then return true end
+
+	local runner = attacker and attacker:IsValid() and attacker.move_runner
+	return runner ~= nil and runner ~= false and runner:IsHolding(victim)
 end
 
 -- returns how long the victim is out of it
@@ -52,16 +56,16 @@ function stagger.Apply(victim, attacker, push, hitstop, part, direction, cut, te
 
 	if cut then pose:Freeze(freeze, true) end
 
-	local pinned = is_pinned(victim)
+	local held = is_held(victim, attacker)
 	pose:PlayAction(
 		"stagger",
 		stagger.Duration,
 		part,
-		push * (pinned and HELD_PUSH or stagger.Knockback)
+		push * (held and HELD_PUSH or stagger.Knockback)
 	)
 	local movement = victim.character_movement
 
-	if movement and not pinned then
+	if movement and not held then
 		movement:Lunge(
 			push,
 			stagger.Knockback,
@@ -205,7 +209,12 @@ event.AddListener("HealthDamaged", "jrpg_stagger", function(victim, amount, max_
 		return
 	end
 
-	if forced == "" and amount < threshold and is_pinned(victim) and not info.Block then
+	if
+		forced == "" and
+		amount < threshold and
+		is_held(victim, attacker) and
+		not info.Block
+	then
 		info.Staggered = true
 		victim.character_pose:PlayAction("stagger", stagger.HeldDuration, info.Part, push * HELD_PUSH)
 		return
@@ -222,7 +231,7 @@ event.AddListener("HealthDamaged", "jrpg_stagger", function(victim, amount, max_
 
 	if
 		victim.ragdoll and
-		not is_pinned(victim)
+		not is_held(victim, attacker)
 		and
 		forced ~= "stagger" and
 		(

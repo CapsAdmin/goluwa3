@@ -14,6 +14,8 @@ local spells = import("lua/jrpg/spells.lua")
 local damage = import("lua/damage.lua")
 local damage_types = import("lua/jrpg/damage_types.lua")
 local effects = import("lua/jrpg/effects.lua")
+local guards = import("lua/jrpg/guards.lua")
+local stagger = import("lua/jrpg/stagger.lua")
 local BladeVisuals = effects.Visual and import("lua/jrpg/blade_visuals.lua")
 local META = objects.CreateTemplate("weapon_melee")
 META:StartStorable()
@@ -73,7 +75,7 @@ function META:StartMove(move, authority)
 	local holder = self:GetHolder()
 	local pose = holder.character_pose
 
-	if pose:IsStunned() or holder:CallLocalEvent("OnCanAttack") == false then
+	if pose:IsStunned() or pose:IsBlocking() or holder:CallLocalEvent("OnCanAttack") == false then
 		return false
 	end
 
@@ -222,7 +224,6 @@ end
 function META:SetGuarding(up)
 	local holder = self:GetHolder()
 	local pose = holder.character_pose
-	local rpg = holder.rpg
 
 	if up and not self.guarding then
 		self.guard.Raised = system.GetElapsedTime()
@@ -234,8 +235,7 @@ function META:SetGuarding(up)
 	self.guarding = up
 	pose:SetBlocking(up)
 	pose:SetState(movesets.Get(self.Moveset).Guard, up and "" or nil)
-
-	if rpg then rpg:SetGuard(up and self.guard or nil) end
+	guards.Set(holder, up and self.guard or nil)
 
 	if up then self.Owner.weapon:SetDrawn(true) end
 end
@@ -247,6 +247,7 @@ function META:UpdateGuard(cmd)
 		not holder.character_pose:IsStunned()
 		and
 		not holder.character_movement:IsRolling() and
+		not holder.character_movement:IsPinned() and
 		(
 			not rpg or
 			rpg:GetStamina() > 0 and
@@ -322,7 +323,14 @@ function META:Hit(move, hit, forward)
 	-- a slam is meant for the ground, only a wall stops it
 	if is_slam(move) then hit_world = hit_wall end
 
-	if hit_world and #hits == 0 or blocked and not landed then
+	if blocked and not landed and #move.Locks > 0 then
+		-- there is no way back out of the middle of a special, whoever guards against it stops it
+		local victim = hits[1].victim
+		local push = actors.GetCenter(holder) - actors.GetCenter(victim)
+		push.y = 0
+		push = push:GetLength() > 1e-3 and push:GetNormalized() or forward * -1
+		stagger.Apply(holder, victim, push, stagger.MaxHitstop, nil, push, true)
+	elseif hit_world and #hits == 0 or blocked and not landed then
 		self:GetRunner():Rewind()
 	end
 

@@ -36,6 +36,13 @@ local function create_character(position)
 	return entity
 end
 
+local function give_sword(entity, shield)
+	local holder = entity.weapon_holder
+	holder:Equip(holder:Give("weapon_sword"), "right")
+
+	if shield then holder:Equip(holder:Give("weapon_shield"), "left") end
+end
+
 local function tick(component, seconds)
 	for _ = 1, seconds * 20 do
 		component:OnUpdate(1 / 20)
@@ -171,20 +178,18 @@ T.Test("dead entities lose their statuses", function()
 	T(status_effects.Get(victim, "fire"))["=="](0)
 end)
 
-T.TestPhysics("rpg mode raises the stats, gives the loadout and puts everything back", function()
+T.TestPhysics("rpg mode raises the stats, puts them back and leaves the weapons alone", function()
 	local entity = create_character(Vec3(0, 0.05, 0))
 	entity.weapon_holder:Give("weapon_pistol")
 	jrpg.SetEnabled(entity, true)
 	T(entity.health:GetMaxHealth())["=="](200)
 	T(entity.health:GetHealth())["=="](200)
 	T(entity.rpg:GetMana())["=="](entity.rpg:GetMaxMana())
-	T(entity.weapon_holder:GetWeapon("right"):GetName())["=="]("weapon_sword")
-	T(entity.weapon_holder:GetWeapon("left"):GetName())["=="]("weapon_shield")
-	T(#entity.weapon_holder:FindWeapon("weapon_staff").weapon.Attributes)["=="](1)
+	T(#entity.weapon_holder:GetWeapons())["=="](1)
 	jrpg.SetEnabled(entity, false)
 	T(entity.rpg)["=="](nil)
 	T(entity.health:GetMaxHealth())["=="](100)
-	T(entity.weapon_holder:FindWeapon("weapon_sword"))["=="](nil)
+	T(#entity.weapon_holder:GetWeapons())["=="](1)
 	T(entity.weapon_holder:GetWeapon("right"):GetName())["=="]("weapon_pistol")
 end)
 
@@ -193,6 +198,7 @@ T.TestPhysics("attributes scale damage, a raised shield blocks and a roll dodges
 	local victim = create_character(Vec3(0, 0.05, 0))
 	jrpg.SetEnabled(attacker, true)
 	jrpg.SetEnabled(victim, true)
+	give_sword(victim, true)
 	attacker.rpg:GetStats().magic_attack = 2
 	damage.Deal(
 		victim,
@@ -220,6 +226,7 @@ T.TestPhysics("a jump to the side is a step that dodges with a weapon in hand an
 	local attacker = create_character(Vec3(0, 0.05, -2))
 	local player = create_character(Vec3(0, 0.05, 0))
 	jrpg.SetEnabled(player, true)
+	give_sword(player)
 	local pressed = 0
 
 	function player.ai_controller:NextCommand()
@@ -266,6 +273,25 @@ T.TestPhysics("a jump to the side is a step that dodges with a weapon in hand an
 	T(transform:GetPosition().y)["<"](0.1)
 	damage.Deal(player, {Attacker = attacker, Damage = 30})
 	T(player.health:GetHealth())["<"](health)
+	-- without rpg mode as well, where only blades are dodged
+	jrpg.SetEnabled(player, false)
+
+	for _ = 1, 120 do
+		physics.UpdateFixed(1 / 60)
+	end
+
+	health = player.health:GetHealth()
+	jump()
+	T(movement:IsStepping())["=="](true)
+	damage.Deal(player, {Attacker = attacker, Damage = 5, Type = "slash"})
+	T(player.health:GetHealth())["=="](health)
+	damage.Deal(player, {Attacker = attacker, Damage = 5})
+	T(player.health:GetHealth())["<"](health)
+
+	for _ = 1, 60 do
+		physics.UpdateFixed(1 / 60)
+	end
+
 	player.weapon_holder:Unequip(player.weapon_holder:GetWeapon("right"))
 
 	for _ = 1, 40 do

@@ -637,6 +637,7 @@ T.TestPhysics("back and jump flips away from the target and dodges hits during t
 	local player = create_character(Vec3(0, 0.05, 0))
 	local enemy = create_character(Vec3(0, 0.05, -1.6), 1000)
 	jrpg.SetEnabled(player, true, true)
+	player.weapon_holder:Equip(player.weapon_holder:Give("weapon_sword"), "right")
 	run(0.3)
 	local sword = player.weapon_holder:FindWeapon("weapon_sword")
 	local start = (actors.GetCenter(player) - actors.GetCenter(enemy)):GetLength()
@@ -807,7 +808,7 @@ T.TestPhysics("secondary raises the blade guard, which parries when fresh and bl
 	local enemy = create_character(Vec3(0, 0.05, -1.5), 1000)
 	jrpg.SetEnabled(player, true, true)
 	local holder = player.weapon_holder
-	local blade = holder:FindWeapon("weapon_greatsword")
+	local blade = holder:Give("weapon_greatsword")
 	holder:Equip(blade, "right")
 	run(0.3)
 	player.transform:SetRotation(Quat():Identity())
@@ -831,6 +832,70 @@ T.TestPhysics("secondary raises the blade guard, which parries when fresh and bl
 	script:Step(1 / 60, command(player, 0, 0), true)
 	T(player.character_pose:IsBlocking())["=="](false)
 	T(player.character_pose.state_args.greatsword_guard)["=="](nil)
+	-- the same without rpg mode
+	jrpg.SetEnabled(player, false)
+	run(2)
+	player.transform:SetRotation(Quat():Identity())
+	enemy.ai_controller:Teleport(Vec3(0, 0.05, -1.5), 0)
+	run(0.1)
+	script:Step(1 / 60, command(player, 0, BUTTON.ATTACK2), true)
+	T(player.character_pose:IsBlocking())["=="](true)
+	health = player.health:GetHealth()
+	damage.Deal(player, {Attacker = enemy, Damage = 10, Type = "slash"})
+	T(player.health:GetHealth())["=="](health)
+	script.guard.Raised = script.guard.Raised - 1
+	damage.Deal(player, {Attacker = enemy, Damage = 10, Type = "slash"})
+	T(player.health:GetHealth())["<"](health)
+	T(player.health:GetHealth())[">"](health - 5)
+end)
+
+T.TestPhysics("a special that holds is stopped by a guard that faces it, and takes hold of one that looks away", function()
+	create_ground()
+
+	for i, case in ipairs{
+		{weapon = "sword", guard = true},
+		{weapon = "rapier", guard = true},
+		{weapon = "sword", guard = false},
+		{weapon = "rapier", guard = false},
+	} do
+		local x = i * 12
+		local attacker = create_character(Vec3(x, 0.05, 0))
+		local victim = create_character(Vec3(x, 0.05, -2), 1000)
+		local blade = attacker.weapon_holder:Give("weapon_" .. case.weapon, PLAIN)
+		local shield = victim.weapon_holder:Give("weapon_shield", PLAIN)
+		victim.weapon_holder:Equip(shield, "left")
+		run(0.3)
+		victim.ai_controller:Teleport(Vec3(x, 0.05, -2), case.guard and math.pi or 0)
+		run(0.1)
+		-- the button stays down, whatever the weapon makes of it
+		shield.weapon.IsPrimaryDown = function()
+			return true
+		end
+		local poses = {attacker.character_pose, victim.character_pose}
+		local health = victim.health:GetHealth()
+		blade.weapon_melee:Request("special", command(attacker, 0), true)
+		local held, up = 0, 0
+
+		for _ = 1, 150 do
+			shield.weapon_shield:OnWeaponThink(1 / 60, command(victim, 0))
+			run(1 / 60, poses)
+
+			if victim.character_movement:IsPinned() then
+				held = held + 1
+
+				if victim.character_pose:IsBlocking() then up = up + 1 end
+			end
+		end
+
+		if case.guard then
+			T(held)["=="](0)
+			T(victim.health:GetHealth())["=="](health)
+		else
+			T(held)[">"](60)
+			T(up)["<"](5)
+			T(victim.health:GetHealth())["<"](health - 30)
+		end
+	end
 end)
 
 T.TestPhysics("a grab on a victim without the carry bones pins it by its centre", function()
@@ -1141,7 +1206,7 @@ T.TestPhysics("a swing blocked by a guard is canceled, a swing that breaks the g
 	local attacker = create_character(Vec3(0, 0.05, 0))
 	local blocker = create_character(Vec3(0, 0.05, -1.8), 1000)
 	jrpg.SetEnabled(blocker, true)
-	local shield = blocker.weapon_holder:FindWeapon("weapon_greatsword")
+	local shield = blocker.weapon_holder:Give("weapon_greatsword")
 	blocker.weapon_holder:Equip(shield, "right")
 	local sword = attacker.weapon_holder:Give("weapon_sword", PLAIN)
 	run(0.5)
@@ -1169,7 +1234,7 @@ T.TestPhysics("a swing blocked by a guard is canceled, a swing that breaks the g
 	local second = create_character(Vec3(6, 0.05, 0))
 	local weak = create_character(Vec3(6, 0.05, -1.8), 1000)
 	jrpg.SetEnabled(weak, true)
-	local guard = weak.weapon_holder:FindWeapon("weapon_greatsword")
+	local guard = weak.weapon_holder:Give("weapon_greatsword")
 	weak.weapon_holder:Equip(guard, "right")
 	local blade = second.weapon_holder:Give("weapon_sword", PLAIN)
 	run(0.5)
@@ -1300,7 +1365,6 @@ T.TestPhysics("a staff casts with its own elements and statuses while its holder
 	caster.rpg:SetMana(15)
 	caster.health:SetHealth(50)
 	local holder = caster.weapon_holder
-	holder:FindWeapon("weapon_staff"):Remove()
 	local staff = holder:Give("weapon_staff", {rarity = "common", bonus = 0, names = {"fire", "leech"}})
 	holder:Equip(staff, "right")
 	run(0.3)
@@ -1343,7 +1407,6 @@ T.TestPhysics("a strike hits everyone inside of its mark a moment after it was c
 	local outside = create_character(Vec3(-4, 0.05, -4), 1000)
 	jrpg.SetEnabled(caster, true)
 	local holder = caster.weapon_holder
-	holder:FindWeapon("weapon_staff"):Remove()
 	local staff = holder:Give("weapon_staff", {rarity = "common", bonus = 0, names = {"water"}})
 	holder:Equip(staff, "right")
 	run(0.3)
@@ -1385,7 +1448,6 @@ T.TestPhysics("a nova bursts around its caster wherever they went, and throws ba
 	local outside = create_character(Vec3(-7, 0.05, 0), 1000)
 	jrpg.SetEnabled(caster, true)
 	local holder = caster.weapon_holder
-	holder:FindWeapon("weapon_staff"):Remove()
 	local staff = holder:Give("weapon_staff", {rarity = "common", bonus = 0, names = {"fire"}})
 	holder:Equip(staff, "right")
 	run(0.3)
@@ -1457,7 +1519,6 @@ T.TestPhysics("a beam pours for as long as its button is held and there is mana 
 	local victim = create(Vec3(0, 0.05, -5))
 	jrpg.SetEnabled(caster, true)
 	local holder = caster.weapon_holder
-	holder:FindWeapon("weapon_staff"):Remove()
 	local staff = holder:Give("weapon_staff", {rarity = "common", bonus = 0, names = {}})
 	holder:Equip(staff, "right")
 	run(0.3)

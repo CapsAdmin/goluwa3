@@ -82,6 +82,24 @@ function META:IsChanneling(move)
 		self.time <= move.Channel * self.duration
 end
 
+-- whether the move that plays holds somebody in place, or would if they did not guard
+function META:IsHolding(victim)
+	return self.move ~= nil and
+		self.lock_escaped ~= true and
+		movesets.IsLocking(self.move, math.min(self.time / self.duration, 1)) and
+		movesets.GetVictim(self.Owner.character_pose) == victim
+end
+
+-- where a guard has to face. A move that holds may open from the side of its victim, but it was seen coming from
+-- where it began
+function META:GetGuardPosition()
+	if self.move and #self.move.Locks > 0 and self.lock_escaped == nil then
+		return self.rewind_origin
+	end
+
+	return actors.GetCenter(self.Owner)
+end
+
 function META:IsRewinding()
 	return self.rewind_time ~= nil
 end
@@ -273,15 +291,24 @@ do
 			if victim and victim.character_movement then
 				local movement = victim.character_movement
 
-				-- who dodges as it takes hold is not held for the rest of the move either
-				if self.lock_escaped == nil then
-					self.lock_escaped = movement:IsRolling() or
-						movement:IsStepping() or
-						victim.character_pose ~= nil and
-						movesets.IsDodging(victim.character_pose)
-				end
+				-- a guard is not held before a hit got through it, which lowers it
+				if
+					self.lock_escaped ~= nil or
+					not (
+						victim.character_pose and
+						victim.character_pose:IsBlocking()
+					)
+				then
+					-- who dodges as it takes hold is not held for the rest of the move either
+					if self.lock_escaped == nil then
+						self.lock_escaped = movement:IsRolling() or
+							movement:IsStepping() or
+							victim.character_pose ~= nil and
+							movesets.IsDodging(victim.character_pose)
+					end
 
-				if not self.lock_escaped then movement:Pin(LOCK_PIN) end
+					if not self.lock_escaped then movement:Pin(LOCK_PIN) end
+				end
 			end
 		end
 

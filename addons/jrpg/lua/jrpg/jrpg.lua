@@ -15,6 +15,7 @@ local actors = import("lua/actors.lua")
 local movesets = import("lua/movesets.lua")
 local effects = import("lua/jrpg/effects.lua")
 local stagger = import("lua/jrpg/stagger.lua")
+local guards = import("lua/jrpg/guards.lua")
 local battlecam = import("lua/battlecam.lua")
 local Rpg = import("lua/components/rpg.lua")
 local jrpg = {}
@@ -27,21 +28,6 @@ jrpg.Colors = {
 	neon = Color.FromHex("#3fd3e6"),
 	danger = Color.FromHex("#e04a33"),
 }
-jrpg.Loadout = {
-	"weapon_sword",
-	"weapon_greatsword",
-	"weapon_rapier",
-	"weapon_reaper",
-	"weapon_shovel",
-	"weapon_staff",
-	"weapon_shield",
-	"weapon_debug",
-}
-
-for _, name in ipairs{"health", "mana", "stamina"} do
-	jrpg.Loadout[#jrpg.Loadout + 1] = "weapon_potion_" .. name
-end
-
 jrpg.RollCost = 30
 jrpg.StepCost = 15
 local STEP_STICK = 0.5
@@ -61,57 +47,17 @@ function jrpg.IsLocalEnabled()
 	return Rpg.IsLocal()
 end
 
--- the staff to start with has an element, a common roll would leave it without one
-local function get_staff_roll()
-	local names = {}
-
-	for _, name in ipairs(damage_types.Names) do
-		if name ~= "generic" then names[#names + 1] = name end
-	end
-
-	local name = table.random(names)
-	return {rarity = "common", bonus = 0, names = {name}}
-end
-
-function jrpg.GiveLoadout(entity)
-	local holder = entity.weapon_holder
-
-	for _, name in ipairs(jrpg.Loadout) do
-		if not holder:FindWeapon(name) then
-			holder:Give(name, name == "weapon_staff" and get_staff_roll() or nil)
-		end
-	end
-
-	holder:Equip(holder:FindWeapon("weapon_sword"), "right")
-	holder:Equip(holder:FindWeapon("weapon_shield"), "left")
-end
-
-function jrpg.RemoveLoadout(entity)
-	local holder = entity.weapon_holder
-
-	for _, name in ipairs(jrpg.Loadout) do
-		local weapon = holder:FindWeapon(name)
-
-		if weapon then weapon:Remove() end
-	end
-
-	if not holder:GetWeapon("right") then holder:EquipFirst() end
-end
-
+-- whoever it is keeps the weapons they have, both ways
 function jrpg.SetEnabled(entity, enabled, cheat)
 	assert(network.HasAuthority(), "rpg mode is changed by the authority")
 
 	if enabled then
-		if not entity.rpg then
-			entity:AddComponent("rpg")
-			jrpg.GiveLoadout(entity)
-		end
+		if not entity.rpg then entity:AddComponent("rpg") end
 
 		entity.rpg:SetCheat(cheat == true)
 
 		if not cheat then entity.rpg:ApplyStats() end
 	elseif entity.rpg then
-		jrpg.RemoveLoadout(entity)
 		status_effects.Clear(entity)
 		entity:RemoveComponent("rpg")
 	end
@@ -198,7 +144,6 @@ end)
 event.AddListener("PlayerRespawn", "jrpg", function(entity)
 	if not entity.rpg then return end
 
-	jrpg.GiveLoadout(entity)
 	entity.rpg:SetMana(entity.rpg:GetMaxMana())
 	entity.rpg:SetStamina(entity.rpg:GetMaxStamina())
 	entity.rpg:SetStunned(false)
@@ -212,6 +157,18 @@ local function flat_direction(from, to)
 	if length < 1e-4 then return Vec3(0, 0, 0) end
 
 	return direction / length
+end
+
+local function is_dodging(victim)
+	local movement, pose = victim.character_movement, victim.character_pose
+	return movement ~= nil and
+		(
+			movement:IsRolling() or
+			movement:IsStepping()
+		)
+		or
+		pose ~= nil and
+		movesets.IsDodging(pose)
 end
 
 event.AddListener("ModifyDamage", "jrpg", function(victim, info)
@@ -232,32 +189,36 @@ event.AddListener("ModifyDamage", "jrpg", function(victim, info)
 		info.Damage = -math.abs(info.Damage)
 		info.Force = nil
 		info.Part = nil
-	elseif rpg then
-		info.Damage = info.Damage / rpg:GetStat(magic and "magic_defense" or "physical_defense")
+	elseif
+		-- without rpg mode only blades can be dodged, or a roll would do it to bullets in any game
+		(
+			rpg or
+			info.Type == "slash"
+		)
+		and
+		not magic and
+		attacker ~= victim and
+		not info.Status and
+		is_dodging(victim)
+	then
+		info.Cancel = true
+		info.Block = "dodge"
+		effects.Text(victim, "DODGE", jrpg.Colors.neon)
+		return
+	else
 		local pose = victim.character_pose
 
-		if
-			(
-				victim.character_movement:IsRolling() or
-				victim.character_movement:IsStepping() or
-				movesets.IsDodging(pose)
-			) and
-			not magic and
-			attacker ~= victim and
-			not info.Status
-		then
-			info.Cancel = true
-			info.Block = "dodge"
-			effects.Text(victim, "DODGE", jrpg.Colors.neon)
-			return
+		if rpg then
+			info.Damage = info.Damage / rpg:GetStat(magic and "magic_defense" or "physical_defense")
+
+			if rpg:IsStunned() then info.Damage = info.Damage * STUNNED_DAMAGE end
 		end
 
-		if rpg:IsStunned() then info.Damage = info.Damage * STUNNED_DAMAGE end
-
-		local guard = rpg:GetGuard()
+		local guard = guards.Get(victim)
 
 		if
 			guard and
+			pose and
 			pose:IsBlocking() and
 			attacker and
 			attacker ~= victim and
@@ -265,7 +226,11 @@ event.AddListener("ModifyDamage", "jrpg", function(victim, info)
 			not info.Status
 		then
 			local gap = actors.GetCenter(attacker) - actors.GetCenter(victim)
-			local to_attacker = flat_direction(actors.GetCenter(victim), actors.GetCenter(attacker))
+			local runner = attacker.move_runner
+			local to_attacker = flat_direction(
+				actors.GetCenter(victim),
+				runner and runner:GetGuardPosition() or actors.GetCenter(attacker)
+			)
 
 			if to_attacker:Dot(actors.GetForward(victim)) > guard.Angle then
 				local strength = info.Damage / PLAIN_DAMAGE
@@ -288,8 +253,13 @@ event.AddListener("ModifyDamage", "jrpg", function(victim, info)
 				end
 
 				local blocked = info.Damage * (magic and guard.Magic or guard.Physical)
-				rpg:DrainStamina(blocked * guard.Cost)
-				local broken = rpg:GetStamina() <= 0 and not rpg:IsCheat()
+				-- without rpg mode there is no stamina to run out of, so the guard holds
+				local broken = false
+
+				if rpg then
+					rpg:DrainStamina(blocked * guard.Cost)
+					broken = rpg:GetStamina() <= 0 and not rpg:IsCheat()
+				end
 
 				if broken then
 					pose:SetBlocking(false)
@@ -410,18 +380,19 @@ end)
 
 event.AddListener("CanRoll", "jrpg", function(entity)
 	local rpg = entity.rpg
+	local pose = entity.character_pose
+
+	if pose and pose:IsBlocking() then return false end
 
 	if not rpg then return end
 
-	return not entity.character_pose:IsBlocking() and
-		not rpg:IsStunned()
-		and
+	return not rpg:IsStunned() and
 		status_effects.GetSpeedScale(entity) > 0 and
 		rpg:DrainStamina(jrpg.RollCost)
 end)
 
 -- with a weapon in hand a jump to a side stays low and dodges, and so does one backwards unless the weapon has an evade
--- of its own for that
+-- of its own for that. It costs stamina in rpg mode and works without it too
 local function try_step(entity, move, cmd)
 	local weapon = entity.weapon_holder and entity.weapon_holder:GetWeapon("right")
 	local melee = weapon and weapon.weapon_melee
@@ -451,12 +422,16 @@ local function try_step(entity, move, cmd)
 
 	if
 		movement:CanStep() and
-		not rpg:IsStunned()
+		not entity.character_pose:IsStunned()
 		and
 		status_effects.GetSpeedScale(entity) > 0 and
-		rpg:GetStamina() >= jrpg.StepCost
+		(
+			not rpg or
+			not rpg:IsStunned() and
+			rpg:GetStamina() >= jrpg.StepCost
+		)
 	then
-		if network.HasAuthority() then rpg:DrainStamina(jrpg.StepCost) end
+		if rpg and network.HasAuthority() then rpg:DrainStamina(jrpg.StepCost) end
 
 		movement:StartStep(x / length, z / length)
 	end
@@ -465,21 +440,29 @@ end
 event.AddListener("PlayerMove", "jrpg", function(entity, move)
 	local scale = status_effects.GetSpeedScale(entity)
 	local rpg = entity.rpg
+	local movement = entity.character_movement
+	local cmd = movement:GetCommand()
+
+	if move.jump_pressed and move.grounded then try_step(entity, move, cmd) end
+
+	local pose = entity.character_pose
 
 	if rpg then
-		local movement = entity.character_movement
-		local cmd = movement:GetCommand()
-		local pose = entity.character_pose
-
-		if move.jump_pressed and move.grounded then try_step(entity, move, cmd) end
-
 		if not rpg:IsSprintAllowed(cmd) then
 			move.wish_speed = math.min(move.wish_speed, movement:GetGroundSpeed())
 		end
+	end
 
-		if pose:IsBlocking() or rpg:IsStunned() or pose:GetActiveAction() == "drink" then
-			scale = scale * BLOCK_SPEED
-		end
+	if
+		pose and
+		pose:IsBlocking() or
+		rpg and
+		(
+			rpg:IsStunned() or
+			pose:GetActiveAction() == "drink"
+		)
+	then
+		scale = scale * BLOCK_SPEED
 	end
 
 	local confused = status_effects.Get(entity, "confused")
