@@ -741,6 +741,8 @@ function movesets.Register(name, def, path)
 		keyframes.Register(move.Action, move, poses, gestures)
 		move.MotionKeys = move.MotionKeys or {{0, 0, 0, 0, 0}, {1, 0, 0, 0, 0}}
 		move.Vertical = move.Hover == true
+		-- what dives ends on the ground by itself
+		move.Floats = move.Hover == true and move.Land == nil
 
 		for _, row in ipairs(move.MotionKeys) do
 			if row[5] ~= 0 then move.Vertical = true end

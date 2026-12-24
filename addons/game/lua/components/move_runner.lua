@@ -51,6 +51,21 @@ function META:Begin(move, duration, listener, authority, target)
 	self.rewind_origin = owner_origin(self.Owner)
 	local frame = movesets.NewFrame(self.Owner, move, self.frame, target)
 	self.anchor:CopyFrom(frame.point)
+	local target_movement = frame.target and frame.target.character_movement
+	local airborne = not self.Owner.character_movement:GetGrounded()
+	-- only somebody else in the air, or having just hit, keeps a move that floats up
+	self.vertical = move.Vertical and
+		(
+			not move.Floats or
+			frame.target ~= nil and
+			(
+				self.Owner.character_movement:IsHanging() or
+				target_movement ~= nil and
+				not target_movement:GetGrounded()
+			)
+		)
+	-- swinging at nothing in the air does not carry anybody forward
+	self.falling = airborne and not frame.target and not self.vertical and #move.Locks == 0
 
 	-- a free move leaves the turning and the walking to the player
 	if not move.Free then pose:SetFocusOn(frame.target, frame.point) end
@@ -162,7 +177,7 @@ do
 		local _, height = movesets.SampleMotion(move, f, frame, self.anchor, self.drive)
 		local body = owner.rigid_body
 
-		if move.Vertical then
+		if self.vertical then
 			self.drive.y = body:GetPosition().y + frame.start.y + height - self.land_drop - actors.GetCenter(owner).y
 		else
 			self.drive.y = body:GetPosition().y
@@ -184,7 +199,7 @@ do
 		local dx, dz = self.drive.x - position.x, self.drive.z - position.z
 		self.drive_speed = math.sqrt(dx * dx + dz * dz) / dt
 		self.drive_x, self.drive_z = position.x, position.z
-		owner.character_movement:Drive(self.drive, move.Vertical)
+		owner.character_movement:Drive(self.drive, self.vertical)
 	end
 
 	local function step(self, dt, authority, early_cancel)
@@ -218,10 +233,10 @@ do
 			local drive = self.drive
 			drive.x = math.lerp(t, from.x, origin.x)
 			drive.z = math.lerp(t, from.z, origin.z)
-			drive.y = move.Vertical and
+			drive.y = self.vertical and
 				math.lerp(t, from.y, origin.y) or
 				owner.rigid_body:GetPosition().y
-			owner.character_movement:Drive(drive, move.Vertical)
+			owner.character_movement:Drive(drive, self.vertical)
 
 			if t >= 1 then
 				self.move = nil
@@ -325,7 +340,12 @@ do
 			)
 		end
 
-		if not move.Free then drive(self, f, dt) end
+		if self.falling then
+			-- what is meant to land takes the fall
+			if move.Land then owner.character_movement:IgnoreImpacts() end
+		elseif not move.Free then
+			drive(self, f, dt)
+		end
 
 		local event = move.Events[self.next_event]
 

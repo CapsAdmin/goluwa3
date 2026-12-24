@@ -44,6 +44,8 @@ local STICK = 0.5
 local GUARD_ANGLE = 0.35
 local GUARD_COST = 1.3
 local GUARD_MAGIC = 0.5
+-- how long a hit in the air keeps the attacker up after the move, about as long as it does the victim
+local AIR_HOLD = 0.5
 local HOLD_HEAVY = 0.3
 local MAX_COMMAND_GAP = 30
 local PULL_GAP = 1.4
@@ -103,6 +105,9 @@ function META:StartMove(move, authority)
 	local weapon = self.Owner.weapon
 	weapon:SetDrawn(true)
 	self.queued = nil
+	self.air_hit = false
+	-- what a later press in the air goes on with
+	self.air_next = move.Vertical and move.Next or nil
 	self:GetRunner():Begin(move, move.Duration / weapon.RateMultiplier, self, authority)
 	return true
 end
@@ -120,7 +125,12 @@ function META:PickMove(kind, cmd, chained)
 	local crouching = usercmd.HasButton(cmd, BUTTON.CROUCH)
 
 	if not holder.character_movement:GetGrounded() then
-		local move = crouching and set.Plunge or kind == "heavy" and set.AirHeavy or set.Air
+		local move = crouching and
+			set.Plunge or
+			kind == "heavy" and
+			set.AirHeavy or
+			self.air_next or
+			set.Air
 
 		if move then return move end
 	end
@@ -319,6 +329,8 @@ function META:Hit(move, hit, forward)
 			landed = true
 		end
 	end
+
+	self.air_hit = self.air_hit or landed
 
 	-- a slam is meant for the ground, only a wall stops it
 	if is_slam(move) then hit_world = hit_wall end
@@ -575,6 +587,9 @@ function META:Step(dt, cmd, authority)
 	if not runner:IsPlaying() then
 		self.idle = self.idle + dt
 		self.hold = 0
+
+		if self:GetHolder().character_movement:GetGrounded() then self.air_next = nil end
+
 		return
 	end
 
@@ -593,6 +608,12 @@ function META:Step(dt, cmd, authority)
 	if runner.move.Channel and not self:IsHeld(cmd) then runner:ReleaseChannel() end
 
 	local state, move = runner:Step(dt, authority, self.queued)
+
+	if state == "finished" and self.air_hit then
+		local movement = self:GetHolder().character_movement
+
+		if not movement:GetGrounded() then movement:Hang(AIR_HOLD) end
+	end
 
 	if state == "finished" then self:Chain(move, cmd, authority) end
 end

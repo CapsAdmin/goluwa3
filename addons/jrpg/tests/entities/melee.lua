@@ -626,6 +626,31 @@ T.TestPhysics("crouching launches the victim, which hangs briefly at the top and
 	T(actors.GetCenter(victim).y)["~"](victim_ground, 0.1)
 end)
 
+T.TestPhysics("swinging at nothing in the air neither holds the attacker up nor carries it forward, and a late press goes on with the chain", function()
+	create_ground()
+	local attacker = create_character(Vec3(0, 6, 0))
+	local melee = attacker.weapon_holder:Give("weapon_sword", PLAIN).weapon_melee
+	local start = attacker.transform:GetPosition().z
+	local actions, time, idle = {}, 0, 0
+
+	while time < 3 and (time < 0.1 or not attacker.character_movement:GetGrounded()) do
+		run(1 / 60, {attacker.character_pose})
+		time = time + 1 / 60
+		idle = melee:GetRunner():IsPlaying() and 0 or idle + 1
+
+		if idle > 3 then melee:Request("light", command(attacker), true) end
+
+		local action = attacker.character_pose.Action
+
+		if action ~= actions[#actions] then actions[#actions + 1] = action end
+	end
+
+	T(time)["<"](1)
+	T(attacker.transform:GetPosition().z)["~"](start, 0.05)
+	T(actions[2])["=="]("sword_jump")
+	T(actions[3])["=="]("sword_sky_1")
+end)
+
 T.TestPhysics("a victim that is no walking character, like a bird or a fish, is hit and launched but cannot be grabbed", function()
 	create_ground()
 	local attacker = create_character(Vec3(0, 0.05, 0))
