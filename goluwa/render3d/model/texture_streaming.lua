@@ -25,7 +25,11 @@ local material_textures = setmetatable({}, {__mode = "k"})
 local polygon_density = setmetatable({}, {__mode = "k"})
 local scan_index = 0
 local scan_pass = 0
-local up, down = {}, {}
+-- which textures should change is decided once per pass and worked through until the next one
+local up, down, active = {}, {}, {}
+local up_index, down_index = 1, 1
+local down_sorted = false
+local total = 0
 
 -- the ones that went unneeded the longest first, those just left behind are likely to be needed again.
 local function by_unneeded(a, b)
@@ -135,12 +139,18 @@ end
 local function scan(components, first, last, camera_x, camera_y, camera_z, pixels_per_meter_at_one)
 	for i = first, last do
 		local component = components[i]
-		local streams = get_streams(component)
+		-- only a visual that rests has it, and loses it when it moves or its bounds change
+		local box = component.scene_box
+		local streams = component.texture_streams
+
+		if not box or not streams or streams.entries ~= component.RenderEntries then
+			streams = get_streams(component)
+			box = streams.textures[1] and component:GetWorldAABB()
+		end
+
 		local textures = streams.textures
 
 		if textures[1] then
-			local box = component:GetWorldAABB()
-
 			if box and box.min_x <= box.max_x then
 				local dx = max(box.min_x - camera_x, 0, camera_x - box.max_x)
 				local dy = max(box.min_y - camera_y, 0, camera_y - box.max_y)
@@ -162,6 +172,131 @@ local function scan(components, first, last, camera_x, camera_y, camera_z, pixel
 	end
 end
 
+local function is_busy(stream)
+	return stream.loading or stream.uploading or stream.pending ~= nil
+end
+
+local function clear(list)
+	for i = 1, #list do
+		list[i] = nil
+	end
+end
+
+local function finish_pass(streamed)
+	scan_index = 0
+	scan_pass = scan_pass + 1
+	clear(up)
+	clear(down)
+	clear(active)
+	up_index, down_index = 1, 1
+	down_sorted = false
+	total = 0
+
+	for texture in pairs(streamed) do
+		local stream = texture.stream
+		stream.need = stream.need_next
+		stream.need_next = 0
+		local ratio = stream.full_size / max(min(stream.need, stream.full_size), 1)
+		stream.wanted = min(stream.base_drop, stream.min_drop + floor(log(ratio) / log(2) + 1e-6))
+
+		if stream.wanted <= stream.drop then stream.needed_pass = scan_pass end
+
+		if is_busy(stream) then
+			total = total + stream.bytes_from[stream.target + 1]
+			active[#active + 1] = texture
+		else
+			total = total + stream.bytes
+
+			if stream.wanted < stream.drop then
+				up[#up + 1] = texture
+			elseif stream.wanted > stream.drop then
+				down[#down + 1] = texture
+			end
+		end
+	end
+
+	table.sort(up, by_need)
+end
+
+-- uploads what was decoded since, returns how many are still on their way
+local function update_active()
+	local uploads, upload_bytes = 0, 0
+	local loading = 0
+
+	for i = #active, 1, -1 do
+		local texture = active[i]
+		local stream = texture.stream
+
+		if not texture:IsValid() or not is_busy(stream) then
+			table.remove(active, i)
+		else
+			if stream.pending and uploads < MAX_UPLOADS and upload_bytes < UPLOAD_BYTES then
+				upload_bytes = upload_bytes + stream.bytes_from[stream.target + 1]
+				texture:UploadStreamLevel(stream.pending, stream.target)
+				uploads = uploads + 1
+			end
+
+			if not stream.pending and not stream.shrinking then loading = loading + 1 end
+		end
+	end
+
+	return loading
+end
+
+-- returns how many bytes the next one is short of, or how far over the budget it is
+local function sharpen(budget, loading)
+	local starts = 0
+
+	while up[up_index] and starts < MAX_STARTS and loading + starts < MAX_LOADING do
+		local texture = up[up_index]
+
+		if texture:IsValid() then
+			local stream = texture.stream
+			local extra = stream.bytes_from[stream.wanted + 1] - stream.bytes
+
+			if total + extra > budget then return total + extra - budget end
+
+			texture:RequestStreamLevel(stream.wanted)
+			active[#active + 1] = texture
+			total = total + extra
+			starts = starts + 1
+		end
+
+		up_index = up_index + 1
+	end
+
+	return total - budget
+end
+
+local function shrink(to_free)
+	if not down_sorted then
+		for i = 1, #down do
+			local stream = down[i].stream
+			stream.saving = stream.bytes - stream.bytes_from[stream.wanted + 1]
+		end
+
+		table.sort(down, by_unneeded)
+		down_sorted = true
+	end
+
+	local shrinks = 0
+
+	while down[down_index] and shrinks < MAX_SHRINKS and to_free > 0 do
+		local texture = down[down_index]
+
+		if texture:IsValid() then
+			local stream = texture.stream
+			texture:ShrinkStreamLevel(stream.wanted)
+			active[#active + 1] = texture
+			total = total - stream.saving
+			to_free = to_free - stream.saving
+			shrinks = shrinks + 1
+		end
+
+		down_index = down_index + 1
+	end
+end
+
 function texture_streaming.Update()
 	Texture.PollStreamUploads()
 	local streamed = Texture.GetStreamed()
@@ -177,9 +312,8 @@ function texture_streaming.Update()
 	local position = camera:GetPosition()
 	local components = Visual.Instances
 	local count = #components
-	local slice = math.ceil(count / PASS_FRAMES)
 	local first = scan_index + 1
-	local last = min(first + slice - 1, count)
+	local last = min(scan_index + math.ceil(count / PASS_FRAMES), count)
 	local height = render.GetRenderImageSize().y
 	scan(
 		components,
@@ -192,98 +326,11 @@ function texture_streaming.Update()
 	)
 	scan_index = last
 
-	if scan_index >= count then
-		scan_index = 0
-		scan_pass = scan_pass + 1
+	if scan_index >= count then finish_pass(streamed) end
 
-		for texture in pairs(streamed) do
-			local stream = texture.stream
-			stream.need = stream.need_next
-			stream.need_next = 0
-			local ratio = stream.full_size / max(min(stream.need, stream.full_size), 1)
-			stream.wanted = min(stream.base_drop, stream.min_drop + floor(log(ratio) / log(2) + 1e-6))
+	local to_free = sharpen(budget_mib:Get() * 1024 * 1024, update_active())
 
-			if stream.wanted <= stream.drop then stream.needed_pass = scan_pass end
-		end
-	end
-
-	local total = 0
-	local uploads, upload_bytes = 0, 0
-	local loading = 0
-	local n_up, n_down = 0, 0
-
-	for texture in pairs(streamed) do
-		local stream = texture.stream
-
-		if stream.pending and uploads < MAX_UPLOADS and upload_bytes < UPLOAD_BYTES then
-			upload_bytes = upload_bytes + stream.bytes_from[stream.target + 1]
-			texture:UploadStreamLevel(stream.pending, stream.target)
-			uploads = uploads + 1
-		end
-
-		total = total + stream.bytes
-
-		if stream.pending then
-			total = total + stream.bytes_from[stream.target + 1] - stream.bytes
-		elseif stream.loading or stream.uploading then
-			if not stream.shrinking then loading = loading + 1 end
-
-			total = total + stream.bytes_from[stream.target + 1] - stream.bytes
-		elseif stream.wanted < stream.drop then
-			n_up = n_up + 1
-			up[n_up] = texture
-		elseif stream.wanted > stream.drop then
-			n_down = n_down + 1
-			down[n_down] = texture
-		end
-	end
-
-	local budget = budget_mib:Get() * 1024 * 1024
-	local starts = 0
-	local to_free = total - budget
-
-	if n_up > 0 then
-		table.sort(up, by_need)
-
-		for i = 1, n_up do
-			if starts >= MAX_STARTS or loading >= MAX_LOADING then break end
-
-			local stream = up[i].stream
-			local extra = stream.bytes_from[stream.wanted + 1] - stream.bytes
-
-			if total + extra > budget then
-				to_free = max(to_free, total + extra - budget)
-
-				break
-			end
-
-			up[i]:RequestStreamLevel(stream.wanted)
-			total = total + extra
-			to_free = total - budget
-			starts = starts + 1
-			loading = loading + 1
-		end
-	end
-
-	if to_free > 0 and n_down > 0 then
-		for i = 1, n_down do
-			local stream = down[i].stream
-			stream.saving = stream.bytes - stream.bytes_from[stream.wanted + 1]
-		end
-
-		table.sort(down, by_unneeded)
-
-		for i = 1, n_down do
-			if i > MAX_SHRINKS or to_free <= 0 then break end
-
-			down[i]:ShrinkStreamLevel(down[i].stream.wanted)
-			to_free = to_free - down[i].stream.saving
-		end
-	end
-
-	for i = 1, max(n_up, n_down) do
-		up[i], down[i] = nil, nil
-	end
+	if to_free > 0 and down[down_index] then shrink(to_free) end
 end
 
 event.AddListener("Update", "texture_streaming", texture_streaming.Update)
