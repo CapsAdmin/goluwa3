@@ -146,7 +146,7 @@ function META:Initialize()
 end
 
 function META:UpdateBeamAim(origin, forward)
-	local hit = physics.Sweep(origin, forward * self.GrabReach, 0, self.Owner:GetParent(), nil, AIM_OPTIONS)
+	local hit = physics.SweepAsync(self, origin, forward * self.GrabReach, 0, self.Owner:GetParent(), nil, AIM_OPTIONS)
 	local point = hit and hit.point or origin + forward * self.GrabReach
 	self.beam_aim:Set(point.x, point.y, point.z)
 	self.beam_forward:Set(forward.x, forward.y, forward.z)

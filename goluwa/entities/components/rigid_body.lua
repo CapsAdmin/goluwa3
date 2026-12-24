@@ -490,9 +490,54 @@ do
 	end
 
 	-- called for the bodies a taken job moved or changed, while the physics thread is idle
-	function META:ApplyState()
+	local CONTINUOUS_DISTANCE = 1e-3
+	local CONTINUOUS_ROTATION_DOT = 0.99999
+
+	-- a draw_alpha keeps the pose it draws now as the start of the interpolation; not for a body that was moved elsewhere before the step, which starts from there
+	local function start_from_drawn_pose(self, row, draw_alpha)
+		local start, position = self.StepStartPosition, self.Position
+		local row_start = row.step_start_position
+
+		if
+			math.abs(row_start.x - position.x) > CONTINUOUS_DISTANCE or
+			math.abs(row_start.y - position.y) > CONTINUOUS_DISTANCE or
+			math.abs(row_start.z - position.z) > CONTINUOUS_DISTANCE
+		then
+			return false
+		end
+
+		start.x = start.x + (position.x - start.x) * draw_alpha
+		start.y = start.y + (position.y - start.y) * draw_alpha
+		start.z = start.z + (position.z - start.z) * draw_alpha
+		local start_rotation, rotation = self.StepStartRotation, self.Rotation
+		local row_rotation = row.step_start_rotation
+
+		if
+			math.abs(
+				row_rotation.x * rotation.x + row_rotation.y * rotation.y + row_rotation.z * rotation.z + row_rotation.w * rotation.w
+			) < CONTINUOUS_ROTATION_DOT
+		then
+			copy_quat(start_rotation, row_rotation)
+		else
+			copy_quat(start_rotation, start_rotation:Interpolate(rotation, draw_alpha))
+		end
+
+		return true
+	end
+
+	function META:ApplyState(draw_alpha)
 		local row = self.SimRow
 		local written = self.WrittenFields
+
+		if
+			not draw_alpha or
+			not self.Awake or
+			written ~= 0 or
+			not start_from_drawn_pose(self, row, draw_alpha)
+		then
+			copy_vec3(self.StepStartPosition, row.step_start_position)
+			copy_quat(self.StepStartRotation, row.step_start_rotation)
+		end
 
 		if band(written, WRITTEN_POSITION) == 0 then
 			copy_vec3(self.Position, row.position)
@@ -518,8 +563,6 @@ do
 			copy_quat(self.PreviousRotation, row.previous_rotation)
 		end
 
-		copy_vec3(self.StepStartPosition, row.step_start_position)
-		copy_quat(self.StepStartRotation, row.step_start_rotation)
 		copy_vec3(self.GroundNormal, row.ground_normal)
 		self.SubmergedFraction = row.submerged_fraction
 		local was_awake = self.Awake

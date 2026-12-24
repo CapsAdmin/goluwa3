@@ -53,7 +53,10 @@ function shelter.Get(position, direction, range, ignore_entity)
 	local now = system.GetElapsedTime()
 	local entry = cache[key]
 
-	if entry and now - entry.time < shelter.LIFETIME then return entry.value end
+	-- an old value is good enough until the physics thread is idle
+	if entry and (now - entry.time < shelter.LIFETIME or not physics.IsIdle()) then
+		return entry.value
+	end
 
 	local side = direction:GetCross(UP)
 

@@ -59,11 +59,18 @@ function physics.Initialize(config)
 		MaxStepsPerFrame = config.MaxStepsPerFrame or 8,
 		SlowStepTime = config.SlowStepTime or 1,
 		MaxFrameStepTime = config.MaxFrameStepTime or 0.05,
+		MaxFrameWaitTime = config.MaxFrameWaitTime or 0.004,
+		MaxStepTicks = config.MaxStepTicks or 3,
 		FrameAccumulator = 0,
 		InterpolationAlpha = 0,
 		StepIndex = 0,
 		Time = 0,
 		TakenTime = 0,
+		QueuedStepTime = config.FixedTimeStep,
+		FrameTime = 0,
+		DrawTime = 0,
+		DrawStartTime = 0,
+		DrawDelay = config.FixedTimeStep,
 		RayCast = physics.RayCast,
 		Sweep = physics.Sweep,
 		SweepCollider = physics.SweepCollider,
@@ -119,6 +126,7 @@ end
 local unpack_hit
 local async_queue = {}
 local async_in_flight = {}
+local answered_callbacks = {}
 
 local function queue_async(record)
 	if record.queued then return end
@@ -293,12 +301,17 @@ do
 				else
 					record.result = hit
 					record.done = true
+
+					if record.callback then
+						answered_callbacks[#answered_callbacks + 1] = record
+					end
 				end
 			end
 		end
 	end
 
-	function physics.ApplyStepReply(reply)
+	-- with a draw_alpha the bodies go on from where that draws them instead of from where the step started
+	function physics.ApplyStepReply(reply, draw_alpha)
 		take_async_results(reply)
 		local address, count, events, step_index, time = reply:decode(), reply:decode(), reply:decode(), reply:decode(), reply:decode()
 		local collisions, collision_count = ffi.cast(wire.CollisionRecordPointer, reply:decode()), reply:decode()
@@ -308,12 +321,13 @@ do
 		instance.StepIndex = math.max(instance.StepIndex, step_index)
 		instance.Time = time
 		instance.TakenTime = time
+		instance.DrawStartTime = draw_alpha and instance.DrawTime or time - instance.QueuedStepTime
 		local handles = ffi.cast(HandlePointer, address)
 
 		for i = 0, count - 1 do
 			local body = bodies[handles[i]]
 
-			if body then body:ApplyState() end
+			if body then body:ApplyState(draw_alpha) end
 		end
 
 		for i = 1, #events do
@@ -329,6 +343,13 @@ do
 		end
 
 		remote.RecycleHandles()
+
+		-- game code, which may do anything, so it runs once the reply has been read and applied
+		for i = 1, #answered_callbacks do
+			local record = answered_callbacks[i]
+			answered_callbacks[i] = nil
+			record.callback(record.result)
+		end
 	end
 end
 
@@ -414,6 +435,7 @@ function physics.Step(dt)
 	if not dt or dt <= 0 then return end
 
 	physics.FinishSteps()
+	physics.instance.QueuedStepTime = dt
 	sync_fluid(physics.instance.Time)
 	remote.Tick("step", dt)
 	run_job()
@@ -433,14 +455,18 @@ function physics.Update(dt)
 	return instance.StepIndex - step_index
 end
 
-local function run_tick(instance, fixed_dt, game_time)
+-- ticks above one make one longer step of them, with as many more substeps
+local function run_tick(instance, game_time, ticks)
+	local dt = instance.FixedTimeStep * ticks
 	instance.Time = game_time - instance.FrameAccumulator
 	local tick_start = get_time()
-	event.Call("PhysicsUpdate", fixed_dt)
+	event.Call("PhysicsUpdate", dt)
 	sync_fluid(instance.Time)
-	remote.Tick("tick", fixed_dt, instance.Time, get_time() - tick_start, instance.SlowStepTime)
+	remote.Tick("tick", dt, ticks, instance.Time, get_time() - tick_start, instance.SlowStepTime)
 	instance.StepIndex = instance.StepIndex + 1
-	instance.FrameAccumulator = instance.FrameAccumulator - fixed_dt
+	instance.FrameAccumulator = instance.FrameAccumulator - dt
+	instance.QueuedStepTime = dt
+	instance.QueuedEndTime = instance.Time + dt
 end
 
 -- runs the steps the accumulated time owes one by one, so the PhysicsUpdate listeners of each see where the last one left the bodies
@@ -451,7 +477,7 @@ local function run_owed_ticks(instance, game_time)
 	local frame_start = get_time()
 
 	while steps < max_steps and instance.FrameAccumulator >= fixed_dt do
-		run_tick(instance, fixed_dt, game_time)
+		run_tick(instance, game_time, 1)
 		run_job()
 		steps = steps + 1
 
@@ -484,9 +510,106 @@ function physics.UpdateFixed(dt)
 	return steps
 end
 
--- draws the taken steps at the time the frame that queued them had reached, which is where the synchronous loop drew them a frame earlier
-local function update_taken_alpha(instance)
-	instance.InterpolationAlpha = (instance.QueuedGameTime - instance.TakenTime) / instance.FixedTimeStep
+-- Bodies are drawn at DrawTime, normally a tick behind the time the last frame had reached, between where the last taken step found them and where it left them.
+-- Steps that are not done in time move it further behind (DrawDelay), so that it does not stop at the end of a step and jump when the next is taken; the delay shrinks slowly once they are again
+local DELAY_SHRINK = 0.02
+
+local function update_alpha(instance)
+	local length = instance.TakenTime - instance.DrawStartTime
+	instance.InterpolationAlpha = length > 0 and
+		(
+			instance.DrawTime - instance.DrawStartTime
+		) / length or
+		1
+end
+
+local function advance_draw_time(instance, taken_time)
+	instance.DrawTime = math.min(math.max(instance.DrawTime, instance.QueuedGameTime - instance.DrawDelay), taken_time)
+end
+
+local function update_draw_delay(instance)
+	local fixed_dt = instance.FixedTimeStep
+	instance.DrawDelay = math.clamp(
+		math.max(
+			instance.DrawDelay - instance.FrameTime * DELAY_SHRINK,
+			instance.QueuedGameTime - instance.TakenTime
+		),
+		fixed_dt,
+		fixed_dt * (instance.MaxStepTicks + 1)
+	)
+end
+
+local function take_steps(instance)
+	local reply = remote.TakeReply()
+
+	if not reply then return end
+
+	local draw_alpha
+
+	-- the draw time has not got to the end of the last step yet: the next one goes on from where that is, so this frame draws the same before and after taking it
+	if instance.DrawTime < instance.TakenTime - 1e-6 then
+		update_alpha(instance)
+		draw_alpha = math.clamp(instance.InterpolationAlpha, 0, 1)
+	end
+
+	physics.ApplyStepReply(reply, draw_alpha)
+	update_alpha(instance)
+end
+
+-- whether every step has to be one tick long: a networked game runs one user command per tick on both sides
+function physics.HasFixedTicks()
+	return false
+end
+
+-- steps that take too long to wait for
+local function has_slow_steps(instance)
+	return remote.GetJobTime() > instance.MaxFrameWaitTime and not physics.HasFixedTicks()
+end
+
+-- a slow step covers all the time the frame owes: waiting for one step per tick would stall the frame, and running only one of them would slow the simulation down
+local function get_step_ticks(instance)
+	if not has_slow_steps(instance) then return 1 end
+
+	local owed = math.floor(instance.FrameAccumulator / instance.FixedTimeStep + 1e-6)
+	return math.clamp(owed, 1, instance.MaxStepTicks)
+end
+
+-- the steps the last frame owes beyond the one it queued, one by one like run_owed_ticks but without waiting for a slow one: it goes on running next to the frame, and QueueSteps or the next frame takes it
+local function run_late_ticks(instance)
+	-- a slow step that is done within a frame is better off queued at the end of this one, which knows all the time it has to cover
+	if has_slow_steps(instance) and remote.GetJobTime() < instance.FrameTime then
+		return
+	end
+
+	local fixed_dt = instance.FixedTimeStep
+	local start = get_time()
+	local waited = 0
+
+	while instance.FrameAccumulator >= fixed_dt do
+		run_tick(instance, instance.QueuedGameTime, get_step_ticks(instance))
+		submit_job()
+
+		if physics.HasFixedTicks() then
+			remote.Sync()
+		else
+			local wait_start = get_time()
+
+			if not remote.WaitFor(instance.MaxFrameWaitTime - waited) then return end
+
+			waited = waited + get_time() - wait_start
+		end
+
+		advance_draw_time(instance, instance.QueuedEndTime)
+		take_steps(instance)
+
+		if
+			get_time() - start > instance.MaxFrameStepTime and
+			instance.FrameAccumulator >= fixed_dt
+		then
+			remote.Send("drop", instance.FrameAccumulator)
+			instance.FrameAccumulator = 0
+		end
+	end
 end
 
 function physics.TakeSteps()
@@ -495,17 +618,17 @@ function physics.TakeSteps()
 	if not instance.QueuedGameTime then return end
 
 	if remote.Poll() then
-		local reply = remote.TakeReply()
-
-		if reply then physics.ApplyStepReply(reply) end
-
-		run_owed_ticks(instance, instance.QueuedGameTime)
+		advance_draw_time(instance, instance.QueuedEndTime or instance.TakenTime)
+		take_steps(instance)
+		run_late_ticks(instance)
 	end
 
-	update_taken_alpha(instance)
+	update_draw_delay(instance)
+	advance_draw_time(instance, instance.TakenTime)
+	update_alpha(instance)
 end
 
--- queues the first step the frame owes, TakeSteps runs the others when it is done
+-- queues the first step the frame owes, TakeSteps runs what is left when it is done
 function physics.QueueSteps(dt)
 	if not dt or dt <= 0 then return 0 end
 
@@ -515,26 +638,28 @@ function physics.QueueSteps(dt)
 
 	local fixed_dt = instance.FixedTimeStep
 	instance.FrameAccumulator = instance.FrameAccumulator + dt
+	instance.FrameTime = dt
 
 	-- the physics thread is behind: the simulation slows down instead of the steps piling up
 	if not remote.Poll() then
-		instance.FrameAccumulator = math.min(instance.FrameAccumulator, fixed_dt)
+		local ticks = physics.HasFixedTicks() and 1 or instance.MaxStepTicks
+		instance.FrameAccumulator = math.min(instance.FrameAccumulator, fixed_dt * ticks)
+		instance.QueuedGameTime = system.GetGameTime()
 		return 0
 	end
 
-	local reply = remote.TakeReply()
-
-	if reply then
-		physics.ApplyStepReply(reply)
-		update_taken_alpha(instance)
-	end
-
+	take_steps(instance)
 	instance.QueuedGameTime = system.GetGameTime()
 
 	if instance.FrameAccumulator < fixed_dt then return 0 end
 
-	run_tick(instance, fixed_dt, instance.QueuedGameTime)
+	run_tick(instance, instance.QueuedGameTime, get_step_ticks(instance))
 	submit_job()
+
+	if instance.MaxFrameTime > 0 then
+		instance.FrameAccumulator = math.min(instance.FrameAccumulator, instance.MaxFrameTime)
+	end
+
 	return 1
 end
 
@@ -780,6 +905,27 @@ do
 		query.asked = true
 		queue_async(query)
 	end
+end
+
+-- a ray for something that happens once and can happen a frame or two late (the sound of a landing): callback(hit) runs at once when the physics thread is idle, otherwise when the next job has been taken
+function physics.RayCastThen(callback, origin, direction, max_distance, ignore_entity, filter_fn, options)
+	if remote.IsIdle() then
+		callback(
+			filtered_query(send_raycast, filter_fn, origin, direction, max_distance, ignore_entity, options)
+		)
+		return
+	end
+
+	queue_async{
+		send = send_raycast,
+		callback = callback,
+		a = origin:Copy(),
+		b = direction:Copy(),
+		c = max_distance,
+		ignore_id = remote.FindOwnerId(ignore_entity),
+		options = pack_options(options),
+		filter_fn = filter_fn,
+	}
 end
 
 local function fill_bodies(handles, out)

@@ -4,6 +4,8 @@ local usercmd = import("goluwa/network/usercmd.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local network = import("goluwa/network/network.lua")
 local physics = import("goluwa/physics.lua")
+-- a client makes one command per physics tick and the server runs one per tick
+physics.HasFixedTicks = network.IsStarted
 local CharacterMovement = import("lua/components/character_movement.lua")
 local system = import("goluwa/system.lua")
 local raycast = RENDER_3D and import("goluwa/render3d/core/raycast.lua")

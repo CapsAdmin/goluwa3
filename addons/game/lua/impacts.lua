@@ -101,53 +101,55 @@ do
 		return not entity.character_movement and not entity.ragdoll_part
 	end
 
-	local function trace_ground(character, position)
-		local hit = physics.RayCast(position + UP * LIFT, DOWN, REACH, character, is_ground, TRACE_OPTIONS)
-
-		if hit then return hit, impacts.GetSurface(hit) end
-
-		return nil, "default"
+	-- answers when the physics thread is not busy, so an impact can be a frame or two late instead of making the frame wait
+	local function trace_ground(character, position, callback)
+		physics.RayCastThen(callback, position + UP * LIFT, DOWN, REACH, character, is_ground, TRACE_OPTIONS)
 	end
 
 	-- a character on its feet that comes down at speed, or whose feet slide along at velocity
 	function impacts.FireGround(kind, character, position, speed, velocity)
-		local hit, surface = trace_ground(character, position)
+		trace_ground(character, position, function(hit)
+			if not hit or not hit.entity:IsValid() or not character:IsValid() then
+				return
+			end
 
-		if not hit then return end
-
-		local mass = character.rigid_body:GetMass()
-		event.Call(
-			"Impact",
-			{
-				Kind = kind,
-				Strength = impacts.GetStrength(mass, speed),
-				Entity = character,
-				Other = hit.entity,
-				Surface = surface,
-				Position = hit.position,
-				Normal = hit.normal,
-				Force = velocity,
-				Speed = speed,
-				Mass = mass,
-			}
-		)
+			local mass = character.rigid_body:GetMass()
+			event.Call(
+				"Impact",
+				{
+					Kind = kind,
+					Strength = impacts.GetStrength(mass, speed),
+					Entity = character,
+					Other = hit.entity,
+					Surface = impacts.GetSurface(hit),
+					Position = hit.position,
+					Normal = hit.normal,
+					Force = velocity,
+					Speed = speed,
+					Mass = mass,
+				}
+			)
+		end)
 	end
 
 	-- a blow of a character that breaks the ground at position, seen by whoever calls it
 	function impacts.FireBlast(character, position, strength)
-		local hit, surface = trace_ground(character, position)
-		event.Call(
-			"Impact",
-			{
-				Kind = "blast",
-				Strength = strength,
-				Entity = character,
-				Other = hit and hit.entity or NULL,
-				Surface = surface,
-				Position = position,
-				Normal = hit and hit.normal or UP,
-			}
-		)
+		trace_ground(character, position, function(hit)
+			if hit and not hit.entity:IsValid() then hit = nil end
+
+			event.Call(
+				"Impact",
+				{
+					Kind = "blast",
+					Strength = strength,
+					Entity = character,
+					Other = hit and hit.entity or NULL,
+					Surface = hit and impacts.GetSurface(hit) or "default",
+					Position = position,
+					Normal = hit and hit.normal or UP,
+				}
+			)
+		end)
 	end
 end
 

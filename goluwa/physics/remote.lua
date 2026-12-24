@@ -2,6 +2,7 @@ local ffi = require("ffi")
 local buffer = require("string.buffer")
 local LuaState = import("goluwa/bindings/luajit.lua")
 local threads = import("goluwa/bindings/threads.lua")
+local get_time = import("goluwa/bindings/time.lua")
 local wire = import("goluwa/physics/wire.lua")
 local body_rows = import("goluwa/physics/body_rows.lua")
 local remote = {}
@@ -15,6 +16,9 @@ local dispatch
 local thread_id
 local job_running = false
 local job_finished = false
+-- how much of the longest recent job time is left after each job
+local JOB_TIME_DECAY = 0.95
+local job_time = 0
 remote.bodies = {}
 remote.dirty_bodies = {}
 remote.written_bodies = {}
@@ -106,6 +110,7 @@ end
 
 local function finish_job()
 	job_running = false
+	job_time = math.max(control.job_time, job_time * JOB_TIME_DECAY)
 	local job_channel = control.channel
 
 	if job_channel.failed ~= 0 then
@@ -140,6 +145,29 @@ function remote.Poll()
 
 	finish_job()
 	return true
+end
+
+-- how long a job can be expected to keep the physics thread busy: the longest of the recent ones, as steps with and without new contacts differ a lot
+function remote.GetJobTime()
+	return job_time
+end
+
+-- waits for the running job for at most this long and returns whether it is done. A job that is expected to take longer, going by the recent ones, is not waited for at all
+function remote.WaitFor(seconds)
+	if remote.Poll() then return true end
+
+	if job_time > seconds then return false end
+
+	local deadline = get_time() + seconds
+
+	-- the physics thread holds the mutex while it works, so there is nothing to wait on with a timeout
+	while get_time() < deadline do
+		threads.sleep(0.05)
+
+		if remote.Poll() then return true end
+	end
+
+	return false
 end
 
 -- a call now would not wait

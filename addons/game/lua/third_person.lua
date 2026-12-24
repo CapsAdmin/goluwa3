@@ -585,7 +585,7 @@ function third_person.Update(owner, eye, view_offset, aim, aim_fov, velocity, dt
 		target_origin:Set(pivot.x + offset.x, pivot.y + offset.y, pivot.z + offset.z)
 	end
 
-	local aim_hit = physics.RayCast(eye, aim_forward, AIM_DISTANCE, owner, nil, AIM_OPTIONS)
+	local aim_hit = physics.RayCastAsync(state, eye, aim_forward, AIM_DISTANCE, owner, nil, AIM_OPTIONS)
 	aim_point:CopyFrom(
 		eye + aim_forward * (
 				aim_hit and

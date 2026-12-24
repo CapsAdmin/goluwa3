@@ -668,7 +668,9 @@ function META:UpdateGroundSink(character, pose, dt)
 	if pose.grounded and physics.instance and not pose:GetSeat():IsValid() then
 		local transform = character.transform
 		local position = transform:GetRenderPositionRotation() or transform:GetPosition()
-		local hit = physics.RayCast(
+		-- the legs are cosmetic: a ray of the last frame is good enough when the physics thread is busy
+		local hit = physics.RayCastAsync(
+			self,
 			Vec3(position.x, position.y + SINK_PROBE, position.z),
 			DOWN,
 			SINK_PROBE + max_sink * 2,
@@ -718,7 +720,8 @@ function META:UpdateFeet(character, pose, dt, bones, feet, soles)
 
 		local x, y, z = world:TransformVectorUnpacked(sx, sy, sz)
 		local hit = grounded and
-			physics.RayCast(
+			physics.RayCastAsync(
+				self.steps[i],
 				Vec3(x, y + LEG_PROBE * scale, z),
 				DOWN,
 				LEG_PROBE * scale + LEG_DROP * scale,

@@ -524,11 +524,13 @@ end
 
 function handlers.tick()
 	local dt = input:decode()
+	physics.StepTicks = input:decode()
 	physics.Time = input:decode()
 	local listener_time = input:decode()
 	local slow_step_time = input:decode()
 	local start = get_time()
 	physics.Step(dt)
+	physics.StepTicks = 1
 	local step_time = get_time() - start
 
 	if listener_time + step_time > slow_step_time then
@@ -760,7 +762,9 @@ local function thread_main(pointer)
 
 		if control.pending == wire.STOP_THREAD then break end
 
+		local start = get_time()
 		dispatch(control.channel, job_output)
+		control.job_time = get_time() - start
 		control.pending = 0
 		threads.signal_condition(control.done)
 	end

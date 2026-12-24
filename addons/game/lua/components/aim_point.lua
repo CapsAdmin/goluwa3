@@ -60,11 +60,13 @@ function META:GetAim()
 	if movement then origin = origin + movement:GetViewOffset() end
 
 	local forward = character.character_pose.aim_rotation:GetForward()
-	local hit = physics.RayCast(origin, forward, self.Distance, character, nil, OPTIONS)
+	local hit = physics.RayCastAsync(self, origin, forward, self.Distance, character, nil, OPTIONS)
 
 	if not hit then return origin + forward * self.Distance, nil, forward end
 
-	return hit.position or origin + forward * hit.distance, physics.GetHitNormal(hit, origin) or hit.normal, forward
+	return hit.position or origin + forward * hit.distance,
+	physics.GetHitNormal(hit, origin) or hit.normal,
+	forward
 end
 
 local function face(direction, level)

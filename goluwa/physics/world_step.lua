@@ -157,7 +157,8 @@ function world_step.UpdateRigidBodies(physics, dt)
 	if #bodies == 0 then return end
 
 	RigidBody.Stepping = true
-	local substeps = math.max(1, physics.RigidBodySubsteps or 1)
+	-- a step of several ticks keeps the length of a substep
+	local substeps = math.max(1, physics.RigidBodySubsteps or 1) * (physics.StepTicks or 1)
 	local iterations = math.max(1, physics.RigidBodyIterations or 1)
 	local relax_iterations = math.max(1, physics.RigidBodyRelaxIterations or 1)
 	local sub_dt = dt / substeps

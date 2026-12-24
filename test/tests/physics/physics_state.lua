@@ -175,10 +175,14 @@ T.TestPhysics("every step a frame owes sees where the last one left the bodies, 
 		physics.RayCast(Vec3(20, 5, 0), Vec3(0, -1, 0), 10)
 	end)
 
+	-- however slow the steps of other tests were
+	local wait_time = physics.instance.MaxFrameWaitTime
+	physics.instance.MaxFrameWaitTime = math.huge
 	T(physics.QueueSteps(2 / 60))["=="](1)
 	physics.FinishSteps()
 	local first = box.rigid_body.Position.y
 	physics.TakeSteps()
+	physics.instance.MaxFrameWaitTime = wait_time
 	event.RemoveListener("PhysicsImpact", "physics_state_test")
 	event.RemoveListener("PhysicsUpdate", "physics_state_test")
 	T(impacts)["=="](1)
@@ -187,6 +191,63 @@ T.TestPhysics("every step a frame owes sees where the last one left the bodies, 
 	T(seen[2])["<"](seen[1])
 	box:Remove()
 	ground:Remove()
+	physics.FinishSteps()
+end)
+
+T.TestPhysics("a frame that owes several ticks does not wait for slow steps, which run as one longer step that covers the same time", function()
+	local system = import("goluwa/system.lua")
+	local SLOW_STEP = "local stop = os.clock() + 0.05 while os.clock() < stop do end"
+	local instance = physics.instance
+	local box = falling_box()
+	local body = box.rigid_body
+	local listener_times = {}
+
+	event.AddListener("PhysicsUpdate", "physics_state_test", function(dt)
+		listener_times[#listener_times + 1] = dt
+		physics.ExecDeferred(SLOW_STEP)
+	end)
+
+	physics.QueueSteps(1.01 / 60)
+	physics.FinishSteps()
+	physics.QueueSteps(3 / 60)
+	local start = system.GetTime()
+	physics.TakeSteps()
+	physics.QueueSteps(1 / 60)
+	T(system.GetTime() - start)["<"](0.03)
+	event.RemoveListener("PhysicsUpdate", "physics_state_test")
+	T(#listener_times)["=="](2)
+	T(listener_times[2])["~"](3 / 60, 1e-9)
+	physics.FinishSteps()
+	T(body.Velocity.y)["~"](-9.81 * 4 / 60, 1e-2)
+	T(body.Position.y)["~"](10 - 0.5 * 9.81 * (4 / 60) ^ 2, 5e-3)
+	box:Remove()
+	instance.FrameAccumulator = 0
+	physics.FinishSteps()
+end)
+
+T.TestPhysics("a ray with a callback answers at once while the physics thread is idle and with the next job while it is busy", function()
+	local floor = create_box(Vec3(0, -0.5, 0))
+	physics.FinishSteps()
+	local hits = {}
+
+	local function answer(hit)
+		hits[#hits + 1] = hit.entity
+	end
+
+	physics.RayCastThen(answer, Vec3(0, 5, 0), Vec3(0, -1, 0), 100, nil, nil, {IgnoreRigidBodies = false})
+	T(#hits)["=="](1)
+	physics.instance.FrameAccumulator = 0
+	physics.ExecDeferred("local stop = os.clock() + 0.02 while os.clock() < stop do end")
+	physics.QueueSteps(1.01 / 60)
+	physics.RayCastThen(answer, Vec3(0, 5, 0), Vec3(0, -1, 0), 100, nil, nil, {IgnoreRigidBodies = false})
+	T(#hits)["=="](1)
+	physics.FinishSteps()
+	T(#hits)["=="](1)
+	physics.QueueSteps(1.01 / 60)
+	physics.FinishSteps()
+	T(#hits)["=="](2)
+	T(hits[2] == floor)["=="](true)
+	floor:Remove()
 	physics.FinishSteps()
 end)
 

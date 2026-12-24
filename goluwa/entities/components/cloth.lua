@@ -111,13 +111,17 @@ function Cloth:Step(dt)
 	local probe = self.ground_probe
 
 	if
-		not probe or
 		(
-			wx - probe.x
-		) ^ 2 + (
-			wz - probe.z
-		) ^ 2 > GROUND_PROBE_MOVE ^ 2 or
-		math.abs(wy - probe.y) > GROUND_PROBE_MOVE
+			not probe or
+			(
+				wx - probe.x
+			) ^ 2 + (
+				wz - probe.z
+			) ^ 2 > GROUND_PROBE_MOVE ^ 2 or
+			math.abs(wy - probe.y) > GROUND_PROBE_MOVE
+		)
+		and
+		physics.IsIdle()
 	then
 		probe = probe or {}
 		probe.x, probe.y, probe.z = wx, wy, wz

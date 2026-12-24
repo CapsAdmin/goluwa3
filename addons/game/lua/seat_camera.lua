@@ -114,7 +114,15 @@ function seat_camera.Update(owner, eye, view_offset, aim, aim_fov, velocity, dt)
 	local pivot = seat_position + Vec3(0, seat:GetCameraHeight(), 0)
 	local back = rotation:GetBackward()
 	local distance = state.distance
-	local hit = physics.Sweep(pivot, back * distance, BLOCK_RADIUS, owner, is_static_geometry, BLOCK_OPTIONS)
+	local hit = physics.SweepAsync(
+		state,
+		pivot,
+		back * distance,
+		BLOCK_RADIUS,
+		owner,
+		is_static_geometry,
+		BLOCK_OPTIONS
+	)
 
 	if hit then distance = math.max(hit.distance, 0.3) end
 
