@@ -11,6 +11,7 @@ local damage_types = import("lua/jrpg/damage_types.lua")
 local blade_effects = import("lua/jrpg/blade_effects.lua")
 local blade_sounds = import("lua/jrpg/blade_sounds.lua")
 local sounds = import("lua/sounds.lua")
+local flight_sounds = import("lua/jrpg/flight_sounds.lua")
 -- what a spell looks and sounds like in the head of a staff, when it is thrown and in the air. It is the clips the element has for
 -- blades: Trail is drawn behind whatever moves, Pierce leaves the staff with it, Blade burns around the head
 local magic_visuals = {}
@@ -57,19 +58,12 @@ do
 	local FAR = Vec3(0, -40, 0)
 	local LINGER = 1.5
 	local DEBRIS_LINGER = 4
-	local HUM = "sounds/jrpg/magic/magic_loop.wav"
-	-- dB SPL at 1 m
-	local HUM_LEVEL = 92
-	-- it swells for most of a second, longer than most orbs fly, so it begins somewhere in this part of it
-	local HUM_FROM, HUM_TO = 0.36, 0.55
-	local HUM_FADE = 0.05
-
-	if AUDIO then sounds.Preload(HUM) end
 
 	function magic_visuals.NewProjectile(types)
 		local self = setmetatable(
 			{
 				time = 0,
+				types = types,
 				definition = damage_types.Get(types[1]),
 				emitters = {},
 				debris = {},
@@ -112,7 +106,7 @@ do
 		self.shown = position:Copy()
 		self.center = position + FAR
 		self.trail = play_trail(definition, 1, position)
-		self:StartHum(position)
+		self.sound = flight_sounds.New(self.types, position)
 		self.orb = clips.Play(
 			"jrpg_" .. get_clips(definition).Projectile,
 			{
@@ -125,20 +119,6 @@ do
 			},
 			true
 		)
-	end
-
-	function Projectile:StartHum(position)
-		local hum = AUDIO and sounds.CreateSource(HUM)
-
-		if not hum then return end
-
-		hum:SetLooping(true)
-		hum:SetGain(sounds.SPLToVolume(HUM_LEVEL))
-		hum:SetPitch(math.randomf(0.95, 1.05))
-		hum:SetFadeIn(HUM_FADE)
-		hum:SetPosition(position:Copy())
-		hum:Play(math.randomf(HUM_FROM, HUM_TO), "fraction")
-		self.hum = hum
 	end
 
 	function Projectile:Update(dt, position)
@@ -184,8 +164,7 @@ do
 			emitter.transform:SetPosition(position:Copy())
 		end
 
-		if self.hum then self.hum:SetPosition(position:Copy()) end
-
+		self.sound:Update(dt, position)
 		self.light.transform:SetPosition(position:Copy())
 		self.light.light_point:SetLumen(LUMEN * self.definition.Light * appear)
 	end
@@ -196,9 +175,8 @@ do
 
 			self.trail:Remove()
 			self.orb:Remove()
+			self.sound:Stop()
 		end
-
-		if self.hum then self.hum:Stop() end
 
 		self.light:Remove()
 
@@ -269,7 +247,6 @@ do
 			p.tip:Set(x + c * radius, y + sweep.width * 0.4, z + s * radius)
 			p.center:Set(x, y, z)
 			p.position:Set(p.tip.x, p.tip.y, p.tip.z)
-
 			sweep.trail:Update(0, dt)
 
 			if t == 1 then
@@ -298,7 +275,13 @@ do
 	function Held:Release(caster, hand, forward)
 		local definition = self.definition
 		local p = blade_effects.GetParams(
-			{Color = definition.Color, EndColor = definition.EndColor or definition.Color, Size = 0.22, Volume = 0.5, Pitch = 1.2},
+			{
+				Color = definition.Color,
+				EndColor = definition.EndColor or definition.Color,
+				Size = 0.22,
+				Volume = 0.5,
+				Pitch = 1.2,
+			},
 			forward,
 			hand,
 			actors.GetCenter(caster),
@@ -333,7 +316,14 @@ do
 		if not self.orb then
 			self.orb = clips.Play(
 				"jrpg_" .. list.Projectile,
-				{position = position:Copy(), ahead = position:Copy(), color = definition.Color, scale = SIZE / ORB_SIZE, size = 0, fade = 1},
+				{
+					position = position:Copy(),
+					ahead = position:Copy(),
+					color = definition.Color,
+					scale = SIZE / ORB_SIZE,
+					size = 0,
+					fade = 1,
+				},
 				true
 			)
 
