@@ -77,6 +77,7 @@ RigidBody.ActivityStamp = 0
 RigidBody.ActivityChanges = {}
 RigidBody.TransformDirtyBodies = {}
 RigidBody.SyncedBodies = {}
+RigidBody.StrayBodies = {}
 RigidBody.RemovedBodies = {}
 RigidBody.PublishQueue = {}
 RigidBody.PublishStamp = 1
@@ -216,6 +217,7 @@ end
 
 function RigidBody:OnCollisionEnabledChanged()
 	self:MarkTransformDirty()
+	self:MarkStray()
 end
 
 function RigidBody:MarkTransformDirty()
@@ -224,6 +226,15 @@ function RigidBody:MarkTransformDirty()
 	self.TransformDirty = true
 	local dirty = RigidBody.TransformDirtyBodies
 	dirty[#dirty + 1] = self
+end
+
+-- a body put somewhere else outside of a step may not be in the broadphase cells it is in now
+function RigidBody:MarkStray()
+	if self.Stray then return end
+
+	self.Stray = true
+	local strays = RigidBody.StrayBodies
+	strays[#strays + 1] = self
 end
 
 local function new_zero_matrix()
@@ -388,6 +399,7 @@ function RigidBody:Initialize()
 	self:RebuildColliders()
 	self:RefreshMassProperties()
 	self:MarkTransformDirty()
+	self:MarkStray()
 	self:UpdateMovable()
 
 	if self.MotionType ~= "static" then self:OnActivityChanged() end
@@ -553,6 +565,7 @@ function RigidBody:RebuildColliders()
 	self.ColliderVersion = (self.ColliderVersion or 0) + 1
 	self.sweep_candidate_aabb_cache = nil
 	self:MarkTransformDirty()
+	self:MarkStray()
 	local colliders = {}
 
 	for index, entry in ipairs(Collider.BuildEntries(self)) do
@@ -842,6 +855,7 @@ end
 
 function RigidBody:SetPosition(vec)
 	self.Position:CopyFrom(vec)
+	self:MarkStray()
 
 	if self:HasSolverMass() then self:Wake() end
 end
@@ -859,6 +873,7 @@ function RigidBody:SetPreviousRotation(quat)
 end
 
 function RigidBody:Teleport(position, rotation)
+	self:MarkStray()
 	self.Position:CopyFrom(position)
 	self.Rotation:CopyFrom(rotation)
 	self.PreviousPosition:CopyFrom(position)
@@ -1874,6 +1889,7 @@ RigidBody.FieldLayout = {
 	"_evaluating_ready_to_sleep",
 	"_use_grounded_velocity_constraints",
 	"TransformDirty",
+	"Stray",
 	"HasPendingPose",
 	"Row",
 	"RowHandle",

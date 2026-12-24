@@ -212,6 +212,12 @@ function world_step.UpdateRigidBodies(physics, dt)
 				if REMOVED_SET[joint.Body0] or REMOVED_SET[joint.Body1] then joint:Remove() end
 			end
 
+			local strays = RigidBody.StrayBodies
+
+			for i = #strays, 1, -1 do
+				if REMOVED_SET[strays[i]] then table.remove(strays, i) end
+			end
+
 			table.clear(REMOVED_SET)
 		end
 

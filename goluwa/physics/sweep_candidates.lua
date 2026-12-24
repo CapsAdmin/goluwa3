@@ -419,6 +419,74 @@ local function normalize_query_options(options)
 	return options
 end
 
+local function is_entry_moved(entry, body)
+	local position = body.Position
+	return entry.px ~= position.x or entry.py ~= position.y or entry.pz ~= position.z
+end
+
+local get_stray_bodies
+
+do
+	local function is_stray(body, body_entries)
+		if not body:IsValid() then return false end
+
+		local entry = body_entries[body]
+
+		if not entry then return true end
+
+		if not is_entry_moved(entry, body) then return false end
+
+		local bounds = get_rigid_body_candidate_aabb(body)
+		return bounds ~= nil and not entry.bounds:IsBoxInside(bounds)
+	end
+
+	local function add_strays(bodies, body_entries, strays, count)
+		for i = 1, #bodies do
+			local body = bodies[i]
+
+			if not body.Stray and is_stray(body, body_entries) then
+				body.Stray = true
+				count = count + 1
+				strays[count] = body
+			end
+		end
+
+		return count
+	end
+
+	-- between two steps a body is in the broadphase cells it was tracked in. nearly all are still inside the bounds those
+	-- are for, so a query finds them there and only has to look at each of the others, which are gathered once per step
+	function get_stray_bodies(broadphase)
+		local strays = RigidBody.StrayBodies
+
+		if broadphase.StrayStamp == broadphase.StepStamp then return strays end
+
+		broadphase.StrayStamp = broadphase.StepStamp
+		local body_entries = broadphase.BodyEntries
+		local count = 0
+		local marked = #strays
+
+		for i = 1, marked do
+			local body = strays[i]
+
+			if is_stray(body, body_entries) then
+				count = count + 1
+				strays[count] = body
+			else
+				body.Stray = false
+			end
+		end
+
+		for i = marked, count + 1, -1 do
+			strays[i] = nil
+		end
+
+		count = add_strays(RigidBody.TransformDirtyBodies, body_entries, strays, count)
+		add_strays(RigidBody.SyncedBodies, body_entries, strays, count)
+		return strays
+	end
+end
+
 local query_entry_cache = {}
 
 -- a body gets its broadphase entry when the step tracks it, until then it is only in the dirty list or, between the sync and the tracking, the synced list
@@ -472,9 +540,8 @@ local function append_rigid_body_candidate(entry)
 	if not body:IsValid() then return end
 
 	local bounds = entry.bounds
-	local position = body.Position
 
-	if entry.px ~= position.x or entry.py ~= position.y or entry.pz ~= position.z then
+	if is_entry_moved(entry, body) then
 		bounds = get_rigid_body_candidate_aabb(body) or bounds
 	end
 
@@ -533,7 +600,19 @@ local function collect_rigid_body_candidates(physics, world_aabb, ignore_entity,
 			append_rigid_body_candidate(overflow_entries[i])
 		end
 
-		if broadphase.TrackedEpoch then
+		if broadphase.TrackedEpoch and not RigidBody.Stepping then
+			append_untracked_candidates(
+				get_stray_bodies(broadphase),
+				broadphase,
+				effective_options,
+				ignore_entity,
+				filter_fn,
+				options,
+				world_aabb,
+				out,
+				false
+			)
+		elseif broadphase.TrackedEpoch then
 			append_untracked_candidates(
 				RigidBody.TransformDirtyBodies,
 				broadphase,
@@ -631,11 +710,6 @@ do
 		return context.visit(body, context.context, limit)
 	end
 
-	local function is_entry_moved(entry, body)
-		local position = body.Position
-		return entry.px ~= position.x or entry.py ~= position.y or entry.pz ~= position.z
-	end
-
 	local function visit_entry(entry, context, limit)
 		local body = entry.body
 
@@ -710,6 +784,10 @@ do
 
 		if not broadphase.TrackedEpoch then
 			return visit_untracked(RigidBody.Instances, body_entries, false, walk, limit)
+		end
+
+		if not RigidBody.Stepping then
+			return visit_untracked(get_stray_bodies(broadphase), body_entries, false, walk, limit)
 		end
 
 		limit = visit_untracked(RigidBody.TransformDirtyBodies, body_entries, false, walk, limit)

@@ -353,6 +353,7 @@ end
 
 function handlers.apply_pose()
 	local body = get_body(input:decode())
+	body:MarkStray()
 	body:ApplyPose(
 		input:decode(),
 		input:decode(),
