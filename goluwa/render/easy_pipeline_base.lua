@@ -166,6 +166,19 @@ local function get_attachment_index_of_name(debug_views)
 	return out
 end
 
+local struct_names = {}
+
+local function get_struct_name(block_name)
+	local name = struct_names[block_name]
+
+	if not name then
+		name = block_name:sub(1, 1):upper() .. block_name:sub(2) .. "Constants"
+		struct_names[block_name] = name
+	end
+
+	return name
+end
+
 local function upload_block(self, block, data, name)
 	if block.Source then
 		local source_data = block.Source.get(self, block)
@@ -456,7 +469,7 @@ local function resolve_constant_placement(config, possible_stages)
 					resolved._requested_storage = resolved.Storage or default_mode
 					resolved._preferred_storage = resolved.Prefer or "push"
 					resolved._priority = tonumber(resolved.Priority) or 0
-					local struct_name = resolved.Name:sub(1, 1):upper() .. resolved.Name:sub(2) .. "Constants"
+					local struct_name = get_struct_name(resolved.Name)
 					local ctype = glsl_meta.typeof(glsl_meta.build_ffi_struct("scalar", resolved.Block))
 					glsl_meta.verify_layout("scalar", struct_name, resolved.Block, ctype)
 					resolved._size = ffi.sizeof(ctype)
@@ -560,7 +573,7 @@ local function build_push_constant_block(name, block)
 		error("Push constant block " .. tostring(name) .. " has no fields")
 	end
 
-	local struct_name = name:sub(1, 1):upper() .. name:sub(2) .. "Constants"
+	local struct_name = get_struct_name(name)
 	local ffi_code = glsl_meta.build_ffi_struct("scalar", flat_block)
 	local ctype = glsl_meta.typeof(ffi_code)
 	glsl_meta.verify_layout("scalar", struct_name, flat_block, ctype)
@@ -696,8 +709,7 @@ do
 
 		for _, name in ipairs(self.push_constant_block_order) do
 			local block = self.push_constant_blocks[name]
-			local struct_name = name:sub(1, 1):upper() .. name:sub(2) .. "Constants"
-			local constants = self.push_constant_structs[struct_name]
+			local constants = self.push_constant_structs[get_struct_name(name)]
 			local offset = self.push_constant_block_offsets[name]
 			local constants_size = ffi.sizeof(constants)
 			upload_block(self, block, constants, name)
@@ -819,7 +831,7 @@ do
 			error("Invalid push constant block: " .. tostring(name), 2)
 		end
 
-		local struct_name = name:sub(1, 1):upper() .. name:sub(2) .. "Constants"
+		local struct_name = get_struct_name(name)
 		local ctype = self.push_constant_types and self.push_constant_types[struct_name]
 
 		if not ctype then error("Missing push constant type: " .. tostring(name), 2) end
@@ -973,6 +985,7 @@ return {
 	resolve_draw_frame_index = resolve_draw_frame_index,
 	resolve_draw_framebuffer = resolve_draw_framebuffer,
 	check_config_keys = check_config_keys,
+	get_struct_name = get_struct_name,
 	upload_block = upload_block,
 	get_attachment_index_of_name = get_attachment_index_of_name,
 	upload_ubo = upload_ubo,

@@ -20,12 +20,11 @@ local EasyPipelineGraphics = objects.CreateTemplate("render_easy_pipeline_graphi
 
 do
 	EasyPipelineGraphics.Base = EasyPipeline
-	local struct_names = {}
 
-	function EasyPipelineGraphics:PushConstantBlocks()
-		local cmd = render.GetCommandBuffer()
-		local pipeline_key = self.pipeline
-		local probe_enabled = upload_probe.IsEnabled()
+	-- a block shared by several stages is written once and pushed for each of them
+	local function build_push_list(self)
+		local pushes = {}
+		local written = {}
 
 		for _, stage_name in ipairs(self.active_stages) do
 			local stage_blocks = self._per_stage_push_blocks[stage_name]
@@ -33,30 +32,51 @@ do
 			if stage_blocks then
 				for _, name in ipairs(self.push_constant_block_order) do
 					if stage_blocks[name] then
-						local block = self.push_constant_blocks[name]
-						local struct_name = struct_names[name]
-
-						if not struct_name then
-							struct_name = name:sub(1, 1):upper() .. name:sub(2) .. "Constants"
-							struct_names[name] = struct_name
-						end
-
-						local constants = self.constant_structs[struct_name]
-						local offset = self.push_constant_block_offsets[name]
-						local constants_size = ffi.sizeof(constants)
-						upload_block(self, block, constants, name)
-
-						if
-							self:ShouldPushConstants(cmd, pipeline_key, stage_name, offset, constants, constants_size)
-						then
-							if probe_enabled then
-								upload_probe.RecordUpload(block.debug_name, block.field_descriptors, constants, constants_size, true)
-							end
-
-							self.pipeline:PushConstants(cmd, stage_name, offset, constants, constants_size)
-						end
+						local constants = self.constant_structs[base.get_struct_name(name)]
+						pushes[#pushes + 1] = {
+							stage_name = stage_name,
+							name = name,
+							block = self.push_constant_blocks[name],
+							constants = constants,
+							offset = self.push_constant_block_offsets[name],
+							size = ffi.sizeof(constants),
+							write = not written[name],
+						}
+						written[name] = true
 					end
 				end
+			end
+		end
+
+		return pushes
+	end
+
+	function EasyPipelineGraphics:PushConstantBlocks()
+		local pushes = self.push_list
+
+		if not pushes then
+			pushes = build_push_list(self)
+			self.push_list = pushes
+		end
+
+		local cmd = render.GetCommandBuffer()
+		local pipeline_key = self.pipeline
+		local probe_enabled = upload_probe.IsEnabled()
+
+		for i = 1, #pushes do
+			local push = pushes[i]
+			local constants, size, offset = push.constants, push.size, push.offset
+
+			if push.write then upload_block(self, push.block, constants, push.name) end
+
+			if
+				self:ShouldPushConstants(cmd, pipeline_key, push.stage_name, offset, constants, size)
+			then
+				if probe_enabled then
+					upload_probe.RecordUpload(push.block.debug_name, push.block.field_descriptors, constants, size, true)
+				end
+
+				self.pipeline:PushConstants(cmd, push.stage_name, offset, constants, size)
 			end
 		end
 	end
@@ -237,7 +257,7 @@ do
 		local str = ""
 
 		for _, block in ipairs(blocks) do
-			local struct_name = block.Name:sub(1, 1):upper() .. block.Name:sub(2) .. "Constants"
+			local struct_name = base.get_struct_name(block.Name)
 			local glsl_fields, glsl_structs = glsl_meta.build_glsl_fields(block.Block)
 			str = str .. glsl_structs .. "struct " .. struct_name .. " {\n" .. glsl_fields .. "};\n\n"
 		end
@@ -245,7 +265,7 @@ do
 		str = str .. "struct Constants {\n"
 
 		for _, block in ipairs(blocks) do
-			local struct_name = block.Name:sub(1, 1):upper() .. block.Name:sub(2) .. "Constants"
+			local struct_name = base.get_struct_name(block.Name)
 			local offset = push_constant_block_offsets[block.Name]
 			str = str .. "    [vk::offset(" .. offset .. ")] " .. struct_name .. " pc_" .. block.Name .. ";\n"
 		end
@@ -600,7 +620,7 @@ do
 				glsl_meta.get_scalar_block_alignment(push_constant_blocks[name].Block)
 			)
 			push_constant_block_offsets[name] = current_push_offset
-			local struct_name = name:sub(1, 1):upper() .. name:sub(2) .. "Constants"
+			local struct_name = base.get_struct_name(name)
 			current_push_offset = current_push_offset + ffi.sizeof(push_constant_types[struct_name])
 		end
 
