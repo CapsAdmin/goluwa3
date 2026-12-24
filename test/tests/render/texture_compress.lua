@@ -350,7 +350,6 @@ T.Test3D("streamed textures keep small mips and swap in bigger ones", function()
 	end, 10, "the bigger mips to decode")
 
 	texture:UploadStreamLevel(stream.pending, 1)
-	stream.pending = nil
 	T(texture:GetImage().width)["=="](8)
 
 	T.WaitUntilReal(

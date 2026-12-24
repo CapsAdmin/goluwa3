@@ -208,7 +208,6 @@ function texture_streaming.Update()
 		if stream.pending and uploads < MAX_UPLOADS and upload_bytes < UPLOAD_BYTES then
 			upload_bytes = upload_bytes + stream.bytes_from[stream.target + 1]
 			texture:UploadStreamLevel(stream.pending, stream.target)
-			stream.pending = nil
 			uploads = uploads + 1
 		end
 

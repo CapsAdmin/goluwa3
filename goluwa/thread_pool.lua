@@ -122,8 +122,11 @@ function thread_pool.Update()
 
 	if not pool then return end
 
-	for thread_id, job in pairs(thread_pool.inflight) do
-		if pool:is_done(thread_id) then
+	-- not with pairs, a callback can run another job, which adds to the table
+	for thread_id = 1, pool.num_threads do
+		local job = thread_pool.inflight[thread_id]
+
+		if job and pool:is_done(thread_id) then
 			thread_pool.inflight[thread_id] = nil
 			thread_pool.inflight_count = thread_pool.inflight_count - 1
 			local meta, err, blob = pool:wait(thread_id)

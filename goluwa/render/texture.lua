@@ -11,6 +11,8 @@ local CommandPool = import("goluwa/render/vulkan/internal/command_pool.lua")
 local Image = import("goluwa/render/vulkan/internal/image.lua")
 local glsl_meta = import("goluwa/render/glsl_metadata.lua")
 local codec = import("goluwa/codec.lua")
+local thread_pool = import("goluwa/thread_pool.lua")
+local render_stats = import("goluwa/render/stats.lua")
 local resource = import("goluwa/resource.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local system = import("goluwa/system.lua")
@@ -1217,6 +1219,26 @@ do
 	local free_staging_bytes = 0
 	local MIN_STAGING_SIZE = 2 ^ 20
 	local MAX_FREE_STAGING_BYTES = 96 * 2 ^ 20
+	-- the pixels are copied by a worker, for a big texture that takes milliseconds
+	local COPY_JOB = [[
+		local ffi = require("ffi")
+		local target, source, size = (...):match("^(%d+) (%d+) (%d+)$")
+		ffi.copy(
+			ffi.cast("uint8_t *", tonumber(target)),
+			ffi.cast("const uint8_t *", tonumber(source)),
+			tonumber(size)
+		)
+		return true
+	]]
+
+	local function format_copy(target, source, size)
+		return string.format(
+			"%.0f %.0f %.0f",
+			tonumber(ffi.cast("uintptr_t", target)),
+			tonumber(ffi.cast("uintptr_t", source)),
+			tonumber(size)
+		)
+	end
 
 	local function take_staging(size)
 		local best
@@ -1233,9 +1255,11 @@ do
 			return staging
 		end
 
+		-- textures with their mips are a third over a power of two, which these steps are just above
+		local step = math.max(2 ^ math.floor(math.log(size, 2)) / 4, MIN_STAGING_SIZE)
 		return Buffer.New{
 			device = render.GetDevice(),
-			size = math.max(2 ^ math.ceil(math.log(size, 2)), MIN_STAGING_SIZE),
+			size = math.ceil(size / step) * step,
 			usage = "transfer_src",
 			properties = {"host_visible", "host_coherent"},
 			label = "texture stream staging",
@@ -1327,20 +1351,55 @@ do
 
 			if not self:IsValid() then return end
 
-			if img then
-				stream.pending = img
-			else
+			if not img then
 				wlog("texture stream %s: %s", tostring(self.config.path), tostring(err))
 				stream.target = nil
+				return
 			end
+
+			-- the decoded file has every mip, the new image gets the ones from `drop` on
+			local kept, data = crop_mips(img, img.data, drop)
+			local size = kept.data_size
+			local staging = take_staging(size)
+			stream.loading = true
+
+			-- ahead of the files waiting to be decoded, this one is nearly done
+			thread_pool.Run(COPY_JOB, format_copy(staging:Map(), data, size), size, true):OnDone(function(job)
+				stream.loading = false
+				codec.ReleaseBlob(img)
+
+				if job.err or not self:IsValid() then
+					if job.err then
+						wlog("texture stream %s: %s", tostring(self.config.path), tostring(job.err))
+					end
+
+					give_staging_back(staging)
+					stream.target = nil
+					return
+				end
+
+				if render.stats then render_stats.AddUploadedBytes(size) end
+
+				stream.pending = {info = kept, staging = staging}
+			end)
 		end)
 	end
 
-	-- the decoded file has every mip, the new image gets the ones from `drop` on. It replaces the resident one only
-	-- once the upload finished (PollStreamUploads): a frame recorded earlier must never sample it before it is written
-	function Texture:UploadStreamLevel(img, drop)
+	function Texture:DropPendingStreamLevel()
 		local stream = self.stream
-		local kept, data = crop_mips(img, img.data, drop)
+
+		if not stream or not stream.pending then return end
+
+		give_staging_back(stream.pending.staging)
+		stream.pending = nil
+	end
+
+	-- the new image replaces the resident one only once the upload finished (PollStreamUploads): a frame recorded
+	-- earlier must never sample it before it is written
+	function Texture:UploadStreamLevel(pending, drop)
+		local stream = self.stream
+		local kept, staging = pending.info, pending.staging
+		stream.pending = nil
 		local device = render.GetDevice()
 		local image = render.CreateImage{
 			width = kept.width,
@@ -1360,8 +1419,6 @@ do
 			component_b = view_config.component_b,
 			component_a = view_config.component_a,
 		}
-		local staging = take_staging(kept.data_size)
-		staging:CopyData(data, kept.data_size)
 		local cmd = render.GetCommandPool():AllocateCommandBuffer()
 		cmd:Begin()
 		render.TransitionResourceTo(
@@ -1401,7 +1458,6 @@ do
 			import("goluwa/render/vulkan/internal/fence.lua").New(device)
 		fence:Reset()
 		render.GetQueue():SubmitNoWait(cmd, fence)
-		codec.ReleaseBlob(img)
 		stream.uploading = true
 		inflight[#inflight + 1] = {
 			fence = fence,
@@ -1536,6 +1592,7 @@ function Texture:OnRemove()
 	if fallback_cubemap == self then fallback_cubemap = NULL end
 
 	streamed_textures[self] = nil
+	self:DropPendingStreamLevel()
 	self:ReleaseShadeTarget()
 
 	if self.image and not self:IsFallback() then self.image:Remove() end
