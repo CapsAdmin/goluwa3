@@ -319,6 +319,8 @@ pvars.Setup2{
 		tasks.enabled = val
 	end,
 }
+-- the callback comes some frames later, after what starts with the engine
+tasks.enabled = pvars.Get("tasks_enabled")
 pvars.StartGroup("Engine", "Threads", {prefix = "codec_"})
 pvars.Setup2{
 	key = "r_codec_threads",
