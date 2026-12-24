@@ -15,6 +15,7 @@ local sweep_candidates = import("goluwa/physics/sweep_candidates.lua")
 local sweep_mesh = import("goluwa/physics/sweep_mesh.lua")
 local primitive_polygon_query = import("goluwa/physics/primitive_polygon_query.lua")
 local AABB = import("goluwa/structs/aabb.lua")
+local BVH = import("goluwa/spatial/bvh.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local sweep = {}
 local EPSILON = physics_constants.EPSILON
@@ -729,34 +730,84 @@ local function test_rigid_body_collider_sweep(...)
 	return hit
 end
 
-local function sweep_world(physics, origin, movement, radius, ignore_entity, filter_fn, options)
-	options = normalize_query_options(options)
-	radius = math.max(radius or 0, 0)
+local sweep_world
 
-	if not movement then movement = ZERO_MOVEMENT end
+do
+	local segment = {direction = Vec3(), inv_direction = Vec3()}
+	local walk = {}
 
-	local movement_length = movement:GetLength()
+	local function visit_body(body, context, limit)
+		local hit = test_rigid_body_sweep(
+			context.origin,
+			context.movement,
+			0,
+			body,
+			context.ignore_entity,
+			context.filter_fn,
+			context.options,
+			context.best_fraction
+		)
 
-	if movement_length <= EPSILON then return nil end
-
-	local world_aabb = fill_swept_aabb(origin, movement, radius)
-	local body_candidates = body_candidates_scratch
-	table.clear(body_candidates)
-	local best_hit = nil
-	local best_fraction = 1
-	collect_rigid_body_candidates(physics, world_aabb, ignore_entity, filter_fn, options, body_candidates)
-
-	for i = 1, #body_candidates do
-		local body = body_candidates[i]
-		local hit = test_rigid_body_sweep(origin, movement, radius, body, ignore_entity, filter_fn, options, best_fraction)
-
-		if hit and hit.fraction < best_fraction then
-			best_hit = hit
-			best_fraction = hit.fraction
+		if hit and hit.fraction < context.best_fraction then
+			context.best_hit = hit
+			context.best_fraction = hit.fraction
+			return hit.fraction * context.length
 		end
+
+		return limit
 	end
 
-	return best_hit
+	function sweep_world(physics, origin, movement, radius, ignore_entity, filter_fn, options)
+		options = normalize_query_options(options)
+		radius = math.max(radius or 0, 0)
+
+		if not movement then movement = ZERO_MOVEMENT end
+
+		local movement_length = movement:GetLength()
+
+		if movement_length <= EPSILON then return nil end
+
+		if radius == 0 then
+			local dx, dy, dz = movement.x / movement_length, movement.y / movement_length, movement.z / movement_length
+			segment.origin = origin
+			segment.direction:Set(dx, dy, dz)
+			segment.inv_direction:Set(BVH.GetInverse(dx), BVH.GetInverse(dy), BVH.GetInverse(dz))
+			segment.max_distance = movement_length
+			walk.origin, walk.movement, walk.length = origin, movement, movement_length
+			walk.ignore_entity, walk.filter_fn, walk.options = ignore_entity, filter_fn, options
+			walk.best_hit, walk.best_fraction = nil, 1
+			sweep_candidates.WalkRay(
+				physics,
+				segment,
+				movement_length,
+				ignore_entity,
+				filter_fn,
+				options,
+				visit_body,
+				walk
+			)
+			return walk.best_hit
+		end
+
+		local world_aabb = fill_swept_aabb(origin, movement, radius)
+		local body_candidates = body_candidates_scratch
+		table.clear(body_candidates)
+		local best_hit = nil
+		local best_fraction = 1
+		collect_rigid_body_candidates(physics, world_aabb, ignore_entity, filter_fn, options, body_candidates)
+
+		for i = 1, #body_candidates do
+			local body = body_candidates[i]
+			local hit = test_rigid_body_sweep(origin, movement, radius, body, ignore_entity, filter_fn, options, best_fraction)
+
+			if hit and hit.fraction < best_fraction then
+				best_hit = hit
+				best_fraction = hit.fraction
+			end
+		end
+
+		return best_hit
+	end
 end
 
 -- many short point sweeps in one small region (the support points of a body) share the search for what they can hit: the colliders near the region are gathered once and every sweep only tests those, in the order sweep_world would
