@@ -50,6 +50,7 @@ Freeze time-driven effects (`system.SetElapsedTime` from a high priority Update 
 - While a collection runs, every megabyte allocated costs about 2 ms in its mark phase and 20 ms in its sweep phase (700 MB heap), so a one-off that builds megabytes of strings hitches far more in some runs than in others. Calling `collectgarbage("restart")` some frames before the thing you time starts a collection and makes that worst case repeatable.
 - A full `collectgarbage()` walks the whole heap; on a big level (gigabytes of Lua heap) one costs seconds, so code that can run during play must not call it.
 - During scene load `r_loading_gc_pause` (`goluwa/render3d/core/startup_ready.lua`) raises the GC pause. A new pause only applies when a cycle ends, so restoring it must be followed by `collectgarbage("restart")`.
+- `table.clear` costs as much as the most the table ever held. For a list that can get huge once and is emptied often, make a new table.
 - Memory the collector cannot see piles up: `malloc`ed blobs wrapped in `ffi.gc` count as one pointer, and worker states allocate through big ffi buffers that do not trigger collector steps. Free decoded images once uploaded (`codec.ReleaseBlob(img)`). Check with `mallinfo2` and `/proc/self/smaps_rollup`.
 - `Polygon3D:GetVertices()` unpacks a packed (threaded decoder) mesh permanently; code that only needs positions uses `GetVertexCount`/`GetVertexPosition`.
 

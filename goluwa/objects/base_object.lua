@@ -237,7 +237,8 @@ do
 				objects.MakeNULL(obj)
 			end
 
-			list.clear(objects.remove_these)
+			-- a table never shrinks and clearing it costs as much as the most it ever held, which is a lot after a load
+			objects.remove_these = {}
 		end
 	end
 end
