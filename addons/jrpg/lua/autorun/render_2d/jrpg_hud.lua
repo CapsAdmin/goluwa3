@@ -10,6 +10,7 @@ local targeting = import("lua/targeting.lua")
 local third_person = import("lua/third_person.lua")
 local battlecam = import("lua/battlecam.lua")
 local inventory_menu = import("lua/inventory_menu.lua")
+local dialog = import("lua/dialog.lua")
 local PlayerStatus = import("lua/hud/player_status.lua")
 local entity_bar = import("lua/hud/entity_bar.lua")
 
@@ -152,6 +153,10 @@ event.AddListener("DrawHUD", "jrpg_hud", function(dt)
 	if battlecam.IsHudHidden() then return end
 
 	draw_npcs(rig, camera, w, h, now, dt)
+
+	-- the black bars would cut them off
+	if dialog.HasBars() and not rig.health:IsDead() then return end
+
 	status:Draw(rig, w, h, now, dt, inventory_menu.IsOpen())
 end)
 

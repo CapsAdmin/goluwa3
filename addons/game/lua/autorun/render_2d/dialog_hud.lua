@@ -10,14 +10,14 @@ local CHOICE_SIZE = 27
 local CHOICE_PADDING = 12
 local FADE_SPEED = 8
 local state = dialog.GetState()
-local bars = 0
 local text_alpha = 0
 local choice_rects = {}
 local hovered
 
 event.AddListener("DrawHUD", "dialog_hud", function()
 	local dt = system.GetUnscaledFrameTime()
-	bars = math.clamp(bars + (state.active and dt or -dt) / BAR_TIME, 0, 1)
+	local bars = math.clamp(state.bars + (state.active and dt or -dt) / BAR_TIME, 0, 1)
+	state.bars = bars
 
 	if bars <= 0 then return end
 

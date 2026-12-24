@@ -14,7 +14,7 @@ local SECONDS_PER_CHARACTER = 0.055
 local MIN_TEXT_TIME = 1.2
 local PAUSE_TIME = 0.35
 local PAUSES = {["."] = true, ["!"] = true, ["?"] = true, [","] = true}
-local state = {active = false, shot = 0, choices = {}, selected = 1}
+local state = {active = false, shot = 0, choices = {}, selected = 1, bars = 0}
 dialog.scripts = {}
 
 function dialog.Register(name, script)
@@ -23,6 +23,11 @@ end
 
 function dialog.IsActive()
 	return state.active
+end
+
+-- the black bars are still there for a moment after it ended
+function dialog.HasBars()
+	return state.active or state.bars > 0
 end
 
 function dialog.GetState()
