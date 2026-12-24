@@ -118,7 +118,7 @@ local function build_static_model_source(models)
 		pending = {},
 		traversal_context = {node_stack = {}, tmin_stack = {}},
 		tree = #items > 0 and
-			BVH.BuildFast(
+			BVH.Build(
 				items,
 				get_bvh_item_bounds,
 				get_bvh_item_centroid,

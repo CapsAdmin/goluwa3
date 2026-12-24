@@ -97,10 +97,10 @@ local function visit_leaf(node, context, result)
 	return result
 end
 
-T.Test("physics bvh BuildFast holds every item once and answers box queries", function()
+T.Test("physics bvh holds every item once and answers box queries", function()
 	for _, count in ipairs{1, 2, 8, 9, 100, 3000} do
 		local items, random = make_items(count, 4242 + count)
-		local tree = bvh.BuildFast(items, get_bounds, get_centroid, 8)
+		local tree = bvh.Build(items, get_bounds, get_centroid, 8)
 		check_tree(tree, count)
 
 		for _ = 1, 20 do
@@ -133,6 +133,44 @@ T.Test("physics bvh BuildFast holds every item once and answers box queries", fu
 	end
 end)
 
-T.Test("physics bvh BuildFast of nothing is nil", function()
-	T(bvh.BuildFast({}, get_bounds, get_centroid, 8))["=="](nil)
+T.Test("physics bvh of nothing is nil", function()
+	T(bvh.Build({}, get_bounds, get_centroid, 8))["=="](nil)
+end)
+
+T.Test("physics bvh keeps splitting around boxes without a finite size", function()
+	local items = make_items(700, 99)
+	local huge = math.huge
+	items[1].bounds = {
+		min_x = -huge,
+		min_y = -huge,
+		min_z = -huge,
+		max_x = huge,
+		max_y = huge,
+		max_z = huge,
+	}
+	items[2].bounds = {
+		min_x = huge,
+		min_y = huge,
+		min_z = huge,
+		max_x = -huge,
+		max_y = -huge,
+		max_z = -huge,
+	}
+	local tree = bvh.Build(items, get_bounds, get_centroid, 8)
+	check_tree(tree, 700)
+	local stack, largest = {tree.root}, 0
+
+	while stack[1] do
+		local node = table.remove(stack)
+
+		if node.first then
+			largest = math.max(largest, node.last - node.first + 1)
+		else
+			stack[#stack + 1] = node.left
+			stack[#stack + 1] = node.right
+		end
+	end
+
+	-- every seventh item is the same box, those cannot be split
+	T(largest <= 108)["=="](true)
 end)
