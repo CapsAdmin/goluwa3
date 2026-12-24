@@ -344,7 +344,7 @@ local function start_job(polygon3d, grow_pieces)
 	local state = {ready = false, packed = packed}
 	states[polygon3d] = state
 	local weak = setmetatable({polygon3d}, {__mode = "v"})
-	state.job = thread_pool.Run(
+	state.job = thread_pool.RunInBackground(
 		JOB,
 		{
 			vertices = vertices,

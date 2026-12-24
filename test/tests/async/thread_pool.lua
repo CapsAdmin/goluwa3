@@ -51,6 +51,21 @@ scenario("thread_pool runs small jobs inline", function()
 	end)
 end)
 
+scenario("thread_pool runs what is asked for before the background jobs queued earlier", function()
+	with_threads(4, function()
+		local background_done = 0
+
+		for i = 1, 24 do
+			thread_pool.RunInBackground(sum_job, {id = i, n = 20000000}, 1e9):OnDone(function()
+				background_done = background_done + 1
+			end)
+		end
+
+		thread_pool.Run(sum_job, {id = 1, n = 1000}, 1e9):Await()
+		T(background_done)["<"](12)
+	end)
+end)
+
 scenario("thread_pool runs big jobs on workers and keeps results in order", function()
 	with_threads(4, function()
 		local jobs = {}

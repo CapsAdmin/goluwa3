@@ -6,6 +6,8 @@ local pvars = import("goluwa/cli/pvars.lua")
 local thread_pool = {}
 thread_pool.inline_threshold = thread_pool.inline_threshold or 16384
 local MAX_THREADS = 8
+-- workers a background job never takes, so that a file someone waits for does not wait for one of those first
+local FOREGROUND_THREADS = 2
 
 if thread_pool.pool then thread_pool.pool:shutdown() end
 
@@ -15,6 +17,10 @@ thread_pool.inflight_count = 0
 thread_pool.queue = {}
 thread_pool.queue_head = 1
 thread_pool.queue_tail = 0
+thread_pool.background = {}
+thread_pool.background_head = 1
+thread_pool.background_tail = 0
+thread_pool.background_inflight = 0
 local dispatcher = [[
 	local work = ...
 	_G.thread_pool_job = true
@@ -93,11 +99,44 @@ function thread_pool.Shutdown()
 		finish(thread_pool.queue[i], nil, "thread pool was shut down", nil)
 	end
 
+	for i = thread_pool.background_head, thread_pool.background_tail do
+		finish(thread_pool.background[i], nil, "thread pool was shut down", nil)
+	end
+
 	thread_pool.inflight = {}
 	thread_pool.inflight_count = 0
 	thread_pool.queue = {}
 	thread_pool.queue_head = 1
 	thread_pool.queue_tail = 0
+	thread_pool.background = {}
+	thread_pool.background_head = 1
+	thread_pool.background_tail = 0
+	thread_pool.background_inflight = 0
+end
+
+local function has_queued()
+	return thread_pool.queue_head <= thread_pool.queue_tail or
+		thread_pool.background_head <= thread_pool.background_tail
+end
+
+local function pop_job(pool)
+	if thread_pool.queue_head <= thread_pool.queue_tail then
+		local job = thread_pool.queue[thread_pool.queue_head]
+		thread_pool.queue[thread_pool.queue_head] = nil
+		thread_pool.queue_head = thread_pool.queue_head + 1
+		return job
+	end
+
+	if
+		thread_pool.background_head <= thread_pool.background_tail and
+		thread_pool.background_inflight < math.max(1, pool.num_threads - FOREGROUND_THREADS)
+	then
+		local job = thread_pool.background[thread_pool.background_head]
+		thread_pool.background[thread_pool.background_head] = nil
+		thread_pool.background_head = thread_pool.background_head + 1
+		thread_pool.background_inflight = thread_pool.background_inflight + 1
+		return job
+	end
 end
 
 local function run_inline(job)
@@ -129,12 +168,17 @@ function thread_pool.Update()
 		if job and pool:is_done(thread_id) then
 			thread_pool.inflight[thread_id] = nil
 			thread_pool.inflight_count = thread_pool.inflight_count - 1
+
+			if job.background then
+				thread_pool.background_inflight = thread_pool.background_inflight - 1
+			end
+
 			local meta, err, blob = pool:wait(thread_id)
 			finish(job, meta, err, blob)
 		end
 	end
 
-	while thread_pool.queue_head <= thread_pool.queue_tail do
+	while has_queued() do
 		local thread_id
 
 		for i = 1, pool.num_threads do
@@ -157,9 +201,10 @@ function thread_pool.Update()
 
 		if not thread_id then break end
 
-		local job = thread_pool.queue[thread_pool.queue_head]
-		thread_pool.queue[thread_pool.queue_head] = nil
-		thread_pool.queue_head = thread_pool.queue_head + 1
+		local job = pop_job(pool)
+
+		if not job then break end
+
 		pool:submit(thread_id, {source = job.source, input = job.input})
 		thread_pool.inflight[thread_id] = job
 		thread_pool.inflight_count = thread_pool.inflight_count + 1
@@ -171,9 +216,10 @@ end
 -- loop no longer owns to decide the array bounds check, and the stores in submit write outside their tables
 jit.off(thread_pool.Update)
 
-function thread_pool.Run(source, input, size, urgent)
+-- urgent jobs go before everything queued
+function thread_pool.Run(source, input, size, urgent, background)
 	assert(type(source) == "string", "thread_pool.Run requires a job source string")
-	local job = setmetatable({source = source, input = input, done = false}, job_meta)
+	local job = setmetatable({source = source, input = input, background = background, done = false}, job_meta)
 	local max_threads = thread_pool.GetMaxThreads()
 	size = size or (type(input) == "string" and #input) or math.huge
 
@@ -192,6 +238,9 @@ function thread_pool.Run(source, input, size, urgent)
 	if urgent then
 		thread_pool.queue_head = thread_pool.queue_head - 1
 		thread_pool.queue[thread_pool.queue_head] = job
+	elseif background then
+		thread_pool.background_tail = thread_pool.background_tail + 1
+		thread_pool.background[thread_pool.background_tail] = job
 	else
 		thread_pool.queue_tail = thread_pool.queue_tail + 1
 		thread_pool.queue[thread_pool.queue_tail] = job
@@ -199,6 +248,11 @@ function thread_pool.Run(source, input, size, urgent)
 
 	thread_pool.Update()
 	return job
+end
+
+-- for work nothing waits for: runs once nothing else is queued, and leaves some workers free
+function thread_pool.RunInBackground(source, input, size)
+	return thread_pool.Run(source, input, size, false, true)
 end
 
 function job_meta:IsDone()
@@ -281,7 +335,7 @@ pvars.Setup2{
 			pool and
 			pool.num_threads ~= val and
 			thread_pool.inflight_count == 0 and
-			thread_pool.queue_head > thread_pool.queue_tail
+			not has_queued()
 		then
 			thread_pool.Shutdown()
 		end
@@ -290,12 +344,7 @@ pvars.Setup2{
 pvars.EndGroup()
 
 event.AddListener("Update", "thread_pool", function()
-	if
-		thread_pool.inflight_count > 0 or
-		thread_pool.queue_head <= thread_pool.queue_tail
-	then
-		thread_pool.Update()
-	end
+	if thread_pool.inflight_count > 0 or has_queued() then thread_pool.Update() end
 end)
 
 event.AddListener("ShutDown", "thread_pool", function()
