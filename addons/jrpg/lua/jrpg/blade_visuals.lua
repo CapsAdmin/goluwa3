@@ -35,6 +35,7 @@ local WATER_SPACING = 0.35
 local WATER_SPEED = 3
 local WATER_STEP = 0.25
 local UP = Vec3(0, 1, 0)
+local DOWN = Vec3(0, -1, 0)
 -- how hard the element on a blade burns
 local HEAT_IDLE = 0.4
 local HEAT_MOVE = 1
@@ -329,8 +330,12 @@ function BladeVisuals:UpdateFocus(dt, holder, name, phase, rewinding, drawn)
 
 		while move.Events[self.next_cast] and phase >= move.Events[self.next_cast].At do
 			if move.Events[self.next_cast].Type == "spell" then
-				local up = spells.Get(move.Events[self.next_cast].Spell).Up
-				focus:Release(holder, head, up and UP or holder.character_pose.aim:GetForward())
+				local spell = spells.Get(move.Events[self.next_cast].Spell)
+				focus:Release(
+					holder,
+					head,
+					spell.Up and UP or spell.Down and DOWN or holder.character_pose.aim:GetForward()
+				)
 			end
 
 			self.next_cast = self.next_cast + 1

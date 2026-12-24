@@ -39,7 +39,7 @@ local function heals(elements)
 	return false
 end
 
--- info = {Position, Normal, Radius, Damage, Impulse, Elements, Attacker, Inflictor, Weapon}, on the authority. The attacker is
+-- info = {Position, Normal, Radius, Damage, Impulse, Knockback, Elements, Attacker, Inflictor, Weapon}, on the authority. The attacker is
 -- spared unless it heals. Returns how many it hit
 function area_damage.Deal(info)
 	local origin = info.Position + (info.Normal or UP) * LIFT
@@ -68,6 +68,7 @@ function area_damage.Deal(info)
 					Position = center:Copy(),
 					Normal = direction * -1,
 					Force = direction * info.Impulse,
+					Knockback = info.Knockback,
 				}
 			)
 		end

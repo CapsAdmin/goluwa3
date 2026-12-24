@@ -296,6 +296,7 @@ event.AddListener("ModifyDamage", "jrpg", function(victim, info)
 				info.Damage = info.Damage - blocked
 				info.Part = nil
 				info.Force = info.Force and info.Force * 0.2
+				info.Knockback = info.Knockback and info.Knockback * 0.2
 
 				if info.Damage <= 0.01 then
 					info.Cancel = true
@@ -342,7 +343,7 @@ event.AddListener("HealthDamaged", "jrpg", function(entity, amount, max_health, 
 		info.Damage,
 		info.Position:GetLength() > 0 and info.Position or nil
 	)
-	local knockback = damage_types.Get(info.Type).Knockback or 0
+	local knockback = math.max(info.Knockback or 0, damage_types.Get(info.Type).Knockback or 0)
 
 	for _, name in ipairs(info.Attributes) do
 		knockback = math.max(knockback, damage_types.Get(name).Knockback or 0)

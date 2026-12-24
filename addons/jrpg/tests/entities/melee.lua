@@ -1377,3 +1377,58 @@ T.TestPhysics("a strike hits everyone inside of its mark a moment after it was c
 	T(outside.health:GetHealth())["=="](1000)
 	T(caster.health:GetHealth())["=="](health)
 end)
+
+T.TestPhysics("a nova bursts around its caster wherever they went, and throws back who is close", function()
+	create_ground()
+	local caster = create_character(Vec3(0, 0.05, 0))
+	local near = create_character(Vec3(1, 0.05, -2), 1000)
+	local outside = create_character(Vec3(-7, 0.05, 0), 1000)
+	jrpg.SetEnabled(caster, true)
+	local holder = caster.weapon_holder
+	holder:FindWeapon("weapon_staff"):Remove()
+	local staff = holder:Give("weapon_staff", {rarity = "common", bonus = 0, names = {"fire"}})
+	holder:Equip(staff, "right")
+	run(0.3)
+	local health = caster.health:GetHealth()
+
+	local function find()
+		for _, entity in ipairs(Entity.World:GetChildren()) do
+			if entity.magic_strike then return entity end
+		end
+	end
+
+	local function cast()
+		staff.weapon_melee:Request("light", command(caster, 0, BUTTON.CROUCH), true)
+		T(caster.character_pose.Action)["=="]("staff_nova")
+
+		for _ = 1, 60 do
+			run(1 / 60, {caster.character_pose})
+
+			if find() then return find() end
+		end
+	end
+
+	local nova = cast()
+	T(nova ~= nil)["=="](true)
+	caster.character_movement:TeleportTo(Vec3(1, 0.05, 0))
+	nova.magic_strike:OnUpdate(0.1)
+	T((nova.transform:GetPosition() - Vec3(1, 0, 0)):GetLength())["<"](0.3)
+	T(near.health:GetHealth())["=="](1000)
+	nova.magic_strike:OnUpdate(0.4)
+	T(find())["=="](nil)
+	T(near.health:GetHealth() < 1000)["=="](true)
+	T(outside.health:GetHealth())["=="](1000)
+	T(caster.health:GetHealth())["=="](health)
+	run(0.6)
+	T(near.transform:GetPosition().z)["<"](-3.5)
+	run(1, {caster.character_pose})
+	-- it is over when its caster dies
+	local left = near.health:GetHealth()
+	nova = cast()
+	T(nova ~= nil)["=="](true)
+	near.character_movement:TeleportTo(Vec3(1, 0.05, -2))
+	caster.health:SetHealth(0)
+	nova.magic_strike:OnUpdate(0.5)
+	T(find())["=="](nil)
+	T(near.health:GetHealth())["=="](left)
+end)

@@ -64,6 +64,13 @@ effects.Strike = new_event(
 	end,
 	enabled
 )
+effects.Nova = new_event(
+	"jrpg_nova",
+	function(position, normal, types, radius)
+		effects.ShowNova(position, normal, types, radius)
+	end,
+	enabled
+)
 effects.Text = new_event(
 	"jrpg_text",
 	function(entity, text, color)
@@ -561,6 +568,7 @@ do
 		"impact",
 		"magic_circle",
 		"strike_mark",
+		"nova_wave",
 		"fire_blade",
 		"fire_trail",
 		"fire_impact",
@@ -791,6 +799,66 @@ do
 		clips.Play("jrpg_" .. definition.Clips.Slam, p)
 	end
 
+	local function burst(definition, position, normal, size)
+		if definition.Clips and definition.Clips.Slam then
+			slam(definition, position, normal, size, true)
+		else
+			effects.BurstType(definition.Name, position, normal, 40, nil, 25)
+		end
+	end
+
+	-- the element comes up in rings around someone, the outer one last, behind a wave that bends the picture: at how much of
+	-- the radius, how many, how large for a radius of 1 and after how many seconds
+	local RINGS = {{0.42, 5, 0.17, 0.01}, {0.82, 9, 0.2, 0.08}}
+
+	function effects.ShowNova(position, normal, types, radius)
+		types = types:split(",")
+		local right = normal:GetCross(math.abs(normal.z) < 0.9 and FORWARD or RIGHT):GetNormalized()
+		local forward = normal:GetCross(right)
+		local turn = math.random() * math.pi * 2
+		local first = damage_types.Get(types[1])
+		effects.ShowImpact(position + normal * 0.1, normal, types[1], 2, nil, normal)
+
+		if first.Clips and first.Clips.Slam then
+			slam(first, position, normal, radius * MIDDLE)
+		end
+
+		clips.Play(
+			"jrpg_nova_wave",
+			{
+				position = position + normal * 0.1,
+				normal = normal,
+				color = damage_types.MixColor(types),
+				forward = forward,
+				right = right,
+				size = radius,
+				plain = not first.Clips or nil,
+			}
+		)
+
+		for _, ring in ipairs(RINGS) do
+			local out, count, size, delay = unpack(ring)
+
+			timer.Delay(delay, function()
+				for i = 1, count do
+					local angle = turn + (i + out) / count * math.pi * 2
+					burst(
+						damage_types.Get(types[i % #types + 1]),
+						position + right * (
+								math.cos(angle) * out * radius
+							) + forward * (
+								math.sin(angle) * out * radius
+							),
+						normal,
+						radius * size
+					)
+				end
+			end)
+		end
+
+		vfx.Flash(position + normal, first.Color, 120 * first.Light, 0.35)
+	end
+
 	-- a heavy hit of each element in the middle, and its slams all over the place that was marked
 	function effects.ShowStrike(position, normal, types, radius)
 		types = types:split(",")
@@ -824,11 +892,7 @@ do
 			local place = position + right * (math.cos(angle) * out) + forward * (math.sin(angle) * out)
 
 			timer.Delay(i * STAGGER, function()
-				if definition.Clips and definition.Clips.Slam then
-					slam(definition, place, normal, radius * AROUND, true)
-				else
-					effects.BurstType(definition.Name, place, normal, 40, nil, 25)
-				end
+				burst(definition, place, normal, radius * AROUND)
 			end)
 		end
 

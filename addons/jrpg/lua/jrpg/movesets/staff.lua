@@ -1,6 +1,7 @@
 return {
 	Combo = {"sweep", "arc", "lift"},
 	Heavy = "strike",
+	Crouch = "nova",
 	CrouchHeavy = "ward",
 	ComboWindow = 0.6,
 	Hold = "light",
@@ -47,6 +48,22 @@ return {
 			pelvis = {0, 0.02, -0.05, 0.15},
 			torso = 0.2,
 		},
+		-- the staff thrown up out of the ground, the chest open
+		burst = {
+			aim = {0, 0.12},
+			hand = {0.06, 0.3, -0.12, 0.1, 0, -0.25},
+			head = {0.4},
+			pelvis = {0, 0.03, -0.03, 0},
+			torso = 0.22,
+		},
+		-- as planted, but down on it with the whole weight
+		driven = {
+			aim = {0, -0.08},
+			hand = {-0.04, -0.16, -0.1, -0.05, 0, 0},
+			head = {0.4},
+			pelvis = {0, -0.16, 0, 0},
+			torso = -0.2,
+		},
 		planted = {
 			aim = {0, 0},
 			hand = {-0.04, -0.1, -0.06, 0, 0, 0},
@@ -78,6 +95,16 @@ return {
 		},
 	},
 	Gestures = {
+		nova = {
+			Duration = 1,
+			Keys = {
+				{0.1, "raised", ease = "out"},
+				{0.2, "driven", ease = "in"},
+				{0.48, "driven"},
+				{0.6, "burst", ease = "in"},
+				{0.76, "burst"},
+			},
+		},
 		arc = {
 			Duration = 0.75,
 			Keys = {
@@ -122,6 +149,24 @@ return {
 		},
 	},
 	Moves = {
+		nova = {
+			Duration = 1,
+			Stamina = 0,
+			Cancel = 0.8,
+			Free = true,
+			Blend = 0.22,
+			Overlays = {{0, 1, "nova", FadeIn = 0.1, FadeOut = 0.24}},
+			-- it bursts 0.4 s after it was cast, as the staff comes up again
+			Events = {
+				{
+					At = 0.2,
+					Type = "spell",
+					Spell = "nova",
+					Target = "self",
+					From = {0.12, 0.1, 0.35},
+				},
+			},
+		},
 		arc = {
 			Duration = 0.75,
 			Stamina = 0,

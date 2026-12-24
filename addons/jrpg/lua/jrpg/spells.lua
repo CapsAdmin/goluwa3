@@ -8,7 +8,7 @@ local PLAIN = {"generic"}
 -- how far a spell stays off a wall that the weapon reaches into
 local WALL_GAP = 0.2
 
--- def = {Mana, Damage, Range = how far it finds a target, Up = it leaves the weapon upwards, Cast = function(cast)}
+-- def = {Mana, Damage, Range = how far it finds a target, Up, Down = the way it leaves the weapon if not forwards, Cast = function(cast)}
 function spells.Register(name, def)
 	assert(type(def.Cast) == "function", "spell " .. name .. " needs a Cast function")
 	def.Name = name

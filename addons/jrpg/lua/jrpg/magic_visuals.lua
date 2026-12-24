@@ -198,8 +198,9 @@ do
 	-- the part of its clip after which it lands
 	local LANDS = 0.6
 
-	-- where a spell is about to land. What gathers there sounds like the orb of its element
-	function magic_visuals.NewMark(types, position, normal, radius, time)
+	-- where a spell is about to land. What gathers there sounds like the orb of its element. grow is how much larger it gets
+	-- as it burns out
+	function magic_visuals.NewMark(types, position, normal, radius, time, grow)
 		local definition = damage_types.Get(types[1])
 		local color = damage_types.MixColor(types)
 		local self = setmetatable({position = position, left = time}, Mark)
@@ -210,6 +211,7 @@ do
 				position = position,
 				normal = normal,
 				radius = radius,
+				grow = grow or 0,
 				duration = time / LANDS,
 				color = color,
 				light = definition.Light,
@@ -223,6 +225,12 @@ do
 	function Mark:Update(dt)
 		self.left = self.left - dt
 		self.sound:Update(dt, self.position)
+	end
+
+	function Mark:Move(position, normal)
+		self.position = position
+		self.clip.params.position = position
+		self.clip.params.normal = normal
 	end
 
 	-- it burns out by itself after it landed
