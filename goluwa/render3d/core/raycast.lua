@@ -7,7 +7,6 @@ local triangle_geometry = import("goluwa/physics/triangle_geometry.lua")
 local raycast = {}
 import.loaded["goluwa/render3d/core/raycast.lua"] = raycast
 local Visual = import("goluwa/entities/components/visual.lua")
-local spatial = import("goluwa/entities/spatial.lua")
 local skinning = import("goluwa/render3d/animation/skinning.lua")
 local BVH_BUILD_TRIANGLE_THRESHOLD = 8
 local BVH_LEAF_TRIANGLE_COUNT = 8
@@ -115,7 +114,6 @@ local function build_static_model_source(models)
 	local source = {
 		items = items,
 		dynamic_models = {},
-		pending = {},
 		traversal_context = {node_stack = {}, tmin_stack = {}},
 		tree = #items > 0 and
 			BVH.Build(
@@ -137,12 +135,11 @@ local function build_static_model_source(models)
 	return source
 end
 
-local scene_source = {grid = true, traversal_context = {node_stack = {}, tmin_stack = {}}}
+local scene_source = {traversal_context = {node_stack = {}, tmin_stack = {}}}
 
 local function get_scene_source()
 	local acceleration = Visual.Library.GetRayAcceleration()
-	scene_source.tree = acceleration.tree
-	scene_source.pending = acceleration.pending
+	scene_source.grid = acceleration.grid
 	scene_source.dynamic_models = acceleration.loose_components
 	return scene_source
 end
@@ -1191,15 +1188,6 @@ find_closest_hit_in_source = function(source, ray, filter_fn, a, b, c, d, e, f)
 		)
 	end
 
-	for _, item in ipairs(source.pending) do
-		local hit = test_model_closest(ray, item.component, filter_fn, a, b, c, d, e, f, closest_distance, false)
-
-		if hit and hit.distance < closest_distance then
-			closest_hit = hit
-			closest_distance = hit.distance
-		end
-	end
-
 	if source.grid then
 		local traversal_context = source.traversal_context
 		traversal_context.ray = ray
@@ -1211,7 +1199,7 @@ find_closest_hit_in_source = function(source, ray, filter_fn, a, b, c, d, e, f)
 		traversal_context.e = e
 		traversal_context.f = f
 		traversal_context.grid_hit = nil
-		spatial.WalkRay(ray, closest_distance, visit_grid_closest, traversal_context)
+		source.grid:WalkRay(ray, closest_distance, visit_grid_closest, traversal_context)
 		local hit = traversal_context.grid_hit
 
 		if hit then
@@ -1264,10 +1252,6 @@ local function collect_hits_in_source(source, ray, filter_fn, a, b, c, d, e, f)
 		)
 	end
 
-	for _, item in ipairs(source.pending) do
-		collect_model_hits(ray, item.component, filter_fn, a, b, c, d, e, f, hits, false)
-	end
-
 	if source.grid then
 		local traversal_context = source.traversal_context
 		traversal_context.ray = ray
@@ -1279,7 +1263,7 @@ local function collect_hits_in_source(source, ray, filter_fn, a, b, c, d, e, f)
 		traversal_context.e = e
 		traversal_context.f = f
 		traversal_context.hits = hits
-		spatial.WalkRay(ray, ray.max_distance, visit_grid_collect, traversal_context)
+		source.grid:WalkRay(ray, ray.max_distance, visit_grid_collect, traversal_context)
 	end
 
 	for _, model in ipairs(source.dynamic_models) do

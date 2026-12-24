@@ -6,6 +6,7 @@ local Visual = objects.CreateTemplate("visual")
 import.loaded["goluwa/entities/components/visual.lua"] = Visual
 Visual.Is3D = true
 local BVH = import("goluwa/physics/bvh.lua")
+local box_grid = import("goluwa/physics/box_grid.lua")
 local AABB = import("goluwa/structs/aabb.lua")
 local Material = import("goluwa/render3d/material/material.lua")
 local Color = import("goluwa/structs/color.lua")
@@ -26,7 +27,6 @@ local terrain_shadow = import("goluwa/render3d/shadows/terrain_shadow.lua")
 local model_loader = import("goluwa/render3d/model/loader.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local system = import("goluwa/system.lua")
-local spatial = import("goluwa/entities/spatial.lua")
 local vfs = import("goluwa/vfs.lua")
 local ffi = require("ffi")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
@@ -181,8 +181,9 @@ local function is_visual_dynamic(component)
 end
 
 visual.IsVisualDynamic = is_visual_dynamic
--- rays find a dynamic visual that rests by its box in the grid of entities/spatial.lua, and look at every one that
--- does not (loose_components). it is taken out of the grid the moment it moves or its bounds change
+-- rays find a visual that rests by its box in the grid of the scene, and look at every one that does not
+-- (loose_components). it is taken out of the grid the moment it moves or its bounds change
+local GRID_CELL_SIZE = 8
 local LOOSE_FRAMES = 2
 
 local function loosen(component)
@@ -191,16 +192,17 @@ local function loosen(component)
 
 	if not box then return end
 
-	spatial.RemoveBox(box)
+	local acceleration = component.scene_acceleration_owner
+	acceleration.grid:Remove(box)
 	component.scene_box = nil
-	registry_insert(component.scene_acceleration_owner.loose_components, "scene_loose_index", component)
+	registry_insert(acceleration.loose_components, "scene_loose_index", component)
 end
 
 visual.Loosen = loosen
 
 local function leave_ray_lists(acceleration, component)
 	if component.scene_box then
-		spatial.RemoveBox(component.scene_box)
+		acceleration.grid:Remove(component.scene_box)
 		component.scene_box = nil
 	end
 
@@ -240,7 +242,7 @@ local function file_resting_components(acceleration)
 			is_change_noticed(component)
 		then
 			local bounds = component:GetWorldAABB()
-			local box = bounds and spatial.AddBox(component, bounds)
+			local box = bounds and acceleration.grid:Add(component, bounds)
 
 			if box then
 				component.scene_box = box
@@ -444,11 +446,7 @@ end
 
 local function set_component_scene_items(acceleration, component, main_kind, shadow_kind, bounds)
 	if component.scene_acceleration_owner ~= acceleration then
-		if component.scene_box then
-			spatial.RemoveBox(component.scene_box)
-			component.scene_box = nil
-		end
-
+		component.scene_box = nil
 		component.scene_loose_index = nil
 		component.scene_acceleration_owner = acceleration
 		component.scene_acceleration_item = nil
@@ -468,6 +466,7 @@ local function set_component_scene_items(acceleration, component, main_kind, sha
 
 	if main_kind == "static" then
 		component.scene_acceleration_item = add_pending_scene_item(acceleration.pending, component, bounds)
+		component.scene_box = acceleration.grid:Add(component, bounds)
 	elseif main_kind == "dynamic" then
 		registry_insert(acceleration.dynamic_components, "scene_dynamic_index", component)
 		component.loosened_frame = system.GetFrameNumber()
@@ -602,6 +601,18 @@ local function rebuild_scene_tree_if_stale(acceleration, tree_field, pending_fie
 	acceleration[dead_field] = 0
 end
 
+-- built when the cpu has to find what the camera sees, which it does not while the gpu culls
+local function get_visible_tree(acceleration)
+	rebuild_scene_tree_if_stale(acceleration, "tree", "pending", "dead_count", false)
+	return acceleration.tree
+end
+
+-- built when a shadow map asks what changed in it
+local function get_shadow_tree(acceleration)
+	rebuild_scene_tree_if_stale(acceleration, "shadow_tree", "shadow_pending", "shadow_dead_count", true)
+	return acceleration.shadow_tree
+end
+
 local function reset_visible_caches(acceleration)
 	acceleration.visible_frame = nil
 	acceleration.visible_camera = nil
@@ -632,6 +643,7 @@ local function rebuild_scene_acceleration()
 	visual.material_users = setmetatable({}, {__mode = "k"})
 	visual.material_users_version = visual.material_users_version + 1
 	local acceleration = {
+		grid = box_grid.New(GRID_CELL_SIZE),
 		pending = {},
 		shadow_pending = {},
 		dead_count = 0,
@@ -649,10 +661,6 @@ local function rebuild_scene_acceleration()
 		scene_bridge.UpdateVisual(component, is_visual_dynamic(component))
 	end
 
-	acceleration.tree = build_scene_tree(acceleration.pending, false)
-	acceleration.shadow_tree = build_scene_tree(acceleration.shadow_pending, true)
-	acceleration.pending = {}
-	acceleration.shadow_pending = {}
 	visual.scene_acceleration = acceleration
 	return acceleration
 end
@@ -686,8 +694,6 @@ local function patch_scene_acceleration(acceleration)
 		end
 	end
 
-	rebuild_scene_tree_if_stale(acceleration, "tree", "pending", "dead_count", false)
-	rebuild_scene_tree_if_stale(acceleration, "shadow_tree", "shadow_pending", "shadow_dead_count", true)
 	reset_visible_caches(acceleration)
 	return acceleration
 end
@@ -2261,7 +2267,7 @@ do
 	local function get_shadow_tree_volume_change_version(query_aabb)
 		local acceleration = ensure_scene_acceleration()
 		local max_version = 0
-		local tree = acceleration.shadow_tree
+		local tree = get_shadow_tree(acceleration)
 
 		if tree then
 			local node_stack = tree.traversal_context.node_stack
@@ -2749,47 +2755,9 @@ do
 		return out
 	end
 
-	local function append_volume_visible_component(out, component, query_aabb)
-		if not component.Visible then return out end
-
-		local render_entries = component:GetRenderEntries()
-
-		if not render_entries[1] then return out end
-
-		if not component:IsWithinCullDistance() then return out end
-
-		local world_aabb = component:GetWorldAABB()
-
-		if world_aabb and query_aabb and not is_aabb_intersecting(world_aabb, query_aabb) then
-			return out
-		end
-
-		out[#out + 1] = component
-		return out
-	end
-
-	local function append_volume_visible_static_item(out, item, query_aabb)
-		local component = item.component
-
-		if not component.Visible then return out end
-
-		if
-			not is_aabb_within_cull_distance(item.world_aabb, item.cull_distance, get_cull_camera_position())
-		then
-			return out
-		end
-
-		if query_aabb and not is_aabb_intersecting(item.world_aabb, query_aabb) then
-			return out
-		end
-
-		out[#out + 1] = component
-		return out
-	end
-
 	local function collect_visible_static_components(out, frustum_planes)
 		local acceleration = ensure_scene_acceleration()
-		local tree = acceleration.tree
+		local tree = get_visible_tree(acceleration)
 		local camera_position = get_cull_camera_position()
 
 		if tree then
@@ -2829,58 +2797,6 @@ do
 
 		for _, item in ipairs(acceleration.pending) do
 			append_visible_static_item(out, item, frustum_planes)
-		end
-
-		return out
-	end
-
-	local function collect_volume_visible_static_components(out, query_aabb)
-		local acceleration = ensure_scene_acceleration()
-		local tree = acceleration.tree
-		local camera_position = get_cull_camera_position()
-
-		if tree then
-			local node_stack = tree.traversal_context.node_stack
-			node_stack[1] = tree.root
-			local stack_size = 1
-
-			while stack_size > 0 do
-				local node = node_stack[stack_size]
-				node_stack[stack_size] = nil
-				stack_size = stack_size - 1
-
-				if
-					is_node_within_cull_distance(node, camera_position) and
-					(
-						not query_aabb or
-						is_aabb_intersecting(node.aabb, query_aabb)
-					)
-				then
-					if node.first then
-						for i = node.first, node.last do
-							local item = tree.components[i]
-
-							if not item.dead then
-								append_volume_visible_static_item(out, item, query_aabb)
-							end
-						end
-					else
-						if node.right then
-							stack_size = stack_size + 1
-							node_stack[stack_size] = node.right
-						end
-
-						if node.left then
-							stack_size = stack_size + 1
-							node_stack[stack_size] = node.left
-						end
-					end
-				end
-			end
-		end
-
-		for _, item in ipairs(acceleration.pending) do
-			append_volume_visible_static_item(out, item, query_aabb)
 		end
 
 		return out
@@ -2981,22 +2897,6 @@ do
 		return out
 	end
 
-	function visual.GetVolumeVisibleVisuals(query_aabb)
-		local acceleration = ensure_scene_acceleration()
-		local out = {}
-		collect_volume_visible_static_components(out, query_aabb)
-
-		for _, component in ipairs(acceleration.dynamic_components or {}) do
-			append_volume_visible_component(out, component, query_aabb)
-		end
-
-		return out
-	end
-
-	function visual.GetAABBVisibleVisuals(query_aabb)
-		return visual.GetVolumeVisibleVisuals(query_aabb)
-	end
-
 	function visual.GetSceneAccelerationVersion()
 		return visual.shadow_visible_list_version or 0
 	end
@@ -3029,7 +2929,7 @@ do
 		table.clear(changed)
 		out = AABB(math.huge, math.huge, math.huge, -math.huge, -math.huge, -math.huge)
 		acceleration.shadow_caster_aabb = out
-		local tree = acceleration.shadow_tree
+		local tree = get_shadow_tree(acceleration)
 
 		if tree then AABB.Expand(out, tree.root.aabb) end
 
@@ -3056,8 +2956,7 @@ do
 		return ensure_scene_acceleration()
 	end
 
-	-- the scene for rays: tree and pending hold what is static, spatial.WalkRay finds the dynamic visuals at rest and
-	-- loose_components are the ones to look at one by one
+	-- the scene for rays: grid has the visuals that rest, loose_components are the ones to look at one by one
 	function visual.GetRayAcceleration()
 		local acceleration = ensure_scene_acceleration()
 		file_resting_components(acceleration)
