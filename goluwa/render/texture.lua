@@ -570,6 +570,7 @@ function Texture.New(config)
 						wanted = drop,
 						need = 0,
 						need_next = 0,
+						needed_pass = 0,
 						full_size = math.max(mip_info[cap_drop + 1].width, mip_info[cap_drop + 1].height),
 						bytes_from = {},
 					}

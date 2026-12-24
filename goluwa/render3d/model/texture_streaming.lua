@@ -23,10 +23,16 @@ local tan, sqrt, floor, log, max, min = math.tan, math.sqrt, math.floor, math.lo
 local material_textures = setmetatable({}, {__mode = "k"})
 local polygon_density = setmetatable({}, {__mode = "k"})
 local scan_index = 0
+local scan_pass = 0
 local up, down = {}, {}
 
-local function by_score(a, b)
-	return a.stream.score > b.stream.score
+-- the ones that went unneeded the longest first, those just left behind are likely to be needed again.
+local function by_unneeded(a, b)
+	a, b = a.stream, b.stream
+
+	if a.needed_pass ~= b.needed_pass then return a.needed_pass < b.needed_pass end
+
+	return a.saving > b.saving
 end
 
 local function by_need(a, b)
@@ -187,6 +193,7 @@ function texture_streaming.Update()
 
 	if scan_index >= count then
 		scan_index = 0
+		scan_pass = scan_pass + 1
 
 		for texture in pairs(streamed) do
 			local stream = texture.stream
@@ -194,6 +201,8 @@ function texture_streaming.Update()
 			stream.need_next = 0
 			local ratio = stream.full_size / max(min(stream.need, stream.full_size), 1)
 			stream.wanted = min(stream.base_drop, stream.min_drop + floor(log(ratio) / log(2) + 1e-6))
+
+			if stream.wanted <= stream.drop then stream.needed_pass = scan_pass end
 		end
 	end
 
@@ -257,16 +266,16 @@ function texture_streaming.Update()
 	if to_free > 0 and n_down > 0 then
 		for i = 1, n_down do
 			local stream = down[i].stream
-			stream.score = stream.bytes - stream.bytes_from[stream.wanted + 1]
+			stream.saving = stream.bytes - stream.bytes_from[stream.wanted + 1]
 		end
 
-		table.sort(down, by_score)
+		table.sort(down, by_unneeded)
 
 		for i = 1, n_down do
 			if starts >= MAX_STARTS or loading >= MAX_LOADING or to_free <= 0 then break end
 
 			down[i]:RequestStreamLevel(down[i].stream.wanted)
-			to_free = to_free - down[i].stream.score
+			to_free = to_free - down[i].stream.saving
 			starts = starts + 1
 			loading = loading + 1
 		end
