@@ -123,7 +123,7 @@ function physics.SetFixedTimeStep(dt)
 	remote.Send("config", "FixedTimeStep", dt)
 end
 
-local unpack_hit
+local read_hit
 local async_queue = {}
 local async_in_flight = {}
 local answered_callbacks = {}
@@ -140,7 +140,15 @@ do
 		return v and Vec3(v[1], v[2], v[3]) or nil
 	end
 
-	function unpack_hit(record)
+	local function fill_mesh_hit(hit, collider, mesh_entry)
+		local entry = collider:GetPhysicsShape():GetMeshPolygonEntries(collider)[mesh_entry]
+		hit.primitive = entry.primitive
+		hit.primitive_index = entry.primitive_index
+		hit.model = entry.model
+		hit.poly = entry.polygon
+	end
+
+	function physics.UnpackHit(record)
 		if not record then return nil end
 
 		local body = remote.bodies[record.rigid_body]
@@ -163,17 +171,63 @@ do
 		}
 
 		if record.mesh_entry and collider then
-			local entry = collider:GetPhysicsShape():GetMeshPolygonEntries(collider)[record.mesh_entry]
-			hit.primitive = entry.primitive
-			hit.primitive_index = entry.primitive_index
-			hit.model = entry.model
-			hit.poly = entry.polygon
+			fill_mesh_hit(hit, collider, record.mesh_entry)
 		end
 
 		return hit
 	end
 
-	physics.UnpackHit = unpack_hit
+	local QueryHitPointer = wire.QueryHitPointer
+	local QUERY_HIT_SIZE = ffi.sizeof(wire.QueryHit)
+	local HIT = wire.HIT
+	local band = bit.band
+
+	function read_hit(reply)
+		local record = ffi.cast(QueryHitPointer, (reply:ref()))
+		local fields = record.fields
+
+		if fields == 0 then
+			reply:skip(QUERY_HIT_SIZE)
+			return nil
+		end
+
+		local body = band(fields, HIT.Body) ~= 0 and remote.bodies[record.body] or nil
+		local collider = body and
+			band(fields, HIT.Collider) ~= 0 and
+			body:GetColliders()[record.collider] or
+			nil
+		local entity_id = band(fields, HIT.Entity) ~= 0 and record.entity or nil
+		local front_face = nil
+
+		if band(fields, HIT.FrontFace + HIT.BackFace) ~= 0 then
+			front_face = band(fields, HIT.FrontFace) ~= 0
+		end
+
+		local hit = {
+			entity = remote.GetOwner(entity_id),
+			entity_id = entity_id,
+			rigid_body = body,
+			collider = collider,
+			position = band(fields, HIT.Position) ~= 0 and record.position:Copy() or nil,
+			point = band(fields, HIT.Point) ~= 0 and record.point:Copy() or nil,
+			normal = band(fields, HIT.Normal) ~= 0 and record.normal:Copy() or nil,
+			face_normal = band(fields, HIT.FaceNormal) ~= 0 and record.face_normal:Copy() or nil,
+			fraction = band(fields, HIT.Fraction) ~= 0 and record.fraction or nil,
+			distance = band(fields, HIT.Distance) ~= 0 and record.distance or nil,
+			exit_distance = band(fields, HIT.ExitDistance) ~= 0 and record.exit_distance or nil,
+			front_face = front_face,
+			primitive_index = band(fields, HIT.PrimitiveIndex) ~= 0 and record.primitive_index or nil,
+			triangle_index = band(fields, HIT.TriangleIndex) ~= 0 and record.triangle_index or nil,
+		}
+
+		if band(fields, HIT.MeshEntry) ~= 0 and collider then
+			fill_mesh_hit(hit, collider, record.mesh_entry)
+		end
+
+		reply:skip(QUERY_HIT_SIZE)
+		return hit
+	end
+
 	local bodies = remote.bodies
 
 	local function dispatch_event(record)
@@ -210,11 +264,7 @@ do
 		}
 
 		if record.mesh_entry > 0 and collider then
-			local entry = collider:GetPhysicsShape():GetMeshPolygonEntries(collider)[record.mesh_entry]
-			hit.primitive = entry.primitive
-			hit.primitive_index = entry.primitive_index
-			hit.model = entry.model
-			hit.poly = entry.polygon
+			fill_mesh_hit(hit, collider, record.mesh_entry)
 		end
 
 		return hit
@@ -284,13 +334,12 @@ do
 		for i = 1, #async_in_flight do
 			local record = async_in_flight[i]
 			async_in_flight[i] = nil
-			local value = reply:decode()
 
 			if record.code then
-				record.result = wire.Unpack(value)[1]
+				record.result = wire.Unpack(reply:decode())[1]
 				record.done = true
 			else
-				local hit = unpack_hit(value)
+				local hit = read_hit(reply)
 				local filter_fn = record.filter_fn
 
 				if hit and filter_fn and not filter_fn(hit.entity, hit.rigid_body) then
@@ -673,7 +722,7 @@ function physics.GetInterpolationAlpha()
 	return instance and math.clamp(instance.InterpolationAlpha, 0, 1) or 0
 end
 
-local pack_options
+local pack_options, pack_sent_options
 
 do
 	local function pack_value(key, value)
@@ -700,6 +749,27 @@ do
 		end
 
 		return out
+	end
+
+	local sent = {}
+	local sent_rotation = {_w = "quat", 0, 0, 0, 1}
+
+	-- for a query that is sent before anything else is packed: the table is the same one every time
+	function pack_sent_options(options)
+		if not options then return nil end
+
+		table.clear(sent)
+
+		for key, value in pairs(options) do
+			if key == "Rotation" then
+				sent_rotation[1], sent_rotation[2], sent_rotation[3], sent_rotation[4] = value.x, value.y, value.z, value.w
+				sent[key] = sent_rotation
+			else
+				sent[key] = pack_value(key, value)
+			end
+		end
+
+		return sent
 	end
 end
 
@@ -754,20 +824,18 @@ local function send_sweep_collider(transport, ignored, start, movement, collider
 end
 
 local function filtered_query(send, filter_fn, a, b, c, ignore_entity, options)
-	local ignore_id, packed = remote.FindOwnerId(ignore_entity), pack_options(options)
+	local ignore_id = remote.FindOwnerId(ignore_entity)
 	local ignored
 
 	while true do
-		local record = send(remote.Request, ignored, a, b, c, ignore_id, packed):decode()
+		local hit = read_hit(send(remote.Request, ignored, a, b, c, ignore_id, pack_sent_options(options)))
 
-		if not record then return nil end
-
-		local hit = unpack_hit(record)
+		if not hit then return nil end
 
 		if not filter_fn or filter_fn(hit.entity, hit.rigid_body) then return hit end
 
 		ignored = ignored or {}
-		ignored[#ignored + 1] = assert(record.entity, "a filtered query hit a body without an owner")
+		ignored[#ignored + 1] = assert(hit.entity_id, "a filtered query hit a body without an owner")
 	end
 end
 

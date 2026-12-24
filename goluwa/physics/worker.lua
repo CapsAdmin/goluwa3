@@ -132,6 +132,95 @@ local function pack_hit(hit)
 	}
 end
 
+local reply_hit
+
+do
+	local record = wire.QueryHit()
+	local SIZE = ffi.sizeof(wire.QueryHit)
+	local HIT = wire.HIT
+
+	function reply_hit(hit)
+		local fields = 0
+
+		if hit then
+			fields = HIT.Present
+			local entity, handle, collider = hit.entity, body_handle(hit.rigid_body), hit.collider
+
+			if entity then
+				fields = fields + HIT.Entity
+				record.entity = entity
+			end
+
+			if handle then
+				fields = fields + HIT.Body
+				record.body = handle
+			end
+
+			if collider and collider.ColliderIndex then
+				fields = fields + HIT.Collider
+				record.collider = collider.ColliderIndex
+			end
+
+			if hit.mesh_entry then
+				fields = fields + HIT.MeshEntry
+				record.mesh_entry = hit.mesh_entry
+			end
+
+			if hit.primitive_index then
+				fields = fields + HIT.PrimitiveIndex
+				record.primitive_index = hit.primitive_index
+			end
+
+			if hit.triangle_index then
+				fields = fields + HIT.TriangleIndex
+				record.triangle_index = hit.triangle_index
+			end
+
+			if hit.fraction then
+				fields = fields + HIT.Fraction
+				record.fraction = hit.fraction
+			end
+
+			if hit.distance then
+				fields = fields + HIT.Distance
+				record.distance = hit.distance
+			end
+
+			if hit.exit_distance then
+				fields = fields + HIT.ExitDistance
+				record.exit_distance = hit.exit_distance
+			end
+
+			if hit.position then
+				fields = fields + HIT.Position
+				record.position = hit.position
+			end
+
+			if hit.point then
+				fields = fields + HIT.Point
+				record.point = hit.point
+			end
+
+			if hit.normal then
+				fields = fields + HIT.Normal
+				record.normal = hit.normal
+			end
+
+			if hit.face_normal then
+				fields = fields + HIT.FaceNormal
+				record.face_normal = hit.face_normal
+			end
+
+			if hit.front_face ~= nil then
+				fields = fields + (hit.front_face and HIT.FrontFace or HIT.BackFace)
+			end
+		end
+
+		record.fields = fields
+		output:putcdata(record, SIZE)
+	end
+end
+
 -- impacts, contacts and collisions of a step are written into growing ffi record arrays the main state reads after the step
 local function new_records(Array, Record)
 	return {
@@ -610,9 +699,7 @@ do
 		local ignore_entity = input:decode()
 		local filter_fn = read_query_filter()
 		local options = read_options()
-		output:encode(
-			pack_hit(physics.RayCast(origin, direction, max_distance, ignore_entity, filter_fn, options))
-		)
+		reply_hit(physics.RayCast(origin, direction, max_distance, ignore_entity, filter_fn, options))
 	end
 
 	function handlers.sweep()
@@ -622,9 +709,7 @@ do
 		local ignore_entity = input:decode()
 		local filter_fn = read_query_filter()
 		local options = read_options()
-		output:encode(
-			pack_hit(physics.Sweep(origin, movement, radius, ignore_entity, filter_fn, options))
-		)
+		reply_hit(physics.Sweep(origin, movement, radius, ignore_entity, filter_fn, options))
 	end
 
 	function handlers.sweep_collider()
@@ -636,9 +721,7 @@ do
 		local ignore_entity = input:decode()
 		local filter_fn = read_query_filter()
 		local options = read_options()
-		output:encode(
-			pack_hit(physics.SweepCollider(collider, start, movement, ignore_entity, filter_fn, options))
-		)
+		reply_hit(physics.SweepCollider(collider, start, movement, ignore_entity, filter_fn, options))
 	end
 
 	local query_aabb = AABB(0, 0, 0, 0, 0, 0)

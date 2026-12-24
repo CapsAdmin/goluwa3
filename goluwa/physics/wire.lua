@@ -69,6 +69,50 @@ wire.HitRecord = ffi.typeof(
 	Vec3,
 	Vec3
 )
+-- the answer to a query. fields says which of the others were in the hit
+wire.QueryHit = ffi.typeof(
+	[[
+	struct {
+		int32_t fields;
+		int32_t entity;
+		int32_t body;
+		int32_t collider;
+		int32_t mesh_entry;
+		int32_t primitive_index;
+		int32_t triangle_index;
+		double fraction;
+		double distance;
+		double exit_distance;
+		$ position;
+		$ point;
+		$ normal;
+		$ face_normal;
+	}
+]],
+	Vec3,
+	Vec3,
+	Vec3,
+	Vec3
+)
+wire.QueryHitPointer = ffi.typeof("$ *", wire.QueryHit)
+wire.HIT = {
+	Present = 0x1,
+	Entity = 0x2,
+	Collider = 0x4,
+	PrimitiveIndex = 0x8,
+	TriangleIndex = 0x10,
+	Fraction = 0x20,
+	Distance = 0x40,
+	ExitDistance = 0x80,
+	Position = 0x100,
+	Point = 0x200,
+	Normal = 0x400,
+	FaceNormal = 0x800,
+	FrontFace = 0x1000,
+	BackFace = 0x2000,
+	Body = 0x4000,
+	MeshEntry = 0x8000,
+}
 wire.COLLISION_EVENTS = {"OnCollisionEnter", "OnCollisionStay", "OnCollisionExit"}
 wire.CollisionRecord = ffi.typeof(
 	[[
