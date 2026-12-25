@@ -1,11 +1,15 @@
 local event = import("goluwa/event.lua")
 local pvars = import("goluwa/cli/pvars.lua")
+local network = import("goluwa/network/network.lua")
+local motion = import("goluwa/physics/motion.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local UP = Vec3(0, 1, 0)
 local WALL_NORMAL_MAX_Y = 0.7
 local WALL_BOUNCE_SPEED = 1.1
 -- how fast a character has to go into a wall to bounce off it, slower it slides along
 local WALL_MIN_SPEED = 1.5
+-- the part of the momentum that has to come back for it to be a bounce. What is lighter is run into like anything else
+local WALL_MIN_SHARE = 0.4
 -- how close to the wall the hull is when it turns around
 local WALL_CONTACT = 0.02
 -- a jump pressed this long before the wall still counts
@@ -28,9 +32,43 @@ local multiplier = pvars.Setup2{
 pvars.EndGroup()
 local players = table.weak("k")
 
+-- how much of the push between the two the character takes: all of it from what cannot move, half from somebody as heavy
+local function get_share(movement, hit)
+	local entity = hit.entity
+	local other = entity.character_movement
+	local body = entity.rigid_body
+	local mass
+
+	if other then
+		mass = other.BodyMass
+	elseif
+		body and
+		(
+			body:IsDynamic() or
+			not network.HasAuthority() and
+			body:GetServerDynamic()
+		)
+	then
+		mass = body:GetMass()
+	else
+		return 1
+	end
+
+	return mass / (mass + movement.BodyMass)
+end
+
+local function get_relative_velocity(hit, velocity)
+	local body = hit.entity.rigid_body
+
+	if not body or body:IsStatic() then return velocity:Copy() end
+
+	return velocity - motion.GetPointVelocity(body, body:GetVelocity(), body:GetAngularVelocity(), hit.position)
+end
+
 local function is_bounce(movement, hit, velocity)
 	return math.abs(hit.normal.y) < WALL_NORMAL_MAX_Y and
-		-hit.normal:Dot(velocity) >= WALL_MIN_SPEED * movement.Scale
+		-hit.normal:Dot(get_relative_velocity(hit, velocity)) >= WALL_MIN_SPEED * movement.Scale and
+		get_share(movement, hit) >= WALL_MIN_SHARE
 end
 
 local function get_gravity(movement, vertical_speed)
@@ -67,14 +105,34 @@ local function find_footing(movement, move, bouncing)
 end
 
 local function bounce(entity, move, velocity, hit)
+	local movement = entity.character_movement
 	local normal = hit.normal
-	local into_wall = normal:Dot(velocity)
-	move.velocity:CopyFrom((velocity - normal * (2 * into_wall)) * WALL_BOUNCE_SPEED)
+	local share = get_share(movement, hit)
+	local relative = get_relative_velocity(hit, velocity)
+	local closing = -normal:Dot(relative)
+	-- the legs push the two apart as in a jump, a wall gives that speed back as WALL_BOUNCE_SPEED instead
+	local change = 2 * closing + move.jump_speed * (1 - share)
+	local gain = math.lerp(math.max(2 * share - 1, 0), 1, WALL_BOUNCE_SPEED)
+	local moving = velocity - relative
+	move.velocity:CopyFrom(moving + (relative + normal * (change * share)) * gain)
+
+	if share < 1 and network.HasAuthority() then
+		local push = normal * (-change * (1 - share))
+		local other = hit.entity.character_movement
+
+		if other then
+			other:Push(push)
+		else
+			local body = hit.entity.rigid_body
+			body:ApplyImpulse(push * body:GetMass(), hit.position)
+		end
+	end
+
 	local pose = entity.character_pose
 
 	if pose then
 		pose:SetFooting(normal:Copy())
-		pose:Bounce(normal, hit.position, velocity)
+		pose:Bounce(normal, hit.position, relative)
 	end
 end
 
@@ -87,7 +145,13 @@ local function update_wall(entity, player, move)
 
 	if arrival then
 		player.arrival = nil
-		bounce(entity, move, arrival.velocity, arrival.hit)
+
+		if arrival.hit.entity:IsValid() then
+			bounce(entity, move, arrival.velocity, arrival.hit)
+		else
+			velocity:CopyFrom(arrival.velocity)
+		end
+
 		return true
 	end
 
