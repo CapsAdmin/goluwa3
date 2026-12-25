@@ -824,25 +824,29 @@ function META:draw_rows(content)
 					icon = icon(node, self._expanded[get_key(node)] == true)
 				end
 
-				icon = icon or
-					(
-						foldable and
+				-- false is a row without one
+				if icon ~= false then
+					icon = icon or
 						(
-							self._expanded[get_key(node)] and
-							"folder_open" or
-							"folder"
+							foldable and
+							(
+								self._expanded[get_key(node)] and
+								"folder_open" or
+								"folder"
+							)
+							or
+							"file"
 						)
-						or
-						"file"
+					draw_icon(
+						icon,
+						text_x,
+						y + (row_height - icon_size) / 2,
+						icon_size,
+						foldable and folder_color or disabled
 					)
-				draw_icon(
-					icon,
-					text_x,
-					y + (row_height - icon_size) / 2,
-					icon_size,
-					foldable and folder_color or disabled
-				)
-				text_x = text_x + icon_size + 6
+					text_x = text_x + icon_size + 6
+				end
+
 				avail = x + column_width - 8 - text_x
 			end
 

@@ -38,6 +38,7 @@ local STAGE_RAISE = 3
 local LEFT_WIDTH = 400
 local BOTTOM_HEIGHT = 320
 local MOVES_HEIGHT = 210
+local MIN_SPLIT = 80
 local STRIP_HEIGHT = 16
 local MOVE_COLUMNS = {
 	{Key = "Text", Text = "Move", Grow = true, MinWidth = 100},
@@ -59,6 +60,7 @@ local GHOST_COUNTS = {3, 6, 9, 12}
 local SPEEDS = {"1", "0.5", "0.25", "0.1"}
 local DEG = 180 / math.pi
 move_editor.LastSet = "sword"
+move_editor.LastMovesHeight = MOVES_HEIGHT
 local MOVE_FIELDS = {
 	{"Duration", "duration"},
 	{"Stamina", "stamina"},
@@ -73,17 +75,6 @@ function move_editor.GetSetNames()
 	local names = {}
 
 	for name in pairs(movesets.Registered) do
-		names[#names + 1] = name
-	end
-
-	table.sort(names)
-	return names
-end
-
-local function get_move_names(data)
-	local names = {}
-
-	for name in pairs(data.Moves) do
 		names[#names + 1] = name
 	end
 
@@ -561,13 +552,21 @@ function move_editor.LoadSet(session, set_name, move_name)
 	end
 
 	session.History = data_history.New(session.Data)
-	session.MoveName = move_name or get_move_names(session.Data)[1]
+	session.MoveName = move_name or (move_edit.GetMoveLabels(session.Data))[1]
 	move_editor.Select(session, nil)
 	move_editor.Restart(session)
 end
 
 function move_editor.GetMove(session)
 	return session.Data.Moves[session.MoveName]
+end
+
+-- with the name it has in the file, when that is another one
+function move_editor.GetMoveTitle(session)
+	local name = session.MoveName
+	local _, labels = move_edit.GetMoveLabels(session.Data)
+	local label = labels[name]
+	return session.SetName .. " / " .. label .. (label ~= name and " (" .. name .. ")" or "")
 end
 
 function move_editor.GetTicks(session, move_name)
@@ -614,12 +613,13 @@ end
 
 function move_editor.GetMoveNodes(session)
 	local nodes = {}
+	local names, labels = move_edit.GetMoveLabels(session.Data)
 
-	for _, name in ipairs(get_move_names(session.Data)) do
+	for _, name in ipairs(names) do
 		nodes[#nodes + 1] = {
 			Key = name,
-			Text = name,
-			Icon = move_editor.IsDirty(session, name) and "save" or "file",
+			Text = move_editor.IsDirty(session, name) and labels[name] .. " *" or labels[name],
+			Icon = false,
 			Time = string.format("%.2fs", session.Data.Moves[name].Duration),
 			Ticks = move_editor.GetTicks(session, name),
 		}
@@ -635,7 +635,7 @@ end
 function move_editor.GetDirtyNames(session)
 	local names = {}
 
-	for _, name in ipairs(get_move_names(session.Data)) do
+	for _, name in ipairs((move_edit.GetMoveLabels(session.Data))) do
 		if move_editor.IsDirty(session, name) then names[#names + 1] = name end
 	end
 
@@ -649,7 +649,7 @@ function move_editor.SwitchMove(session, move_name)
 end
 
 function move_editor.StepMove(session, offset)
-	local names = get_move_names(session.Data)
+	local names = move_edit.GetMoveLabels(session.Data)
 
 	for i, name in ipairs(names) do
 		if name == session.MoveName then
@@ -1015,7 +1015,7 @@ function move_editor.BuildItems(session, changed)
 	local items = {
 		{
 			Key = "move",
-			Text = session.SetName .. " / " .. session.MoveName,
+			Text = move_editor.GetMoveTitle(session),
 			Expanded = true,
 			Children = move_children,
 		},
@@ -1618,10 +1618,11 @@ function move_editor.BuildMenu(session, h)
 							Icon = "folder",
 							Items = ||-> do
 								local moves = {}
+								local names, labels = move_edit.GetMoveLabels(movesets.Source[set_name])
 
-								for _, move_name in ipairs(get_move_names(movesets.Source[set_name])) do
+								for _, move_name in ipairs(names) do
 									moves[#moves + 1] = MenuItem{
-										Text = move_name,
+										Text = labels[move_name],
 										Icon = "file",
 										OnClick = ||-> do
 											move_editor.LoadSet(session, set_name, move_name)
@@ -2002,52 +2003,62 @@ local MoveEditor = react.Component(
 			OnClose = props.OnClose,
 		}{
 			ui.MenuBar{MenuKey = "MoveEditorMenuBarContextMenu", Items = menu, layout = {GrowWidth = 1}},
-			ui.TreeTable{
-				Mode = "list",
-				AlternateRows = false,
-				Items = move_nodes,
-				Columns = MOVE_COLUMNS,
-				SelectedKey = session.MoveName,
-				OnSelect = |node|-> do
-					if node and node.Key ~= session.MoveName then
-						move_editor.SwitchMove(session, node.Key)
-						h.refresh()
-					end
+			ui.Splitter{
+				Vertical = true,
+				InitialSize = move_editor.LastMovesHeight,
+				MinSplitSize = MIN_SPLIT,
+				OnChange = |size|-> do
+					move_editor.LastMovesHeight = size
 				end,
-				OnContextMenu = |node|-> do
-					Panel.OpenContextMenu(
-						{},
-						{
-							MenuItem{
-								Text = "revert",
-								Icon = "undo",
-								Disabled = not move_editor.IsDirty(session, node.Key),
-								OnClick = ||-> do
-									move_editor.RevertMove(session, node.Key)
-									h.refresh()
-								end,
-							},
-						}
-					)
-				end,
-				layout = {GrowWidth = 1, GrowHeight = 0, MinSize = Vec2(0, MOVES_HEIGHT), MaxSize = Vec2(0, MOVES_HEIGHT)},
-			},
-			ui.ScrollablePanel{ScrollX = false, ScrollY = true, Padding = "none", layout = {GrowWidth = 1, GrowHeight = 1}}{
-				ui.Panel{
-					Name = "PropertyEditorFrame",
-					transform = true,
-					layout = {
-						GrowWidth = 1,
-						FitHeight = true,
-						FitWidth = false,
-						MinSize = Vec2(LEFT_WIDTH - 24, 0),
-						Padding = Rect(2, 2, 2, 2),
-					},
-				}{
-					ui.PropertyEditor{
-						Ref = properties,
-						Items = items,
-						layout = {GrowWidth = 1, GrowHeight = 1, FitWidth = false, MinSize = Vec2(LEFT_WIDTH - 28, 0)},
+				layout = {GrowWidth = 1, GrowHeight = 1},
+			}{
+				ui.TreeTable{
+					Mode = "list",
+					AlternateRows = false,
+					Items = move_nodes,
+					Columns = MOVE_COLUMNS,
+					SelectedKey = session.MoveName,
+					OnSelect = |node|-> do
+						if node and node.Key ~= session.MoveName then
+							move_editor.SwitchMove(session, node.Key)
+							h.refresh()
+						end
+					end,
+					OnContextMenu = |node|-> do
+						Panel.OpenContextMenu(
+							{},
+							{
+								MenuItem{
+									Text = "revert",
+									Icon = "undo",
+									Disabled = not move_editor.IsDirty(session, node.Key),
+									OnClick = ||-> do
+										move_editor.RevertMove(session, node.Key)
+										h.refresh()
+									end,
+								},
+							}
+						)
+					end,
+					layout = {GrowWidth = 1},
+				},
+				ui.ScrollablePanel{ScrollX = false, ScrollY = true, Padding = "none", layout = {GrowWidth = 1, GrowHeight = 1, MinSize = Vec2(0, MIN_SPLIT)}}{
+					ui.Panel{
+						Name = "PropertyEditorFrame",
+						transform = true,
+						layout = {
+							GrowWidth = 1,
+							FitHeight = true,
+							FitWidth = false,
+							MinSize = Vec2(LEFT_WIDTH - 24, 0),
+							Padding = Rect(2, 2, 2, 2),
+						},
+					}{
+						ui.PropertyEditor{
+							Ref = properties,
+							Items = items,
+							layout = {GrowWidth = 1, GrowHeight = 1, FitWidth = false, MinSize = Vec2(LEFT_WIDTH - 28, 0)},
+						},
 					},
 				},
 			},
@@ -2502,7 +2513,7 @@ local MoveEditor = react.Component(
 								layout = {MinSize = Vec2(70, 0), MaxSize = Vec2(70, 0), GrowWidth = 0},
 							},
 							ui.Text{
-								Text = string.format("%s / %s   %.3f   %.2fs", session.SetName, session.MoveName, session.Phase, session.Phase * registered.Duration),
+								Text = string.format("%s   %.3f   %.2fs", move_editor.GetMoveTitle(session), session.Phase, session.Phase * registered.Duration),
 								Color = "text_disabled",
 								IgnoreMouseInput = true,
 								layout = {FitWidth = true},

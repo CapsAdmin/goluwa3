@@ -1381,4 +1381,106 @@ function move_edit.AddableTracks(move)
 	return names
 end
 
+do
+	-- in the order they are listed
+	local SLOT_LABELS = {
+		{"Heavy", "heavy"},
+		{"Special", "special"},
+		{"Dash", "dash"},
+		{"Crouch", "crouch light"},
+		{"CrouchHeavy", "crouch heavy"},
+		{"Air", "air light"},
+		{"AirHeavy", "air heavy"},
+		{"Plunge", "plunge"},
+		{"Vault", "vault"},
+		{"Evade", "backflip"},
+	}
+
+	-- the names of the moves in the order of how they are done, and what to call each of them: by its place in the
+	-- combo, its slots, or the move it follows. A move nothing leads to keeps its name and comes last
+	function move_edit.GetMoveLabels(data)
+		local labels, names, followed = {}, {}, {}
+
+		local function add_slot(name, label)
+			if name then
+				labels[name] = labels[name] and labels[name] .. " / " .. label or label
+			end
+		end
+
+		for i, name in ipairs(data.Combo or {}) do
+			add_slot(name, "light " .. i)
+		end
+
+		for _, slot in ipairs(SLOT_LABELS) do
+			add_slot(data[slot[1]], slot[2])
+		end
+
+		local function visit(name)
+			if not name or followed[name] then return end
+
+			followed[name] = true
+			names[#names + 1] = name
+			local move = data.Moves[name]
+
+			local function follow(next_name, label)
+				if not next_name or labels[next_name] then return end
+
+				labels[next_name] = label
+				visit(next_name)
+			end
+
+			follow(move.Next, labels[name] .. " > light")
+			follow(move.Branch, labels[name] .. " > heavy")
+		end
+
+		-- first, since a move of its chain can follow others too
+		local air_chain = {}
+
+		do
+			local name, count = data.Air, 1
+
+			while name and data.Moves[name].Next do
+				name = data.Moves[name].Next
+				count = count + 1
+
+				if labels[name] then break end
+
+				labels[name] = "air light " .. count
+				air_chain[#air_chain + 1] = name
+			end
+		end
+
+		for _, name in ipairs(data.Combo or {}) do
+			visit(name)
+		end
+
+		for _, slot in ipairs(SLOT_LABELS) do
+			visit(data[slot[1]])
+
+			if slot[1] == "Air" then
+				for _, name in ipairs(air_chain) do
+					visit(name)
+				end
+			end
+		end
+
+		local rest = {}
+
+		for name in pairs(data.Moves) do
+			if not followed[name] then
+				rest[#rest + 1] = name
+				labels[name] = labels[name] or name
+			end
+		end
+
+		table.sort(rest)
+
+		for _, name in ipairs(rest) do
+			names[#names + 1] = name
+		end
+
+		return names, labels
+	end
+end
+
 return move_edit
