@@ -310,11 +310,77 @@ T.Test("a sound that does not mix to finite numbers is stopped and the mixer goe
 	T(render(10))[">"](0)
 	local bad = new_test_source(44100, 1, 44100)
 	bad:SetPosition(Vec3(1, 0, 0))
-	bad:SetVolume(math.huge)
-	bad:Play()
-	render(10)
+	T(bad:Play())["~="](nil)
+	audio.state.slots[bad.slot].volume = math.huge
+	render(1)
+	sync_audio_state()
 	T(good:IsPlaying())["=="](true)
 	T(bad:IsPlaying())["=="](false)
+	T(event.IsListenerActive("Update", "audio_sync"))["=="](true)
 	T(render(10))[">"](0)
+	audio.StopAll()
+end)
+
+T.Test("a single NaN position or volume does not reach the listener or the mixer", function()
+	audio.StopAll()
+	audio.listener_motion = {}
+	audio.SetListenerPosition(Vec3(0, 0, 0))
+	sync_audio_state()
+	audio.SetListenerPosition(Vec3(0 / 0, 0, 0))
+	T(audio.GetListenerPosition().x)["=="](0)
+	local source = new_test_source(44100, 1, 44100)
+	source:SetVolume(math.huge)
+	T(source:Play())["=="](nil)
+	source:SetVolume(1)
+	T(source:Play())["~="](nil)
+	source:SetPosition(Vec3(0 / 0, 0, 0))
+	sync_audio_state()
+	T(source:IsPlaying())["=="](false)
+	T(event.IsListenerActive("Update", "audio_sync"))["=="](true)
+	audio.StopAll()
+end)
+
+T.Test("an error in the mixer is shown on the main thread and the sounds go on", function()
+	local mix = import("goluwa/audio/mix.lua")
+	audio.StopAll()
+	audio.listener_motion = {}
+	audio.SetListenerPosition(Vec3(0, 0, 0))
+	sync_audio_state()
+	local mixer = mix.CreateMixer(audio.state, 44100, 512)
+	local out = ffi.new("float[?]", 1024)
+	local source = new_test_source(44100, 1, 44100)
+	source:Play()
+
+	local function render(blocks)
+		local peak = 0
+
+		for _ = 1, blocks do
+			mix.MixOutputBufferProtected(mixer, out, 1024)
+
+			for i = 0, 1023 do
+				peak = math.max(peak, math.abs(out[i]))
+			end
+		end
+
+		return peak
+	end
+
+	T(render(10))[">"](0)
+	local errors = audio.state.debug_mix_errors
+	mixer.voices = nil
+	T(render(1))["=="](0)
+	T(audio.state.debug_mix_errors)["=="](errors + 1)
+	T(render(10))[">"](0)
+	local threads = import("goluwa/bindings/threads.lua")
+	local raise, shown = threads.RaiseError
+
+	function threads.RaiseError(message)
+		shown = message
+	end
+
+	sync_audio_state()
+	threads.RaiseError = raise
+	T(shown ~= nil and shown:find("mix.lua", 1, true) ~= nil)["=="](true)
+	T(source:IsPlaying())["=="](true)
 	audio.StopAll()
 end)

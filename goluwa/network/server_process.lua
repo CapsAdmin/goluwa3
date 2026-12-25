@@ -54,6 +54,7 @@ if CLIENT then
 		process.setenv("GOLUWA_PORT", tostring(port))
 		process.setenv("GOLUWA_IP", "127.0.0.1")
 		local thread = threads.new(worker_source)
+		thread.owner_reports_errors = true
 		thread:run{
 			ready = tonumber(ffi.cast("uintptr_t", ready)),
 			token = token,

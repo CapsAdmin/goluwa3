@@ -23,7 +23,7 @@ function module.Attach(audio)
 		state.debug_worker_stage = 3
 
 		function audio_buffer.callback(out_buffer, num_samples)
-			mix_mod.MixOutputBuffer(mixer, out_buffer, num_samples)
+			mix_mod.MixOutputBufferProtected(mixer, out_buffer, num_samples)
 		end
 
 		while not state.shutdown do
@@ -62,6 +62,7 @@ function module.Attach(audio)
 			worker_stage = tonumber(audio.state.debug_worker_stage) or 0,
 			mix_callbacks = tonumber(audio.state.debug_mix_callbacks) or 0,
 			mix_failures = tonumber(audio.state.debug_mix_failures) or 0,
+			mix_errors = tonumber(audio.state.debug_mix_errors) or 0,
 			output_peak_left = tonumber(audio.state.debug_output_peak_left) or 0,
 			output_peak_right = tonumber(audio.state.debug_output_peak_right) or 0,
 			mix_seconds = tonumber(audio.state.debug_mix_seconds) or 0,
@@ -82,6 +83,7 @@ function module.Attach(audio)
 		end
 
 		audio.thread = thread_or_err
+		audio.thread.name = "the audio mixer thread"
 		audio.thread:run(audio.state, true)
 		audio.backend_mode = "thread"
 

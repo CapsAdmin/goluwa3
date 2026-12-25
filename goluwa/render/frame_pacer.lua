@@ -262,6 +262,7 @@ do
 
 		self:SetSwapchain(config.swapchain, config.swapchain_images)
 		self.thread = threads.new(WORKER)
+		self.thread.name = "the frame pacer thread"
 		self.thread:run(self.state, true)
 		device.present_thread = self
 		return self

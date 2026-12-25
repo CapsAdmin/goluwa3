@@ -4,6 +4,7 @@ local spatial_air = import("goluwa/audio/spatial.lua")
 local acoustics = import("goluwa/audio/acoustics.lua")
 local fluid = import("goluwa/physics/fluid.lua")
 local ffi = require("ffi")
+local threads = import("goluwa/bindings/threads.lua")
 local fs = import("goluwa/filesystem/fs.lua")
 local module = {}
 local float_array_t = ffi.typeof("float[?]")
@@ -118,7 +119,10 @@ function module.Attach(audio)
 		return audio.distance_model
 	end
 
+	-- the motion of the listener and the room around it are tracked over time and would never recover from a single NaN
 	function audio.SetListenerPosition(position)
+		if not audio.IsFiniteVector(position) then return end
+
 		audio.listener_position = position
 	end
 
@@ -131,6 +135,10 @@ function module.Attach(audio)
 	end
 
 	function audio.SetListenerOrientation(forward, up)
+		if not audio.IsFiniteVector(forward) or not audio.IsFiniteVector(up) then
+			return
+		end
+
 		audio.listener_forward = forward
 		audio.listener_up = up
 	end
@@ -427,6 +435,8 @@ function module.Attach(audio)
 	end
 
 	function audio.SetListenerGain(gain)
+		if not audio.IsFinite(gain) then return end
+
 		audio.state.master_volume = gain
 	end
 
@@ -465,8 +475,47 @@ function module.Attach(audio)
 		state.underwater_crossfeed = hearing.crossfeed
 	end
 
+	local function log_failed(sound)
+		llog(
+			"stopped %s, it does not mix to finite numbers: volume %s pitch %s position %s",
+			tostring(sound:GetName()),
+			tostring(sound:GetMixVolume()),
+			tostring(sound:GetPitch()),
+			tostring(sound:GetPosition())
+		)
+	end
+
+	local seen_failures, seen_errors = 0, 0
+
 	function audio.Update()
 		local time = audio.clock()
+
+		if audio.state.debug_mix_failures ~= seen_failures then
+			seen_failures = audio.state.debug_mix_failures
+			llog(
+				"the mix was not finite or far too loud, the mixer started over (%s times so far)",
+				tostring(seen_failures)
+			)
+		end
+
+		if audio.state.debug_mix_errors ~= seen_errors then
+			seen_errors = audio.state.debug_mix_errors
+			threads.RaiseError(
+				string.format(
+					"error in the audio mixer, it started over (%d times so far): %s",
+					tonumber(seen_errors),
+					ffi.string(audio.state.debug_mix_error)
+				)
+			)
+		end
+
+		for slot, sound in pairs(audio.active_sounds) do
+			if audio.state.slots[slot].active and not sound:IsMixable() then
+				log_failed(sound)
+				audio._clear_sound_slot(sound, false, true)
+			end
+		end
+
 		update_submersion()
 		audio.UpdateListenerMotion(time)
 		audio.UpdateCueGroups()
@@ -490,16 +539,7 @@ function module.Attach(audio)
 			if not state.active then
 				if state.failed then
 					state.failed = false
-					llog(
-						"stopped ",
-						sound:GetName(),
-						", it does not mix to finite numbers: volume ",
-						sound:GetMixVolume(),
-						" pitch ",
-						sound:GetPitch(),
-						" position ",
-						sound:GetPosition()
-					)
+					log_failed(sound)
 				end
 
 				sound:SetPlaybackPosition(state.playback_pos)

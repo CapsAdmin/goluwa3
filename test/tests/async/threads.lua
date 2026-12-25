@@ -130,3 +130,28 @@ T.Test("pool surfaces worker errors", function()
 	T(err2:find("boom 8", 1, true))["~="](nil)
 	pool:shutdown()
 end)
+
+T.Test("a thread that dies on its own is reported once on the main thread", function()
+	local ffi = require("ffi")
+	local thread = threads.new([[error("boom in the worker")]])
+	thread.name = "the test thread"
+	thread:run(ffi.new("int[1]"), true)
+
+	while threads.get_status(thread) == threads.STATUS_UNDEFINED do
+		threads.sleep(1)
+	end
+
+	local raise, shown = threads.RaiseError, {}
+
+	function threads.RaiseError(message)
+		shown[#shown + 1] = message
+	end
+
+	threads.ReportCrashes()
+	threads.ReportCrashes()
+	threads.RaiseError = raise
+	T(#shown)["=="](1)
+	T(shown[1]:find("the test thread crashed: ", 1, true))["=="](1)
+	T(shown[1]:find("boom in the worker", 1, true) ~= nil)["=="](true)
+	thread:join()
+end)

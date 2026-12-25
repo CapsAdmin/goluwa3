@@ -832,6 +832,48 @@ do
 		return tonumber(thread.input_data.status)
 	end
 
+	-- shows an error of another thread as one of this thread, --exit-on-error stops at it like at any other
+	function threads.RaiseError(message)
+		local ok, err = import("goluwa/protected_call.lua").call(error, message, 0)
+
+		if not ok then wlog("%s", err) end
+	end
+
+	-- a thread that runs on its own ends without anybody asking for its result: the main loop calls this every frame, so its
+	-- error is not lost. Threads whose owner looks for the error set owner_reports_errors
+	function threads.ReportCrashes()
+		local crashed
+
+		for thread in pairs(live_threads) do
+			local data = thread.input_data
+
+			if
+				data and
+				not thread.owner_reports_errors and
+				not thread.crash_reported and
+				tonumber(data.status) == threads.STATUS_ERROR and
+				is_thread_signal_done(data)
+			then
+				crashed = crashed or {}
+				crashed[#crashed + 1] = thread
+			end
+		end
+
+		if not crashed then return end
+
+		for _, thread in ipairs(crashed) do
+			thread.crash_reported = true
+			local data = thread.input_data
+			local err = "no error message"
+
+			if data.output_buffer ~= nil then
+				err = threads.pointer_decode(data.output_buffer, data.output_buffer_len)[2]
+			end
+
+			threads.RaiseError(string.format("%s crashed: %s", thread.name or "a worker thread", tostring(err)))
+		end
+	end
+
 	function meta:is_done()
 		if not self.input_data then return false end
 

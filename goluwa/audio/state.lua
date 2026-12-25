@@ -125,6 +125,8 @@ audio.mixer_state_t = ffi.typeof(
 		uint32_t debug_worker_stage;
 		uint64_t debug_mix_callbacks;
 		uint32_t debug_mix_failures;
+		uint32_t debug_mix_errors;
+		char debug_mix_error[2048];
 		float debug_output_peak_left;
 		float debug_output_peak_right;
 		float debug_limiter_gain;
@@ -190,6 +192,17 @@ function audio.CreateMixerState()
 	end
 
 	return state
+end
+
+-- louder than this is a mistake and not a sound: 160 dB over full scale
+audio.MAX_AMPLITUDE = 1e8
+
+function audio.IsFinite(x)
+	return x - x == 0
+end
+
+function audio.IsFiniteVector(v)
+	return audio.IsFinite(v.x + v.y + v.z)
 end
 
 audio.state = audio.CreateMixerState()

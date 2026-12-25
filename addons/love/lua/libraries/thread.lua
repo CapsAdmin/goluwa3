@@ -443,6 +443,7 @@ function Thread:start(...)
 	self.started = true
 	self.args = {...}
 	self.native_thread = native_threads.new(thread_worker_source)
+	self.native_thread.owner_reports_errors = true
 	self.thread = self.native_thread
 	self.native_thread:run{
 		args = encode_thread_value({...}),

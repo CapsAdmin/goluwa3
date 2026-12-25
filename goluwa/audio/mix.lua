@@ -105,6 +105,7 @@ function mix.CreateMixer(state, sample_rate, max_frames)
 		coefficient_low = dsp.OnePoleCoefficient(dsp.LOW_CROSSOVER, sample_rate),
 		coefficient_high = dsp.OnePoleCoefficient(dsp.HIGH_CROSSOVER, sample_rate),
 		frames_done = 0,
+		failures_in_a_row = 0,
 		ear = dsp.CreateEar(sample_rate),
 		limiter = dsp.CreateLimiter(sample_rate),
 		clock = clock,
@@ -1100,28 +1101,89 @@ local function hear_underwater(mixer, out, frames)
 	mixer.underwater = amount
 end
 
-local function is_finite(x)
-	return x - x == 0
-end
+local is_finite = audio_state.IsFinite
+local MAX_AMPLITUDE = audio_state.MAX_AMPLITUDE
+local SLOT_VALUES = {
+	"volume",
+	"pitch",
+	"sample_rate",
+	"playback_pos",
+	"played",
+	"fade_in",
+	"fade_out",
+	"param_time",
+	"history_seconds",
+	"scintillation_rate",
+	"ground_ahead",
+}
+local SLOT_ARRAYS = {
+	ear_delay = 2,
+	ear_rate = 2,
+	ear_rate_change = 2,
+	ear_air = 12,
+	send_air = 6,
+	ear_gain = 6,
+	ear_filter_frequency = 6,
+	ear_filter_gain = 6,
+	ear_filter_q = 3,
+	tap_delay = MAX_TAPS * 2,
+	tap_rate = MAX_TAPS * 2,
+	tap_gain = MAX_TAPS * 2,
+	tap_height = MAX_TAPS,
+	tap_front = MAX_TAPS,
+	tap_band = 3,
+	send = BUS_COUNT,
+	tap_air = MAX_TAPS * 6,
+	scintillation_depth = 2,
+	ground_ir = ground.IR_SIZE,
+}
 
-local function is_voice_finite(slot, voice)
-	local sum = slot.volume + slot.pitch
+-- what the slot is told and what the voice made of it, which also shows samples that are not finite
+local function is_voice_sane(slot, voice)
+	for _, key in ipairs(SLOT_VALUES) do
+		if not is_finite(slot[key]) then return false end
+	end
 
-	if slot.spatial then
-		for i = 0, 11 do
-			sum = sum + voice.air_state[i]
-		end
+	if math.abs(slot.volume) > MAX_AMPLITUDE then return false end
 
-		for i = 0, MAX_TAPS * 2 - 1 do
-			sum = sum + voice.tap_gain[i]
-		end
+	if not slot.spatial then return true end
 
-		for b = 0, BUS_COUNT - 1 do
-			sum = sum + voice.send[b]
+	for key, count in pairs(SLOT_ARRAYS) do
+		local values = slot[key]
+
+		for i = 0, count - 1 do
+			if not (math.abs(values[i]) <= MAX_AMPLITUDE) then return false end
 		end
 	end
 
-	return is_finite(sum)
+	for i = 0, 11 do
+		if not (math.abs(voice.air_state[i]) <= MAX_AMPLITUDE) then return false end
+	end
+
+	return true
+end
+
+local BUS_FLOATS = ffi.sizeof(audio_state.state.buses[0]) / 4
+local MAX_FAILURES_IN_A_ROW = 3
+
+local function is_bus_finite(bus)
+	local values = ffi.cast("float *", bus)
+
+	for i = 0, BUS_FLOATS - 1 do
+		if not is_finite(values[i]) then return false end
+	end
+
+	return true
+end
+
+local function rebuild(mixer)
+	local frames_done, clock_offset, mixer_clock = mixer.frames_done, mixer.clock_offset, mixer.clock
+
+	for key, value in pairs(mix.CreateMixer(mixer.state, mixer.sample_rate, mixer.max_frames)) do
+		mixer[key] = value
+	end
+
+	mixer.frames_done, mixer.clock_offset, mixer.clock = frames_done, clock_offset, mixer_clock
 end
 
 -- a NaN or infinity never leaves the filters, reverbs and the limiter again, and it silences the whole system's sound when
@@ -1129,24 +1191,40 @@ end
 local function recover(mixer)
 	local state = mixer.state
 	state.debug_mix_failures = state.debug_mix_failures + 1
+	-- with nothing found to blame it would fail again on every block and stay silent: then every sound is stopped
+	local give_up = mixer.failures_in_a_row >= MAX_FAILURES_IN_A_ROW
 
 	for i = 0, SLOT_COUNT - 1 do
 		local slot = state.slots[i]
 
-		if (slot.active or slot.draining) and not is_voice_finite(slot, mixer.voices[i]) then
+		if
+			(
+				slot.active or
+				slot.draining
+			)
+			and
+			(
+				give_up or
+				not is_voice_sane(slot, mixer.voices[i])
+			)
+		then
 			slot.failed = slot.active
 			slot.active = false
 			slot.draining = false
 		end
 	end
 
-	local frames_done, clock_offset, mixer_clock = mixer.frames_done, mixer.clock_offset, mixer.clock
+	local defaults = audio_state.CreateMixerState()
 
-	for key, value in pairs(mix.CreateMixer(state, mixer.sample_rate, mixer.max_frames)) do
-		mixer[key] = value
+	for b = 0, BUS_COUNT - 1 do
+		if give_up or not is_bus_finite(state.buses[b]) then
+			ffi.copy(state.buses[b], defaults.buses[b], ffi.sizeof(defaults.buses[b]))
+		end
 	end
 
-	mixer.frames_done, mixer.clock_offset, mixer.clock = frames_done, clock_offset, mixer_clock
+	local failures_in_a_row = give_up and 0 or mixer.failures_in_a_row + 1
+	rebuild(mixer)
+	mixer.failures_in_a_row = failures_in_a_row
 end
 
 local function mix_block(mixer, out, frames)
@@ -1331,10 +1409,13 @@ local function mix_block(mixer, out, frames)
 		raw_energy = raw_energy + out[i] * out[i]
 	end
 
-	if not is_finite(raw_energy) then
+	-- so loud that the reverb and the ear would stay deaf for long after it, or NaN
+	if not (raw_energy <= MAX_AMPLITUDE * MAX_AMPLITUDE) then
 		recover(mixer)
 		ffi.fill(out, frames * 8)
 		raw_energy = 0
+	else
+		mixer.failures_in_a_row = 0
 	end
 
 	state.debug_raw_rms = math.sqrt(raw_energy / (frames * 2))
@@ -1358,6 +1439,15 @@ local function mix_block(mixer, out, frames)
 		end
 
 		state.debug_limiter_gain = lowest
+	end
+
+	-- whatever happened above, the device never gets anything but samples within full scale
+	for i = 0, frames * 2 - 1 do
+		local x = out[i]
+
+		if not (x >= -1 and x <= 1) then
+			out[i] = x > 1 and 1 or x < -1 and -1 or 0
+		end
 	end
 
 	if capturing then
@@ -1402,6 +1492,22 @@ function mix.MixOutputBuffer(mixer, out_buffer, num_samples)
 	state.debug_mix_seconds = state.debug_mix_seconds + (
 			mixer.clock() - started - state.debug_mix_seconds
 		) * 0.05
+end
+
+-- what the audio thread calls: an error there would end the thread, and with it all sound until the engine is closed.
+-- The sounds go on from where they were with clean filters, and the compiled code is thrown away since it can be what is wrong
+function mix.MixOutputBufferProtected(mixer, out_buffer, num_samples)
+	local ok, err = xpcall(mix.MixOutputBuffer, debug.traceback, mixer, out_buffer, num_samples)
+
+	if ok then return true end
+
+	ffi.fill(out_buffer, num_samples * 4)
+	jit.flush()
+	rebuild(mixer)
+	local state = mixer.state
+	ffi.copy(state.debug_mix_error, tostring(err):sub(1, 2047))
+	state.debug_mix_errors = state.debug_mix_errors + 1
+	return false
 end
 
 return mix

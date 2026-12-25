@@ -395,6 +395,11 @@ crash_trace.Run(function()
 	end
 
 	system.KeepAlive("game")
+	event.AddListener(
+		"PostUpdate",
+		"thread_crashes",
+		import("goluwa/bindings/threads.lua").ReportCrashes
+	)
 	local last_time = system.GetTime()
 	local i = 0
 	event.Call("Initialize")

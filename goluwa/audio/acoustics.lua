@@ -1688,7 +1688,49 @@ function META:AbsorbReflectors(job, result, decay)
 	end
 end
 
+local function is_sum_finite(t)
+	local sum = 0
+
+	for _, value in pairs(t) do
+		if type(value) == "number" then
+			sum = sum + value
+		else
+			sum = sum + value[1] + value[2] + value[3]
+		end
+	end
+
+	return sum - sum == 0
+end
+
+-- everything traced is added to sums that decay over time, one NaN in them would stay forever
+local function is_result_finite(job, result)
+	if not is_sum_finite(result.stats) then return false end
+
+	for i = 1, #job.sources do
+		if not is_sum_finite(result.sources[i]) then return false end
+	end
+
+	local queries = result.queries
+
+	for i = 1, job.query_count * acoustics.QUERY_FLOATS do
+		local value = queries[i]
+
+		if value ~= value then return false end
+	end
+
+	return true
+end
+
 function META:Absorb(job, result)
+	if not is_result_finite(job, result) then
+		if not self.logged_bad_result then
+			self.logged_bad_result = true
+			llog("dropped a trace that is not finite, listener %s", tostring(job.listener))
+		end
+
+		return
+	end
+
 	if job.emitter then return self:AbsorbEmitter(job, result) end
 
 	local dt = self.last_result_time and math.max(job.time - self.last_result_time, 0) or 0
@@ -2430,6 +2472,11 @@ function META:UpdateTaps(sound, env, time)
 	env.tap_band[3] = weight > 0 and band_high / weight or 1
 end
 
+-- the mixer runs into whatever a bus is told on every block, so a bus keeps what it had instead of a NaN
+local function set(target, key, value)
+	if value - value == 0 then target[key] = value end
+end
+
 function META:UpdateBuses()
 	local state = self.audio.state
 	local profile = self.profile
@@ -2437,11 +2484,15 @@ function META:UpdateBuses()
 	local ambient = self.ambient_reverb and self.ambient_reverb.t60 or profile.t60
 
 	for b = 1, 3 do
-		listener_bus.t60[b - 1] = ambient[b]
+		set(listener_bus.t60, b - 1, ambient[b])
 	end
 
-	listener_bus.scale = profile.mean_free_path / (self.audio.speed_of_sound * dsp.REVERB_MEAN_DELAY)
-	listener_bus.predelay = math.max(
+	set(
+		listener_bus,
+		"scale",
+		profile.mean_free_path / (self.audio.speed_of_sound * dsp.REVERB_MEAN_DELAY)
+	)
+	local predelay = math.max(
 			profile.predelay - math.max(dsp.REVERB_MIN_SCALE - listener_bus.scale, 0) * dsp.REVERB_MEAN_DELAY,
 			acoustics.MIN_PREDELAY
 		) + (
@@ -2449,7 +2500,8 @@ function META:UpdateBuses()
 			self.ambient_reverb.delay or
 			0
 		)
-	listener_bus.diffusion = math.clamp(
+	set(listener_bus, "predelay", predelay)
+	local diffusion = math.clamp(
 		(
 				acoustics.SPARSE_ESCAPING - profile.openness
 			) / (
@@ -2458,6 +2510,7 @@ function META:UpdateBuses()
 		acoustics.MIN_DIFFUSION,
 		1
 	)
+	set(listener_bus, "diffusion", diffusion)
 	local weight = 0
 	local t60 = {0, 0, 0}
 	local dx, dy, dz = 0, 0, 0
@@ -2488,15 +2541,15 @@ function META:UpdateBuses()
 		local remote_bus = state.buses[1]
 
 		for b = 1, 3 do
-			remote_bus.t60[b - 1] = t60[b] / weight
+			set(remote_bus.t60, b - 1, t60[b] / weight)
 		end
 
-		remote_bus.predelay = math.clamp(remote_bus.t60[1] * 0.02, 0.01, 0.08)
-		remote_bus.scale = 1
+		set(remote_bus, "predelay", math.clamp(remote_bus.t60[1] * 0.02, 0.01, 0.08))
+		set(remote_bus, "scale", 1)
 		remote_bus.diffusion = 1
 		dx, dy, dz = dx / weight, dy / weight, dz / weight
 		local concentration = math.min(math.sqrt(dx * dx + dy * dy + dz * dz), 1)
-		remote_bus.concentration = concentration
+		set(remote_bus, "concentration", concentration)
 
 		if concentration > 0 then
 			local audio = self.audio
@@ -2509,10 +2562,10 @@ function META:UpdateBuses()
 			local right_gain = spatial.HeadShadow(2, side, front)
 			local norm = math.sqrt(2 / (left * left + right_gain * right_gain))
 			local half = audio.ear_distance * 0.5 / audio.speed_of_sound
-			remote_bus.ear_gain[0] = left * norm
-			remote_bus.ear_gain[1] = right_gain * norm
-			remote_bus.ear_delay[0] = half * (1 + side)
-			remote_bus.ear_delay[1] = half * (1 - side)
+			set(remote_bus.ear_gain, 0, left * norm)
+			set(remote_bus.ear_gain, 1, right_gain * norm)
+			set(remote_bus.ear_delay, 0, half * (1 + side))
+			set(remote_bus.ear_delay, 1, half * (1 - side))
 			self.remote_direction = direction
 		end
 	end

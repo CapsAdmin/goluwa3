@@ -275,6 +275,13 @@ function module.Attach(audio)
 		return self:GetVolume() * self.LoudnessGain
 	end
 
+	-- a sound at a NaN position, or infinitely loud, would take the room, the reverb and every other sound with it
+	function Sound:IsMixable()
+		return math.abs(self:GetMixVolume()) <= audio.MAX_AMPLITUDE and
+			audio.IsFinite(self:GetPitch()) and
+			audio.IsFiniteVector(self:GetPosition())
+	end
+
 	function Sound:GetDuration()
 		local buffer_len = self:GetBufferLength()
 		local sample_rate = self:GetSampleRate()
@@ -374,6 +381,18 @@ function module.Attach(audio)
 	function Sound:Play(start_position, unit)
 		if not self:IsReady() or not self:GetBuffer() then
 			self.play_on_ready = {position = tonumber(start_position) or 0, unit = unit}
+			return nil
+		end
+
+		if not self:IsMixable() then
+			llog(
+				"%s is not played, volume %s pitch %s position %s\n%s",
+				tostring(self:GetName()),
+				tostring(self:GetMixVolume()),
+				tostring(self:GetPitch()),
+				tostring(self:GetPosition()),
+				debug.traceback()
+			)
 			return nil
 		end
 
