@@ -32,6 +32,8 @@ local PLAYHEAD_HEIGHT = 7
 local BAR_PICK = 5
 local BLOCK_EDGE = 5
 local BLOCK_MIN = 0.01
+local TAG_PADDING = 6
+local TAG_OFFSET = 12
 local BLOCK_PARTS = {"left", "right"}
 
 function META.OnScrub(time, timeline) end
@@ -212,6 +214,40 @@ function META:key_at(local_pos)
 	end
 
 	return row
+end
+
+-- the row and the key that is dragged or under the mouse, with the part of the key and where the mouse is
+function META:get_pointed()
+	local drag = self._drag
+
+	local row = drag and (drag.row or drag.narrow and drag.narrow[1])
+
+	if drag and not row then return end
+
+	if not drag and not self.mouse_input:GetHovered() then return end
+
+	local pos = self.transform:GlobalToLocal(self.mouse_input:GetGlobalMousePosition())
+
+	if drag then
+		local part = drag.kind == "resize" and "end" or drag.edge
+		return row, drag.index or drag.narrow[2], part, pos
+	end
+
+	local index, part
+	row, index, part = self:key_at(pos)
+	return row or self:row_at(pos.y), index, part, pos
+end
+
+-- what is written next to the mouse: the track, and for a key its name and time
+function META:get_tag(row, index, part)
+	row = self.Rows[row]
+	local key = index and row.Keys[index]
+
+	if not key then return row.Name end
+
+	local time = (part == "end" or part == "right") and key.Until or key.Time
+	local label = key.Label and key.Label ~= row.Name and key.Label .. "  " or ""
+	return ("%s  %s%g"):format(row.Name, label, math.floor(time * 1e4 + 0.5) / 1e4)
 end
 
 function META:scrub_to(local_pos)
@@ -662,6 +698,12 @@ do
 		render2d.SetColor(surface.r, surface.g, surface.b, 1)
 		render2d.DrawRect(0, 0, size.x, size.y)
 		local rows = self.Rows or {}
+		local pointed_row, pointed_index, pointed_part, pointer
+
+		if rows[1] then
+			pointed_row, pointed_index, pointed_part, pointer = self:get_pointed()
+		end
+
 		render2d.PushClipRect(label_width, 0, size.x - label_width, size.y)
 		local step = get_ruler_step(self._to - self._from, size.x - label_width)
 		local tick = math.ceil(self._from / step) * step
@@ -685,6 +727,11 @@ do
 				render2d.DrawRect(label_width, y, size.x - label_width, row_height)
 			elseif i % 2 == 0 then
 				render2d.SetColor(alt.r, alt.g, alt.b, 0.5)
+				render2d.DrawRect(label_width, y, size.x - label_width, row_height)
+			end
+
+			if i == pointed_row then
+				render2d.SetColor(primary.r, primary.g, primary.b, 0.18)
 				render2d.DrawRect(label_width, y, size.x - label_width, row_height)
 			end
 
@@ -812,7 +859,7 @@ do
 						render2d.DrawLine(ox, by + bh, ox + ow, by, 2)
 						render2d.DrawLine(ox, by, ox + ow, by + bh, 2)
 					end
-				elseif self:is_selected(i, j) then
+				elseif self:is_selected(i, j) or i == pointed_row and j == pointed_index then
 					render2d.SetColor(text.r, text.g, text.b, 1)
 					draw_key(x, cy, KEY_RADIUS + 2, row.Round)
 				elseif key.Link and selected_links[key.Link] then
@@ -891,10 +938,48 @@ do
 		render2d.DrawRect(label_width - 1, 0, 1, size.y)
 		render2d.DrawRect(0, ruler - 1, size.x, 1)
 
+		local selected_rows = self._selected_rows or {}
+		self._selected_rows = selected_rows
+		table.clear(selected_rows)
+
+		for _, item in ipairs(self.Selection or {}) do
+			selected_rows[item[1]] = true
+		end
+
 		for i, row in ipairs(rows) do
-			local c = row.Button and primary or text
+			local y = ruler + (i - 1) * row_height
+
+			if i == pointed_row then
+				render2d.SetColor(primary.r, primary.g, primary.b, 0.3)
+				render2d.DrawRect(0, y, label_width - 1, row_height)
+			end
+
+			if selected_rows[i] then
+				render2d.SetColor(primary.r, primary.g, primary.b, 1)
+				render2d.DrawRect(0, y, 3, row_height)
+			end
+
+			local c = (row.Button or selected_rows[i]) and primary or text
 			render2d.SetColor(c.r, c.g, c.b, 1)
-			font:DrawText(row.Name, 6, ruler + (i - 1) * row_height + 4)
+			font:DrawText(row.Name, 6, y + 4)
+		end
+
+		-- the names are far from the keys at the end, so it is also written at the mouse
+		if pointed_row and pointer.x > label_width and not rows[pointed_row].Button then
+			local tag = self:get_tag(pointed_row, pointed_index, pointed_part)
+			local text_width, text_height = font:GetTextSize(tag)
+			local w, h = text_width + TAG_PADDING * 2, text_height + 4
+			local x = math.floor(pointer.x + TAG_OFFSET)
+			local y = ruler + (pointed_row - 1) * row_height - h - 1
+
+			if x + w > size.x then x = math.floor(pointer.x - TAG_OFFSET - w) end
+
+			render2d.SetColor(surface.r, surface.g, surface.b, 1)
+			render2d.DrawRect(x, y, w, h)
+			render2d.SetColor(primary.r, primary.g, primary.b, 1)
+			render2d.DrawRect(x, y, 2, h)
+			render2d.SetColor(text.r, text.g, text.b, pointed_index and 1 or 0.7)
+			font:DrawText(tag, x + TAG_PADDING, y + 2)
 		end
 	end
 end
