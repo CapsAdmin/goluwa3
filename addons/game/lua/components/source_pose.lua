@@ -10,6 +10,7 @@ local leg_pose = import("lua/leg_pose.lua")
 local bone_keys = import("lua/bone_keys.lua")
 local pose_variation = import("lua/pose_variation.lua")
 local system = import("goluwa/system.lua")
+local render3d = import("goluwa/render3d/render3d.lua")
 local physics = import("goluwa/physics.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
@@ -52,6 +53,7 @@ local SINK_PROBE = 0.1
 local SINK_FOLLOW = 20
 local DOWN = Vec3(0, -1, 0)
 local SINK_OPTIONS = {IncludeRigidBodies = true}
+local EXACT_LEGS_DISTANCE = 15
 local LEG_PROBE = 0.5
 local LEG_RISE = 0.35
 local LEG_DROP = 0.45
@@ -152,6 +154,7 @@ function META:Initialize()
 	self.pelvis_mean = 0
 	self.pelvis_rise = 0
 	self.leg_normals = {Vec3(0, 1, 0), Vec3(0, 1, 0)}
+	self.down_queries = setmetatable({}, {__mode = "k"})
 	self.steps = {
 		{
 			height = 0,
@@ -684,6 +687,42 @@ function META:GetBodyScale()
 	return character_scale.Get(self.character)
 end
 
+local down_ray = Vec3()
+
+-- the legs are cosmetic: a ray of the last frame is good enough when the physics thread is busy, and from far away
+-- always, where it is traced by that thread instead of in the frame
+function META:CastDown(key, x, y, z, reach, character, position)
+	down_ray:Set(x, y, z)
+	local camera = render3d.GetCamera():GetPosition()
+
+	if
+		(
+			camera.x - position.x
+		) ^ 2 + (
+			camera.y - position.y
+		) ^ 2 + (
+			camera.z - position.z
+		) ^ 2 < EXACT_LEGS_DISTANCE * EXACT_LEGS_DISTANCE
+	then
+		return physics.RayCastAsync(key, down_ray, DOWN, reach, character, nil, SINK_OPTIONS)
+	end
+
+	local query = self.down_queries[key]
+
+	if not query then
+		query = {}
+		self.down_queries[key] = query
+	end
+
+	physics.QueueRayCast(query, down_ray, DOWN, reach, character, nil, SINK_OPTIONS)
+	local hit = query.result
+
+	-- what it hit may have been removed since
+	if hit and (hit.entity and not hit.entity:IsValid()) then return nil end
+
+	return hit
+end
+
 function META:UpdateGroundSink(character, pose, dt)
 	local target = 0
 	local max_sink = MAX_SINK * character_scale.Get(character)
@@ -691,15 +730,14 @@ function META:UpdateGroundSink(character, pose, dt)
 	if pose.grounded and physics.instance and not pose:GetSeat():IsValid() then
 		local transform = character.transform
 		local position = transform:GetRenderPositionRotation() or transform:GetPosition()
-		-- the legs are cosmetic: a ray of the last frame is good enough when the physics thread is busy
-		local hit = physics.RayCastAsync(
+		local hit = self:CastDown(
 			self,
-			Vec3(position.x, position.y + SINK_PROBE, position.z),
-			DOWN,
+			position.x,
+			position.y + SINK_PROBE,
+			position.z,
 			SINK_PROBE + max_sink * 2,
 			character,
-			nil,
-			SINK_OPTIONS
+			position
 		)
 
 		if hit then target = math.clamp(position.y - hit.position.y, 0, max_sink) end
@@ -743,14 +781,14 @@ function META:UpdateFeet(character, pose, dt, bones, feet, soles)
 
 		local x, y, z = world:TransformVectorUnpacked(sx, sy, sz)
 		local hit = grounded and
-			physics.RayCastAsync(
+			self:CastDown(
 				self.steps[i],
-				Vec3(x, y + LEG_PROBE * scale, z),
-				DOWN,
+				x,
+				y + LEG_PROBE * scale,
+				z,
 				LEG_PROBE * scale + LEG_DROP * scale,
 				character,
-				nil,
-				SINK_OPTIONS
+				position
 			)
 		local target = grounded and ground[i] or plane
 		local normal = UP
