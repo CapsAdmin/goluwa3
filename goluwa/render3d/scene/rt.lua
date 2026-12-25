@@ -54,8 +54,8 @@ do
 	local seen_version
 
 	readiness.AddSource("ray scene", function()
-		local changed = instances.version ~= seen_version
-		seen_version = instances.version
+		local changed = instances.structure_version ~= seen_version
+		seen_version = instances.structure_version
 		return changed or
 			meshes.GetPendingCount() > 0 or
 			(

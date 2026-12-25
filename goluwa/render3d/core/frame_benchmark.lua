@@ -292,8 +292,8 @@ function frame_benchmark.Run(config)
 
 			if not scene_rt.readied or scene_loading.IsLoading() then return end
 
-			if instances.version ~= last_version then
-				last_version = instances.version
+			if instances.structure_version ~= last_version then
+				last_version = instances.structure_version
 				version_since = now
 			end
 

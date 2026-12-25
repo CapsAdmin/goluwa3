@@ -81,9 +81,9 @@ event.AddListener("Update", "startup_ready", function(dt)
 		scene_loading.IsLoading() or
 		scene.IsSpawning() or
 		normal_gc_pause or
-		instances.version ~= last_version
+		instances.structure_version ~= last_version
 	then
-		last_version = instances.version
+		last_version = instances.structure_version
 		quiet_since = now
 		snapshot = startup.Snapshot()
 		return

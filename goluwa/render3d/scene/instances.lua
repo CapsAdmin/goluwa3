@@ -123,6 +123,8 @@ instances.RASTER_SHADOW = 16
 instances.RASTER_TRANSLUCENT = 32
 local raster_table
 instances.version = 0
+-- moves with version when instances come and go, not when one gets another material or is shown or hidden
+instances.structure_version = 0
 pvars.StartGroup("Rendering", "Ray tracing", {store = false})
 local rt_distance = pvars.Setup2{
 	key = "r_rt_distance",
@@ -288,6 +290,7 @@ function instances.Add(mesh_row, material_row, matrix, mask, flags, level, last,
 	write_matrix(record, matrix)
 	write_flags(record, data, mask, flags)
 	instances.version = instances.version + 1
+	instances.structure_version = instances.structure_version + 1
 	return id
 end
 
@@ -298,6 +301,7 @@ function instances.SetLOD(id, level, last, near, far)
 	data.lod_far = far or 0
 	data_table:Touch(id)
 	instances.version = instances.version + 1
+	instances.structure_version = instances.structure_version + 1
 end
 
 function instances.Remove(id)
@@ -312,6 +316,7 @@ function instances.Remove(id)
 	tlas_table:Free(id)
 	data_table.live = data_table.live - 1
 	instances.version = instances.version + 1
+	instances.structure_version = instances.structure_version + 1
 end
 
 function instances.SetMatrix(id, matrix)
@@ -422,6 +427,7 @@ function instances.AllocRange(n)
 	data_table.count = tlas_table.count
 	data_table.live = data_table.live + n
 	instances.version = instances.version + 1
+	instances.structure_version = instances.structure_version + 1
 	return base
 end
 
@@ -434,6 +440,7 @@ function instances.FreeRange(base, n, immediate)
 	instances.GetRasterTable()
 	data_table.count = tlas_table.count
 	instances.version = instances.version + 1
+	instances.structure_version = instances.structure_version + 1
 end
 
 function instances.GetMaterialFlags(material)
