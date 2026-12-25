@@ -2,6 +2,7 @@ return {
 	dependencies = {
 		"saved_views",
 		"game",
+		"jrpg",
 		"foliage",
 		"props",
 		"earth",

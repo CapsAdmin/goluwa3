@@ -1,164 +1,256 @@
-local Vec3 = import("goluwa/structs/vec3.lua")
-local Color = import("goluwa/structs/color.lua")
-local Entity = import("goluwa/entities/entity.lua")
-local steam = import("goluwa/steam/steam.lua")
+-- luajit glw --3d lua ./addons/examples/lua/examples/render3d/npc_arena.lua
+-- a closed arena to walk around and fight in: npcs with rolled magic weapons and creatures
+-- fight all against all, you included, and whoever dies is replaced. ARENA_NPCS (48) and ARENA_SIZE (80 meters) are read
+-- from the environment. You have a rolled copy of every weapon you did not bring. Your saved weapons, xp and level are
+-- left as they were
 local event = import("goluwa/event.lua")
-local shape_meshes = import("goluwa/render3d/model/shapes.lua")
+local physics = import("goluwa/physics.lua")
+local players = import("goluwa/network/players.lua")
 local shapes = import("goluwa/entities/shapes.lua")
+local steam = import("goluwa/steam/steam.lua")
+local Entity = import("goluwa/entities/entity.lua")
 local Material = import("goluwa/render3d/material/material.lua")
-local View = import("goluwa/render3d/core/view.lua")
+local Vec3 = import("goluwa/structs/vec3.lua")
+local Quat = import("goluwa/structs/quat.lua")
+local Color = import("goluwa/structs/color.lua")
 steam.MountSourceGame("gmod")
 local npcs = import("lua/npcs.lua")
-local players = import("goluwa/network/players.lua")
-local AIController = import("lua/components/ai_controller.lua")
+local jrpg = import("lua/jrpg/jrpg.lua")
+local battlecam = import("lua/battlecam.lua")
+local weapon_stats = import("lua/jrpg/weapon_stats.lua")
+local player_inventory = import("lua/player_inventory.lua")
 local simulation_lod = import("lua/simulation_lod.lua")
-local SIZE = tonumber(os.getenv("ARENA_SIZE")) or 36
-local TARGET = tonumber(os.getenv("ARENA_TARGET")) or 24
-local REFILL_AT = tonumber(os.getenv("ARENA_REFILL_AT")) or 4
-local HEIGHT = 8
+local AIController = import("lua/components/ai_controller.lua")
+local NPCS = tonumber(os.getenv("ARENA_NPCS")) or 48
+local SIZE = tonumber(os.getenv("ARENA_SIZE")) or 80
+local HEIGHT = 12
 local WALL = 1
-local MARGIN = 3
-local SPAWN_PER_FRAME = 2
-local CREATURE_SHARE = 0.4
 local HALF = SIZE / 2
-local MELEE = {
+local MARGIN = 3
+local PILLARS = 4
+local HEALTH = 200
+local CREATURE_EVERY = 4
+local SHIELD_EVERY = 5
+-- frames
+local SPAWN_EVERY = 3
+local CAMERA_WAIT = 3
+local WEAPONS = {
+	"weapon_staff",
 	"weapon_sword",
 	"weapon_greatsword",
+	"weapon_staff",
 	"weapon_rapier",
 	"weapon_reaper",
 	"weapon_shovel",
 }
-local bipeds, creatures = {}, {}
+local ONE_HANDED = {weapon_sword = true, weapon_rapier = true}
+local PLAIN = {rarity = "common", bonus = 0, names = {}}
+local KEY = "npc_arena"
+local current = Entity.World:GetKeyed(KEY)
+
+if current and current:IsValid() then current:Remove() end
+
+local root = Entity.New{Key = KEY, Name = KEY, transform = {}}
+simulation_lod.MaxSimulated = 1000
+local bipeds, creatures, elements = {}, {}, {}
 
 for _, name in ipairs(npcs.GetNames()) do
 	local info = npcs.Definitions[name]
 
-	if info.Biped and info.Player and not info.Dummy then
+	if info.Biped and info.Player and not info.Dummy and info.Sounds then
 		bipeds[#bipeds + 1] = name
-	elseif not info.Biped and info.Attacks then
+	elseif not info.Biped and info.Attacks and info.Moveset then
 		creatures[#creatures + 1] = name
 	end
 end
 
-local root = Entity.New{Name = "npc_arena"}
-local floor = Material.FromConfig{Color = Color(0.35, 0.33, 0.3, 1), Roughness = 0.8, Metallic = 0}
-local walls = Material.FromConfig{Color = Color(0.6, 0.6, 0.62, 1), Roughness = 0.9, Metallic = 0}
-
-local function plane(name, position, normal, size_x, size_y, material)
-	shapes.Polygon{
-		Name = name,
-		Parent = root,
-		Material = material,
-		RigidBody = {MotionType = "static", WorldGeometry = true, Friction = 0.85},
-		Polygon = function(poly)
-			shape_meshes.BuildPlane(poly, position, normal, size_x, size_y, 1, 12, 12)
-		end,
-	}
+for _, name in ipairs(weapon_stats.Names) do
+	if weapon_stats.Statuses[name].Elemental then elements[#elements + 1] = name end
 end
 
--- zero thickness planes let ragdolls fall out, so every wall is a closed shell of inner and outer faces
 do
-	local outer, outer_height = HALF + WALL, HEIGHT / 2 + WALL
-	plane("floor", Vec3(0, 0, 0), Vec3(0, 1, 0), HALF, HALF, floor)
-	plane("ceiling", Vec3(0, HEIGHT, 0), Vec3(0, -1, 0), HALF, HALF, walls)
-	plane("wall_n", Vec3(0, HEIGHT / 2, -HALF), Vec3(0, 0, 1), HALF, HEIGHT / 2, walls)
-	plane("wall_s", Vec3(0, HEIGHT / 2, HALF), Vec3(0, 0, -1), HALF, HEIGHT / 2, walls)
-	plane("wall_w", Vec3(-HALF, HEIGHT / 2, 0), Vec3(1, 0, 0), HALF, HEIGHT / 2, walls)
-	plane("wall_e", Vec3(HALF, HEIGHT / 2, 0), Vec3(-1, 0, 0), HALF, HEIGHT / 2, walls)
-	plane("shell_floor", Vec3(0, -WALL, 0), Vec3(0, -1, 0), outer, outer, walls)
-	plane("shell_ceiling", Vec3(0, HEIGHT + WALL, 0), Vec3(0, 1, 0), outer, outer, walls)
-	plane(
-		"shell_n",
-		Vec3(0, HEIGHT / 2, -outer),
-		Vec3(0, 0, -1),
-		outer,
-		outer_height,
-		walls
-	)
-	plane("shell_s", Vec3(0, HEIGHT / 2, outer), Vec3(0, 0, 1), outer, outer_height, walls)
-	plane(
-		"shell_w",
-		Vec3(-outer, HEIGHT / 2, 0),
-		Vec3(-1, 0, 0),
-		outer,
-		outer_height,
-		walls
-	)
-	plane("shell_e", Vec3(outer, HEIGHT / 2, 0), Vec3(1, 0, 0), outer, outer_height, walls)
-end
+	local floor = Material.FromConfig{Color = Color(0.35, 0.33, 0.3, 1), Roughness = 0.8, Metallic = 0}
+	local walls = Material.FromConfig{Color = Color(0.6, 0.6, 0.62, 1), Roughness = 0.9, Metallic = 0}
 
-for _, x in ipairs{-0.25, 0.25} do
-	for _, z in ipairs{-0.25, 0.25} do
-		local light = Entity.New{Name = "npc_arena_light", Parent = root}
-		light:AddComponent("transform"):SetPosition(Vec3(x * SIZE, HEIGHT - 1, z * SIZE))
-		local point = light:AddComponent("light_point")
-		point:SetColor(Color(1, 0.95, 0.85, 1))
-		point:SetLumen(30000)
-	end
-end
-
--- the default budget would freeze far npcs so they never fight
-simulation_lod.MaxSimulated = 1000
-View.New{
-	Priority = 100,
-	Position = Vec3(-HALF + 2, HEIGHT - 1.5, -HALF + 2),
-	Rotation = QuatDeg3(-30, -135, 0),
-}:Activate()
-local fighters = {}
-local queue = {}
-local parked
-
-local function enqueue(count)
-	for _ = 1, count do
-		local creature = math.random() < CREATURE_SHARE
-		local list = creature and creatures or bipeds
-		queue[#queue + 1] = {
-			name = list[math.random(#list)],
-			weapon = not creature and MELEE[math.random(#MELEE)] or nil,
+	local function box(name, x, y, z, sx, sy, sz, material)
+		shapes.Box{
+			Name = name,
+			Parent = root,
+			Position = Vec3(x, y, z),
+			Size = Vec3(sx, sy, sz),
+			Material = material,
+			RigidBody = {MotionType = "static", WorldGeometry = true, Friction = 1},
 		}
 	end
-end
 
-local function spawn(request)
-	local entity = npcs.Spawn(
-		request.name,
-		Vec3(
-			math.randomf(-HALF + MARGIN, HALF - MARGIN),
-			0.05,
-			math.randomf(-HALF + MARGIN, HALF - MARGIN)
-		),
-		math.randomf(-math.pi, math.pi),
-		{Faction = AIController.FreeForAll, Weapon = request.weapon}
-	)
-	entity.ai_controller:SetAttackRange(SIZE * 2)
-	entity.ai_controller:SetPhysicsDistance(SIZE * 4)
-	fighters[entity] = true
-end
+	local outer = SIZE + WALL * 2
+	box("floor", 0, -WALL / 2, 0, outer, WALL, outer, floor)
+	box("ceiling", 0, HEIGHT + WALL / 2, 0, outer, WALL, outer, walls)
 
-event.AddListener("Update", "npc_arena", function()
-	local player = players.GetLocal()
-
-	if not parked and player:IsValid() and player.character_movement then
-		parked = true
-		player.health:SetUnkillable(true)
-		player.character_movement:TeleportTo(Vec3(0, HEIGHT + WALL + 0.2, 0))
+	for side = -1, 1, 2 do
+		box("wall", side * (HALF + WALL / 2), HEIGHT / 2, 0, WALL, HEIGHT, outer, walls)
+		box("wall", 0, HEIGHT / 2, side * (HALF + WALL / 2), outer, HEIGHT, WALL, walls)
 	end
 
-	local alive = 0
-
-	for entity in pairs(fighters) do
-		if not entity:IsValid() or entity.health:IsDead() then
-			fighters[entity] = nil
-		else
-			alive = alive + 1
+	for ix = 1, PILLARS do
+		for iz = 1, PILLARS do
+			box(
+				"pillar",
+				(ix - (PILLARS + 1) / 2) * SIZE / PILLARS,
+				HEIGHT / 2,
+				(iz - (PILLARS + 1) / 2) * SIZE / PILLARS,
+				2,
+				HEIGHT,
+				2,
+				walls
+			)
 		end
 	end
 
-	if alive <= REFILL_AT and #queue == 0 then enqueue(TARGET - alive) end
-
-	for _ = 1, SPAWN_PER_FRAME do
-		local request = table.remove(queue)
-
-		if request then spawn(request) end
+	for x = -1, 1 do
+		for z = -1, 1 do
+			Entity.New{
+				Name = "arena_light",
+				Parent = root,
+				transform = {Position = Vec3(x * SIZE / 3, HEIGHT - 1.5, z * SIZE / 3)},
+				light_point = {Color = Color(1, 0.95, 0.85, 1), Lumen = 30000},
+			}
+		end
 	end
+
+	-- where you start and come back, a corner that looks at the middle
+	for x = -1, 1, 2 do
+		for z = -1, 1, 2 do
+			local rotation = Quat()
+			rotation:SetLookDirection(Vec3(-x, 0, -z):GetNormalized())
+			Entity.New{
+				Name = "arena_start",
+				Parent = root,
+				transform = {
+					Position = Vec3(x * (HALF - MARGIN), 0.05, z * (HALF - MARGIN)),
+					Rotation = rotation,
+				},
+				spawn_point = {Group = "start"},
+			}
+		end
+	end
+end
+
+local function create_roll(index)
+	return {
+		rarity = weapon_stats.Rarities[4 + index % 4].name,
+		bonus = index % 6,
+		names = {
+			elements[index % #elements + 1],
+			weapon_stats.Names[math.random(#weapon_stats.Names)],
+		},
+	}
+end
+
+local fighters = {}
+local spawned = 0
+
+local function spawn()
+	local index = spawned
+	spawned = index + 1
+	local creature = index % CREATURE_EVERY == CREATURE_EVERY - 1
+	local names = creature and creatures or bipeds
+	local x, z
+
+	repeat
+		x, z = math.randomf(-HALF + MARGIN, HALF - MARGIN),
+		math.randomf(-HALF + MARGIN, HALF - MARGIN)	
+	until not physics.Sweep(Vec3(x, 1.5, z), Vec3(0, 0.01, 0), 1)
+
+	local entity = npcs.Spawn(
+		names[index % #names + 1],
+		Vec3(x, 0.05, z),
+		math.randomf(-math.pi, math.pi),
+		{
+			Faction = AIController.FreeForAll,
+			FearCap = 0,
+			Health = HEALTH,
+		}
+	)
+	entity:SetParent(root)
+	entity.ai_controller:SetAttackRange(SIZE * 2)
+	entity.ai_controller:SetPhysicsDistance(SIZE * 4)
+
+	if not creature then
+		local weapon = WEAPONS[index % #WEAPONS + 1]
+		local holder = entity.weapon_holder
+		holder:Equip(holder:Give(weapon, create_roll(index)), "right")
+
+		if ONE_HANDED[weapon] and index % SHIELD_EVERY == 0 then
+			holder:Equip(holder:Give("weapon_shield", PLAIN), "left")
+		end
+	end
+
+	fighters[#fighters + 1] = entity
+end
+
+local inventory
+player_inventory.SetStorage{
+	Load = function()
+		return inventory
+	end,
+	Save = function(_, data)
+		inventory = data
+	end,
+	Delete = function()
+		inventory = nil
+	end,
+}
+
+local function keep_nothing() end
+
+local function setup_player(rig)
+	local holder = rig.weapon_holder
+
+	if not rig.rpg then jrpg.SetEnabled(rig, true) end
+
+	rig.rpg.Save = keep_nothing
+
+	for i, name in ipairs(WEAPONS) do
+		if not holder:FindWeapon(name) then holder:Give(name, create_roll(i)) end
+	end
+
+	if not holder:FindWeapon("weapon_shield") then
+		holder:Give("weapon_shield", PLAIN)
+	end
+
+	holder:Equip(holder:FindWeapon("weapon_sword"), "right")
+	holder:Equip(holder:FindWeapon("weapon_shield"), "left")
+	-- the battle camera starts behind where the player looks, which it only knows a moment after the turn
+	battlecam.SetEnabled(false)
+end
+
+local frame = 0
+local player, camera_wait
+
+event.AddListener("Update", "npc_arena", function()
+	local rig = players.GetLocal()
+
+	if rig and rig ~= player then
+		player = rig
+		setup_player(rig)
+		camera_wait = CAMERA_WAIT
+	elseif camera_wait then
+		camera_wait = camera_wait - 1
+
+		if camera_wait == 0 then
+			camera_wait = nil
+			battlecam.SetEnabled(true)
+		end
+	end
+
+	for i = #fighters, 1, -1 do
+		if not fighters[i]:IsValid() or fighters[i].health:IsDead() then
+			table.remove(fighters, i)
+		end
+	end
+
+	frame = frame + 1
+
+	if frame % SPAWN_EVERY == 0 and #fighters < NPCS then spawn() end
 end)

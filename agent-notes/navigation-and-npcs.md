@@ -14,7 +14,7 @@ Pathfinding probed out of the physics world, and NPC prefabs that walk a map wit
 - `addons/game/lua/components/source_pose.lua`: animation from movement (see [characters.md](characters.md)).
 - `addons/game/lua/simulation_lod.lua`: which npcs keep a physics body.
 - `addons/game/lua/nav_overlay.lua`: console `nav_debug` toggles an overlay of the probed cells, the paths and goals of npcs, and over each npc its mood, faction and feeling bars (`#` the feeling, `-` the room its cap leaves) with a line to its grudge (red) or leader (green). Faction, feelings, mood, grudge and leader replicate to clients.
-- Examples: `addons/examples/lua/examples/render3d/npc_walkers.lua`, and `npc_arena.lua` (waves of free for all npcs fighting in a closed room: the stress scene for npc, ragdoll and sound costs).
+- Examples: `addons/examples/lua/examples/render3d/npc_walkers.lua`, and `npc_arena.lua` (npcs with rolled jrpg weapons and creatures fight all against all and the player in a closed arena: the stress scene for npc, ragdoll and sound costs).
 - Tests: `luajit glw test navigation/grid_nav.lua`, and in `addons/game/tests/entities/`: `npc.lua`, `npc_combat.lua`, `npc_death.lua`, `npc_sounds.lua`.
 
 ## Pathfinding
