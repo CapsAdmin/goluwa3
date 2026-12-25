@@ -398,8 +398,6 @@ function pose_editor.CreateSession()
 		SelectId = 0,
 		Status = "",
 	}
-	session.PlayerMode = player.player_input.Mode
-	player.player_input:SetMode("fly")
 	animations.Register(
 		HOLD,
 		{
@@ -412,7 +410,6 @@ function pose_editor.CreateSession()
 	)
 	session.View = View.New{
 		Priority = 1000,
-		ExposureLock = 16,
 		HidePlayer = true,
 		HideHud = true,
 	}
@@ -428,7 +425,6 @@ end
 function pose_editor.DestroySession(session)
 	pose_editor.Current = nil
 	pose_editor.SetHandles(session, false)
-	session.Player.player_input:SetMode(session.PlayerMode)
 
 	if session.Attacker and session.Attacker:IsValid() then session.Attacker:Remove() end
 

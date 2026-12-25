@@ -184,7 +184,6 @@ function move_editor.CreateSession()
 	}
 	session.View = View.New{
 		Priority = 1000,
-		ExposureLock = 16,
 		HidePlayer = false,
 		HideHud = true,
 	}

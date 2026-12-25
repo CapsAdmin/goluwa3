@@ -54,8 +54,11 @@ function move_stage.SpawnAttacker(set_name, attacker_name, position, rotation)
 			ComponentSet = PLAYER_COMPONENTS,
 			transform = {Position = position:Copy(), Rotation = rotation:Copy()},
 			player_controller = {Source = "queue"},
+			character_movement = {Mode = "walk"},
 			player_avatar = {},
 		}
+		-- nothing is ever queued, so this command is repeated
+		attacker.player_controller.cmd.mode = "walk"
 	else
 		attacker = move_stage.SpawnNpc(attacker_name, position, rotation)
 	end
