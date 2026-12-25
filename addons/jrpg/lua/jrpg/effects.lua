@@ -21,14 +21,15 @@ end
 
 local fire_impact = new_event(
 	"jrpg_impact",
-	function(position, normal, type_name, strength, cut, direction, damage, color, pitch)
-		effects.ShowImpact(position, normal, type_name, strength, cut, direction, damage, color, pitch)
+	function(position, normal, type_name, strength, cut, direction, damage, color, pitch, back)
+		effects.ShowImpact(position, normal, type_name, strength, cut, direction, damage, color, pitch, back)
 	end,
 	enabled
 )
 
 -- color and pitch are those of the blade when it was one, a pitch of 0 is one that makes the sounds of its hits itself
-function effects.Impact(position, normal, type_name, strength, cut, direction, damage, color, pitch)
+-- back is the way to who struck, given when it was a character that was hit
+function effects.Impact(position, normal, type_name, strength, cut, direction, damage, color, pitch, back)
 	fire_impact(
 		position,
 		normal,
@@ -38,7 +39,8 @@ function effects.Impact(position, normal, type_name, strength, cut, direction, d
 		direction or normal,
 		damage or false,
 		color or false,
-		pitch or 1
+		pitch or 1,
+		back or false
 	)
 end
 
@@ -697,7 +699,7 @@ local HEAVY = 1.5
 local RIGHT = Vec3(1, 0, 0)
 local FORWARD = Vec3(0, 0, 1)
 
-function effects.ShowImpact(position, normal, type_name, strength, cut, direction, damage, color, pitch)
+function effects.ShowImpact(position, normal, type_name, strength, cut, direction, damage, color, pitch, back)
 	local definition = damage_types.Get(type_name)
 
 	if cut and color then
@@ -710,7 +712,8 @@ function effects.ShowImpact(position, normal, type_name, strength, cut, directio
 			math.clamp(strength, 0.3, 2.5),
 			definition.Clips and definition.Clips.Cut,
 			definition.SteelVolume,
-			pitch
+			pitch,
+			back
 		)
 
 		if definition.Physical then return end

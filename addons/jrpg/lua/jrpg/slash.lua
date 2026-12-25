@@ -57,7 +57,8 @@ function slash.StrikeWorld(holder, forward, cut, range, type_name, attributes, s
 					(cut + trace.normal * SPRAY_TILT):GetNormalized(),
 					amount,
 					color,
-					pitch
+					pitch,
+					struck.health and (center - trace.point):GetNormalized()
 				)
 				hit_any = true
 			end
@@ -154,6 +155,7 @@ function slash.Strike(
 				Direction = cut,
 			}
 			damage.Deal(victim, info)
+			local back = (center - point):GetNormalized()
 
 			-- who dodged was not touched
 			if info.Block ~= "dodge" then
@@ -178,10 +180,22 @@ function slash.Strike(
 						):GetNormalized(),
 						amount,
 						color,
-						pitch
+						pitch,
+						back
 					)
 				else
-					effects.Impact(point, normal, attributes[1] or type_name, scale, cut, nil, amount, color, pitch)
+					effects.Impact(
+						point,
+						normal,
+						attributes[1] or type_name,
+						scale,
+						cut,
+						nil,
+						amount,
+						color,
+						pitch,
+						back
+					)
 				end
 
 				hits[#hits + 1] = {

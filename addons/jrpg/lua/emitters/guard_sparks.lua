@@ -28,6 +28,8 @@ return {
 	Restitution = 0.45,
 	Shader = "spark",
 	ShaderParams = {
+		Bend = 45,
+		BendTime = 0.12,
 		Clump = 0.6,
 		FlowForce = 13,
 		FlowSize = 1.1,
@@ -38,6 +40,7 @@ return {
 		Hold = 0,
 		JetSpread = 9,
 		Jets = 32,
+		Limit = 75,
 		Tumble = 4,
 		Uneven = 0,
 	},

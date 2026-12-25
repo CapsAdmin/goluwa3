@@ -27,6 +27,8 @@ return {
 	Restitution = 0.5,
 	Shader = "spark",
 	ShaderParams = {
+		Bend = 45,
+		BendTime = 0.12,
 		Clump = 0.6,
 		FlowForce = 13,
 		FlowSize = 1.1,
@@ -37,6 +39,7 @@ return {
 		Hold = 0,
 		JetSpread = 9,
 		Jets = 32,
+		Limit = 75,
 		Tumble = 4,
 		Uneven = 0,
 	},
@@ -44,5 +47,5 @@ return {
 	ShapeSize = {0.12, 0.12, 0.12},
 	Size = {Keys = {{0, 0.005}, {1, 0.003}}, MaxKeys = {{0, 0.0145}, {1, 0.0095}}},
 	Speed = {2, 24},
-	Spread = 180,
+	Spread = 55,
 }

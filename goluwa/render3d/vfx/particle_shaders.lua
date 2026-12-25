@@ -1,6 +1,6 @@
 local slang = import("goluwa/bindings/slang.lua")
 local shaders = {}
-shaders.PARAM_FLOATS = 16
+shaders.PARAM_FLOATS = 24
 shaders.version = 0
 local definitions = {}
 local order = {}

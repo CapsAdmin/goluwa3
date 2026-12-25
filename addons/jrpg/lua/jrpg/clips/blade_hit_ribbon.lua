@@ -11,7 +11,7 @@ return {
 		cut_width = {{0, 0.03, "outCubic"}, {1, 0.002}},
 	},
 	Events = {
-		{0, Emitter = "spark_jets", Count = "240 * p.size", Direction = "direction"},
+		{0, Emitter = "spark_jets", Count = "240 * p.size", Direction = "spew"},
 		{
 			0,
 			Flash = true,
@@ -54,6 +54,7 @@ return {
 			hot = {1, 0.6, 0.3, 1},
 			right = {1, 0, 0},
 			size = 1,
+			spew = "$normal",
 		},
 	},
 }

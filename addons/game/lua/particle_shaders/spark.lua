@@ -31,6 +31,33 @@ return {
 			Description = "how much bursts differ: at 0 the jets fill the cone evenly every time, at 1 it is up to chance how many there are, where they go, how fast and wide each is, and the whole burst leans to a side",
 		},
 		{
+			Name = "Limit",
+			Type = "float",
+			Default = 180,
+			Min = 1,
+			Max = 180,
+			Group = "Shape",
+			Description = "no spark leaves further than this from the way of the burst, in degrees, however wide the jets are and wherever the burst leans. What would is bent back in, 180 lets all of it go",
+		},
+		{
+			Name = "Bend",
+			Type = "float",
+			Default = 0,
+			Min = 0,
+			Max = 90,
+			Group = "Motion",
+			Description = "sparks leave this many degrees wider than the way they end up going and curve round to it, toward the way of the burst. None leaves further than 85 from it because of this. Not with a Ring",
+		},
+		{
+			Name = "BendTime",
+			Type = "float",
+			Default = 0.12,
+			Min = 0.01,
+			Max = 5,
+			Group = "Motion",
+			Description = "seconds until about two thirds of the Bend is behind them. Most of the way is made before Drag has slowed them, 1 / Drag seconds: longer than that and they look like they turn late",
+		},
+		{
 			Name = "Clump",
 			Type = "float",
 			Default = 0.6,
@@ -131,6 +158,25 @@ return {
 		},
 	},
 	Source = [[
+// a direction in the 24 bits a float holds exactly
+float pack_way(float3 v) {
+	float2 o = v.xz / (abs(v.x) + abs(v.y) + abs(v.z));
+
+	if (v.y < 0.0) o = (1.0 - abs(o.yx)) * float2(o.x < 0.0 ? -1.0 : 1.0, o.y < 0.0 ? -1.0 : 1.0);
+
+	float2 cell = floor((o * 0.5 + 0.5) * 4095.0 + 0.5);
+	return cell.x * 4096.0 + cell.y;
+}
+
+float3 unpack_way(float packed) {
+	float2 o = float2(floor(packed / 4096.0), floored_mod(packed, 4096.0)) / 4095.0 * 2.0 - 1.0;
+	float3 v = float3(o.x, 1.0 - abs(o.x) - abs(o.y), o.y);
+
+	if (v.y < 0.0) v.xz = (1.0 - abs(v.zx)) * float2(v.x < 0.0 ? -1.0 : 1.0, v.z < 0.0 ? -1.0 : 1.0);
+
+	return normalize(v);
+}
+
 void spawn(emitters_t e, uint index, uint generation, inout Particle p) {
 	float3 r = pcg3d_unorm(uint3(index, generation, uint(e.seed) + 611953u));
 	float3 r2 = pcg3d_unorm(uint3(index, generation, uint(e.seed) + 746773u));
@@ -179,11 +225,33 @@ void spawn(emitters_t e, uint index, uint generation, inout Particle p) {
 	float3 jet_across = normalize(cross(jet_way, abs(jet_way.y) < 0.99 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
 	float3 jet_along = cross(jet_way, jet_across);
 	float3 direction = jet_way * cos(stray) + (jet_across * cos(6.2831853 * r2.y) + jet_along * sin(6.2831853 * r2.y)) * sin(stray);
+
+	// eased toward the limit, cut off there they would pile up on its edge
+	if (Limit < 180.0 && Ring <= 0.0) {
+		float ahead = clamp(dot(direction, emitter_axis), -1.0, 1.0);
+		float3 aside = direction - emitter_axis * ahead;
+		float widest = radians(Limit);
+		float angle = widest * (1.0 - exp(-acos(ahead) / widest));
+		direction = emitter_axis * cos(angle) + aside / max(length(aside), 1e-4) * sin(angle);
+	}
+
+	// a whole jet to the same side, each spark to its own would open it like a flower
+	if (Bend > 0.0 && Ring <= 0.0) {
+		float3 aside = jet_way - emitter_axis * dot(jet_way, emitter_axis);
+		aside = length(aside) > 1e-3 ? normalize(aside) : emitter_across;
+		float from_way = acos(clamp(dot(direction, emitter_axis), -1.0, 1.0));
+		float wider = min(radians(Bend), max(radians(85.0) - from_way, 0.0));
+		direction = particle_flake_turn(direction, cross(emitter_axis, aside), wider);
+	}
+
 	float pack = floor(r.y * 5.0);
 	float pack_speed = pcg3d_unorm(uint3(burst, jet * 8u + uint(pack), 1376312u)).x;
 	float speed = lerp(r.z, saturate(pack_speed + (r.z - 0.5) * 0.12), Clump) * lerp(lerp(0.45, 0.2, Uneven), 1.0, pace.x);
 	p.velocity = direction * lerp(e.speed_min, e.speed_max, speed) + emitter_carry;
 	particle_make_flake(p, r2.z, 6.2831853 * r.z);
+
+	// the emitter may be at the next burst before this one has turned. A flake has no use for sprite.y, below zero it is not spun
+	if (Bend > 0.0 && Ring <= 0.0) p.sprite.y = -1.0 - pack_way(emitter_axis);
 }
 
 void update(emitters_t e, uint index, float dt, float t, inout Particle p) {
@@ -204,6 +272,18 @@ void update(emitters_t e, uint index, float dt, float t, inout Particle p) {
 		p.sprite.y = p.sprite.y == 0.0 ? -length(p.velocity) : p.sprite.y * exp(-e.drag_min * dt);
 		p.velocity = cross(e.axis, outward) * -p.sprite.y + back * 10.0;
 		return;
+	}
+
+	if (Bend > 0.0 && Ring <= 0.0 && p.sprite.y < 0.0) {
+		float3 way = unpack_way(-1.0 - p.sprite.y);
+		float3 own = p.velocity - e.attached;
+		float3 around = cross(own, way);
+		float turn = radians(Bend) * (exp(-max(p.age - dt, 0.0) / BendTime) - exp(-p.age / BendTime));
+
+		if (length(around) > 1e-4) {
+			turn = min(turn, atan2(length(around), dot(own, way)));
+			p.velocity = e.attached + particle_flake_turn(own, normalize(around), turn);
+		}
 	}
 
 	float hold = 1.0 - smoothstep(0.0, FlowSpeed, length(p.velocity - e.attached));

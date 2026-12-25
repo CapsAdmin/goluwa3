@@ -1,4 +1,4 @@
--- a blow glances off a guard: sparks go on along it, and the energy of the guard ripples out from where it met
+-- a blow is stopped by a guard: sparks fly back at who struck, and the energy of the guard ripples out from where it met
 return {
 	Duration = 0.36,
 	Tracks = {
@@ -9,7 +9,7 @@ return {
 	},
 	Events = {
 		{0, Sound = {Name = "block"}},
-		{0, Emitter = "guard_sparks", Count = "68 * p.size", Direction = "glance"},
+		{0, Emitter = "guard_sparks", Count = "68 * p.size", Direction = "normal"},
 		{0, Emitter = "guard_spray", Count = "28 * p.size", Direction = "normal"},
 		{0, Shake = {Amplitude = 0.02, Frequency = 1.6, Range = 7, Time = 0.16}},
 		{
@@ -72,7 +72,6 @@ return {
 			color = {0.25, 0.85, 1, 1},
 			cut = {1, 0.4, 0},
 			forward = "$normal",
-			glance = {1, 0.6, 0.6},
 			hot = {1, 0.55, 0.22, 1},
 			right = {1, 0, 0},
 			size = 1,
