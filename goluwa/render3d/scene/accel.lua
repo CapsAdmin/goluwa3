@@ -355,6 +355,33 @@ do
 	local RANGE_SIZE = ffi.sizeof(vk.VkAccelerationStructureBuildRangeInfoKHR)
 	local capacity = 0
 	local geometries, micromap_infos, infos, ranges, range_pointers
+	-- every step into a struct makes an object, and every skinned mesh is refit every frame
+	local geometry_at, triangles_at, vertex_data_at, index_data_at, info_at, scratch_data_at, range_at
+	local scratch_sizes = {}
+
+	local function reserve(count)
+		capacity = math.max(count, capacity * 2)
+		geometries = VkGeometryArray(capacity)
+		micromap_infos = VkOpacityMicromapArray(capacity)
+		infos = VkBuildInfoArray(capacity)
+		ranges = VkRangeInfoArray(capacity)
+		range_pointers = VkRangePointerArray(capacity)
+		geometry_at, triangles_at, vertex_data_at, index_data_at = {}, {}, {}, {}
+		info_at, scratch_data_at, range_at = {}, {}, {}
+
+		for i = 1, capacity do
+			local geometry = geometries[i - 1]
+			local triangles = geometry.geometry.triangles
+			geometry_at[i] = geometry
+			triangles_at[i] = triangles
+			vertex_data_at[i] = triangles.vertexData
+			index_data_at[i] = triangles.indexData
+			info_at[i] = infos[i - 1]
+			scratch_data_at[i] = infos[i - 1].scratchData
+			range_at[i] = ranges[i - 1]
+			range_pointers[i - 1] = ranges + (i - 1)
+		end
+	end
 
 	function accel.BuildBLASes(cmd, jobs, count)
 		if render.GetDevice().ray_query_emulated then
@@ -369,12 +396,7 @@ do
 			)
 
 		if count > capacity then
-			capacity = math.max(count, capacity * 2)
-			geometries = VkGeometryArray(capacity)
-			micromap_infos = VkOpacityMicromapArray(capacity)
-			infos = VkBuildInfoArray(capacity)
-			ranges = VkRangeInfoArray(capacity)
-			range_pointers = VkRangePointerArray(capacity)
+			reserve(count)
 		else
 			ffi.fill(geometries, GEOMETRY_SIZE * count)
 			ffi.fill(micromap_infos, MICROMAP_INFO_SIZE * count)
@@ -382,7 +404,7 @@ do
 			ffi.fill(ranges, RANGE_SIZE * count)
 		end
 
-		local scratch_sizes = {}
+		local position_format = vk.e.VkFormat(POSITION_FIELD.format)
 		local total = 0
 		local largest = 0
 		local compact_this_batch = compaction:Get()
@@ -390,13 +412,13 @@ do
 
 		for i = 1, count do
 			local job = jobs[i]
-			local geometry = geometries[i - 1]
+			local geometry = geometry_at[i]
 			geometry.sType = vk.VkStructureType.VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_KHR
 			geometry.geometryType = VK_GEOMETRY_TYPE_TRIANGLES
-			local triangles = geometry.geometry.triangles
+			local triangles = triangles_at[i]
 			triangles.sType = vk.VkStructureType.VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_TRIANGLES_DATA_KHR
-			triangles.vertexFormat = vk.e.VkFormat(POSITION_FIELD.format)
-			triangles.vertexData.deviceAddress = job.vertex_address + POSITION_FIELD.offset
+			triangles.vertexFormat = position_format
+			vertex_data_at[i].deviceAddress = job.vertex_address + POSITION_FIELD.offset
 			triangles.vertexStride = job.vertex_stride
 			triangles.maxVertex = job.vertex_count - 1
 			triangles.pNext = nil
@@ -418,7 +440,7 @@ do
 
 			if job.index_address ~= 0 then
 				triangles.indexType = job.index_is_32 and VK_INDEX_TYPE_UINT32 or VK_INDEX_TYPE_UINT16
-				triangles.indexData.deviceAddress = job.index_address
+				index_data_at[i].deviceAddress = job.index_address
 			else
 				triangles.indexType = VK_INDEX_TYPE_NONE
 			end
@@ -471,19 +493,19 @@ do
 			scratch_sizes[i] = scratch_size
 			total = total + scratch_size
 			largest = math.max(largest, scratch_size)
-			local info = infos[i - 1]
+			local info = info_at[i]
+			local handle = job.blas.ptr[0]
 			info.sType = 1000150000
 			info.type = 1
 			info.flags = flags
 			info.mode = update and BUILD_MODE_UPDATE or 0
 
-			if update then info.srcAccelerationStructure = job.blas.ptr[0] end
+			if update then info.srcAccelerationStructure = handle end
 
-			info.dstAccelerationStructure = job.blas.ptr[0]
+			info.dstAccelerationStructure = handle
 			info.geometryCount = 1
 			info.pGeometries = geometry
-			ranges[i - 1].primitiveCount = job.triangle_count
-			range_pointers[i - 1] = ranges + (i - 1)
+			range_at[i].primitiveCount = job.triangle_count
 		end
 
 		ensure_scratch(math.max(math.min(SCRATCH_BUDGET, total), largest))
@@ -505,7 +527,7 @@ do
 
 				if used + size > capacity and n > 0 then break end
 
-				infos[first + n].scratchData.deviceAddress = scratch_address + used
+				scratch_data_at[first + n + 1].deviceAddress = scratch_address + used
 				used = used + size
 				n = n + 1
 			end
