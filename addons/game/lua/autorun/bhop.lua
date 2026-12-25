@@ -121,7 +121,7 @@ local function bounce(entity, move, velocity, hit)
 		local other = hit.entity.character_movement
 
 		if other then
-			other:Push(push)
+			other:Shove(push, entity)
 		else
 			local body = hit.entity.rigid_body
 			body:ApplyImpulse(push * body:GetMass(), hit.position)

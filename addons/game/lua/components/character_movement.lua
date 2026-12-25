@@ -168,6 +168,18 @@ local SKID_TURN = 0.5
 local SKID_COS_RUN = -0.3
 local SKID_COS_SPRINT = 0.1
 local SKID_REGRET = 0.5
+-- a character that is shoved brakes with its feet from this speed on and is knocked over from the other one, in m/s
+-- at scale 1
+local SHOVE_SPEED = 1.8
+local SHOVE_KNOCKDOWN = 20
+local SHOVE_LIFT = 2.5
+local SHOVE_BRAKE = 2
+-- on top of that per second, by the speed, so a hard shove does not slide on forever
+local SHOVE_DRAG = 1.5
+-- what comes from below less steep than this keeps a character on its feet
+local SHOVE_RISE = 0.5
+-- how long after something touched it a character that gains speed got it from that, a hit can take more than a tick
+local STRUCK_MEMORY = 0.1
 local SLIDE_SPEED = 0.65
 local SLIDE_MIN = 1.2
 local SLIDE_END = 0.3
@@ -276,6 +288,69 @@ function META:Push(velocity)
 	self.push = self.push and self.push + velocity or velocity:Copy()
 end
 
+-- how a character takes a hit that leaves it with that velocity
+function META:TakeShove(velocity, source)
+	local speed = math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z)
+
+	if
+		speed < SHOVE_SPEED * self.Scale or
+		self.pinned > 0 or
+		self.dead or
+		self.mode ~= "walk" or
+		self.Swimming
+	then
+		return
+	end
+
+	local ragdoll = self.Owner.ragdoll
+
+	if speed >= SHOVE_KNOCKDOWN * self.Scale and ragdoll and ragdoll:CanBeKnockedDown() then
+		ragdoll:Knockdown(
+			Vec3(velocity.x, math.max(velocity.y, SHOVE_LIFT * self.Scale), velocity.z),
+			source
+		)
+	elseif self.was_grounded then
+		self.slide = nil
+		self.step = nil
+		self.skid = {x = velocity.x / speed, z = velocity.z / speed, shoved = true}
+	end
+end
+
+-- a push by something that ran into the character
+function META:Shove(velocity, source)
+	if self.pinned > 0 then return end
+
+	velocity = velocity:Copy()
+
+	if
+		self.was_grounded and
+		velocity.y < SHOVE_RISE * math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z)
+	then
+		velocity.y = 0
+	end
+
+	self:Push(velocity)
+	self.shoved_by = source
+end
+
+function META:OnCollisionEnter(other)
+	local body = other.rigid_body
+	local part = other.ragdoll_part
+
+	if
+		network.HasAuthority() and
+		body and
+		body:IsDynamic() and
+		not (
+			part and
+			part.Character == self.Owner
+		)
+	then
+		self.struck_by = other
+		self.struck_time = STRUCK_MEMORY
+	end
+end
+
 function META:Hang(duration)
 	if duration >= self.hang then
 		self.hang = duration
@@ -367,6 +442,8 @@ function META:Reset(mode)
 	self.step_rest = 0
 	self.skid = nil
 	self.slide = nil
+	self.struck_by = nil
+	self.shoved_by = nil
 	self.Swimming = false
 	self.ground_x = nil
 	self.ground_z = nil
@@ -634,9 +711,12 @@ function META:UpdateSkid(x, z, move, wish_speed)
 		local along = x * skid.x + z * skid.z
 
 		if
-			wish_speed <= 0 or
 			along < reference * SKID_END or
-			move.x * skid.x + move.z * skid.z > SKID_REGRET
+			not skid.shoved and
+			(
+				wish_speed <= 0 or
+				move.x * skid.x + move.z * skid.z > SKID_REGRET
+			)
 		then
 			self.skid = nil
 		end
@@ -1312,6 +1392,25 @@ do
 				if self.previous_driven then lost_x, lost_z = 0, 0 end
 
 				impact = math.sqrt(lost_x * lost_x + lost_y * lost_y + lost_z * lost_z)
+
+				if self.struck_by and not self.previous_driven then
+					local gained_x, gained_z = x - previous.x, z - previous.z
+					local gained = math.sqrt(gained_x * gained_x + gained_z * gained_z)
+
+					-- one that ran into something loses speed and is not shoved, only what drives it along counts
+					if
+						gained >= SHOVE_SPEED * self.Scale and
+						x * gained_x + z * gained_z >= SHOVE_SPEED * self.Scale * gained
+					then
+						self:TakeShove(Vec3(x, y, z), self.struck_by)
+					end
+				end
+			end
+
+			if self.struck_by then
+				self.struck_time = self.struck_time - dt
+
+				if self.struck_time <= 0 then self.struck_by = nil end
 			end
 
 			-- a drive sets whatever speed gets the body there in a tick. One that was cut short would throw it with that
@@ -1579,7 +1678,13 @@ do
 				if speed <= self.RollSpeed * SLIDE_END then self.slide = nil end
 			elseif skid then
 				local along = x * skid.x + z * skid.z
-				local brake = math.min(self.RollSpeed * SKID_BRAKE * dt, along)
+				local brake = self.RollSpeed * SKID_BRAKE
+
+				if skid.shoved then
+					brake = self.RollSpeed * SHOVE_BRAKE + along * SHOVE_DRAG
+				end
+
+				brake = math.min(brake * dt, along)
 				x, z = x - skid.x * brake, z - skid.z * brake
 				-- the feet give nothing against the slide, only to its side
 				local into = move.x * skid.x + move.z * skid.z
@@ -1662,6 +1767,11 @@ do
 				local push = self.push
 				self.push = nil
 				x, y, z = x + push.x, y + push.y, z + push.z
+
+				if self.shoved_by then
+					self:TakeShove(Vec3(x, y, z), self.shoved_by)
+					self.shoved_by = nil
+				end
 
 				if y > 0 then
 					self.jumping = true
