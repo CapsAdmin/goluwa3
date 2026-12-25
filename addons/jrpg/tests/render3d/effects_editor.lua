@@ -1,6 +1,5 @@
 local T = import("test/environment.lua")
 local data_schema = import("lua/data_schema.lua")
-local data_history = import("lua/data_history.lua")
 local Color = import("goluwa/structs/color.lua")
 
 T.Test3D("the effects editor loads, edits, undoes and checks every effect definition", function()

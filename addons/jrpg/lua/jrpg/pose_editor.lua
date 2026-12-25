@@ -9,9 +9,6 @@ local MenuItem = import("goluwa/render2d/ui/elements/context_menu_item.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local View = import("goluwa/render3d/core/view.lua")
 local vfs = import("goluwa/vfs.lua")
-local input = import("goluwa/input.lua")
-local system = import("goluwa/system.lua")
-local objects = import("goluwa/objects/objects.lua")
 local view_camera = import("lua/view_camera.lua")
 local actors = import("lua/actors.lua")
 local keyframes = import("lua/keyframes.lua")
@@ -20,13 +17,14 @@ local movesets = import("lua/movesets.lua")
 local move_edit = import("lua/jrpg/move_edit.lua")
 local move_editor = import("lua/jrpg/move_editor.lua")
 local move_stage = import("lua/jrpg/move_stage.lua")
-local data_history = import("lua/data_history.lua")
+local editor_document = import("lua/editor_document.lua")
+local document_editor = import("lua/document_editor.lua")
+local name_prompt = import("lua/name_prompt.lua")
 local gizmo = import("lua/gizmo.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local pose_editor = {}
 local LEFT_WIDTH = 400
-local LIST_HEIGHT = 230
 local HOLD = "pose_editor_hold"
 local SHARED_PATH = "lua/jrpg/movesets/poses.lua"
 local CAMERAS = {three = {2.2, 1.5, 3.2}, side = {1, 1.5, 5}, front = {4, 1.5, 0.6}}
@@ -98,14 +96,15 @@ end
 
 function pose_editor.GetPose(session)
 	local source, name = session.Source, session.PoseName
-	return source and name and session.Data.Poses[source][name]
+	local poses = source and session.Data.Poses[source]
+	return poses and name and poses[name]
 end
 
 function pose_editor.IsDirty(session, source)
-	return not table.equal(session.Data.Poses[source], session.Baseline[source])
+	return not table.equal(session.Data.Poses[source], session.Document.Saved.Poses[source])
 end
 
-function pose_editor.LoadSources(session)
+local function read_poses()
 	local data = {Poses = {}}
 	data.Poses.shared = assert(loadfile(vfs.GetAbsolutePath(SHARED_PATH)))()
 
@@ -115,9 +114,24 @@ function pose_editor.LoadSources(session)
 		if poses then data.Poses[set_name] = poses end
 	end
 
-	session.Data = data
-	session.Baseline = table.copy(data.Poses)
-	session.History = data_history.New(data)
+	return data
+end
+
+-- the document of an earlier session goes on when the files are still the ones it knows
+function pose_editor.LoadSources(session, previous)
+	local saved = read_poses()
+	local document = previous and previous:IsSavedAs(saved) and previous or editor_document.New(saved, saved)
+	session.Document = document
+	session.Data = document.Data
+
+	document.OnRestore = function(data)
+		session.Data = data
+
+		if not pose_editor.GetPose(session) then session.PoseName = nil end
+
+		session.SelectId = session.SelectId + 1
+		pose_editor.Apply(session)
+	end
 end
 
 function pose_editor.GetAttackerPosition(session)
@@ -190,23 +204,11 @@ function pose_editor.Apply(session)
 end
 
 function pose_editor.Commit(session, force)
-	session.History:Commit(session.Data, system.GetElapsedTime(), force or session.ForceCommit)
-	session.ForceCommit = false
+	session.Document:Commit(force)
 end
 
 function pose_editor.StepHistory(session, redo)
-	local data = redo and session.History:DoRedo() or session.History:DoUndo()
-
-	if not data then return end
-
-	session.Data = data
-
-	if not (session.Source and session.Data.Poses[session.Source] and session.Data.Poses[session.Source][session.PoseName]) then
-		session.PoseName = nil
-	end
-
-	session.SelectId = session.SelectId + 1
-	pose_editor.Apply(session)
+	session.Document:Step(redo)
 end
 
 function pose_editor.Select(session, source, name)
@@ -249,16 +251,19 @@ function pose_editor.Delete(session)
 	return true
 end
 
+-- can be undone
 function pose_editor.Reload(session)
 	local source, name = session.Source, session.PoseName
-	pose_editor.LoadSources(session)
+	local saved = read_poses()
+	session.Document:SetSaved(saved)
+	session.Data = saved
+	session.Document:Adopt(saved, "revert to file")
 
 	if not (source and session.Data.Poses[source] and session.Data.Poses[source][name]) then
 		source = "shared"
 		name = pose_editor.GetPoseNames(session, source)[1]
 	end
 
-	session.NameDraft = nil
 	pose_editor.Select(session, source, name)
 end
 
@@ -287,12 +292,13 @@ function pose_editor.AddPose(session, name)
 
 	local source = session.Source or "shared"
 	session.Data.Poses[source][name] = pose
-	session.NameDraft = nil
 	pose_editor.Select(session, source, name)
 	return true
 end
 
 function pose_editor.Save(session)
+	pose_editor.Commit(session)
+
 	for _, source in ipairs(pose_editor.GetSources(session)) do
 		if pose_editor.IsDirty(session, source) then
 			local poses = session.Data.Poses[source]
@@ -308,10 +314,10 @@ function pose_editor.Save(session)
 				movesets.Update(source, data)
 				movesets.Save(source)
 			end
-
-			session.Baseline[source] = table.copy(poses)
 		end
 	end
+
+	session.Document:MarkSaved()
 
 	for set_name, set in pairs(movesets.Source) do
 		movesets.Update(set_name, table.copy(set))
@@ -416,7 +422,8 @@ function pose_editor.CreateSession()
 	session.View:Activate()
 	session.Fly = view_camera.Start(session.View, 6)
 	session.Changed = ||->nil
-	pose_editor.LoadSources(session)
+	pose_editor.LoadSources(session, pose_editor.Document)
+	pose_editor.Document = session.Document
 	pose_editor.SpawnAttacker(session)
 	pose_editor.Current = session
 	return session
@@ -465,28 +472,34 @@ function pose_editor.BuildMenu(session, h)
 			Text = "FILE",
 			Items = ||-> {
 				MenuItem{
+					Text = "save",
+					Icon = "save",
+					Tooltip = "ctrl+s",
+					OnClick = h.save,
+				},
+				MenuItem{
 					Text = "new pose",
 					Icon = "file",
 					OnClick = ||-> do
-						session.NameDraft = ""
-						h.refresh()
+						name_prompt{
+							Title = "NEW POSE IN " .. (session.Source or "shared"):upper(),
+							Validate = |name|-> do
+								if not pose_editor.IsNameFree(session, name) then
+									return "not a valid name or it is taken"
+								end
+							end,
+							OnSubmit = |name|-> do
+								if pose_editor.AddPose(session, name) then h.changed(true) end
+							end,
+						}
 					end,
 				},
 				MenuItem{
-					Text = "reload from file",
-					Icon = "folder_open",
+					Text = "revert to file",
+					Icon = "file",
+					Disabled = not session.Document:IsDirty(),
 					OnClick = ||-> do
 						pose_editor.Reload(session)
-						session.Status = "reloaded from file"
-						h.refresh()
-					end,
-				},
-				MenuItem{
-					Text = "save",
-					Icon = "save",
-					OnClick = ||-> do
-						local ok, err = pcall(pose_editor.Save, session)
-						session.Status = ok and "saved" or tostring(err):gsub("^.-:%d+: ", "")
 						h.refresh()
 					end,
 				},
@@ -495,25 +508,9 @@ function pose_editor.BuildMenu(session, h)
 		},
 		{
 			Text = "EDIT",
-			Items = ||-> {
-				MenuItem{
-					Text = "undo",
-					Icon = "undo",
-					Tooltip = "ctrl+z",
-					OnClick = ||-> do
-						pose_editor.StepHistory(session, false)
-						h.refresh()
-					end,
-				},
-				MenuItem{
-					Text = "redo",
-					Icon = "redo",
-					Tooltip = "ctrl+y",
-					OnClick = ||-> do
-						pose_editor.StepHistory(session, true)
-						h.refresh()
-					end,
-				},
+			Items = ||-> do
+				local items = document_editor.HistoryItems(session, h)
+				for _, item in ipairs{
 				MenuItem{
 					Text = "duplicate pose",
 					Icon = "copy",
@@ -530,7 +527,12 @@ function pose_editor.BuildMenu(session, h)
 						if pose_editor.Delete(session) then h.changed(true) end
 					end,
 				},
-			},
+				} do
+					items[#items + 1] = item
+				end
+
+				return items
+			end,
 		},
 		{
 			Text = "VIEW",
@@ -645,15 +647,15 @@ function pose_editor.GetNodes(session)
 	local nodes = {}
 
 	for _, source in ipairs(pose_editor.GetSources(session)) do
-		local dirty = pose_editor.IsDirty(session, source)
+		local saved = session.Document.Saved.Poses[source] or {}
 
 		for _, name in ipairs(pose_editor.GetPoseNames(session, source)) do
 			nodes[#nodes + 1] = {
 				Key = source .. "/" .. name,
-				Text = name,
+				Text = table.equal(session.Data.Poses[source][name], saved[name] or {}) and name or name .. " *",
 				Source = source,
 				Name = name,
-				Icon = dirty and "save" or "file",
+				Icon = false,
 				Uses = tostring(pose_editor.CountUses(session, name)),
 			}
 		end
@@ -685,9 +687,16 @@ local PoseEditor = react.Component(
 				end
 
 				function h.changed(force)
+					session.Status = ""
 					pose_editor.Apply(session)
 					pose_editor.Commit(session, force)
 					set_version(|value|->value + 1)
+				end
+
+				function h.save()
+					local ok, err = pcall(pose_editor.Save, session)
+					session.Status = ok and "saved" or document_editor.ErrorText(err)
+					h.refresh()
 				end
 
 				function h.close()
@@ -701,129 +710,50 @@ local PoseEditor = react.Component(
 		session.Changed = h.changed
 		local menu = react.UseMemo(||->pose_editor.BuildMenu(session, h), {})
 		react.UseEvent("Update", |dt|->pose_editor.Step(session, math.min(dt, 0.1)))
-		react.UseEvent(
-			"KeyInput",
-			|key, press|-> do
-				local focused = objects:GetFocusedObject()
-
-				if focused and focused:IsValid() and tostring(focused.Type):find("text") then return end
-
-				if press and input.IsControlDown() and (key == "z" or key == "y") then
-					pose_editor.StepHistory(session, key == "y" or input.IsShiftDown())
-					h.refresh()
-					return true
-				end
-			end
-		)
+		document_editor.UseShortcuts(session, h, {})
 		local items = react.UseMemo(
 			||->pose_editor.BuildItems(session, h.changed),
 			{session.SelectId, session.Source, session.PoseName}
 		)
 		local nodes = pose_editor.GetNodes(session)
-		local screen = Panel.World.transform:GetSize()
-		return ui.Window{
+		return document_editor.Window{
 			Title = "POSE EDITOR",
 			Name = "pose editor",
-			RequestMouse = true,
-			Size = Vec2(LEFT_WIDTH, screen.y),
-			Position = Vec2(0, 0),
-			Padding = Rect(),
-			Minimizable = false,
-			Maximizable = false,
-			layout = {FitHeight = false, FitWidth = false},
-			OnClose = props.OnClose,
-		}{
-			ui.MenuBar{MenuKey = "PoseEditorMenuBarContextMenu", Items = menu, layout = {GrowWidth = 1}},
-			ui.TreeTable{
-				Mode = "list",
-				AlternateRows = false,
-				Items = nodes,
+			Width = LEFT_WIDTH,
+			Dirty = session.Document:IsDirty(),
+			Menu = menu,
+			Session = session,
+			H = h,
+			Children = document_editor.Browser{
+				Editor = pose_editor,
+				Width = LEFT_WIDTH,
+				Nodes = nodes,
 				Columns = COLUMNS,
 				SelectedKey = session.Source and session.PoseName and session.Source .. "/" .. session.PoseName or nil,
 				OnSelect = |node|-> do
-					if node and node.Name then
-						pose_editor.Select(session, node.Source, node.Name)
-						h.refresh()
-					end
+					pose_editor.Select(session, node.Source, node.Name)
+					h.refresh()
 				end,
-				layout = {GrowWidth = 1, GrowHeight = 0, MinSize = Vec2(0, LIST_HEIGHT), MaxSize = Vec2(0, LIST_HEIGHT)},
-			},
-			session.NameDraft ~= nil and
-			ui.Row{layout = {GrowWidth = 1, ChildGap = 6, AlignmentY = "center", Padding = Rect(8, 6, 8, 6)}}{
-				ui.TextEdit{
-					Key = "new pose name",
-					Hint = string.format("name of the new pose in %s", session.Source or "shared"),
-					Text = session.NameDraft,
-					Size = Vec2(0, 28),
-					MinSize = Vec2(100, 28),
-					MaxSize = Vec2(0, 28),
-					Wrap = false,
-					ScrollX = false,
-					ScrollY = false,
-					OnTextChanged = |_, text|-> do
-						session.NameDraft = text
-						h.refresh()
-					end,
-					layout = {GrowWidth = 1},
-				},
-				ui.Button{
-					Key = "create pose",
-					Text = "Create",
-					Mode = "outline",
-					Disabled = not pose_editor.IsNameFree(session, session.NameDraft),
-					OnClick = ||-> do
-						if pose_editor.AddPose(session, session.NameDraft) then h.changed(true) end
-					end,
-				},
-				ui.Button{
-					Key = "cancel pose",
-					Text = "Cancel",
-					Mode = "outline",
-					OnClick = ||-> do
-						session.NameDraft = nil
-						h.refresh()
-					end,
-				},
-			} or
-			false,
-			ui.Text{
-				Text = pose_editor.GetPose(session) and
-					string.format(
-						"%s / %s   used by %d   base: %s",
-						session.Source,
-						session.PoseName,
-						pose_editor.CountUses(session, session.PoseName),
-						session.Base == "game" and "game default" or session.Base
-					) or
-					"no pose selected",
-				Color = "text_disabled",
-				IgnoreMouseInput = true,
-				layout = {GrowWidth = 1, Padding = Rect(8, 6, 8, 6)},
-			},
-			ui.ScrollablePanel{ScrollX = false, ScrollY = true, Padding = "none", layout = {GrowWidth = 1, GrowHeight = 1}}{
-				ui.Panel{
-					Name = "PoseEditorFrame",
-					transform = true,
-					layout = {
-						GrowWidth = 1,
-						FitHeight = true,
-						FitWidth = false,
-						MinSize = Vec2(LEFT_WIDTH - 24, 0),
-						Padding = Rect(2, 2, 2, 2),
-					},
+				Items = items,
+				Between = ui.Column{
+					layout = {GrowWidth = 1, FitHeight = true, AlignmentX = "stretch", ChildGap = 4, Padding = Rect(8, 6, 8, 6)},
 				}{
-					ui.PropertyEditor{
-						Items = items,
-						layout = {GrowWidth = 1, GrowHeight = 1, FitWidth = false, MinSize = Vec2(LEFT_WIDTH - 28, 0)},
+					ui.Text{
+						Text = pose_editor.GetPose(session) and
+							string.format(
+								"%s / %s   used by %d   base: %s",
+								session.Source,
+								session.PoseName,
+								pose_editor.CountUses(session, session.PoseName),
+								session.Base == "game" and "game default" or session.Base
+							) or
+							"no pose selected",
+						Color = "text_disabled",
+						IgnoreMouseInput = true,
+						layout = {GrowWidth = 1},
 					},
+					document_editor.Status(session),
 				},
-			},
-			ui.Text{
-				Text = session.Status,
-				Color = "negative",
-				Font = "body XS",
-				IgnoreMouseInput = true,
-				layout = {GrowWidth = 1},
 			},
 		}
 	end

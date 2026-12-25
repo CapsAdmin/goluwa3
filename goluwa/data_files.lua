@@ -46,6 +46,11 @@ function META:Read(name)
 	return assert(loadfile(vfs.GetAbsolutePath(self:GetPath(name))))()
 end
 
+-- nil when it has no file
+function META:TryRead(name)
+	if vfs.IsFile(self:GetPath(name)) then return self:Read(name) end
+end
+
 function META:Remember(name, data)
 	self.Source[name] = table.copy(data)
 end

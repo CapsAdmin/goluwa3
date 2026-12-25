@@ -15,7 +15,7 @@ The `Effects editor` desktop program (`addons/jrpg/lua/jrpg/effects_editor.lua`,
 - An effect file can carry a `Preview` block the editor applies when it is opened (stage, view, exposure, `Params`, a `Drive` from `effects_drive.lua` that sweeps a point or swings a blade); the runtime ignores it.
 - Rows are built from the data (`addons/game/lua/data_items.lua`), refined by a schema per category (`addons/jrpg/lua/jrpg/effects_schema.lua`, shape and `data_schema.Check` for dangling references in `addons/game/lua/data_schema.lua`): ranges, enums, `Ref` dropdowns to other categories, list display modes, groups and defaults. Lists are `list` property nodes, see [ui.md](ui.md).
 - Structural changes rebuild the rows; a value edit never does, or a drag in a number field would be cut off.
-- History is `addons/game/lua/data_history.lua` (snapshots, quick successive edits coalesce).
+- Window, list, keys, saving and undo are the shared ones, see [ui.md](ui.md) "Editors of data files". The document of an effect is kept while the engine runs, so switching or closing loses neither its undo nor unsaved changes, unless what is registered was changed by something else.
 - Clips get a timeline (`addons/jrpg/lua/jrpg/clip_edit.lua`). Expression tracks have no keys.
 - The view flies with `addons/editor/lua/view_camera.lua` (shared with the move editor).
 - Reload of the code behind a script goes through `--hot-reload`.
@@ -43,4 +43,4 @@ The editor's `source particles` category opens a system as an editable gpu emitt
 
 ## Tests
 
-`addons/jrpg/tests/render3d/effects_editor.lua`, `addons/game/tests/emitters.lua`, `pcf.lua`, `particle_shader_library.lua`, `data_items.lua`, `data_schema.lua`, `data_history.lua`, and `addons/jrpg/tests/entities/clip_edit.lua`.
+`addons/jrpg/tests/render3d/effects_editor.lua`, `addons/game/tests/emitters.lua`, `pcf.lua`, `particle_shader_library.lua`, `data_items.lua`, `data_schema.lua`, `addons/editor/tests/editor_document.lua`, and `addons/jrpg/tests/entities/clip_edit.lua`.

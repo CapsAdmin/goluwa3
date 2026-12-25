@@ -22,7 +22,9 @@ local Canvas = import("lua/editor_kit.lua").Canvas
 local view_camera = import("lua/view_camera.lua")
 local data_items = import("lua/data_items.lua")
 local data_schema = import("lua/data_schema.lua")
-local data_history = import("lua/data_history.lua")
+local editor_document = import("lua/editor_document.lua")
+local document_editor = import("lua/document_editor.lua")
+local name_prompt = import("lua/name_prompt.lua")
 local Gizmo = import("lua/gizmo.lua")
 local npcs = import("lua/npcs.lua")
 local sounds = import("lua/sounds.lua")
@@ -45,6 +47,9 @@ local UP = Vec3(0, 1, 0)
 local GIZMO_MODES = {"move", "rotate", "combined"}
 local RESTART_DELAY = 0.25
 local PREVIEW_WIDTH = 420
+local CATEGORY_WIDTH = 150
+local LIST_COLUMNS = {{Key = "Text", Text = "", Grow = true, MinWidth = 100}}
+effects_editor.Documents = {}
 effects_editor.LastCategory = "damage types"
 effects_editor.LastName = "fire"
 effects_editor.OverlayPreviewShape = "sphere"
@@ -90,7 +95,7 @@ effects_editor.Categories = {
 			damage_types.Update(name, data)
 			effects.ResetType(name)
 		end,
-		Reload = damage_types.Reload,
+		ReadFile = |name|->damage_types.Files:TryRead(name),
 		Save = damage_types.Save,
 		Play = |stage, name|-> do
 			effects.ShowImpact(stage.Chest, stage.Normal, name, 1.2, false, stage.Normal, 40)
@@ -103,7 +108,7 @@ effects_editor.Categories = {
 		GetSource = |name|->status_effects.Files.Source[name],
 		GetSchema = effects_schema.WithShaderParams,
 		Update = status_effects.Update,
-		Reload = status_effects.Reload,
+		ReadFile = |name|->status_effects.Files:TryRead(name),
 		Save = status_effects.Save,
 		Play = |stage, name|-> do
 			status_effects.Set(stage.Target, name, 0.8)
@@ -119,7 +124,7 @@ effects_editor.Categories = {
 		GetNames = ||->effects.ClipNames,
 		GetSource = |name|->effects.ClipFiles.Source[name],
 		Update = effects.UpdateClip,
-		Reload = effects.ReloadClip,
+		ReadFile = |name|->effects.ClipFiles:TryRead(name),
 		Save = effects.SaveClip,
 		Play = |stage, name, session|-> do
 			local preview = session.Data.Preview
@@ -154,9 +159,10 @@ effects_editor.Categories = {
 		GetNames = ||->surface_overlays.GetKindNames(),
 		GetSource = |name|->surface_overlays.Files.Source[name],
 		Update = surface_overlays.UpdateKind,
-		Reload = surface_overlays.ReloadKind,
+		ReadFile = |name|->surface_overlays.Files:TryRead(name),
 		Save = surface_overlays.SaveKind,
-		Duplicate = |name|->surface_overlays.CreateKind(surface_overlays.GetNewName(name), name),
+		Duplicate = surface_overlays.CreateKind,
+		GetNewName = surface_overlays.GetNewName,
 		Lasting = true,
 		Play = |stage, name, session|-> do
 			local handles = effects.PlayOverlay(stage.Target, name, {Duration = 0})
@@ -177,9 +183,10 @@ effects_editor.Categories = {
 		GetNames = ||->vfx.GetFileNames(),
 		GetSource = |name|->vfx.Files.Source[name],
 		Update = vfx.UpdateFile,
-		Reload = vfx.ReloadFile,
+		ReadFile = |name|->vfx.Files:TryRead(name),
 		Save = vfx.SaveFile,
-		Duplicate = |name|->vfx.CreateFile(vfx.GetNewFileName(name), name),
+		Duplicate = vfx.CreateFile,
+		GetNewName = vfx.GetNewFileName,
 	},
 	["particle shaders"] = {
 		Schema = effects_schema.Schemas["particle shaders"],
@@ -187,9 +194,10 @@ effects_editor.Categories = {
 		GetNames = ||->particle_shader_library.Names,
 		GetSource = |name|->particle_shader_library.Files.Source[name],
 		Update = particle_shader_library.Update,
-		Reload = particle_shader_library.Reload,
+		ReadFile = |name|->particle_shader_library.Files:TryRead(name),
 		Save = particle_shader_library.Save,
-		Duplicate = |name|->particle_shader_library.Create(particle_shader_library.GetNewName(name), name),
+		Duplicate = particle_shader_library.Create,
+		GetNewName = particle_shader_library.GetNewName,
 		Play = |stage, name, session|-> do
 			local emitter = effects.PlayParticleShader(stage.Chest, name, session.Data.Preview)
 
@@ -206,9 +214,10 @@ effects_editor.Categories = {
 		GetNames = ||->emitters.Names,
 		GetSource = |name|->emitters.Files.Source[name],
 		Update = emitters.Update,
-		Reload = emitters.Reload,
+		ReadFile = |name|->emitters.Files:TryRead(name),
 		Save = emitters.Save,
-		Duplicate = |name|->emitters.Create(emitters.GetNewName(name), name),
+		Duplicate = emitters.Create,
+		GetNewName = emitters.GetNewName,
 		Play = |stage, name, session|-> do
 			effects_stage.PlayEmitter(
 				stage,
@@ -242,11 +251,9 @@ effects_editor.Categories = {
 			emitters.Files:Remember(key, data)
 			emitter_data.Set(key, data)
 		end,
-		Reload = |name|-> do
-			local key = "source " .. name
-			local data = pcf.Convert(pcf.GetSystem(name))
-			emitters.Files:Remember(key, data)
-			emitter_data.Set(key, data)
+		ReadFile = |name|-> do
+			local system = pcf.GetSystem(name)
+			return system and (pcf.Convert(system)) or {MaxParticles = 1}
 		end,
 		Save = |name|-> do
 			local saved = name:lower():gsub("[^%w]+", "_")
@@ -261,7 +268,7 @@ effects_editor.Categories = {
 		GetNames = ||->{"grenade_puffs"},
 		GetSource = ||->grenade_effects.PuffFiles.Source.grenade_puffs,
 		Update = |name, data|->grenade_effects.UpdatePuffs(data),
-		Reload = grenade_effects.ReloadPuffs,
+		ReadFile = |name|->grenade_effects.PuffFiles:TryRead(name),
 		Save = grenade_effects.SavePuffs,
 		Play = |stage|-> do
 			grenade_effects.Explode(stage.Ground, UP, 3)
@@ -302,11 +309,14 @@ function effects_editor.GetSourceParticle(name)
 
 	if not system then return {MaxParticles = 1} end
 
-	local data = pcf.Convert(system)
 	local key = "source " .. name
+
+	if emitters.Files.Source[key] then return emitters.Files.Source[key] end
+
+	local data = pcf.Convert(system)
 	emitters.Files:Remember(key, data)
 	emitter_data.Set(key, data)
-	return data
+	return emitters.Files.Source[key]
 end
 
 function effects_editor.MountSourceContent()
@@ -412,15 +422,74 @@ function effects_editor.Prepare(category_name)
 	if category.Prepare then category.Prepare() end
 end
 
+local function get_key(category_name, name)
+	return category_name .. "/" .. name
+end
+
+local function read_file(category_name, name)
+	local category = effects_editor.Categories[category_name]
+	local ok, data = pcall(category.ReadFile or category.GetSource, name)
+
+	if not ok or not data then return end
+
+	data = table.copy(data)
+	data_items.StripDefaults(data, category.Schema)
+	return data
+end
+
+function effects_editor.GetDocument(category_name, name)
+	local category = effects_editor.Categories[category_name]
+	local source = category.GetSource(name)
+	return editor_document.Open(
+		effects_editor.Documents,
+		get_key(category_name, name),
+		source,
+		||-> do
+			local data = table.copy(source)
+			data_items.StripDefaults(data, category.Schema)
+			return editor_document.New(data, read_file(category_name, name))
+		end
+	)
+end
+
+function effects_editor.IsDirty(category_name, name)
+	local document = effects_editor.Documents[get_key(category_name, name)]
+	return document ~= nil and document:IsDirty()
+end
+
+-- {{Category, Name}, ...} of everything that was changed and not saved
+function effects_editor.GetDirty()
+	local dirty = {}
+
+	for _, category_name in ipairs(effects_editor.CategoryNames) do
+		for _, name in ipairs(effects_editor.Categories[category_name].GetNames()) do
+			if effects_editor.IsDirty(category_name, name) then
+				dirty[#dirty + 1] = {Category = category_name, Name = name}
+			end
+		end
+	end
+
+	return dirty
+end
+
 function effects_editor.Load(session, category_name, name)
 	local category = effects_editor.Categories[category_name]
 	session.Category = category_name
 	session.Name = name or category.GetNames()[1]
 	session.Trail = {}
-	session.Data = table.copy(category.GetSource(session.Name))
-	data_items.StripDefaults(session.Data, category.Schema)
+	local document = effects_editor.GetDocument(category_name, session.Name)
+	session.Document = document
+	session.Data = document.Data
+
+	document.OnRestore = function(data)
+		session.Data = data
+		session.Selection = nil
+		session.LoadId = session.LoadId + 1
+
+		if effects_editor.Apply(session) then effects_editor.QueueRestart(session) end
+	end
+
 	session.Inputs = {}
-	session.History = data_history.New(session.Data)
 	session.Status = ""
 	session.Notes = category.GetNotes and category.GetNotes(session.Name) or ""
 	session.Selection = nil
@@ -478,27 +547,117 @@ function effects_editor.Apply(session)
 
 	data_items.StripDefaults(session.Data, category.Schema)
 	local ok, err = pcall(category.Update, session.Name, table.copy(session.Data))
-	session.Status = ok and "" or tostring(err):gsub("^.-:%d+: ", "")
+	session.Document.Applied = category.GetSource(session.Name)
+	session.Status = ok and "" or document_editor.ErrorText(err)
 	session.Problems = effects_editor.GetProblems(session)
 	return ok
 end
 
 function effects_editor.Commit(session, force)
-	session.History:Commit(session.Data, system.GetElapsedTime(), force)
+	data_items.StripDefaults(session.Data, effects_editor.Categories[session.Category].Schema)
+	session.Document:Commit(force)
 
 	if effects_editor.Apply(session) then effects_editor.QueueRestart(session) end
 end
 
 function effects_editor.Step(session, redo)
-	local data = redo and session.History:DoRedo() or session.History:DoUndo()
+	session.Document:Step(redo)
+end
 
-	if not data then return end
+function effects_editor.Save(session)
+	local category = effects_editor.Categories[session.Category]
 
-	session.Data = data
+	if not category.Save or not effects_editor.Apply(session) then return false end
+
+	session.Document:Commit()
+	local ok, result = pcall(category.Save, session.Name)
+
+	if not ok then
+		session.Status = document_editor.ErrorText(result)
+		return false
+	end
+
+	session.Document:MarkSaved()
+	session.Status = "saved " .. result
+	return true
+end
+
+function effects_editor.SaveAll(session)
+	local count, failed = 0, {}
+
+	for _, entry in ipairs(effects_editor.GetDirty()) do
+		local category = effects_editor.Categories[entry.Category]
+		local document = effects_editor.Documents[get_key(entry.Category, entry.Name)]
+		local ok = pcall(category.Update, entry.Name, table.copy(document.Data))
+		document.Applied = category.GetSource(entry.Name)
+
+		if ok and pcall(category.Save, entry.Name) then
+			document:Commit()
+			document:MarkSaved()
+			count = count + 1
+		else
+			failed[#failed + 1] = entry.Name
+		end
+	end
+
+	session.Status = failed[1] and
+		"has errors and was not saved: " .. table.concat(failed, ", ") or
+		"saved " .. count .. (count == 1 and " file" or " files")
+	return not failed[1]
+end
+
+function effects_editor.CanRevert(session)
+	return session.Document.Saved ~= nil and session.Document:IsDirty()
+end
+
+-- can be undone
+function effects_editor.Revert(session)
+	local saved = read_file(session.Category, session.Name)
+
+	if not saved then return false end
+
+	session.Document:SetSaved(saved)
+	session.Data = saved
+	session.Document:Adopt(saved, "revert to file")
 	session.Selection = nil
 	session.LoadId = session.LoadId + 1
 
 	if effects_editor.Apply(session) then effects_editor.QueueRestart(session) end
+
+	return true
+end
+
+function effects_editor.Duplicate(session, name)
+	local category = effects_editor.Categories[session.Category]
+	category.Duplicate(name, session.Name)
+	effects_editor.Load(session, session.Category, name)
+end
+
+function effects_editor.GetNameError(category_name, name)
+	if not name:find("^[%a_][%w_]*$") then
+		return "only letters, digits and underscores"
+	end
+
+	if table.has_value(effects_editor.Categories[category_name].GetNames(), name) then
+		return "there is one with this name already"
+	end
+end
+
+function effects_editor.GetNodes(category_name, filter)
+	local nodes = {}
+	filter = filter:lower()
+
+	for _, name in ipairs(effects_editor.Categories[category_name].GetNames()) do
+		if name:lower():find(filter, 1, true) then
+			nodes[#nodes + 1] = {
+				Key = name,
+				Text = effects_editor.IsDirty(category_name, name) and name .. " *" or name,
+				Icon = false,
+			}
+		end
+	end
+
+	return nodes
 end
 
 function effects_editor.Stop(session)
@@ -519,7 +678,10 @@ function effects_editor.Play(session)
 
 	effects_editor.Stop(session)
 	local ok, result = pcall(category.Play, session.Stage, session.Name, session)
-	session.Status = ok and "" or tostring(result)
+
+	-- a loop leaves what saving or the last edit said
+	if not ok then session.Status = tostring(result) end
+
 	session.Stopper = ok and type(result) == "function" and result or nil
 	session.PlayStart = not category.Lasting and system.GetElapsedTime() or nil
 end
@@ -864,22 +1026,6 @@ function effects_editor.BuildTestInputs(session)
 	return items
 end
 
-local function choice_items(list, current, on_pick)
-	return ||-> do
-		local items = {}
-
-		for _, value in ipairs(list) do
-			items[#items + 1] = MenuItem{
-				Text = value,
-				Icon = value == current and "check" or nil,
-				OnClick = ||->on_pick(value),
-			}
-		end
-
-		return items
-	end
-end
-
 function effects_editor.BuildMenu(session, h)
 	return {
 		{
@@ -888,13 +1034,16 @@ function effects_editor.BuildMenu(session, h)
 				MenuItem{
 					Text = "save",
 					Icon = "save",
+					Tooltip = "ctrl+s",
+					Disabled = not effects_editor.Categories[session.Category].Save,
+					OnClick = h.save,
+				},
+				MenuItem{
+					Text = "save all (" .. #effects_editor.GetDirty() .. ")",
+					Icon = "save",
+					Disabled = not effects_editor.GetDirty()[1],
 					OnClick = ||-> do
-						local category = effects_editor.Categories[session.Category]
-
-						if category.Save and effects_editor.Apply(session) then
-							session.Status = "saved " .. category.Save(session.Name)
-						end
-
+						effects_editor.SaveAll(session)
 						h.refresh()
 					end,
 				},
@@ -903,24 +1052,26 @@ function effects_editor.BuildMenu(session, h)
 					Icon = "copy",
 					Disabled = not effects_editor.Categories[session.Category].Duplicate,
 					OnClick = ||-> do
-						local category = effects_editor.Categories[session.Category]
-						effects_editor.Load(session, session.Category, category.Duplicate(session.Name))
-						effects_editor.ApplyPreview(session)
-						effects_editor.StartPreview(session)
-						h.refresh()
+						local category_name = session.Category
+						name_prompt{
+							Title = "DUPLICATE " .. session.Name,
+							Text = effects_editor.Categories[category_name].GetNewName(session.Name),
+							Validate = |name|->effects_editor.GetNameError(category_name, name),
+							OnSubmit = |name|-> do
+								if session.Category ~= category_name then return end
+
+								effects_editor.Duplicate(session, name)
+								h.loaded()
+							end,
+						}
 					end,
 				},
 				MenuItem{
 					Text = "revert to file",
 					Icon = "file",
+					Disabled = not effects_editor.CanRevert(session),
 					OnClick = ||-> do
-						local category = effects_editor.Categories[session.Category]
-
-						if category.Reload then
-							category.Reload(session.Name)
-							effects_editor.Load(session, session.Category, session.Name)
-						end
-
+						effects_editor.Revert(session)
 						h.refresh()
 					end,
 				},
@@ -929,35 +1080,14 @@ function effects_editor.BuildMenu(session, h)
 		},
 		{
 			Text = "EDIT",
-			Items = ||-> {
-				MenuItem{
-					Text = "undo",
-					Icon = "undo",
-					Tooltip = "ctrl+z",
-					Disabled = effects_editor.Categories[session.Category].ReadOnly,
-					OnClick = ||-> do
-						effects_editor.Step(session, false)
-						h.refresh()
-					end,
-				},
-				MenuItem{
-					Text = "redo",
-					Icon = "redo",
-					Tooltip = "ctrl+y",
-					Disabled = effects_editor.Categories[session.Category].ReadOnly,
-					OnClick = ||-> do
-						effects_editor.Step(session, true)
-						h.refresh()
-					end,
-				},
-			},
+			Items = ||->document_editor.HistoryItems(session, h),
 		},
 		{
 			Text = "VIEW",
 			Items = ||-> {
 				MenuItem{
 					Text = "stage",
-					Items = choice_items(
+					Items = ||->document_editor.Choices(
 						effects_stage.Kinds,
 						session.StageKind,
 						|value|-> do
@@ -969,7 +1099,7 @@ function effects_editor.BuildMenu(session, h)
 				MenuItem{
 					Text = "npc",
 					Disabled = session.StageKind ~= "npc",
-					Items = choice_items(
+					Items = ||->document_editor.Choices(
 						npcs.GetNames(),
 						session.NpcName,
 						|value|-> do
@@ -990,7 +1120,7 @@ function effects_editor.BuildMenu(session, h)
 				MenuItem{
 					Text = "gizmo mode",
 					Disabled = session.StageKind ~= "gizmo",
-					Items = choice_items(
+					Items = ||->document_editor.Choices(
 						GIZMO_MODES,
 						session.GizmoMode,
 						|value|-> do
@@ -1002,7 +1132,7 @@ function effects_editor.BuildMenu(session, h)
 				},
 				MenuItem{
 					Text = "camera",
-					Items = choice_items(
+					Items = ||->document_editor.Choices(
 						effects_stage.Cameras,
 						session.Camera,
 						|value|-> do
@@ -1026,18 +1156,12 @@ function effects_editor.BuildMenu(session, h)
 	}
 end
 
-local function is_typing()
-	local objects = import("goluwa/objects/objects.lua")
-	local focused = objects:GetFocusedObject()
-	return focused and focused:IsValid() and tostring(focused.Type):find("text") ~= nil
-end
-
 function effects_editor.FlyOverlayPreview(session, dt)
 	local hovered = MouseInput.GetHoveredObject()
 	local over = session.Category == "overlays" and hovered:IsValid() and hovered.Name == "OverlayPreview"
 	session.Fly.BlockMovement = over
 
-	if not over or is_typing() then return end
+	if not over or document_editor.IsTyping() then return end
 
 	local speed = input.IsShiftDown() and 3 or 1
 	local forward = (input.IsKeyDown("w") and 1 or 0) - (input.IsKeyDown("s") and 1 or 0)
@@ -1063,6 +1187,17 @@ local EffectsEditor = react.Component(
 					set_version(|value|->value + 1)
 				end
 
+				function h.loaded()
+					effects_editor.ApplyPreview(session)
+					effects_editor.StartPreview(session)
+					h.refresh()
+				end
+
+				function h.save()
+					effects_editor.Save(session)
+					h.refresh()
+				end
+
 				function h.changed()
 					effects_editor.Commit(session, false)
 					h.refresh()
@@ -1083,18 +1218,14 @@ local EffectsEditor = react.Component(
 
 					if category then
 						effects_editor.Open(session, category, name)
-						effects_editor.ApplyPreview(session)
-						effects_editor.StartPreview(session)
-						h.refresh()
+						h.loaded()
 					end
 				end
 
 				function h.on_breadcrumb(index)
 					if index <= #session.Trail then
 						effects_editor.Back(session, index)
-						effects_editor.ApplyPreview(session)
-						effects_editor.StartPreview(session)
-						h.refresh()
+						h.loaded()
 					end
 				end
 
@@ -1136,29 +1267,21 @@ local EffectsEditor = react.Component(
 				end
 			end
 		)
-		react.UseEvent(
-			"KeyInput",
-			|key, press|-> do
-				if not press or is_typing() then return end
-
-				if key == "space" then
+		document_editor.UseShortcuts(
+			session,
+			h,
+			{
+				space = ||-> do
 					effects_editor.Play(session)
 					h.refresh()
-					return true
-				end
+				end,
+				g = ||-> do
+					if session.StageKind ~= "gizmo" then return false end
 
-				if key == "g" and session.StageKind == "gizmo" and not input.IsControlDown() then
 					effects_stage.SetGizmoShown(session.Stage, not effects_stage.GizmoShown)
 					h.refresh()
-					return true
-				end
-
-				if input.IsControlDown() and (key == "z" or key == "y") then
-					effects_editor.Step(session, key == "y")
-					h.refresh()
-					return true
-				end
-			end
+				end,
+			}
 		)
 		local menu = react.UseMemo(||->effects_editor.BuildMenu(session, h), {})
 		local items = react.UseMemo(
@@ -1265,89 +1388,68 @@ local EffectsEditor = react.Component(
 			end
 		end
 
-		local function dropdown(key, options, value, width, on_select)
-			return ui.Dropdown{
-				Key = key,
-				Options = options,
-				Value = value,
-				Padding = "XS",
-				Searchable = true,
-				OnSelect = on_select,
-				layout = {MinSize = Vec2(width, 0), MaxSize = Vec2(width, 0), GrowWidth = 0},
-			}
+		local filter, set_filter = react.UseState("")
+		local dirty = {}
+
+		for _, entry in ipairs(effects_editor.GetDirty()) do
+			dirty[#dirty + 1] = get_key(entry.Category, entry.Name)
 		end
 
+		local nodes = react.UseMemo(
+			||->effects_editor.GetNodes(session.Category, filter),
+			{session.Category, filter, session.LoadId, table.concat(dirty, " ")}
+		)
 		local problem_text = session.Problems[1] and
 			(#session.Problems .. " reference problems: " .. session.Problems[1]) or
 			""
-		return ui.Window{
+		return document_editor.Window{
 			Title = "EFFECTS EDITOR",
 			Name = "effects editor",
-			RequestMouse = true,
-			Size = Vec2(LEFT_WIDTH, screen.y),
-			Position = Vec2(0, 0),
-			Padding = Rect(),
-			Minimizable = false,
-			Maximizable = false,
-			layout = {FitHeight = false, FitWidth = false},
-			OnClose = props.OnClose,
-		}{
-			ui.MenuBar{MenuKey = "EffectsEditorMenuBarContextMenu", Items = menu, layout = {GrowWidth = 1}},
+			Width = LEFT_WIDTH,
+			Dirty = session.Document:IsDirty(),
+			Menu = menu,
+			Session = session,
+			H = h,
+			Children = {
 			ui.Row{layout = {GrowWidth = 1, ChildGap = 6, AlignmentY = "center", Padding = Rect() + 6}}{
-				dropdown(
-					"category",
-					effects_editor.CategoryNames,
-					session.Category,
-					130,
-					|value|-> do
+				ui.Dropdown{
+					Key = "category",
+					Options = effects_editor.CategoryNames,
+					Value = session.Category,
+					Padding = "XS",
+					Searchable = true,
+					OnSelect = |value|-> do
 						effects_editor.Prepare(value)
 						effects_editor.Load(session, value)
-						effects_editor.ApplyPreview(session)
-						effects_editor.StartPreview(session)
-						h.refresh()
-					end
-				),
-				dropdown(
-					"name" .. session.Category,
-					category.GetNames(),
-					session.Name,
-					130,
-					|value|-> do
-						effects_editor.Load(session, session.Category, value)
-						effects_editor.ApplyPreview(session)
-						effects_editor.StartPreview(session)
-						h.refresh()
-					end
-				),
+						set_filter("")
+						h.loaded()
+					end,
+					layout = {MinSize = Vec2(CATEGORY_WIDTH, 0), MaxSize = Vec2(CATEGORY_WIDTH, 0), GrowWidth = 0},
+				},
+				document_editor.SearchField{
+					Key = "filter " .. session.Category,
+					Hint = "search " .. session.Category,
+					OnChange = set_filter,
+				},
 			},
-			Breadcrumb{
-				Items = effects_editor.GetTrailLabels(session),
-				OnSelect = h.on_breadcrumb,
-				layout = {Padding = Rect(6, 0, 6, 4)},
-			},
-			ui.Text{
-				Text = session.Status ~= "" and session.Status or problem_text ~= "" and problem_text or session.Notes,
-				Color = session.Status ~= "" and "negative" or "text_disabled",
-				Font = "body XS",
-				IgnoreMouseInput = true,
-				layout = {GrowWidth = 1},
-			},
-			ui.ScrollablePanel{ScrollX = false, ScrollY = true, Padding = "none", layout = {GrowWidth = 1, GrowHeight = 1}}{
-				ui.Panel{
-					Name = "PropertyEditorFrame",
-					transform = true,
-					layout = {
-						GrowWidth = 1,
-						FitHeight = true,
-						FitWidth = false,
-						Padding = Rect(2, 2, 2, 2),
-					},
+			document_editor.Browser{
+				Editor = effects_editor,
+				Width = LEFT_WIDTH,
+				Nodes = nodes,
+				Columns = LIST_COLUMNS,
+				ShowHeader = false,
+				SelectedKey = session.Name,
+				OnSelect = |node|-> do
+					effects_editor.Load(session, session.Category, node.Key)
+					h.loaded()
+				end,
+				Ref = properties,
+				Items = items,
+				Between = ui.Column{
+					layout = {GrowWidth = 1, FitHeight = true, AlignmentX = "stretch", ChildGap = 0, Padding = Rect(6, 4, 6, 4)},
 				}{
-					ui.PropertyEditor{
-						Ref = properties,
-						Items = items,
-						layout = {GrowWidth = 1, GrowHeight = 1, FitWidth = false},
-					},
+					Breadcrumb{Items = effects_editor.GetTrailLabels(session), OnSelect = h.on_breadcrumb},
+					document_editor.Status(session, problem_text ~= "" and problem_text or session.Notes),
 				},
 			},
 			category.Play and react.Portal{Target = Panel.World}{
@@ -1617,6 +1719,7 @@ local EffectsEditor = react.Component(
 						},
 					},
 				},
+			},
 			},
 		}
 	end

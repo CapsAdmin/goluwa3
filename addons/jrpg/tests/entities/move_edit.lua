@@ -423,14 +423,13 @@ T.Test("a clip dragged partly onto its neighbour crossfades with it and one drag
 end)
 
 T.Test("the move editor marks moves that differ from the file, steps between moves and reverts one", function()
-	local data_history = import("lua/data_history.lua")
+	local editor_document = import("lua/editor_document.lua")
 	local move_editor = import("lua/jrpg/move_editor.lua")
 	local data = movesets.ReadFile("sword")
 	local session = {
 		SetName = "sword",
 		Data = data,
-		Baseline = movesets.ReadFile("sword"),
-		History = data_history.New(data),
+		Document = editor_document.New(data, movesets.ReadFile("sword")),
 		Selected = {},
 		SelectId = 0,
 		MoveName = "light_1",

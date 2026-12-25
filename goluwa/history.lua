@@ -109,6 +109,13 @@ function History:End()
 	}
 end
 
+-- what is pushed next stays an entry of its own, whatever its key
+function History:Seal()
+	local last = self.entries[self.index]
+
+	if last then last.Time = -math.huge end
+end
+
 function History:CanUndo()
 	return self.index > 0
 end
@@ -117,46 +124,53 @@ function History:CanRedo()
 	return self.index < #self.entries
 end
 
-function History:Undo()
-	if self.index == 0 then return false end
+local function step(self, redo)
+	if redo and self.index == #self.entries or not redo and self.index == 0 then
+		return false
+	end
 
-	local entry = self.entries[self.index]
+	local entry = self.entries[redo and self.index + 1 or self.index]
 	self.applying = true
-	local ok, err = pcall(entry.Undo)
+	local ok, err = pcall(redo and entry.Redo or entry.Undo)
 	self.applying = false
-	self.index = self.index - 1
+	self.index = self.index + (redo and 1 or -1)
 	notify(self)
 
 	if not ok then error(err, 0) end
 
-	event.Call("HistoryApplied", self, entry, "undo")
+	event.Call("HistoryApplied", self, entry, redo and "redo" or "undo")
+	return true
+end
+
+-- called once after any number of steps were undone or redone in one go
+function History:OnSettled() end
+
+function History:Undo()
+	if not step(self, false) then return false end
+
+	self:OnSettled()
 	return true
 end
 
 function History:Redo()
-	if self.index == #self.entries then return false end
+	if not step(self, true) then return false end
 
-	local entry = self.entries[self.index + 1]
-	self.applying = true
-	local ok, err = pcall(entry.Redo)
-	self.applying = false
-	self.index = self.index + 1
-	notify(self)
-
-	if not ok then error(err, 0) end
-
-	event.Call("HistoryApplied", self, entry, "redo")
+	self:OnSettled()
 	return true
 end
 
 function History:GoTo(index)
-	while self.index > index do
-		self:Undo()
+	if self.index == index then return end
+
+	while self.index > index and step(self, false) do
+
 	end
 
-	while self.index < index do
-		self:Redo()
+	while self.index < index and step(self, true) do
+
 	end
+
+	self:OnSettled()
 end
 
 function History:Clear()

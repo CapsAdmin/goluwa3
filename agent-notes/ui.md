@@ -79,6 +79,12 @@ Mouse input is driven by pointers (`components/mouse_input.lua`): each root pane
 - Editor pattern (`addons/editor/lua/editor_kit.lua`): per-frame and mouse state goes in one `UseResource`/`UseMemo` table nothing renders from; draw and mouse callbacks are `UseCallback(fn, {})`; per-frame work is `UseEvent("Update")`; what the user sees changing is state.
 - Not supported: text children, hot reload of components (a reloaded component is a new type and remounts).
 
+## Editors of data files
+
+The effects, move and pose editors share `addons/editor/lua/document_editor.lua` (left window with menus, list over properties, `UseShortcuts`, history items, status) and `addons/editor/lua/editor_document.lua`. A session has a `Document` and the table being edited in `Data`; edits change it in place and call `Document:Commit(force)`, which finds what differs, names the step after it and merges quick changes of the same thing. `OnRestore(data)` fires once after any undo, redo or jump. `Saved` is what the file holds, `IsDirty` compares with it, `Adopt` makes foreign data (revert to file) an undoable step. The steps are in `goluwa/history.lua`, the object the scene editor uses with operations on live entities.
+
+- Editor keys listen to `WindowKeyInput`, not `KeyInput`: key binds ignore ctrl (`y` opens the chat) and the sandbox has its own ctrl+z.
+
 ## Gallery and tests
 
 The gallery (`luajit glw --2d --background --exit-on-error lua "import('addons/ui_gallery/lua/gallery_browser.lua')()"`) is the showcase: each file in `addons/ui_gallery/lua/gallery/` returns `{Name, Section, Order, View}`; build pages from `gallery_kit.lua` and spacing tokens only. `test/tests/panel/gallery.lua` builds every page in every theme; `test/tests/panel/construction.lua` covers the construction pipeline. To drive the UI like a user, see [mcp.md](mcp.md).

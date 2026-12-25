@@ -24,7 +24,8 @@ local move_edit = import("lua/jrpg/move_edit.lua")
 local move_preview = import("lua/jrpg/move_preview.lua")
 local move_ghost = import("lua/jrpg/move_ghost.lua")
 local move_stage = import("lua/jrpg/move_stage.lua")
-local data_history = import("lua/data_history.lua")
+local editor_document = import("lua/editor_document.lua")
+local document_editor = import("lua/document_editor.lua")
 local camera_shots = import("lua/camera_shots.lua")
 local faces = import("lua/faces.lua")
 local blade_effects = import("lua/jrpg/blade_effects.lua")
@@ -34,6 +35,7 @@ local input = import("goluwa/input.lua")
 local physics = import("goluwa/physics.lua")
 local system = import("goluwa/system.lua")
 local move_editor = {}
+move_editor.Documents = {}
 local NPC_OFFSET = 3
 local STAGE_DISTANCE = 6
 local STAGE_GAP = 2.6
@@ -245,18 +247,12 @@ function move_editor.Select(session, selection)
 end
 
 function move_editor.Commit(session, force)
-	session.History:Commit(session.Data, system.GetElapsedTime(), force or session.ForceCommit)
+	session.Document:Commit(force or session.ForceCommit)
 	session.ForceCommit = false
 end
 
 function move_editor.StepHistory(session, redo)
-	local data = redo and session.History:DoRedo() or session.History:DoUndo()
-
-	if not data then return end
-
-	session.Data = data
-	move_editor.Select(session, nil)
-	move_editor.Apply(session)
+	session.Document:Step(redo)
 end
 
 function move_editor.SelectAll(session, rows)
@@ -545,21 +541,45 @@ function move_editor.UseAttacker(session, set_name)
 	move_editor.SetCameraPreset(session, session.Camera)
 end
 
+local function add_keys(data)
+	for _, move in pairs(data.Moves) do
+		move.Keys = move.Keys or {}
+	end
+
+	return data
+end
+
+function move_editor.SetDocument(session, document)
+	session.Document = document
+	session.Data = document.Data
+
+	document.OnRestore = function(data)
+		session.Data = data
+
+		if not data.Moves[session.MoveName] then
+			session.MoveName = (move_edit.GetMoveLabels(data))[1]
+		end
+
+		move_editor.Select(session, nil)
+		move_editor.Apply(session)
+	end
+end
+
 function move_editor.LoadSet(session, set_name, move_name)
 	move_editor.UseAttacker(session, set_name)
 	session.SetName = set_name
-	session.Data = table.copy(movesets.Source[set_name])
-	session.Baseline = movesets.ReadFile(set_name)
+	local source = movesets.Source[set_name]
+	move_editor.SetDocument(
+		session,
+		editor_document.Open(
+			move_editor.Documents,
+			set_name,
+			source,
+			||->editor_document.New(add_keys(table.copy(source)), add_keys(movesets.ReadFile(set_name)))
+		)
+	)
 	session.TickCache = {}
 	session.GestureWaves = {}
-
-	for _, data in ipairs{session.Data, session.Baseline} do
-		for _, move in pairs(data.Moves) do
-			move.Keys = move.Keys or {}
-		end
-	end
-
-	session.History = data_history.New(session.Data)
 	session.MoveName = move_name or (move_edit.GetMoveLabels(session.Data))[1]
 	move_editor.Select(session, nil)
 	move_editor.Restart(session)
@@ -636,8 +656,46 @@ function move_editor.GetMoveNodes(session)
 	return nodes
 end
 
+function move_editor.Save(session)
+	if not move_editor.Apply(session) then return false end
+
+	session.Document:Commit()
+	local ok, result = pcall(movesets.Save, session.SetName)
+
+	if not ok then
+		session.Status = document_editor.ErrorText(result)
+		return false
+	end
+
+	session.Document:MarkSaved()
+	session.Status = "saved " .. result
+	return true
+end
+
+-- can be undone
+function move_editor.Revert(session)
+	local ok, saved = pcall(movesets.ReadFile, session.SetName)
+
+	if not ok then
+		session.Status = document_editor.ErrorText(saved)
+		return false
+	end
+
+	add_keys(saved)
+	session.Document:SetSaved(saved)
+	session.Data = saved
+	session.Document:Adopt(saved, "revert to file")
+
+	if not saved.Moves[session.MoveName] then
+		session.MoveName = (move_edit.GetMoveLabels(saved))[1]
+	end
+
+	move_editor.Select(session, nil)
+	return move_editor.Apply(session)
+end
+
 function move_editor.IsDirty(session, move_name)
-	return not table.equal(session.Data.Moves[move_name], session.Baseline.Moves[move_name])
+	return not table.equal(session.Data.Moves[move_name], session.Document.Saved.Moves[move_name])
 end
 
 function move_editor.GetDirtyNames(session)
@@ -669,7 +727,7 @@ function move_editor.StepMove(session, offset)
 end
 
 function move_editor.RevertMove(session, move_name)
-	session.Data.Moves[move_name] = table.copy(session.Baseline.Moves[move_name])
+	session.Data.Moves[move_name] = table.copy(session.Document.Saved.Moves[move_name])
 	move_editor.Select(session, nil)
 	move_editor.Apply(session)
 	move_editor.Commit(session, true)
@@ -695,7 +753,8 @@ function move_editor.Apply(session)
 	end
 
 	local ok, err = pcall(movesets.Update, session.SetName, session.Data)
-	session.Status = ok and "" or tostring(err):gsub("^.-:%d+: ", "")
+	session.Document.Applied = movesets.Source[session.SetName]
+	session.Status = ok and "" or document_editor.ErrorText(err)
 
 	-- what they were frozen in may have changed, but not by an edit of a ghost
 	if session.Grabber and not (session.Selected[1] and session.Selected[1].List == "Ghosts") then
@@ -2026,33 +2085,16 @@ function move_editor.BuildMenu(session, h)
 					MenuItem{
 						Text = "save",
 						Icon = "save",
-						OnClick = ||-> do
-							if move_editor.Apply(session) then
-								local ok, result = pcall(movesets.Save, session.SetName)
-								session.Status = ok and "saved " .. result or tostring(result):gsub("^.-:%d+: ", "")
-
-								if ok then
-									session.Baseline = table.copy(session.Data)
-									session.TickCache = {}
-								end
-							end
-
-							h.refresh()
-						end,
+						Tooltip = "ctrl+s",
+						OnClick = h.save,
 					},
 					MenuItem{Text = "load", Icon = "folder_open", Items = build_load_items},
 					MenuItem{
 						Text = "revert to file",
 						Icon = "file",
+						Disabled = not session.Document:IsDirty(),
 						OnClick = ||-> do
-							local ok, err = pcall(movesets.Reload, session.SetName)
-
-							if ok then
-								move_editor.LoadSet(session, session.SetName, session.MoveName)
-							else
-								session.Status = tostring(err):gsub("^.-:%d+: ", "")
-							end
-
+							move_editor.Revert(session)
 							h.refresh()
 						end,
 					},
@@ -2062,54 +2104,30 @@ function move_editor.BuildMenu(session, h)
 		},
 		{
 			Text = "EDIT",
-			Items = ||-> {
-				MenuItem{
-					Text = "undo",
-					Icon = "undo",
-					Tooltip = "ctrl+z",
-					OnClick = ||-> do
-						move_editor.StepHistory(session, false)
-						h.refresh()
-					end,
-				},
-				MenuItem{
-					Text = "redo",
-					Icon = "redo",
-					Tooltip = "ctrl+y",
-					OnClick = ||-> do
-						move_editor.StepHistory(session, true)
-						h.refresh()
-					end,
-				},
-				MenuItem{
+			Items = ||-> do
+				local items = document_editor.HistoryItems(session, h)
+				items[#items + 1] = MenuItem{
 					Text = "delete selected keys",
 					Icon = "trash",
 					Tooltip = "delete",
 					OnClick = ||->h.delete(),
-				},
-			},
+				}
+				return items
+			end,
 		},
 		{
 			Text = "VIEW",
 			Items = ||-> {
 				MenuItem{
 					Text = "camera",
-					Items = ||-> do
-						local items = {}
-
-						for _, name in ipairs(CAMERAS) do
-							items[#items + 1] = MenuItem{
-								Text = name,
-								Icon = name == session.Camera and "check" or nil,
-								OnClick = ||-> do
-									move_editor.SetCameraPreset(session, name)
-									h.refresh()
-								end,
-							}
+					Items = ||->document_editor.Choices(
+						CAMERAS,
+						session.Camera,
+						|name|-> do
+							move_editor.SetCameraPreset(session, name)
+							h.refresh()
 						end
-
-						return items
-					end,
+					),
 				},
 				MenuItem{
 					Text = "preview on",
@@ -2136,43 +2154,27 @@ function move_editor.BuildMenu(session, h)
 				},
 				MenuItem{
 					Text = "attacker",
-					Items = ||-> do
-						local items = {}
-
-						for _, name in ipairs{"player", table.unpack(npcs.GetNames())} do
-							items[#items + 1] = MenuItem{
-								Text = name,
-								Icon = name == session.AttackerName and "check" or nil,
-								OnClick = ||-> do
-									session.AttackerName = name
-									move_editor.UseAttacker(session, session.SetName)
-									h.refresh()
-								end,
-							}
+					Items = ||->document_editor.Choices(
+						{"player", table.unpack(npcs.GetNames())},
+						session.AttackerName,
+						|name|-> do
+							session.AttackerName = name
+							move_editor.UseAttacker(session, session.SetName)
+							h.refresh()
 						end
-
-						return items
-					end,
+					),
 				},
 				MenuItem{
 					Text = "victim",
-					Items = ||-> do
-						local items = {}
-
-						for _, name in ipairs(npcs.GetNames()) do
-							items[#items + 1] = MenuItem{
-								Text = name,
-								Icon = name == session.VictimName and "check" or nil,
-								OnClick = ||-> do
-									session.VictimName = name
-									move_editor.UseAttacker(session, session.SetName)
-									h.refresh()
-								end,
-							}
+					Items = ||->document_editor.Choices(
+						npcs.GetNames(),
+						session.VictimName,
+						|name|-> do
+							session.VictimName = name
+							move_editor.UseAttacker(session, session.SetName)
+							h.refresh()
 						end
-
-						return items
-					end,
+					),
 				},
 				MenuItem{
 					Text = "procedural animation",
@@ -2274,6 +2276,11 @@ local MoveEditor = react.Component(
 					set_version(|value|->value + 1)
 				end
 
+				function h.save()
+					move_editor.Save(session)
+					h.refresh()
+				end
+
 				function h.delete()
 					if move_editor.DeleteSelected(session) then h.changed(true) end
 				end
@@ -2321,52 +2328,29 @@ local MoveEditor = react.Component(
 				end
 			end
 		)
-		react.UseEvent(
-			"KeyInput",
-			|key, press|-> do
-				local focused = objects:GetFocusedObject()
-
-				if focused and focused:IsValid() and tostring(focused.Type):find("text") then return end
-
-				if key == "space" then
-					if press then
-						move_editor.TogglePlaying(session)
-						h.refresh()
-					end
-
-					return true
-				end
-
-				if not press then return end
-
-				if key == "f1" then
-					h.toggle_panels()
-					return true
-				end
-
-				if input.IsControlDown() and (key == "z" or key == "y") then
-					move_editor.StepHistory(session, key == "y" or input.IsShiftDown())
+		document_editor.UseShortcuts(
+			session,
+			h,
+			{
+				space = ||-> do
+					move_editor.TogglePlaying(session)
 					h.refresh()
-					return true
-				end
-
-				if input.IsControlDown() and key == "a" then
+				end,
+				f1 = h.toggle_panels,
+				delete = h.delete,
+				["ctrl+a"] = ||-> do
 					move_editor.SelectAll(session, move_edit.Rows(move_editor.GetMove(session), session.Data))
 					h.refresh()
-					return true
-				end
-
-				if input.IsAltDown() and (key == "up" or key == "down") then
-					move_editor.StepMove(session, key == "up" and -1 or 1)
+				end,
+				["alt+up"] = ||-> do
+					move_editor.StepMove(session, -1)
 					h.refresh()
-					return true
-				end
-
-				if key == "delete" then
-					h.delete()
-					return true
-				end
-			end
+				end,
+				["alt+down"] = ||-> do
+					move_editor.StepMove(session, 1)
+					h.refresh()
+				end,
+			}
 		)
 		local items = react.UseMemo(
 			||->move_editor.BuildItems(session, h.changed),
@@ -2391,7 +2375,7 @@ local MoveEditor = react.Component(
 
 		local timeline_height = TIMELINE_CHROME + TIMELINE_RULER + #rows * TIMELINE_ROW
 
-		local move_nodes = react.UseMemo(||->move_editor.GetMoveNodes(session), {session.TickCache})
+		local move_nodes = react.UseMemo(||->move_editor.GetMoveNodes(session), {session.TickCache, session.Document.Saved})
 
 		local screen = Panel.World.transform:GetSize()
 		local registered = movesets.Get(session.SetName).Moves[session.MoveName]
@@ -2402,78 +2386,44 @@ local MoveEditor = react.Component(
 			h.changed()
 		end
 
-		return ui.Window{
-			Title = move_editor.GetDirtyNames(session)[1] and "MOVE EDITOR *" or "MOVE EDITOR",
+		return document_editor.Window{
+			Title = "MOVE EDITOR",
 			Name = "move editor",
 			Ref = main_window,
-			RequestMouse = true,
-			Size = Vec2(LEFT_WIDTH, screen.y),
-			Position = Vec2(0, 0),
-			Padding = Rect(),
-			Minimizable = false,
-			Maximizable = false,
-			layout = {FitHeight = false, FitWidth = false},
-			OnClose = props.OnClose,
-		}{
-			ui.MenuBar{MenuKey = "MoveEditorMenuBarContextMenu", Items = menu, layout = {GrowWidth = 1}},
-			ui.Splitter{
-				Vertical = true,
-				InitialSize = move_editor.LastMovesHeight,
-				MinSplitSize = MIN_SPLIT,
-				OnChange = |size|-> do
-					move_editor.LastMovesHeight = size
+			Width = LEFT_WIDTH,
+			Dirty = session.Document:IsDirty(),
+			Menu = menu,
+			Session = session,
+			H = h,
+			Children = {
+			document_editor.Browser{
+				Editor = move_editor,
+				Width = LEFT_WIDTH,
+				Nodes = move_nodes,
+				Columns = MOVE_COLUMNS,
+				SelectedKey = session.MoveName,
+				OnSelect = |node|-> do
+					move_editor.SwitchMove(session, node.Key)
+					h.refresh()
 				end,
-				layout = {GrowWidth = 1, GrowHeight = 1},
-			}{
-				ui.TreeTable{
-					Mode = "list",
-					AlternateRows = false,
-					Items = move_nodes,
-					Columns = MOVE_COLUMNS,
-					SelectedKey = session.MoveName,
-					OnSelect = |node|-> do
-						if node and node.Key ~= session.MoveName then
-							move_editor.SwitchMove(session, node.Key)
-							h.refresh()
-						end
-					end,
-					OnContextMenu = |node|-> do
-						Panel.OpenContextMenu(
-							{},
-							{
-								MenuItem{
-									Text = "revert",
-									Icon = "undo",
-									Disabled = not move_editor.IsDirty(session, node.Key),
-									OnClick = ||-> do
-										move_editor.RevertMove(session, node.Key)
-										h.refresh()
-									end,
-								},
-							}
-						)
-					end,
-					layout = {GrowWidth = 1},
-				},
-				ui.ScrollablePanel{ScrollX = false, ScrollY = true, Padding = "none", layout = {GrowWidth = 1, GrowHeight = 1, MinSize = Vec2(0, MIN_SPLIT)}}{
-					ui.Panel{
-						Name = "PropertyEditorFrame",
-						transform = true,
-						layout = {
-							GrowWidth = 1,
-							FitHeight = true,
-							FitWidth = false,
-							MinSize = Vec2(LEFT_WIDTH - 24, 0),
-							Padding = Rect(2, 2, 2, 2),
-						},
-					}{
-						ui.PropertyEditor{
-							Ref = properties,
-							Items = items,
-							layout = {GrowWidth = 1, GrowHeight = 1, FitWidth = false, MinSize = Vec2(LEFT_WIDTH - 28, 0)},
-						},
-					},
-				},
+				OnContextMenu = |node|-> do
+					Panel.OpenContextMenu(
+						{},
+						{
+							MenuItem{
+								Text = "revert",
+								Icon = "undo",
+								Disabled = not move_editor.IsDirty(session, node.Key),
+								OnClick = ||-> do
+									move_editor.RevertMove(session, node.Key)
+									h.refresh()
+								end,
+							},
+						}
+					)
+				end,
+				Ref = properties,
+				Items = items,
 			},
 			react.Portal{Target = Panel.World}{
 				ui.Window{
@@ -2955,16 +2905,11 @@ local MoveEditor = react.Component(
 								IgnoreMouseInput = true,
 								layout = {FitWidth = true},
 							},
-							ui.Text{
-								Text = session.Status,
-								Color = "negative",
-								Font = "body XS",
-								IgnoreMouseInput = true,
-								layout = {GrowWidth = 1},
-							},
+							document_editor.Status(session),
 						},
 					},
 				},
+			},
 			},
 		}
 	end

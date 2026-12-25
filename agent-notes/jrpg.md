@@ -77,7 +77,7 @@ Every melee weapon (`sword`, `greatsword`, `rapier`, `reaper`, `shovel`) and the
 
 ## Editors
 
-Desktop programs, all editing the plain data and applying it live through the registry's `Update`, with undo/redo snapshots (`addons/game/lua/data_history.lua`) and `FILE > save` writing the file back with `table.to_source`.
+Desktop programs, all editing the plain data and applying it live through the registry's `Update`, on the shared editor core (undo, saving, keys, list: [ui.md](ui.md) "Editors of data files"), which writes the file back with `table.to_source`.
 
 - `Move editor` (`lua/jrpg/move_editor.lua`, logic without ui in `lua/jrpg/move_edit.lua`): a timeline of a move's keys, pose blocks, clips, locks, events, shots and faces, previewed on a stage of puppeted characters (`move_stage.lua`, `move_preview.lua`) in front of the player, with ghosts (`move_ghost.lua`). A failing validation is shown in the status line and leaves the registered moveset as it was. Keep keys by identity, never by row index, across a change, since undo replaces the data.
 - `Pose editor` (`lua/jrpg/pose_editor.lua`): edits the static poses gestures and blocks name, on a stage character, with a gizmo handle for the hand.

@@ -677,7 +677,7 @@ function movesets.Validate(name, def)
 	end
 
 	assert(def.Hold == nil or HOLDS[def.Hold], name .. ".Hold must be light or heavy")
-	local poses = setmetatable(def.Poses or {}, {__index = keyframes.Poses})
+	local poses = setmetatable(table.shallow_copy(def.Poses or {}), {__index = keyframes.Poses})
 	local gestures = def.Gestures or {}
 
 	for pose_name, pose in pairs(def.Poses or {}) do
