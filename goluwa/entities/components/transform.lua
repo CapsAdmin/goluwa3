@@ -496,14 +496,20 @@ end
 -- the matrix with its three axes at unit length, into out
 local function without_scale(m, out)
 	ffi.copy(out, m, MATRIX_SIZE)
+	local x = math.sqrt(m.m00 * m.m00 + m.m01 * m.m01 + m.m02 * m.m02)
+	local y = math.sqrt(m.m10 * m.m10 + m.m11 * m.m11 + m.m12 * m.m12)
+	local z = math.sqrt(m.m20 * m.m20 + m.m21 * m.m21 + m.m22 * m.m22)
 
-	for row = 0, 2 do
-		local a, b, c = "m" .. row .. "0", "m" .. row .. "1", "m" .. row .. "2"
-		local length = math.sqrt(out[a] * out[a] + out[b] * out[b] + out[c] * out[c])
+	if x > 1e-12 then
+		out.m00, out.m01, out.m02 = m.m00 / x, m.m01 / x, m.m02 / x
+	end
 
-		if length > 1e-12 then
-			out[a], out[b], out[c] = out[a] / length, out[b] / length, out[c] / length
-		end
+	if y > 1e-12 then
+		out.m10, out.m11, out.m12 = m.m10 / y, m.m11 / y, m.m12 / y
+	end
+
+	if z > 1e-12 then
+		out.m20, out.m21, out.m22 = m.m20 / z, m.m21 / z, m.m22 / z
 	end
 
 	return out
@@ -588,15 +594,28 @@ function META:SetWorldMatrix(world)
 
 	if self:FitWorldMatrix(world) then
 		local fitted = self:GetWorldMatrix()
-		local off, size = 0, 0
-
-		for row = 0, 2 do
-			for column = 0, 2 do
-				local field = "m" .. row .. column
-				off = math.max(off, math.abs(fitted[field] - world[field]))
-				size = math.max(size, math.abs(world[field]))
-			end
-		end
+		local off = math.max(
+			math.abs(fitted.m00 - world.m00),
+			math.abs(fitted.m01 - world.m01),
+			math.abs(fitted.m02 - world.m02),
+			math.abs(fitted.m10 - world.m10),
+			math.abs(fitted.m11 - world.m11),
+			math.abs(fitted.m12 - world.m12),
+			math.abs(fitted.m20 - world.m20),
+			math.abs(fitted.m21 - world.m21),
+			math.abs(fitted.m22 - world.m22)
+		)
+		local size = math.max(
+			math.abs(world.m00),
+			math.abs(world.m01),
+			math.abs(world.m02),
+			math.abs(world.m10),
+			math.abs(world.m11),
+			math.abs(world.m12),
+			math.abs(world.m20),
+			math.abs(world.m21),
+			math.abs(world.m22)
+		)
 
 		if off <= size * 1e-4 then return true end
 	end
