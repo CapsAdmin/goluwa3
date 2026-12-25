@@ -2,6 +2,7 @@
 return [=[
 local objects = import("goluwa/objects/objects.lua")
 local pac_part = import("lua/pac3/part.lua")
+local pac_event = import("lua/pac3/event.lua")
 local META = objects.CreateTemplate("pac_events")
 META:StartStorable()
 -- the events that hide the part while their condition holds, or while it does not with Invert, those of the parts
@@ -49,8 +50,7 @@ function META:Initialize()
 end
 
 function META:Update()
-	local pac_event = import("lua/pac3/event.lua")
-		self.event_memory = self.event_memory or {}
+	self.event_memory = self.event_memory or {}
 	local state = pac_event.GetState(pac_part.FindWearer(self.Owner))
 	local hide = pac_event.IsHidden(self.Events, state, self.event_memory)
 

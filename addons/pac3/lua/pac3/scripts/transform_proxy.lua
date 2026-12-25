@@ -14,7 +14,7 @@ function META:Initialize()
 end
 
 function META:OnLateUpdate(dt)
-	if not self.Proxies then return end
+	if not self.Proxies or self.Owner.visibility_hidden then return end
 
 	local owner = self.Owner
 	local values = pac_part.RunProxies(self, dt)
@@ -39,6 +39,11 @@ function META:OnLateUpdate(dt)
 			owner.transform:SetPosition(position)
 		end
 	end
+end
+
+-- the proxies of a hidden part do not run, as in pac3
+function META:OnShow()
+	self:OnLateUpdate()
 end
 
 return META:Register()

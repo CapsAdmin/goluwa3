@@ -258,6 +258,15 @@ function pac_proxy.New(entity, wearer)
 
 			if chunk then
 				setfenv(chunk, env)
+
+				if proxy.Expression:find("owner_velocity", 1, true) then
+					self.tracks_owner = true
+				end
+
+				if proxy.Expression:find("parent_velocity", 1, true) then
+					self.tracks_parent = true
+				end
+
 				compiled[#compiled + 1] = {
 					proxy = proxy,
 					run = function()
@@ -272,10 +281,15 @@ function pac_proxy.New(entity, wearer)
 		return compiled
 	end
 
-	-- how fast the wearer and the part are going, for the proxies of this frame
+	-- how fast the wearer and the part are going, for the proxies of this frame that ask for it
 	function self:Track(dt)
-		self.owner_velocity = track(self.owner_state, wearer.transform:GetWorldPosition(), dt)
-		self.parent_velocity = track(self.parent_state, entity.transform:GetWorldPosition(), dt)
+		if self.tracks_owner then
+			self.owner_velocity = track(self.owner_state, wearer.transform:GetWorldPosition(), dt)
+		end
+
+		if self.tracks_parent then
+			self.parent_velocity = track(self.parent_state, entity.transform:GetWorldPosition(), dt)
+		end
 	end
 
 	self.Run = run

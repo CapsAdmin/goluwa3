@@ -47,15 +47,33 @@ local compare = {
 		return a <= b
 	end,
 }
+local get_arguments, get_names
 
-local function get_arguments(part)
-	local out = {}
+do
+	local arguments, names = {}, {}
 
-	for argument in (tostring(part.Arguments or "") .. "@@"):gmatch("(.-)@@") do
-		out[#out + 1] = argument
+	local function split(cache, str, pattern)
+		local out = {}
+
+		for item in str:gmatch(pattern) do
+			out[#out + 1] = item
+		end
+
+		cache[str] = out
+		return out
 	end
 
-	return out
+	-- the same table every time, do not modify
+	function get_arguments(part)
+		local str = (part.Arguments or "") .. "@@"
+		return arguments[str] or split(arguments, str, "(.-)@@")
+	end
+
+	-- the ";" separated names in an argument, in lower case. The same table every time, do not modify
+	function get_names(argument)
+		local str = argument:lower() .. ";"
+		return names[str] or split(names, str, "(.-);")
+	end
 end
 
 local function compare_number(part, value, argument, default)
@@ -68,12 +86,12 @@ local function compare_number(part, value, argument, default)
 end
 
 -- a string is held against each of the ";" separated names in the argument
-local function compare_string(part, value, argument)
+local function compare_string(operator, value, argument)
 	value = value:lower()
-	local test = compare[part.Operator or ""]
-	local differs = part.Operator == "not equal"
+	local test = compare[operator]
+	local differs = operator == "not equal"
 
-	for name in (argument:lower() .. ";"):gmatch("(.-);") do
+	for _, name in ipairs(get_names(argument)) do
 		local met
 
 		if test then
@@ -131,7 +149,7 @@ local timed = {
 		local time = tonumber(arguments[2]) or 0
 
 		for name, command in pairs(pac_event.commands) do
-			if compare_string({Operator = part.Operator or "equal"}, name, arguments[1] or "") then
+			if compare_string(part.Operator or "equal", name, arguments[1] or "") then
 				if command.on == 1 then return true end
 
 				if command.on == 0 then return false end
@@ -152,7 +170,7 @@ local timed = {
 		local arguments = get_arguments(part)
 		local time = tonumber(arguments[2]) or 0.1
 
-		if not compare_string({Operator = part.Operator or "find simple"}, last.name, arguments[1] or "") then
+		if not compare_string(part.Operator or "find simple", last.name, arguments[1] or "") then
 			return false
 		end
 
@@ -237,10 +255,17 @@ function pac_event.IsMet(part, state, memory)
 		return compare_number(part, value, argument, "equal")
 	end
 
-	local met = compare_string(part, value, argument)
+	local met = compare_string(part.Operator or "", value, argument)
 
 	-- a weapon class event whose second argument is set hides the weapon it names while the wearer holds it
-	if met and part.Event == "weapon_class" and (arguments[2] == "1" or arguments[2] == "true") then
+	if
+		met and
+		part.Event == "weapon_class" and
+		(
+			arguments[2] == "1" or
+			arguments[2] == "true"
+		)
+	then
 		pac_event.HideWeapon(state)
 	end
 
@@ -271,7 +296,6 @@ end
 local states = setmetatable({}, {__mode = "k"})
 -- meters a second upwards that leaving the ground is a jump from
 local JUMP_SPEED = 0.5
-
 -- what the wearer is doing now, for IsMet: the default state with what its components say. Made once a frame
 local scratch = {}
 

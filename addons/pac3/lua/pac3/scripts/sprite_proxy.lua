@@ -18,7 +18,7 @@ function META:Initialize()
 end
 
 function META:OnLateUpdate(dt)
-	if not self.Proxies then return end
+	if not self.Proxies or self.Owner.visibility_hidden then return end
 
 	local values = pac_part.RunProxies(self, dt)
 	local sprite = self.Base and self.Owner.sprite
@@ -36,6 +36,11 @@ function META:OnLateUpdate(dt)
 		)
 		sprite:SetColor(Color(color[1] / 255, color[2] / 255, color[3] / 255, math.max(alpha, 0) * base[8]))
 	end
+end
+
+-- the proxies of a hidden part do not run, as in pac3
+function META:OnShow()
+	self:OnLateUpdate()
 end
 
 return META:Register()

@@ -15,7 +15,7 @@ function META:Initialize()
 end
 
 function META:OnLateUpdate(dt)
-	if not self.Proxies then return end
+	if not self.Proxies or self.Owner.visibility_hidden then return end
 
 	local values = pac_part.RunProxies(self, dt)
 	local emitter = self.Limits and self.Owner.sound_emitter
@@ -27,6 +27,11 @@ function META:OnLateUpdate(dt)
 			emitter:SetVolume(math.min(math.max(values.volume[1], 0), self.Limits[2]))
 		end
 	end
+end
+
+-- the proxies of a hidden part do not run, as in pac3
+function META:OnShow()
+	self:OnLateUpdate()
 end
 
 return META:Register()
