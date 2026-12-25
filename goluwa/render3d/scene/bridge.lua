@@ -578,6 +578,10 @@ local function sync_entry(
 	item.entry = entry
 	item.material = material
 	item.hidden = hidden
+
+	-- it is not followed while hidden, and has not moved when it is shown again
+	if hidden then item.seen_version, item.prev_version = nil, nil end
+
 	return item, material, changed, emitter_changed, emissive
 end
 
@@ -764,7 +768,7 @@ function bridge.UpdateVisual(visual, is_dynamic)
 	visual.scene_instances = list
 	entry_items[list] = nil
 	dynamic[visual] = is_dynamic or nil
-	awake[visual] = is_dynamic or nil
+	awake[visual] = is_dynamic and not hidden or nil
 	local weathering = visual:GetWeathering() or visual.ModelWeathering or 0
 
 	for i = 1, #list do
@@ -847,7 +851,7 @@ function bridge.GetCPUDrawnVisuals()
 end
 
 function bridge.WakeDynamic(visual)
-	if dynamic[visual] then awake[visual] = true end
+	if dynamic[visual] and visual.Visible then awake[visual] = true end
 end
 
 function bridge.RefreshDynamic()
@@ -861,6 +865,12 @@ function bridge.RefreshDynamic()
 	end
 
 	for visual in pairs(walked) do
+		if not visual.Visible then
+			awake[visual] = nil
+
+			goto continue_visual
+		end
+
 		local list = visual.scene_instances
 		local changed = false
 		local gi_changed = false
@@ -960,6 +970,8 @@ function bridge.RefreshDynamic()
 				if box then instances.SetRasterBox(list[i].id, box) end
 			end
 		end
+
+		::continue_visual::
 	end
 end
 

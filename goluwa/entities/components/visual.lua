@@ -310,8 +310,11 @@ local function settle_moving_components()
 	end
 end
 
--- moved by something above it: followed per frame if dynamic, and its bounds looked at again
+-- moved by something above it: followed per frame if dynamic, and its bounds looked at again. A hidden one is not
+-- followed, showing it finds out where it is
 function visual.NoteMoved(component)
+	if not component.Visible then return end
+
 	loosen(component)
 	note_motion(component)
 	scene_bridge.WakeDynamic(component)
@@ -1298,6 +1301,9 @@ function Visual:ApplyVisible(visible)
 	if self.Visible == visible then return end
 
 	objects.CommitProperty(self, "Visible", visible)
+
+	if visible then visual.aabb_scan_candidates[self] = true end
+
 	mark_shadow_change(self)
 	mark_scene_component_dirty(self)
 end
@@ -2499,7 +2505,7 @@ do
 		local components = {}
 
 		for component in pairs(candidates) do
-			if component:IsValid() and not component.scene_removed then
+			if component:IsValid() and component.Visible and not component.scene_removed then
 				scan_component(component, signatures, boxes, components, tolerance)
 			end
 		end
@@ -2658,6 +2664,8 @@ do
 
 	function visual.InvalidateSceneAcceleration(component)
 		if component then
+			if not component.Visible then return end
+
 			loosen(component)
 			note_motion(component)
 
