@@ -1301,6 +1301,40 @@ function raycast.CastClosestUnskinned(origin, direction, max_distance, filter_fn
 	return find_closest_hit(ray, filter_fn, a, b, c, d, e, f)
 end
 
+do
+	local function has_unskinned(model)
+		for _, primitive in ipairs(model:GetRenderEntries()) do
+			local polygon = primitive.polygon3d
+
+			if primitive.brush_planes or polygon and not polygon.SkinRig then return true end
+		end
+
+		return false
+	end
+
+	local function gather_unskinned(model, models)
+		if model.Visible and model.Raycast and has_unskinned(model) then
+			models[#models + 1] = model
+		end
+	end
+
+	-- fills models with what CastClosestUnskinned could hit inside the box, for many short rays next to each other:
+	-- cast them with CastClosestUnskinnedFrom
+	function raycast.GatherUnskinned(box, models)
+		table.clear(models)
+		Visual.Library.VisitBox(box, gather_unskinned, models)
+	end
+
+	local gathered = {}
+
+	function raycast.CastClosestUnskinnedFrom(models, origin, direction, max_distance)
+		gathered.dynamic_models = models
+		local ray = create_ray(origin, direction, max_distance)
+		ray.SkipSkinned = true
+		return find_closest_hit_in_source(gathered, ray)
+	end
+end
+
 function raycast.CastClosestFromCamera(camera, filter_fn, a)
 	local width, height = render2d.GetSize()
 	return raycast.CastClosestAsSeen(

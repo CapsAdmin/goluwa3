@@ -8,6 +8,7 @@ local Material = import("goluwa/render3d/material/material.lua")
 local gbuffer_instancing = import("goluwa/render3d/gbuffer/instancing.lua")
 local raycast = import("goluwa/render3d/core/raycast.lua")
 local particle_emitter = import("goluwa/render3d/vfx/particle_emitter.lua")
+local AABB = import("goluwa/structs/aabb.lua")
 local Color = import("goluwa/structs/color.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
@@ -261,6 +262,86 @@ end
 local ray_origin = Vec3()
 local ray_direction = Vec3()
 
+local swept = AABB(0, 0, 0, 0, 0, 0)
+local near = {}
+
+local function collide(emitter, runtime, size_low, size_high)
+	local particles = runtime.particles
+	local on_hit = emitter.OnHit
+	local largest = 0
+
+	for i = 0, particle_emitter.CURVE_SAMPLES - 1 do
+		largest = math.max(largest, size_low[i], size_high[i])
+	end
+
+	swept.min_x, swept.min_y, swept.min_z = swept.min_x - largest, swept.min_y - largest, swept.min_z - largest
+	swept.max_x, swept.max_y, swept.max_z = swept.max_x + largest, swept.max_y + largest, swept.max_z + largest
+	raycast.GatherUnskinned(swept, near)
+
+	if not near[1] then return end
+
+	for i = 0, runtime.count - 1 do
+		local p = particles[i]
+
+		if p.stuck == 0 and rays_left > 0 then
+			local dx, dy, dz = p.x - p.px, p.y - p.py, p.z - p.pz
+			local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
+
+			if distance > 1e-5 then
+				rays_left = rays_left - 1
+				local t = p.age / p.life
+				local radius = particle_emitter.SampleBaked(size_low, size_high, t, p.rs) * (
+						emitter.Glide > 0 and
+						0.05 or
+						0.5
+					)
+				ray_origin.x, ray_origin.y, ray_origin.z = p.px, p.py, p.pz
+				ray_direction.x, ray_direction.y, ray_direction.z = dx, dy, dz
+				-- not characters: what rests on one would hang in the air once they move, and a ray poses their whole mesh
+				local hit = raycast.CastClosestUnskinnedFrom(near, ray_origin, ray_direction, distance + radius)
+				-- OnImpact takes the particle away by returning true, and lets it fly on by returning false
+				local taken
+
+				if hit and emitter.OnImpact then
+					taken = emitter.OnImpact(hit.position, hit.normal, hit)
+				end
+
+				if taken then
+					p.age = p.life
+				elseif hit and taken ~= false then
+					if on_hit == "kill" then
+						p.age = p.life
+					else
+						local normal = hit.normal
+						local position = hit.position
+						local along = p.vx * normal.x + p.vy * normal.y + p.vz * normal.z
+
+						if along > 0 then
+							normal = normal * -1
+							along = -along
+						end
+
+						p.x, p.y, p.z = position.x + normal.x * radius,
+						position.y + normal.y * radius,
+						position.z + normal.z * radius
+
+						if on_hit == "stick" then
+							p.stuck = 1
+							p.vx, p.vy, p.vz = 0, 0, 0
+						else
+							local keep = 1 - emitter.Friction
+							local bounce = -along * (1 + emitter.Restitution)
+							p.vx, p.vy, p.vz = (p.vx + normal.x * bounce) * keep,
+							(p.vy + normal.y * bounce) * keep,
+							(p.vz + normal.z * bounce) * keep
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
 local function step(emitter, runtime, dt)
 	local particles = runtime.particles
 	local gravity_min, gravity_max = particle_emitter.GetRange(emitter.GravityScale)
@@ -271,8 +352,10 @@ local function step(emitter, runtime, dt)
 	local fixed_drag = drag_min == drag_max and math.exp(-drag_min * dt)
 	local collides = emitter.Collision == "rays"
 	local curl = math.rad(emitter.Curl)
-	local on_hit = emitter.OnHit
+	local flying = false
 	local i = 0
+	swept.min_x, swept.min_y, swept.min_z = math.huge, math.huge, math.huge
+	swept.max_x, swept.max_y, swept.max_z = -math.huge, -math.huge, -math.huge
 
 	while i < runtime.count do
 		local p = particles[i]
@@ -337,66 +420,20 @@ local function step(emitter, runtime, dt)
 						) * amount * 0.35
 				end
 
-				if collides and rays_left > 0 then
-					local dx, dy, dz = p.x - p.px, p.y - p.py, p.z - p.pz
-					local distance = math.sqrt(dx * dx + dy * dy + dz * dz)
-
-					if distance > 1e-5 then
-						rays_left = rays_left - 1
-						local t = p.age / p.life
-						local radius = particle_emitter.SampleBaked(size_low, size_high, t, p.rs) * (
-								emitter.Glide > 0 and
-								0.05 or
-								0.5
-							)
-						ray_origin.x, ray_origin.y, ray_origin.z = p.px, p.py, p.pz
-						ray_direction.x, ray_direction.y, ray_direction.z = dx, dy, dz
-						-- not characters: what rests on one would hang in the air once they move, and a ray poses their whole mesh
-						local hit = raycast.CastClosestUnskinned(ray_origin, ray_direction, distance + radius)
-						-- OnImpact takes the particle away by returning true, and lets it fly on by returning false
-						local taken
-
-						if hit and emitter.OnImpact then
-							taken = emitter.OnImpact(hit.position, hit.normal, hit)
-						end
-
-						if taken then
-							p.age = p.life
-						elseif hit and taken ~= false then
-							if on_hit == "kill" then
-								p.age = p.life
-							else
-								local normal = hit.normal
-								local position = hit.position
-								local along = p.vx * normal.x + p.vy * normal.y + p.vz * normal.z
-
-								if along > 0 then
-									normal = normal * -1
-									along = -along
-								end
-
-								p.x, p.y, p.z = position.x + normal.x * radius,
-								position.y + normal.y * radius,
-								position.z + normal.z * radius
-
-								if on_hit == "stick" then
-									p.stuck = 1
-									p.vx, p.vy, p.vz = 0, 0, 0
-								else
-									local keep = 1 - emitter.Friction
-									local bounce = -along * (1 + emitter.Restitution)
-									p.vx, p.vy, p.vz = (p.vx + normal.x * bounce) * keep,
-									(p.vy + normal.y * bounce) * keep,
-									(p.vz + normal.z * bounce) * keep
-								end
-							end
-						end
-					end
+				if collides then
+					flying = true
+					swept.min_x, swept.max_x = math.min(swept.min_x, p.px, p.x), math.max(swept.max_x, p.px, p.x)
+					swept.min_y, swept.max_y = math.min(swept.min_y, p.py, p.y), math.max(swept.max_y, p.py, p.y)
+					swept.min_z, swept.max_z = math.min(swept.min_z, p.pz, p.z), math.max(swept.max_z, p.pz, p.z)
 				end
 			end
 
 			i = i + 1
 		end
+	end
+
+	if flying and rays_left > 0 then
+		collide(emitter, runtime, size_low, size_high)
 	end
 end
 
