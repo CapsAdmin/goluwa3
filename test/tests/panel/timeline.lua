@@ -311,3 +311,44 @@ T.Test2D("timeline picks the closest edge when block keys touch", function()
 	T(part)["=="]("bar")
 	timeline:Remove()
 end)
+
+T.Test2D("timeline keeps dragging the same key when selecting it changes the rows", function()
+	local entry, other = {}, {}
+	local open = {Name = "open", Keys = {{Time = 0.1}}}
+	local below = {
+		Name = "below",
+		Keys = {{Time = 0.2, Entry = other}, {Time = 0.5, Entry = entry}},
+	}
+	local last = {Name = "last", Keys = {{Time = 0.7, Entry = {}}}}
+	local moved, dropped
+	local timeline
+	timeline = Timeline{
+		Rows = {open, below, last},
+		Size = Vec2(1096, 200),
+		LabelWidth = 96,
+		AxisPadding = 0,
+		RulerHeight = 20,
+		RowHeight = 20,
+		OnSelect = function()
+			timeline:SetRows{below, last}
+		end,
+		OnKeyMove = function(row, index)
+			moved = timeline.Rows[row].Keys[index].Entry
+		end,
+		OnKeyDrop = function()
+			dropped = true
+		end,
+	}
+	timeline.transform:SetSize(Vec2(1096, 200))
+	timeline:OnMouseInput("button_1", true, Vec2(596, 50))
+	timeline:OnGlobalMouseMove(Vec2(646, 50))
+	T(moved)["=="](entry)
+	-- deleted while it is held
+	moved = nil
+	timeline:SetRows{last}
+	timeline:OnGlobalMouseMove(Vec2(696, 50))
+	timeline:OnGlobalMouseInput("button_1", false)
+	T(moved)["=="](nil)
+	T(dropped)["=="](nil)
+	timeline:Remove()
+end)

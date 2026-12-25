@@ -216,25 +216,65 @@ function META:key_at(local_pos)
 	return row
 end
 
+local function get_ref(key)
+	return key.Entry or key.Event or key.Frame
+end
+
+-- the rows can change while a key is held, selecting it already opens or closes some, so it is known by the name of
+-- its row and what the key is for
+function META:hold_key(row, index)
+	return {
+		row = row,
+		index = index,
+		name = self.Rows[row].Name,
+		ref = get_ref(self.Rows[row].Keys[index]),
+	}
+end
+
+-- finds the held key again, or nothing if it is gone
+function META:follow_key(held)
+	local row = self.Rows[held.row]
+
+	if not row or row.Name ~= held.name then
+		row = nil
+
+		for i, other in ipairs(self.Rows) do
+			if other.Name == held.name then
+				row, held.row = other, i
+
+				break
+			end
+		end
+	end
+
+	if not row then return end
+
+	if not held.ref then return row.Keys[held.index] end
+
+	for i, key in ipairs(row.Keys) do
+		if get_ref(key) == held.ref then
+			held.index = i
+			return key
+		end
+	end
+end
+
 -- the row and the key that is dragged or under the mouse, with the part of the key and where the mouse is
 function META:get_pointed()
 	local drag = self._drag
+	local held = drag and drag.held
 
-	local row = drag and (drag.row or drag.narrow and drag.narrow[1])
-
-	if drag and not row then return end
+	if drag and not (held and self:follow_key(held)) then return end
 
 	if not drag and not self.mouse_input:GetHovered() then return end
 
 	local pos = self.transform:GlobalToLocal(self.mouse_input:GetGlobalMousePosition())
 
-	if drag then
-		local part = drag.kind == "resize" and "end" or drag.edge
-		return row, drag.index or drag.narrow[2], part, pos
+	if held then
+		return held.row, held.index, drag.kind == "resize" and "end" or drag.edge, pos
 	end
 
-	local index, part
-	row, index, part = self:key_at(pos)
+	local row, index, part = self:key_at(pos)
 	return row or self:row_at(pos.y), index, part, pos
 end
 
@@ -398,6 +438,9 @@ function META:OnMouseInput(button, press, local_pos)
 		return true
 	end
 
+	-- before it is selected, which can change the rows
+	local held = index and self:hold_key(row, index)
+
 	if index and input.IsShiftDown() then
 		local selection = {}
 		local found
@@ -418,7 +461,7 @@ function META:OnMouseInput(button, press, local_pos)
 			self.OnSelect(row, index, self)
 		end
 
-		self._drag = {kind = "trim", edge = part, row = row, index = index, moved = false}
+		self._drag = {kind = "trim", edge = part, held = held, moved = false}
 	elseif
 		index and
 		part == "bar" and
@@ -431,8 +474,7 @@ function META:OnMouseInput(button, press, local_pos)
 
 		self._drag = {
 			kind = "slip",
-			row = row,
-			index = index,
+			held = held,
 			grab = self:x_to_time(local_pos.x),
 			first = true,
 			moved = false,
@@ -442,19 +484,17 @@ function META:OnMouseInput(button, press, local_pos)
 			self.OnSelect(row, index, self)
 		end
 
-		self._drag = {kind = "resize", row = row, index = index, moved = false}
+		self._drag = {kind = "resize", held = held, moved = false}
 	elseif index and self:is_selected(row, index) and #self.Selection > 1 then
 		local first, last = self:get_selection_bounds()
 		self:begin_keys_drag(local_pos, "move", first, last)
-		self._drag.narrow = {row, index}
+		self._drag.held = held
 	elseif index then
-		self.OnSelect(row, index, self)
 		local key = self.Rows[row].Keys[index]
+		self.OnSelect(row, index, self)
 		self._drag = {
 			kind = "key",
-			row = row,
-			index = index,
-			ref = key.Entry or key.Event or key.Frame,
+			held = held,
 			grab = key.Time - self:x_to_time(local_pos.x),
 			moved = false,
 		}
@@ -481,6 +521,10 @@ function META:end_drag(local_pos)
 
 	if not drag then return end
 
+	local held = drag.held
+
+	if held and not self:follow_key(held) then held = nil end
+
 	if
 		(
 			drag.kind == "key" or
@@ -491,7 +535,7 @@ function META:end_drag(local_pos)
 		and
 		drag.moved
 	then
-		self.OnKeyDrop(drag.row, drag.index, self)
+		if held then self.OnKeyDrop(held.row, held.index, self) end
 	elseif drag.kind == "marquee" then
 		if not drag.moved then
 			if not input.IsShiftDown() then self.OnSelect(nil, nil, self) end
@@ -502,8 +546,8 @@ function META:end_drag(local_pos)
 		end
 	elseif drag.moved then
 		self.OnKeysDrop(self)
-	elseif drag.narrow then
-		self.OnSelect(drag.narrow[1], drag.narrow[2], self)
+	elseif drag.kind == "move" and held then
+		self.OnSelect(held.row, held.index, self)
 	end
 end
 
@@ -518,6 +562,17 @@ function META:OnGlobalMouseMove(pos)
 
 	if not drag then return end
 
+	local held = drag.held
+	local key = held and self:follow_key(held)
+
+	-- it was deleted or undone while it was dragged
+	if held and not key then
+		self._drag = nil
+		return true
+	end
+
+	local row, index = held and held.row, held and held.index
+	local keys = held and self.Rows[row].Keys
 	local local_pos = self.transform:GlobalToLocal(pos)
 
 	if drag.kind == "marquee" then
@@ -565,11 +620,10 @@ function META:OnGlobalMouseMove(pos)
 	elseif drag.kind == "slip" then
 		local delta = self:x_to_time(local_pos.x) - drag.grab
 		drag.moved = true
-		self.OnKeySlip(drag.row, drag.index, delta, drag.first, self)
+		self.OnKeySlip(row, index, delta, drag.first, self)
 		drag.first = false
 	elseif drag.kind == "trim" then
-		local keys = self.Rows[drag.row].Keys
-		local key, previous, following = keys[drag.index], keys[drag.index - 1], keys[drag.index + 1]
+		local previous, following = keys[index - 1], keys[index + 1]
 		local time = self:snap(self:x_to_time(local_pos.x))
 
 		if drag.edge == "left" then
@@ -577,7 +631,7 @@ function META:OnGlobalMouseMove(pos)
 
 			if time ~= key.Time then
 				drag.moved = true
-				self.OnKeyTrim(drag.row, drag.index, "left", time, self)
+				self.OnKeyTrim(row, index, "left", time, self)
 			end
 		else
 			time = math.clamp(
@@ -588,12 +642,11 @@ function META:OnGlobalMouseMove(pos)
 
 			if time ~= key.Until then
 				drag.moved = true
-				self.OnKeyTrim(drag.row, drag.index, "right", time, self)
+				self.OnKeyTrim(row, index, "right", time, self)
 			end
 		end
 	elseif drag.kind == "resize" then
-		local keys = self.Rows[drag.row].Keys
-		local key, following = keys[drag.index], keys[drag.index + 1]
+		local following = keys[index + 1]
 		local time = math.clamp(
 			self:snap(self:x_to_time(local_pos.x)),
 			key.Time + self.Snap,
@@ -602,7 +655,7 @@ function META:OnGlobalMouseMove(pos)
 
 		if time ~= key.Until then
 			drag.moved = true
-			self.OnKeyResize(drag.row, drag.index, time, self)
+			self.OnKeyResize(row, index, time, self)
 		end
 	elseif drag.kind == "move" or drag.kind == "left" or drag.kind == "right" then
 		local anchor, scale, offset = 0, 1, 0
@@ -636,28 +689,12 @@ function META:OnGlobalMouseMove(pos)
 		local from = math.clamp(drag.from - (local_pos.x - drag.x) / width * span, 0, self.Length - span)
 		self._from, self._to = from, from + span
 	else
-		local keys = self.Rows[drag.row].Keys
 		local time = self:snap(self:x_to_time(local_pos.x) + drag.grab)
-
-		for index, other in ipairs(keys) do
-			if
-				drag.ref and
-				(
-					other.Entry == drag.ref or
-					other.Event == drag.ref or
-					other.Frame == drag.ref
-				)
-			then
-				drag.index = index
-			end
-		end
-
-		local key = keys[drag.index]
 		time = math.clamp(time, 0, self.Length - (key.Block and key.Until - key.Time or 0))
 
-		if time ~= keys[drag.index].Time then
+		if time ~= key.Time then
 			drag.moved = true
-			self.OnKeyMove(drag.row, drag.index, time, self)
+			self.OnKeyMove(row, index, time, self)
 		end
 	end
 
@@ -797,7 +834,13 @@ do
 					local count = wave and #wave.Values
 					local per_fraction = wave and bw / math.max(wave.To - wave.From, 1e-6)
 
-					if wave and drag and drag.kind == "slip" and drag.row == i and drag.index == j then
+					if
+						wave and
+						drag and
+						drag.kind == "slip" and
+						drag.held.row == i and
+						drag.held.index == j
+					then
 						local left, right = math.floor(wave.From * per_fraction), math.floor((1 - wave.To) * per_fraction)
 						render2d.SetColor(color.r, color.g, color.b, 0.15)
 						render2d.DrawRect(bx - left, by, left, bh)
@@ -937,7 +980,6 @@ do
 		render2d.SetColor(border.r, border.g, border.b, 1)
 		render2d.DrawRect(label_width - 1, 0, 1, size.y)
 		render2d.DrawRect(0, ruler - 1, size.x, 1)
-
 		local selected_rows = self._selected_rows or {}
 		self._selected_rows = selected_rows
 		table.clear(selected_rows)
