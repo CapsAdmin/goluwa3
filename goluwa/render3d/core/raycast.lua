@@ -43,33 +43,41 @@ local function create_ray(origin, direction, max_distance)
 	return tbl
 end
 
-local function transform_ray(ray, world_to_local)
+local function create_scratch_ray()
+	return {
+		origin = Vec3(),
+		direction = Vec3(),
+		inv_direction = Vec3(),
+		max_distance = math.huge,
+	}
+end
+
+local model_ray = create_scratch_ray()
+local primitive_space_ray = create_scratch_ray()
+
+local function transform_ray(ray, world_to_local, out)
 	if not world_to_local then return ray end
 
-	local local_origin = world_to_local:TransformVector(ray.origin)
 	local m = world_to_local
-	local dx, dy, dz = ray.direction.x, ray.direction.y, ray.direction.z
+	local origin, direction = ray.origin, ray.direction
+	local dx, dy, dz = direction.x, direction.y, direction.z
 	local local_dir_x = m.m00 * dx + m.m10 * dy + m.m20 * dz
 	local local_dir_y = m.m01 * dx + m.m11 * dy + m.m21 * dz
 	local local_dir_z = m.m02 * dx + m.m12 * dy + m.m22 * dz
-	local local_direction = Vec3(local_dir_x, local_dir_y, local_dir_z)
-	local tbl = {}
-	tbl.origin = local_origin
-	tbl.direction = local_direction
-	tbl.max_distance = ray.max_distance
-	tbl.inv_direction = Vec3(
+	out.origin:Set(m:TransformVectorUnpacked(origin.x, origin.y, origin.z))
+	out.direction:Set(local_dir_x, local_dir_y, local_dir_z)
+	out.inv_direction:Set(
 		BVH.GetInverse(local_dir_x),
 		BVH.GetInverse(local_dir_y),
 		BVH.GetInverse(local_dir_z)
 	)
-	return tbl
+	out.max_distance = ray.max_distance
+	return out
 end
 
 local function has_model_geometry(model)
 	local primitives = model:GetRenderEntries()
-	return primitives and
-		primitives[1] ~= nil and
-		get_spatial_local_aabb(model) ~= nil
+	return primitives and primitives[1] ~= nil and get_spatial_local_aabb(model) ~= nil
 end
 
 local function add_model_acceleration_item(items, model, bounds)
@@ -709,7 +717,7 @@ local function test_primitive_with_limit(
 	local primitive_ray = local_ray
 
 	if primitive.local_matrix_inverse then
-		primitive_ray = transform_ray(local_ray, primitive.local_matrix_inverse)
+		primitive_ray = transform_ray(local_ray, primitive.local_matrix_inverse, primitive_space_ray)
 	end
 
 	local material = primitive.material
@@ -920,7 +928,7 @@ local function test_model_closest(
 
 	if not (primitives and primitives[1]) then return nil end
 
-	local local_ray = transform_ray(ray, world_to_local)
+	local local_ray = transform_ray(ray, world_to_local, model_ray)
 	local closest_hit = nil
 	local primitive_acceleration = get_model_primitive_acceleration(model, primitives)
 
@@ -997,7 +1005,7 @@ local function collect_model_hits(ray, model, filter_fn, a, b, c, d, e, f, hits,
 	end
 
 	local world_to_local, local_to_world = get_model_transforms(model)
-	local local_ray = transform_ray(ray, world_to_local)
+	local local_ray = transform_ray(ray, world_to_local, model_ray)
 	local local_aabb = get_spatial_local_aabb(model)
 
 	if not skip_model_aabb and local_aabb then
