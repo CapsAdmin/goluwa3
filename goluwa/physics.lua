@@ -271,6 +271,9 @@ do
 	end
 
 	local function dispatch_pair_event(record)
+		-- the steps ran a while ago, and what a listener did to an earlier one counts too
+		if not (bodies[record.body_a] and bodies[record.body_b]) then return end
+
 		if record.kind == wire.IMPACT then
 			event.Call(
 				"PhysicsImpact",
