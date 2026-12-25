@@ -13,10 +13,7 @@ return {
 	Guard = "guard_sword",
 	ComboWindow = 0.6,
 	Gestures = {
-		backflip = {
-			Duration = 0.6,
-			Keys = {{0, "crouch_low"}, {0.138, "skyward"}, {0.582, "crouch_low", ease = "in"}},
-		},
+		backflip = {Duration = 0.6, Keys = {{0, "crouch_low"}, {0.138, "skyward"}, {0.582, "crouch_low", ease = "in"}}},
 		braver = {
 			Duration = 1.3,
 			Keys = {
@@ -43,11 +40,7 @@ return {
 		},
 		dash = {
 			Duration = 0.75,
-			Keys = {
-				{0.15, "draw_left", ease = "out"},
-				{0.33, "cut_right", ease = "in"},
-				{0.45, "cut_right"},
-			},
+			Keys = {{0.15, "draw_left", ease = "out"}, {0.33, "cut_right", ease = "in"}, {0.45, "cut_right"}},
 		},
 		dive_throw = {
 			Duration = 1.4,
@@ -81,21 +74,11 @@ return {
 		},
 		heavy = {
 			Duration = 1,
-			Keys = {
-				{0.42, "overhead", ease = "out"},
-				{0.56, "overhead"},
-				{0.66, "slam", ease = "in"},
-				{0.78, "slam"},
-			},
+			Keys = {{0.42, "overhead", ease = "out"}, {0.56, "overhead"}, {0.66, "slam", ease = "in"}, {0.78, "slam"}},
 		},
 		jump = {
 			Duration = 0.6,
-			Keys = {
-				{0.15, "overhead", ease = "out"},
-				{0.18, "overhead"},
-				{0.27, "slam", ease = "in"},
-				{0.33, "slam"},
-			},
+			Keys = {{0.15, "overhead", ease = "out"}, {0.18, "overhead"}, {0.27, "slam", ease = "in"}, {0.33, "slam"}},
 		},
 		light_1 = {
 			Duration = 0.5,
@@ -126,11 +109,7 @@ return {
 		},
 		riposte = {
 			Duration = 0.6,
-			Keys = {
-				{0.06, "thrust_windup", ease = "out"},
-				{0.24, "thrust", ease = "in"},
-				{0.39, "thrust"},
-			},
+			Keys = {{0.06, "thrust_windup", ease = "out"}, {0.24, "thrust", ease = "in"}, {0.39, "thrust"}},
 		},
 		rising = {
 			Duration = 0.8,
@@ -171,11 +150,7 @@ return {
 		},
 		sky_3 = {
 			Duration = 0.85,
-			Keys = {
-				{0.255, "overhead", ease = "out"},
-				{0.408, "slam", ease = "in"},
-				{0.663, "slam"},
-			},
+			Keys = {{0.255, "overhead", ease = "out"}, {0.408, "slam", ease = "in"}, {0.663, "slam"}},
 		},
 		skyward_flip = {
 			Duration = 0.95,
@@ -240,13 +215,7 @@ return {
 				{0.215, ease = "out", motion = {0, 1, 1, 1.1}},
 				{0.68, body = {0, 0, 0, 0, 3.6}},
 				{0.91, ease = "in", motion = {0, 3, 1, 0}},
-				{
-					0.97,
-					Block = "p1",
-					Time = 0.582,
-					body = {0, 0, 0, 0, 6.283185307179586},
-					ease = "in",
-				},
+				{0.97, Block = "p1", Time = 0.582, body = {0, 0, 0, 0, 6.283185307179586}, ease = "in"},
 			},
 			Effects = {{0.03, "dash", At = "center", Size = 0.8}},
 		},
@@ -290,23 +259,11 @@ return {
 				{0.1, body = {0, 0, 0, 0, 0, 0}, motion = {0, 0, 0}},
 				{0.32, body = {0, -0.05, 0, 0.3, -0.12, 0.12}, ease = "in", motion = {0, 1.2, 1}},
 				{0.5, body = {0, 0.04, 0, 0.1, 0.05, 0}, ease = "out"},
-				{
-					0.64,
-					body = {0, -0.06, 0, -0.35, -0.15, -0.12},
-					ease = "in",
-					hold = 0.1,
-					motion = {-15, 1.15, 1},
-				},
+				{0.64, body = {0, -0.06, 0, -0.35, -0.15, -0.12}, ease = "in", hold = 0.1, motion = {-15, 1.15, 1}},
 				{0.95, body = {0, 0, 0, 0, 0, 0}},
 			},
 			Events = {
-				{
-					At = 0.32,
-					Type = "hit",
-					Cut = {-0.72, -0.69, 0},
-					Damage = 0.9,
-					Swing = {0.2, 0.4},
-				},
+				{At = 0.32, Type = "hit", Cut = {-0.72, -0.69, 0}, Damage = 0.9, Swing = {0.2, 0.4}},
 				{
 					At = 0.64,
 					Type = "hit",
@@ -342,46 +299,18 @@ return {
 			Overlays = {{0, 1, "dive_throw", Ease = "out", FadeIn = 0.28, FadeOut = 0.161, Id = "p1"}},
 			Keys = {
 				{0.2, motion = {0, 0, 0}},
-				{
-					0.20000000000000004,
-					Block = "p1",
-					Time = 0.28,
-					body = {0, 0, 0, 0, 0, 0},
-					ease = "out",
-				},
-				{
-					0.34500000000000003,
-					Block = "p1",
-					Time = 0.483,
-					body = {0, 0.15, 0, 0, 0, 0},
-					ease = "in",
-				},
-				{
-					0.4,
-					carry = {0.15, 1.55, -0.2, -0.15, 1.55, -0.2, 1.5707963267948966, 0, 0},
-					grip = {0},
-				},
+				{0.20000000000000004, Block = "p1", Time = 0.28, body = {0, 0, 0, 0, 0, 0}, ease = "out"},
+				{0.34500000000000003, Block = "p1", Time = 0.483, body = {0, 0.15, 0, 0, 0, 0}, ease = "in"},
+				{0.4, carry = {0.15, 1.55, -0.2, -0.15, 1.55, -0.2, 1.5707963267948966, 0, 0}, grip = {0}},
 				{0.4, ease = "in", motion = {0, 1.2, 1}},
 				{0.4, attach = {0}},
-				{
-					0.42,
-					Block = "p1",
-					Time = 0.588,
-					body = {0, 0.443, -1, 0, -1.5707963267948966, 0, 0, 1, 0},
-				},
+				{0.42, Block = "p1", Time = 0.588, body = {0, 0.443, -1, 0, -1.5707963267948966, 0, 0, 1, 0}},
 				{0.425, grip = {1}},
-				{
-					0.455,
-					body = {0, 0.102, -0.7794847849854226, 0, -2.0557346124410953, 0, 0, 1, 0},
-				},
+				{0.455, body = {0, 0.102, -0.7794847849854226, 0, -2.0557346124410953, 0, 0, 1, 0}},
 				{0.495, attach = {1}},
 				{0.5750000000000001, body = {0, 0, 0, 0, -3.141592653589793, 0, 0, 1, 0}},
 				{0.715, body = {0, 0, 0, 0, -6.283185307179586, 0, 1, 0, 0}},
-				{
-					0.75,
-					carry = {-0.262, 1.55, -0.2, -0.103, 1.55, -0.2, 1.5707963267948966, 0, 0},
-					grip = {1},
-				},
+				{0.75, carry = {-0.262, 1.55, -0.2, -0.103, 1.55, -0.2, 1.5707963267948966, 0, 0}, grip = {1}},
 				{
 					0.8850000000000001,
 					Block = "p1",
@@ -429,19 +358,9 @@ return {
 				},
 				{0.2, ease = "out", motion = {0, 0, 0, 0.35}},
 				{0.4, ease = "in", motion = {0, 1, 1, -6}},
-				{
-					0.42,
-					Block = "p1",
-					Time = 0.315,
-					body = {0, 0, 0, 0, -0.2},
-					ease = "in",
-					hold = 0.3,
-				},
+				{0.42, Block = "p1", Time = 0.315, body = {0, 0, 0, 0, -0.2}, ease = "in", hold = 0.3},
 			},
-			Effects = {
-				{0.02, "charge", Size = 0.8, Time = 0.25},
-				{0.42, "slam", At = "ground", Size = 1.1},
-			},
+			Effects = {{0.02, "charge", Size = 0.8, Time = 0.25}, {0.42, "slam", At = "ground", Size = 1.1}},
 			Events = {
 				{
 					At = 0.42,
@@ -461,18 +380,12 @@ return {
 			Approach = 2.5,
 			CarryBones = {"upperarm_r", "upperarm_l"},
 			Land = 0.755,
-			Overlays = {
-				{0, 1, "heavens_grasp", Ease = "out", FadeIn = 0.16, FadeOut = 0.2028, Id = "p1"},
-			},
+			Overlays = {{0, 1, "heavens_grasp", Ease = "out", FadeIn = 0.16, FadeOut = 0.2028, Id = "p1"}},
 			Keys = {
 				{0, motion = {0, 0, 0, 0}},
 				{0.2, ease = "in", motion = {0, 1.1, 1, 0}},
 				{0.2, attach = {0}},
-				{
-					0.2,
-					carry = {0, 1.4, -1, 0, 1.4, -1, 0, 3.141592653589793, 0},
-					impale = {1, 0.75},
-				},
+				{0.2, carry = {0, 1.4, -1, 0, 1.4, -1, 0, 3.141592653589793, 0}, impale = {1, 0.75}},
 				{0.23500000000000001, attach = {1}},
 				{0.23500000000000001, ease = "in", motion = {0, 1.1, 1, 0}},
 				{0.24, tuck = {0, 0}},
@@ -516,15 +429,7 @@ return {
 			Overlays = {{0, 1, "heavy", Ease = "out", FadeIn = 0.42, FadeOut = 0.22}},
 			Keys = {{0.5, motion = {0, 0, 0}}, {0.66, ease = "in", motion = {0, 1.1, 1}}},
 			Effects = {{0.05, "charge", Time = 0.55}, {0.66, "slam", At = "ground"}},
-			Events = {
-				{
-					At = 0.66,
-					Type = "hit",
-					Cut = {0, -0.97, 0.25},
-					Damage = 2.6,
-					Swing = {0.56, 0.72},
-				},
-			},
+			Events = {{At = 0.66, Type = "hit", Cut = {0, -0.97, 0.25}, Damage = 2.6, Swing = {0.56, 0.72}}},
 		},
 		jump = {
 			Duration = 0.6,
@@ -534,9 +439,7 @@ return {
 			Hover = true,
 			Overlays = {{0, 1, "jump", Ease = "out", FadeIn = 0.15, FadeOut = 0.27}},
 			Keys = {{0.2, motion = {0, 0, 0}}, {0.45, motion = {0, 1.1, 1}}},
-			Events = {
-				{At = 0.45, Type = "hit", Cut = {0, -0.95, 0.3}, Damage = 2, Swing = {0.3, 0.5}},
-			},
+			Events = {{At = 0.45, Type = "hit", Cut = {0, -0.95, 0.3}, Damage = 2, Swing = {0.3, 0.5}}},
 		},
 		light_1 = {
 			Duration = 0.5,
@@ -572,14 +475,7 @@ return {
 			Overlays = {{0, 1, "riposte", Ease = "out", FadeIn = 0.06, FadeOut = 0.21, Id = "p1"}},
 			Keys = {
 				{0.1, Block = "p1", Time = 0.06, ease = "out", motion = {0, 0, 0, 0}},
-				{
-					0.4,
-					Block = "p1",
-					Time = 0.24,
-					body = {0, 0, 0, 0, -0.15},
-					ease = "in",
-					hold = 0.25,
-				},
+				{0.4, Block = "p1", Time = 0.24, body = {0, 0, 0, 0, -0.15}, ease = "in", hold = 0.25},
 				{0.4, ease = "in", motion = {0, 1.1, 1, 0}},
 			},
 			Effects = {{0.12, "dash", At = "center"}},
@@ -600,25 +496,11 @@ return {
 					ease = "in",
 				},
 				{0.37, motion = {0, 1, 1}},
-				{
-					0.39999999999999997,
-					Block = "p1",
-					Time = 0.32,
-					body = {0, 0.4, 0, 0, 0.1},
-					ease = "in",
-				},
+				{0.39999999999999997, Block = "p1", Time = 0.32, body = {0, 0.4, 0, 0, 0.1}, ease = "in"},
 				{0.605, Block = "p1", Time = 0.484, body = {0, 0.45, 0, 0, 0.1}},
 				{0.89, body = {0, 0, 0}, ease = "in"},
 			},
-			Events = {
-				{
-					At = 0.4,
-					Type = "hit",
-					Cut = {-0.5, 0.86, 0},
-					Damage = 1.8,
-					Knock = {0, 5.5, 0.5},
-				},
-			},
+			Events = {{At = 0.4, Type = "hit", Cut = {-0.5, 0.86, 0}, Damage = 1.8, Knock = {0, 5.5, 0.5}}},
 		},
 		rising_edge = {
 			Duration = 0.8,
@@ -629,21 +511,9 @@ return {
 			Overlays = {{0, 1, "rising_edge", Ease = "out", FadeIn = 0.192, FadeOut = 0.24, Id = "p1"}},
 			Keys = {
 				{0, motion = {0, 0, 0, 0}},
-				{
-					0.35999999999999993,
-					Block = "p1",
-					Time = 0.288,
-					body = {0, 0, 0, 0, 0.15},
-					ease = "in",
-				},
+				{0.35999999999999993, Block = "p1", Time = 0.288, body = {0, 0, 0, 0, 0.15}, ease = "in"},
 				{0.36, ease = "in", motion = {0, 1.1, 1, 0}},
-				{
-					0.7000000000000001,
-					Block = "p1",
-					Time = 0.56,
-					ease = "out",
-					motion = {0, 1.1, 1, 1.9},
-				},
+				{0.7000000000000001, Block = "p1", Time = 0.56, ease = "out", motion = {0, 1.1, 1, 1.9}},
 				{0.75, body = {0, 0, 0, 0, 0}},
 			},
 			Events = {
@@ -706,22 +576,9 @@ return {
 			Overlays = {{0, 1, "sky_3", Ease = "out", FadeIn = 0.255, FadeOut = 0.187, Id = "p1"}},
 			Keys = {
 				{0, body = {0, 0, 0, 0, 0}, motion = {0, 0, 0, 0}},
-				{
-					0.3,
-					Block = "p1",
-					Time = 0.255,
-					body = {0, 0, 0, 0, -3.141592653589793},
-					ease = "out",
-				},
+				{0.3, Block = "p1", Time = 0.255, body = {0, 0, 0, 0, -3.141592653589793}, ease = "out"},
 				{0.3, ease = "out", motion = {0, 1, 1, 0.4}},
-				{
-					0.48,
-					Block = "p1",
-					Time = 0.408,
-					body = {0, 0, 0, 0, -6.283185307179586},
-					ease = "in",
-					hold = 0.3,
-				},
+				{0.48, Block = "p1", Time = 0.408, body = {0, 0, 0, 0, -6.283185307179586}, ease = "in", hold = 0.3},
 				{0.48, ease = "in", motion = {0, 1, 1, 0.2}},
 				{0.66, ease = "in", motion = {0, 1.1, 1, -6}},
 			},
@@ -763,13 +620,7 @@ return {
 					body = {0, 0, -0.543, 0, -3.6, 0, 0, 0.95, 0},
 					ease = "in",
 				},
-				{
-					0.66,
-					Block = "p1",
-					Time = 0.627,
-					body = {0, 0, 0, 0, -6.283185307179586},
-					ease = "out",
-				},
+				{0.66, Block = "p1", Time = 0.627, body = {0, 0, 0, 0, -6.283185307179586}, ease = "out"},
 				{0.8, ease = "in", motion = {180, 1.3, 1, 0}},
 			},
 			Events = {
@@ -805,13 +656,7 @@ return {
 				{1, body = {0, 0, 0, 12.566370614359172}},
 			},
 			Events = {
-				{
-					At = 0.28,
-					Type = "hit",
-					Cut = {-0.98, -0.1, 0},
-					Damage = 0.7,
-					Swing = {0.18, 0.38},
-				},
+				{At = 0.28, Type = "hit", Cut = {-0.98, -0.1, 0}, Damage = 0.7, Swing = {0.18, 0.38}},
 				{At = 0.5, Type = "hit", Cut = {-0.99, 0, 0}, Damage = 0.7, Swing = {0.4, 0.58}},
 				{
 					At = 0.72,
@@ -850,7 +695,18 @@ return {
 				{0.785, body = {0, 0, 0, 0, -6.283185307179586}, ease = "in"},
 				{0.79, ease = "in", motion = {720, 1.2, 1, 0}},
 			},
-			Shots = {{0, "attacker_face"}, {0.13, "hero_low"}, {0.29, "battle"}},
+			Shots = {
+				{
+					0,
+					"hero_low",
+					Blend = 0.271,
+					Aim = {-10.6, -7.6},
+					Fov = 25.9,
+					Offset = {1.428, -0.55, 0.504},
+					Roll = -12.4,
+				},
+				{0.125, "battle"},
+			},
 			Effects = {
 				{0.01, "charge", Time = 0.52},
 				{0.158, "dash", At = "center"},
@@ -875,41 +731,11 @@ return {
 			Follow = 1,
 			Rewind = false,
 			Events = {
-				{
-					At = 0.2,
-					Type = "hit",
-					Cut = {0.98, 0.1, 0},
-					Damage = 0.6,
-					Swing = {0.17, 0.23},
-				},
-				{
-					At = 0.3,
-					Type = "hit",
-					Cut = {-0.94, -0.3, 0},
-					Damage = 0.5,
-					Swing = {0.265, 0.325},
-				},
-				{
-					At = 0.38,
-					Type = "hit",
-					Cut = {0.93, 0.35, 0},
-					Damage = 0.3,
-					Swing = {0.35, 0.4},
-				},
-				{
-					At = 0.44,
-					Type = "hit",
-					Cut = {-0.94, -0.33, 0},
-					Damage = 0.3,
-					Swing = {0.415, 0.46},
-				},
-				{
-					At = 0.5,
-					Type = "hit",
-					Cut = {0.93, 0.37, 0},
-					Damage = 0.3,
-					Swing = {0.475, 0.52},
-				},
+				{At = 0.2, Type = "hit", Cut = {0.98, 0.1, 0}, Damage = 0.6, Swing = {0.17, 0.23}},
+				{At = 0.3, Type = "hit", Cut = {-0.94, -0.3, 0}, Damage = 0.5, Swing = {0.265, 0.325}},
+				{At = 0.38, Type = "hit", Cut = {0.93, 0.35, 0}, Damage = 0.3, Swing = {0.35, 0.4}},
+				{At = 0.44, Type = "hit", Cut = {-0.94, -0.33, 0}, Damage = 0.3, Swing = {0.415, 0.46}},
+				{At = 0.5, Type = "hit", Cut = {0.93, 0.37, 0}, Damage = 0.3, Swing = {0.475, 0.52}},
 				{
 					At = 0.58,
 					Type = "hit",
