@@ -224,7 +224,8 @@ function META:EndScrub()
 	self.preview_motion = nil
 end
 
-function META:SetPreviewMotion(velocity, distance)
+-- airborne is off the ground, still is a preview that is not playing, which takes off and lands without a reaction
+function META:SetPreviewMotion(velocity, distance, airborne, still)
 	local motion = self.preview_motion
 
 	if not motion then
@@ -234,6 +235,8 @@ function META:SetPreviewMotion(velocity, distance)
 
 	motion.velocity:CopyFrom(velocity)
 	motion.distance = distance
+	motion.airborne = airborne == true
+	motion.still = still == true
 end
 
 function META:StartAction(name, duration, part, strength)
@@ -527,6 +530,12 @@ end
 function META:UpdateAirborne(velocity)
 	if self.swimming then
 		self.airborne = false
+		self.fall_speed = 0
+		return
+	end
+
+	if self.preview_motion and self.preview_motion.still then
+		self.airborne = not self.grounded
 		self.fall_speed = 0
 		return
 	end
@@ -870,8 +879,11 @@ function META:UpdateAnimations(dt)
 			end
 
 			if def.Legs == false and not inst.moved and inst.weight > 0.001 then
-				legs = false
-				leg_block = math.max(leg_block, inst.weight)
+				local block = def.LegBlock and def:LegBlock(inst.phase) or 1
+
+				if block > 0.5 then legs = false end
+
+				leg_block = math.max(leg_block, inst.weight * block)
 			end
 
 			if def.View then viewing = true end
@@ -1063,12 +1075,15 @@ function META:OnUpdate(dt)
 
 	local seat = self:GetSeatComponent()
 	self.grounded = seat ~= nil or
-		preview_motion ~= nil or
-		movement and
-		movement:GetGrounded()
-		or
-		body ~= nil and
-		body:GetGrounded()
+		preview_motion ~= nil and
+		not preview_motion.airborne or
+		preview_motion == nil and
+		(
+			movement and
+			movement:GetGrounded() or
+			body ~= nil and
+			body:GetGrounded()
+		)
 	self.swimming = seat == nil and
 		preview_motion == nil and
 		movement ~= nil and

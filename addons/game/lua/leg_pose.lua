@@ -6,6 +6,7 @@ local animations = import("lua/animations.lua")
 local leg_pose = {}
 leg_pose.MaxTilt = math.rad(35)
 leg_pose.KneeFlexion = 2.4
+leg_pose.LowestHips = 0.31
 leg_pose.KneeForward = 0.8
 leg_pose.KneeTrust = 0.05
 leg_pose.KneeSplay = math.rad(15)
@@ -341,6 +342,8 @@ function leg_pose.ApplyKeys(bones, pose, side, state)
 	state.active = true
 	state.yaw = pelvis[4] * side
 	local body = bones.body
+	-- a landing kneels already, a low pose on top of it would sit on the ground
+	pelvis[2] = math.max(pelvis[2], math.min(leg_pose.LowestHips - body.m31, 0))
 	local all = aim_pose.Bones
 	aim_pose.SetWrist(pelvis_rotation, pelvis[5], pelvis[4] * side, pelvis[6] * side)
 	pelvis_matrix:SetRotation(pelvis_rotation)

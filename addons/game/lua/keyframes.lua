@@ -242,6 +242,23 @@ end
 
 do
 	local sample = {0, 0, 0, 0, 0, 0, 0, 0, 0}
+
+	-- how much the body is lifted or tipped over at the phase, 1 when the feet can not be on the ground. Before and
+	-- after a flip they are, so the hips can sink for the jump and the landing
+	function keyframes.GetLegBlock(def, phase)
+		animations.SampleKeys(def.BodyKeys, phase, sample, 9)
+		local amount = math.max(
+			sample[2] / AIRBORNE_LIFT,
+			math.abs(math.normalizeangle(sample[5])) / AIRBORNE_TILT,
+			math.abs(math.normalizeangle(sample[6])) / AIRBORNE_TILT
+		)
+		amount = math.clamp(amount, 0, 1)
+		return amount * amount * (3 - 2 * amount)
+	end
+end
+
+do
+	local sample = {0, 0, 0, 0, 0, 0, 0, 0, 0}
 	local faced = Quat()
 	local turn = Quat()
 	local pivot = Vec3()
@@ -866,6 +883,7 @@ function keyframes.Compile(def, poses, gestures)
 
 	if def.BodyKeys and def.Legs == nil and is_airborne(def.BodyKeys) then
 		def.Legs = false
+		def.LegBlock = keyframes.GetLegBlock
 	end
 
 	if def.BodyKeys or def.Face then def.Body = keyframes.ApplyBody end

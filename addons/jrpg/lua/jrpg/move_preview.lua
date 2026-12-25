@@ -10,6 +10,7 @@ local motion = Vec3()
 local before, after = Vec3(), Vec3()
 local velocity = Vec3()
 local SPAN = 0.01
+local AIRBORNE_HEIGHT = 0.02
 
 function move_preview.Start(grabber, victim, move)
 	local frame = {}
@@ -36,16 +37,19 @@ function move_preview.Start(grabber, victim, move)
 	)
 end
 
+-- dt is the time since the last phase while it plays, without it the characters are held still at the phase
 function META:SetPhase(f, dt)
 	local move = self.Move
 	local victim = self.Victim
 	self.Grabber.character_pose:ScrubAction(move.Action, move.Duration, f)
 	local _, height = movesets.SampleMotion(move, f, self.Frame, self.Frame.point, motion)
-	self.Puppet.Position:Set(motion.x, self.Ground + (move.Vertical and math.max(height, 0) or 0), motion.z)
+	height = move.Vertical and math.max(height, 0) or 0
+	self.Puppet.Position:Set(motion.x, self.Ground + height, motion.z)
+	local airborne = height > AIRBORNE_HEIGHT
 	local pose = self.Grabber.character_pose
 	velocity:Set(0, 0, 0)
 
-	if dt then
+	if dt or airborne then
 		local from, to = math.max(f - SPAN, 0), math.min(f + SPAN, 1)
 		local _, from_height = movesets.SampleMotion(move, from, self.Frame, self.Frame.point, before)
 		local _, to_height = movesets.SampleMotion(move, to, self.Frame, self.Frame.point, after)
@@ -54,15 +58,21 @@ function META:SetPhase(f, dt)
 		if seconds > 0 then
 			velocity:Set(
 				(after.x - before.x) / seconds,
-				move.Vertical and (to_height - from_height) / seconds or 0,
+				move.Vertical and
+					(
+						math.max(to_height, 0) - math.max(from_height, 0)
+					) / seconds or
+					0,
 				(after.z - before.z) / seconds
 			)
 		end
 
-		self.Distance = self.Distance + math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z) * dt
+		if dt and not airborne then
+			self.Distance = self.Distance + math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z) * dt
+		end
 	end
 
-	pose:SetPreviewMotion(velocity, self.Distance)
+	pose:SetPreviewMotion(velocity, self.Distance, airborne, dt == nil)
 	local latch = movesets.GetEvent(move, "latch")
 
 	if not latch then return end

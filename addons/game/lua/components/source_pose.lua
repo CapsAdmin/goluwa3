@@ -1278,6 +1278,10 @@ do
 					aim_pose.BlendMatrix(bones[name], leg_before[name], bones[name], 1 - pose.leg_block)
 				end
 			end
+		else
+			-- the ground it knew is from before the flip, it starts over where the body comes down
+			self.leg_ready = false
+			self.pelvis_rise = 0
 		end
 
 		local seat_weight = animations.GetWeight(pose, "seat")
