@@ -5,9 +5,9 @@ return {
 		fade = {{0, 1, "outQuad"}, {0.6, 0}, {1, 0}},
 	},
 	Events = {
-		{0, Emitter = "blade_sparks", Count = 130, Direction = "direction"},
-		{0, Emitter = "blade_spray", Count = 90, Direction = "up"},
-		{0, Emitter = "blade_embers", Count = 50, Direction = "up"},
+		{0, Emitter = "finish_sparks", Count = 260, Direction = "direction"},
+		{0, Emitter = "finish_spray", Count = 180, Direction = "up"},
+		{0, Emitter = "finish_embers", Count = 80, Direction = "up"},
 		{
 			0,
 			Arc = {

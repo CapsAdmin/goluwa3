@@ -5,9 +5,9 @@ return {
 		flare_fade = {{0, 1, "outCubic"}, {0.48, 0}, {1, 0}},
 	},
 	Events = {
-		{0, Emitter = "blade_sparks", Count = "90 * p.size", Direction = "up"},
-		{0, Emitter = "blade_spray", Count = "60 * p.size", Direction = "up"},
-		{0, Emitter = "blade_embers", Count = "30 * p.size", Direction = "up"},
+		{0, Emitter = "slam_sparks", Count = "180 * p.size", Direction = "up"},
+		{0, Emitter = "slam_spray", Count = "120 * p.size", Direction = "up"},
+		{0, Emitter = "slam_embers", Count = "50 * p.size", Direction = "up"},
 		{
 			0,
 			Arc = {

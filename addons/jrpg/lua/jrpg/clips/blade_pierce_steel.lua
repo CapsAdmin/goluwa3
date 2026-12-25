@@ -7,7 +7,7 @@ return {
 		flare = {{0, 0.7, "outCubic"}, {1, 0.1}},
 	},
 	Events = {
-		{0, Emitter = "blade_sparks", At = "tip", Count = 8, Direction = "forward"},
+		{0, Emitter = "pierce_sparks", At = "tip", Count = 40, Direction = "forward"},
 		{0, Call = "blade_cone"},
 	},
 	Layers = {

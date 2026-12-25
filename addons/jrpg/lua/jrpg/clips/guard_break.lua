@@ -14,9 +14,9 @@ return {
 			Direction = "burst",
 			Inputs = {Tint = "color"},
 		},
-		{0, Emitter = "blade_sparks", Count = 70, Direction = "burst"},
-		{0, Emitter = "blade_spray", Count = 90, Direction = "burst"},
-		{0, Emitter = "blade_embers", Count = 40, Direction = "up"},
+		{0, Emitter = "guard_sparks", Count = 140, Direction = "burst"},
+		{0, Emitter = "guard_spray", Count = 180, Direction = "burst"},
+		{0, Emitter = "guard_embers", Count = 66, Direction = "up"},
 		{0, Shake = {Amplitude = 0.09, Frequency = 1.1, Range = 12, Time = 0.45}},
 		{0, Flash = true, Lumen = "p.size * 70", NormalOffset = 0.35, Time = 0.35},
 		{

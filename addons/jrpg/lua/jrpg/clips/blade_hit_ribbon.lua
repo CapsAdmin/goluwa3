@@ -1,4 +1,4 @@
--- blade_hit with a few thin jets of fine sparks and a core that flashes where they come from. Not in the game yet
+-- blade_hit with a few thin jets of fine sparks and a core that flashes where they come from. What a sword without an element plays when it hits, blade_hit is what it played before
 return {
 	Duration = 0.34,
 	Tracks = {

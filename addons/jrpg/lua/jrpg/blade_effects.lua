@@ -364,7 +364,7 @@ function blade_effects.Hit(position, normal, cut, direction, color, strength, cl
 		blade_sounds.Play(strength >= HEAVY and "hit_heavy" or "hit", position, p.volume, p.pitch)
 	end
 
-	return clips.Play("jrpg_" .. (clip or "blade_hit"), p)
+	return clips.Play("jrpg_" .. (clip or "blade_hit_ribbon"), p)
 end
 
 -- a guard that was hit at position, facing normal. cut is the way the blow went, kind one of GuardNames
