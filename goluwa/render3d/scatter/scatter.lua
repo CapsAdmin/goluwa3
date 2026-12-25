@@ -2485,9 +2485,12 @@ local function collect_bakes(candidates, camera, reach, frame)
 				visit_min_x, visit_max_x, visit_min_z, visit_max_z = min_x, max_x, min_z, max_z
 				local top = scatter.BAKE_CELLS[#scatter.BAKE_CELLS]
 
-				for cx = math.floor(min_x / top), math.floor(max_x / top) do
-					for cz = math.floor(min_z / top), math.floor(max_z / top) do
-						visit_cell(#scatter.BAKE_CELLS, cx, cz)
+				-- nothing of a weathering set grows on a surface that isn't weathered, so it takes no rooms in the pool
+				if not surface.set.only_weathering or scatter.GetSurfaceWeathering(surface) > 0 then
+					for cx = math.floor(min_x / top), math.floor(max_x / top) do
+						for cz = math.floor(min_z / top), math.floor(max_z / top) do
+							visit_cell(#scatter.BAKE_CELLS, cx, cz)
+						end
 					end
 				end
 			end

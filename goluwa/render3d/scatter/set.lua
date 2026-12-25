@@ -343,9 +343,14 @@ function ScatterSet:BuildPrototypes()
 	assert(built[1], "scatter set " .. name .. " has no prototypes")
 	self.protos = built
 	self.has_weathering = false
+	self.only_weathering = true
 
 	for _, proto in ipairs(built) do
-		if proto.weathering then self.has_weathering = true end
+		if proto.weathering then
+			self.has_weathering = true
+		else
+			self.only_weathering = false
+		end
 	end
 
 	for _, proto in ipairs(built) do
