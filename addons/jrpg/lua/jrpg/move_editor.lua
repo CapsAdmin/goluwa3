@@ -13,6 +13,7 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local View = import("goluwa/render3d/core/view.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local view_camera = import("lua/view_camera.lua")
+local camera = import("lua/camera.lua")
 local MenuItem = import("goluwa/render2d/ui/elements/context_menu_item.lua")
 local keyframes = import("lua/keyframes.lua")
 local actors = import("lua/actors.lua")
@@ -52,6 +53,10 @@ local MOVE_COLUMNS = {
 }
 local TIMELINE_RULER = 22
 local TIMELINE_ROW = 22
+-- meters a second when flying the camera of a shot, which is close to the character
+local SHOT_SPEED = 2
+local SHOT_MOVED = 0.003
+local SHOT_SETTLE = 0.15
 local TIMELINE_CHROME = 34 + 6 * 2
 local CAMERAS = {"three", "side", "front"}
 local GHOST_MODES = {"off", "whole move", "around playhead", "selection"}
@@ -198,6 +203,7 @@ function move_editor.DestroySession(session)
 		session.PlayerVictim:Remove()
 	end
 
+	move_editor.EndShot(session)
 	session.View:Remove()
 	view_camera.Stop(session.Fly)
 end
@@ -693,7 +699,135 @@ function move_editor.Apply(session)
 	return ok
 end
 
-function move_editor.UpdateCamera(session, dt)
+local function get_view_direction(position, look)
+	return (look - position):GetNormalized()
+end
+
+local function set_fly(session, position, direction)
+	view_camera.Set(
+		session.Fly,
+		position,
+		math.deg(math.asin(math.clamp(direction.y, -1, 1))),
+		math.deg(math.atan2(-direction.x, -direction.z))
+	)
+end
+
+local function place_shot(session, shot)
+	local forward = session.Preview:GetDirection(shot[1])
+	local right = Vec3(-forward.z, 0, forward.x)
+	local origin, look, fov, roll = camera_shots.Place(shot, session.Grabber, forward, right)
+	return origin, get_view_direction(origin, look), fov, roll, forward, right
+end
+
+-- the fly camera becomes the camera of the selected shot
+function move_editor.EditShot(session, shot)
+	move_editor.EndShot(session)
+	local shots = move_editor.GetMove(session).Shots
+	local index = camera_shots.Sample(shots, session.Phase)
+
+	if shots[index] ~= shot then session.Phase = shot[1] end
+
+	local eye, pitch, yaw = view_camera.Get()
+	session.Playing = false
+	session.PreviewShots = true
+	session.EditedShot = {
+		Shot = shot,
+		Back = {eye, pitch, yaw},
+		Speed = camera.speed,
+		BaseFov = camera.base_fov,
+		Fov = camera.fov,
+		Moved = false,
+		Still = 0,
+	}
+	camera.speed = SHOT_SPEED
+end
+
+function move_editor.EndShot(session)
+	local edited = session.EditedShot
+
+	if not edited then return end
+
+	session.EditedShot = nil
+	camera.speed = edited.Speed
+	camera.base_fov, camera.fov = edited.BaseFov, edited.Fov
+	camera.roll = nil
+	view_camera.Set(session.Fly, unpack(edited.Back))
+end
+
+local function update_edited_shot(session, dt, on_moved)
+	local edited = session.EditedShot
+	local shot = edited.Shot
+
+	-- the numbers, the phase and the pose can change it too
+	if not edited.Moved then
+		local origin, direction, fov, roll = place_shot(session, shot)
+		camera.SetBaseFOV(fov)
+		camera.roll = roll
+
+		if
+			(origin - camera.GetPosition()):GetLength() > SHOT_MOVED or
+			(direction - camera.GetRotation():GetForward()):GetLength() > SHOT_MOVED
+		then
+			set_fly(session, origin, direction)
+		end
+	end
+
+	local position, direction = camera.GetPosition():Copy(), camera.GetRotation():GetForward()
+	local fov, roll = camera.GetFOV(), camera.roll
+	view_camera.Update(session.Fly, dt)
+	local moved = (camera.GetPosition() - position):GetLength() > 1e-5 or
+		(camera.GetRotation():GetForward() - direction):GetLength() > 1e-5 or
+		camera.GetFOV() ~= fov or
+		camera.roll ~= roll
+
+	if moved then
+		local _, _, _, _, forward, right = place_shot(session, shot)
+		camera_shots.SetView(
+			shot,
+			session.Grabber,
+			forward,
+			right,
+			camera.GetPosition(),
+			camera.GetRotation():GetForward(),
+			camera.GetFOV(),
+			camera.roll
+		)
+		edited.Moved = true
+		edited.Still = 0
+		on_moved(shot, false)
+	elseif edited.Moved then
+		edited.Still = edited.Still + dt
+
+		if edited.Still > SHOT_SETTLE then
+			edited.Moved = false
+			on_moved(shot, true)
+		end
+	end
+
+	session.View:SetRotation(camera.GetRotation():Copy():RotateRoll(camera.roll))
+	session.View:SetFOV(camera.GetFOV())
+	session.ShotIndex = shot
+end
+
+-- on_moved is called with the shot that is edited while the camera moves, and once more when it came to rest
+function move_editor.UpdateCamera(session, dt, on_moved)
+	if not session.Preview then return end
+
+	local edited = session.EditedShot
+
+	if edited then
+		local shot = edited.Shot
+
+		if not session.Selection or session.Selection.Entry ~= shot or shot[2] == camera_shots.Battle then
+			move_editor.EndShot(session)
+
+			if edited.Moved then on_moved(shot, true) end
+		elseif not session.Playing then
+			update_edited_shot(session, dt, on_moved)
+			return
+		end
+	end
+
 	local shots = movesets.Get(session.SetName).Moves[session.MoveName].Shots
 	local index, name = 0, nil
 
@@ -712,15 +846,10 @@ function move_editor.UpdateCamera(session, dt)
 		return
 	end
 
-	local attacker = session.Grabber
-	local to_victim = actors.GetCenter(session.Victim) - actors.GetCenter(attacker)
-	to_victim.y = 0
-	local forward = to_victim:GetLength() > 1e-3 and to_victim:GetNormalized() or actors.GetForward(attacker)
-	local def = camera_shots.Shots[name]
-	local origin, look = camera_shots.Place(def, attacker, forward, Vec3(-forward.z, 0, forward.x))
+	local origin, direction, fov, roll = place_shot(session, shots[index])
 	session.View:SetPosition(origin)
-	session.View:SetRotation(Quat():SetLookDirection((look - origin):GetNormalized()))
-	session.View:SetFOV(math.rad(def.Fov))
+	session.View:SetRotation(Quat():SetLookDirection(direction):RotateRoll(roll))
+	session.View:SetFOV(fov)
 
 	if session.ShotIndex ~= index then render3d.CutCamera() end
 
@@ -1407,9 +1536,87 @@ function move_editor.BuildItems(session, changed)
 			Options = options,
 			OnChange = |_, value|-> do
 				entry[2] = value ~= "none" and value or nil
+
+				if shot then
+					-- the camera of its own was for the shot it had, and the battle camera has none
+					entry.Offset, entry.Aim, entry.Fov, entry.Roll = nil, nil, nil, nil
+					session.SelectId = session.SelectId + 1
+				end
+
 				changed()
 			end,
 		}
+
+		if shot then
+			children[#children + 1] = number_node(
+				"key/blend",
+				"blend time",
+				entry.Blend or camera_shots.BlendTime,
+				|value|-> do
+					entry.Blend = math.max(value, 0)
+					changed()
+				end
+			)
+		end
+
+		if shot and entry[2] ~= camera_shots.Battle then
+			local offset, aim, fov, roll = camera_shots.GetValues(entry)
+			children[#children + 1] = {
+				Key = "key/edit",
+				Text = "fly the camera",
+				Type = "boolean",
+				Value = session.EditedShot ~= nil and session.EditedShot.Shot == entry,
+				OnChange = |_, value|-> do
+					if value then
+						move_editor.EditShot(session, entry)
+					else
+						move_editor.EndShot(session)
+						changed()
+					end
+				end,
+			}
+			children[#children + 1] = vector_node(
+				"key/offset",
+				"forward, right, up",
+				"vec3",
+				offset,
+				|values|-> do
+					entry.Offset = values
+					changed()
+				end
+			)
+			children[#children + 1] = vector_node(
+				"key/aim",
+				"aim left, up",
+				"vec2",
+				aim,
+				|values|-> do
+					entry.Aim = values
+					changed()
+				end,
+				2
+			)
+			children[#children + 1] = number_node(
+				"key/fov",
+				"field of view",
+				fov,
+				|value|-> do
+					entry.Fov = math.clamp(value, 2, 120)
+					changed()
+				end,
+				1
+			)
+			children[#children + 1] = number_node(
+				"key/roll",
+				"roll left",
+				roll,
+				|value|-> do
+					entry.Roll = value
+					changed()
+				end,
+				1
+			)
+		end
 
 		if kind == "face" then
 			children[#children + 1] = {
@@ -1857,6 +2064,7 @@ function move_editor.BuildMenu(session, h)
 						h.refresh()
 					end,
 				},
+				MenuItem{Text = "hide panels (f1)", OnClick = ||->h.toggle_panels()},
 			},
 		},
 	}
@@ -1875,6 +2083,7 @@ local MoveEditor = react.Component(
 			{}
 		)
 		local properties = react.UseRef()
+		local main_window, timeline_window = react.UseRef(), react.UseRef()
 		local h = react.UseMemo(
 			||-> do
 				local h = {}
@@ -1897,6 +2106,28 @@ local MoveEditor = react.Component(
 					props.OnClose()
 				end
 
+				function h.toggle_panels()
+					session.PanelsHidden = not session.PanelsHidden
+
+					for _, window in ipairs{main_window.current, timeline_window.current} do
+						window.visual:SetVisible(not session.PanelsHidden)
+					end
+				end
+
+				function h.shot_moved(shot, done)
+					if done then h.changed() end
+
+					local panel = properties.current
+
+					if not panel or not session.Selection or session.Selection.Entry ~= shot then return end
+
+					local offset, aim, fov, roll = camera_shots.GetValues(shot)
+					panel:UpdateValueForKey("key/offset", Vec3(unpack(offset)))
+					panel:UpdateValueForKey("key/aim", Vec2(unpack(aim)))
+					panel:UpdateValueForKey("key/fov", fov)
+					panel:UpdateValueForKey("key/roll", roll)
+				end
+
 				return h
 			end,
 			{}
@@ -1906,7 +2137,7 @@ local MoveEditor = react.Component(
 			"Update",
 			|dt|-> do
 				move_editor.Step(session, math.min(dt, 0.1))
-				move_editor.UpdateCamera(session, dt)
+				move_editor.UpdateCamera(session, dt, h.shot_moved)
 
 				if session.Playing or session.ShownPhase ~= session.Phase then
 					session.ShownPhase = session.Phase
@@ -1931,6 +2162,11 @@ local MoveEditor = react.Component(
 				end
 
 				if not press then return end
+
+				if key == "f1" then
+					h.toggle_panels()
+					return true
+				end
 
 				if input.IsControlDown() and (key == "z" or key == "y") then
 					move_editor.StepHistory(session, key == "y" or input.IsShiftDown())
@@ -1993,6 +2229,7 @@ local MoveEditor = react.Component(
 		return ui.Window{
 			Title = move_editor.GetDirtyNames(session)[1] and "MOVE EDITOR *" or "MOVE EDITOR",
 			Name = "move editor",
+			Ref = main_window,
 			RequestMouse = true,
 			Size = Vec2(LEFT_WIDTH, screen.y),
 			Position = Vec2(0, 0),
@@ -2066,6 +2303,7 @@ local MoveEditor = react.Component(
 				ui.Window{
 					Key = "MoveEditorTimeline",
 					Name = "move editor timeline",
+					Ref = timeline_window,
 					RequestMouse = true,
 					Headerless = true,
 					Size = Vec2(screen.x - LEFT_WIDTH, timeline_height),

@@ -359,6 +359,30 @@ local function validate_move(move, poses, gestures, path)
 			shot.Blend == nil or type(shot.Blend) == "number" and shot.Blend >= 0,
 			at .. ".Blend must be a time in seconds"
 		)
+		assert(
+			shot.Fov == nil or type(shot.Fov) == "number" and shot.Fov > 0 and shot.Fov < 180,
+			at .. ".Fov must be an angle in degrees"
+		)
+		assert(
+			shot.Roll == nil or type(shot.Roll) == "number",
+			at .. ".Roll must be an angle in degrees"
+		)
+
+		for field, count in pairs{Offset = 3, Aim = 2} do
+			local values = shot[field]
+
+			if values ~= nil then
+				assert(
+					type(values) == "table" and #values == count,
+					at .. "." .. field .. " needs " .. count .. " numbers"
+				)
+
+				for _, value in ipairs(values) do
+					assert(type(value) == "number", at .. "." .. field .. " needs " .. count .. " numbers")
+				end
+			end
+		end
+
 		last = shot[1]
 	end
 

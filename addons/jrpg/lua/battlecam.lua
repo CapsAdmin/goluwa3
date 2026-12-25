@@ -380,8 +380,7 @@ local function update_shot(owner, dt)
 		shot.right:Set(-forward.z, 0, forward.x)
 	end
 
-	local def = camera_shots.Shots[name]
-	local origin, look = camera_shots.Place(def, owner, shot.forward, shot.right)
+	local origin, look, fov, roll = camera_shots.Place(move.Shots[index], owner, shot.forward, shot.right)
 
 	if changed then
 		shot.origin:CopyFrom(origin)
@@ -393,7 +392,7 @@ local function update_shot(owner, dt)
 		shot.look:CopyFrom(shot.look + (look - shot.look) * (1 - math.exp(-dt * SHOT_AIM)))
 	end
 
-	return changed and time or nil, shot.origin, shot.look, math.rad(def.Fov)
+	return changed and time or nil, shot.origin, shot.look, fov, roll
 end
 
 function battlecam.Update(owner, eye, view_offset, aim, aim_fov, velocity, dt)
@@ -601,11 +600,11 @@ function battlecam.Update(owner, eye, view_offset, aim, aim_fov, velocity, dt)
 	local sideways = velocity:Dot(state.rotation:VecMul(RIGHT)) / (U * scale)
 	local roll = target and math.rad(-5) or math.rad(math.clamp(-sideways * 0.01, -10, 10))
 	state.roll = state.roll + (roll - state.roll) * k
-	local blend_time, shot_origin, shot_look, shot_fov = update_shot(owner, dt)
+	local blend_time, shot_origin, shot_look, shot_fov, shot_roll = update_shot(owner, dt)
 	local blending
 
 	if shot_origin then
-		blending = update_blend(shot_origin, shot_look, shot_fov, 0, blend_time, dt)
+		blending = update_blend(shot_origin, shot_look, shot_fov, shot_roll, blend_time, dt)
 	else
 		local ahead = state.rotation:VecMul(FORWARD) * (origin - pivot):GetLength()
 		blending = update_blend(origin, origin + ahead, state.fov, state.roll, blend_time, dt)

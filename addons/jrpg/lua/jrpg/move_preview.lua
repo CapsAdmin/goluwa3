@@ -115,6 +115,22 @@ function META:SetPhase(f, dt)
 	)
 end
 
+-- from the attacker to the victim at the phase, along the ground
+function META:GetDirection(f)
+	local frame = self.Frame
+	local latch = movesets.GetEvent(self.Move, "latch")
+	movesets.SampleMotion(self.Move, f, frame, frame.point, before)
+	local direction = self.VictimHome - before
+	direction.y = 0
+
+	if latch and f >= latch.At or direction:GetLength() < 0.1 then
+		direction = frame.point - frame.start
+		direction.y = 0
+	end
+
+	return direction:GetNormalized()
+end
+
 -- the victim stands where it was before it was picked up
 function META:Return()
 	local victim = self.Victim

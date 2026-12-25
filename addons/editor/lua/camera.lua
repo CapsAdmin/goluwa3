@@ -33,6 +33,11 @@ camera.dolly = 0
 -- where it is, so it gets close to a part without going into it
 camera.zoom_button = "button_2"
 camera.zoom_per_pixel = 0.006
+-- when this is a number, moving the mouse sideways with the zoom button held rolls the view instead. A drag does the
+-- one it started with. It is not in the rotation, whoever sets it has to add it to the view
+camera.roll = nil
+camera.roll_per_pixel = 0.004
+camera.roll_threshold = 3
 camera.min_fov = math.rad(2)
 camera.max_fov = math.rad(120)
 -- the near plane is this fraction of the distance to what the camera is focused on, within these limits: close
@@ -149,6 +154,7 @@ local function turn(mouse_delta)
 	if camera.fov and camera.base_fov then
 		scaled_delta = scaled_delta * math.min(camera.fov / camera.base_fov, 1)
 	end
+
 	local new_pitch = math.clamp(camera.pitch + scaled_delta.y, camera.min_pitch, camera.max_pitch)
 	local pitch_delta = new_pitch - camera.pitch
 	local yaw_quat = Quat():Identity()
@@ -195,8 +201,28 @@ function camera.Update(dt)
 		camera.zooming = false
 	elseif not camera.zooming and not camera.block_dragging and not held then
 		camera.zooming = true
+		camera.zoom_axis = nil
+		camera.zoom_x, camera.zoom_y = 0, 0
 	elseif camera.zooming and camera.fov then
-		local dy = system.GetWindow():GetMouseDelta().y / 2
+		local delta = system.GetWindow():GetMouseDelta() / 2
+		local dx, dy = delta.x, delta.y
+
+		if camera.roll then
+			if not camera.zoom_axis then
+				camera.zoom_x, camera.zoom_y = camera.zoom_x + dx, camera.zoom_y + dy
+				local x, y = math.abs(camera.zoom_x), math.abs(camera.zoom_y)
+
+				if math.max(x, y) >= camera.roll_threshold then
+					camera.zoom_axis = x > y and "roll" or "zoom"
+				end
+			end
+
+			if camera.zoom_axis == "roll" then
+				camera.roll = math.normalizeangle(camera.roll - dx * camera.roll_per_pixel)
+			end
+
+			if camera.zoom_axis ~= "zoom" then dy = 0 end
+		end
 
 		if dy ~= 0 then
 			camera.fov = math.clamp(camera.fov * math.exp(dy * camera.zoom_per_pixel), camera.min_fov, camera.max_fov)
