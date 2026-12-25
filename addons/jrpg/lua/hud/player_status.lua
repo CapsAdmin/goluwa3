@@ -244,9 +244,10 @@ end
 function PlayerStatus:DrawVignette(rig, w, h, now)
 	local color = Color(0, 0, 0, 0)
 	local strength = 0
-	local fraction = rig.health:GetFraction()
+	local dead = rig.health:IsDead()
+	local fraction = dead and 0 or rig.health:GetFraction()
 
-	if fraction < 0.35 and fraction > 0 then
+	if fraction < 0.35 then
 		local pulse = 0.5 + 0.5 * math.sin(now * (4 + (1 - fraction) * 8))
 		color = kit.DANGER
 		strength = (1 - fraction / 0.35) * (0.3 + 0.35 * pulse)
@@ -254,7 +255,7 @@ function PlayerStatus:DrawVignette(rig, w, h, now)
 
 	local statuses = rig.status_effects
 
-	if statuses then
+	if statuses and not dead then
 		for name, amount in pairs(statuses.amounts) do
 			local definition = status_effects.Registered[name]
 
@@ -278,39 +279,10 @@ function PlayerStatus:DrawVignette(rig, w, h, now)
 	render2d.SetTexture(nil)
 end
 
-function PlayerStatus:DrawDefeat(w, h, now)
-	local dead_time = self.dead_time or now
-	self.dead_time = dead_time
-	local f = math.min((now - dead_time) / 1.5, 1)
-	local theme = kit.GetStyle()
-	local S = h / 1080
-	local half = w / S / 2
-	kit.Push(w / 2, h / 2, S)
-	kit.Rect(-half, -86, half * 2, 172, kit.INK, 0.6 * f)
-
-	for side = -1, 1, 2 do
-		local reach = half * 0.8 * f
-		kit.Rect(-reach, side * 86, reach, 1, kit.HOT, 0.9 * f, theme.ButtonFadeIn)
-		kit.Rect(0, side * 86, reach, 1, kit.HOT, 0.9 * f, theme.ButtonFadeOut)
-	end
-
-	kit.Glow(0, 0, 900, 200, kit.HOT, 0.1 * f)
-	kit.Text("Defeated", 0, -12, 76 * (1.06 - f * 0.06), kit.HOT, f, 0.5)
-
-	if f >= 1 then
-		kit.Text("Click to rise again", 0, 48, 20, MUTED, 0.75 + 0.25 * math.sin(now * 3), 0.5)
-	end
-
-	kit.Pop()
-end
-
 function PlayerStatus:Draw(rig, w, h, now, dt, hide_list)
-	if rig.health:IsDead() then
-		self:DrawDefeat(w, h, now)
-		return
-	end
+	-- the vignette is all that shows when dead
+	if rig.health:IsDead() then return end
 
-	self.dead_time = nil
 	local S = h / 1080
 	self:DrawStatus(rig, w - STATUS_X * S, h - STATUS_Y * S, S, now, dt)
 
