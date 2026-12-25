@@ -751,6 +751,7 @@ function META:UpdateAnimations(dt)
 	local locomotion = true
 	local legs = true
 	local leg_block = 0
+	local leaping = false
 	local viewing = false
 	local scrub = self.scrub
 	local scrubbed
@@ -886,6 +887,8 @@ function META:UpdateAnimations(dt)
 				leg_block = math.max(leg_block, inst.weight * block)
 			end
 
+			if def.LegBlock then leaping = true end
+
 			if def.View then viewing = true end
 		end
 	end
@@ -895,6 +898,8 @@ function META:UpdateAnimations(dt)
 	self.locomotion = locomotion
 	self.legs = legs
 	self.leg_block = leg_block
+	-- in the air in a move that flips
+	self.leaping = leaping and self.airborne
 	self.viewing = viewing
 end
 

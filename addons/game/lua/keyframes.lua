@@ -3,6 +3,7 @@ local Quat = import("goluwa/structs/quat.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
 local animations = import("lua/animations.lua")
 local aim_pose = import("lua/aim_pose.lua")
+local body_pose = import("lua/body_pose.lua")
 local character_scale = import("lua/character_scale.lua")
 local keyframes = {}
 keyframes.Tracks = {
@@ -53,6 +54,8 @@ keyframes.Tracks = {
 		Labels = {"x", "y", "z", "yaw", "pitch", "roll", "pivot x", "pivot y", "pivot z"},
 		Radians = {4, 5, 6},
 	},
+	-- how far each leg is pulled up under the body, 1 is all the way
+	{Name = "tuck", Key = "TuckKeys", Rest = {0, 0}, Labels = {"right", "left"}},
 	{
 		Name = "motion",
 		Key = "MotionKeys",
@@ -238,6 +241,26 @@ local function is_airborne(rows)
 	end
 
 	return false
+end
+
+do
+	-- up, back and the toes down, for legs of the reference length
+	local UP, BACK, TOES = 0.38, 0.16, -0.6
+	local sample = {0, 0}
+	local tucked = body_pose.NewFrame()
+	tucked.reach = false
+
+	function keyframes.ApplyTuck(bones, inst, pose)
+		animations.SampleKeys(inst.def.TuckKeys, inst.phase, sample, 2)
+
+		if sample[1] == 0 and sample[2] == 0 then return end
+
+		for i, foot in ipairs{tucked.foot_r, tucked.foot_l} do
+			foot[2], foot[3], foot[4] = UP * sample[i], BACK * sample[i], TOES * sample[i]
+		end
+
+		body_pose.Apply(bones, tucked, inst.weight, pose)
+	end
 end
 
 do
@@ -887,6 +910,8 @@ function keyframes.Compile(def, poses, gestures)
 	end
 
 	if def.BodyKeys or def.Face then def.Body = keyframes.ApplyBody end
+
+	if def.TuckKeys then def.Bones = keyframes.ApplyTuck end
 
 	if def.Clips then
 		def.Sequence = keyframes.ClipSequence

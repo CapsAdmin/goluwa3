@@ -945,6 +945,17 @@ function META:UpdateFeet(character, pose, dt, bones, feet, soles)
 		mean = mean + ground[i] / #feet
 	end
 
+	-- there is no ground to follow slowly, the hips would hang behind the rise and then above the legs
+	if pose.leaping then
+		for i = 1, #feet do
+			ground[i] = plane
+			self.leg_shift[i] = 0
+		end
+
+		self.pelvis_mean, self.pelvis_ground, self.pelvis_rise = plane, plane, 0
+		return plane
+	end
+
 	local rise = (mean - self.pelvis_mean) / dt
 	self.pelvis_mean = mean
 	self.pelvis_rise = self.pelvis_rise + (
