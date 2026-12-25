@@ -21,7 +21,6 @@ return {
 		},
 	},
 	Preview = {
-		Exposure = "night",
 		Params = {color = {1, 0.42, 0.08, 1}, ground = "$ground", size = 0.7, up = {0, 1, 0}},
 	},
 }

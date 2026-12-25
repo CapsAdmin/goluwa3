@@ -29,10 +29,8 @@ return {
 			},
 		},
 	},
-	Layers = {
-	},
+	Layers = {},
 	Preview = {
-		Exposure = "night",
 		Params = {
 			center = "$chest",
 			color = {0.3, 0.85, 1, 1},

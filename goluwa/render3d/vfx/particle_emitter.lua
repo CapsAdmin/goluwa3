@@ -25,8 +25,6 @@ local function ranged(min, max)
 	return {validate = "number", min = min, max = max}
 end
 
-local CURVE_MODES = {linear = true, smooth = true, step = true}
-
 local function is_color(value)
 	return type(value) == "cdata" or
 		(
@@ -59,7 +57,7 @@ local function keys_problem(keys, color)
 			return ("curve key %d: expected a number value"):format(i)
 		end
 
-		if key[3] ~= nil and not CURVE_MODES[key[3]] then
+		if key[3] ~= nil and not curve.IsMode(key[3]) then
 			return ("curve key %d: unknown interpolation %s"):format(i, tostring(key[3]))
 		end
 	end
@@ -378,7 +376,12 @@ local function bake_keys(keys, out, channels)
 		for c = 0, channels - 1 do
 			local a = channels == 1 and from[2] or get_channel(from[2], c)
 			local b = channels == 1 and to[2] or get_channel(to[2], c)
-			out[i * channels + c] = a + (b - a) * fraction
+			local value = a + (b - a) * fraction
+
+			-- an easing that overshoots must not turn a size or a color negative
+			if a >= 0 and b >= 0 then value = math.max(value, 0) end
+
+			out[i * channels + c] = value
 		end
 	end
 end
@@ -522,6 +525,11 @@ function particle_emitter.BurstAt(emitter, count, position, direction, velocity)
 	queue[tail + 8] = velocity and velocity.y or 0
 	queue[tail + 9] = velocity and velocity.z or 0
 	state.queue_tail = tail + 10
+end
+
+function particle_emitter.IsBursting(emitter)
+	local state = emitter.particle_state
+	return state.burst > 0 or state.queue_head < state.queue_tail
 end
 
 function particle_emitter.Restart(emitter)

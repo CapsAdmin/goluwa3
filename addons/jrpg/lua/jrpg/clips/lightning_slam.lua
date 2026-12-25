@@ -19,7 +19,6 @@ return {
 		{0, Flash = true, Lumen = "p.size * 90", NormalOffset = 0.4, Time = 0.12},
 	},
 	Preview = {
-		Exposure = "night",
 		Params = {
 			burst = {0, 1, 0},
 			color = {0.7, 0.78, 1, 1},

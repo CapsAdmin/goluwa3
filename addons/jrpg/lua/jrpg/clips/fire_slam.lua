@@ -53,7 +53,6 @@ return {
 		{0, Field = {Duration = 0.9, Haze = 0.6, Radius = 1.8}, ScaleBy = "size"},
 	},
 	Preview = {
-		Exposure = "night",
 		Params = {
 			burst = {0, 1, 0},
 			color = {1, 0.49, 0.1, 1},

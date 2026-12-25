@@ -54,7 +54,6 @@ return {
 	},
 	Layers = {},
 	Preview = {
-		Exposure = "night",
 		Params = {
 			center = "$chest",
 			color = {0.2, 1, 0.45, 1},

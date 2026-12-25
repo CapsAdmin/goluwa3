@@ -42,7 +42,6 @@ return {
 		{0, Call = "wind_burst_wisps"},
 	},
 	Preview = {
-		Exposure = "night",
 		Params = {
 			burst = {0, 1, 0},
 			color = {0.75, 1, 0.9, 1},

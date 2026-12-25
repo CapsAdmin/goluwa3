@@ -896,15 +896,22 @@ T.Test2D("a curve row edits its keys in a curve editor window and writes the cur
 	T(written.Keys[2][1])["=="](1)
 	curve_editor:MoveKey(2, 0.5, 1)
 	curve_editor:Select(nil)
-	T(#curve_editor:BuildItems()[1].Children)["=="](2)
+	T(#curve_editor:BuildItems()[1].Children)["=="](3)
 	curve_editor:Select(2)
-	local key_group = curve_editor:BuildItems()[1].Children[3]
+	local key_group = curve_editor:BuildItems()[1].Children[4]
 	T(key_group.Text)["=="]("key 2")
 	T(key_group.Children[1].Value)["=="](0.5)
 	key_group.Children[2].OnChange(nil, 0.25)
 	T(written.Keys[2][2])["=="](0.25)
 	key_group.Children[3].OnChange(nil, "smooth")
 	T(written.Keys[2][3])["=="]("smooth")
+	T(curve_editor:GetEasing())["=="](nil)
+	curve_editor:BuildItems()[1].Children[2].OnChange(nil, "outCubic")
+	T(written.Keys[1][3])["=="]("outCubic")
+	T(written.Keys[2][3])["=="]("outCubic")
+	T(curve_editor:GetEasing())["=="]("outCubic")
+	curve_editor:SetEasing("linear")
+	T(written.Keys[1][3])["=="](nil)
 	curve_editor:RemoveKey(2)
 	T(#written.Keys)["=="](2)
 	curve_editor:ApplyPreset{{0, 0}, {0.5, 1}, {1, 0}}
@@ -912,7 +919,7 @@ T.Test2D("a curve row edits its keys in a curve editor window and writes the cur
 	T(written.Keys[2][2])["=="](0.5)
 	curve_editor:BuildItems()[1].Children[1].OnChange(nil, true)
 	T(#written.MaxKeys)["=="](3)
-	T(#curve_editor:BuildItems()[1].Children)["=="](3)
+	T(#curve_editor:BuildItems()[1].Children)["=="](4)
 	curve_editor:BuildItems()[1].Children[2].OnChange(nil, "MaxKeys")
 	curve_editor:AddKey(0.25, 2)
 	T(#written.MaxKeys)["=="](4)
@@ -979,7 +986,7 @@ T.Test2D("a color curve row keeps rgba keys and a color range row writes both sw
 	T(math.abs(curve_written.Keys[2][2][2] - 0.5) < 1e-6)["=="](true)
 	T(math.abs(curve_written.Keys[2][2][4] - 0.5) < 1e-6)["=="](true)
 	curve_editor:Select(2)
-	local color_row = curve_editor:BuildItems()[1].Children[3].Children[2]
+	local color_row = curve_editor:BuildItems()[1].Children[4].Children[2]
 	T(color_row.Type)["=="]("color")
 	color_row.OnChange(nil, Color(0, 1, 0, 0.75))
 	T(curve_written.Keys[2][2][2])["=="](1)

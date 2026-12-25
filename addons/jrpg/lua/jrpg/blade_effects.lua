@@ -27,6 +27,7 @@ local SLAM_STRENGTH = 3
 blade_effects.Names = {
 	"trail",
 	"hit",
+	"hit_ribbon",
 	"slam",
 	"slam_steel",
 	"finish_steel",

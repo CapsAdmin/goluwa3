@@ -15,8 +15,6 @@ local effects_stage = {}
 effects_stage.Kinds = {"player", "npc", "gizmo"}
 effects_stage.DefaultNpc = "citizen"
 effects_stage.Cameras = {"front", "side", "high"}
-effects_stage.Exposures = {day = 15, dusk = 11, night = 7}
-effects_stage.ExposureNames = {"day", "dusk", "night"}
 local TOKENS = {
 	target = function(self)
 		return self.Target
@@ -39,6 +37,26 @@ local TOKENS = {
 }
 local NORMAL_LENGTH = 0.6
 local DRIVE_LINGER = 3
+-- the handles sit on top of the effect, so they are only there while the point is moved
+effects_stage.GizmoShown = false
+
+local function remove_marker_lines()
+	debug_draw.Remove("effects_stage_normal")
+	debug_draw.Remove("effects_stage_point")
+end
+
+function effects_stage.SetGizmoShown(self, shown)
+	effects_stage.GizmoShown = shown
+
+	if not self.Marker then return end
+
+	if not shown then
+		Gizmo.EndDrag()
+		remove_marker_lines()
+	end
+
+	Gizmo.SetHidden(not shown)
+end
 
 function effects_stage.New(kind, npc_name)
 	local rig = assert(players.GetLocal(), "the effects editor previews on the local player")
@@ -66,6 +84,7 @@ function effects_stage.New(kind, npc_name)
 		self.Marker = Entity.New{Name = "effects_editor_marker", transform = {Position = anchor + Vec3(0, 1, 0)}}
 		self.Marker:SetTransient(true)
 		Gizmo.EnableGizmo(self.Marker)
+		Gizmo.SetHidden(not effects_stage.GizmoShown)
 	end
 
 	self.SavedUnkillable = self.Target.health:IsUnkillable()
@@ -80,8 +99,18 @@ function effects_stage.ResolveParams(self, params)
 	for key, value in pairs(params) do
 		if type(value) == "string" and value:starts_with("$") then
 			out[key] = assert(TOKENS[value:sub(2)], "unknown preview token " .. value)(self)
-		elseif type(value) == "table" and key:lower():find("color", 1, true) and #value >= 3 then
+		elseif
+			type(value) == "table" and
+			type(value[1]) == "number" and
+			(
+				#value == 4 or
+				#value == 3 and
+				key:lower():find("color", 1, true)
+			)
+		then
 			out[key] = Color(value[1], value[2], value[3], value[4] or 1)
+		elseif type(value) == "table" and type(value[1]) == "number" and #value == 3 then
+			out[key] = Vec3(value[1], value[2], value[3])
 		elseif type(value) == "table" then
 			out[key] = table.copy(value)
 		else
@@ -185,6 +214,9 @@ function effects_stage.Update(self, eye)
 		self.Chest = transform:GetPosition():Copy()
 		self.Ground = self.Chest
 		self.Normal = transform:GetRotation():GetUp()
+
+		if not effects_stage.GizmoShown then return end
+
 		debug_draw.DrawLine{
 			id = "effects_stage_normal",
 			from = self.Chest,
@@ -211,9 +243,9 @@ function effects_stage.Remove(self)
 
 	if self.Marker then
 		Gizmo.DisableGizmo()
+		Gizmo.SetHidden(false)
 		self.Marker:Remove()
-		debug_draw.Remove("effects_stage_normal")
-		debug_draw.Remove("effects_stage_point")
+		remove_marker_lines()
 	end
 
 	if self.Spawned then

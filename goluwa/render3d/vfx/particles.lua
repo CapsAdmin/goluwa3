@@ -280,6 +280,39 @@ function particles.GetParticleGLSL()
 
 		struct ParticleBuffer_t { Particle p[]; }; typealias ParticleBuffer = Ptr<ParticleBuffer_t>;
 		struct ParticleBufferRead_t { Particle p[]; }; typealias ParticleBufferRead = Ptr<ParticleBufferRead_t>;
+
+		// a flake is a flat piece that tumbles: sprite.x is how far it has turned and sprite.z a random number that says
+		// around what. It smears into a streak as it moves, is drawn after aa and does not fade in
+		static const uint PARTICLE_FLAKE = 32u;
+
+		void particle_make_flake(inout Particle p, float seed, float angle) {
+			p.spare |= PARTICLE_FLAKE;
+			p.sprite = float4(angle, 0.0, seed, p.sprite.w);
+		}
+
+		float3 particle_flake_turn(float3 v, float3 axis, float angle) {
+			return v * cos(angle) + cross(axis, v) * sin(angle) + axis * dot(axis, v) * (1.0 - cos(angle));
+		}
+
+		// its two sides, half as long as it is wide and shorter
+		void particle_flake_sides(Particle p, out float3 a, out float3 b) {
+			float4 r = frac(p.sprite.z * float4(1.0, 97.13, 463.7, 1237.3));
+			float2 z = r.xz * 2.0 - 1.0;
+			float2 ring = sqrt(1.0 - z * z);
+			float3 axis = float3(ring.x * cos(6.2831853 * r.y), z.x, ring.x * sin(6.2831853 * r.y));
+			float3 side = float3(ring.y * cos(6.2831853 * r.w), z.y, ring.y * sin(6.2831853 * r.w));
+			float3 other = normalize(cross(side, abs(side.y) < 0.9 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
+			a = particle_flake_turn(side, axis, p.sprite.x) * p.width * 0.5;
+			b = particle_flake_turn(other, axis, p.sprite.x) * p.width * 0.5 * lerp(0.35, 1.0, frac(p.sprite.z * 53.9));
+		}
+
+		// 1 when it is seen flat on, 0 on its edge
+		float particle_flake_facing(Particle p, float3 camera) {
+			float3 a;
+			float3 b;
+			particle_flake_sides(p, a, b);
+			return abs(dot(normalize(cross(a, b)), normalize(p.position - camera)));
+		}
 	]]
 end
 
@@ -577,7 +610,7 @@ function particles.GetSimulationGLSL()
 
 			if (system.fade_far > 0.0) visibility = (1.0 - smoothstep(0.7 * system.fade_far, system.fade_far, distance_to_camera)) * smoothstep(0.3 * system.fade_near, system.fade_near, distance_to_camera);
 
-			if (system.fade_time > 0.0) visibility *= smoothstep(0.0, system.fade_time, p.age) * smoothstep(0.0, system.fade_time, p.life - p.age);
+			if (system.fade_time > 0.0 && (p.spare & PARTICLE_FLAKE) == 0u) visibility *= smoothstep(0.0, system.fade_time, p.age) * smoothstep(0.0, system.fade_time, p.life - p.age);
 
 			if (visibility > 0.0) {
 				switch (system_index) {
@@ -835,7 +868,9 @@ local function get_vertex_glsl(layer)
 			systems_t system = particle_draw.systems[system_index];
 			Particle p = ParticleBufferRead(particle_draw.pools[system_index]).p[instance_id - system.first];
 
-			if ((system.after_aa != 0 && particle_draw.layer_active != 0) != (PARTICLE_LAYER == 1)) {
+			bool flake = (p.spare & PARTICLE_FLAKE) != 0u;
+
+			if (((system.after_aa != 0 || flake) && particle_draw.layer_active != 0) != (PARTICLE_LAYER == 1)) {
 				clip_position = float4(2.0, 2.0, 2.0, 1.0);
 				return;
 			}
@@ -847,6 +882,74 @@ local function get_vertex_glsl(layer)
 
 			float3 camera = particle_draw.camera_position;
 			float3 head = p.position;
+
+			if (flake) {
+				float3 to_flake = head - camera;
+				float flake_distance = length(to_flake);
+				float3 view_right = normalize(cross(to_flake, float3x3(particle_draw.inv_view)[1]));
+				float3 view_up = normalize(cross(view_right, to_flake));
+				float half_pixel = flake_distance / (abs(particle_draw.projection[1][1]) * (PARTICLE_LAYER == 1 ? particle_draw.output_size.y : particle_draw.render_size.y));
+				float3 side_a;
+				float3 side_b;
+				particle_flake_sides(p, side_a, side_b);
+				float2 a = float2(dot(side_a, view_right), dot(side_a, view_up));
+				float2 b = float2(dot(side_b, view_right), dot(side_b, view_up));
+				float seen_area = abs(a.x * b.y - a.y * b.x);
+				float3 travel = p.velocity * min(system.streak_time, p.age);
+				float2 smear = float2(dot(travel, view_right), dot(travel, view_up));
+				float path = length(smear);
+				float smeared = smoothstep(0.25, 1.5, path / max(p.width, 1e-6));
+
+				// the box it sweeps on its way takes over from its own outline
+				if (smeared > 0.0) {
+					float2 way = smear / path;
+					float2 over = float2(-way.y, way.x);
+					float reach = abs(dot(a, way)) + abs(dot(b, way)) + path * 0.5;
+					float across = abs(dot(a, over)) + abs(dot(b, over));
+
+					if (abs(dot(b, way)) > abs(dot(a, way))) {
+						float2 swapped = a;
+						a = b;
+						b = swapped;
+					}
+
+					if (dot(a, way) < 0.0) a = -a;
+
+					if (dot(b, over) < 0.0) b = -b;
+
+					a = lerp(a, way * reach, smeared);
+					b = lerp(b, over * across, smeared);
+				}
+
+				if (dot(b, b) > dot(a, a)) {
+					float2 swapped = a;
+					a = b;
+					b = swapped;
+				}
+
+				// never thinner than what the raster can catch, and dimmer by as much
+				float least = half_pixel * 1.5;
+				float longest = length(a);
+				float2 along = longest > 1e-7 ? a / longest : float2(1.0, 0.0);
+				float2 thin = float2(-along.y, along.x);
+				float slant = dot(b, along);
+				float thickness = abs(dot(b, thin));
+				a = along * max(longest, least);
+				b = along * slant + thin * max(thickness, least);
+				float drawn_area = max(longest, least) * max(thickness, least);
+				float2 corner_sign = float2(float(vertex_id & 1), float(vertex_id >> 1)) * 2.0 - 1.0;
+				float2 offset = a * corner_sign.x + b * corner_sign.y - smear * 0.5 * smeared;
+				float3 flake_position = head + view_right * offset.x + view_up * offset.y;
+				out_position = flake_position;
+				out_radiance = p.radiance;
+				out_alpha = min(seen_area / drawn_area, 1.0) * system.coverage_scale * p.visibility;
+				out_shape = float3(corner_sign, 2.0);
+				out_motion = float2(0.0);
+				out_sprite = float2(1.0, 1.0);
+				out_streak = float4(0.0);
+				clip_position = mul(float4(flake_position, 1.0), mul(particle_draw.view, get_particle_projection()));
+				return;
+			}
 
 			if (abs(p.sprite.y) > 0.5) {
 				float sprite_across = float(vertex_id & 1) * 2.0 - 1.0;
@@ -950,6 +1053,14 @@ local coverage_glsl = [[
 			float4 sprite = get_particle_sprite();
 			float sprite_alpha = in_shape.z < -1.5 ? max(sprite.r, max(sprite.g, sprite.b)) : sprite.a;
 			return min(in_alpha * sprite_alpha, 1.0);
+		}
+
+		// a flake: flat, with an edge a pixel wide that takes no light from it
+		if (in_shape.z > 1.5) {
+			float2 step_size = max(fwidth(in_shape.xy), float2(1e-5));
+			float2 edge = saturate((1.0 - abs(in_shape.xy)) / step_size);
+			float2 mean = lerp(1.0 - step_size * 0.5, 0.5 / step_size, step(1.0, step_size));
+			return min(in_alpha * edge.x * edge.y / (mean.x * mean.y), 1.0);
 		}
 
 		float end_distance = max(abs(in_shape.y) - in_shape.z, 0.0) / max(1.0 - in_shape.z, 1e-4);
@@ -1112,7 +1223,18 @@ function particles.IsPostActive()
 	end
 
 	for _, def in ipairs(particles.systems) do
-		if def.after_aa and def.IsActive() and def.pool then return true end
+		if
+			def.pool and
+			(
+				def.after_aa or
+				def.HasAfterAA and
+				def.HasAfterAA()
+			)
+			and
+			def.IsActive()
+		then
+			return true
+		end
 	end
 
 	return false

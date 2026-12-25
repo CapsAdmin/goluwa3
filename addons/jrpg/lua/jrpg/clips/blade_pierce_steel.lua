@@ -32,7 +32,6 @@ return {
 		},
 	},
 	Preview = {
-		Exposure = "night",
 		Params = {
 			burst = {0, 1, 0},
 			color = {0.8, 0.88, 1, 1},

@@ -18,7 +18,6 @@ return {
 		},
 	},
 	Preview = {
-		Exposure = "night",
 		Params = {
 			color = {0.3, 0.85, 1, 1},
 			color_end = {0.1, 0.25, 1, 1},

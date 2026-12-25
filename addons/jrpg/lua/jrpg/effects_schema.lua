@@ -431,6 +431,7 @@ schemas["particle shaders"] = {
 		{Source = source_field},
 		{
 			Sprite = {Description = "the name of the texture param drawn for every particle, leave it out to draw the glow capsules"},
+			AfterAA = {Description = "true for flakes (particle_make_flake): draws them after the anti aliasing, which would average their glints away"},
 			["Params.Type"] = {Options = PARAM_TYPES},
 			["Params.Default"] = {Description = "a number, true or false, a float3, a color (four numbers, the name should end with Color) or a texture name"},
 			["Params.Group"] = {Options = {"Emission", "Shape", "Motion", "Look", "Collision"}},
@@ -443,6 +444,7 @@ schemas["particle shaders"] = {
 	),
 	Root = {
 		Keys = {
+			AfterAA = true,
 			Sprite = "Flake",
 			Source = SOURCE_TEMPLATE,
 		},
@@ -507,9 +509,9 @@ do
 			Options = effects_stage.Cameras,
 			Description = "a starting camera preset (front, side or high), View replaces it",
 		},
-		["Preview.Exposure"] = {Options = effects_stage.ExposureNames, Description = "the lighting the preview opens with"},
 		["Preview.Release"] = {Min = 0.05, Max = 10, Description = "seconds a clip fades out after the drive ends"},
 		["Preview.Duration"] = {Min = 0.1, Max = 30, Description = "seconds the play head runs, and when Loop plays it again"},
+		["Preview.Count"] = {Min = 1, Max = 5000, Description = "how many particles the burst has when it is opened"},
 		["Preview.Loop"] = {Description = "play again when the play head ends"},
 		["Preview.View"] = {Description = "the camera as an offset from the stage subject, set with Save view"},
 		["Preview.Params"] = {
@@ -531,14 +533,13 @@ do
 		Stage = "gizmo",
 		Npc = "citizen",
 		Camera = "front",
-		Exposure = "day",
 		Duration = 2,
 		Loop = true,
 		View = {Offset = {0, 1.5, 3.6}, Pitch = 0, Yaw = 0},
 	}
 	local extra_keys = {
 		clips = {Params = {}, Drive = table.copy(effects_drive.Defaults.sweep), Release = 1},
-		["gpu emitters"] = {Drive = table.copy(effects_drive.Defaults.sweep)},
+		["gpu emitters"] = {Count = 24, Drive = table.copy(effects_drive.Defaults.sweep)},
 		["particle shaders"] = {Emitter = "shader_preview", Offset = {0, 1, 0}, ShaderParams = {}},
 	}
 

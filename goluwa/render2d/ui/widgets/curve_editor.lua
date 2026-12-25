@@ -18,7 +18,6 @@ local KEY_RADIUS = 5
 local PICK_RADIUS = 9
 local DOUBLE_CLICK = 0.3
 local SAMPLES = 96
-local MODES = {"linear", "smooth", "step"}
 local PRESETS = {
 	{"flat", {{0, 1}, {1, 1}}},
 	{"fade in", {{0, 0}, {1, 1}}},
@@ -350,6 +349,25 @@ function META:OnCreate()
 	}
 end
 
+-- shows the value of another node, or the one it has now when it was changed from elsewhere
+function META:Rebind(node, value)
+	self.Min, self.Max = node.Min, node.Max
+
+	if table.equal(self._value, value) then return end
+
+	self._value = table.copy(value)
+
+	if not self._value[self._band] then self._band = "Keys" end
+
+	if self._selected and not self:GetKeys()[self._selected] then
+		self._selected = nil
+	end
+
+	self.canvas._drag = nil
+	self:Fit()
+	self:Refresh()
+end
+
 function META:Fit()
 	if self:IsColor() then
 		self._min, self._max = 0, 1
@@ -447,6 +465,28 @@ function META:MoveKey(index, t, value)
 	self:Changed()
 end
 
+-- how the curve gets from a key to the next one, of every key without an index
+function META:SetEasing(mode, index)
+	for i, key in ipairs(self:GetKeys()) do
+		if not index or i == index then key[3] = mode ~= "linear" and mode or nil end
+	end
+
+	self:Changed()
+	self:Refresh()
+end
+
+-- nil when the keys have different ones. The last key leads nowhere
+function META:GetEasing()
+	local keys = self:GetKeys()
+	local easing = keys[1][3] or "linear"
+
+	for i = 2, #keys - 1 do
+		if (keys[i][3] or "linear") ~= easing then return nil end
+	end
+
+	return easing
+end
+
 function META:OpenKeyMenu(index)
 	local keys = self:GetKeys()
 	local items = {
@@ -459,19 +499,19 @@ function META:OpenKeyMenu(index)
 			end,
 		},
 	}
+	local easings = {}
 
-	for _, mode in ipairs(MODES) do
-		items[#items + 1] = MenuItem{
+	for _, mode in ipairs(curve.Modes) do
+		easings[#easings + 1] = MenuItem{
 			Text = mode,
 			Icon = (keys[index][3] or "linear") == mode and "check" or nil,
 			OnClick = function()
-				keys[index][3] = mode ~= "linear" and mode or nil
-				self:Changed()
-				self:Refresh()
+				self:SetEasing(mode, index)
 			end,
 		}
 	end
 
+	items[#items + 1] = MenuItem{Text = "Easing", Items = easings}
 	Panel.OpenContextMenu({}, items)
 end
 
@@ -549,6 +589,30 @@ function META:BuildItems()
 		}
 	end
 
+	local options = {}
+
+	for i, mode in ipairs(curve.Modes) do
+		options[i] = {Text = mode, Value = mode}
+	end
+
+	local all_options = table.copy(options)
+	local all = self:GetEasing()
+
+	if not all then
+		table.insert(all_options, 1, {Text = "(mixed)", Value = "(mixed)"})
+	end
+
+	items[#items + 1] = {
+		Key = "/curve/easing",
+		Text = "Easing",
+		Type = "enum",
+		Description = "how the whole curve gets from each key to the next one, select a key to change only that part",
+		Options = all_options,
+		Value = all or "(mixed)",
+		OnChange = function(_, value)
+			if value ~= "(mixed)" then self:SetEasing(value) end
+		end,
+	}
 	local presets = {}
 
 	for _, preset in ipairs(PRESETS) do
@@ -590,17 +654,12 @@ function META:BuildItems()
 			},
 			{
 				Key = "/curve/key/mode",
-				Text = "Interpolation",
+				Text = "Easing to next",
 				Type = "enum",
-				Options = {
-					{Text = "linear", Value = "linear"},
-					{Text = "smooth", Value = "smooth"},
-					{Text = "step", Value = "step"},
-				},
+				Options = options,
 				Value = key[3] or "linear",
 				OnChange = function(_, value)
-					key[3] = value ~= "linear" and value or nil
-					self:Changed()
+					self:SetEasing(value, self._selected)
 				end,
 			},
 		}

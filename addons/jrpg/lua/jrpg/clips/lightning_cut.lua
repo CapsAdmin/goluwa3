@@ -28,7 +28,6 @@ return {
 		},
 	},
 	Preview = {
-		Exposure = "night",
 		Params = {
 			back = "$normal",
 			color = {0.7, 0.78, 1, 1},

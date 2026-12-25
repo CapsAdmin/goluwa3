@@ -16,7 +16,6 @@ return {
 	},
 	Preview = {
 		Drive = {Type = "blade", From = 160, Length = 1.1, Reach = 0.3, Time = 0.5, To = 20},
-		Exposure = "night",
 		Params = {
 			base = "$chest",
 			center = "$chest",

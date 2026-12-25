@@ -127,7 +127,7 @@ effects_editor.Categories = {
 				position = stage.Chest:Copy(),
 				normal = stage.Normal:Copy(),
 				color = Color(1, 0.6, 0.2, 1),
-				duration = preview and preview.Duration or 2,
+				duration = session.Data.Duration or preview and preview.Duration or 2,
 			}
 
 			if preview and preview.Params then
@@ -427,6 +427,15 @@ function effects_editor.Load(session, category_name, name)
 	session.LoadId = session.LoadId + 1
 	session.Problems = effects_editor.GetProblems(session)
 	effects_editor.LastCategory, effects_editor.LastName = session.Category, session.Name
+	local count = session.Data.Preview and session.Data.Preview.Count
+
+	-- only this effect is played with its count, the one that was set before comes back after it
+	if count then
+		session.OwnCount = session.OwnCount or session.Count
+		session.Count = count
+	elseif session.OwnCount then
+		session.Count, session.OwnCount = session.OwnCount, nil
+	end
 end
 
 function effects_editor.Open(session, category_name, name)
@@ -642,11 +651,6 @@ function effects_editor.ApplyPreview(session)
 
 	if preview.Loop ~= nil then session.Loop = preview.Loop end
 
-	if preview.Exposure then
-		session.Exposure = preview.Exposure
-		session.View:SetExposureLock(effects_stage.Exposures[preview.Exposure])
-	end
-
 	if preview.View then
 		local offset = preview.View.Offset
 		view_camera.Set(
@@ -667,7 +671,6 @@ function effects_editor.SaveView(session)
 	session.Data.Preview = preview
 	preview.Stage = session.StageKind
 	preview.Npc = session.StageKind == "npc" and session.NpcName or nil
-	preview.Exposure = session.Exposure
 	preview.Loop = session.Loop
 	preview.Camera = nil
 	preview.View = {
@@ -714,14 +717,12 @@ function effects_editor.CreateSession()
 		SelectId = 0,
 		Loop = true,
 		AutoRestart = true,
-		Exposure = "day",
 		Camera = "front",
 		Count = 24,
 		GizmoMode = Gizmo.GetMode(),
 	}
 	session.View = View.New{
 		Priority = 1000,
-		ExposureLock = effects_stage.Exposures.day,
 		HidePlayer = false,
 		HideHud = true,
 	}
@@ -826,7 +827,7 @@ function effects_editor.BuildTestInputs(session)
 			Value = session.Count,
 			Precision = 0,
 			Min = 1,
-			Max = 200,
+			Max = math.max(200, (session.Data.Preview and session.Data.Preview.Count or 0) * 3),
 			ShowSlider = true,
 			OnChange = |_, value|-> do
 				session.Count = value
@@ -978,6 +979,15 @@ function effects_editor.BuildMenu(session, h)
 					),
 				},
 				MenuItem{
+					Text = effects_stage.GizmoShown and "hide gizmo (G)" or "show gizmo (G)",
+					Tooltip = "the handles that move and turn the point the effect plays on",
+					Disabled = session.StageKind ~= "gizmo",
+					OnClick = ||-> do
+						effects_stage.SetGizmoShown(session.Stage, not effects_stage.GizmoShown)
+						h.refresh()
+					end,
+				},
+				MenuItem{
 					Text = "gizmo mode",
 					Disabled = session.StageKind ~= "gizmo",
 					Items = choice_items(
@@ -1002,21 +1012,9 @@ function effects_editor.BuildMenu(session, h)
 					),
 				},
 				MenuItem{
-					Text = "exposure",
-					Items = choice_items(
-						effects_stage.ExposureNames,
-						session.Exposure,
-						|value|-> do
-							session.Exposure = value
-							session.View:SetExposureLock(effects_stage.Exposures[value])
-							h.refresh()
-						end
-					),
-				},
-				MenuItem{
 					Text = "save view as preview",
 					Icon = "file",
-					Tooltip = "write the stage, camera, exposure and loop into the file's preview block",
+					Tooltip = "write the stage, camera and loop into the file's preview block",
 					Disabled = not effects_editor.Categories[session.Category].Schema.Fields.Preview,
 					OnClick = ||-> do
 						effects_editor.SaveView(session)
@@ -1145,6 +1143,12 @@ local EffectsEditor = react.Component(
 
 				if key == "space" then
 					effects_editor.Play(session)
+					h.refresh()
+					return true
+				end
+
+				if key == "g" and session.StageKind == "gizmo" and not input.IsControlDown() then
+					effects_stage.SetGizmoShown(session.Stage, not effects_stage.GizmoShown)
 					h.refresh()
 					return true
 				end

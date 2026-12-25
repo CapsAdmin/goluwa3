@@ -6,7 +6,6 @@ return {
 	},
 	Layers = {{Type = "custom", Script = "blade_speed_lines"}},
 	Preview = {
-		Exposure = "night",
 		Params = {
 			back = {0, 0, 1},
 			center = "$chest",

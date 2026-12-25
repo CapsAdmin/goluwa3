@@ -29,7 +29,6 @@ return {
 		},
 	},
 	Preview = {
-		Exposure = "night",
 		Params = {color = {0.9, 0.92, 1, 1}, forward = {0, 0, -1}, position = "$chest", size = 1},
 	},
 }

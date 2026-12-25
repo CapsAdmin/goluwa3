@@ -90,7 +90,6 @@ return {
 		},
 	},
 	Preview = {
-		Exposure = "night",
 		Params = {
 			across = {-0.4, 1, 0},
 			color = {0.25, 0.85, 1, 1},

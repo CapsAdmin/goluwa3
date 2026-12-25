@@ -25,6 +25,7 @@ function META:OnCreate()
 	META.BaseClass.OnCreate(self)
 	self._value = table.copy(self.Value)
 	self._swatches = {}
+	self.ValueProxies = {}
 
 	for index = 1, 2 do
 		local proxy = {
@@ -41,6 +42,7 @@ function META:OnCreate()
 				if notify then self.OnChange(table.copy(self._value), nil, self) end
 			end,
 		}
+		self.ValueProxies[index] = proxy
 		self._swatches[index] = Swatch{
 			Parent = self,
 			IsInternal = true,

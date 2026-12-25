@@ -1,4 +1,27 @@
+local easing = import("goluwa/math/easing.lua")
 local curve = {}
+-- the third value of a key, how it gets from there to the next one: these or the name of an easing
+curve.Modes = {"linear", "smooth", "step"}
+
+do
+	local names = {}
+
+	for name, func in pairs(easing) do
+		if type(func) == "function" and name ~= "linear" then
+			names[#names + 1] = name
+		end
+	end
+
+	table.sort(names)
+
+	for _, name in ipairs(names) do
+		curve.Modes[#curve.Modes + 1] = name
+	end
+end
+
+function curve.IsMode(name)
+	return name == "smooth" or name == "step" or type(easing[name]) == "function"
+end
 
 function curve.Segment(keys, t)
 	local count = #keys
@@ -19,6 +42,8 @@ function curve.Segment(keys, t)
 		fraction = fraction * fraction * (3 - 2 * fraction)
 	elseif mode == "step" then
 		fraction = 0
+	elseif mode and mode ~= "linear" then
+		fraction = easing[mode](fraction)
 	end
 
 	return from, to, fraction

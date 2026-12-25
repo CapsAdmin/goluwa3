@@ -354,11 +354,6 @@ T.Test3D("an effect's preview block sets the view, the duration and the play par
 		SetPosition = function() end,
 		SetRotation = function() end,
 	}
-
-	function view:SetExposureLock(lock)
-		self.Lock = lock
-	end
-
 	local fly = {View = view}
 	local session = {
 		LoadId = 0,
@@ -366,7 +361,6 @@ T.Test3D("an effect's preview block sets the view, the duration and the play par
 		Count = 24,
 		Stage = {Marker = marker, Chest = Vec3(0, 1, 0)},
 		StageKind = "gizmo",
-		Exposure = "dusk",
 		Loop = false,
 		View = view,
 		Fly = fly,
@@ -377,7 +371,6 @@ T.Test3D("an effect's preview block sets the view, the duration and the play par
 	effects_editor.SaveView(session)
 	local preview = session.Data.Preview
 	T(preview.Stage)["=="]("gizmo")
-	T(preview.Exposure)["=="]("dusk")
 	T(preview.Loop)["=="](false)
 	T(preview.View.Offset[1])["=="](2)
 	T(preview.View.Offset[2])["=="](1.5)
@@ -388,7 +381,6 @@ T.Test3D("an effect's preview block sets the view, the duration and the play par
 	T(effects_editor.Apply(session))["=="](true)
 	T(import("lua/emitters.lua").Get("hit_force").Preview)["=="](nil)
 	preview.Duration = 7
-	preview.Exposure = "night"
 	preview.Loop = true
 	T(effects_editor.GetDuration(session))["=="](7)
 	view_camera.Set(fly, Vec3(9, 9, 9), 0, 0)
@@ -397,8 +389,6 @@ T.Test3D("an effect's preview block sets the view, the duration and the play par
 	T((eye - Vec3(2, 2.5, 5)):GetLength() < 0.01)["=="](true)
 	T(math.abs(pitch + 10) < 0.01)["=="](true)
 	T(math.abs(yaw - 30) < 0.01)["=="](true)
-	T(session.Exposure)["=="]("night")
-	T(view.Lock)["=="](effects_stage.Exposures.night)
 	T(session.Loop)["=="](true)
 	local stub = {
 		Target = {health = 5, transform = {GetPosition = ||->Vec3(1, 2, 3)}},
@@ -582,7 +572,7 @@ T.Test3D("the preview block offers the keys that apply to the category and an np
 	T(shaders.Emitter and shaders.Offset and shaders.ShaderParams and shaders.Duration)["=="](true)
 	T(shaders.Drive == nil and shaders.Params == nil and shaders.Release == nil)["=="](true)
 	local damage = offered("damage types", "fire")
-	T(damage.Stage and damage.Npc and damage.Exposure)["=="](true)
+	T(damage.Stage and damage.Npc)["=="](true)
 	T(damage.Drive == nil and damage.Params == nil and damage.Emitter == nil)["=="](true)
 	local original = effects_editor.SetStage
 	local calls = {}

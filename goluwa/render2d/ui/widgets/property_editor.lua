@@ -400,6 +400,17 @@ function META:OnCreate()
 	self._category_key_columns = {}
 	self._category_dividers = {}
 	self._row_infos = {}
+	self._value_windows = {}
+
+	self:CallOnRemove(
+		function()
+			for _, entry in pairs(self._value_windows) do
+				if entry.window:IsValid() then entry.window:Remove() end
+			end
+		end,
+		"value_windows"
+	)
+
 	self._listeners = {}
 	self._property_change_sync_blocked = 0
 	self._selected_key = self.SelectedKey
@@ -668,6 +679,70 @@ function META:apply_shared_key_width()
 	end
 end
 
+function META:get_live_control(key)
+	local info = self._row_infos[key]
+
+	if info then return info.editor_panel end
+
+	-- one of the two colors of a range
+	local range_key, index = key:match("^(.*)/(%d+)$")
+	info = range_key and self._row_infos[range_key]
+	return info and
+		info.editor_panel and
+		info.editor_panel.ValueProxies and
+		info.editor_panel.ValueProxies[tonumber(index)]
+end
+
+-- a window that edits the value of a row outlives the row: it is given the control that shows the value now
+local function bind_value_window(entry, control)
+	entry.widget.Control = control
+
+	if entry.widget.Rebind then
+		entry.widget:Rebind(control.Node, control:GetValue())
+	elseif entry.widget:GetValue() ~= control:GetValue() then
+		entry.widget:SetValue(control:GetValue(), false)
+	end
+end
+
+function META:track_value_window(window, control)
+	for _, child in ipairs(window:GetChildrenList()) do
+		if child.Control then
+			local entry = {
+				window = window,
+				widget = child,
+				name = control.Name,
+				kind = control.Node and control.Node.Kind,
+			}
+			self._value_windows[control.PropertyKey] = entry
+			-- a window of that key that was open already is used again, with what it showed then
+			bind_value_window(entry, control)
+			return
+		end
+	end
+end
+
+-- after the rows are built anew. A window whose row is gone or is of another type now is closed
+function META:update_value_windows()
+	for key, entry in pairs(self._value_windows) do
+		local control = entry.window:IsValid() and self:get_live_control(key)
+
+		if
+			control and
+			control.Name == entry.name and
+			(
+				control.Node and
+				control.Node.Kind
+			) == entry.kind
+		then
+			bind_value_window(entry, control)
+		else
+			self._value_windows[key] = nil
+
+			if entry.window:IsValid() then entry.window:Remove() end
+		end
+	end
+end
+
 function META:open_color_picker_window(control)
 	local node = control.Node
 	local window_size = Vec2(380, 430)
@@ -675,7 +750,7 @@ function META:open_color_picker_window(control)
 	local mouse_pos = system.GetWindow():GetMousePosition():Copy() + Vec2(16, 16)
 	mouse_pos.x = math.min(mouse_pos.x, math.max(world_size.x - window_size.x, 0))
 	mouse_pos.y = math.min(mouse_pos.y, math.max(world_size.y - window_size.y, 0))
-	Panel.World:Ensure(
+	local window = Panel.World:Ensure(
 		Window{
 			Key = "PropertyColorPickerWindow/" .. control.PropertyKey,
 			Title = "COLOR: " .. get_node_text(node, control.PropertyPath),
@@ -692,6 +767,7 @@ function META:open_color_picker_window(control)
 			},
 		}
 	)
+	self:track_value_window(window, control)
 end
 
 function META:open_curve_editor_window(control)
@@ -701,7 +777,7 @@ function META:open_curve_editor_window(control)
 	local mouse_pos = system.GetWindow():GetMousePosition():Copy() + Vec2(16, 16)
 	mouse_pos.x = math.min(mouse_pos.x, math.max(world_size.x - window_size.x, 0))
 	mouse_pos.y = math.min(mouse_pos.y, math.max(world_size.y - window_size.y, 0))
-	Panel.World:Ensure(
+	local window = Panel.World:Ensure(
 		Window{
 			Key = "PropertyCurveEditorWindow/" .. control.PropertyKey,
 			Title = "CURVE: " .. get_node_text(node, control.PropertyPath),
@@ -721,6 +797,7 @@ function META:open_curve_editor_window(control)
 			},
 		}
 	)
+	self:track_value_window(window, control)
 end
 
 function META:create_control(node, path, key)
@@ -1521,6 +1598,7 @@ function META:rebuild_categories()
 	end
 
 	self:apply_shared_key_width()
+	self:update_value_windows()
 end
 
 do

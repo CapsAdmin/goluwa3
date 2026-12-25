@@ -7,6 +7,7 @@ library.Files = data_files.New(
 	"lua/particle_shaders/",
 	{
 		"Sprite",
+		"AfterAA",
 		"Params",
 		"Source",
 		"Preview",

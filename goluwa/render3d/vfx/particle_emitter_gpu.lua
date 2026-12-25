@@ -294,6 +294,33 @@ gpu.system = particles.Register{
 
 		return false
 	end,
+	-- only while there is something of a shader that draws after aa, the layer for it costs time
+	HasAfterAA = function()
+		sync()
+		local now = system.GetElapsedTime()
+
+		for _, range in ipairs(ranges) do
+			local emitter = range.emitter
+			local shader = shaders.Get(emitter.Shader)
+
+			if
+				shader and
+				shader.definition.AfterAA and
+				(
+					emitter.Playing or
+					particle_emitter.IsBursting(emitter) or
+					(
+						range.alive_until or
+						0
+					) > now
+				)
+			then
+				return true
+			end
+		end
+
+		return false
+	end,
 	block = {
 		{
 			"emitters",
@@ -524,6 +551,10 @@ gpu.system = particles.Register{
 						entry.flipbook_sequence_frames = range.sprite_sequence_frames
 					end
 				end
+			end
+
+			if spawn_count > 0 then
+				range.alive_until = system.GetElapsedTime() + entry.life_max + 0.1
 			end
 
 			range.cursor = (range.cursor + entry.spawn_count) % range.count
