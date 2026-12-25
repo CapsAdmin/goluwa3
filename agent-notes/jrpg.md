@@ -116,6 +116,7 @@ What a single hit does is graded by its share of the full health, not of what is
 ## Bosses
 - The `boss` component (`addons/jrpg/lua/components/boss.lua`) adds phases by share of health and cast abilities to an npc duelist, and does nothing until `Start`. When an ability is due the npc finishes its swing, holds still and casts; a stagger breaks the cast (`BossCastBroken`). A new phase makes it invulnerable for a moment and calls `BossPhase`.
 - `lua/hud/boss_bar.lua` draws the wide bar for one entity (`Show`, `SetCast`, `Hide`), which then has no bar over its head.
+- `addons/examples/lua/examples/render3d/breen_boss.lua` is a whole fight made with them: intro, loadout, phases, defeat and retry. `BOSS_INTRO=0` skips the intro.
 
 ## Npc duelists
 
