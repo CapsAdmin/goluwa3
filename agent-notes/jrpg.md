@@ -113,6 +113,9 @@ What a single hit does is graded by its share of the full health, not of what is
 - Every hit is logged with what it was before and after the guard, the stamina it cost and how long the guard had been up, or how late it came. `jrpg_gym.OnHit(entry)` gets the same for scripts, `jrpg_gym.Goto(name)` moves the player to a station.
 - To drive the player from a script replace `player_controller.NextCommand` on the instance and fill in and return `self.cmd` (weapons read the command from there).
 
+## Bosses
+- `lua/hud/boss_bar.lua` draws the wide bar for one entity (`Show`, `SetCast`, `Hide`), which then has no bar over its head.
+
 ## Npc duelists
 
 `lua/jrpg/duelist.lua` is how an npc with a blade guards and picks its moves, called through `AIController:PlanMelee(target, melee, reach)` (an empty hook in `ai_controller.lua`), which returns `{Guard, Move, Wait, Button}`.

@@ -13,6 +13,7 @@ local inventory_menu = import("lua/inventory_menu.lua")
 local dialog = import("lua/dialog.lua")
 local PlayerStatus = import("lua/hud/player_status.lua")
 local entity_bar = import("lua/hud/entity_bar.lua")
+local boss_bar = import("lua/hud/boss_bar.lua")
 
 -- with and without rpg mode
 function third_person.IsDefaultHudReplaced(rig)
@@ -80,7 +81,14 @@ local function draw_npcs(rig, camera, w, h, now, dt)
 	for _, health in ipairs(Health.Instances) do
 		local owner = health.Owner
 
-		if owner ~= rig and owner.rigid_body and owner.transform and not health:IsDead() then
+		if
+			owner ~= rig and
+			owner.rigid_body and
+			owner.transform and
+			not health:IsDead()
+			and
+			not boss_bar.IsShownFor(owner)
+		then
 			local record = get_record(health)
 			entity_bar.Update(record, health, now, dt)
 			local is_target = owner == target_owner
@@ -153,6 +161,7 @@ event.AddListener("DrawHUD", "jrpg_hud", function(dt)
 	if battlecam.IsHudHidden() then return end
 
 	draw_npcs(rig, camera, w, h, now, dt)
+	boss_bar.Draw(w, h, now, dt)
 
 	-- the black bars would cut them off
 	if dialog.HasBars() and not rig.health:IsDead() then return end
