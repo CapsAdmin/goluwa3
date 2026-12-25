@@ -162,12 +162,7 @@ function picker.find_3d_pick_target(mouse_pos)
 	local screen_width, screen_height = render2d.GetSize()
 	local ray_origin = cam:GetPosition()
 	local ray_direction = cam:ScreenToWorldDirection(mouse_pos, screen_width, screen_height)
-	raycast.SetLODCamera(ray_origin)
-	local ok, visual_hit = pcall(raycast.CastClosest, ray_origin, ray_direction, math.huge, is_pickable)
-	raycast.SetLODCamera(nil)
-
-	if not ok then error(visual_hit, 0) end
-
+	local visual_hit = raycast.CastClosestAsSeen(ray_origin, ray_direction, math.huge, is_pickable)
 	local fallback_hit = find_nonvisual_entity_hit(mouse_pos, ray_origin, ray_direction, math.huge)
 
 	if fallback_hit then return fallback_hit.entity end
@@ -379,17 +374,12 @@ local function on_hit_click(button, press)
 	local cam = render3d.GetCamera()
 	local width, height = render2d.GetSize()
 	local origin = cam:GetPosition()
-	raycast.SetLODCamera(origin)
-	local ok, hit = pcall(
-		raycast.CastClosest,
+	local hit = raycast.CastClosestAsSeen(
 		origin,
 		cam:ScreenToWorldDirection(picker.GetPickPosition(), width, height),
 		math.huge,
 		is_pickable
 	)
-	raycast.SetLODCamera(nil)
-
-	if not ok then error(hit, 0) end
 
 	if hit then
 		local material = get_hit_material(hit)

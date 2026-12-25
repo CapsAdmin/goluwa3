@@ -107,9 +107,7 @@ local function is_brush_target(entity)
 end
 
 local function cast_surface(origin, direction)
-	raycast.SetLODCamera(origin)
-	local hit = raycast.CastClosestSolid(origin, direction, MAX_RAY, is_brush_target)
-	raycast.SetLODCamera(nil)
+	local hit = raycast.CastClosestSolidAsSeen(origin, direction, MAX_RAY, is_brush_target)
 	local best = hit and hit.distance
 	local normal = hit and hit.normal
 	local hit_data

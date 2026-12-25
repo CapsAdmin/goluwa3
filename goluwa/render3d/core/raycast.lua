@@ -13,14 +13,10 @@ local BVH_LEAF_TRIANGLE_COUNT = 8
 local MODEL_BVH_LEAF_ITEM_COUNT = 8
 local MODEL_PRIMITIVE_BVH_THRESHOLD = 16
 local MODEL_PRIMITIVE_BVH_LEAF_ITEM_COUNT = 8
-local lod_camera_position
 
-function raycast.SetLODCamera(position)
-	lod_camera_position = position
-end
-
-local function get_spatial_primitives(model)
-	if lod_camera_position then return model:GetLODEntriesAt(lod_camera_position) end
+-- a ray with AsSeen meets the models in the detail they are drawn with from where it starts
+local function get_ray_primitives(ray, model)
+	if ray.AsSeen then return model:GetLODEntriesAt(ray.origin) end
 
 	return model:GetRenderEntries()
 end
@@ -70,9 +66,8 @@ local function transform_ray(ray, world_to_local)
 end
 
 local function has_model_geometry(model)
-	local primitives = get_spatial_primitives(model)
-	return model and
-		primitives and
+	local primitives = model:GetRenderEntries()
+	return primitives and
 		primitives[1] ~= nil and
 		get_spatial_local_aabb(model) ~= nil
 end
@@ -318,10 +313,9 @@ local function get_mesh_vertices(poly3d)
 	return poly3d.Vertices
 end
 
-local function build_model_primitive_acceleration(model)
+local function build_model_primitive_acceleration(primitives)
 	local items = {}
 	local uncached_indices = {}
-	local primitives = get_spatial_primitives(model) or {}
 
 	for primitive_idx, primitive in ipairs(primitives) do
 		local bounds = primitive.aabb
@@ -372,9 +366,8 @@ local function build_model_primitive_acceleration(model)
 	}
 end
 
-local function get_model_primitive_acceleration(model)
+local function get_model_primitive_acceleration(model, primitives)
 	local accel = model.raycast_primitive_acceleration
-	local primitives = get_spatial_primitives(model) or {}
 
 	if
 		accel and
@@ -384,7 +377,7 @@ local function get_model_primitive_acceleration(model)
 		return accel
 	end
 
-	accel = build_model_primitive_acceleration(model)
+	accel = build_model_primitive_acceleration(primitives)
 	model.raycast_primitive_acceleration = accel
 	return accel
 end
@@ -672,9 +665,6 @@ local function test_skinned_polygon(ray, poly3d, primitive_idx, entity, max_hit_
 	}
 end
 
-local skip_see_through = false
-local skip_skinned = false
-
 local function test_primitive_with_limit(
 	ray,
 	local_ray,
@@ -684,7 +674,7 @@ local function test_primitive_with_limit(
 	local_to_world,
 	max_hit_distance
 )
-	if skip_see_through then
+	if ray.SkipSeeThrough then
 		local material = primitive.material
 
 		if material and (material:GetAlphaTest() or material:GetTranslucent()) then
@@ -727,7 +717,7 @@ local function test_primitive_with_limit(
 	local closest_hit
 
 	if poly3d.SkinRig then
-		if skip_skinned then return nil end
+		if ray.SkipSkinned then return nil end
 
 		closest_hit = test_skinned_polygon(primitive_ray, poly3d, primitive_idx, entity, max_hit_distance, cull_back)
 	else
@@ -926,13 +916,13 @@ local function test_model_closest(
 
 	if filter_fn and not filter_fn(model.Owner, a, b, c, d, e, f) then return nil end
 
-	local primitives = get_spatial_primitives(model)
+	local primitives = get_ray_primitives(ray, model)
 
 	if not (primitives and primitives[1]) then return nil end
 
 	local local_ray = transform_ray(ray, world_to_local)
 	local closest_hit = nil
-	local primitive_acceleration = get_model_primitive_acceleration(model)
+	local primitive_acceleration = get_model_primitive_acceleration(model, primitives)
 
 	if primitive_acceleration and primitive_acceleration.tree then
 		local traversal_context = primitive_acceleration.tree.traversal_context
@@ -1000,7 +990,7 @@ end
 local function collect_model_hits(ray, model, filter_fn, a, b, c, d, e, f, hits, skip_model_aabb)
 	if filter_fn and not filter_fn(model.Owner, a, b, c, d, e, f) then return end
 
-	local primitives = get_spatial_primitives(model)
+	local primitives = get_ray_primitives(ray, model)
 
 	if not model.Visible or not model.Raycast or not (primitives and primitives[1]) then
 		return
@@ -1016,7 +1006,7 @@ local function collect_model_hits(ray, model, filter_fn, a, b, c, d, e, f, hits,
 		if not aabb_hit then return end
 	end
 
-	local primitive_acceleration = get_model_primitive_acceleration(model)
+	local primitive_acceleration = get_model_primitive_acceleration(model, primitives)
 
 	if primitive_acceleration and primitive_acceleration.tree then
 		local traversal_context = primitive_acceleration.tree.traversal_context
@@ -1286,43 +1276,40 @@ function raycast.CastClosest(origin, direction, max_distance, filter_fn, a, b, c
 	return find_closest_hit(ray, filter_fn, a, b, c, d, e, f)
 end
 
+function raycast.CastClosestAsSeen(origin, direction, max_distance, filter_fn, a, b, c, d, e, f)
+	local ray = create_ray(origin, direction, max_distance)
+	ray.AsSeen = true
+	return find_closest_hit(ray, filter_fn, a, b, c, d, e, f)
+end
+
 function raycast.CastClosestSolid(origin, direction, max_distance, filter_fn, a, b, c, d, e, f)
-	skip_see_through = true
-	local ok, hit = pcall(raycast.CastClosest, origin, direction, max_distance, filter_fn, a, b, c, d, e, f)
-	skip_see_through = false
+	local ray = create_ray(origin, direction, max_distance)
+	ray.SkipSeeThrough = true
+	return find_closest_hit(ray, filter_fn, a, b, c, d, e, f)
+end
 
-	if not ok then error(hit, 0) end
-
-	return hit
+function raycast.CastClosestSolidAsSeen(origin, direction, max_distance, filter_fn, a, b, c, d, e, f)
+	local ray = create_ray(origin, direction, max_distance)
+	ray.SkipSeeThrough = true
+	ray.AsSeen = true
+	return find_closest_hit(ray, filter_fn, a, b, c, d, e, f)
 end
 
 function raycast.CastClosestUnskinned(origin, direction, max_distance, filter_fn, a, b, c, d, e, f)
-	skip_skinned = true
-	local ok, hit = pcall(raycast.CastClosest, origin, direction, max_distance, filter_fn, a, b, c, d, e, f)
-	skip_skinned = false
-
-	if not ok then error(hit, 0) end
-
-	return hit
+	local ray = create_ray(origin, direction, max_distance)
+	ray.SkipSkinned = true
+	return find_closest_hit(ray, filter_fn, a, b, c, d, e, f)
 end
 
 function raycast.CastClosestFromCamera(camera, filter_fn, a)
 	local width, height = render2d.GetSize()
-	local origin = camera:GetPosition()
-	lod_camera_position = origin
-	local ok, hit = pcall(
-		raycast.CastClosest,
-		origin,
+	return raycast.CastClosestAsSeen(
+		camera:GetPosition(),
 		camera:ScreenToWorldDirection(Vec2(width / 2, height / 2), width, height),
 		math.huge,
 		filter_fn,
 		a
 	)
-	lod_camera_position = nil
-
-	if not ok then error(hit, 0) end
-
-	return hit
 end
 
 function raycast.CreateModelSource(models)
