@@ -465,9 +465,11 @@ function grab.Release(victim, velocity)
 	local transform = victim.transform
 	local position, rotation = transform:GetPosition():Copy(), transform:GetRotation():Copy()
 
-	-- a blade swings far in a frame, and the physics placement is a frame older than what is on screen
+	-- a blade swings far in a frame, and the physics placement is a frame older than what is on screen. So is where it
+	-- was drawn, which was before the blade got to where it is now
 	if latch.drawn_frame then
-		position, rotation = latch.DrawnPosition, latch.DrawnRotation
+		latch.drawn_frame = nil
+		latch:GetRenderFrame(position, rotation)
 	end
 
 	grab.Detach(victim)

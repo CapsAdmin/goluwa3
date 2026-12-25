@@ -828,7 +828,7 @@ T.TestPhysics("the sword heavens grasp skewers the victim, leaps with it and thr
 	-- thrown down on the release itself, without hanging in the hitstop of its hit
 	T(heights[1] - heights[4] > 0.5)["=="](true)
 	-- and the attacker comes down with the move instead of stopping in mid-air
-	T(attacker_heights[1] - attacker_heights[4] > 0.5)["=="](true)
+	T(attacker_heights[4])["~"](ground, 0.1)
 	T(top > ground + 1.5)["=="](true)
 	T(held_damage)["=="](true)
 	T(grab.IsHeld(victim))["=="](false)

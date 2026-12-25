@@ -481,7 +481,7 @@ function META:Throw(event, f)
 	end
 
 	local holder = self:GetHolder()
-	local throw = grab.Get(victim):GetThrow(event, f, self:GetRunner().duration)
+	local throw = grab.Get(victim):GetThrow(event, event.At, self:GetRunner().duration)
 	local weapon = self.Owner.weapon
 
 	if not victim.health:IsDead() then

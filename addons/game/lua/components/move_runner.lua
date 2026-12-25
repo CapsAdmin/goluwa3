@@ -10,6 +10,7 @@ local CRASH_TICKS = 2
 local RUN_LEAD = 1.1
 local LAND_DIVE_SPEED = 16
 local LAND_HOLD_MAX = 4
+local RELEASE_WAIT = 0.1
 local LOCK_PIN = 0.1
 local REWIND_TIME = 0.2
 local WALL_GRACE = 0.1
@@ -212,6 +213,19 @@ do
 		owner.character_movement:Drive(self.drive, self.vertical)
 	end
 
+	-- the pose is of the last frame and the clock of the move is ahead of it. What is let go of in the middle of a fast
+	-- swing flies off from there, so that waits until the swing is seen to be over
+	local function is_shown(self, event)
+		local release = movesets.GetEvent(self.move, "release")
+
+		if not release or event.At < release.At then return true end
+
+		if self.time - event.At * self.duration > RELEASE_WAIT then return true end
+
+		local name, phase = self.Owner.character_pose:GetActiveAction()
+		return name ~= self.move.Action or phase >= event.At
+	end
+
 	local function step(self, dt, authority, early_cancel)
 		local move = self.move
 		local owner = self.Owner
@@ -369,7 +383,16 @@ do
 
 		local event = move.Events[self.next_event]
 
-		while event and f >= event.At and not (landing and event.At >= move.Land) do
+		while
+			event and
+			f >= event.At and
+			not (
+				landing and
+				event.At >= move.Land
+			)
+			and
+			is_shown(self, event)
+		do
 			if event.Until and f < event.Until then
 				if authority and self.listener:OnMoveEvent(move, event, f) == "end" then
 					self.move = nil
