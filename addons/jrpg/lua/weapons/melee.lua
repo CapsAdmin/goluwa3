@@ -481,8 +481,7 @@ function META:Throw(event, f)
 	end
 
 	local holder = self:GetHolder()
-	local forward = actors.GetForward(holder)
-	local throw = grab.Get(victim):GetVelocity(f, self:GetRunner().duration) * event.Inherit + Vec3(-forward.z, 0, forward.x) * event.Throw.x + Vec3(0, event.Throw.y, 0) + forward * event.Throw.z
+	local throw = grab.Get(victim):GetThrow(event, f, self:GetRunner().duration)
 	local weapon = self.Owner.weapon
 
 	if not victim.health:IsDead() then

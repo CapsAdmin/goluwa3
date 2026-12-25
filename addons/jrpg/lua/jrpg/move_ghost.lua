@@ -39,6 +39,8 @@ local function start(session, ghost)
 	ghost.Attacker.character_movement:TeleportTo(live.GrabberHome)
 	ghost.Victim.character_movement:TeleportTo(live.VictimHome)
 	ghost.Preview = move_preview.Start(ghost.Attacker, ghost.Victim, live.Move)
+	-- a ghost stands still, there is no time for a throw
+	ghost.Preview.KeepHeld = true
 	ghost.Source = live
 end
 

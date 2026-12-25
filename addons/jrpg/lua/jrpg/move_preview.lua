@@ -32,6 +32,7 @@ function move_preview.Start(grabber, victim, move)
 			Distance = 0,
 			GrabberHome = grabber.transform:GetPosition():Copy(),
 			VictimHome = victim.transform:GetPosition():Copy(),
+			VictimRotation = victim.transform:GetRotation():Copy(),
 		},
 		META
 	)
@@ -77,37 +78,72 @@ function META:SetPhase(f, dt)
 
 	if not latch then return end
 
-	local latched = grab.IsHeld(victim)
-
-	if f >= latch.At then
-		if not latched then
-			if grab.IsAwaitingBones(victim, move.CarryBones) then return end
-
-			grab.Latch(
-				self.Grabber,
-				victim,
-				{
-					Def = move,
-					Bones = grab.GetCarryBones(victim, move.CarryBones),
-					Weapon = self.Grabber.weapon_holder:GetWeapon("right"),
-					PhaseLimit = movesets.GetEvent(move, "release").At,
-				}
-			)
-		end
-	elseif latched then
-		grab.Detach(victim)
-		victim.character_movement:TeleportTo(self.VictimHome)
+	if f < latch.At then
+		self:Return()
+		return
 	end
+
+	local release = movesets.GetEvent(move, "release")
+	local held = grab.Get(victim)
+
+	-- on the event itself it still hangs on, to be able to see and edit that moment
+	if f > release.At and not self.KeepHeld then
+		if self.Released then return end
+
+		-- the physics has to have moved it to where it is held first
+		if held and victim.character_movement.latched == held then
+			self.Released = true
+			grab.Release(victim, held:GetThrow(release, release.At, move.Duration))
+			return
+		end
+	elseif self.Released then
+		self:Return()
+		held = nil
+	end
+
+	if held or grab.IsAwaitingBones(victim, move.CarryBones) then return end
+
+	grab.Latch(
+		self.Grabber,
+		victim,
+		{
+			Def = move,
+			Bones = grab.GetCarryBones(victim, move.CarryBones),
+			Weapon = self.Grabber.weapon_holder:GetWeapon("right"),
+			PhaseLimit = release.At,
+		}
+	)
 end
 
-function META:Stop()
+-- the victim stands where it was before it was picked up
+function META:Return()
 	local victim = self.Victim
+	local movement = victim.character_movement
 
 	if grab.IsHeld(victim) then
 		grab.Detach(victim)
-		victim.character_movement:TeleportTo(self.VictimHome)
+	elseif self.Released then
+		-- it may still fly, lie or be on its way up
+		movement:Reset(movement.Mode)
+		local anims = victim.character_pose.anims
+
+		for i = #anims, 1, -1 do
+			if anims[i].def.Name == "getup" then table.remove(anims, i) end
+		end
+	else
+		return
 	end
 
+	self.Released = false
+
+	if victim.ragdoll then victim.ragdoll:SkipGetup() end
+
+	victim.transform:SetRotation(self.VictimRotation:Copy())
+	movement:TeleportTo(self.VictimHome)
+end
+
+function META:Stop()
+	self:Return()
 	grab.Unpuppet(self.Grabber)
 	self.Grabber.character_movement:TeleportTo(self.GrabberHome)
 	self.Grabber.character_pose:EndScrub()

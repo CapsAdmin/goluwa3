@@ -299,6 +299,12 @@ do
 		local base_rotation = transform.OverrideRotation or transform:GetRotation()
 		return base_rotation:VecMul(local_velocity) + grabber.rigid_body:GetVelocity()
 	end
+
+	-- how fast the release event of a move lets go of the victim
+	function LATCH:GetThrow(event, phase, duration)
+		local forward = actors.GetForward(self.Grabber)
+		return self:GetVelocity(phase, duration) * event.Inherit + Vec3(-forward.z, 0, forward.x) * event.Throw.x + Vec3(0, event.Throw.y, 0) + forward * event.Throw.z
+	end
 end
 
 function LATCH:IsHolding()

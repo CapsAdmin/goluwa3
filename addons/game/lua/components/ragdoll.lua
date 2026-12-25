@@ -1420,10 +1420,20 @@ function META:UpdateGetup(rig)
 			self.knockout_state
 		)
 	then
-		self.getup = getup_pose.New(rig, self.drawn_position, self.drawn_rotation, get_scale(self))
+		if not self.skip_getup then
+			self.getup = getup_pose.New(rig, self.drawn_position, self.drawn_rotation, get_scale(self))
+		end
+
+		self.skip_getup = nil
 	end
 
 	if self.Limp then self.getup = nil end
+end
+
+-- for a character that is put back on its feet somewhere else, call it right after it is captured or let go of
+function META:SkipGetup()
+	self.getup = nil
+	self.skip_getup = (self.driven_rig or self.knockout_state) and true or nil
 end
 
 function META:ApplyGetup(dt)
