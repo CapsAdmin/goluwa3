@@ -341,6 +341,7 @@ gpu.system = particles.Register{
 				{"attached_change", "vec3"},
 				{"shape_size", "vec3"},
 				{"side", "vec3"},
+				{"tint", "vec3"},
 				{"arc_right", "vec3"},
 				{"arc_up", "vec3"},
 				{"arc", "int"},
@@ -467,6 +468,14 @@ gpu.system = particles.Register{
 				write_vec3(entry.side, side.x, side.y, side.z)
 			else
 				write_vec3(entry.side, 0, 0, 0)
+			end
+
+			local tint = state.tint
+
+			if tint then
+				write_vec3(entry.tint, tint.r, tint.g, tint.b)
+			else
+				write_vec3(entry.tint, 0, 0, 0)
 			end
 
 			local arc = state.arc

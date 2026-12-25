@@ -20,7 +20,6 @@ return {
 	Adjectives = {"cold", "frozen", "freezing", "chilled", "iced", "arctic", "frosted"},
 	Clips = {
 		Blade = "ice_blade",
-		Cut = "ice_cut",
 		Finish = "ice_finish",
 		Impact = "ice_impact",
 		Pierce = "ice_pierce",

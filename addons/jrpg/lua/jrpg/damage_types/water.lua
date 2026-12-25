@@ -24,7 +24,6 @@ return {
 	Adjectives = {"soggy", "doused", "soaked", "rainy", "misty", "wet"},
 	Clips = {
 		Blade = "water_blade",
-		Cut = "water_cut",
 		Finish = "water_finish",
 		Impact = "water_impact",
 		Pierce = "water_pierce",

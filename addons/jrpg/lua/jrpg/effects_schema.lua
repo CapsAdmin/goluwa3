@@ -215,6 +215,7 @@ local schemas = {
 			["Layers.Inputs"] = {Description = "emitter input name to the param that feeds it"},
 			["Events.Inputs"] = {Description = "emitter input name to the param that feeds it"},
 			["Events.Side"] = {Description = "the param holding a way across Direction that an emitter lies along: the X of a box Shape, and where sparks with a BendSide swing out to"},
+			["Events.Tint"] = {Description = "the param holding a color for the particle shader of an emitter: sparks start out in it and Cool to their own. Leave the param out of a clip for none"},
 			["Events.When"] = {Description = "only fire when this param is set"},
 			["Events.1"] = {Text = "time", Min = 0, Max = 1},
 			["Layers.Alpha"] = expression(),

@@ -21,7 +21,6 @@ return {
 	Adjectives = {"shocking", "electrical", "electrifying", "charged"},
 	Clips = {
 		Blade = "lightning_blade",
-		Cut = "lightning_cut",
 		Finish = "lightning_finish",
 		Impact = "lightning_impact",
 		Pierce = "lightning_pierce",

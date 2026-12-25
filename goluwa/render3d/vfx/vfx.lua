@@ -869,8 +869,8 @@ do
 		return definitions[key] ~= nil
 	end
 
-	-- velocity, arc and side as in particle_emitter.BurstAt
-	function vfx.Burst(key, position, direction, count, velocity, arc, side)
+	-- velocity, arc, side and tint as in particle_emitter.BurstAt
+	function vfx.Burst(key, position, direction, count, velocity, arc, side, tint)
 		local entity = emitters[key]
 
 		if not entity or not entity:IsValid() then
@@ -878,7 +878,7 @@ do
 			emitters[key] = entity
 		end
 
-		entity.particle_emitter_gpu:BurstAt(count, position, direction, velocity, arc, side)
+		entity.particle_emitter_gpu:BurstAt(count, position, direction, velocity, arc, side, tint)
 	end
 end
 

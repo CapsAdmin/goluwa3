@@ -165,8 +165,28 @@ return {
 			Group = "Motion",
 			Description = "how wide the bends of the flow are, in meters",
 		},
+		{
+			Name = "Cool",
+			Type = "float",
+			Default = 0.35,
+			Min = 0,
+			Max = 10,
+			Group = "Look",
+			Description = "seconds until sparks of a burst with a Tint have gone from that color to the Color of the emitter, some sooner and some later. Does nothing for a burst without one",
+		},
 	},
 	Source = [[
+// 0 is none
+uint pack_tint(float3 color) {
+	float3 c = saturate(color / max(max(color.r, max(color.g, color.b)), 1e-4));
+	uint3 v = uint3(c * float3(31.0, 63.0, 31.0) + 0.5);
+	return (v.r << 11u) | (v.g << 5u) | v.b;
+}
+
+float3 unpack_tint(uint packed) {
+	return float3(float((packed >> 11u) & 31u) / 31.0, float((packed >> 5u) & 63u) / 63.0, float(packed & 31u) / 31.0);
+}
+
 // a direction in the 24 bits a float holds exactly
 float pack_way(float3 v) {
 	float2 o = v.xz / (abs(v.x) + abs(v.y) + abs(v.z));
@@ -265,6 +285,9 @@ void spawn(emitters_t e, uint index, uint generation, inout Particle p) {
 	p.velocity = direction * lerp(e.speed_min, e.speed_max, speed) + emitter_carry;
 	particle_make_flake(p, r2.z, 6.2831853 * r.z);
 
+	// the upper half is for places on a path, which a burst has none of
+	if (max(e.tint.r, max(e.tint.g, e.tint.b)) > 0.0) p.spare |= pack_tint(e.tint) << 16u;
+
 	// the emitter may be at the next burst before this one has turned. A flake has no use for sprite.y, below zero it is not spun
 	if (Bend > 0.0 && Ring <= 0.0) p.sprite.y = -1.0 - pack_way(emitter_axis);
 }
@@ -324,6 +347,19 @@ void update(emitters_t e, uint index, float dt, float t, inout Particle p) {
 }
 
 void shade(emitters_t e, uint index, float t, inout Particle p) {
+	uint packed = p.spare >> 16u;
+
+	if (packed != 0u && e.path_taper <= 0.0) {
+		// as saturated as embers are and as bright, or pale elements look white and deep ones go out
+		float3 tint = pow(unpack_tint(packed), float3(1.8));
+		float3 luma = float3(0.2126, 0.7152, 0.0722);
+		float bright = dot(p.radiance, luma);
+		tint *= bright / max(dot(tint, luma), 0.12);
+		// each at a time of its own and fast, halfway between blue and orange is grey
+		float turns = Cool * lerp(0.5, 1.6, frac(p.sprite.z * 173.3));
+		p.radiance = lerp(tint, p.radiance, smoothstep(turns * 0.75, turns * 1.15 + 1e-3, p.age));
+	}
+
 	float facing = particle_flake_facing(p, particle_data.camera_position);
 	p.radiance *= lerp(1.0, (GlintSharpness + 1.0) * pow(max(facing, 1e-3), GlintSharpness), Glint);
 }

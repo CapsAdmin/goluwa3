@@ -16,6 +16,7 @@ return {
 			Count = "160 * p.size",
 			Direction = "normal",
 			Side = "cut",
+			Tint = "element",
 		},
 		{
 			0,
@@ -23,6 +24,7 @@ return {
 			Count = "80 * p.size",
 			Direction = "normal",
 			Side = "cut",
+			Tint = "element",
 		},
 		{
 			0,

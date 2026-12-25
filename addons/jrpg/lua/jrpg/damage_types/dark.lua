@@ -39,7 +39,6 @@ return {
 	},
 	Clips = {
 		Blade = "dark_blade",
-		Cut = "dark_cut",
 		Finish = "dark_finish",
 		Impact = "dark_impact",
 		Pierce = "dark_pierce",

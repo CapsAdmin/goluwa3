@@ -23,7 +23,6 @@ return {
 	Adjectives = {"glitched", "corrupted", "digital", "overflowing", "fragmented", "unhandled"},
 	Clips = {
 		Blade = "tech_blade",
-		Cut = "tech_cut",
 		Finish = "tech_finish",
 		Impact = "tech_impact",
 		Pierce = "tech_pierce",

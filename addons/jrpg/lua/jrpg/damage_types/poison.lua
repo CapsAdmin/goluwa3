@@ -21,7 +21,6 @@ return {
 	Adjectives = {"poisonous", "venomous", "toxic", "infected", "diseased"},
 	Clips = {
 		Blade = "poison_blade",
-		Cut = "poison_cut",
 		Finish = "poison_finish",
 		Impact = "poison_impact",
 		Pierce = "poison_pierce",

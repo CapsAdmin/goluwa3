@@ -27,7 +27,6 @@ return {
 	Adjectives = {"windy", "stormy", "gusty", "drafty", "airy", "windswept"},
 	Clips = {
 		Blade = "wind_blade",
-		Cut = "wind_cut",
 		Finish = "wind_finish",
 		Impact = "wind_impact",
 		Pierce = "wind_pierce",

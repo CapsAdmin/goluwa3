@@ -17,6 +17,10 @@ local blade_effects = {}
 local UP = Vec3(0, 1, 0)
 local DOWN = Vec3(0, -1, 0)
 local HOT = Color(1, 0.55, 0.22, 1)
+local WHITE = Color(1, 1, 1, 1)
+-- how much of the color of a blade is in the flash of its hits
+local STEEL_GLOW = 0.25
+local ELEMENT_GLOW = 0.8
 local GROUND_REACH = 6
 -- when what the charge gathers comes together: in its sound, and in the clip by default
 local CHARGE_SOUND_TIME = 0.6
@@ -335,8 +339,20 @@ end
 -- strength is how hard it was, 1 for a plain swing. clip is played instead of the sparks of steel
 -- steel is how loud the steel is next to what an element adds and pitch that of the weapon, both 1 when not given. A pitch
 -- of 0 is silent
--- back is the way to who struck, when that is where the sparks go
-function blade_effects.Hit(position, normal, cut, direction, color, strength, clip, steel, pitch, back)
+-- back is the way to who struck, when that is where the sparks go. element is the color of what the blade is charged with
+function blade_effects.Hit(
+	position,
+	normal,
+	cut,
+	direction,
+	color,
+	strength,
+	clip,
+	steel,
+	pitch,
+	back,
+	element
+)
 	local flat = Vec3(-normal.x, 0, -normal.z)
 
 	if flat:GetLength() < 0.1 then flat = Vec3(cut.x, 0, cut.z) end
@@ -363,6 +379,9 @@ function blade_effects.Hit(position, normal, cut, direction, color, strength, cl
 	p.spew = back or direction
 	-- out along the cut and back, or off a wall and on along it
 	p.swing = back and cut or normal
+	p.element = element or nil
+	p.glow = WHITE:GetLerped(element and ELEMENT_GLOW or STEEL_GLOW, color)
+	p.hot = element or p.hot
 
 	if pitch ~= 0 then
 		blade_sounds.Play(strength >= HEAVY and "hit_heavy" or "hit", position, p.volume, p.pitch)
@@ -372,7 +391,7 @@ function blade_effects.Hit(position, normal, cut, direction, color, strength, cl
 end
 
 -- a guard that was hit at position, facing normal. cut is the way the blow went, kind one of GuardNames
-function blade_effects.Guard(kind, position, normal, cut, color, strength, pitch)
+function blade_effects.Guard(kind, position, normal, cut, color, strength, pitch, element)
 	local p = blade_effects.GetParams(
 		{
 			Color = color,
@@ -393,6 +412,8 @@ function blade_effects.Guard(kind, position, normal, cut, color, strength, pitch
 	p.cut = cut
 	p.across = cut:GetCross(normal):GetNormalized()
 	p.burst = (normal + UP * 0.35):GetNormalized()
+	p.element = element or nil
+	p.hot = element or p.hot
 	return clips.Play("jrpg_" .. kind, p)
 end
 

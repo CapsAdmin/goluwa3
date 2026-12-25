@@ -1,4 +1,4 @@
--- blade_hit with a few thin jets of fine sparks and a core that flashes where they come from. What a sword without an element plays when it hits, blade_hit is what it played before
+-- blade_hit with a few thin jets of fine sparks and a core that flashes where they come from. What a sword plays when it hits, in the color of its element, blade_hit is what it played before
 return {
 	Duration = 0.34,
 	Tracks = {
@@ -17,6 +17,7 @@ return {
 			Count = "240 * p.size",
 			Direction = "spew",
 			Side = "swing",
+			Tint = "element",
 		},
 		{
 			0,
@@ -30,22 +31,22 @@ return {
 	Layers = {
 		{
 			Type = "streak",
+			Color = "glow",
 			Along = "cut",
 			Alpha = "cut_fade",
 			Brightness = 3,
 			Length = "cut_length",
 			ScaleBy = "size",
-			Tint = 0.25,
 			Width = "cut_width",
 		},
 		{
 			Type = "sprite",
+			Color = "glow",
 			Alpha = "core_fade",
 			Brightness = "core_light",
 			Radius = "core_radius",
 			ScaleBy = "size",
 			Texture = "star",
-			Tint = 0.25,
 		},
 	},
 	Preview = {
@@ -57,6 +58,7 @@ return {
 			cut = {1, 0.4, 0},
 			direction = "$normal",
 			forward = {0, 0, -1},
+			glow = {0.95, 0.97, 1, 1},
 			hot = {1, 0.6, 0.3, 1},
 			right = {1, 0, 0},
 			size = 1,

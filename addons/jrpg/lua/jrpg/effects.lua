@@ -713,7 +713,8 @@ function effects.ShowImpact(position, normal, type_name, strength, cut, directio
 			definition.Clips and definition.Clips.Cut,
 			definition.SteelVolume,
 			pitch,
-			back
+			back,
+			not definition.Physical and definition.Color
 		)
 
 		if definition.Physical then return end
@@ -1166,14 +1167,16 @@ do
 		local tip = Vec3(weapon.prefab:GetNode("blade_tip").transform:GetWorldMatrix():GetTranslation())
 		local at = 0.5 + math.randomf(-GUARD_SCATTER, GUARD_SCATTER)
 		local script = weapon.weapon_shield or weapon.weapon_melee
+		local color = script:GetGuardColor()
 		blade_effects.Guard(
 			"guard_" .. kind,
 			base + (tip - base) * at + normal * GUARD_FACE,
 			normal,
 			direction or normal,
-			script:GetGuardColor(),
+			color,
 			math.clamp(strength, 0.3, 2),
-			script.GuardPitch
+			script.GuardPitch,
+			#script.Owner.weapon.Attributes > 0 and color
 		)
 		script:OnGuardHit(kind)
 
