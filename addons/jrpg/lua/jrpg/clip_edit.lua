@@ -1,6 +1,26 @@
+local clips = import("goluwa/render3d/animation/clips.lua")
 local clip_edit = {}
 clip_edit.EventTemplate = {0, Flash = true, Lumen = 10, Time = 0.3}
 clip_edit.MIN_STEP = 0.001
+local CURVE_SAMPLES = 128
+local NEW_TRACK = {{0, 0}, {1, 1}}
+
+-- the values over the clip for the timeline to draw, nil while an expression is not valid
+local function sample_curve(spec)
+	local ok, curve = pcall(function()
+		local track = clips.CompileTrack(spec)
+		local values, min, max = {}, math.huge, -math.huge
+
+		for i = 0, CURVE_SAMPLES do
+			local value = track:Get(i / CURVE_SAMPLES)
+			values[i + 1] = value
+			min, max = math.min(min, value), math.max(max, value)
+		end
+
+		return {Values = values, Min = min, Max = max}
+	end)
+	return ok and curve or nil
+end
 
 local function get_track_names(data)
 	local names = {}
@@ -22,7 +42,12 @@ function clip_edit.Rows(data)
 
 		if type(spec) == "table" then
 			for index, key in ipairs(spec) do
-				keys[index] = {Time = key[1], Track = name, Index = index}
+				keys[index] = {
+					Time = key[1],
+					Track = name,
+					Index = index,
+					Label = string.format("= %g", math.round(key[2], 3)),
+				}
 			end
 		end
 
@@ -31,6 +56,7 @@ function clip_edit.Rows(data)
 			Color = "text_disabled",
 			Track = name,
 			Keys = keys,
+			Curve = sample_curve(spec),
 		}
 	end
 
@@ -89,6 +115,9 @@ end
 function clip_edit.AddKey(data, row, time)
 	if row.Track then
 		local spec = data.Tracks[row.Track]
+
+		if type(spec) ~= "table" then return end
+
 		local position = #spec + 1
 
 		for i, key in ipairs(spec) do
@@ -116,8 +145,27 @@ function clip_edit.AddKey(data, row, time)
 	end
 end
 
+-- why a new track can't have this name, layers use it in expressions
+function clip_edit.GetTrackNameError(data, name)
+	if not name:find("^[%a_][%w_]*$") then
+		return "letters, digits and _ only, not starting with a digit"
+	end
+
+	if data.Tracks and data.Tracks[name] then
+		return "there is already a track with this name"
+	end
+end
+
+function clip_edit.AddTrack(data, name)
+	data.Tracks = data.Tracks or {}
+	data.Tracks[name] = table.copy(NEW_TRACK)
+end
+
+-- without an index it is the whole track
 function clip_edit.RemoveKey(data, selection)
-	if selection.Track then
+	if selection.Track and not selection.Index then
+		data.Tracks[selection.Track] = nil
+	elseif selection.Track then
 		local spec = data.Tracks[selection.Track]
 
 		if #spec > 2 then table.remove(spec, selection.Index) end

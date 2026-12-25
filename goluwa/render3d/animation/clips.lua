@@ -779,6 +779,24 @@ local function resolve_script(name)
 	return clips.Scripts[name] or error("unknown clip script " .. tostring(name))
 end
 
+-- compiles the expressions in spec in place
+local function make_track(spec)
+	if type(spec) == "string" then
+		spec = compile(spec, "f")
+	elseif type(spec) == "table" then
+		for _, entry in ipairs(spec) do
+			if clips.IsExpression(entry[3]) then entry[3] = compile(entry[3], "f") end
+		end
+	end
+
+	return track.New(spec)
+end
+
+-- a track as it is in the file, to look at its values. Errors if it is not valid
+function clips.CompileTrack(spec)
+	return make_track(type(spec) == "table" and table.copy(spec) or spec)
+end
+
 function clips.Define(name, source)
 	clips.Source[name] = source
 	local definition = table.copy(source)
@@ -789,17 +807,7 @@ function clips.Define(name, source)
 	local names = {}
 
 	for key, spec in pairs(definition.Tracks or {}) do
-		if type(spec) == "string" then
-			spec = compile(spec, "f")
-		elseif type(spec) == "table" then
-			for _, entry in ipairs(spec) do
-				if clips.IsExpression(entry[3]) then
-					entry[3] = compile(entry[3], "f")
-				end
-			end
-		end
-
-		tracks[#tracks + 1] = track.New(spec)
+		tracks[#tracks + 1] = make_track(spec)
 		names[#names + 1] = key
 	end
 

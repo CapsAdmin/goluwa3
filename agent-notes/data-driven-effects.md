@@ -16,7 +16,9 @@ The `Effects editor` desktop program (`addons/jrpg/lua/jrpg/effects_editor.lua`,
 - Rows are built from the data (`addons/game/lua/data_items.lua`), refined by a schema per category (`addons/jrpg/lua/jrpg/effects_schema.lua`, shape and `data_schema.Check` for dangling references in `addons/game/lua/data_schema.lua`): ranges, enums, `Ref` dropdowns to other categories, list display modes, groups and defaults. Lists are `list` property nodes, see [ui.md](ui.md).
 - Structural changes rebuild the rows; a value edit never does, or a drag in a number field would be cut off.
 - Window, list, keys, saving and undo are the shared ones, see [ui.md](ui.md) "Editors of data files". The document of an effect is kept while the engine runs, so switching or closing loses neither its undo nor unsaved changes, unless what is registered was changed by something else.
-- Clips get a timeline (`addons/jrpg/lua/jrpg/clip_edit.lua`). Expression tracks have no keys.
+- Clips get a timeline (`addons/jrpg/lua/jrpg/clip_edit.lua`). Expression tracks have no keys. Tracks are only there and not in the property list (`Hidden` in the schema): the name of a row selects the whole track, a key only itself, and what is selected is on top of the list. The play controls sit below it, the other categories have them in a window of their own.
+- The speed is `system.SetTimeScale`, so everything in the world slows down with the effect. The camera flies in unscaled time and closing the editor puts the scale back.
+- Solo and mute of a clip's events and layers belong to the document (`document.Mix`, keyed by the entry), not to the data. A clip with some left out is played as a copy defined as `effects_editor_preview`, the game's own `jrpg_<name>` stays whole.
 - The view flies with `addons/editor/lua/view_camera.lua` (shared with the move editor).
 - Reload of the code behind a script goes through `--hot-reload`.
 

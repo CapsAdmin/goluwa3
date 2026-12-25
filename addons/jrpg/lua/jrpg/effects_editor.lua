@@ -42,7 +42,12 @@ local particle_shader_library = import("lua/particle_shader_library.lua")
 local effects_stage = import("lua/jrpg/effects_stage.lua")
 local effects_editor = {}
 local LEFT_WIDTH = 440
-local BOTTOM_HEIGHT = 260
+-- the controls below the timeline, its ruler and one of its rows
+local TIMELINE_CHROME = 34 + 6 * 2
+local TIMELINE_RULER = 22
+local TIMELINE_ROW = 22
+local SPEEDS = {"1", "0.5", "0.25", "0.1", "0.05"}
+local PREVIEW_CLIP = "effects_editor_preview"
 local UP = Vec3(0, 1, 0)
 local GIZMO_MODES = {"move", "rotate", "combined"}
 local RESTART_DELAY = 0.25
@@ -141,9 +146,13 @@ effects_editor.Categories = {
 				table.merge(params, CLIP_DEFAULT_PARAMS)
 			end
 
+			local mixed = effects_editor.GetMixedClip(session)
+
+			if mixed then clips.Define(PREVIEW_CLIP, mixed) end
+
 			local clip = effects_stage.PlayClip(
 				stage,
-				"jrpg_" .. name,
+				mixed and PREVIEW_CLIP or "jrpg_" .. name,
 				params,
 				preview and preview.Drive,
 				preview and preview.Release
@@ -472,6 +481,111 @@ function effects_editor.GetDirty()
 	return dirty
 end
 
+-- what of a clip is played here: its layers and events that are soloed, or else those that are not muted. Never saved
+local MIX_LISTS = {"Events", "Layers"}
+
+local function get_mix(document)
+	document.Mix = document.Mix or {Solo = {}, Mute = {}}
+	return document.Mix
+end
+
+-- the entries of a clip are other tables after undo
+local function move_mix(document, from, to)
+	local old = get_mix(document)
+	document.Mix = nil
+	local new = get_mix(document)
+
+	for _, list_name in ipairs(MIX_LISTS) do
+		for i, entry in ipairs(from[list_name] or {}) do
+			local other = to[list_name] and to[list_name][i]
+
+			if other then
+				new.Solo[other] = old.Solo[entry]
+				new.Mute[other] = old.Mute[entry]
+			end
+		end
+	end
+end
+
+local function is_played(mix, solo, entry)
+	if solo then return mix.Solo[entry] == true end
+
+	return not mix.Mute[entry]
+end
+
+-- how many of the parts of the clip are played and how many there are
+function effects_editor.CountPlayed(session)
+	if session.Category ~= "clips" then return 0, 0 end
+
+	local mix = get_mix(session.Document)
+	local solo, played, count = false, 0, 0
+
+	for _, list_name in ipairs(MIX_LISTS) do
+		for _, entry in ipairs(session.Data[list_name] or {}) do
+			solo = solo or mix.Solo[entry] == true
+		end
+	end
+
+	for _, list_name in ipairs(MIX_LISTS) do
+		for _, entry in ipairs(session.Data[list_name] or {}) do
+			count = count + 1
+
+			if is_played(mix, solo, entry) then played = played + 1 end
+		end
+	end
+
+	return played, count, solo
+end
+
+-- a copy without what is not played, nil when all of it is
+function effects_editor.GetMixedClip(session)
+	local played, count, solo = effects_editor.CountPlayed(session)
+
+	if played == count then return end
+
+	local mix = get_mix(session.Document)
+	local data = table.copy(session.Data)
+
+	for _, list_name in ipairs(MIX_LISTS) do
+		if data[list_name] then
+			local kept = {}
+
+			for i, entry in ipairs(session.Data[list_name]) do
+				if is_played(mix, solo, entry) then
+					kept[#kept + 1] = data[list_name][i]
+				end
+			end
+
+			data[list_name] = kept
+		end
+	end
+
+	return data
+end
+
+local function mix_changed(session)
+	session.SelectId = session.SelectId + 1
+	session.MixChanged = true
+	effects_editor.QueueRestart(session)
+end
+
+-- kind is Solo or Mute
+function effects_editor.ToggleMix(session, kind, entry)
+	local set = get_mix(session.Document)[kind]
+	set[entry] = not set[entry] or nil
+	mix_changed(session)
+end
+
+function effects_editor.ClearMix(session)
+	session.Document.Mix = nil
+	mix_changed(session)
+end
+
+function effects_editor.SetSpeed(session, speed)
+	session.Speed = speed
+	system.SetTimeScale(speed)
+end
+
 function effects_editor.Load(session, category_name, name)
 	local category = effects_editor.Categories[category_name]
 	session.Category = category_name
@@ -482,6 +596,7 @@ function effects_editor.Load(session, category_name, name)
 	session.Data = document.Data
 
 	document.OnRestore = function(data)
+		move_mix(document, session.Data, data)
 		session.Data = data
 		session.Selection = nil
 		session.LoadId = session.LoadId + 1
@@ -617,6 +732,7 @@ function effects_editor.Revert(session)
 	if not saved then return false end
 
 	session.Document:SetSaved(saved)
+	move_mix(session.Document, session.Data, saved)
 	session.Data = saved
 	session.Document:Adopt(saved, "revert to file")
 	session.Selection = nil
@@ -677,6 +793,13 @@ function effects_editor.Play(session)
 	if not category.Play then return end
 
 	effects_editor.Stop(session)
+
+	-- in slow motion the particles of what is now left out would stay for long
+	if session.MixChanged then
+		session.MixChanged = nil
+		vfx.ClearParticles()
+	end
+
 	local ok, result = pcall(category.Play, session.Stage, session.Name, session)
 
 	-- a loop leaves what saving or the last edit said
@@ -768,7 +891,8 @@ function effects_editor.QueueRestart(session)
 	local category = effects_editor.Categories[session.Category]
 
 	if (session.AutoRestart or category.Lasting) and category.Play then
-		session.RestartAt = system.GetElapsedTime() + RESTART_DELAY
+		-- a moment of real time, however slow the effects are
+		session.RestartAt = system.GetElapsedTime() + RESTART_DELAY * system.GetTimeScale()
 	end
 end
 
@@ -876,13 +1000,18 @@ end
 function effects_editor.CreateSession()
 	local session = {
 		LoadId = 0,
+		-- goes up with every value that is changed
+		EditId = 0,
 		SelectId = 0,
 		Loop = true,
 		AutoRestart = true,
 		Camera = "front",
 		Count = 24,
 		GizmoMode = Gizmo.GetMode(),
+		Speed = 1,
+		TimeScale = system.GetTimeScale(),
 	}
+	effects_editor.SetSpeed(session, 1)
 	session.View = View.New{
 		Priority = 1000,
 		HidePlayer = false,
@@ -902,6 +1031,7 @@ end
 
 function effects_editor.DestroySession(session)
 	effects_editor.Current = nil
+	system.SetTimeScale(session.TimeScale)
 	view_camera.Stop(session.Fly)
 	session.View:Remove()
 	effects_stage.Remove(session.Stage)
@@ -917,6 +1047,28 @@ function effects_editor.BuildItems(session, h)
 		Open = h.open,
 		CanOpen = |ref|->REF_CATEGORIES[ref] ~= nil,
 		Focus = session.Focus,
+		GetItemButtons = |list, element|-> do
+			if session.Category ~= "clips" or list ~= session.Data.Events and list ~= session.Data.Layers then return end
+
+			local mix = get_mix(session.Document)
+
+			local function button(kind, text, color, tooltip)
+				return {
+					Text = text,
+					TextColor = mix[kind][element] and color or "text_disabled",
+					Tooltip = tooltip,
+					OnClick = ||-> do
+						effects_editor.ToggleMix(session, kind, element)
+						h.refresh()
+					end,
+				}
+			end
+
+			return {
+				button("Solo", "S", "yellow", "solo: play only this here, and what else is soloed"),
+				button("Mute", "M", "negative", "mute: leave this out here"),
+			}
+		end,
 		PlaySound = |path|->sounds.Play(path, session.Stage.Chest, sounds.SPLToVolume(101), 1),
 	}
 	session.Focus = nil
@@ -926,12 +1078,38 @@ function effects_editor.BuildItems(session, h)
 	if selection then
 		local children
 
-		if selection.Track then
+		if selection.Track and not selection.Index then
+			local tracks, name = session.Data.Tracks, selection.Track
+
+			if type(tracks[name]) == "string" then
+				children = {
+					{
+						Key = "track/expression",
+						Text = "expression",
+						Description = "the value from f, which goes from 0 to 1 over the clip",
+						Type = "string",
+						Value = tracks[name],
+						OnChange = |_, value|-> do
+							tracks[name] = value
+							h.changed()
+						end,
+					},
+				}
+			else
+				local track_options = table.shallow_copy(options)
+				track_options.Restructured = |_, focus|->h.restructured(true, focus)
+				children = data_items.BuildTable({[name] = tracks[name]}, track_options, "/track", "Tracks")
+			end
+		elseif selection.Track then
 			local key = session.Data.Tracks[selection.Track][selection.Index]
 			local ease_names = {{Text = "(none)", Value = "(none)"}}
 
 			for _, name in ipairs(effects_schema.Refs.easing()) do
 				ease_names[#ease_names + 1] = {Text = name, Value = name}
+			end
+
+			if clips.IsExpression(key[3]) then
+				ease_names[#ease_names + 1] = {Text = key[3], Value = key[3]}
 			end
 
 			children = {
@@ -961,7 +1139,7 @@ function effects_editor.BuildItems(session, h)
 					Key = "key/ease",
 					Text = "ease",
 					Type = "enum",
-					Value = type(key[3]) == "string" and not clips.IsExpression(key[3]) and key[3] or "(none)",
+					Value = key[3] or "(none)",
 					Options = ease_names,
 					OnChange = |_, value|-> do
 						key[3] = value ~= "(none)" and value or nil
@@ -973,7 +1151,14 @@ function effects_editor.BuildItems(session, h)
 			children = data_items.BuildTable(session.Data.Events[selection.Index], options, "/key", "Events")
 		end
 
-		table.insert(items, 1, {Key = "/selected", Text = "selected key", Expanded = true, Children = children})
+		table.insert(items, 1, {
+			Key = "/selected",
+			Text = selection.Track and
+				(selection.Index and "selected key of " or "selected track ") .. selection.Track or
+				"selected event",
+			Expanded = true,
+			Children = children,
+		})
 	end
 
 	return items
@@ -1080,7 +1265,30 @@ function effects_editor.BuildMenu(session, h)
 		},
 		{
 			Text = "EDIT",
-			Items = ||->document_editor.HistoryItems(session, h),
+			Items = ||-> do
+				local items = document_editor.HistoryItems(session, h)
+
+				if session.Category == "clips" then
+					items[#items + 1] = MenuItem{
+						Text = "delete selected key or track",
+						Icon = "trash",
+						Tooltip = "delete",
+						Disabled = not session.Selection,
+						OnClick = h.delete_key,
+					}
+					local played, count = effects_editor.CountPlayed(session)
+					items[#items + 1] = MenuItem{
+						Text = "clear solo and mute",
+						Disabled = played == count,
+						OnClick = ||-> do
+							effects_editor.ClearMix(session)
+							h.refresh()
+						end,
+					}
+				end
+
+				return items
+			end,
 		},
 		{
 			Text = "VIEW",
@@ -1199,6 +1407,7 @@ local EffectsEditor = react.Component(
 				end
 
 				function h.changed()
+					session.EditId = session.EditId + 1
 					effects_editor.Commit(session, false)
 					h.refresh()
 				end
@@ -1233,6 +1442,29 @@ local EffectsEditor = react.Component(
 					props.OnClose()
 				end
 
+				function h.delete_key()
+					if not session.Selection then return false end
+
+					clip_edit.RemoveKey(session.Data, session.Selection)
+					h.restructured()
+				end
+
+				function h.add_track()
+					local data = session.Data
+					name_prompt{
+						Title = "NEW TRACK",
+						Text = "",
+						Validate = |name|->clip_edit.GetTrackNameError(data, name),
+						OnSubmit = |name|-> do
+							if session.Data ~= data then return end
+
+							clip_edit.AddTrack(data, name)
+							h.restructured()
+							h.select({Track = name})
+						end,
+					}
+				end
+
 				function h.select(selection)
 					session.Selection = selection
 					session.SelectId = session.SelectId + 1
@@ -1245,9 +1477,10 @@ local EffectsEditor = react.Component(
 		)
 		react.UseEvent(
 			"Update",
-			|dt|-> do
-				effects_editor.FlyOverlayPreview(session, math.min(dt, 0.1))
-				view_camera.Update(session.Fly, math.min(dt, 0.1))
+			||-> do
+				local dt = math.min(system.GetUnscaledFrameTime(), 0.1)
+				effects_editor.FlyOverlayPreview(session, dt)
+				view_camera.Update(session.Fly, dt)
 				effects_stage.Update(session.Stage, session.View:GetPosition())
 				effects_editor.Tick(session, system.GetElapsedTime())
 
@@ -1271,6 +1504,7 @@ local EffectsEditor = react.Component(
 			session,
 			h,
 			{
+				delete = h.delete_key,
 				space = ||-> do
 					effects_editor.Play(session)
 					h.refresh()
@@ -1361,14 +1595,27 @@ local EffectsEditor = react.Component(
 			{session.LoadId, session.Category}
 		)
 		local is_clip = session.Category == "clips"
-		local rows = is_clip and clip_edit.Rows(session.Data)
+		local rows = react.UseMemo(
+			||-> do
+				if not is_clip then return false end
+
+				local rows = clip_edit.Rows(session.Data)
+				rows[#rows + 1] = {Name = "+ add track", Button = true, Keys = {}}
+				return rows
+			end,
+			{session.LoadId, session.EditId, is_clip}
+		)
 		local playhead = session.PlayStart and
 			math.clamp((system.GetElapsedTime() - session.PlayStart) / effects_editor.GetDuration(session), 0, 1) or
 			0
-		local selected_row
+		local selected_row, selected_track
 
 		if is_clip and session.Selection then
 			for i, row in ipairs(rows) do
+				if row.Track and row.Track == session.Selection.Track and not session.Selection.Index then
+					selected_track = i
+				end
+
 				for j, key in ipairs(row.Keys) do
 					if
 						(
@@ -1402,6 +1649,67 @@ local EffectsEditor = react.Component(
 		local problem_text = session.Problems[1] and
 			(#session.Problems .. " reference problems: " .. session.Problems[1]) or
 			""
+		-- below the timeline when there is one
+		local controls = {
+			ui.Button{
+				Text = category.Lasting and "Fade in" or "Play",
+				Mode = "outline",
+				Tooltip = "space, plays again from the start",
+				OnClick = ||-> do
+					effects_editor.Play(session)
+					h.refresh()
+				end,
+			},
+			category.Lasting and ui.Button{
+				Text = "Fade out",
+				Mode = "outline",
+				OnClick = ||-> do
+					if session.OverlayHandles then effects_editor.FadeOutOverlay(session) end
+				end,
+			},
+			ui.Button{
+				Text = category.Lasting and "Clear" or "Stop",
+				Mode = "outline",
+				OnClick = ||-> do
+					effects_editor.Stop(session)
+					h.refresh()
+				end,
+			},
+			not category.Lasting and ui.Checkbox{Text = "Loop", Value = session.Loop, OnChange = |value|-> do
+				session.Loop = value
+			end},
+			not category.Lasting and ui.Checkbox{
+				Text = "Auto restart",
+				Value = session.AutoRestart,
+				OnChange = |value|-> do
+					session.AutoRestart = value
+				end,
+			},
+			ui.Text{Text = "Speed", Color = "text_disabled", layout = {FitWidth = true}},
+			ui.Dropdown{
+				Key = "speed",
+				Options = SPEEDS,
+				Value = tostring(session.Speed),
+				Padding = "XS",
+				OnSelect = |value|-> do
+					effects_editor.SetSpeed(session, tonumber(value))
+					h.refresh()
+				end,
+				layout = {MinSize = Vec2(70, 0), MaxSize = Vec2(70, 0), GrowWidth = 0},
+			},
+		}
+		local timeline_height = is_clip and TIMELINE_CHROME + TIMELINE_RULER + #rows * TIMELINE_ROW or 0
+		local timeline_text
+
+		if is_clip then
+			local played, count, solo = effects_editor.CountPlayed(session)
+			timeline_text = string.format("%s   %.3f   %.2fs", session.Name, playhead, playhead * effects_editor.GetDuration(session))
+
+			if played < count then
+				timeline_text = timeline_text .. string.format("   %s, %d of %d parts play", solo and "solo" or "muted", played, count)
+			end
+		end
+
 		return document_editor.Window{
 			Title = "EFFECTS EDITOR",
 			Name = "effects editor",
@@ -1452,7 +1760,7 @@ local EffectsEditor = react.Component(
 					document_editor.Status(session, problem_text ~= "" and problem_text or session.Notes),
 				},
 			},
-			category.Play and react.Portal{Target = Panel.World}{
+			category.Play and not is_clip and react.Portal{Target = Panel.World}{
 				ui.Window{
 					Key = "EffectsEditorPreview",
 					Name = "effects editor preview",
@@ -1473,42 +1781,7 @@ local EffectsEditor = react.Component(
 							MinSize = Vec2(PREVIEW_WIDTH, 0),
 						},
 					}{
-						ui.Row{layout = {GrowWidth = 1, ChildGap = 8, AlignmentY = "center"}}{
-							category.Play and ui.Button{
-								Text = category.Lasting and "Fade in" or "Play",
-								Mode = "outline",
-								Tooltip = "space, plays again from the start",
-								OnClick = ||-> do
-									effects_editor.Play(session)
-									h.refresh()
-								end,
-							},
-							category.Lasting and ui.Button{
-								Text = "Fade out",
-								Mode = "outline",
-								OnClick = ||-> do
-									if session.OverlayHandles then effects_editor.FadeOutOverlay(session) end
-								end,
-							},
-							category.Play and ui.Button{
-								Text = category.Lasting and "Clear" or "Stop",
-								Mode = "outline",
-								OnClick = ||-> do
-									effects_editor.Stop(session)
-									h.refresh()
-								end,
-							},
-							not category.Lasting and ui.Checkbox{Text = "Loop", Value = session.Loop, OnChange = |value|-> do
-								session.Loop = value
-							end},
-							not category.Lasting and ui.Checkbox{
-								Text = "Auto restart",
-								Value = session.AutoRestart,
-								OnChange = |value|-> do
-									session.AutoRestart = value
-								end,
-							},
-						},
+						ui.Row{layout = {GrowWidth = 1, ChildGap = 8, AlignmentY = "center"}}{controls},
 						category.Lasting and ui.Column{layout = {GrowWidth = 1, ChildGap = 2, AlignmentX = "stretch"}}{
 							ui.Text{
 								Text = string.format("Fade %.2f", effects_editor.GetOverlayFade(session)),
@@ -1636,15 +1909,12 @@ local EffectsEditor = react.Component(
 			is_clip and react.Portal{Target = Panel.World}{
 				ui.Window{
 					Key = "EffectsEditorTimeline",
-					Title = "TIMELINE",
 					Name = "effects editor timeline",
 					RequestMouse = true,
-					Size = Vec2(screen.x - LEFT_WIDTH, BOTTOM_HEIGHT),
-					Position = Vec2(LEFT_WIDTH, screen.y - BOTTOM_HEIGHT),
+					Headerless = true,
+					Size = Vec2(screen.x - LEFT_WIDTH, timeline_height),
+					Position = Vec2(LEFT_WIDTH, screen.y - timeline_height),
 					Padding = Rect(),
-					Closable = false,
-					Minimizable = false,
-					Maximizable = false,
 					layout = {FitHeight = false, FitWidth = false},
 				}{
 					ui.Column{
@@ -1653,33 +1923,20 @@ local EffectsEditor = react.Component(
 							GrowHeight = 1,
 							FitHeight = false,
 							AlignmentX = "stretch",
-							ChildGap = 6,
-							Padding = Rect() + 8,
 						},
 					}{
-						ui.Row{layout = {GrowWidth = 1, ChildGap = 8, AlignmentY = "center"}}{
-							ui.Button{
-								Text = "Delete key",
-								Mode = "outline",
-								OnClick = ||-> do
-									if session.Selection then
-										clip_edit.RemoveKey(session.Data, session.Selection)
-										h.restructured()
-									end
-								end,
-							},
-							ui.Text{
-								Text = "click empty space on a row to add a key, drag to move, click a key to edit it",
-								Color = "text_disabled",
-								Font = "body XS",
-								IgnoreMouseInput = true,
-								layout = {GrowWidth = 1},
-							},
-						},
 						ui.Timeline{
 							Rows = rows,
 							Time = playhead,
 							Selection = selected_row,
+							SelectedRow = selected_track,
+							OnRowAction = h.add_track,
+							OnRowSelect = |row|-> do
+								if not rows[row].Track then return end
+
+								h.select({Track = rows[row].Track})
+								return true
+							end,
 							OnSelect = |row, index|-> do
 								local key = row and rows[row].Keys[index]
 								h.select(key and {Track = key.Track, Event = key.Event and true, Index = key.Index} or nil)
@@ -1716,6 +1973,15 @@ local EffectsEditor = react.Component(
 								end
 							end,
 							layout = {GrowWidth = 1, GrowHeight = 1},
+						},
+						ui.Row{layout = {GrowWidth = 1, ChildGap = 8, AlignmentY = "center", Padding = Rect() + 6}}{
+							controls,
+							ui.Text{
+								Text = timeline_text,
+								Color = "text_disabled",
+								IgnoreMouseInput = true,
+								layout = {GrowWidth = 1},
+							},
 						},
 					},
 				},

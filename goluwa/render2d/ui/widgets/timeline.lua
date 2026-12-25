@@ -13,6 +13,7 @@ META:GetSet("Rows", nil)
 META:GetSet("Length", 1)
 META:GetSet("Time", 0)
 META:GetSet("Selection", nil)
+META:GetSet("SelectedRow", nil)
 META:GetSet("Snap", 0.005)
 META:GetSet("LabelWidth", 96)
 META:GetSet("AxisPadding", 14)
@@ -34,6 +35,7 @@ local BLOCK_EDGE = 5
 local BLOCK_MIN = 0.01
 local TAG_PADDING = 6
 local TAG_OFFSET = 12
+local CURVE_PADDING = 3
 local BLOCK_PARTS = {"left", "right"}
 
 function META.OnScrub(time, timeline) end
@@ -61,6 +63,9 @@ function META.OnKeyResize(row, index, time, timeline) end
 function META.OnKeyTrim(row, index, edge, time, timeline) end
 
 function META.OnRowAction(row, timeline) end
+
+-- the name of a row was pressed, true if that did something
+function META.OnRowSelect(row, timeline) end
 
 function META:OnCreate()
 	META.BaseClass.OnCreate(self)
@@ -438,6 +443,14 @@ function META:OnMouseInput(button, press, local_pos)
 		return true
 	end
 
+	if
+		button_row and
+		local_pos.x < self.LabelWidth and
+		self.OnRowSelect(button_row, self)
+	then
+		return true
+	end
+
 	-- before it is selected, which can change the rows
 	local held = index and self:hold_key(row, index)
 
@@ -723,6 +736,26 @@ do
 		return magnitude * 10
 	end
 
+	-- Curve = {Values = evenly spaced over the length, Min, Max} fills the height of the row
+	function META:draw_curve(curve, y, color)
+		local values = curve.Values
+		local count = #values
+		local top, height = y + CURVE_PADDING, self.RowHeight - CURVE_PADDING * 2
+		local range = curve.Max - curve.Min
+		local last_x, last_y
+		render2d.SetColor(color.r, color.g, color.b, 0.4)
+
+		for i = 1, count do
+			local x = self:time_to_x((i - 1) / (count - 1) * self.Length)
+			local f = range > 0 and (values[i] - curve.Min) / range or 0.5
+			local cy = top + (1 - f) * height
+
+			if last_x then render2d.DrawLine(last_x, last_y, x, cy, 1.5) end
+
+			last_x, last_y = x, cy
+		end
+	end
+
 	function META:OnDraw()
 		local active = theme.active
 		local size = self.transform:GetSize()
@@ -773,6 +806,8 @@ do
 			end
 
 			local color = row.Color and active:GetColor(row.Color) or primary
+
+			if row.Curve then self:draw_curve(row.Curve, y, color) end
 
 			for j, key in ipairs(row.Keys) do
 				if key.Until and key.Until > key.Time and not key.Block then
@@ -987,6 +1022,8 @@ do
 		for _, item in ipairs(self.Selection or {}) do
 			selected_rows[item[1]] = true
 		end
+
+		if self.SelectedRow then selected_rows[self.SelectedRow] = true end
 
 		for i, row in ipairs(rows) do
 			local y = ruler + (i - 1) * row_height

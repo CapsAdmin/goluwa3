@@ -196,6 +196,8 @@ function META:OnCreate()
 			Parent = self._header,
 			IsInternal = true,
 			Icon = button.Icon,
+			Text = button.Text,
+			TextColor = button.TextColor,
 			Tooltip = button.Tooltip,
 			OnClick = button.OnClick,
 		}

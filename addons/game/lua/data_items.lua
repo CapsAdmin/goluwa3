@@ -294,6 +294,7 @@ local function make_list(data, key, list, item_path, field, list_key, options)
 				Text = label and label(element) or "item",
 				Collapsed = true,
 				Children = build(element, options, item_path .. "/#" .. get_id(element), key),
+				HeaderButtons = options.GetItemButtons and options.GetItemButtons(list, element),
 			}
 		end
 	end

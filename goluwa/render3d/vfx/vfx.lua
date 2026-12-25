@@ -795,9 +795,11 @@ do
 end
 
 local REDEFINE_LINGER = 3
+local burst_emitters = {}
+local debris_emitters = {}
 
 do
-	local emitters = {}
+	local emitters = burst_emitters
 	local definitions = {}
 	local live_emitters = setmetatable({}, {__mode = "k"})
 
@@ -878,7 +880,7 @@ do
 end
 
 do
-	local emitters = {}
+	local emitters = debris_emitters
 	local definitions = {}
 
 	function vfx.DefineDebris(key, material, properties)
@@ -1049,6 +1051,21 @@ do
 
 	function vfx.RemoveDelayed(entity, delay)
 		vfx.AddTimed(setmetatable({entity = entity, duration = delay}, META))
+	end
+
+	-- what bursts, debris and stopped emitters left in the air
+	function vfx.ClearParticles()
+		for _, emitters in ipairs{burst_emitters, debris_emitters} do
+			for key, entity in pairs(emitters) do
+				if entity:IsValid() then vfx.RemoveDelayed(entity, 0) end
+
+				emitters[key] = nil
+			end
+		end
+
+		for _, effect in ipairs(timed) do
+			if getmetatable(effect) == META then effect.duration = 0 end
+		end
 	end
 
 	event.AddListener("Update", "vfx_timed", function(dt)

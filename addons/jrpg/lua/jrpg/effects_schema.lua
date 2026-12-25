@@ -237,7 +237,8 @@ local schemas = {
 				end,
 			},
 			Events = {Template = {0, Flash = true, Lumen = 10, Time = 0.3}},
-			Tracks = {NewKey = {Name = "track", Template = {{0, 0}, {1, 1}}}},
+			-- the timeline has them
+			Tracks = {Hidden = true},
 			["Tracks.*"] = {
 				Display = "table",
 				Columns = {{Text = "time", Key = 1, Min = 0, Max = 1}, {Text = "value", Key = 2}},
@@ -252,7 +253,6 @@ local schemas = {
 				Loop = true,
 				EndWithEntity = true,
 				Follow = "entity",
-				Tracks = {},
 				Events = {},
 				Layers = {},
 			},
