@@ -355,6 +355,10 @@ local function validate_move(move, poses, gestures, path)
 			shot[2] == camera_shots.Battle or camera_shots.Shots[shot[2]],
 			at .. " names an unknown shot " .. tostring(shot[2])
 		)
+		assert(
+			shot.Blend == nil or type(shot.Blend) == "number" and shot.Blend >= 0,
+			at .. ".Blend must be a time in seconds"
+		)
 		last = shot[1]
 	end
 

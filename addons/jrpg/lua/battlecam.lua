@@ -5,6 +5,7 @@ local targeting = import("lua/targeting.lua")
 local actors = import("lua/actors.lua")
 local camera_modes = import("lua/camera_modes.lua")
 local camera_shots = import("lua/camera_shots.lua")
+local character_scale = import("lua/character_scale.lua")
 local movesets = import("lua/movesets.lua")
 local orientation = import("goluwa/render3d/core/orientation.lua")
 local event = import("goluwa/event.lua")
@@ -45,6 +46,12 @@ local TURN_SPEED = 12
 local AIM_LIFT = 0.15
 local SHOT_FOLLOW = 8
 local SHOT_AIM = 20
+-- how far a shot can be left behind by a dash, further and the player runs through the camera
+local SHOT_LAG = 0.5
+-- how many time constants of the spring a blend takes to look finished
+local BLEND_SETTLE = 4.7
+local BLEND_DONE = 1e-3
+local BLEND_NEAR = 0.05
 local battlecam = {}
 local enabled = false
 pvars.Setup2{
@@ -87,6 +94,115 @@ local shot = {
 	forward = Vec3(),
 	right = Vec3(),
 }
+local blend_shots = pvars.Setup2{
+	key = "cl_battlecam_blend_shots",
+	default = true,
+	category = "Game",
+	group = "Battle camera",
+	friendly = "blend camera shots",
+	help = "the camera swings around the player into the shots of a special attack and back instead of cutting",
+}
+-- a view as seen from the player: yaw, pitch and log distance of the camera around the pivot, the point it looks at from
+-- the pivot, log zoom and roll. A blend adds what is left of the difference to the previous view on top of the new one,
+-- so the camera goes around the player and not through them, and keeps its speed when the next shot comes early
+local CHANNELS = 8
+local blend = {
+	active = false,
+	shown = false,
+	rate = 0,
+	view = {},
+	last = {},
+	speed = {},
+	error = {},
+	error_speed = {},
+}
+
+local function wrap_angle(angle)
+	return (angle + math.pi) % (math.pi * 2) - math.pi
+end
+
+local function write_view(out, origin, look, fov, roll)
+	local offset = origin - pivot
+	local distance = math.max(offset:GetLength(), 1e-3)
+	out[1] = math.atan2(offset.x, offset.z)
+	out[2] = math.asin(math.clamp(offset.y / distance, -1, 1))
+	out[3] = math.log(distance)
+	out[4] = look.x - pivot.x
+	out[5] = look.y - pivot.y
+	out[6] = look.z - pivot.z
+	out[7] = math.log(math.tan(fov / 2))
+	out[8] = roll
+end
+
+local function read_view(view)
+	local distance = math.exp(view[3])
+	local flat = math.cos(view[2]) * distance
+	return pivot + Vec3(math.sin(view[1]) * flat, math.sin(view[2]) * distance, math.cos(view[1]) * flat),
+	pivot + Vec3(view[4], view[5], view[6]),
+	math.atan(math.exp(view[7])) * 2,
+	view[8]
+end
+
+local function reset_blend()
+	blend.active = false
+	blend.shown = false
+end
+
+-- time is given when the view changed to another shot, 0 cuts
+local function update_blend(origin, look, fov, roll, time, dt)
+	local view, last, speed = blend.view, blend.last, blend.speed
+	local error, error_speed = blend.error, blend.error_speed
+	write_view(view, origin, look, fov, roll)
+
+	if time then
+		blend.active = time > 0 and blend.shown
+
+		if blend.active then
+			blend.rate = BLEND_SETTLE / time
+
+			for i = 1, CHANNELS do
+				error[i] = last[i] - view[i]
+				error_speed[i] = speed[i]
+			end
+
+			error[1] = wrap_angle(error[1])
+		else
+			render3d.CutCamera()
+			blend.shown = false
+		end
+	end
+
+	if blend.active then
+		local rate = blend.rate
+		local decay = math.exp(-rate * dt)
+		local left = 0
+
+		for i = 1, CHANNELS do
+			local push = error_speed[i] + error[i] * rate
+			error[i] = (error[i] + push * dt) * decay
+			error_speed[i] = (error_speed[i] - push * rate * dt) * decay
+			view[i] = view[i] + error[i]
+			left = math.max(left, math.abs(error[i]), math.abs(error_speed[i]) / rate)
+		end
+
+		blend.active = left > BLEND_DONE
+	end
+
+	if dt > 0 then
+		for i = 1, CHANNELS do
+			local change = view[i] - (last[i] or view[i])
+
+			if i == 1 then change = wrap_angle(change) end
+
+			speed[i] = blend.shown and change / dt or 0
+			last[i] = view[i]
+		end
+
+		blend.shown = true
+	end
+
+	return blend.active
+end
 
 local function blocks_camera(entity, owner, target)
 	if entity == owner or entity:ContainsParent(owner) then return false end
@@ -190,6 +306,7 @@ end
 function battlecam.Disable()
 	state.prev_enabled = false
 	shot.move = nil
+	reset_blend()
 	targeting.Clear()
 end
 
@@ -210,6 +327,21 @@ function battlecam.AddMouse(delta)
 	state.mouse_y = state.mouse_y + delta.y
 end
 
+-- where the camera is without the walls between it and what it looks at
+local function trace_camera(origin, from, owner, target)
+	local to_origin = origin - from
+	local length = to_origin:GetLength()
+
+	if length < 1e-4 then return origin end
+
+	local hit = raycast.CastClosestSolid(from, to_origin / length, length, blocks_camera, owner, target)
+
+	if not hit then return origin end
+
+	return from + to_origin / length * math.max(hit.distance - TRACE_MARGIN * render3d.GetMainCamera():GetScale(), 0)
+end
+
+-- returns the time to blend for in the frame the shot changes, and the view of the shot unless it is the battle camera
 local function update_shot(owner, dt)
 	local pose = owner.character_pose
 	local move, phase = movesets.GetActive(pose)
@@ -219,19 +351,25 @@ local function update_shot(owner, dt)
 		index, name = camera_shots.Sample(move.Shots, phase)
 	end
 
-	if not name or name == camera_shots.Battle then
-		if shot.move then
-			shot.move = nil
-			render3d.CutCamera()
-		end
+	local time = move and
+		move.Shots and
+		move.Shots[index] and
+		move.Shots[index].Blend or
+		camera_shots.BlendTime
 
-		return
+	if not blend_shots:Get() then time = 0 end
+
+	if not name or name == camera_shots.Battle then
+		if not shot.move then return end
+
+		shot.move = nil
+		return time
 	end
 
-	local cut = move ~= shot.move or index ~= shot.index or phase < shot.phase
+	local changed = move ~= shot.move or index ~= shot.index or phase < shot.phase
 	shot.move, shot.index, shot.phase = move, index, phase
 
-	if cut then
+	if changed then
 		local victim = movesets.GetVictim(pose)
 		local to_victim = (victim and actors.GetCenter(victim) or pose.FocusPoint) - actors.GetCenter(owner)
 		to_victim.y = 0
@@ -245,30 +383,17 @@ local function update_shot(owner, dt)
 	local def = camera_shots.Shots[name]
 	local origin, look = camera_shots.Place(def, owner, shot.forward, shot.right)
 
-	if cut then
+	if changed then
 		shot.origin:CopyFrom(origin)
 		shot.look:CopyFrom(look)
-		render3d.CutCamera()
 	else
-		shot.origin:CopyFrom(shot.origin + (origin - shot.origin) * (1 - math.exp(-dt * SHOT_FOLLOW)))
+		local lag = (shot.origin - origin) * math.exp(-dt * SHOT_FOLLOW)
+		local limit = SHOT_LAG * character_scale.Get(owner)
+		shot.origin:CopyFrom(origin + lag * math.min(limit / math.max(lag:GetLength(), 1e-4), 1))
 		shot.look:CopyFrom(shot.look + (look - shot.look) * (1 - math.exp(-dt * SHOT_AIM)))
 	end
 
-	origin = shot.origin:Copy()
-	local to_origin = origin - shot.look
-	local length = to_origin:GetLength()
-
-	if length > 1e-4 then
-		local hit = raycast.CastClosestSolid(shot.look, to_origin / length, length, blocks_camera, owner)
-
-		if hit then
-			origin = shot.look + to_origin / length * math.max(hit.distance - TRACE_MARGIN * render3d.GetMainCamera():GetScale(), 0)
-		end
-	end
-
-	return origin,
-	Quat():SetLookDirection((shot.look - origin):GetNormalized()),
-	math.rad(def.Fov)
+	return changed and time or nil, shot.origin, shot.look, math.rad(def.Fov)
 end
 
 function battlecam.Update(owner, eye, view_offset, aim, aim_fov, velocity, dt)
@@ -298,6 +423,7 @@ function battlecam.Update(owner, eye, view_offset, aim, aim_fov, velocity, dt)
 	end
 
 	if not state.initialized or not state.prev_enabled then
+		reset_blend()
 		local back = aim:VecMul(FORWARD)
 		back.y = 0
 		back = back:GetNormalized()
@@ -475,13 +601,27 @@ function battlecam.Update(owner, eye, view_offset, aim, aim_fov, velocity, dt)
 	local sideways = velocity:Dot(state.rotation:VecMul(RIGHT)) / (U * scale)
 	local roll = target and math.rad(-5) or math.rad(math.clamp(-sideways * 0.01, -10, 10))
 	state.roll = state.roll + (roll - state.roll) * k
-	local shot_origin, shot_rotation, shot_fov = update_shot(owner, dt)
+	local blend_time, shot_origin, shot_look, shot_fov = update_shot(owner, dt)
+	local blending
 
-	if shot_origin then return shot_origin, shot_rotation, shot_fov, 0.05 end
+	if shot_origin then
+		blending = update_blend(shot_origin, shot_look, shot_fov, 0, blend_time, dt)
+	else
+		local ahead = state.rotation:VecMul(FORWARD) * (origin - pivot):GetLength()
+		blending = update_blend(origin, origin + ahead, state.fov, state.roll, blend_time, dt)
+	end
 
-	local rotation = state.rotation:Copy()
-	rotation:RotateRoll(state.roll)
-	return origin, rotation, state.fov, 0.1
+	if not blending and not shot_origin then
+		local rotation = state.rotation:Copy()
+		rotation:RotateRoll(state.roll)
+		return origin, rotation, state.fov, 0.1
+	end
+
+	local view_origin, view_look, view_fov, view_roll = read_view(blend.view)
+	view_origin = trace_camera(view_origin, view_look, owner, target and target.Owner)
+	local rotation = Quat():SetLookDirection((view_look - view_origin):GetNormalized())
+	rotation:RotateRoll(view_roll)
+	return view_origin, rotation, view_fov, BLEND_NEAR
 end
 
 function battlecam.ApplyMovement(player_input, dt, attacking)

@@ -4,6 +4,8 @@ local actors = import("lua/actors.lua")
 local character_scale = import("lua/character_scale.lua")
 local camera_shots = {}
 camera_shots.Battle = "battle"
+-- seconds the camera takes to get to a shot whose key has no Blend of its own, 0 cuts
+camera_shots.BlendTime = 0.6
 camera_shots.Shots = {
 	attacker_face = {Anchor = "face", Offset = {1, -0.35, 0.03}, Look = "face", Fov = 30},
 	hero_low = {Anchor = "feet", Offset = {1.4, 0.9, 0.12}, Look = "face", Fov = 55},
