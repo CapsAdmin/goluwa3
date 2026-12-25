@@ -1353,6 +1353,39 @@ T.TestPhysics("a move with follow orbits the live position of its victim instead
 	T(attacker.transform:GetPosition().x < -0.2)["=="](true)
 end)
 
+T.TestPhysics("a move goes straight through its victim in its through range and collides with it again after", function()
+	create_ground()
+	local attacker = create_character(Vec3(0, 0.05, 0))
+	local victim = create_character(Vec3(0, 0.05, -2), 1000)
+	local sword = attacker.weapon_holder:Give("weapon_sword", PLAIN)
+	run(0.5)
+	local original = movesets.Source.sword
+	local data = table.copy(original)
+	local move = data.Moves.light_1
+	move.Duration = 1
+	move.Events = nil
+	move.Through = {{0.2, 0.6}}
+	move.Keys = {{0.2, motion = {0, 1.2, 1}}, {0.5, motion = {0, -1.3, 1}}}
+	movesets.Update("sword", data)
+	local ground = attacker.transform:GetPosition().y
+	sword.weapon_melee:Request("light", attacker.character_movement:GetCommand(), true)
+	local side, top = 0, 0
+
+	for _ = 1, 60 do
+		run(1 / 60, {attacker.character_pose, victim.character_pose})
+		local position = attacker.transform:GetPosition()
+		side = math.max(side, math.abs(position.x))
+		top = math.max(top, position.y - ground)
+	end
+
+	movesets.Update("sword", original)
+	T(attacker.transform:GetPosition().z)["~"](-3.3, 0.1)
+	T(side)["<"](0.05)
+	T(top)["<"](0.05)
+	T((victim.transform:GetPosition() - Vec3(0, ground, -2)):GetLength())["<"](0.1)
+	T(attacker.rigid_body:ShouldCollide(victim.rigid_body))["=="](true)
+end)
+
 T.TestPhysics("a pinned victim stays where it is, is not knocked down by a big hit and is free again after", function()
 	create_ground()
 	local attacker = create_character(Vec3(0, 0.05, 0))

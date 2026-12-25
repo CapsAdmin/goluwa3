@@ -286,6 +286,41 @@ do
 	local turn = Quat()
 	local pivot = Vec3()
 	local offset = Vec3()
+	-- seconds, a range can have its own as Turn
+	keyframes.PassTurn = 0.2
+	local PASS_SIDE = 0.4
+
+	-- what passes through its victim would spin around as it is inside of it, so it keeps the way it came in with, and
+	-- turns back to the victim behind it afterwards
+	local function pass(inst, yaw)
+		local held = inst.pass_yaws or {}
+		inst.pass_yaws = held
+
+		for i, range in ipairs(inst.def.Through) do
+			if inst.phase < range[1] then
+				held[i] = yaw
+
+				break
+			end
+
+			if held[i] then
+				if range.Turn == false then
+					yaw = held[i]
+				else
+					local time = type(range.Turn) == "number" and range.Turn or keyframes.PassTurn
+					local t = math.clamp((inst.phase - range[2]) * inst.def.Duration / time, 0, 1)
+					local delta = math.normalizeangle(yaw - held[i])
+
+					-- straight through is half a turn, which has to go the same way every frame
+					if delta < -math.pi + PASS_SIDE then delta = delta + math.tau end
+
+					yaw = held[i] + delta * t * t * (3 - 2 * t)
+				end
+			end
+		end
+
+		return yaw
+	end
 
 	local function face(inst, pose, position, rotation)
 		local point = pose:GetFacingPoint()
@@ -301,7 +336,11 @@ do
 
 		if dx * dx + dz * dz < 1e-4 then return end
 
-		local delta = math.normalizeangle(math.atan2(-dx, -dz) - math.atan2(-forward.x, -forward.z))
+		local yaw = math.atan2(-dx, -dz)
+
+		if inst.def.Through and inst.def.Through[1] then yaw = pass(inst, yaw) end
+
+		local delta = math.normalizeangle(yaw - math.atan2(-forward.x, -forward.z))
 		turn:Identity():RotateYaw(delta * blend)
 		faced:SetMul(turn, rotation)
 		rotation:Set(faced.x, faced.y, faced.z, faced.w)

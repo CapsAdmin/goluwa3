@@ -271,11 +271,51 @@ function META:Lunge(direction, distance, delay, duration, ease)
 end
 
 META.DRIVE_MAX_SPEED = 25
+local PASS_TIME = 0.05
 
 function META:Drive(position, vertical)
 	self.drive_target:CopyFrom(position)
 	self.drive = self.drive_target
 	self.drive_vertical = vertical == true
+end
+
+-- goes through that body for as long as this is called, and until it is out of it
+function META:PassThrough(other)
+	self.pass_time = PASS_TIME
+
+	if self.passing == other then return end
+
+	self:StopPassing()
+	self.passing = other
+	self.Owner.rigid_body:IgnoreCollisionWith(other)
+end
+
+function META:StopPassing()
+	local other = self.passing
+	self.passing = nil
+
+	if other and other:IsValid() and self.Owner.rigid_body:IsValid() then
+		self.Owner.rigid_body:RestoreCollisionWith(other)
+	end
+end
+
+function META:UpdatePassing(dt)
+	local other = self.passing
+
+	if not other then return end
+
+	if not other:IsValid() then return self:StopPassing() end
+
+	self.pass_time = self.pass_time - dt
+
+	if self.pass_time > 0 then return end
+
+	local a, b = self.Owner.rigid_body:GetPosition(), other:GetPosition()
+	local x, z = a.x - b.x, a.z - b.z
+
+	if x * x + z * z >= (self.Radius * 2) ^ 2 or math.abs(a.y - b.y) > self.Height then
+		self:StopPassing()
+	end
 end
 
 function META:IgnoreImpacts()
@@ -790,9 +830,11 @@ local STEP_OPTIONS = {
 	IgnoreKinematicBodies = false,
 	GroupMask = NOT_RAGDOLL_PARTS,
 }
+-- who the character that is being updated goes through
+local passed
 
 local function ignore_ragdoll_parts(owner)
-	return owner.ragdoll_part == nil
+	return owner.ragdoll_part == nil and owner ~= passed
 end
 
 local CARRY = Vec3()
@@ -1193,6 +1235,8 @@ do
 
 	function META:OnPhysicsUpdate(dt)
 		self.previous_distance = self.distance
+		self:UpdatePassing(dt)
+		passed = self.passing and self.passing.Owner
 		local body = self.Owner.rigid_body
 		local cmd = self:GetController():NextCommand(dt)
 		local link = self.Owner.network

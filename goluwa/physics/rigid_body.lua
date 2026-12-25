@@ -203,7 +203,8 @@ function RigidBody:OnFilterMaskChanged()
 	end
 
 	self.FilterFunction = function(_, other)
-		return bit.band(mask, other.CollisionGroup) ~= 0
+		local ignored = self.IgnoredBodies
+		return bit.band(mask, other.CollisionGroup) ~= 0 and not (ignored and ignored[other])
 	end
 end
 

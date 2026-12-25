@@ -260,6 +260,27 @@ T.Test("locks are rows of ranges that move and scale with their length and valid
 	T(movesets.IsLocking({Locks = {lock}}, 0.5))["=="](false)
 end)
 
+T.Test("frozen ghosts are rows of ranges that may overlap and stay inside of the move", function()
+	local data = table.copy(movesets.Source.sword)
+	local move = data.Moves.light_1
+	local first = move_edit.AddEntry(move, "Ghosts", 0.2, {0.5})
+	local second = move_edit.AddEntry(move, "Ghosts", 0.3, {0.6, Fade = 0.5, Ease = "out", Color = {1, 0, 0, 0.5}})
+	T(find_row(move_edit.Rows(move, {}), "ghosts").Keys[2].Until)["=="](0.6)
+	T(pcall(movesets.Validate, "sword", data))["=="](true)
+	move_edit.PlaceGhost(move, first, 0.9)
+	T(move.Ghosts[2])["=="](first)
+	T(first[2])["=="](1)
+	T(second[1])["=="](0.3)
+	T(pcall(movesets.Validate, "sword", data))["=="](true)
+	second.Count, second.Spacing, second.Falloff = 4, 0.5, 0.3
+	T(pcall(movesets.Validate, "sword", data))["=="](true)
+	second.Count = 2.5
+	T(pcall(movesets.Validate, "sword", data))["=="](false)
+	second.Count = nil
+	second.Ease = "sideways"
+	T(pcall(movesets.Validate, "sword", data))["=="](false)
+end)
+
 T.Test("a clip move shows strike and cast rows instead of the weapon event rows", function()
 	local move = {
 		Clips = {{0, 1, "attackA"}},

@@ -270,7 +270,8 @@ function blade_effects.GetParams(look, forward, position, center, feet)
 end
 
 -- what a move asks for in its Effects: {phase, name, At, Size, Cut}
-function blade_effects.PlayMove(effect, look, holder, tip)
+-- forward is the way it goes when that isn't the way the holder faces, which stays the same throughout a move
+function blade_effects.PlayMove(effect, look, holder, tip, forward)
 	local center = actors.GetCenter(holder)
 	local feet = holder.transform:GetPosition()
 	local at = effect.At or "tip"
@@ -286,7 +287,7 @@ function blade_effects.PlayMove(effect, look, holder, tip)
 		if not position then return end
 	end
 
-	local p = blade_effects.GetParams(look, actors.GetForward(holder), position, center, feet)
+	local p = blade_effects.GetParams(look, forward or actors.GetForward(holder), position, center, feet)
 	p.size = look.Size * (effect.Size or 1)
 	p.duration = effect.Time
 

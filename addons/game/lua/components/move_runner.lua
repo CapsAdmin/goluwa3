@@ -329,6 +329,16 @@ do
 
 		local target = frame.target
 
+		if
+			target and
+			target:IsValid() and
+			target.rigid_body and
+			owner.character_movement.PassThrough and
+			movesets.IsPassing(move, f)
+		then
+			owner.character_movement:PassThrough(target.rigid_body)
+		end
+
 		if move.Follow and target and target:IsValid() and actors.IsAlive(target) then
 			local live = actors.GetCenter(target)
 			local k = 1 - math.exp(-move.Follow * dt)

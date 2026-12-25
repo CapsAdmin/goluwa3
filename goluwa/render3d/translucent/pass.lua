@@ -1630,6 +1630,17 @@ do
 	scene_draw.SetVariantKind(1, {MOMENTS_VARIANTS, SURFACE_VARIANTS}, FEATURES, false)
 end
 
+-- before the accumulation is laid over the scene
+for i, pass in ipairs(passes) do
+	if pass.Name == "translucent_modulate" then
+		for j, phantom_pass in ipairs(import("goluwa/render3d/vfx/phantoms_pass.lua")) do
+			table.insert(passes, i + j - 1, phantom_pass)
+		end
+
+		break
+	end
+end
+
 for _, extra in ipairs(translucent_extras.list) do
 	for _, pass in ipairs(extra.BuildPasses()) do
 		table.insert(passes, pass)

@@ -3,6 +3,7 @@ local Material = import("goluwa/render3d/material/material.lua")
 local movesets = import("lua/movesets.lua")
 local move_stage = import("lua/jrpg/move_stage.lua")
 local move_preview = import("lua/jrpg/move_preview.lua")
+local frozen_ghosts = import("lua/jrpg/frozen_ghosts.lua")
 local move_ghost = {}
 move_ghost.MaxCount = 12
 local EARLY = Color(0.35, 0.65, 1, 0.3)
@@ -78,6 +79,7 @@ function move_ghost.Show(session, phases, now, stamp)
 				Born = now,
 				Checked = -math.huge,
 			}
+			frozen_ghosts.Ignore(ghost.Attacker)
 			ghosts[i] = ghost
 		end
 

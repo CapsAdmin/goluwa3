@@ -11,6 +11,7 @@ local damage_types = import("lua/jrpg/damage_types.lua")
 local EnergyGlow = import("lua/jrpg/energy_glow.lua")
 local blade_effects = import("lua/jrpg/blade_effects.lua")
 local blade_sounds = import("lua/jrpg/blade_sounds.lua")
+local frozen_ghosts = import("lua/jrpg/frozen_ghosts.lua")
 local magic_visuals = import("lua/jrpg/magic_visuals.lua")
 local spells = import("lua/jrpg/spells.lua")
 -- what a melee weapon looks and sounds like while it is held, sheathed and swung: the glow of its energy, the ribbon behind
@@ -33,6 +34,11 @@ local TWO_PI = math.pi * 2
 local WATER_SPACING = 0.35
 local WATER_SPEED = 3
 local WATER_STEP = 0.25
+-- a dash shows its way once the holder went this many metres. after this many seconds a smaller step has to do, or the
+-- way it faces
+local DASH_TRAVEL = 0.15
+local DASH_TRAVEL_LEAST = 0.03
+local DASH_WAIT = 0.1
 local UP = Vec3(0, 1, 0)
 local DOWN = Vec3(0, -1, 0)
 -- how hard the element on a blade burns
@@ -57,6 +63,7 @@ function BladeVisuals.New(script)
 			tip = Vec3(),
 			head = Vec3(),
 			center = Vec3(),
+			last_center = Vec3(),
 			last_tip = Vec3(),
 			last_cut = Vec3(),
 			velocity = Vec3(),
@@ -151,9 +158,37 @@ function BladeVisuals:UpdateEdge(dt, moving)
 	prefab.Unsuppress()
 end
 
+-- the way the holder went since it was at from, or nil when it hardly moved
+local function get_travel(from, to, least)
+	local x, z = to.x - from.x, to.z - from.z
+
+	if x * x + z * z < least * least then return end
+
+	return Vec3(x, 0, z)
+end
+
+-- a dash is drawn along the way it goes, which is known as soon as the holder is on its way
+function BladeVisuals:UpdateDash(holder, move, phase)
+	local dash = self.dash
+
+	if not dash then return end
+
+	local way = get_travel(dash.From, self.center, DASH_TRAVEL)
+
+	if not way then
+		if (phase - dash.Effect[1]) * move.Duration < DASH_WAIT then return end
+
+		way = get_travel(dash.From, self.center, DASH_TRAVEL_LEAST)
+	end
+
+	self.dash = nil
+	blade_effects.PlayMove(dash.Effect, self.look, holder, self.tip, way)
+end
+
 function BladeVisuals:UpdateEffects(holder, name, phase, rewinding)
 	if name ~= self.action or name and phase < self.phase - 0.1 then
 		self.next_effect = 1
+		self.dash = nil
 
 		if self.charge then
 			if name ~= self.action then self.charge:Stop() end
@@ -170,15 +205,26 @@ function BladeVisuals:UpdateEffects(holder, name, phase, rewinding)
 	local move = movesets.GetMove(name)
 	local list = move and move.Effects
 
+	if move and move.Ghosts and move.Ghosts[1] then
+		frozen_ghosts.Watch(holder, self.look.Color)
+	end
+
 	if not list or rewinding then return end
 
 	while list[self.next_effect] and list[self.next_effect][1] <= phase do
 		local effect = list[self.next_effect]
 		self.next_effect = self.next_effect + 1
-		local clip = blade_effects.PlayMove(effect, self.look, holder, self.tip)
 
-		if effect[2] == "charge" then self.charge = clip end
+		if effect[2] == "dash" then
+			self.dash = {Effect = effect, From = self.last_center:Copy()}
+		else
+			local clip = blade_effects.PlayMove(effect, self.look, holder, self.tip)
+
+			if effect[2] == "charge" then self.charge = clip end
+		end
 	end
+
+	self:UpdateDash(holder, move, phase)
 end
 
 function BladeVisuals:UpdateTrail(holder, swing)
@@ -385,6 +431,7 @@ function BladeVisuals:Update(dt, holder, name, phase, rewinding)
 
 	if held then
 		local center = actors.GetCenter(holder)
+		self.last_center:Set(self.center.x, self.center.y, self.center.z)
 		self.center:Set(center.x, center.y, center.z)
 		local move = name and movesets.GetMove(name)
 		swing = move and not rewinding and movesets.IsSwinging(move, phase) or nil

@@ -2,6 +2,7 @@ local players = import("goluwa/network/players.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Ang3 = import("goluwa/structs/ang3.lua")
+local Color = import("goluwa/structs/color.lua")
 local Rect = import("goluwa/structs/rect.lua")
 local react = import("goluwa/render2d/ui/react.lua")
 local ui = import("goluwa/render2d/ui/react_ui.lua")
@@ -27,6 +28,7 @@ local data_history = import("lua/data_history.lua")
 local camera_shots = import("lua/camera_shots.lua")
 local faces = import("lua/faces.lua")
 local blade_effects = import("lua/jrpg/blade_effects.lua")
+local frozen_ghosts = import("lua/jrpg/frozen_ghosts.lua")
 local damage_types = import("lua/jrpg/damage_types.lua")
 local input = import("goluwa/input.lua")
 local physics = import("goluwa/physics.lua")
@@ -682,6 +684,9 @@ function move_editor.Restart(session)
 	session.Phase = 0
 end
 
+-- seconds that a new one stays
+local GHOST_TIME = 0.4
+
 function move_editor.Apply(session)
 	session.TickCache = {}
 	session.GestureWaves = {}
@@ -691,6 +696,11 @@ function move_editor.Apply(session)
 
 	local ok, err = pcall(movesets.Update, session.SetName, session.Data)
 	session.Status = ok and "" or tostring(err):gsub("^.-:%d+: ", "")
+
+	-- what they were frozen in may have changed, but not by an edit of a ghost
+	if session.Grabber and not (session.Selected[1] and session.Selected[1].List == "Ghosts") then
+		frozen_ghosts.Forget(session.Grabber)
+	end
 
 	if ok and session.Preview then
 		session.Preview.Move = movesets.Get(session.SetName).Moves[session.MoveName]
@@ -1003,7 +1013,10 @@ function move_editor.Step(session, dt)
 		move_stage.Hold(session.Victim)
 	end
 
-	session.Preview:SetPhase(session.Phase, session.Procedural and moved or nil)
+	-- a ghost that the playhead was put past is frozen at its own frame first
+	local missing = not session.Playing and
+		frozen_ghosts.GetMissing(session.Grabber, registered, session.Phase)
+	session.Preview:SetPhase(missing or session.Phase, session.Procedural and moved or nil)
 	move_editor.UpdateGhost(session)
 end
 
@@ -1462,11 +1475,11 @@ function move_editor.BuildItems(session, changed)
 		return items
 	end
 
-	if selection.List == "Locks" then
-		local entry = selection.Entry
+	if selection.List == "Locks" or selection.List == "Through" then
+		local entry, through = selection.Entry, selection.List == "Through"
 		items[#items + 1] = {
 			Key = "key",
-			Text = "victim lock",
+			Text = through and "through the victim" or "victim lock",
 			Expanded = true,
 			Children = {
 				number_node(
@@ -1475,7 +1488,7 @@ function move_editor.BuildItems(session, changed)
 					entry[1],
 					|value|-> do
 						entry[1] = value
-						move_edit.Sort(move.Locks)
+						move_edit.Sort(move[selection.List])
 						changed()
 					end
 				),
@@ -1488,6 +1501,169 @@ function move_editor.BuildItems(session, changed)
 						changed()
 					end
 				),
+				through and
+				{
+					Key = "key/turn",
+					Text = "turn back after",
+					Type = "boolean",
+					Value = entry.Turn ~= false,
+					OnChange = |_, value|-> do
+						if value then entry.Turn = nil else entry.Turn = false end
+
+						session.SelectId = session.SelectId + 1
+						changed()
+					end,
+				} or
+				nil,
+				through and
+				entry.Turn ~= false and
+				number_node(
+					"key/turn_time",
+					"turn time s",
+					type(entry.Turn) == "number" and entry.Turn or keyframes.PassTurn,
+					|value|-> do
+						entry.Turn = math.max(value, 0.01)
+						changed()
+					end
+				) or
+				nil,
+			},
+		}
+		return items
+	end
+
+	if selection.List == "Ghosts" then
+		local entry = selection.Entry
+		local seconds = (entry[2] - entry[1]) * move.Duration
+		local color = entry.Color
+		local ease_options = {}
+
+		for i, name in ipairs(move_edit.Eases) do
+			ease_options[i] = {Text = name, Value = name}
+		end
+
+		items[#items + 1] = {
+			Key = "key",
+			Text = "frozen ghost",
+			Expanded = true,
+			Children = {
+				number_node(
+					"key/time",
+					"frozen frame",
+					entry[1],
+					|value|-> do
+						move_edit.PlaceGhost(move, entry, value)
+						changed()
+					end
+				),
+				number_node(
+					"key/duration",
+					"duration",
+					seconds,
+					|value|-> do
+						entry[2] = math.clamp(entry[1] + value / move.Duration, entry[1] + move_edit.MinBlock, 1)
+						changed()
+					end
+				),
+				number_node(
+					"key/fade",
+					"fade out part",
+					entry.Fade or frozen_ghosts.Fade,
+					|value|-> do
+						entry.Fade = math.clamp(value, 0, 1)
+						changed()
+					end
+				),
+				{
+					Key = "key/ease",
+					Text = "fade ease",
+					Type = "enum",
+					Value = entry.Ease or "smooth",
+					Options = ease_options,
+					OnChange = |_, value|-> do
+						entry.Ease = value ~= "smooth" and value or nil
+						changed()
+					end,
+				},
+				vector_node(
+					"key/drift",
+					"drift forward, right, up",
+					"vec3",
+					entry.Drift or {0, 0, 0},
+					|values|-> do
+						entry.Drift = values
+						changed()
+					end
+				),
+				number_node(
+					"key/brightness",
+					"brightness",
+					entry.Brightness or frozen_ghosts.Brightness,
+					|value|-> do
+						entry.Brightness = math.max(value, 0)
+						changed()
+					end
+				),
+				number_node(
+					"key/blur",
+					"motion blur m",
+					entry.Blur or frozen_ghosts.Blur,
+					|value|-> do
+						entry.Blur = value
+						changed()
+					end
+				),
+				number_node(
+					"key/count",
+					"copies",
+					entry.Count or 1,
+					|value|-> do
+						local count = math.clamp(math.round(value), 1, movesets.MAX_GHOST_COPIES)
+						entry.Count = count > 1 and count or nil
+						changed()
+					end
+				),
+				number_node(
+					"key/spacing",
+					"spacing m",
+					entry.Spacing or frozen_ghosts.Spacing,
+					|value|-> do
+						entry.Spacing = math.max(value, movesets.MIN_GHOST_SPACING)
+						changed()
+					end
+				),
+				number_node(
+					"key/falloff",
+					"fainter per copy",
+					entry.Falloff or frozen_ghosts.Falloff,
+					|value|-> do
+						entry.Falloff = math.min(value, 1)
+						changed()
+					end
+				),
+				{
+					Key = "key/own_color",
+					Text = "own color",
+					Type = "boolean",
+					Value = color ~= nil,
+					OnChange = |_, value|-> do
+						entry.Color = value and {0.3, 0.75, 1, frozen_ghosts.Alpha} or nil
+						session.SelectId = session.SelectId + 1
+						changed()
+					end,
+				},
+				color and
+				{
+					Key = "key/color",
+					Text = "color",
+					Type = "color",
+					Value = Color(color[1], color[2], color[3], color[4] or frozen_ghosts.Alpha),
+					OnChange = |_, value|-> do
+						entry.Color = {value.r, value.g, value.b, value.a}
+						changed()
+					end,
+				} or
+				nil,
 			},
 		}
 		return items
@@ -2622,8 +2798,19 @@ local MoveEditor = react.Component(
 										key.Entry,
 										move_edit.GetGestureTime(move, key.Owner, key.Gesture.Duration, time)
 									)
-								elseif key.List == "Clips" or key.List == "Locks" or key.List == "Overlays" then
-									move_edit.PlaceBlock(move[key.List], key.Entry, time, key.List ~= "Locks")
+								elseif key.List == "Clips" or
+									key.List == "Locks" or
+									key.List == "Through" or
+									key.List == "Overlays"
+								then
+									move_edit.PlaceBlock(
+										move[key.List],
+										key.Entry,
+										time,
+										key.List ~= "Locks" and key.List ~= "Through"
+									)
+								elseif key.List == "Ghosts" then
+									move_edit.PlaceGhost(move, key.Entry, time)
 								elseif key.Entry then
 									key.Entry[1] = time
 									move_edit.Sort(move[key.List])
@@ -2699,6 +2886,18 @@ local MoveEditor = react.Component(
 									end
 								elseif name == "locks" then
 									move_editor.Select(session, {Entry = move_edit.AddEntry(move, "Locks", time, {math.min(time + 0.1, 1)}), List = "Locks"})
+									h.changed(true)
+								elseif name == "ghosts" then
+									local ghost = move_edit.AddEntry(
+										move,
+										"Ghosts",
+										math.min(time, 1 - move_edit.MinBlock),
+										{math.min(time + GHOST_TIME / move.Duration, 1)}
+									)
+									move_editor.Select(session, {Entry = ghost, List = "Ghosts"})
+									h.changed(true)
+								elseif name == "through" then
+									move_editor.Select(session, {Entry = move_edit.AddEntry(move, "Through", time, {math.min(time + 0.1, 1)}), List = "Through"})
 									h.changed(true)
 								elseif name == "faces" then
 									move_editor.Select(session, {Entry = move_edit.AddEntry(move, "Faces", time, {"neutral"}), List = "Faces"})

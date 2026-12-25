@@ -88,6 +88,10 @@ local MOVE_KEYS = {
 	Effects = true,
 	Faces = true,
 	Locks = true,
+	-- phase ranges in which the attacker goes through its victim instead of around it
+	Through = true,
+	-- frozen see-through copies of the attacker
+	Ghosts = true,
 	Follow = true,
 	Rewind = true,
 	Free = true,
@@ -139,6 +143,23 @@ local EVENT_TYPES = {
 }
 movesets.EventTypes = EVENT_TYPES
 local EFFECT_FIELDS = {At = "string", Size = "number", Time = "number", Cut = "table"}
+-- of a see-through ghost: how much of its time it fades for, at the end, by which ease, its color and how far it goes
+-- meanwhile (forward, right, up)
+-- each copy is drawn on its own
+movesets.MAX_GHOST_COPIES = 12
+movesets.MIN_GHOST_SPACING = 0.05
+local GHOST_FIELDS = {
+	Fade = "number",
+	Ease = "string",
+	Color = "table",
+	Brightness = "number",
+	Blur = "number",
+	Count = "number",
+	Spacing = "number",
+	Falloff = "number",
+	Drift = "table",
+}
+local GHOST_COUNTS = {Color = {3, 4}, Drift = {3, 3}}
 local KEY_FIELDS = {ease = true, hold = true, Block = true, Edge = true, Time = true}
 local OVERLAY_FIELDS = {In = true, Out = true, Speed = true, FadeIn = true, FadeOut = true}
 local LINK_EDGES = {arrive = true, depart = true}
@@ -406,19 +427,89 @@ local function validate_move(move, poses, gestures, path)
 		last = effect[1]
 	end
 
+	for _, list in ipairs{"Locks", "Through"} do
+		last = 0
+
+		for i, range in ipairs(move[list] or {}) do
+			local at = path .. "." .. list .. "[" .. i .. "]"
+			assert(
+				type(range[1]) == "number" and
+					type(range[2]) == "number" and
+					range[1] >= last and
+					range[1] < range[2] and
+					range[2] <= 1,
+				at .. " needs a start and an end in order between 0 and 1"
+			)
+			assert(
+				range.Turn == nil or
+					type(range.Turn) == "boolean" or
+					type(range.Turn) == "number" and
+					range.Turn > 0,
+				at .. ".Turn must be a boolean or the seconds it takes"
+			)
+			last = range[2]
+		end
+	end
+
 	last = 0
 
-	for i, lock in ipairs(move.Locks or {}) do
-		local at = path .. ".Locks[" .. i .. "]"
+	for i, ghost in ipairs(move.Ghosts or {}) do
+		local at = path .. ".Ghosts[" .. i .. "]"
 		assert(
-			type(lock[1]) == "number" and
-				type(lock[2]) == "number" and
-				lock[1] >= last and
-				lock[1] < lock[2] and
-				lock[2] <= 1,
-			at .. " needs a start and an end in order between 0 and 1"
+			type(ghost[1]) == "number" and
+				type(ghost[2]) == "number" and
+				ghost[1] >= last and
+				ghost[1] < ghost[2] and
+				ghost[2] <= 1,
+			at .. " needs a start in order and an end after it, between 0 and 1"
 		)
-		last = lock[2]
+
+		for key, value in pairs(ghost) do
+			assert(
+				key == 1 or key == 2 or GHOST_FIELDS[key] == type(value),
+				at .. " has an unknown or mistyped field " .. tostring(key)
+			)
+		end
+
+		for field, count in pairs(GHOST_COUNTS) do
+			local values = ghost[field]
+
+			if values ~= nil then
+				local valid = #values >= count[1] and #values <= count[2]
+
+				for _, value in ipairs(values) do
+					valid = valid and type(value) == "number"
+				end
+
+				assert(valid, at .. "." .. field .. " needs " .. count[1] .. " numbers")
+			end
+		end
+
+		assert(
+			ghost.Fade == nil or ghost.Fade >= 0 and ghost.Fade <= 1,
+			at .. ".Fade must be between 0 and 1"
+		)
+		assert(
+			ghost.Brightness == nil or ghost.Brightness >= 0,
+			at .. ".Brightness must not be negative"
+		)
+		assert(
+			ghost.Count == nil or
+				ghost.Count % 1 == 0 and
+				ghost.Count >= 1 and
+				ghost.Count <= movesets.MAX_GHOST_COPIES,
+			at .. ".Count must be a whole number from 1 to " .. movesets.MAX_GHOST_COPIES
+		)
+		assert(
+			ghost.Spacing == nil or ghost.Spacing >= movesets.MIN_GHOST_SPACING,
+			at .. ".Spacing must be at least " .. movesets.MIN_GHOST_SPACING
+		)
+		assert(ghost.Falloff == nil or ghost.Falloff <= 1, at .. ".Falloff must be 1 at most")
+		assert(
+			ghost.Ease == nil or animations.Eases[ghost.Ease],
+			at .. ".Ease must be smooth, linear, in or out"
+		)
+		last = ghost[1]
 	end
 
 	for i, clip in ipairs(move.Clips or {}) do
@@ -747,6 +838,7 @@ function movesets.Register(name, def, path)
 		move.Retreat = move.Retreat or 0.3
 		move.Events = move.Events or {}
 		move.Locks = move.Locks or {}
+		move.Through = move.Through or {}
 		local last_event = 0
 
 		for _, event in ipairs(move.Events) do
@@ -877,6 +969,8 @@ do
 		"Effects",
 		"Faces",
 		"Locks",
+		"Through",
+		"Ghosts",
 		"Follow",
 		"Rewind",
 		"Free",
@@ -951,6 +1045,14 @@ function movesets.IsLocking(move, phase)
 	return false
 end
 
+function movesets.IsPassing(move, phase)
+	for _, range in ipairs(move.Through) do
+		if phase >= range[1] and phase <= range[2] then return true end
+	end
+
+	return false
+end
+
 function movesets.IsSwinging(move, phase)
 	for _, event in ipairs(move.Events) do
 		if event.Swing and phase >= event.Swing[1] and phase <= event.Swing[2] then
@@ -990,25 +1092,25 @@ do
 		animations.SampleKeys(move.MotionKeys, f, sample, 4)
 		local start = frame.distance
 		local distance
+		-- a move that goes through its victim gets to the other side however far it is
+		local through = move.Through ~= nil and move.Through[1] ~= nil
+		local nearest = through and -math.huge or start - move.Approach
 
 		if move.Speed then
 			distance = start - move.Speed * f * move.Duration
 			sample[1] = 0
 		elseif move.Relative then
-			distance = math.clamp(
-				start + sample[2] * sample[3],
-				start - move.Approach,
-				start + move.Retreat
-			)
+			distance = math.clamp(start + sample[2] * sample[3], nearest, start + move.Retreat)
 		else
-			distance = math.clamp(
-				math.lerp(sample[3], start, sample[2]),
-				start - move.Approach,
-				start + move.Retreat
-			)
+			distance = math.clamp(math.lerp(sample[3], start, sample[2]), nearest, start + move.Retreat)
 		end
 
-		distance = math.max(distance, MIN_GAP)
+		if not through then
+			distance = math.max(distance, MIN_GAP)
+		elseif math.abs(distance) < MIN_GAP and not movesets.IsPassing(move, f) then
+			distance = distance < 0 and -MIN_GAP or MIN_GAP
+		end
+
 		local c, s = math.cos(sample[1]), math.sin(sample[1])
 		local bearing, right = frame.bearing, frame.right
 		return out:Set(

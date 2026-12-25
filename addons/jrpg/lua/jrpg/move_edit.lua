@@ -335,6 +335,15 @@ function move_edit.RemoveKeys(move, keys)
 end
 
 local MIN_BLOCK = 0.005
+move_edit.MinBlock = MIN_BLOCK
+
+-- they may overlap, so nothing is moved out of the way
+function move_edit.PlaceGhost(move, entry, time)
+	local length = entry[2] - entry[1]
+	entry[1] = math.clamp(time, 0, 1 - MIN_BLOCK)
+	entry[2] = math.min(entry[1] + length, 1)
+	move_edit.Sort(move.Ghosts)
+end
 
 function move_edit.NewBlockId(move, list)
 	local prefix = list == "Clips" and "c" or "p"
@@ -927,6 +936,8 @@ function move_edit.Grab(keys, move)
 				Hold = key.Frame and key.Frame.hold or nil,
 				End = (
 						key.List == "Locks" or
+						key.List == "Through" or
+						key.List == "Ghosts" or
 						key.List == "Clips" or
 						key.List == "Overlays"
 					)
@@ -990,6 +1001,10 @@ function move_edit.Transform(move, grabbed, anchor, scale, offset, snap)
 	if move.Effects then move_edit.Sort(move.Effects) end
 
 	if move.Locks then move_edit.Sort(move.Locks) end
+
+	if move.Through then move_edit.Sort(move.Through) end
+
+	if move.Ghosts then move_edit.Sort(move.Ghosts) end
 
 	if move.Clips then move_edit.Sort(move.Clips) end
 
@@ -1330,9 +1345,22 @@ function move_edit.Rows(move, data, get_wave, get_gesture_wave, open)
 		lock_keys[#lock_keys + 1] = {Time = lock[1], Until = lock[2], Entry = lock, List = "Locks"}
 	end
 
+	local through_keys = {}
+
+	for _, range in ipairs(move.Through or {}) do
+		through_keys[#through_keys + 1] = {Time = range[1], Until = range[2], Entry = range, List = "Through"}
+	end
+
+	local ghost_keys = {}
+
+	for _, ghost in ipairs(move.Ghosts or {}) do
+		ghost_keys[#ghost_keys + 1] = {Time = ghost[1], Until = ghost[2], Entry = ghost, List = "Ghosts"}
+	end
+
 	rows[#rows + 1] = {Name = "shots", Color = "positive", Keys = shot_keys}
 	rows[#rows + 1] = {Name = "faces", Color = "neutral", Keys = face_keys}
 	rows[#rows + 1] = {Name = "locks", Color = "prefab", Keys = lock_keys}
+	rows[#rows + 1] = {Name = "through", Color = "prefab", Keys = through_keys}
 	local effect_keys = {}
 
 	for _, effect in ipairs(move.Effects or {}) do
@@ -1340,6 +1368,7 @@ function move_edit.Rows(move, data, get_wave, get_gesture_wave, open)
 	end
 
 	rows[#rows + 1] = {Name = "effects", Color = "positive", Keys = effect_keys}
+	rows[#rows + 1] = {Name = "ghosts", Color = "positive", Keys = ghost_keys}
 
 	for _, event_type in ipairs(move_edit.GetEventTypes(move)) do
 		local keys = {}
