@@ -126,6 +126,64 @@ function Animator:SetLayer(name, cycle, weight, root)
 	self.dirty = true
 end
 
+-- the bones under some bones (the fingers of hands) held as they are at the start of a clip, over whatever sequence
+-- plays and under the layer. weights has how much of it each of the bones has. nil takes it off
+function Animator:SetGrip(name, roots, weights)
+	if not name then
+		if self.grip_sequence then self.dirty = true end
+
+		self.grip_sequence = nil
+		return
+	end
+
+	local skeleton = self.skeleton
+
+	if self.grip_skeleton ~= skeleton then
+		self.grip_skeleton = skeleton
+		self.grip_sequence = nil
+		self.grip_pose = skeleton:NewPose()
+		self.grip_mix = skeleton:NewPose()
+		self.grip_masks = {}
+		self.grip_weights = {}
+
+		for i, root in ipairs(roots) do
+			local bone = skeleton:GetBoneIndex(root)
+			self.grip_masks[i] = skeleton:CreateBoneMask({root}, 1)
+			self.grip_masks[i][bone] = 0
+			self.grip_weights[i] = 0
+		end
+
+		self.grip_mask = skeleton:CreateBoneMask({}, 0)
+	end
+
+	if self.grip_sequence ~= name then
+		self.grip_sequence = name
+		self.grip_pose:Sample(skeleton:GetClip(name), 0, self.pose_parameters)
+		self.dirty = true
+	end
+
+	local changed = false
+
+	for i = 1, #roots do
+		changed = changed or self.grip_weights[i] ~= weights[i]
+		self.grip_weights[i] = weights[i]
+	end
+
+	if not changed then return end
+
+	self.dirty = true
+
+	for bone = 0, skeleton.BoneCount - 1 do
+		local weight = 0
+
+		for i = 1, #roots do
+			weight = math.max(weight, self.grip_masks[i][bone] * weights[i])
+		end
+
+		self.grip_mask[bone] = weight
+	end
+end
+
 function Animator:SetTime(seconds)
 	self.time = seconds
 	self.seek_time = self.clip_dirty and seconds or nil
@@ -554,6 +612,14 @@ function Animator:Settle()
 	skinning.Queue(self.rig)
 end
 
+function Animator:ApplyGrip(pose)
+	if not self.grip_sequence or self.rest or self.grip_skeleton ~= self.skeleton then
+		return pose
+	end
+
+	return self.grip_mix:BlendMasked(pose, self.grip_pose, self.grip_mask)
+end
+
 function Animator:ApplyLayer(pose)
 	if not self.layer_sequence or self.rest then return pose end
 
@@ -643,7 +709,7 @@ function Animator:Animate(dt)
 
 	self.dirty = false
 
-	if pose_changed then rig:SetPose(self:ApplyLayer(self.pose)) end
+	if pose_changed then rig:SetPose(self:ApplyLayer(self:ApplyGrip(self.pose))) end
 
 	self.posed = self.posed or true
 	self:Refresh()

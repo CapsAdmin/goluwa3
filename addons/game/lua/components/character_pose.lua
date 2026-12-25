@@ -150,6 +150,7 @@ function META:Initialize()
 	self.fall_speed = 0
 	self.skid_distance = SKID_SPACING
 	self.hold_wanted = false
+	self.carry_wanted = false
 	self.ready_time = 0
 	self.animation_speed = 1
 	self.seed = math.random()
@@ -711,6 +712,8 @@ function META:UpdateAnimations(dt)
 	end
 
 	if self.hold_wanted then self:EnableState("hold") end
+
+	if self.carry_wanted then self:EnableState("carry") end
 
 	if self.Shots ~= self.seen_ready_shots then
 		self.seen_ready_shots = self.Shots

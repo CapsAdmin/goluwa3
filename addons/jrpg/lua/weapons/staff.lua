@@ -15,6 +15,7 @@ return {
 		DisplayName = "Staff",
 		Category = "magic",
 		Stance = "all",
+		Carry = "staff",
 		HoldOffset = Vec3(0.12, -0.12, 0.08),
 		FireRate = 0.05,
 		Rollable = true,

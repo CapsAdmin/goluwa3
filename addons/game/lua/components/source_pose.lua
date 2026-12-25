@@ -5,6 +5,7 @@ local biped = import("lua/biped.lua")
 local rig_profiles = import("lua/rig_profiles.lua")
 local vfs = import("goluwa/vfs.lua")
 local aim_pose = import("lua/aim_pose.lua")
+local carry_pose = import("lua/carry_pose.lua")
 local guard_pose = import("lua/guard_pose.lua")
 local leg_pose = import("lua/leg_pose.lua")
 local bone_keys = import("lua/bone_keys.lua")
@@ -48,6 +49,11 @@ local armature_bone = Matrix44():Identity()
 local PLAYER_WALK_SPEED = 100 * UNIT
 local PLAYER_RUN_SPEED = 200 * UNIT
 local SPRINT_START = 1.5
+-- a weapon is carried from the first speed on and held again under the second, and only on the way forward
+local CARRY_START = PLAYER_WALK_SPEED * 1.4
+local CARRY_STOP = PLAYER_WALK_SPEED * 1.15
+local CARRY_FORWARD_START = 0.4
+local CARRY_FORWARD_STOP = 0.2
 local MAX_SINK = 2.5 * UNIT
 local SINK_PROBE = 0.1
 local SINK_FOLLOW = 20
@@ -144,6 +150,7 @@ function META:Initialize()
 	self.prev_bones = {}
 	self.switch = 1
 	self.layer_weight = 0
+	self.carry_r, self.carry_l = carry_pose.NewState(), carry_pose.NewState()
 	self.grip_follow = Matrix44():Identity()
 	self.grip_blend = Matrix44():Identity()
 	self.leg_shift = {0, 0}
@@ -444,6 +451,49 @@ function META:AddDonorClips(skeleton)
 	import("goluwa/render3d/animation/retarget.lua").AddBanks(skeleton)
 end
 
+-- if what is in the hands is carried as one does while running instead of being held ready
+function META:UpdateCarry(pose, holder, speed, forward_speed, crouching)
+	local right = holder and holder:GetPosedWeapon("right")
+	local left = holder and holder:GetPosedWeapon("left")
+	local carrying = pose.carry_wanted
+	local wanted = (
+			right and
+			right.weapon:GetCarry() ~= "" or
+			left and
+			left.weapon:GetCarry() ~= ""
+		)
+		and
+		not crouching and
+		not pose.swimming and
+		not pose:IsBlocking()
+		and
+		not pose.state_args.roll and
+		not pose:GetActiveAction()
+		and
+		not animations.PosesWeapon(pose)
+
+	if wanted then
+		-- a jump keeps it as it was
+		if pose.airborne then
+			wanted = carrying
+		else
+			wanted = speed > (
+					carrying and
+					CARRY_STOP or
+					CARRY_START
+				)
+				and
+				forward_speed > speed * (
+					carrying and
+					CARRY_FORWARD_STOP or
+					CARRY_FORWARD_START
+				)
+		end
+	end
+
+	pose.carry_wanted = wanted or false
+end
+
 function META:UpdatePlayer(animator, pose, dt)
 	local forward_speed = pose.locomotion and pose.forward_speed or 0
 	local right_speed = pose.locomotion and pose.right_speed or 0
@@ -471,6 +521,11 @@ function META:UpdatePlayer(animator, pose, dt)
 	end
 
 	sequence, override = self:GetOverride(pose, suffix, clips)
+	self:UpdateCarry(pose, holder, speed, forward_speed, crouching)
+
+	-- the stance is that of a weapon held in front
+	if pose.carry_wanted then suffix = "all" end
+
 	local redirect = override and override.redirect
 
 	if redirect and redirect.Hold then
@@ -505,6 +560,12 @@ function META:UpdatePlayer(animator, pose, dt)
 		override.def.Kind == "state"
 	local sprinting = not crouching and not pose.airborne and speed > PLAYER_RUN_SPEED * SPRINT_START
 	self.sprinting = sprinting
+
+	-- whoever looks out of the body keeps the weapon in view until a sprint
+	if pose:IsFirstPerson() and not sprinting and not pose.airborne then
+		pose.carry_wanted = false
+	end
+
 	local gait = crouching and
 		"crouch" or
 		(
@@ -651,7 +712,51 @@ function META:UpdatePlayer(animator, pose, dt)
 	animator:SetPoseParameterByName("move_x", math.clamp(self.move_x, -1, 1))
 	animator:SetPoseParameterByName("move_y", math.clamp(self.move_y, -1, 1))
 	animator:SetPoseParameterByName("vertical_velocity", math.clamp(pose.vertical_speed / 4, -1, 1))
+	self:UpdateGrip(animator, pose, holder)
 	self:UpdateLayer(animator, pose, clips)
+end
+
+do
+	local CLIP = "idle_melee2"
+	local roots, weights = {}, {0, 0}
+
+	-- the clips of the free arms have open hands, the fingers are closed around what is carried
+	function META:UpdateGrip(animator, pose, holder)
+		local right = holder and holder:GetPosedWeapon("right")
+		local left = holder and holder:GetPosedWeapon("left")
+		local names = rig_profiles.Get(animator.skeleton).Bones
+		right = right and right.weapon
+		left = left and left.weapon
+
+		if
+			not (
+				right and
+				right:GetCarry() ~= "" or
+				left and
+				left:GetCarry() ~= ""
+			) or
+			not animator.skeleton.ClipsByName[CLIP] or
+			not names.hand_r or
+			not names.hand_l
+		then
+			animator:SetGrip(nil)
+			return
+		end
+
+		local hold = animations.GetWeight(pose, "hold")
+		roots[1], roots[2] = names.hand_r, names.hand_l
+		weights[1] = right and right:GetCarry() ~= "" and hold or 0
+		weights[2] = (
+				right and
+				right:IsTwoHanded() or
+				left and
+				left:GetCarry() ~= ""
+			)
+			and
+			hold or
+			0
+		animator:SetGrip(CLIP, roots, weights)
+	end
 end
 
 do
@@ -962,6 +1067,34 @@ do
 		return entity and not entity:IsValid()
 	end
 
+	function META:ApplyCarry(bones, pose, dt, weapon_r, weapon_l, carry_r, carry_l, weight)
+		local forward = pose.Owner.transform:GetRotation():GetForward()
+		local yaw = math.atan2(-forward.x, -forward.z)
+		local turn = (yaw - (self.carry_yaw or yaw) + math.pi) % (math.pi * 2) - math.pi
+		self.carry_yaw = yaw
+
+		if not carry_r then self.carry_r.ready = false end
+
+		if not carry_l then self.carry_l.ready = false end
+
+		if not carry_r and not carry_l then return end
+
+		local rise = pose.airborne and pose.vertical_speed * dt or 0
+
+		-- a lean of the body would move the eyes of whoever looks out of it
+		if not pose:IsFirstPerson() then
+			carry_pose.ApplyBody(bones, pose, carry_r or carry_l, weight, carry_r and 1 or -1)
+		end
+
+		if carry_r then
+			carry_pose.Solve(bones, self.carry_r, carry_r, weapon_r, 1, weight, dt, turn, rise)
+		end
+
+		if carry_l then
+			carry_pose.Solve(bones, self.carry_l, carry_l, weapon_l, -1, weight, dt, turn, rise)
+		end
+	end
+
 	function META:MirrorBones(rig, armature, pose, dt)
 		-- the model can have a size of its own under the character (an outfit that sizes its wearer), which the
 		-- armature does not have
@@ -982,6 +1115,15 @@ do
 				or
 				not self.sprinting and
 				not pose.airborne or
+				pose.carry_wanted or
+				not pose.airborne and
+				(
+					right and
+					right.weapon:GetCarry() ~= "" or
+					left and
+					left.weapon:GetCarry() ~= ""
+				)
+				or
 				animations.PosesWeapon(pose)
 			)
 		local bones = self.bones
@@ -1037,7 +1179,29 @@ do
 			end
 		end
 
-		aim_pose.Apply(bones, pose, weapon_r, weapon_l)
+		local carry = weapon and animations.GetWeight(pose, "carry") * (1 - layer) or 0
+		local carry_r = carry > 0.001 and carry_pose.Get(weapon_r) or nil
+		local carry_l = carry > 0.001 and
+			not (
+				weapon_r and
+				weapon_r:IsTwoHanded()
+			)
+			and
+			carry_pose.Get(weapon_l) or
+			nil
+		aim_pose.Apply(
+			bones,
+			pose,
+			weapon_r,
+			weapon_l,
+			carry_r and
+				not weapon_l and
+				not weapon_r:IsTwoHanded()
+				and
+				carry or
+				0
+		)
+		self:ApplyCarry(bones, pose, dt, weapon_r, weapon_l, carry_r, carry_l, carry)
 
 		if layer > 0 and not weapon then
 			aim_pose.AimArms(bones, aim_pose.GetAim(pose, pose.aim), layer)
@@ -1145,9 +1309,11 @@ do
 							is_right and 1 or -1
 						)
 					)
+					-- a weapon that is carried goes where the hand has it
+					local aimed = (is_right and carry_r or not is_right and carry_l) and hold * (1 - carry) or hold
 
-					if hold < 0.999 then
-						aim_pose.BlendMatrix(self.grip_blend, self.grip_follow, gripped, hold)
+					if aimed < 0.999 then
+						aim_pose.BlendMatrix(self.grip_blend, self.grip_follow, gripped, aimed)
 						gripped = self.grip_blend
 					end
 

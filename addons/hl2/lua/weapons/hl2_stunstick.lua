@@ -10,6 +10,7 @@ return {
 		WorldSize = Vec3(0.09, 0.42, 0.16),
 		WorldCenter = Vec3(-0.02, 0.12, -0.04),
 		Stance = "melee",
+		Carry = "club",
 		Slot = 1.2,
 		Category = "hl2",
 		DisplayName = "Stunstick",
@@ -38,8 +39,17 @@ return {
 		TrailColor = Color(0.7, 0.78, 1, 1),
 		TrailEndColor = Color(0.35, 0.4, 1, 1),
 		EdgeCount = 0,
-		SwingSounds = {"weapons/stunstick/stunstick_swing1.wav", "weapons/stunstick/stunstick_swing2.wav"},
-		HitSounds = {"weapons/stunstick/stunstick_impact1.wav", "weapons/stunstick/stunstick_impact2.wav"},
-		FleshSounds = {"weapons/stunstick/stunstick_fleshhit1.wav", "weapons/stunstick/stunstick_fleshhit2.wav"},
+		SwingSounds = {
+			"weapons/stunstick/stunstick_swing1.wav",
+			"weapons/stunstick/stunstick_swing2.wav",
+		},
+		HitSounds = {
+			"weapons/stunstick/stunstick_impact1.wav",
+			"weapons/stunstick/stunstick_impact2.wav",
+		},
+		FleshSounds = {
+			"weapons/stunstick/stunstick_fleshhit1.wav",
+			"weapons/stunstick/stunstick_fleshhit2.wav",
+		},
 	},
 }

@@ -14,6 +14,7 @@ return {
 		DisplayName = "Rapier",
 		Category = "melee",
 		Stance = "melee",
+		Carry = "rapier",
 		HoldOffset = Vec3(0.12, -0.03, 0),
 		FireRate = 0.05,
 		Rollable = true,

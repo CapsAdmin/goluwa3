@@ -2,6 +2,7 @@ local Color = import("goluwa/structs/color.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local FORWARD = import("goluwa/render3d/core/orientation.lua").FORWARD_VECTOR
+import("lua/jrpg/carries.lua")
 
 -- a saved sword is given back before the autoruns of this addon have run
 if RENDER_3D then import("lua/blades/blades.lua") end

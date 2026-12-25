@@ -10,6 +10,7 @@ return {
 		WorldSize = Vec3(0.17, 0.66, 0.19),
 		WorldCenter = Vec3(0, 0.16, -0.05),
 		Stance = "melee",
+		Carry = "club",
 		Slot = 1,
 		Category = "hl2",
 		DisplayName = "Crowbar",

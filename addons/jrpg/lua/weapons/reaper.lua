@@ -14,6 +14,7 @@ return {
 		DisplayName = "Reaper",
 		Category = "melee",
 		Stance = "melee",
+		Carry = "reaper",
 		HoldOffset = Vec3(0.1, -0.05, 0),
 		FireRate = 0.05,
 		Rollable = true,

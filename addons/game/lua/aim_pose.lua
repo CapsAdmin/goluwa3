@@ -227,8 +227,10 @@ local function solve_arm(
 	hold_offset,
 	support,
 	roll,
-	head_hold
+	head_hold,
+	pole
 )
+	pole = pole or aim_pose.ElbowPole
 	local upper, lower, hand = bones[arm.upper], bones[arm.lower], bones[arm.hand]
 	shoulder:Set(upper.m30, upper.m31, upper.m32)
 	local upper_length = math.sqrt((lower.m30 - upper.m30) ^ 2 + (lower.m31 - upper.m31) ^ 2 + (lower.m32 - upper.m32) ^ 2)
@@ -293,7 +295,7 @@ local function solve_arm(
 		)
 	local height = math.sqrt(math.max(upper_length * upper_length - along * along, 0))
 	dx, dy, dz = dx / distance, dy / distance, dz / distance
-	offset:Set(aim_pose.ElbowPole.x * side, aim_pose.ElbowPole.y, aim_pose.ElbowPole.z)
+	offset:Set(pole.x * side, pole.y, pole.z)
 	Quat.SetVecMul(direction, pitch, offset)
 	local pole_along = direction.x * dx + direction.y * dy + direction.z * dz
 	local bx, by, bz = direction.x - dx * pole_along,
@@ -521,11 +523,12 @@ function aim_pose.GetHoldAim(pose, aim)
 	return lowered:GetLerped(ready, aim):Normalize()
 end
 
-local left_start, left_hold = {}, {}
+local left_start, left_hold, left_free = {}, {}, {}
 
 for i = 1, 4 do
 	left_start[i] = Matrix44():Identity()
 	left_hold[i] = Matrix44():Identity()
+	left_free[i] = Matrix44():Identity()
 end
 
 local mirrored = Vec3()
@@ -574,11 +577,14 @@ do
 	local grip_roll = Quat()
 
 	-- position and rotation are the grip in model space, the hand frame follows the weapon grip convention
-	function aim_pose.SolveGrip(bones, side, position, rotation)
+	-- pole is where the elbow is (ElbowPole), turn how the hand is turned on the weapon (weapon:GetHandTurn())
+	function aim_pose.SolveGrip(bones, side, position, rotation, pole, turn)
 		grip_target:Set(position.x, position.y, position.z)
 
 		if side == 1 then
 			grip_roll:SetMul(rotation, right_roll)
+
+			if turn then grip_roll:SetMul(grip_roll, turn) end
 		else
 			grip_roll:Set(rotation.x, rotation.y, rotation.z, rotation.w)
 		end
@@ -592,7 +598,9 @@ do
 			side,
 			nil,
 			ZERO,
-			grip_roll
+			grip_roll,
+			nil,
+			pole
 		)
 	end
 end
@@ -846,7 +854,8 @@ local apply_hand = {0, 0, 0, 0, 0, 0}
 local torso_sample = {0}
 local right_grip = Vec3()
 
-function aim_pose.Apply(bones, pose, right, left)
+-- free_left is how much of an empty left hand is left to the animation while the right one holds a weapon
+function aim_pose.Apply(bones, pose, right, left, free_left)
 	if right and right:IsTwoHanded() then left = nil end
 
 	local armed = right or left
@@ -927,6 +936,14 @@ function aim_pose.Apply(bones, pose, right, left)
 		solve_neutral(bones, RIGHT, 1)
 	end
 
+	free_left = free_left or 0
+
+	if free_left > 0 then
+		for i, name in ipairs(LEFT.shoulder_chain) do
+			aim_pose.CopyMatrix(left_free[i], bones[name])
+		end
+	end
+
 	local block = animations.GetWeight(pose, "block")
 
 	if block >= 0.999 then
@@ -950,6 +967,12 @@ function aim_pose.Apply(bones, pose, right, left)
 		end
 	else
 		solve_left_hold(bones, hold_aim, right, left)
+	end
+
+	if free_left > 0 then
+		for i, name in ipairs(LEFT.shoulder_chain) do
+			aim_pose.BlendMatrix(bones[name], bones[name], left_free[i], free_left)
+		end
 	end
 
 	if right then aim_pose.SolveOffhand(bones, pose, hold_aim, right_grip) end

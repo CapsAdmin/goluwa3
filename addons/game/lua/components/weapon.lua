@@ -36,6 +36,8 @@ META:GetSet("DisplayName", "")
 META:GetSet("Category", "tools")
 META:GetSet("Mount", "hand")
 META:GetSet("Stance", "all")
+-- how it is carried while running, see lua/carry_pose.lua. Without one it is held as when standing
+META:GetSet("Carry", "")
 META:IsSet("HiddenInFirstPerson", false)
 META:IsSet("HeldAtEye", false)
 META:IsSet("HidesPlayer", false)
