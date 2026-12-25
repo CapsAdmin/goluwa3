@@ -10,7 +10,7 @@ event.AddListener("PlayerRespawn", "player_respawn", function(entity, position, 
 	entity.health:Revive()
 	player_inventory.Restore(entity)
 
-	if controller.Source == "local" then
+	if controller.Source ~= "queue" then
 		controller:Spawn(position, rotation)
 		return
 	end

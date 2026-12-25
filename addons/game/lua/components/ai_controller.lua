@@ -268,7 +268,7 @@ function META:Initialize()
 	self.cmd.mode = "walk"
 	self.cmd.buttons = BUTTON.ACTIVE
 
-	if network.HasAuthority() then
+	if network.HasAuthority() and not owner.character_movement then
 		owner:AddComponent(
 			"character_movement",
 			{
@@ -1008,7 +1008,7 @@ do
 
 			if
 				controller and
-				controller ~= self and
+				candidate ~= owner and
 				candidate.character_movement and
 				not controller.far and
 				not candidate.health:IsDead()

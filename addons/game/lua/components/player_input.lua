@@ -458,7 +458,7 @@ function META:OnPreUpdate(dt)
 
 	self:OnCameraInputUpdate(dt)
 
-	if self.mouse_trapped then
+	if self.mouse_trapped and self.Owner.player_controller:GetSource() ~= "ai" then
 		third_person.ApplyRelativeMovement(self, dt)
 		camera_modes.ApplyMovement(
 			self,

@@ -336,6 +336,25 @@ function META:IsWaitingForServer()
 	return self.Networked and CLIENT and network.IsConnected() and not self.synced
 end
 
+-- what the npc brain next to it presses, see lua/autopilot.lua
+function META:BuildAICommand(dt)
+	local owner = self.Owner
+	local cmd = usercmd.Copy(owner.ai_controller:NextCommand(dt))
+
+	if owner.health:IsDead() then
+		cmd.buttons = usercmd.BUTTON.ACTIVE
+
+		if self.number % 2 == 0 then
+			cmd.buttons = cmd.buttons + usercmd.BUTTON.ATTACK1
+		end
+	elseif owner.player_input then
+		cmd.fov = owner.player_input:GetFOV()
+		owner.player_input:SetRotation(cmd.view)
+	end
+
+	return cmd
+end
+
 function META:NextCommand(dt)
 	self:RecordState()
 	local previous = self.cmd
@@ -352,14 +371,21 @@ function META:NextCommand(dt)
 		return idle
 	end
 
-	if self.Source == "local" then
-		local cmd = usercmd.New()
+	if self.Source ~= "queue" then
 		self.number = self.number + 1
+		local cmd
+
+		if self.Source == "ai" then
+			cmd = self:BuildAICommand(dt)
+		else
+			cmd = usercmd.New()
+
+			if self.Owner.player_input then self.Owner.player_input:BuildCommand(cmd) end
+
+			event.Call("CreateMove", self.Owner, cmd)
+		end
+
 		cmd.number = self.number
-
-		if self.Owner.player_input then self.Owner.player_input:BuildCommand(cmd) end
-
-		event.Call("CreateMove", self.Owner, cmd)
 		cmd.pressed = bit.band(cmd.buttons, bit.bnot(previous.buttons))
 		self.cmd = cmd
 
