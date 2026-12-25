@@ -1,14 +1,11 @@
--- blade_hit with a few thin jets of fine sparks and a core that flashes where they come from. What a sword plays when it hits, in the color of its element, blade_hit is what it played before
+-- a few thin jets of fine sparks and a few streaks that are gone at once. What a sword plays when it hits, in the color of its element, blade_hit is what it played before
 return {
-	Duration = 0.34,
+	Duration = 0.1,
 	Tracks = {
-		-- the sparks are 750000 and one of these is 2000. It goes by shrinking: taa keeps the faint edge of a glow that dims
-		core_light = {{0, 30}, {1, 30}},
-		core_fade = {{0, 1}, {0.35, 1, "hold"}, {0.351, 0}},
-		core_radius = {{0, 0.75}, {0.1, 0.75}, {0.35, 0.03}},
-		cut_fade = {{0, 1, "1 - (1 - f) ^ 0.6"}, {1, 0}},
-		cut_length = {{0, 0.35, "outQuart"}, {1, 1.2}},
-		cut_width = {{0, 0.03, "outCubic"}, {1, 0.002}},
+		streak_fade = {{0, 1}, {0.75, 1}, {1, 0}},
+		streak_length = {{0, 0.7}, {0.5, 1.1}, {1, 0.6}},
+		streak_travel = {{0, 0.6, "outCubic"}, {1, 1.9}},
+		streak_width = {{0, 0.09}, {1, 0.004}},
 	},
 	Events = {
 		{
@@ -31,22 +28,16 @@ return {
 	Layers = {
 		{
 			Type = "streak",
-			Color = "glow",
-			Along = "cut",
-			Alpha = "cut_fade",
-			Brightness = 3,
-			Length = "cut_length",
+			Color = "hot",
+			Along = "fling",
+			Alpha = "streak_fade",
+			Brightness = 40,
+			Length = "streak_length",
+			Rays = {Cone = 28, Count = {3, 5}, Length = {0.4, 2}, Width = {0.4, 1.2}},
 			ScaleBy = "size",
-			Width = "cut_width",
-		},
-		{
-			Type = "sprite",
-			Color = "glow",
-			Alpha = "core_fade",
-			Brightness = "core_light",
-			Radius = "core_radius",
-			ScaleBy = "size",
-			Texture = "star",
+			Texture = "hit_streak",
+			Travel = "streak_travel",
+			Width = "streak_width",
 		},
 	},
 	Preview = {
@@ -57,8 +48,8 @@ return {
 			color = {0.8, 0.88, 1, 1},
 			cut = {1, 0.4, 0},
 			direction = "$normal",
+			fling = {0.6, 0.6, 0.5},
 			forward = {0, 0, -1},
-			glow = {0.95, 0.97, 1, 1},
 			hot = {1, 0.6, 0.3, 1},
 			right = {1, 0, 0},
 			size = 1,

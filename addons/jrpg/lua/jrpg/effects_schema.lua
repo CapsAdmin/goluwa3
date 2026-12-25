@@ -234,6 +234,8 @@ local schemas = {
 			["Layers.Strength"] = expression(),
 			["Layers.Offset"] = expression("three comma separated expressions, for example 1, p.height, 3"),
 			["Layers.Tint"] = {Min = 0, Max = 1},
+			["Layers.Travel"] = expression("how far along its way the middle of a streak is, in meters: " .. EXPRESSION),
+			["Layers.Rays"] = {Description = "a few streaks around the param instead of one along it: Count (one number or {least, most}), Cone (degrees to the side at most), and Length and Width, {least, most} of what the layer says"},
 			Layers = {
 				Template = function(last)
 					return last and table.copy(last) or {Type = "sprite", Texture = "glow", Radius = 1, Brightness = 1, Alpha = 1}

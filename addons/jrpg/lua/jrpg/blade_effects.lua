@@ -17,10 +17,6 @@ local blade_effects = {}
 local UP = Vec3(0, 1, 0)
 local DOWN = Vec3(0, -1, 0)
 local HOT = Color(1, 0.55, 0.22, 1)
-local WHITE = Color(1, 1, 1, 1)
--- how much of the color of a blade is in the flash of its hits
-local STEEL_GLOW = 0.25
-local ELEMENT_GLOW = 0.8
 local GROUND_REACH = 6
 -- when what the charge gathers comes together: in its sound, and in the clip by default
 local CHARGE_SOUND_TIME = 0.6
@@ -380,7 +376,8 @@ function blade_effects.Hit(
 	-- out along the cut and back, or off a wall and on along it
 	p.swing = back and cut or normal
 	p.element = element or nil
-	p.glow = WHITE:GetLerped(element and ELEMENT_GLOW or STEEL_GLOW, color)
+	-- between the way the sparks leave and the one they turn to
+	p.fling = (p.spew + p.swing * 0.7):GetNormalized()
 	p.hot = element or p.hot
 
 	if pitch ~= 0 then

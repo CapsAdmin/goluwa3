@@ -17,6 +17,7 @@ local definitions = {}
 local WHITE = Color(1, 1, 1, 1)
 local BLACK = Color(0, 0, 0, 1)
 local UP = Vec3(0, 1, 0)
+local ONE = {1, 1}
 clips.Source = {}
 clips.Scripts = {}
 
@@ -81,6 +82,7 @@ local EXPRESSION_KEYS = {
 	"Alpha",
 	"Length",
 	"Width",
+	"Travel",
 	"Radius",
 	"Brightness",
 	"Scale",
@@ -564,12 +566,61 @@ end
 do
 	local STREAK = {}
 
+	-- a few around the param instead of one along it, each of its own length and width
+	local function make_rays(rays, axis)
+		local count = rays.Count
+		local spread = math.tan(math.rad(math.min(rays.Cone or 30, 85)))
+		local length, width = rays.Length or ONE, rays.Width or ONE
+		axis = axis:GetNormalized()
+		local across = axis:GetCross(math.abs(axis.y) < 0.99 and UP or Vec3(1, 0, 0)):GetNormalized()
+		local up = across:GetCross(axis)
+		local made = {}
+
+		for i = 1, type(count) == "table" and math.random(count[1], count[2]) or count do
+			local angle = math.randomf(0, math.pi * 2)
+			local out = math.sqrt(math.random()) * spread
+			made[i] = {
+				along = (axis + across * (math.cos(angle) * out) + up * (math.sin(angle) * out)):GetNormalized(),
+				length = math.randomf(length[1], length[2]),
+				width = math.randomf(width[1], width[2]),
+			}
+		end
+
+		return made
+	end
+
 	function STREAK.Setup(layer, p, state)
 		state.batch = sprites.GetBatch(layer.Texture and vfx.GetTexture(layer.Texture), layer.Extra)
 		local color = get_color(layer.Color, p)
 		state.color = layer.Tint and
 			WHITE:GetLerped(layer.Tint, Color(color.r or color[1], color.g or color[2], color.b or color[3], 1)) or
 			color
+
+		if layer.Rays then state.rays = make_rays(layer.Rays, p[layer.Along]) end
+	end
+
+	local function add(layer, p, v, state, alpha, along, length_scale, width_scale)
+		local scale = layer.ScaleBy and p[layer.ScaleBy] or 1
+		local brightness = get(layer.Brightness, p, v)
+		local position, color = p.position, state.color
+		local out = layer.Travel and
+			get(layer.Travel, p, v) * scale * length_scale / along:GetLength()
+			or
+			0
+		state.batch:AddStreak(
+			position.x + along.x * out,
+			position.y + along.y * out + (layer.Lift or 0),
+			position.z + along.z * out,
+			along.x,
+			along.y,
+			along.z,
+			get(layer.Length, p, v) * scale * length_scale,
+			get(layer.Width, p, v) * scale * width_scale,
+			(color.r or color[1]) * brightness,
+			(color.g or color[2]) * brightness,
+			(color.b or color[3]) * brightness,
+			alpha
+		)
 	end
 
 	function STREAK.Update(layer, p, v, state)
@@ -577,23 +628,13 @@ do
 
 		if alpha <= 0.002 then return end
 
-		local scale = layer.ScaleBy and p[layer.ScaleBy] or 1
-		local brightness = get(layer.Brightness, p, v)
-		local along, position, color = p[layer.Along], p.position, state.color
-		state.batch:AddStreak(
-			position.x,
-			position.y + (layer.Lift or 0),
-			position.z,
-			along.x,
-			along.y,
-			along.z,
-			get(layer.Length, p, v) * scale,
-			get(layer.Width, p, v) * scale,
-			(color.r or color[1]) * brightness,
-			(color.g or color[2]) * brightness,
-			(color.b or color[3]) * brightness,
-			alpha
-		)
+		if state.rays then
+			for _, ray in ipairs(state.rays) do
+				add(layer, p, v, state, alpha, ray.along, ray.length, ray.width)
+			end
+		else
+			add(layer, p, v, state, alpha, p[layer.Along], 1, 1)
+		end
 	end
 
 	function STREAK.Remove() end
