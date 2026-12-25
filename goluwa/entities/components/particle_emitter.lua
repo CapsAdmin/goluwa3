@@ -24,8 +24,8 @@ function ParticleEmitter:Burst(count)
 	particle_emitter.Burst(self, count)
 end
 
-function ParticleEmitter:BurstAt(count, position, direction, velocity, arc)
-	particle_emitter.BurstAt(self, count, position, direction, velocity, arc)
+function ParticleEmitter:BurstAt(count, position, direction, velocity, arc, side)
+	particle_emitter.BurstAt(self, count, position, direction, velocity, arc, side)
 end
 
 function ParticleEmitter:Restart()

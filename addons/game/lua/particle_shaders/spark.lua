@@ -58,6 +58,15 @@ return {
 			Description = "seconds until about two thirds of the Bend is behind them. Most of the way is made before Drag has slowed them, 1 / Drag seconds: longer than that and they look like they turn late",
 		},
 		{
+			Name = "BendSide",
+			Type = "float",
+			Default = 0,
+			Min = 0,
+			Max = 1,
+			Group = "Motion",
+			Description = "how much the jets Bend out to the Side the burst was given, the way of a cut, rather than each to a side of its own. Does nothing for a burst without one",
+		},
+		{
 			Name = "Clump",
 			Type = "float",
 			Default = 0.6,
@@ -239,6 +248,12 @@ void spawn(emitters_t e, uint index, uint generation, inout Particle p) {
 	if (Bend > 0.0 && Ring <= 0.0) {
 		float3 aside = jet_way - emitter_axis * dot(jet_way, emitter_axis);
 		aside = length(aside) > 1e-3 ? normalize(aside) : emitter_across;
+
+		if (emitter_has_side) {
+			aside = lerp(aside, emitter_across, BendSide);
+			aside = length(aside) > 1e-3 ? normalize(aside) : emitter_across;
+		}
+
 		float from_way = acos(clamp(dot(direction, emitter_axis), -1.0, 1.0));
 		float wider = min(radians(Bend), max(radians(85.0) - from_way, 0.0));
 		direction = particle_flake_turn(direction, cross(emitter_axis, aside), wider);

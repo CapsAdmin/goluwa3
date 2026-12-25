@@ -514,7 +514,9 @@ end
 -- and Up from an angle to another in radians: each leaves the way the sweep goes, once it has come there. It starts at the
 -- time Start, takes Time seconds, and Width is the part of Radius they are spread over inwards. The
 -- arc grows by Spread meters a second, which they get outwards. Only on the gpu
-function particle_emitter.BurstAt(emitter, count, position, direction, velocity, arc)
+-- side turns the burst around direction, or it is up to the emitter how it lies: the X of a box Shape goes along it and a shader
+-- can throw things that way. Any way that is not that of direction will do, only on the gpu
+function particle_emitter.BurstAt(emitter, count, position, direction, velocity, arc, side)
 	local state = emitter.particle_state
 	local queue = state.queue
 	local tail = state.queue_tail
@@ -529,7 +531,8 @@ function particle_emitter.BurstAt(emitter, count, position, direction, velocity,
 	queue[tail + 8] = velocity and velocity.y or 0
 	queue[tail + 9] = velocity and velocity.z or 0
 	queue[tail + 10] = arc or false
-	state.queue_tail = tail + 11
+	queue[tail + 11] = side or false
+	state.queue_tail = tail + 12
 end
 
 function particle_emitter.IsBursting(emitter)
@@ -569,6 +572,7 @@ function particle_emitter.Sample(emitter, dt)
 	local velocity = state.velocity
 	state.previous_velocity:Set(velocity.x, velocity.y, velocity.z)
 	state.arc = false
+	state.side = false
 
 	if state.queue_head < state.queue_tail then
 		local queue = state.queue
@@ -578,9 +582,10 @@ function particle_emitter.Sample(emitter, dt)
 		state.axis:Set(queue[head + 4], queue[head + 5], queue[head + 6])
 		state.velocity:Set(queue[head + 7], queue[head + 8], queue[head + 9])
 		state.arc = queue[head + 10]
+		state.side = queue[head + 11]
 		state.moved = 0
 		state.sampled = false
-		head = head + 11
+		head = head + 12
 		state.queue_head = head
 
 		if head == state.queue_tail then state.queue_head, state.queue_tail = 1, 1 end

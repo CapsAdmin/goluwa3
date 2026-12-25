@@ -189,6 +189,8 @@ gpu.base_declarations = glsl_common.GetNoiseGLSL() .. "#define GPU_EMITTER_COUNT
 		// the frame a particle that spawns leaves in, which is not that of its emitter on an arc: there across is outward
 		static float3 emitter_axis;
 		static float3 emitter_across;
+		// whether across is the Side the burst was given and not just any
+		static bool emitter_has_side;
 		// what it moves by before it is thrown
 		static float3 emitter_carry;
 
@@ -338,6 +340,7 @@ gpu.system = particles.Register{
 				{"attached", "vec3"},
 				{"attached_change", "vec3"},
 				{"shape_size", "vec3"},
+				{"side", "vec3"},
 				{"arc_right", "vec3"},
 				{"arc_up", "vec3"},
 				{"arc", "int"},
@@ -458,6 +461,14 @@ gpu.system = particles.Register{
 				(velocity.y - before.y) * attach,
 				(velocity.z - before.z) * attach
 			)
+			local side = state.side
+
+			if side then
+				write_vec3(entry.side, side.x, side.y, side.z)
+			else
+				write_vec3(entry.side, 0, 0, 0)
+			end
+
 			local arc = state.arc
 			local arc_ends = 0
 			entry.arc = arc and 1 or 0
@@ -621,6 +632,11 @@ gpu.system = particles.Register{
 		float3 r3 = pcg3d_unorm(uint3(index, generation, uint(e.seed) + 104729u));
 		float3 axis = e.axis;
 		float3 across = normalize(cross(axis, abs(axis.y) < 0.99 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
+		float3 aside = e.side - axis * dot(e.side, axis);
+		emitter_has_side = length(aside) > 0.05;
+
+		if (emitter_has_side) across = normalize(aside);
+
 		float3 arc_offset = float3(0.0);
 		float arc_wait = 0.0;
 

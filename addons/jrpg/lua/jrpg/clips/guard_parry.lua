@@ -10,8 +10,20 @@ return {
 	},
 	Events = {
 		{0, Sound = {Name = "parry"}},
-		{0, Emitter = "guard_sparks", Count = "160 * p.size", Direction = "normal"},
-		{0, Emitter = "guard_spray", Count = "80 * p.size", Direction = "normal"},
+		{
+			0,
+			Emitter = "guard_sparks",
+			Count = "160 * p.size",
+			Direction = "normal",
+			Side = "cut",
+		},
+		{
+			0,
+			Emitter = "guard_spray",
+			Count = "80 * p.size",
+			Direction = "normal",
+			Side = "cut",
+		},
 		{
 			0,
 			Emitter = "blade_motes",

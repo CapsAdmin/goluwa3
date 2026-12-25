@@ -9,8 +9,20 @@ return {
 	},
 	Events = {
 		{0, Sound = {Name = "block"}},
-		{0, Emitter = "guard_sparks", Count = "68 * p.size", Direction = "normal"},
-		{0, Emitter = "guard_spray", Count = "28 * p.size", Direction = "normal"},
+		{
+			0,
+			Emitter = "guard_sparks",
+			Count = "68 * p.size",
+			Direction = "normal",
+			Side = "cut",
+		},
+		{
+			0,
+			Emitter = "guard_spray",
+			Count = "28 * p.size",
+			Direction = "normal",
+			Side = "cut",
+		},
 		{0, Shake = {Amplitude = 0.02, Frequency = 1.6, Range = 7, Time = 0.16}},
 		{
 			0,

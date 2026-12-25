@@ -361,6 +361,8 @@ function blade_effects.Hit(position, normal, cut, direction, color, strength, cl
 	p.direction = direction
 	p.back = direction * -1 + normal * 0.6
 	p.spew = back or direction
+	-- out along the cut and back, or off a wall and on along it
+	p.swing = back and cut or normal
 
 	if pitch ~= 0 then
 		blade_sounds.Play(strength >= HEAVY and "hit_heavy" or "hit", position, p.volume, p.pitch)

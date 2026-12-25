@@ -28,6 +28,7 @@ return {
 	Shader = "spark",
 	ShaderParams = {
 		Bend = 45,
+		BendSide = 0.5,
 		BendTime = 0.12,
 		Clump = 0.6,
 		FlowForce = 13,

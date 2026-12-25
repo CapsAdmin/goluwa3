@@ -761,6 +761,7 @@ end
 
 local function make_emitter_event(key, entry)
 	local count, direction, when, inputs_map = entry.Count, entry.Direction, entry.When, entry.Inputs
+	local side = entry.Side
 	local at = entry.At or "position"
 	local get_count = type(count) == "string" and compile(count, "p")
 	return function(p)
@@ -777,7 +778,7 @@ local function make_emitter_event(key, entry)
 			end
 		end
 
-		emitter_data.Burst(key, p[at], p[direction], count, inputs)
+		emitter_data.Burst(key, p[at], p[direction], count, inputs, nil, nil, side and p[side])
 	end
 end
 
