@@ -41,15 +41,17 @@ do
 	}
 	vfx.Files = data_files.New(
 		"lua/vfx_textures/",
-		{"Size", "Columns", "Rows", "TileSize", "MipLevels", "Source"}
+		{"Size", "Columns", "Rows", "TileSize", "MipLevels", "Float", "Source"}
 	)
 	vfx.Errors = {}
 
-	local function create_texture(width, height, mip_map_levels, mipmapped_sampler)
+	local function create_texture(width, height, mip_map_levels, mipmapped_sampler, float)
 		local config = table.copy(TEXTURE_CONFIG)
 		config.width = width
 		config.height = height
 		config.mip_map_levels = mip_map_levels
+
+		if float then config.format = "r16g16b16a16_sfloat" end
 
 		if mipmapped_sampler then config.sampler.mipmap_mode = "linear" end
 
@@ -168,7 +170,7 @@ do
 			local baked = textures[name]
 
 			if baked then
-				if baked:GetWidth() == (data.Size or 256) then
+				if baked:GetWidth() == (data.Size or 256) and not previous.Float == not data.Float then
 					shade_texture(baked, data)
 				else
 					textures[name] = nil
@@ -214,7 +216,7 @@ do
 		local definition = definitions[name]
 		assert(definition and not definition.Columns, "unknown vfx texture " .. tostring(name))
 		local size = definition.Size or 256
-		local texture = create_texture(size, size, "auto")
+		local texture = create_texture(size, size, "auto", nil, definition.Float)
 		shade_texture(texture, definition)
 		textures[name] = texture
 		return texture
@@ -867,7 +869,8 @@ do
 		return definitions[key] ~= nil
 	end
 
-	function vfx.Burst(key, position, direction, count)
+	-- velocity and arc as in particle_emitter.BurstAt
+	function vfx.Burst(key, position, direction, count, velocity, arc)
 		local entity = emitters[key]
 
 		if not entity or not entity:IsValid() then
@@ -875,7 +878,7 @@ do
 			emitters[key] = entity
 		end
 
-		entity.particle_emitter_gpu:BurstAt(count, position, direction)
+		entity.particle_emitter_gpu:BurstAt(count, position, direction, velocity, arc)
 	end
 end
 

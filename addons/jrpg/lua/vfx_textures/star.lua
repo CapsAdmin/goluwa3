@@ -1,5 +1,7 @@
 return {
 	Size = 512,
+	-- it is drawn so bright that the last steps of 8 bits show as rings and a hard edge
+	Float = true,
 	Source = [[
 float2 p = uv * 2.0 - 1.0;
 float r = length(p);
@@ -9,9 +11,9 @@ v += exp(-abs(p.x) * 150.0) * exp(-abs(p.y) * 5.5) * 0.7;
 float2 q = float2(p.x + p.y, p.x - p.y) * 0.7071;
 v += exp(-abs(q.x) * 190.0) * exp(-abs(q.y) * 9.0) * 0.35;
 v += exp(-abs(q.y) * 190.0) * exp(-abs(q.x) * 9.0) * 0.35;
-v = saturate(v) * (1.0 - smoothstep(0.6, 1.0, r));
-// it is drawn so bright that the last steps of 8 bits show as rings
-v += (frac(52.9829189 * frac(dot(uv * 512.0, float2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+// runs out over the whole radius, a late end shows as an edge
+float window = saturate(1.0 - r * r);
+v = saturate(v) * window * window;
 return float4(float3(v), v);
 ]],
 }

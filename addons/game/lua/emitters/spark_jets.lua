@@ -17,7 +17,7 @@ return {
 	Lit = false,
 	MaxParticles = 8192,
 	-- as many as a sword hit has, and time for them to burn out
-	Preview = {Count = 660, Duration = 4, Stage = "gizmo"},
+	Preview = {Count = 240, Duration = 4, Stage = "gizmo"},
 	Rate = 0,
 	Shader = "spark",
 	ShaderParams = {
@@ -29,11 +29,12 @@ return {
 		Glint = 0.7,
 		GlintSharpness = 14,
 		Hold = 1.1,
-		JetSpread = 2,
-		Jets = 18,
+		JetSpread = 0.8,
+		Jets = 6,
 		Tumble = 4,
+		Uneven = 1,
 	},
-	Size = {Keys = {{0, 0.003}, {1, 0.002}}, MaxKeys = {{0, 0.009}, {1, 0.006}}},
+	Size = {Keys = {{0, 0.005}, {1, 0.003}}, MaxKeys = {{0, 0.0145}, {1, 0.0095}}},
 	Speed = {2, 26},
-	Spread = 45,
+	Spread = 60,
 }

@@ -141,9 +141,9 @@ function emitter_data.DefineBurst(name, inputs)
 	return key
 end
 
-function emitter_data.Burst(name, position, direction, count, inputs)
+function emitter_data.Burst(name, position, direction, count, inputs, velocity, arc)
 	local key = emitter_data.DefineBurst(name, inputs)
-	vfx.Burst(key, position, direction, count)
+	vfx.Burst(key, position, direction, count, velocity, arc)
 end
 
 return emitter_data

@@ -510,7 +510,11 @@ function particle_emitter.Burst(emitter, count)
 end
 
 -- velocity is that of what it comes from, of which the particles get InheritVelocity
-function particle_emitter.BurstAt(emitter, count, position, direction, velocity)
+-- arc = {Right, Up, From, To, Radius, Width, Spread, Start, Time} lays it along an arc around position instead, in the plane of Right
+-- and Up from an angle to another in radians: each leaves the way the sweep goes, once it has come there. It starts at the
+-- time Start, takes Time seconds, and Width is the part of Radius they are spread over inwards. The
+-- arc grows by Spread meters a second, which they get outwards. Only on the gpu
+function particle_emitter.BurstAt(emitter, count, position, direction, velocity, arc)
 	local state = emitter.particle_state
 	local queue = state.queue
 	local tail = state.queue_tail
@@ -524,7 +528,8 @@ function particle_emitter.BurstAt(emitter, count, position, direction, velocity)
 	queue[tail + 7] = velocity and velocity.x or 0
 	queue[tail + 8] = velocity and velocity.y or 0
 	queue[tail + 9] = velocity and velocity.z or 0
-	state.queue_tail = tail + 10
+	queue[tail + 10] = arc or false
+	state.queue_tail = tail + 11
 end
 
 function particle_emitter.IsBursting(emitter)
@@ -563,6 +568,7 @@ function particle_emitter.Sample(emitter, dt)
 	local state = emitter.particle_state
 	local velocity = state.velocity
 	state.previous_velocity:Set(velocity.x, velocity.y, velocity.z)
+	state.arc = false
 
 	if state.queue_head < state.queue_tail then
 		local queue = state.queue
@@ -571,9 +577,10 @@ function particle_emitter.Sample(emitter, dt)
 		state.position:Set(queue[head + 1], queue[head + 2], queue[head + 3])
 		state.axis:Set(queue[head + 4], queue[head + 5], queue[head + 6])
 		state.velocity:Set(queue[head + 7], queue[head + 8], queue[head + 9])
+		state.arc = queue[head + 10]
 		state.moved = 0
 		state.sampled = false
-		head = head + 10
+		head = head + 11
 		state.queue_head = head
 
 		if head == state.queue_tail then state.queue_head, state.queue_tail = 1, 1 end

@@ -602,9 +602,11 @@ do
 end
 
 -- a sweep of light in the frame of the clip: its plane holds forward and what Roll turns right into around it, the angle
--- 0 is to the right and 90 forward. Cut lays it along the clip's cut instead, from 180 to 0 the way the blade went
+-- 0 is to the right and 90 forward. Cut lays it along the clip's cut instead, from 180 to 0 the way the blade went. Sparks =
+-- {Emitter, PerMeter, When} are thrown off its outer edge as it goes by, that many for every meter
 clips.RegisterEvent("Arc", function(entry)
 	local arc = entry.Arc
+	local sparks = arc.Sparks
 	local count = arc.Count or 1
 	local jitter = arc.Jitter or {}
 	local offset = arc.Offset or {0, 0, 0}
@@ -688,6 +690,34 @@ clips.RegisterEvent("Arc", function(entry)
 			end
 
 			ribbons.Arc(config, position, across, ahead)
+
+			if sparks and (not sparks.When or p[sparks.When]) then
+				local radius = type(config.Outer) == "table" and
+					(
+						config.Outer[1] + config.Outer[2]
+					) / 2 or
+					config.Outer
+				local from, to = math.rad(config.From), math.rad(config.To)
+				emitter_data.Burst(
+					sparks.Emitter,
+					position,
+					normal,
+					math.ceil(math.abs(to - from) * radius * sparks.PerMeter),
+					nil,
+					config.Velocity,
+					{
+						Right = across,
+						Up = ahead,
+						From = from,
+						To = to,
+						Radius = radius,
+						Width = 0.12,
+						Spread = config.Spread,
+						Start = system.GetElapsedTime() + config.Delay,
+						Time = config.Time or 0.1,
+					}
+				)
+			end
 		end
 	end
 end)

@@ -208,6 +208,7 @@ local schemas = {
 			["Layers.Script"] = {Ref = "script"},
 			["Events.Call"] = {Ref = "script"},
 			["Layers.Emitter"] = {Ref = "emitter", Description = "a gpu emitter file by name, or write the properties inline"},
+			["Events.Arc.Sparks.Emitter"] = {Ref = "emitter"},
 			["Events.Emitter"] = {Ref = "emitter", Description = "a gpu emitter file by name, or write the properties inline"},
 			["Layers.Overlay"] = {Ref = "overlay"},
 			["Layers.At"] = {Description = "the param holding the point the emitter follows, position by default"},
@@ -415,13 +416,14 @@ schemas["vfx textures"] = {
 		Rows = {Min = 1, Max = 16},
 		TileSize = {Min = 16, Max = 512, Description = "pixels of one frame"},
 		MipLevels = {Min = 1, Max = 8},
+		Float = {Description = "16 bits instead of 8, for a texture that is drawn so bright that its faint parts show. Not for flipbooks"},
 		Source = {
 			Code = "glsl",
 			Description = VFX_SOURCE_DESCRIPTION,
 			GetStatus = |data, options|->vfx.GetFileStatus(options.Name),
 		},
 	},
-	Root = {Keys = {Size = 256, Columns = 8, Rows = 8, TileSize = 256, MipLevels = 3}},
+	Root = {Keys = {Size = 256, Float = true, Columns = 8, Rows = 8, TileSize = 256, MipLevels = 3}},
 }
 
 schemas["particle shaders"] = {

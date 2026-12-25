@@ -186,6 +186,12 @@ gpu.base_declarations = glsl_common.GetNoiseGLSL() .. "#define GPU_EMITTER_COUNT
 
 		struct EmitterCurves_t { EmitterCurve curves[]; }; typealias EmitterCurves = Ptr<EmitterCurves_t>;
 
+		// the frame a particle that spawns leaves in, which is not that of its emitter on an arc: there across is outward
+		static float3 emitter_axis;
+		static float3 emitter_across;
+		// what it moves by before it is thrown
+		static float3 emitter_carry;
+
 		uint find_emitter(uint index) {
 			for (int i = 0; i < emitters_data.emitter_count; i++) {
 				if (emitters_data.emitters[i].enabled != 0 && index >= uint(emitters_data.emitters[i].first) && index < uint(emitters_data.emitters[i].first + emitters_data.emitters[i].count)) return uint(i);
@@ -332,6 +338,15 @@ gpu.system = particles.Register{
 				{"attached", "vec3"},
 				{"attached_change", "vec3"},
 				{"shape_size", "vec3"},
+				{"arc_right", "vec3"},
+				{"arc_up", "vec3"},
+				{"arc", "int"},
+				{"arc_from", "float"},
+				{"arc_to", "float"},
+				{"arc_width", "float"},
+				{"arc_spread", "float"},
+				{"arc_delay", "float"},
+				{"arc_time", "float"},
 				{"speed_min", "float"},
 				{"speed_max", "float"},
 				{"life_min", "float"},
@@ -443,6 +458,23 @@ gpu.system = particles.Register{
 				(velocity.y - before.y) * attach,
 				(velocity.z - before.z) * attach
 			)
+			local arc = state.arc
+			local arc_ends = 0
+			entry.arc = arc and 1 or 0
+
+			if arc then
+				local right, up, radius = arc.Right, arc.Up, arc.Radius
+				write_vec3(entry.arc_right, right.x * radius, right.y * radius, right.z * radius)
+				write_vec3(entry.arc_up, up.x * radius, up.y * radius, up.z * radius)
+				entry.arc_from, entry.arc_to = arc.From, arc.To
+				entry.arc_width = arc.Width
+				entry.arc_spread = arc.Spread or 0
+				-- negative when it waited in the queue while the sweep went on
+				entry.arc_delay = arc.Start - system.GetElapsedTime()
+				entry.arc_time = arc.Time
+				arc_ends = math.max(entry.arc_delay + arc.Time, 0)
+			end
+
 			local size = emitter.ShapeSize
 			write_vec3(entry.shape_size, size.x, size.y, size.z)
 			local record = curves.records[range.slot]
@@ -554,7 +586,7 @@ gpu.system = particles.Register{
 			end
 
 			if spawn_count > 0 then
-				range.alive_until = system.GetElapsedTime() + entry.life_max + 0.1
+				range.alive_until = system.GetElapsedTime() + arc_ends + entry.life_max + 0.1
 			end
 
 			range.cursor = (range.cursor + entry.spawn_count) % range.count
@@ -589,6 +621,22 @@ gpu.system = particles.Register{
 		float3 r3 = pcg3d_unorm(uint3(index, generation, uint(e.seed) + 104729u));
 		float3 axis = e.axis;
 		float3 across = normalize(cross(axis, abs(axis.y) < 0.99 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
+		float3 arc_offset = float3(0.0);
+		float arc_wait = 0.0;
+
+		if (e.arc != 0) {
+			float3 place = pcg3d_unorm(uint3(index, generation, uint(e.seed) + 1299709u));
+			float angle = lerp(e.arc_from, e.arc_to, place.x);
+			float3 outward = e.arc_right * cos(angle) + e.arc_up * sin(angle);
+			arc_offset = outward * (1.0 - e.arc_width * place.y * place.y);
+			axis = normalize(e.arc_up * cos(angle) - e.arc_right * sin(angle)) * (e.arc_to < e.arc_from ? -1.0 : 1.0);
+			across = normalize(outward);
+			arc_wait = max(e.arc_delay + e.arc_time * place.x, 0.0);
+		}
+
+		emitter_axis = axis;
+		emitter_across = across;
+		emitter_carry = e.velocity + e.attached + (e.arc != 0 ? across * e.arc_spread : float3(0.0));
 		float3 along = cross(axis, across);
 		float radius = e.shape_size.x * 0.5;
 		float base_angle = 6.2831853 * r.x;
@@ -619,8 +667,8 @@ gpu.system = particles.Register{
 		int order = int((local_index + uint(e.count) - uint(e.cursor)) % uint(e.count)) - e.burst_count;
 		float fraction = order < 0 ? 1.0 : (float(order) + r2.z) / float(max(e.spawn_count - e.burst_count, 1));
 		float elapsed = (1.0 - fraction) * particle_data.dt;
-		p.position = e.path != 0 ? lerp(e.previous, e.position, fraction) + offset : e.position + offset;
-		p.velocity = direction * lerp(e.speed_min, e.speed_max, r3.y) + e.velocity + e.attached;
+		p.position = e.path != 0 ? lerp(e.previous, e.position, fraction) + offset : e.position + arc_offset + offset;
+		p.velocity = direction * lerp(e.speed_min, e.speed_max, r3.y) + emitter_carry;
 		float gravity = 9.81 * lerp(e.gravity_min, e.gravity_max, emitter_random_b(e, index, p).y);
 		p.position += p.velocity * elapsed;
 
@@ -629,7 +677,8 @@ gpu.system = particles.Register{
 
 		p.position.y -= 0.5 * gravity * elapsed * elapsed;
 		p.velocity.y -= gravity * elapsed;
-		p.age = elapsed;
+		// below zero it waits, unseen
+		p.age = elapsed - arc_wait;
 		p.life = lerp(e.life_min, e.life_max, r3.z);
 		// before the size, which is looked up by it
 		p.user.y = slot;
@@ -664,6 +713,8 @@ gpu.system = particles.Register{
 			p.life = 0.0;
 			return;
 		}
+
+		if (p.age < 0.0) return;
 
 		emitters_t e = emitters_data.emitters[slot];
 		float t = clamp(p.age / p.life, 0.0, 1.0);
@@ -730,7 +781,7 @@ gpu.system = particles.Register{
 	visibility = [[
 		uint slot;
 
-		if (!get_particle_emitter(p, slot)) return 0.0;
+		if (p.age < 0.0 || !get_particle_emitter(p, slot)) return 0.0;
 
 		emitters_t e = emitters_data.emitters[slot];
 		float seed = frac(sin(p.life * 12345.678) * 43758.5453);

@@ -1,0 +1,38 @@
+-- what a sweep throws off its edge as it goes by: lanes of sparks that leave along it and come apart into threads
+return {
+	Color = {
+		Keys = {
+			{0, {1, 0.7, 0.36, 1}},
+			{0.05, {1, 0.42, 0.13, 1}},
+			{0.25, {1, 0.25, 0.06, 1}},
+			{0.85, {1, 0.17, 0.035, 1}},
+			{1, {1, 0.1, 0.02, 0}},
+		},
+	},
+	Drag = {3.5, 6},
+	Emissive = {Keys = {{0, 600000}, {0.08, 320000}, {0.25, 80000}, {1, 30000}}},
+	GravityScale = {0.02, 0.12},
+	InheritVelocity = 0.8,
+	Lifetime = {0.7, 2.6},
+	Lit = false,
+	MaxParticles = 8192,
+	Preview = {Count = 360, Duration = 3, Stage = "gizmo"},
+	Rate = 0,
+	Shader = "spark",
+	ShaderParams = {
+		Clump = 0.4,
+		FlowForce = 7,
+		FlowSize = 0.9,
+		FlowSpeed = 3.5,
+		Gather = 25,
+		Glint = 0.75,
+		GlintSharpness = 16,
+		Hold = 0.6,
+		JetSpread = 3,
+		Jets = 7,
+		Tumble = 4,
+	},
+	Size = {Keys = {{0, 0.004}, {1, 0.0025}}, MaxKeys = {{0, 0.012}, {1, 0.008}}},
+	Speed = {0.5, 11},
+	Spread = 24,
+}

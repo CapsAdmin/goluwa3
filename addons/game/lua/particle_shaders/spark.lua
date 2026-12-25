@@ -22,6 +22,15 @@ return {
 			Description = "how far the sparks of a jet stray from its way, in degrees",
 		},
 		{
+			Name = "Uneven",
+			Type = "float",
+			Default = 0,
+			Min = 0,
+			Max = 1,
+			Group = "Shape",
+			Description = "how much bursts differ: at 0 the jets fill the cone evenly every time, at 1 it is up to chance how many there are, where they go, how fast and wide each is, and the whole burst leans to a side",
+		},
+		{
 			Name = "Clump",
 			Type = "float",
 			Default = 0.6,
@@ -127,11 +136,13 @@ void spawn(emitters_t e, uint index, uint generation, inout Particle p) {
 	float3 r2 = pcg3d_unorm(uint3(index, generation, uint(e.seed) + 746773u));
 	// everything that leaves in one frame shares its jets
 	uint burst = uint(particle_data.frame) * 31u + uint(e.slot);
-	uint jet = uint(floor(Jets * pow(r.x, 1.5)));
+	float3 chance = pcg3d_unorm(uint3(burst, 0u, 433494437u));
+	float jets = max(floor(Jets * lerp(1.0, lerp(0.5, 1.4, chance.z), Uneven) + 0.5), 1.0);
+	uint jet = uint(floor(jets * pow(r.x, 1.5)));
 	float3 way = pcg3d_unorm(uint3(burst, jet, 15731u));
 	float3 pace = pcg3d_unorm(uint3(burst, jet, 789221u));
-	float3 axis = e.axis;
-	float3 across = normalize(cross(axis, abs(axis.y) < 0.99 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
+	float3 axis = emitter_axis;
+	float3 across = emitter_across;
 	float3 along = cross(axis, across);
 
 	if (Ring > 0.0) {
@@ -145,25 +156,33 @@ void spawn(emitters_t e, uint index, uint generation, inout Particle p) {
 		along = cross(axis, across);
 	}
 
+	if (Uneven > 0.0) {
+		float3 side = pcg3d_unorm(uint3(burst, 1u, 433494437u));
+		float lean = e.spread * 0.7 * Uneven * sqrt(side.x);
+		axis = axis * cos(lean) + (across * cos(6.2831853 * side.y) + along * sin(6.2831853 * side.y)) * sin(lean);
+		across = normalize(cross(axis, abs(axis.y) < 0.99 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
+		along = cross(axis, across);
+	}
+
 	float tilt = e.spread * sqrt(way.x);
 	float turn = 6.2831853 * way.y;
 
 	// evenly over the cone, by chance alone some would lie on top of each other
 	if (Ring <= 0.0) {
-		tilt = e.spread * sqrt((float(jet) + way.x) / ceil(Jets));
-		turn = 2.3999632 * float(jet) + 6.2831853 * pcg3d_unorm(uint3(burst, 0u, 433494437u)).y + (way.y - 0.5) * 0.8;
+		tilt = e.spread * sqrt(lerp((float(jet) + way.x) / ceil(jets), way.x, Uneven));
+		turn = 2.3999632 * float(jet) + 6.2831853 * chance.y + (way.y - 0.5) * lerp(0.8, 6.2831853, Uneven);
 	}
 
 	float3 jet_way = axis * cos(tilt) + (across * cos(turn) + along * sin(turn)) * sin(tilt);
 	// most of a jet flies close to its middle
-	float stray = radians(JetSpread) * r2.x * r2.x * 2.0;
+	float stray = radians(JetSpread) * lerp(1.0, lerp(0.3, 1.7, way.z), Uneven) * r2.x * r2.x * 2.0;
 	float3 jet_across = normalize(cross(jet_way, abs(jet_way.y) < 0.99 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
 	float3 jet_along = cross(jet_way, jet_across);
 	float3 direction = jet_way * cos(stray) + (jet_across * cos(6.2831853 * r2.y) + jet_along * sin(6.2831853 * r2.y)) * sin(stray);
 	float pack = floor(r.y * 5.0);
 	float pack_speed = pcg3d_unorm(uint3(burst, jet * 8u + uint(pack), 1376312u)).x;
-	float speed = lerp(r.z, saturate(pack_speed + (r.z - 0.5) * 0.12), Clump) * lerp(0.45, 1.0, pace.x);
-	p.velocity = direction * lerp(e.speed_min, e.speed_max, speed) + e.velocity + e.attached;
+	float speed = lerp(r.z, saturate(pack_speed + (r.z - 0.5) * 0.12), Clump) * lerp(lerp(0.45, 0.2, Uneven), 1.0, pace.x);
+	p.velocity = direction * lerp(e.speed_min, e.speed_max, speed) + emitter_carry;
 	particle_make_flake(p, r2.z, 6.2831853 * r.z);
 }
 
