@@ -36,7 +36,7 @@ function move_edit.GetEventTypes(move)
 	return types
 end
 
-move_edit.Eases = {"smooth", "linear", "in", "out"}
+move_edit.Eases = {"smooth", "linear", "in", "out", "snap"}
 local TRACKS = {}
 
 for _, track in ipairs(keyframes.Tracks) do

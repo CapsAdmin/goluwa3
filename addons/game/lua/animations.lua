@@ -36,6 +36,10 @@ do
 		out = function(t)
 			return 1 - (1 - t) ^ 3
 		end,
+		-- stays at the last key and is at this one all at once
+		snap = function(t)
+			return t < 1 and 0 or 1
+		end,
 	}
 	animations.Eases = EASES
 

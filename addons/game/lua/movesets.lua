@@ -249,7 +249,7 @@ local function validate_gesture(gesture, poses, path)
 					at .. "." .. field .. " takes at most " .. #track.Rest .. " numbers"
 				)
 			elseif field == "ease" then
-				assert(animations.Eases[value], at .. ".ease must be smooth, linear, in or out")
+				assert(animations.Eases[value], at .. ".ease must be smooth, linear, in, out or snap")
 			end
 		end
 	end
@@ -507,7 +507,7 @@ local function validate_move(move, poses, gestures, path)
 		assert(ghost.Falloff == nil or ghost.Falloff <= 1, at .. ".Falloff must be 1 at most")
 		assert(
 			ghost.Ease == nil or animations.Eases[ghost.Ease],
-			at .. ".Ease must be smooth, linear, in or out"
+			at .. ".Ease must be smooth, linear, in, out or snap"
 		)
 		last = ghost[1]
 	end
@@ -571,7 +571,7 @@ local function validate_move(move, poses, gestures, path)
 				elseif key == "Id" then
 					assert(type(value) == "string", at .. ".Id must be a string")
 				elseif key == "Ease" then
-					assert(animations.Eases[value], at .. ".Ease must be smooth, linear, in or out")
+					assert(animations.Eases[value], at .. ".Ease must be smooth, linear, in, out or snap")
 				else
 					local track = assert(OVERLAY_TRACKS[key], at .. " has an unknown field " .. tostring(key))
 					assert(
@@ -1051,6 +1051,19 @@ function movesets.IsPassing(move, phase)
 	end
 
 	return false
+end
+
+-- the last motion key that is jumped to after the first phase, up to the second
+function movesets.GetJump(move, from, to)
+	local found
+
+	for _, key in ipairs(move.MotionKeys or {}) do
+		if key[1] > to then break end
+
+		if key.ease == "snap" and key[1] > from then found = key[1] end
+	end
+
+	return found
 end
 
 function movesets.IsSwinging(move, phase)

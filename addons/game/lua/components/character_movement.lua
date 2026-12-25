@@ -837,6 +837,52 @@ local function ignore_ragdoll_parts(owner)
 	return owner.ragdoll_part == nil and owner ~= passed
 end
 
+-- metres in front of what a jump runs into
+local BLINK_MARGIN = 0.05
+
+local function is_not_character(owner)
+	return owner.ragdoll_part == nil and owner.character_movement == nil
+end
+
+-- is not drawn on its way there
+function META:JumpBy(offset)
+	local body = self.Owner.rigid_body
+	self:MoveBodyBy(body, offset)
+	body.StepStartPosition:CopyFrom(body.Position)
+	self.Owner.transform.InterpolatedFrame = nil
+	self.previous_valid = false
+end
+
+-- is there all at once, through characters but not through walls. It stays on the ground it stood on
+function META:Blink(x, z)
+	local body = self.Owner.rigid_body
+	local physics = body:GetPhysics()
+	local collider = body:GetColliders()[1]
+	local position = body:GetPosition()
+	local across = Vec3(x - position.x, 0, z - position.z)
+	local length = across:GetLength()
+
+	if length < 1e-3 then return end
+
+	local lift = Vec3(0, self.StepHeight, 0)
+	STEP_OPTIONS.Rotation = body:GetRotation()
+	local hit = physics.SweepCollider(collider, position, lift, self.Owner, is_not_character, STEP_OPTIONS)
+	local raised = position + lift * (hit and hit.fraction or 1)
+	hit = physics.SweepCollider(collider, raised, across, self.Owner, is_not_character, STEP_OPTIONS)
+	local offset = hit and across * math.max(hit.fraction - BLINK_MARGIN / length, 0) or across
+
+	if self:GetGrounded() then
+		local drop = Vec3(0, position.y - raised.y - self.StepHeight, 0)
+		hit = physics.SweepCollider(collider, raised + offset, drop, self.Owner, is_not_character, STEP_OPTIONS)
+
+		if hit then
+			offset.y = raised.y - position.y + drop.y * hit.fraction + body:GetCollisionMargin()
+		end
+	end
+
+	self:JumpBy(offset)
+end
+
 local CARRY = Vec3()
 local HEAD_SLIDE_SPEED = 3
 

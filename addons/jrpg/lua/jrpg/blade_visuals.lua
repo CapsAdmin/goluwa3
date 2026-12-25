@@ -39,6 +39,7 @@ local WATER_STEP = 0.25
 local DASH_TRAVEL = 0.15
 local DASH_TRAVEL_LEAST = 0.03
 local DASH_WAIT = 0.1
+local JUMP_FRAMES = 2
 local UP = Vec3(0, 1, 0)
 local DOWN = Vec3(0, -1, 0)
 -- how hard the element on a blade burns
@@ -71,6 +72,8 @@ function BladeVisuals.New(script)
 			glow = EnergyGlow.New(script.Owner.prefab),
 			phase = 0,
 			next_effect = 1,
+			jumps = 0,
+			jumping = 0,
 		},
 		BladeVisuals
 	)
@@ -165,6 +168,26 @@ local function get_travel(from, to, least)
 	if x * x + z * z < least * least then return end
 
 	return Vec3(x, 0, z)
+end
+
+-- a jump is not a way it goes. What is drawn gets there a frame later, or after a hitstop
+function BladeVisuals:UpdateJump(pose)
+	if not pose then return end
+
+	local jumps = pose:GetJumps()
+
+	if jumps ~= self.jumps then
+		self.jumps = jumps
+		self.jumping = JUMP_FRAMES
+	end
+
+	if self.jumping == 0 then return end
+
+	if not pose:IsFrozen() then self.jumping = self.jumping - 1 end
+
+	self.last_center:Set(self.center.x, self.center.y, self.center.z)
+
+	if self.dash then self.dash.From = self.center:Copy() end
 end
 
 -- a dash is drawn along the way it goes, which is known as soon as the holder is on its way
@@ -433,6 +456,7 @@ function BladeVisuals:Update(dt, holder, name, phase, rewinding)
 		local center = actors.GetCenter(holder)
 		self.last_center:Set(self.center.x, self.center.y, self.center.z)
 		self.center:Set(center.x, center.y, center.z)
+		self:UpdateJump(holder.character_pose)
 		local move = name and movesets.GetMove(name)
 		swing = move and not rewinding and movesets.IsSwinging(move, phase) or nil
 	end

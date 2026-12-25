@@ -309,6 +309,20 @@ function META:SetFocusOn(entity, point)
 	self:SetFocusPoint(point:Copy())
 end
 
+-- goes up every time a move jumps to somewhere else, for what follows the way it goes. The phase is that of the key
+function META:CountJump(phase)
+	self.jumps = (self.jumps or 0) + 1
+	self.jump_phase = phase
+end
+
+function META:GetJumpPhase()
+	return self.jump_phase
+end
+
+function META:GetJumps()
+	return self.jumps or 0
+end
+
 function META:GetFacingPoint()
 	local focus = self.Focus
 

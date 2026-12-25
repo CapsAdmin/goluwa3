@@ -46,12 +46,26 @@ function META:SetPhase(f, dt)
 	local _, height = movesets.SampleMotion(move, f, self.Frame, self.Frame.point, motion)
 	height = move.Vertical and math.max(height, 0) or 0
 	self.Puppet.Position:Set(motion.x, self.Ground + height, motion.z)
+	local jump = movesets.GetJump(move, self.Phase or 0, f)
+
+	if jump then
+		local grabber = self.Grabber
+		grabber.character_movement:JumpBy(self.Puppet.Position - grabber.rigid_body:GetOriginPosition())
+		grabber.character_pose:CountJump(jump)
+	end
+
+	self.Phase = f
 	local airborne = height > AIRBORNE_HEIGHT
 	local pose = self.Grabber.character_pose
 	velocity:Set(0, 0, 0)
 
 	if dt or airborne then
 		local from, to = math.max(f - SPAN, 0), math.min(f + SPAN, 1)
+		-- a jump is no speed
+		from = movesets.GetJump(move, from, f) or from
+
+		if movesets.GetJump(move, f, to) then to = f end
+
 		local _, from_height = movesets.SampleMotion(move, from, self.Frame, self.Frame.point, before)
 		local _, to_height = movesets.SampleMotion(move, to, self.Frame, self.Frame.point, after)
 		local seconds = (to - from) * move.Duration

@@ -436,7 +436,7 @@ local function update_pool(pool, attacker, dt)
 					local copy = freeze(pool, attacker)
 
 					if copy then
-						ghost = {Copy = copy, From = from}
+						ghost = {Copy = copy, From = from, Jumps = pose:GetJumps()}
 						pool.Ghosts[i] = ghost
 					end
 				end
@@ -451,10 +451,18 @@ local function update_pool(pool, attacker, dt)
 				if progress < (ghost.Progress or 0) then
 					hide(ghost.Copy)
 					add_place(ghost.Copy, ghost.Copy.Position)
+					ghost.Jumps = pose:GetJumps()
 				end
 
 				ghost.Progress = progress
-				show(ghost.Copy, entry, ghost.Progress, pool.Color, attacker)
+				-- its trail ends where the attacker jumped away
+				show(
+					ghost.Copy,
+					entry,
+					ghost.Progress,
+					pool.Color,
+					ghost.Jumps == pose:GetJumps() and attacker or nil
+				)
 			end
 		end
 

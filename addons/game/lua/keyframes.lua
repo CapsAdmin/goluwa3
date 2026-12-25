@@ -289,27 +289,94 @@ do
 	-- seconds, a range can have its own as Turn
 	keyframes.PassTurn = 0.2
 	local PASS_SIDE = 0.4
+	-- metres
+	local PASS_NEAR = 0.7
+	-- how long before a range a jump may be to belong to it, in phases
+	local JUMP_LEAD = 0.03
+
+	local function get_jump(def, from, to)
+		local found
+
+		for _, key in ipairs(def.MotionKeys or {}) do
+			if key.ease == "snap" and key[1] > from and key[1] <= to then found = key[1] end
+		end
+
+		return found
+	end
+
+	-- whether it has not gone through the victim yet since that jump
+	local function is_coming(inst, jump)
+		local keys = inst.def.MotionKeys
+		local from = animations.SampleKeys(keys, jump, sample, 4)[2]
+		return from * animations.SampleKeys(keys, inst.phase, sample, 4)[2] > 0
+	end
+
+	-- the last jump it made. The body jumps later than the phase says when frames are slow, so whoever moves it tells.
+	-- Others only have the phase
+	local function update_jump(inst, pose, yaw, distance)
+		local runner = pose.Owner.move_runner
+		local held = inst.pass_yaws
+		local scrubbed = pose.scrub ~= nil
+
+		if not scrubbed and not (runner and runner:IsPlaying()) then
+			inst.jump = get_jump(inst.def, 0, inst.phase) or 0
+
+			if inst.jump > 0 and distance > PASS_NEAR and is_coming(inst, inst.jump) then
+				held.jump = yaw
+			end
+
+			return
+		end
+
+		local jumps = pose:GetJumps()
+		local jumped = inst.jumps ~= nil and jumps ~= inst.jumps
+		inst.jumps = jumps
+
+		if jumped then
+			inst.jump = pose:GetJumpPhase()
+		elseif not inst.jump or inst.phase < inst.jump then
+			-- began, or scrubbed back
+			inst.jump = scrubbed and get_jump(inst.def, 0, inst.phase) or 0
+			jumped = inst.jump > 0
+		end
+
+		if jumped then
+			-- the playhead may have been put past the victim
+			held.jump = scrubbed and not is_coming(inst, inst.jump) and yaw + math.pi or yaw
+		end
+	end
 
 	-- what passes through its victim would spin around as it is inside of it, so it keeps the way it came in with, and
 	-- turns back to the victim behind it afterwards
-	local function pass(inst, yaw)
-		local held = inst.pass_yaws or {}
-		inst.pass_yaws = held
+	local function pass(inst, pose, yaw, distance)
+		inst.pass_yaws = inst.pass_yaws or {}
+		local held = inst.pass_yaws
+		local to_victim = yaw
+		update_jump(inst, pose, yaw, distance)
 
 		for i, range in ipairs(inst.def.Through) do
-			if inst.phase < range[1] then
-				held[i] = yaw
+			local jump = get_jump(inst.def, range[1] - JUMP_LEAD, range[2])
 
-				break
+			-- it did not jump to where this one starts yet
+			if jump and jump > inst.jump then break end
+
+			if jump and jump == inst.jump then
+				held[i] = held.jump
+			elseif inst.phase < range[1] then
+				held[i] = yaw
 			end
 
-			if held[i] then
+			if inst.phase < range[1] then break end
+
+			-- after a jump it faces the victim right away
+			if held[i] and inst.jump <= range[2] then
 				if range.Turn == false then
 					yaw = held[i]
 				else
 					local time = type(range.Turn) == "number" and range.Turn or keyframes.PassTurn
 					local t = math.clamp((inst.phase - range[2]) * inst.def.Duration / time, 0, 1)
-					local delta = math.normalizeangle(yaw - held[i])
+					-- the range before it may never have turned back
+					local delta = math.normalizeangle(to_victim - held[i])
 
 					-- straight through is half a turn, which has to go the same way every frame
 					if delta < -math.pi + PASS_SIDE then delta = delta + math.tau end
@@ -338,7 +405,9 @@ do
 
 		local yaw = math.atan2(-dx, -dz)
 
-		if inst.def.Through and inst.def.Through[1] then yaw = pass(inst, yaw) end
+		if inst.def.Through and inst.def.Through[1] then
+			yaw = pass(inst, pose, yaw, math.sqrt(dx * dx + dz * dz))
+		end
 
 		local delta = math.normalizeangle(yaw - math.atan2(-forward.x, -forward.z))
 		turn:Identity():RotateYaw(delta * blend)

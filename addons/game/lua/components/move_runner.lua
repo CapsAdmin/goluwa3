@@ -47,6 +47,7 @@ function META:Begin(move, duration, listener, authority, target)
 	self.flinching = pose:IsPlaying("flinch")
 	self.drive_speed = 0
 	self.drive_x, self.drive_z = 0, 0
+	self.driven_phase = 0
 	self.rewind_time = nil
 	self.rewind_origin = owner_origin(self.Owner)
 	local frame = movesets.NewFrame(self.Owner, move, self.frame, target)
@@ -174,6 +175,15 @@ end
 do
 	local function drive(self, f, dt)
 		local move, frame, owner = self.move, self.frame, self.Owner
+		local jump = movesets.GetJump(move, self.driven_phase, f)
+		self.driven_phase = f
+
+		if jump and owner.character_movement.Blink then
+			movesets.SampleMotion(move, jump, frame, self.anchor, self.drive)
+			owner.character_movement:Blink(self.drive.x, self.drive.z)
+			owner.character_pose:CountJump(jump)
+		end
+
 		local _, height = movesets.SampleMotion(move, f, frame, self.anchor, self.drive)
 		local body = owner.rigid_body
 
