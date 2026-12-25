@@ -33,18 +33,18 @@ local BODY = {
 
 local function get_flip(inst, pose)
 	if pose.airborne or not inst.flip then
-		inst.flip = math.clamp(pose.vertical_speed / FLIP_SPEED, -1, 1)
+		inst.flip = math.clamp(pose.air_up / FLIP_SPEED, -1, 1)
 	end
 
 	return inst.flip
 end
 
 local function tilt_pitch(inst, pose)
-	return -math.clamp(pose.forward_speed / REFERENCE_SPEED, -MAX_RATIO, MAX_RATIO) * TILT * get_flip(inst, pose)
+	return -math.clamp(pose.air_forward / REFERENCE_SPEED, -MAX_RATIO, MAX_RATIO) * TILT * get_flip(inst, pose)
 end
 
 local function tilt_roll(inst, pose)
-	return -math.clamp(pose.right_speed / REFERENCE_SPEED, -MAX_RATIO, MAX_RATIO) * TILT * get_flip(inst, pose)
+	return -math.clamp(pose.air_right / REFERENCE_SPEED, -MAX_RATIO, MAX_RATIO) * TILT * get_flip(inst, pose)
 end
 
 -- how far down the legs give, over the time the landing takes

@@ -1,5 +1,7 @@
 local event = import("goluwa/event.lua")
 local pvars = import("goluwa/cli/pvars.lua")
+local Vec3 = import("goluwa/structs/vec3.lua")
+local UP = Vec3(0, 1, 0)
 local WALL_NORMAL_MAX_Y = 0.7
 local WALL_BOUNCE_SPEED = 1.1
 -- how fast a character has to go into a wall to bounce off it, slower it slides along
@@ -8,6 +10,9 @@ local WALL_MIN_SPEED = 1.5
 local WALL_CONTACT = 0.02
 -- a jump pressed this long before the wall still counts
 local WALL_JUMP_MEMORY = 0.15
+-- how far ahead the surface that the feet turn to is looked for
+local LAND_TIME = 0.3
+local LAND_STEPS = 3
 local DOWN_LOOK_PITCH = math.rad(89)
 local DOWN_LOOK_MIN = 0.3
 local DOWN_LOOK_SPEED_GAIN = 0.3
@@ -36,10 +41,41 @@ local function get_gravity(movement, vertical_speed)
 		)
 end
 
-local function bounce(move, velocity, hit)
+-- the normal of what the character comes down on next, nil when that is too far ahead to tell
+local function find_footing(movement, move, bouncing)
+	local position = move.position:Copy()
+	local velocity = move.velocity:Copy()
+	local dt = LAND_TIME / LAND_STEPS
+
+	for _ = 1, LAND_STEPS do
+		local gravity = get_gravity(movement, velocity.y)
+		local travel = velocity * dt
+		travel.y = travel.y - 0.5 * gravity * dt * dt
+		local length = travel:GetLength()
+
+		if length < 1e-4 then return end
+
+		local hit = movement:SweepHull(travel / length, length, position)
+
+		if hit then
+			return bouncing and is_bounce(movement, hit, velocity) and hit.normal or UP
+		end
+
+		position = position + travel
+		velocity.y = velocity.y - gravity * dt
+	end
+end
+
+local function bounce(entity, move, velocity, hit)
 	local normal = hit.normal
 	local into_wall = normal:Dot(velocity)
 	move.velocity:CopyFrom((velocity - normal * (2 * into_wall)) * WALL_BOUNCE_SPEED)
+	local pose = entity.character_pose
+
+	if pose then
+		pose:SetFooting(normal:Copy())
+		pose:Bounce(normal, hit.position, velocity)
+	end
 end
 
 -- a wall that is reached within the tick is first moved up to and left in the next one, so where the character turns
@@ -51,7 +87,7 @@ local function update_wall(entity, player, move)
 
 	if arrival then
 		player.arrival = nil
-		bounce(move, arrival.velocity, arrival.hit)
+		bounce(entity, move, arrival.velocity, arrival.hit)
 		return true
 	end
 
@@ -73,7 +109,7 @@ local function update_wall(entity, player, move)
 	local travel = reach * hit.fraction - contact / math.max(-hit.normal:Dot(direction), 0.1)
 
 	if travel <= contact then
-		bounce(move, velocity:Copy(), hit)
+		bounce(entity, move, velocity:Copy(), hit)
 		return true
 	end
 
@@ -121,12 +157,27 @@ event.AddListener("PlayerMove", "bhop", function(entity, move)
 		player.jump_time = WALL_JUMP_MEMORY
 	end
 
+	local pose = entity.character_pose
+
 	if move.grounded then
 		player.arrival = nil
 		player.jump_time = 0
+
+		if pose then pose:SetFooting(UP) end
+
 		return
 	end
 
-	update_wall(entity, player, move)
+	local turned = update_wall(entity, player, move)
 	player.jump_time = math.max(player.jump_time - move.dt, 0)
+
+	if turned or not pose then return end
+
+	local bouncing = move.jump_down or player.jump_time > 0
+
+	if bouncing or pose:GetFooting().y < 1 then
+		local footing = find_footing(entity.character_movement, move, bouncing)
+
+		if footing then pose:SetFooting(footing:Copy()) end
+	end
 end)

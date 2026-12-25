@@ -2,9 +2,11 @@ local event = import("goluwa/event.lua")
 local snow_press = import("goluwa/render3d/weather/snow_press.lua")
 local FOOT_HALF_LENGTH = 0.14
 local FOOT_HALF_WIDTH = 0.055
+local MIN_NORMAL_Y = 0.5
 
 event.AddListener("Impact", "snow_footprints", function(info)
-	if info.Kind ~= "foot" then return end
+	-- snow lies on what is under the feet, not on a wall they jump off
+	if info.Kind ~= "foot" or info.Normal.y < MIN_NORMAL_Y then return end
 
 	local transform = info.Entity.transform
 	local forward = transform:GetRotation():GetForward()

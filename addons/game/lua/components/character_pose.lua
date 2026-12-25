@@ -9,6 +9,7 @@ local animations = import("lua/animations/definitions.lua")
 local guard_pose = import("lua/guard_pose.lua")
 local character_scale = import("lua/character_scale.lua")
 local impacts = import("lua/impacts.lua")
+local footing_pose = import("lua/footing_pose.lua")
 -- metres that sliding feet go between two impacts, and how far ahead of the body they brake
 local SKID_SPACING = 0.18
 local SKID_LEAD = 0.35
@@ -40,6 +41,11 @@ META.Network = {
 	LeanForward = {"number", 1 / 60, "sequenced", true},
 	Distance = {"number", 1 / 60, "sequenced", true},
 	Seat = {"entity", 0.1, "reliable", to_owner = true},
+	Footing = {"vec3", 0.05, "reliable"},
+	BounceNormal = {"vec3", 0.05, "reliable"},
+	BouncePosition = {"vec3", 0.05, "reliable"},
+	BounceVelocity = {"vec3", 0.05, "reliable"},
+	Bounces = {"number", 0.05, "reliable"},
 }
 META:IsSet("Crouching", false)
 META:IsSet("Holding", false)
@@ -68,12 +74,19 @@ META:GetSet("LeanSide", 0)
 META:GetSet("LeanForward", 0)
 META:GetSet("Distance", 0)
 META:GetSet("Seat", NULL)
+-- the normal of the surface the character lands on next, see lua/footing_pose.lua
+META:GetSet("Footing", Vec3(0, 1, 0))
+META:GetSet("BounceNormal", Vec3(0, 1, 0))
+META:GetSet("BouncePosition", Vec3())
+META:GetSet("BounceVelocity", Vec3())
+META:GetSet("Bounces", 0)
 local AIR_SPEED = 0.8
 local TAKEOFF_SPEED = 2
 local READY_MIN = 2
 local READY_MAX = 3
 local LAND_SOFT_SPEED = 2
 local LAND_HARD_SPEED = 11.5
+local UP = Vec3(0, 1, 0)
 
 local function find_instance(anims, def)
 	for i = 1, #anims do
@@ -108,6 +121,12 @@ function META:Initialize()
 	self.forward_speed = 0
 	self.right_speed = 0
 	self.vertical_speed = 0
+	-- the speeds as the body has them when it is turned to what it lands on
+	self.air_forward = 0
+	self.air_right = 0
+	self.air_up = 0
+	self.footing = footing_pose.New()
+	self.seen_bounces = self.Bounces
 	self.grounded = false
 	self.seen_shots = self.Shots
 	self.seen_actions = self.Actions
@@ -454,6 +473,56 @@ function META:EnableState(name, arg, weight)
 	inst.arg = arg
 end
 
+local function get_land_strength(speed)
+	return math.clamp((speed - LAND_SOFT_SPEED) / (LAND_HARD_SPEED - LAND_SOFT_SPEED), 0, 1)
+end
+
+-- the character jumped off a wall it hit at position with that velocity
+function META:Bounce(normal, position, velocity)
+	self:SetBounceNormal(normal:Copy())
+	self:SetBouncePosition(position:Copy())
+	self:SetBounceVelocity(velocity:Copy())
+	self:SetBounces(self.Bounces + 1)
+end
+
+-- what landing on the ground and jumping off it again looks like
+function META:PlayBounce()
+	local normal, velocity = self.BounceNormal, self.BounceVelocity
+	local speed = -normal:Dot(velocity)
+	local strength = get_land_strength(speed / character_scale.Get(self.Owner))
+
+	if strength > 0 then
+		self:Trigger("land", strength)
+		local land = find_instance(self.anims, animations.Get("land"))
+		land.time = 0
+		land.strength = strength
+	end
+
+	self:Trigger("takeoff", 1)
+	local air = find_instance(self.anims, animations.Get("air"))
+
+	if air then air.time = 0 end
+
+	self.fall_speed = 0
+	impacts.FireBounce(self.Owner, self.BouncePosition, normal, speed, velocity)
+end
+
+function META:UpdateFooting(dt, movement)
+	local health = self.Owner.health
+
+	if self.swimming or self:GetSeatComponent() or health and health:IsDead() then
+		footing_pose.Reset(self.footing)
+		return
+	end
+
+	-- nothing looks for a footing outside of walking
+	if movement and movement.mode ~= "walk" and self.Footing.y < 1 then
+		self:SetFooting(UP:Copy())
+	end
+
+	footing_pose.Update(self.footing, self.grounded and UP or self.Footing, dt)
+end
+
 function META:UpdateAirborne(velocity)
 	if self.swimming then
 		self.airborne = false
@@ -474,7 +543,7 @@ function META:UpdateAirborne(velocity)
 	if air then
 		self.fall_speed = math.min(self.fall_speed, self.vertical_speed)
 	elseif self.airborne then
-		local strength = math.clamp((-self.fall_speed - LAND_SOFT_SPEED) / (LAND_HARD_SPEED - LAND_SOFT_SPEED), 0, 1)
+		local strength = get_land_strength(-self.fall_speed)
 
 		if strength > 0 then
 			self:Trigger("land", strength)
@@ -598,6 +667,11 @@ function META:UpdateAnimations(dt)
 		if not self:AdoptPredictedAction(self.Action) then
 			self:StartAction(self.Action, self.ActionDuration, self.ActionPart, self.ActionStrength)
 		end
+	end
+
+	if self.Bounces ~= self.seen_bounces then
+		self.seen_bounces = self.Bounces
+		self:PlayBounce()
 	end
 
 	for _, trigger in ipairs(animations.Triggers) do
@@ -895,26 +969,33 @@ function META:OnUpdate(dt)
 	end
 
 	self:UpdateAnimations(dt)
+	self:UpdateFooting(dt, movement)
 	local anims = self.anims
-	local applied = false
+	local footing = self.footing
+	local applied = footing.tilted
 
 	for i = 1, #anims do
-		local body = anims[i].def.Body
+		if anims[i].def.Body then applied = true end
+	end
 
-		if body then
-			if not applied then
-				applied = true
-				local position, rotation = transform:GetRenderPositionRotation()
+	if applied then
+		local position, rotation = transform:GetRenderPositionRotation()
 
-				if not position then
-					position, rotation = transform:GetPosition(), transform:GetRotation()
-				end
+		if not position then
+			position, rotation = transform:GetPosition(), transform:GetRotation()
+		end
 
-				body_position:Set(position.x, position.y, position.z)
-				body_rotation:Set(rotation.x, rotation.y, rotation.z, rotation.w)
-			end
+		body_position:Set(position.x, position.y, position.z)
+		body_rotation:Set(rotation.x, rotation.y, rotation.z, rotation.w)
 
-			body(anims[i], self, body_position, body_rotation)
+		for i = 1, #anims do
+			local body = anims[i].def.Body
+
+			if body then body(anims[i], self, body_position, body_rotation) end
+		end
+
+		if footing.tilted then
+			footing_pose.ApplyBody(footing, self, body_position, body_rotation)
 		end
 	end
 
@@ -970,6 +1051,13 @@ function META:OnUpdate(dt)
 	self.forward_speed = velocity:Dot(entity_rotation:GetForward()) / scale
 	self.right_speed = velocity:Dot(entity_rotation:GetRight()) / scale
 	self.vertical_speed = velocity.y / scale
+	self.air_forward, self.air_right, self.air_up = self.forward_speed, self.right_speed, self.vertical_speed
+
+	if footing.tilted then
+		local forward, right, up = footing_pose.GetSpeeds(footing, entity_rotation, velocity)
+		self.air_forward, self.air_right, self.air_up = forward / scale, right / scale, up / scale
+	end
+
 	local seat = self:GetSeatComponent()
 	self.grounded = seat ~= nil or
 		preview_motion ~= nil or
@@ -1066,6 +1154,10 @@ function META:OnUpdate(dt)
 		self.pitch:Identity():RotateYaw(
 			math.clamp(math.atan2(-forward.x, -forward.z), -SEAT_LOOK_YAW, SEAT_LOOK_YAW) + self.sway_yaw
 		):RotatePitch(math.asin(math.clamp(forward.y, -1, 1)) + self.sway_pitch)
+	elseif footing.tilted then
+		self.dead_pitch = nil
+		local pitch, yaw = footing_pose.GetLook(footing, entity_rotation, rotation)
+		self.pitch:Identity():RotateYaw(yaw + self.sway_yaw):RotatePitch(pitch + self.sway_pitch)
 	else
 		self.dead_pitch = nil
 		self.pitch:Identity():RotatePitch(math.asin(math.clamp(rotation:GetForward().y, -1, 1)) + self.sway_pitch):RotateYaw(self.sway_yaw)

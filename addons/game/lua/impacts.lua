@@ -92,7 +92,7 @@ function impacts.FireFootstep(character, part, hit, speed)
 end
 
 do
-	local UP, DOWN = Vec3(0, 1, 0), Vec3(0, -1, 0)
+	local UP = Vec3(0, 1, 0)
 	local LIFT = 0.3
 	local REACH = 1
 	local TRACE_OPTIONS = {IgnoreRigidBodies = false, IgnoreKinematicBodies = false}
@@ -102,8 +102,36 @@ do
 	end
 
 	-- answers when the physics thread is not busy, so an impact can be a frame or two late instead of making the frame wait
-	local function trace_ground(character, position, callback)
-		physics.RayCastThen(callback, position + UP * LIFT, DOWN, REACH, character, is_ground, TRACE_OPTIONS)
+	local function trace_ground(character, position, callback, normal, filter)
+		normal = normal or UP
+		physics.RayCastThen(
+			callback,
+			position + normal * LIFT,
+			normal * -1,
+			REACH,
+			character,
+			filter or is_ground,
+			TRACE_OPTIONS
+		)
+	end
+
+	local function fire_ground(kind, character, hit, speed, velocity)
+		local mass = character.rigid_body:GetMass()
+		event.Call(
+			"Impact",
+			{
+				Kind = kind,
+				Strength = impacts.GetStrength(mass, speed),
+				Entity = character,
+				Other = hit.entity,
+				Surface = impacts.GetSurface(hit),
+				Position = hit.position,
+				Normal = hit.normal,
+				Force = velocity,
+				Speed = speed,
+				Mass = mass,
+			}
+		)
 	end
 
 	-- a character on its feet that comes down at speed, or whose feet slide along at velocity
@@ -113,23 +141,34 @@ do
 				return
 			end
 
-			local mass = character.rigid_body:GetMass()
-			event.Call(
-				"Impact",
-				{
-					Kind = kind,
-					Strength = impacts.GetStrength(mass, speed),
-					Entity = character,
-					Other = hit.entity,
-					Surface = impacts.GetSurface(hit),
-					Position = hit.position,
-					Normal = hit.normal,
-					Force = velocity,
-					Speed = speed,
-					Mass = mass,
-				}
-			)
+			fire_ground(kind, character, hit, speed, velocity)
 		end)
+	end
+
+	-- a character that lands on a wall, or on somebody else, with both feet and jumps off it
+	function impacts.FireBounce(character, position, normal, speed, velocity)
+		if not character.rigid_body then return end
+
+		local function is_surface(entity)
+			local part = entity.ragdoll_part
+			return not (part and part.Character == character)
+		end
+
+		trace_ground(
+			character,
+			position,
+			function(hit)
+				if not hit or not hit.entity:IsValid() or not character:IsValid() then
+					return
+				end
+
+				fire_ground("land", character, hit, speed, velocity)
+				impacts.FireFootstep(character, "foot_r", hit, speed)
+				impacts.FireFootstep(character, "foot_l", hit, speed)
+			end,
+			normal,
+			is_surface
+		)
 	end
 
 	-- a blow of a character that breaks the ground at position, seen by whoever calls it

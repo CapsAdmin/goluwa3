@@ -835,12 +835,13 @@ function META:TryStepUp(direction, distance)
 	return false
 end
 
-function META:SweepHull(direction, length)
+-- from where the body is, or from the position of its center that is given
+function META:SweepHull(direction, length, position)
 	local body = self.Owner.rigid_body
 	STEP_OPTIONS.Rotation = body:GetRotation()
 	return body:GetPhysics().SweepCollider(
 		body:GetColliders()[1],
-		body:GetPosition(),
+		position or body:GetPosition(),
 		direction * length,
 		self.Owner,
 		ignore_ragdoll_parts,

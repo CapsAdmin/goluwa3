@@ -300,15 +300,15 @@ T.Test("the air state keeps its tilt after landing", function()
 	local entry = animations.Get("air").BoneKeys[1]
 	local inst = animations.NewInstance("air", 1)
 	local falling = {
-		forward_speed = 5,
-		right_speed = 0,
-		vertical_speed = -5,
+		air_forward = 5,
+		air_right = 0,
+		air_up = -5,
 		airborne = true,
 		seed = 0,
 	}
 	local tilt = entry.Pitch(inst, falling)
 	T(tilt > 0)["=="](true)
-	falling.vertical_speed = 0
+	falling.air_up = 0
 	falling.airborne = false
 	T(entry.Pitch(inst, falling))["=="](tilt)
 end)
@@ -320,9 +320,9 @@ T.Test("the air state tilts the body with the ground speeds while rising and the
 
 	local function pose(forward, right, vertical)
 		return {
-			forward_speed = forward,
-			right_speed = right,
-			vertical_speed = vertical,
+			air_forward = forward,
+			air_right = right,
+			air_up = vertical,
 			airborne = true,
 			seed = 0,
 		}
