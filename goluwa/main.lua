@@ -253,6 +253,7 @@ local function run_game(startup_command)
 		startup.End("render3d.Initialize")
 		import("goluwa/render3d/core/shot.lua")
 		import("goluwa/render3d/core/startup_ready.lua")
+		import("goluwa/render3d/core/play_collector.lua")
 	end
 
 	if PHYSICS then

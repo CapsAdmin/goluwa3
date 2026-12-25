@@ -97,3 +97,12 @@ event.AddListener("Update", "startup_ready", function(dt)
 		end
 	end
 end)
+
+local startup_ready = {}
+
+-- until what the load left behind is collected too
+function startup_ready.IsLoadingScene()
+	return normal_gc_pause ~= nil or scene_loading.IsLoading() or scene.IsSpawning()
+end
+
+return startup_ready
