@@ -1617,7 +1617,7 @@ end
 -- bone's name; nothing for a model with more (LoadSkeleton has those). Such a model is not skinned, but its bone
 -- still has its own axes
 function mdl_decoder.GetSingleBone(path)
-	return get_single_bone(path)
+	return get_single_bone((path:gsub("%.mdl$", "")))
 end
 
 function mdl_decoder.Gather(path, full_path)

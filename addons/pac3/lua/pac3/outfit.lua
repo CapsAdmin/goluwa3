@@ -498,9 +498,9 @@ pac_outfit.AddMaterial = import("lua/pac3/material.lua").Add
 -- the expression (or the input alone), and the part's own value, which an expression can leave in place
 local PROXY_KINDS = {
 	Angles = "angles",
-	AngleOffset = "angles",
+	AngleOffset = "angle_offset",
 	Position = "position",
-	PositionOffset = "position",
+	PositionOffset = "position_offset",
 	Size = "size",
 	Scale = "scale",
 	Color = "color",
@@ -664,7 +664,7 @@ local function get_proxies(node, variables)
 					end
 
 					local base = node.self[variable]
-					local angles = PROXY_KINDS[variable] == "angles"
+					local angles = variable == "Angles" or variable == "AngleOffset"
 					list.insert(
 						out,
 						{
@@ -737,6 +737,9 @@ end
 -- pac3 sizes a model, or the player, and leaves what is on its bones where the bone is drawn and as large as it
 -- was made. The node takes the size back, so that it still follows whatever sizes the wearer as a whole
 local function keep_size(state, transform, model_guid)
+	-- a model that has its size to itself has nothing to take back
+	if state.unpassed[model_guid] then return end
+
 	local scale = state.node_scales[model_guid]
 
 	if model_guid == state.wearer then
@@ -1191,38 +1194,36 @@ local function get_model_animation(sub, values)
 	return animator, scripted
 end
 
--- what a model part has under its node: an offset node, a scale node and the model itself, as it needs them
+local function has_bone_merge(node)
+	for _, child in ipairs(node.children or {}) do
+		-- only a model part is asked: the report takes a part that is asked for more for one that converts
+		if
+			child.self.ClassName == "model" and
+			child.self.BoneMerge or
+			has_bone_merge(child)
+		then
+			return true
+		end
+	end
+
+	return false
+end
+
+-- the model of a model part: on the part's node where it can be, on a node of its own under it where not
 local function add_model(state, child, node, model_guid)
 	local part = child.self
 	local guid, name, record, values = node.guid, node.name, node.record, node.values
-	local proxied, offset_proxies = node.proxied, node.offset_proxies
+	local proxied = node.proxied
 	-- the part's node holds the model on a child: lists show the node as a model
 	record.properties.Kind = "model"
-	-- children of a model part are placed from where its model is drawn: past the offsets, before the scale
-	local frame = guid
 
-	if
-		offset_proxies or
-		not (
-			is_zero(part.PositionOffset) and
-			is_zero(part.AngleOffset)
-		)
-	then
-		frame = guid .. "_offset"
-		list.insert(
-			state.records,
-			{
-				guid = frame,
-				parent = guid,
-				properties = {Name = name .. " offset"},
-				components = {
-					transform = {Position = position(part.PositionOffset), Rotation = rotation(part.AngleOffset)},
-					script = offset_proxies and
-						{Source = PART_SCRIPT, Values = {Proxies = offset_proxies}} or
-						nil,
-				},
-			}
-		)
+	-- the model and the children of a model part are placed from past its offsets, before its scale
+	if not is_zero(part.PositionOffset) then
+		record.components.transform.PositionOffset = position(part.PositionOffset)
+	end
+
+	if not is_zero(part.AngleOffset) then
+		record.components.transform.RotationOffset = rotation(part.AngleOffset)
 	end
 
 	local model_path, moved_item = find_model(state, part)
@@ -1301,10 +1302,31 @@ local function add_model(state, child, node, model_guid)
 			holder_rotation, holder_position = ITEM_BONE_ROTATION, Vec3()
 		end
 
+		-- a bone merged model takes the bones of the model it is on: it sits where that model does,
+		-- whatever the part's own place and size
+		local merged = part.BoneMerge and model_guid
+		local transform = record.components.transform
+		-- the model has its own node when it is placed apart from what is under the part (an obj is turned,
+		-- an item that moved stands elsewhere), when what is on the part's node would size or turn it anew
+		-- (look_at, aim_point, the wearer's size), when a proxy hides the model and not the parts under it,
+		-- and when a merged model under it takes its size from it
+		local own_node = merged or
+			is_obj or
+			moved_item and
+			bone_rotation or
+			record.components.look_at or
+			record.components.aim_point or
+			transform.Scale or
+			proxied.alpha and
+			child.children and
+			child.children[1] or
+			has_bone_merge(child)
+		model = own_node and guid .. "_model" or guid
 		-- its bone parts size the bones of this model
-		state.bone_scales[guid .. "_model"] = bone_scales or {}
-		state.model_paths[guid .. "_model"] = model_path:lower()
-		state.node_scales[guid .. "_model"] = not (part.BoneMerge and model_guid) and scale or nil
+		state.bone_scales[model] = bone_scales or {}
+		state.model_paths[model] = model_path:lower()
+		state.node_scales[model] = not merged and scale or nil
+		state.unpassed[model] = not own_node or nil
 		local planes = {}
 		local animator
 
@@ -1361,10 +1383,6 @@ local function add_model(state, child, node, model_guid)
 		}
 		local material = set_material(state, child, visual)
 		set_tint(part, material, visual)
-		model = guid .. "_model"
-		-- a bone merged model takes the bones of the model it is on: it sits where that model does,
-		-- whatever the part's own place and size
-		local merged = part.BoneMerge and model_guid
 
 		-- its size sizes what is skinned to each of its bones, where the bone is. An outfit wears a
 		-- whole character as a suit this way: the model made tiny, and bone parts under it that make
@@ -1375,14 +1393,23 @@ local function add_model(state, child, node, model_guid)
 			end
 		end
 
-		local holder = frame
-		local transform = {Scale = scale, Rotation = turn}
+		local placed = {Scale = scale, Rotation = turn}
+
+		if bone_rotation and not merged then
+			placed.ScaleAlongBone = true
+
+			-- an item that moved is put where the old ones had their bone
+			if moved_item then
+				placed.Rotation = holder_rotation * bone_rotation:GetConjugated()
+				placed.Position = holder_position - placed.Rotation:VecMul(bone_position)
+			end
+		end
 
 		-- a proxy on its Size or Scale sizes the node that has the size, one on its Color, Alpha or
 		-- Brightness sets the tint (script.lua). A model that is sized by its bones is left as it is
 		if (proxied.size or proxied.scale) and not bone_scales and not merged then
 			local raw = part.Scale and vector(part.Scale) or Vec3(1, 1, 1)
-			values.ScaleNode = bone_rotation and guid .. "_scale" or model
+			values.ScaleNode = model
 			values.ScaleObj = is_obj
 			values.ScaleBase = {part.Size or 1, raw.x, raw.y, raw.z}
 		end
@@ -1405,57 +1432,60 @@ local function add_model(state, child, node, model_guid)
 			visual.Tint = visual.Tint or {1, 1, 1, 1}
 		end
 
-		if bone_rotation and not merged then
-			holder = guid .. "_scale"
+		local parts = {
+			visual = visual,
+			animator = animator or
+				{Playing = false, Sequence = pac_outfit.GetFirstSequence(model_path:lower())},
+			bone_pose = {BoneScales = state.bone_scales[model]},
+			-- the bones only the merged model has are as near their parents as the model is small
+			bone_merge = merged and {Reach = math.max(scale.x, scale.y, scale.z)} or nil,
+			-- a merged model is not under its part's node, which hides it with itself
+			-- and so is one a proxy makes see through, which is hidden while it is
+			visibility = merged and
+				(
+					state.off_count > 0 and
+					{Visible = false} or
+					state.event_stack[1] and
+					{}
+				)
+				or
+				proxied.alpha and
+				{} or
+				nil,
+		}
+
+		if own_node then
+			parts.transform = merged and {} or placed
 			list.insert(
 				state.records,
 				{
-					guid = holder,
-					parent = frame,
-					properties = {Name = name .. " scale"},
-					components = {
-						transform = {Position = holder_position, Rotation = holder_rotation, Scale = scale},
-					},
+					guid = model,
+					parent = merged or guid,
+					properties = {Name = name .. " model"},
+					components = parts,
 				}
 			)
-			local back = bone_rotation:GetConjugated()
-			transform = {Rotation = back, Position = back:VecMul(bone_position) * -1}
+		else
+			local sized = proxied.size or proxied.scale
+
+			if sized or not (scale.x == 1 and scale.y == 1 and scale.z == 1) then
+				transform.Scale = scale
+				transform.ScaleChildren = false
+				transform.ScaleAlongBone = placed.ScaleAlongBone
+			end
+
+			-- what hides the part's node stays
+			parts.visibility = record.components.visibility or parts.visibility
+
+			for key, component in pairs(parts) do
+				record.components[key] = component
+			end
 		end
 
-		list.insert(
-			state.records,
-			{
-				guid = model,
-				parent = merged or holder,
-				properties = {Name = name .. " model"},
-				components = {
-					transform = merged and {} or transform,
-					visual = visual,
-					animator = animator or
-						{Playing = false, Sequence = pac_outfit.GetFirstSequence(model_path:lower())},
-					bone_pose = {BoneScales = state.bone_scales[model]},
-					-- the bones only the merged model has are as near their parents as the model is small
-					bone_merge = merged and {Reach = math.max(scale.x, scale.y, scale.z)} or nil,
-					-- a merged model is not under its part's node, which hides it with itself
-					-- and so is one a proxy makes see through, which is hidden while it is
-					visibility = merged and
-						(
-							state.off_count > 0 and
-							{Visible = false} or
-							state.event_stack[1] and
-							{}
-						)
-						or
-						proxied.alpha and
-						{} or
-						nil,
-				},
-			}
-		)
 		state.models[name] = state.models[name] or model
 	end
 
-	add_children(state, child, frame, model)
+	add_children(state, child, guid, model)
 end
 
 local function add_wearer_animation(state, child)
@@ -1655,7 +1685,7 @@ local function add_bone(state, child, model_guid)
 end
 
 -- the node of a part that has one: where the part is, on the bone it names, with the script of what it does over
--- time. Returns {guid, name, record, values = of its script, proxied = what its proxies set, offset_proxies}
+-- time. Returns {guid, name, record, values = of its script, proxied = what its proxies set}
 local function add_node(state, child, frame_guid, model_guid, default_bone)
 	local part = child.self
 	local class = part.ClassName
@@ -1792,9 +1822,8 @@ local function add_node(state, child, frame_guid, model_guid, default_bone)
 		end
 	end
 
-	-- its proxy parts set its angles and position from an expression. Those on its offsets go on the
-	-- offset node
-	local proxies, offset_proxies = get_proxies(
+	-- its proxy parts set its angles and position from an expression
+	local proxies = get_proxies(
 		child,
 		class == "model" and
 			{"Angles", "Position", "Size", "Scale", "Color", "Alpha", "Brightness"} or
@@ -1803,8 +1832,7 @@ local function add_node(state, child, frame_guid, model_guid, default_bone)
 			SOUND_CLASSES[class] and
 			{"Angles", "Position", "Pitch", "Volume"} or
 			{"Angles", "Position"}
-	),
-	nil
+	)
 	-- what the proxies of a model set besides where it is
 	local proxied = {}
 
@@ -1813,7 +1841,15 @@ local function add_node(state, child, frame_guid, model_guid, default_bone)
 	end
 
 	if class == "model" then
-		offset_proxies = get_proxies(child, {"AngleOffset", "PositionOffset"})
+		local offsets = get_proxies(child, {"AngleOffset", "PositionOffset"})
+
+		if offsets then
+			proxies = proxies or {}
+
+			for _, proxy in ipairs(offsets) do
+				list.insert(proxies, proxy)
+			end
+		end
 	end
 
 	if proxies then values.Proxies = proxies end
@@ -1864,7 +1900,6 @@ local function add_node(state, child, frame_guid, model_guid, default_bone)
 		record = record,
 		values = values,
 		proxied = proxied,
-		offset_proxies = offset_proxies,
 	}
 end
 
@@ -1960,7 +1995,7 @@ end
 -- head when they name none; without it they stay at options.Parent. options.ResolveURL(url) returns the path of
 -- a model the outfit has as a web address (see pac_outfit.CreateResolver), the ones it has none for are listed
 -- in the returned Missing and left out:
--- model parts become a pivot node (Position, Angles, Bone), an offset node when it has PositionOffset or AngleOffset,
+-- model parts become a pivot node (Position, Angles, Bone, and PositionOffset and AngleOffset as its offsets),
 -- and a visual node (Scale * Size) with the clip parts below it as ClipPlanes and its animation part on its animator;
 -- trail, light and invisible models are markers.
 -- bone, proxy and event parts are behaviour and left to the caller. A part's pivot is the node prefix .. name, its visual
@@ -2001,6 +2036,8 @@ function pac_outfit.ToRecords(data, options)
 		bone_live = {},
 		owner_size = 1,
 		node_scales = {},
+		-- models whose size is not passed to what is under them
+		unpassed = {},
 	}
 	local root = data
 

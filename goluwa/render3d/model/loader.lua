@@ -55,6 +55,30 @@ function model_loader.FindModelDecoder(path)
 	end
 end
 
+local single_bones = {}
+
+-- the rotation and position of the bone of a model that has only one, as its format's decoder reads them, nil for
+-- any other model. Such a model is not skinned, but its bone still has axes
+function model_loader.GetSingleBone(path)
+	local found = single_bones[path]
+
+	if found == nil then
+		local module = vfs.GetAddonModules("model_decoders")[path:lower():match("%.([^%./]+)$")]
+		local decoder = module and import(module)
+		found = false
+
+		if decoder and decoder.GetSingleBone then
+			local ok, rotation, position = pcall(decoder.GetSingleBone, path)
+
+			if ok and rotation then found = {rotation, position} end
+		end
+
+		single_bones[path] = found
+	end
+
+	if found then return found[1], found[2] end
+end
+
 model_loader.model_cache = {}
 model_loader.model_loads = load_cache.Create(model_loader.model_cache, 0.004)
 local threaded_decoders = {}

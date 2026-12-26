@@ -6,7 +6,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local units = import("goluwa/static_world/units.lua")
 local META = objects.CreateTemplate("pac_transform_proxy")
 META:StartStorable()
-pac_part.DeclareProxies(META, {"angles", "position"})
+pac_part.DeclareProxies(META, {"angles", "position", "angle_offset", "position_offset"})
 META:EndStorable()
 
 function META:Initialize()
@@ -27,6 +27,18 @@ function META:OnLateUpdate(dt)
 		else
 			owner.transform:SetRotation(units.AnglesToEngine(angles[1], angles[2], angles[3]))
 		end
+	end
+
+	local angle_offset, position_offset = values.angle_offset, values.position_offset
+
+	if angle_offset then
+		owner.transform:SetRotationOffset(units.AnglesToEngine(angle_offset[1], angle_offset[2], angle_offset[3]))
+	end
+
+	if position_offset then
+		owner.transform:SetPositionOffset(
+			units.PositionToEngine(Vec3(position_offset[1], position_offset[2], position_offset[3]))
+		)
 	end
 
 	if position then

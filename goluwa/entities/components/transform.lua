@@ -10,11 +10,21 @@ local system = import("goluwa/system.lua")
 local memcmp = import("goluwa/bindings/memory.lua").memcmp
 local spatial = import("goluwa/entities/spatial.lua")
 local physics
+local model_loader
 local MATRIX_SIZE = ffi.sizeof(Matrix44)
 local attachment_matrix = Matrix44()
 local rotation_matrix = Matrix44()
 local scratch_local = Matrix44()
 local scratch_world = Matrix44()
+local scratch_offset = Matrix44()
+local scratch_offset_local = Matrix44()
+local scratch_scaled = Matrix44()
+local scratch_scaled_local = Matrix44()
+local scratch_frame = Matrix44()
+local scratch_frame_world = Matrix44()
+local scratch_scale_matrix = Matrix44()
+local scratch_to_bone = Matrix44()
+local scratch_from_bone = Matrix44()
 local scratch_scale = Vec3()
 local matrix_version = 0
 
@@ -52,6 +62,8 @@ META.Network = {
 	Position = {"vec3", 1 / 60, "sequenced", true},
 	Rotation = {"quat", 1 / 60, "sequenced", true},
 	Scale = {"vec3", 1, "reliable"},
+	PositionOffset = {"vec3", 1, "reliable"},
+	RotationOffset = {"quat", 1, "reliable"},
 }
 
 local function find_ancestor_visual(entity)
@@ -91,6 +103,14 @@ META:GetSet("Position", Vec3(0, 0, 0), {callback = "InvalidateMatrices"})
 META:GetSet("Rotation", Quat(0, 0, 0, 1), {callback = "InvalidateMatrices"})
 META:GetSet("Scale", Vec3(1, 1, 1), {callback = "InvalidateMatrices"})
 META:GetSet("Size", 1, {callback = "InvalidateMatrices"})
+-- moves and turns it from where Position and Rotation put it, in the frame those make: the same as a child
+-- node would, so what is under it follows. Code that writes Position and Rotation leaves these alone
+META:GetSet("PositionOffset", Vec3(0, 0, 0), {callback = "InvalidateMatrices"})
+META:GetSet("RotationOffset", Quat(0, 0, 0, 1), {callback = "InvalidateMatrices"})
+-- off, Scale and Size size this entity only: what is under it is placed as if they were 1
+META:GetSet("ScaleChildren", true, {callback = "InvalidateMatrices", Advanced = true})
+-- Scale is along the axes of the bone of a model that has only one, about that bone, and not along the model's
+META:GetSet("ScaleAlongBone", false, {callback = "InvalidateMatrices", Advanced = true})
 META:GetSet("SkipRebuild", false, {Advanced = true})
 META:GetSet(
 	"Attachment",
@@ -391,6 +411,92 @@ function META:GetRenderPositionRotation()
 	return self.InterpolatedPosition, self.InterpolatedRotation
 end
 
+-- the matrix of PositionOffset and RotationOffset, nil when they move nothing. Shared, use it at once
+function META:GetOffsetMatrix()
+	local position, rotation = self.PositionOffset, self.RotationOffset
+
+	if
+		position.x == 0 and
+		position.y == 0 and
+		position.z == 0 and
+		rotation.x == 0 and
+		rotation.y == 0 and
+		rotation.z == 0
+	then
+		return nil
+	end
+
+	local m = scratch_offset
+	m:Identity()
+	m:SetRotation(rotation)
+	m:SetTranslation(position.x, position.y, position.z)
+	return m
+end
+
+-- the bone ScaleAlongBone scales along: its rotation and position in the model
+function META:GetScaleBone()
+	local owner = self.Owner
+	local model = owner.visual or owner.model
+
+	if not model or model.ModelPath == "" then return nil end
+
+	model_loader = model_loader or import("goluwa/render3d/model/loader.lua")
+	return model_loader.GetSingleBone(model.ModelPath)
+end
+
+-- what Scale and Size do to the entity by itself. Shared, use it at once
+function META:GetScaleMatrix()
+	local scale = update_temp_scale(self)
+	local rotation, position
+
+	if self.ScaleAlongBone then rotation, position = self:GetScaleBone() end
+
+	local m = scratch_scale_matrix
+	m:Identity()
+
+	if not rotation then
+		m:Scale(scale.x, scale.y, scale.z)
+		return m
+	end
+
+	-- into the bone's frame, sized there, and back
+	local into = rotation:GetConjugated()
+	local back = into:VecMul(position) * -1
+	scratch_to_bone:Identity()
+	scratch_to_bone:SetRotation(into)
+	scratch_to_bone:SetTranslation(back.x, back.y, back.z)
+	scratch_from_bone:Identity()
+	scratch_from_bone:SetRotation(rotation)
+	scratch_from_bone:Scale(scale.x, scale.y, scale.z)
+	scratch_from_bone:SetTranslation(position.x, position.y, position.z)
+	return scratch_to_bone:GetMultiplied(scratch_from_bone, m)
+end
+
+-- the local matrix of one with ScaleChildren off or ScaleAlongBone on, where the scale is a step of its own
+local function get_scaled_local_matrix(self, position, rotation)
+	local frame = scratch_frame
+	frame:Identity()
+	frame:SetRotation(rotation)
+	frame:SetTranslation(position.x, position.y, position.z)
+	local offset = self:GetOffsetMatrix()
+	local scale = self:GetScaleMatrix()
+
+	if self.ScaleChildren then
+		local scaled = scale:GetMultiplied(frame, scratch_scaled)
+
+		if offset then return offset:GetMultiplied(scaled, scratch_scaled_local) end
+
+		return scaled
+	end
+
+	if offset then frame = offset:GetMultiplied(frame, scratch_offset_local) end
+
+	if not self.LocalFrameMatrix then self.LocalFrameMatrix = Matrix44() end
+
+	ffi.copy(self.LocalFrameMatrix, frame, MATRIX_SIZE)
+	return scale:GetMultiplied(frame, scratch_scaled_local)
+end
+
 function META:GetLocalMatrix()
 	local frame = system.GetFrameNumber()
 	local dynamic = self:IsFrameDynamic()
@@ -419,14 +525,22 @@ function META:GetLocalMatrix()
 			local interpolated_pos, interpolated_rot = self:GetRenderPositionRotation()
 			local pos = self.OverridePosition or interpolated_pos or self.Position
 			local rot = self.OverrideRotation or interpolated_rot or self.Rotation
-			local temp_scale = update_temp_scale(self)
-			m:SetRotation(rot)
 
-			if temp_scale.x ~= 1 or temp_scale.y ~= 1 or temp_scale.z ~= 1 then
-				m:Scale(temp_scale.x, temp_scale.y, temp_scale.z)
+			if self.ScaleChildren and not self.ScaleAlongBone then
+				local temp_scale = update_temp_scale(self)
+				m:SetRotation(rot)
+
+				if temp_scale.x ~= 1 or temp_scale.y ~= 1 or temp_scale.z ~= 1 then
+					m:Scale(temp_scale.x, temp_scale.y, temp_scale.z)
+				end
+
+				m:SetTranslation(pos.x, pos.y, pos.z)
+				local offset = self:GetOffsetMatrix()
+
+				if offset then m = offset:GetMultiplied(m, scratch_offset_local) end
+			else
+				m = get_scaled_local_matrix(self, pos, rot)
 			end
-
-			m:SetTranslation(pos.x, pos.y, pos.z)
 		end
 	end
 
@@ -518,17 +632,39 @@ end
 local scratch_unscaled = Matrix44()
 local scratch_bone = Matrix44()
 
+-- what a node under space is placed in, and the bone of space it is on if that is still to be applied
+local function get_parent_space(space, owner, bone)
+	-- the primitives of a visual are what is scaled, not something under it
+	if space.ScaleChildren or owner.VisualOwner or owner.visual_primitive then
+		return space:GetWorldMatrix(), bone
+	end
+
+	local frame = space:GetChildWorldMatrix()
+
+	if not bone then return frame, nil end
+
+	-- turned as the unscaled frame has the bone, where the scaled model has it
+	local full = bone:GetMultiplied(space:GetWorldMatrix(), scratch_scaled)
+	local x, y, z = full.m30, full.m31, full.m32
+	local matrix = bone:GetMultiplied(frame, scratch_frame_world)
+	matrix.m30, matrix.m31, matrix.m32 = x, y, z
+	return matrix, nil
+end
+
 function META:GetParentWorldMatrix()
 	local parent = self.Owner:GetParent()
 
 	if not (parent:IsValid() and parent.transform) then return nil end
 
-	local parent_world = parent.transform:GetWorldMatrix()
 	local bone, bone_space = self:GetAttachedBone()
+	local parent_world
+	parent_world, bone = get_parent_space(bone_space or parent.transform, self.Owner, bone)
 
-	if bone_space then parent_world = bone_space:GetWorldMatrix() end
-
-	if bone then parent_world = bone:GetMultiplied(parent_world, Matrix44()) end
+	if bone then
+		parent_world = bone:GetMultiplied(parent_world, Matrix44())
+	else
+		parent_world = parent_world:Copy()
+	end
 
 	-- without the parent's scale a node on a bone is still where the bone is drawn
 	if not self.InheritScale then
@@ -543,7 +679,7 @@ function META:GetParentOffset()
 
 	if not (parent:IsValid() and parent.transform) then return 0, 0, 0 end
 
-	return parent.transform:GetWorldMatrix():GetTranslation()
+	return parent.transform:GetChildWorldMatrix():GetTranslation()
 end
 
 function META:WorldToLocalPosition(world_position)
@@ -553,7 +689,11 @@ function META:WorldToLocalPosition(world_position)
 		return world_position:Copy()
 	end
 
-	if self.Attachment == "root" and self.InheritScale then
+	if
+		self.Attachment == "root" and
+		self.InheritScale and
+		parent.transform.ScaleChildren
+	then
 		return parent.transform:GetWorldMatrixInverse():TransformVector(world_position)
 	end
 
@@ -624,7 +764,49 @@ function META:SetWorldMatrix(world)
 	return self:FitWorldMatrix(world)
 end
 
+-- the world matrix without PositionOffset and RotationOffset: where Position and Rotation put it
+function META:GetUnoffsetWorldMatrix()
+	local offset = self:GetOffsetMatrix()
+
+	if not offset then return self:GetChildWorldMatrix() end
+
+	return offset:GetInverse():GetMultiplied(self:GetChildWorldMatrix(), Matrix44())
+end
+
+-- SetWorldMatrix for what says where Position and Rotation are to put it, with the offsets on top
+function META:SetUnoffsetWorldMatrix(world)
+	local offset = self:GetOffsetMatrix()
+
+	if offset then world = offset:GetMultiplied(world, Matrix44()) end
+
+	return self:SetWorldMatrix(world)
+end
+
 function META:FitWorldMatrix(world)
+	local offset = self:GetOffsetMatrix()
+	-- with the scale a step of its own it is taken off first, and what is left of it goes on top of Scale
+	local stepped = not self.ScaleChildren or self.ScaleAlongBone
+	local scale_matrix
+
+	if stepped then
+		local scale = update_temp_scale(self)
+
+		if scale.x == 0 or scale.y == 0 or scale.z == 0 then return false end
+
+		scale_matrix = self:GetScaleMatrix():GetInverse()
+	end
+
+	-- the offsets are over the scale, unless what is under the entity does not have it
+	if scale_matrix and not self.ScaleChildren then
+		world = scale_matrix:GetMultiplied(world, Matrix44())
+	end
+
+	if offset then world = offset:GetInverse():GetMultiplied(world, Matrix44()) end
+
+	if scale_matrix and self.ScaleChildren then
+		world = scale_matrix:GetMultiplied(world, Matrix44())
+	end
+
 	local parent = self.Owner:GetParent()
 	local parent_world = parent:IsValid() and parent.transform and self:GetParentWorldMatrix() or nil
 	local world_rotation, mirrored = get_matrix_rotation(world)
@@ -660,6 +842,11 @@ function META:FitWorldMatrix(world)
 
 	if mirrored then scale.z = -scale.z end
 
+	if stepped then
+		local old = self.Scale
+		scale = Vec3(scale.x * old.x, scale.y * old.y, scale.z * old.z)
+	end
+
 	self.FromMatrix = nil
 	self:SetPosition(position)
 	self:SetRotation(rotation)
@@ -679,6 +866,7 @@ end
 function META:SetFrozen(frozen)
 	if frozen then
 		self.FrozenWorldMatrix = self:GetWorldMatrix():Copy()
+		self.FrozenChildWorldMatrix = not self.ScaleChildren and self.ChildWorldMatrix:Copy() or nil
 		matrix_version = matrix_version + 1
 		self.FrozenWorldMatrixVersion = matrix_version
 		return
@@ -700,6 +888,37 @@ function META:ResetRenderHistory()
 			transform.PreviousRenderWorldMatrix = nil
 		end
 	end
+end
+
+-- the matrix of local_matrix under the entity's parent, shared
+local function compose(self, local_matrix, bone, bone_space)
+	local owner = self.Owner
+
+	if not (owner and owner:HasParent()) then return local_matrix end
+
+	local parent = owner:GetParent()
+
+	if not parent.transform then return local_matrix end
+
+	local parent_world, bone = get_parent_space(bone_space or parent.transform, owner, bone)
+
+	if not self.InheritScale and not bone then
+		parent_world = without_scale(parent_world, scratch_unscaled)
+	end
+
+	if not bone then
+		local_matrix:GetMultiplied(parent_world, scratch_world)
+	elseif not self.InheritScale then
+		-- without the parent's scale a node on a bone is still where the bone is drawn, at its own size
+		bone:GetMultiplied(parent_world, scratch_bone)
+		parent_world = without_scale(scratch_bone, scratch_unscaled)
+		local_matrix:GetMultiplied(parent_world, scratch_world)
+	else
+		local_matrix:GetMultiplied(bone, attachment_matrix)
+		attachment_matrix:GetMultiplied(parent_world, scratch_world)
+	end
+
+	return scratch_world
 end
 
 function META:GetWorldMatrix()
@@ -726,37 +945,32 @@ function META:GetWorldMatrix()
 	self.WorldMatrixDirty = false
 	self.WorldMatrixBone = bone
 	self.WorldMatrixFrame = dynamic and frame or nil
-	local computed = self:GetLocalMatrix()
+	local local_matrix = self:GetLocalMatrix()
 
-	if self.Owner and self.Owner:HasParent() then
-		local parent = self.Owner:GetParent()
-
-		if parent.transform then
-			local parent_world = (bone_space or parent.transform):GetWorldMatrix()
-
-			if not self.InheritScale and not bone then
-				parent_world = without_scale(parent_world, scratch_unscaled)
-			end
-
-			if bone then
-				-- without the parent's scale a node on a bone is still where the bone is drawn, at its own size
-				if not self.InheritScale then
-					bone:GetMultiplied(parent_world, scratch_bone)
-					parent_world = without_scale(scratch_bone, scratch_unscaled)
-					computed:GetMultiplied(parent_world, scratch_world)
-				else
-					computed:GetMultiplied(bone, attachment_matrix)
-					attachment_matrix:GetMultiplied(parent_world, scratch_world)
-				end
-			else
-				computed:GetMultiplied(parent_world, scratch_world)
-			end
-
-			computed = scratch_world
-		end
+	if not self.ScaleChildren then
+		-- what is under it is placed without the scale. A matrix given as it is has none to leave out
+		local frame = not self.FromMatrix and self.LocalFrameMatrix or local_matrix
+		store_matrix(
+			self,
+			"ChildWorldMatrix",
+			"ChildWorldMatrixVersion",
+			compose(self, frame, bone, bone_space)
+		)
 	end
 
+	local computed = compose(self, local_matrix, bone, bone_space)
 	return store_matrix(self, "WorldMatrix", "WorldMatrixVersion", computed)
+end
+
+-- the matrix what is under the entity is placed in: the world matrix, without the scale when ScaleChildren is off
+function META:GetChildWorldMatrix()
+	local world = self:GetWorldMatrix()
+
+	if self.ScaleChildren then return world end
+
+	if self.FrozenWorldMatrix then return self.FrozenChildWorldMatrix or world end
+
+	return self.ChildWorldMatrix or world
 end
 
 function META:GetWorldMatrixVersion()
@@ -812,7 +1026,8 @@ function META:GetWorldMatrixInverse()
 end
 
 function META:GetWorldPosition()
-	return Vec3(self:GetWorldMatrix():GetTranslation())
+	-- where the entity is, which scaling about a bone does not move
+	return Vec3(self:GetChildWorldMatrix():GetTranslation())
 end
 
 function META:GetWorldRotation()
@@ -872,6 +1087,9 @@ META.FieldLayout = {
 	"WorldMatrixVersion",
 	"WorldMatrixFrame",
 	"WorldMatrixBone",
+	"LocalFrameMatrix",
+	"ChildWorldMatrix",
+	"ChildWorldMatrixVersion",
 	"IsFrameDynamicFrame",
 	"IsFrameDynamicCached",
 	"ShouldUseInterpolatedPhysicsTransformFrame",

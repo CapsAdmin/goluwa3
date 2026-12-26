@@ -1542,6 +1542,11 @@ function Visual:SetModelPath(path)
 	self.ModelSkins = nil
 	self.ModelPrimitives = {}
 	objects.CommitProperty(self, "ModelPath", path)
+	-- it scales along this model's bone
+	local transform = self.Owner.transform
+
+	if transform and transform.ScaleAlongBone then transform:InvalidateMatrices() end
+
 	self:SetLoading(true)
 
 	if path == "" then

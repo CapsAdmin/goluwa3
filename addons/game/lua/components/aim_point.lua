@@ -103,11 +103,11 @@ function META:OnLateUpdate()
 	if spring and spring.Enabled then
 		-- one that swings on a spring is pulled to the point, and is where its spring has it
 		local position = transform:GetPosition():Copy()
-		transform:SetWorldMatrix(offset:GetMultiplied(frame))
+		transform:SetUnoffsetWorldMatrix(offset:GetMultiplied(frame))
 		spring:SetHeldPosition(transform:GetPosition())
 		transform:SetPosition(position)
 	else
-		transform:SetWorldMatrix(offset:GetMultiplied(frame))
+		transform:SetUnoffsetWorldMatrix(offset:GetMultiplied(frame))
 	end
 end
 

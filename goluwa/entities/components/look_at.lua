@@ -121,7 +121,7 @@ function LookAt:OnLateUpdate()
 	if not self.Enabled then return end
 
 	local transform = self.Owner.transform
-	local from = transform:GetWorldPosition()
+	local from = Vec3(transform:GetUnoffsetWorldMatrix():GetTranslation())
 	local to = self:GetTargetPosition(from)
 
 	if not to then return end
@@ -147,7 +147,7 @@ function LookAt:OnLateUpdate()
 	-- only turned: where it is stays what it was given. Taken back from the world it would be kept from a frame
 	-- where what it is on was not yet where it belongs, such as the frame an outfit is put on in
 	local position = transform:GetPosition():Copy()
-	transform:SetWorldMatrix(world)
+	transform:SetUnoffsetWorldMatrix(world)
 	transform:SetPosition(position)
 end
 

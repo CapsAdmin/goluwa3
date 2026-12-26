@@ -40,7 +40,7 @@ local outfit = {
 	},
 }
 
-T.Test("a pac3 outfit keeps its attach points, offset frames and clip planes from the named root part down", function()
+T.Test("a pac3 outfit keeps its attach points, offsets and clip planes from the named root part down", function()
 	local records, info = pac_outfit.ToRecords(outfit, {Parent = "model", Root = "w physics"})
 	local by_guid = {}
 
@@ -53,10 +53,12 @@ T.Test("a pac3 outfit keeps its attach points, offset frames and clip planes fro
 	T(info.Models["first attach point"])["=="](nil)
 	T(info.Nodes.elsewhere)["=="](nil)
 	T(#by_guid[info.Models["w toolgun"]].components.visual.ClipPlanes)["=="](3)
-	-- model 7 has a position and angle offset, so its model and children hang under an offset node
-	local offset = by_guid[by_guid[info.Nodes.screen].parent]
-	T(offset.properties.Name)["=="]("model 7 offset")
-	T(by_guid[info.Models["model 7"]].parent)["=="](offset.guid)
+	-- model 7 has a position and angle offset, which its node has for its model and children
+	local node = by_guid[info.Nodes["model 7"]]
+	T(node.components.transform.PositionOffset ~= nil)["=="](true)
+	T(node.components.transform.RotationOffset ~= nil)["=="](true)
+	T(by_guid[info.Nodes.screen].parent)["=="](node.guid)
+	T(info.Models["model 7"])["=="](node.guid)
 end)
 
 T.Test("the report says which parts of an outfit convert, which are dropped and what was not read of them", function()

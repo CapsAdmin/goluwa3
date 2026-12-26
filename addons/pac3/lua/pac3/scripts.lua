@@ -15,6 +15,8 @@ end
 local PROXY_SCRIPT = {
 	angles = "transform_proxy",
 	position = "transform_proxy",
+	angle_offset = "transform_proxy",
+	position_offset = "transform_proxy",
 	pitch = "sound_proxy",
 	volume = "sound_proxy",
 	anim_offset = "animation",
@@ -33,7 +35,12 @@ function pac_scripts.Assemble(components)
 	local proxies = {}
 
 	for _, proxy in ipairs(values.Proxies or {}) do
-		local name = PROXY_SCRIPT[proxy.Kind] or (values.SpriteBase and "sprite_proxy" or "model_proxy")
+		local name = PROXY_SCRIPT[proxy.Kind] or
+			(
+				values.SpriteBase and
+				"sprite_proxy" or
+				"model_proxy"
+			)
 		proxies[name] = proxies[name] or {}
 		list.insert(proxies[name], proxy)
 	end
@@ -62,7 +69,9 @@ function pac_scripts.Assemble(components)
 		)
 	end
 
-	if proxies.transform_proxy then add("transform_proxy", {Proxies = proxies.transform_proxy}) end
+	if proxies.transform_proxy then
+		add("transform_proxy", {Proxies = proxies.transform_proxy})
+	end
 
 	if proxies.sound_proxy and values.SoundLimits then
 		add("sound_proxy", {Proxies = proxies.sound_proxy, Limits = values.SoundLimits})

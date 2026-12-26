@@ -11,14 +11,16 @@ function pac_part.FindNode(entity, id)
 	return instance and instance:GetNode(id)
 end
 
--- the entity of a part's model: a merged model is not under the part's node
+-- the entity of a part's model: its node, or for one that needs a node of its own, that
 function pac_part.FindModel(entity)
-	return pac_part.FindNode(entity, tostring(entity.prefab_node) .. "_model")
+	return pac_part.FindNode(entity, tostring(entity.prefab_node) .. "_model") or entity
 end
 
 -- the wearer is what the outfit's prefab is on
 function pac_part.FindWearer(entity)
-	if entity.pac_wearer and entity.pac_wearer:IsValid() then return entity.pac_wearer end
+	if entity.pac_wearer and entity.pac_wearer:IsValid() then
+		return entity.pac_wearer
+	end
 
 	local instance = entity.prefab_owner or entity.prefab
 	local holder = instance and instance.Owner or entity
@@ -87,7 +89,9 @@ local function describe_proxy(proxy)
 	return tostring(proxy.Kind) .. (
 			proxy.Axis and
 			proxy.Axis ~= "" and
-			("." .. proxy.Axis)
+			(
+				"." .. proxy.Axis
+			)
 			or
 			""
 		) .. " = " .. tostring(proxy.Expression)
@@ -95,12 +99,10 @@ end
 
 function pac_part.DeclareProxies(META, kinds)
 	META.Icon = META.Icon or "wave"
-
 	META.Describe = META.Describe or
 		function(self)
 			return pac_part.Brief(self.Proxies or {}, describe_proxy)
 		end
-
 	META:GetSet(
 		"Proxies",
 		nil,
