@@ -196,7 +196,7 @@ function JRPGTheme:Initialize()
 				header_icon = 12,
 				small_icon = 10,
 				step_icon = 10,
-				toggle_box = 11,
+				toggle_box = 9,
 				header_padding = 2,
 				default = 7,
 			}
@@ -1950,7 +1950,7 @@ function JRPGTheme:DrawTreeGuideLines(size, meta, opts)
 	local center_y = math.floor(size.y / 2)
 	local line_start_x = opts.line_start_x or center_x
 	local accent = self:GetColor("primary")
-	local T = 1
+	local T = self:GetSize("line")
 
 	for level = 1, #(meta.continuations or {}) do
 		if meta.continuations[level] then
@@ -2024,35 +2024,35 @@ function JRPGTheme:DrawTreeToggle(size, meta, opts)
 		}
 	)
 	local accent = self:GetColor("primary")
-	local dx = center_x + 0.5
-	local dy = center_y + 0.5
-	local r = box_size * 0.8
+	-- an odd size, so the sign and the guide lines share their middle pixel
+	local line = self:GetSize("line")
+	local cut = self:GetSize("XXXS")
+	local half = math.floor(box_size / 2)
+	local side = half * 2 + line
+	local x, y = center_x - half, center_y - half
+	-- the outline is only there for the toggle the pointer is on
+	local lit = self:Fade(opts.panel, "lit", opts.hovered and 1 or 0, 14)
+	self:DrawPlate(
+		x,
+		y,
+		side,
+		side,
+		{0, cut, 0, cut},
+		{
+			{color = ink, alpha = 1},
+			{color = accent, alpha = opts.expanded and 0.14 or 0.3},
+			{color = accent, alpha = lit, outline_width = -1},
+		}
+	)
+	-- a plus is closed, a minus is open
+	local arm = half - self:GetSize("XXXS")
 	render2d.SetTexture(nil)
-	set_color(ink, 1)
-	self:DrawDiamond(dx, dy, r)
+	set_color(accent:GetLerped(0.75, WHITE), 1)
+	render2d.DrawRect(center_x - arm, center_y, arm * 2 + line, line)
 
-	-- a diamond with a gem in it is open, an empty one is closed
-	if opts.expanded then
-		self:PushGlow(accent, 0.3)
-		self:DrawDiamond(dx, dy, r + 3)
-		self:PopGlow()
-		render2d.SetTexture(nil)
-		set_color(accent, 1)
-		self:DrawDiamond(dx, dy, r * 0.45)
+	if not opts.expanded then
+		render2d.DrawRect(center_x, center_y - arm, line, arm * 2 + line)
 	end
-
-	render2d.DrawShape{
-		x = dx - r / 2,
-		y = dy - r / 2,
-		w = r,
-		h = r,
-		angle = math.rad(45),
-		color = opts.expanded and accent or self:GetColor("border"):GetLerped(0.5, accent),
-		texture = false,
-		layers = {
-			{outline_width = -1},
-		},
-	}
 end
 
 function JRPGTheme:DrawMenuButton(size, state, pnl)

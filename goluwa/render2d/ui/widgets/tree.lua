@@ -5,6 +5,7 @@ local Text = import("goluwa/render2d/ui/elements/text.lua")
 local theme = import("goluwa/render2d/ui/theme.lua")
 local render2d = import("goluwa/render2d/render2d.lua")
 local input = import("goluwa/input.lua")
+local Rect = import("goluwa/structs/rect.lua")
 local DIMMED_ALPHA = 0.45
 local META = Panel:CreateTemplate("tree")
 META.CMP.transform = {}
@@ -47,6 +48,15 @@ META:GetSet("RefreshDebounce", 0)
 -- the left edge as roots do, one step and one line less on every row
 META:GetSet("FlattenSingleRoot", false)
 META:EndStorable()
+
+-- room to the left, so the toggles and the header icon do not touch the edge of what the tree is in
+local function get_tree_padding()
+	return Rect(theme.active:GetSize("XS"), 0, 0, 0)
+end
+
+function META.PropDefaults()
+	return {layout = {Padding = theme.Dynamic(get_tree_padding)}}
+end
 
 local function build_path(parent_path, index)
 	if parent_path then return parent_path .. "/" .. index end
@@ -101,8 +111,18 @@ function META:get_guide_meta(meta)
 	}
 end
 
+-- the column a toggle is centred in. A theme may draw its toggle a bit larger than the box, so there is
+-- room for that on both sides, or it is cut off at the left edge of the tree
 function META:GetToggleSize()
-	return theme.active:ResolveSize(self.ToggleSize or "M")
+	return math.max(
+		theme.active:ResolveSize(self.ToggleSize or "M"),
+		self:GetBoxSize() + theme.active:GetSize("XXS")
+	)
+end
+
+-- a tree's icons are a bit larger than the theme's, they are what a row is told apart by
+function META:GetIconSize()
+	return theme.active:GetSize("icon") + theme.active:GetSize("XXXS")
 end
 
 function META:GetBoxSize()
@@ -114,9 +134,13 @@ function META:GetDragThreshold()
 end
 
 function META:GetGuideStep()
-	return self.GuideStep and
-		theme.active:ResolveSize(self.GuideStep) or
-		math.max(theme.active:ResolveSize(self.IndentSize or "M"), self:GetToggleSize())
+	if self.GuideStep then return theme.active:ResolveSize(self.GuideStep) end
+
+	-- from the middle of a toggle to the middle of the icon beside it, so the line down to a node's children
+	-- comes from the middle of its icon
+	local toggle_size = self:GetToggleSize()
+	local to_icon = toggle_size - math.floor(toggle_size / 2) + theme.active:GetSize("XXS") + math.floor(self:GetIconSize() / 2)
+	return math.max(theme.active:ResolveSize(self.IndentSize or "M"), to_icon)
 end
 
 function META:OnCreate()
@@ -1227,7 +1251,9 @@ function META:materialize_row(row_info)
 			FitHeight = true,
 			GrowWidth = 1,
 			FitWidth = false,
-			ChildGap = self.RowGap or "XXS",
+			-- no gap: an icon then has the same room to the toggle's box, from what the toggle's column
+			-- leaves beside it, as to the label, from the label's padding
+			ChildGap = self.RowGap or 0,
 			Floating = true,
 		},
 		visual = true,
@@ -1456,7 +1482,7 @@ function META:add_node(node, meta, parent_path, insert_index)
 						color = tree.DropIndicatorColor,
 						source = is_source,
 						position = drop_info and drop_info.target_key == key and drop_info.position or nil,
-						thickness = 2,
+						thickness = theme.active:GetSize("XXXS"),
 					}
 				)
 				theme.active:DrawPost(self.Owner)
@@ -1531,6 +1557,8 @@ do
 							box_size = box_size,
 							line_start_x = row_has_children and (center_x + half_box) or center_x,
 							expanded = current_expanded,
+							panel = self.Owner,
+							hovered = self.Owner.mouse_input:GetHovered(),
 						}
 					)
 					theme.active:Draw(self.Owner)
@@ -1604,7 +1632,7 @@ do
 
 	function META:make_icon(node, path, key)
 		local tree = self
-		local size = theme.active:GetSize("icon")
+		local size = self:GetIconSize()
 		return Panel.New{
 			IsInternal = true,
 			Name = "TreeIcon",
@@ -1636,6 +1664,7 @@ do
 							self.Owner.transform:GetSize(),
 							{
 								color = theme.active:ResolveColor(node.IconColor or self.Owner.style:GetResolvedForegroundColor(), "text"),
+								inset = 0,
 							}
 						)
 					end
@@ -1649,7 +1678,7 @@ do
 	-- the header root's icon sits in the column the toggles under it are in, with a line from it down to them
 	function META:make_header_icon(node, path, key, has_children)
 		local tree = self
-		local icon_size = theme.active:GetSize("icon")
+		local icon_size = self:GetIconSize()
 		local toggle_size = self:GetToggleSize()
 		return Panel.New{
 			IsInternal = true,
@@ -1677,6 +1706,7 @@ do
 							Vec2(icon_size, icon_size),
 							{
 								color = theme.active:ResolveColor(node.IconColor or self.Owner.style:GetResolvedForegroundColor(), "text"),
+								inset = 0,
 							}
 						)
 						render2d.PopMatrix()
