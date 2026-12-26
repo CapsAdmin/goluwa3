@@ -1087,9 +1087,10 @@ do
 				-- shell hits of entry fragments lie behind them, so the rasterized depth is a bound that keeps early depth rejection; hits marched from an eye inside the relief lie in front and only matter when something else sits between them and their exit surface
 				if shape == scene_draw.SHAPE_RELIEF then pass.Fragment.Depth = "less_equal" end
 
+				-- SV_PrimitiveID would do for CUTOUT_LAYER too, but reading it makes every triangle slower
 				if visibility_ids then
 					pass.Fragment.CustomDeclarations = pass.Fragment.CustomDeclarations .. string.format(
-							"[vk::location(%d)] nointerpolation in uint in_draw;\n[vk::location(%d)] pervertex in uint in_vertex[3];\n",
+							"[vk::location(%d)] nointerpolation in uint in_draw;\n[vk::location(%d)] pervertex in uint in_vertex[3];\n#define CUTOUT_LAYER in_vertex[0]\n",
 							pass.Vertex.BatchLocation + 3,
 							pass.Vertex.BatchLocation + 4
 						)

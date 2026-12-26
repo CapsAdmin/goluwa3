@@ -1118,14 +1118,12 @@ function model_pipeline.BuildAlphaDiscardGlsl(alpha_cutoff_expr, coverage_expr, 
 		]]
 	local alpha_test = phase_expr and
 		[[
-					if (AlphaCoverage) {
-						float noise = frac(52.9829189 * frac(dot(frag_position.xy + $PHASE * 9.04165, float2(0.06711056, 0.00583715))));
-						if (alpha <= noise) discard;
-					} else {
-						float coverage = clamp((alpha - $CUTOFF) / max(fwidth(alpha), 0.0001) + 0.5, 0.0, 1.0);
-						float noise = frac(52.9829189 * frac(dot(frag_position.xy + $PHASE * 9.04165, float2(0.06711056, 0.00583715))));
-						if (coverage <= noise) discard;
-					}
+					// every triangle has a noise of its own: with the same one, the layers of hair or leaves over a pixel are all
+					// cut away at once, and many thin ones cover no more than the thickest of them
+					float layer = float((CUTOUT_LAYER * 2654435769u) >> 8u) / 16777216.0;
+					float noise = frac(52.9829189 * frac(dot(frag_position.xy + $PHASE * 9.04165, float2(0.06711056, 0.00583715))) + layer);
+					float coverage = AlphaCoverage ? alpha : clamp((alpha - $CUTOFF) / max(fwidth(alpha), 0.0001) + 0.5, 0.0, 1.0);
+					if (coverage <= noise) discard;
 		]] or
 		[[
 					if (AlphaCoverage) {
@@ -1135,6 +1133,10 @@ function model_pipeline.BuildAlphaDiscardGlsl(alpha_cutoff_expr, coverage_expr, 
 					}
 		]]
 	local code = [[
+			#ifndef CUTOUT_LAYER
+			#define CUTOUT_LAYER 0u
+			#endif
+
 			void compute_translucency_and_discard(inout float alpha) {
 				if (AlphaTest) {
 ]] .. alpha_test .. [[
