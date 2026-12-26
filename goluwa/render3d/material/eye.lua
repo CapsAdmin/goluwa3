@@ -27,8 +27,11 @@ end
 local SOURCE = [[
 static const float EYE_CORNEA_CURVATURE = ]] .. CORNEA_CURVATURE .. [[;
 static const float EYE_CORNEA_LIFT = ]] .. CORNEA_LIFT .. [[;
-// how far the iris lies behind the edge of the cornea, in radii of the eyeball
-static const float EYE_IRIS_DEPTH = 0.06;
+// how far the iris lies behind the edge of the cornea, in radii of the eyeball: a bit more than in a real eye
+static const float EYE_IRIS_DEPTH = 0.15;
+// how far the bottom of the pupil lies behind the iris, and how high the fibers stand out of it, in radii of the iris
+static const float EYE_PUPIL_DEPTH = 0.16;
+static const float EYE_FIBER_HEIGHT = 0.04;
 // the radius of the iris in an iris texture, short of the rim painted around some, and of the pupil within the iris
 static const float EYE_TEXTURE_IRIS = 0.375;
 static const float EYE_TEXTURE_PUPIL = 0.36;
@@ -65,8 +68,20 @@ float eye_noise(float3 p) {
 	);
 }
 
-// q is the place on the iris, in radii of it
-float3 eye_iris(float2 q, float pupil, float seed, float pixel, out float relief) {
+// fibers run from the pupil to the edge, wavering, in two sizes. The coarse ones and both together, 0 to 1
+float2 eye_fibers(float2 way, float across, float seed, float pixel) {
+	float waver = (eye_noise(float3(way * 5.0, across * 3.0 + seed)) - 0.5) * 0.16;
+	float2 bent = float2(way.x - way.y * waver, way.y + way.x * waver);
+	float coarse = 1.0 - abs(eye_noise(float3(bent * 11.0, across * 2.2 + seed * 3.0)) * 2.0 - 1.0);
+	float fine = 1.0 - abs(eye_noise(float3(bent * 27.0, across * 3.5 + seed * 7.0)) * 2.0 - 1.0);
+	coarse = lerp(0.5, coarse, saturate(1.0 - pixel * 14.0));
+	fine = lerp(0.5, fine, saturate(1.0 - pixel * 34.0));
+	return float2(coarse, coarse * 0.55 + fine * 0.45);
+}
+
+// q is the place on the iris, in radii of it, deep the one on the bottom of the pupil and surface how far out it is on
+// the cornea. slope is that of the fibers
+float3 eye_iris(float2 q, float2 deep, float surface, float pupil, float seed, float pixel, out float2 slope) {
 	float radius = length(q);
 	float2 way = q / max(radius, 1e-4);
 	float across = saturate((radius - pupil) / (1.0 - pupil));
@@ -78,27 +93,29 @@ float3 eye_iris(float2 q, float pupil, float seed, float pixel, out float relief
 	float mirrored_light = luminance(mirrored);
 	color = lerp(color, mirrored, saturate((mirrored_light - light) / (light + mirrored_light + 1e-3) * 1.6));
 
-	// fibers run from the pupil to the edge, wavering, in two sizes
-	float waver = (eye_noise(float3(way * 5.0, across * 3.0 + seed)) - 0.5) * 0.16;
-	float2 bent = float2(way.x - way.y * waver, way.y + way.x * waver);
-	float coarse = eye_noise(float3(bent * 11.0, across * 2.2 + seed * 3.0));
-	float fine = eye_noise(float3(bent * 27.0, across * 3.5 + seed * 7.0));
-	coarse = 1.0 - abs(coarse * 2.0 - 1.0);
-	fine = 1.0 - abs(fine * 2.0 - 1.0);
+	float2 fiber = eye_fibers(way, across, seed, pixel);
+	float coarse = fiber.x;
+	float fibers = fiber.y;
 	float detail = saturate(1.0 - pixel * 14.0);
-	float fine_detail = saturate(1.0 - pixel * 34.0);
-	float fibers = lerp(0.5, coarse, detail) * 0.55 + lerp(0.5, fine, fine_detail) * 0.45;
+	// they are ridges, so only the way across them has a slope
+	float2 turn = float2(-way.y, way.x);
+	float step_size = max(0.012, pixel);
+	float next = eye_fibers(normalize(way + turn * step_size), across, seed, pixel).y;
+	slope = turn * ((next - fibers) / (step_size * max(radius, 0.2)) * EYE_FIBER_HEIGHT * smoothstep(0.0, 0.12, across) * smoothstep(1.0, 0.8, max(radius, surface)));
 	// the ruff around the pupil ends in an uneven ring
 	float ruff = 0.3 + 0.14 * (eye_noise(float3(way * 4.0, seed * 5.0)) - 0.5) + 0.06 * (coarse - 0.5) * detail;
 	float ring = smoothstep(ruff + 0.1, ruff, across) * smoothstep(-0.02, 0.1, across);
-	relief = fibers;
-	color *= lerp(0.5, 1.75, fibers * fibers * 1.35);
+	color *= lerp(0.55, 1.65, fibers * fibers * 1.35);
 	color *= 1.0 + 0.35 * ring;
 	color *= 1.0 - 0.35 * smoothstep(0.03, 0.0, abs(across - ruff - 0.03)) * detail;
-	// the dark ring at the edge and the pupil
-	color *= 1.0 - 0.82 * smoothstep(0.72, 1.0, radius);
+	// the dark ring at the edge lies partly on the iris and partly on the surface, so they part when seen from the side
+	color *= 1.0 - 0.6 * smoothstep(0.72, 1.0, radius);
+	color *= 1.0 - 0.6 * smoothstep(0.74, 1.02, surface);
+	// the pupil is a hole: on the far side its wall is seen, in the dark
 	float soft = max(0.035, pixel);
-	color *= smoothstep(pupil - soft, pupil + soft, radius + (coarse - 0.5) * 0.02 * detail);
+	float open = smoothstep(pupil + soft, pupil - soft, radius + (coarse - 0.5) * 0.02 * detail);
+	float wall = smoothstep(pupil - soft, pupil + soft * 2.0, length(deep));
+	color *= lerp(1.0, wall * 0.3, open);
 	return color;
 }
 
@@ -151,10 +168,11 @@ void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 	float iris_plane = cos(limbus) - EYE_IRIS_DEPTH;
 	float2 q = (from.xy + ray.xy * max(from.z - iris_plane, 0.0) / max(-ray.z, 0.25)) / iris_size;
 	float pixel = max(length(ddx(q)), length(ddy(q)));
+	float2 deep = q + ray.xy / max(-ray.z, 0.25) * EYE_PUPIL_DEPTH;
 	q /= max(length(q), 1.0);
 
-	float relief;
-	float3 iris = eye_iris(q, pupil, seed, pixel, relief);
+	float2 slope;
+	float3 iris = eye_iris(q, deep, s / iris_size, pupil, seed, pixel, slope);
 	float3 sclera = eye_sclera(uv, place, theta, limbus, seed, pixel);
 	float inside = 1.0 - smoothstep(limbus * 0.94, limbus * 1.08 + pixel * 0.1, theta);
 	r.albedo = lerp(sclera, iris, inside);
@@ -165,7 +183,7 @@ void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 
 	// the iris is a shallow bowl, so light from one side falls on the other. The white is soft inside, which its light
 	// shows by reaching around it
-	float3 iris_normal = normalize(float3(-q * (0.45 + 0.25 * (relief - 0.5)), 1.0));
+	float3 iris_normal = normalize(float3(-q * 0.45 - slope, 1.0));
 	float3 sclera_normal = normalize(lerp(float3(way * s, cos(theta)), float3(0.0, 0.0, 1.0), 0.3));
 	float3 wanted = normalize(lerp(sclera_normal, iris_normal, inside));
 	wanted = normalize(side * wanted.x + up * wanted.y + forward * wanted.z);
