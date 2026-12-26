@@ -52,7 +52,7 @@ Shared core for assets made in Lua from a seed and a config, with textures drawn
 
 ## Hair
 
-`addons/game/lua/hair/`: generator `swept_back` (`models/hair/breen/swept_back.lua`), shaped on a table of one head's skull radii per angle in the head bone's space, so another head needs its own table. Each lock is a path over the skull drawn as several overlapping cards of the `hair_strands` cutout atlas (dense, thin and loose cells, plus a closed scalp layer), with inner cards darker through `VertexTint`. An npc definition wears hair with `Hair = {Model, Bone, Rotation}` (`npcs.lua`), a child visual attached to the bone.
+`addons/game/lua/hair/`: generator `swept_back` (`models/hair/breen/swept_back.lua`), shaped on a table of one head's skull radii per angle in the head bone's space, so another head needs its own table. Each lock is a path over the skull drawn as several overlapping cards of the `hair_strands` cutout atlas (dense, thin and loose cells, plus a closed scalp layer), with inner cards darker through `VertexTint`. `hair_bun` (`models/hair/mossman/hair_bun.lua`) goes over hair that is modelled on the head: its table (yaw by pitch, no pole at the ears) is the outside of that hair including the loose fringe cards of `mossman_hair.vmt`, which stand 14 mm in front of the shell. Its hair is combed along a few guide curves per side (`RIGHT`, `LEFT`, `NAPE`), a closed sheet and the locks over it both follow them, and the bun encloses the hair clip. The ornaments are parts of their own with plain `ornament_*` materials. An npc definition wears hair with `Hair = {Model, Bone, Rotation}` (`npcs.lua`), a child visual attached to the bone.
 
 ## Lint
 

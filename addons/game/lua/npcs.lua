@@ -236,6 +236,11 @@ local builtin = {
 		Biped = true,
 		Player = true,
 		Model = "models/player/mossman.mdl",
+		Hair = {
+			Model = "models/hair/mossman/hair_bun.lua",
+			Bone = "ValveBiped.Bip01_Head1",
+			Rotation = Quat(-0.455, -0.455, 0.5413, 0.5413),
+		},
 		WalkSpeed = 79,
 		RunSpeed = 209,
 		Sounds = voices.mossman,

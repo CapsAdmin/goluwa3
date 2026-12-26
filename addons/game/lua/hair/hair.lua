@@ -25,5 +25,6 @@ hair.AddMaterial(
 	}
 )
 import("lua/hair/generators/swept_back.lua")
+import("lua/hair/generators/hair_bun.lua")
 hair.RegisterAll()
 return hair
