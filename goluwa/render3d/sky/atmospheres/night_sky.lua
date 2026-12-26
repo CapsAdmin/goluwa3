@@ -117,13 +117,21 @@ return glsl_common.GetNoiseGLSL() .. glsl_common.GetLuminanceGLSL() .. [[
 		return float3(0.85, 1.0, 0.8) * (NIGHT_GLOW_ZENITH_LUMINANCE / sqrt(1.0 - 0.9693 * sin_zenith_sq));
 	}
 
+	// see aurora_pass.lua
+	float3 get_aurora(float3 dir) {
+		if (ATMOSPHERE_AURORA_TEXTURE_INDEX == -1 || dir.y <= 0.0) return float3(0.0);
+
+		float2 p = dir.xz / (abs(dir.x) + dir.y + abs(dir.z));
+		return TEXTURE(ATMOSPHERE_AURORA_TEXTURE_INDEX).SampleLevel(float2(p.x + p.y, p.x - p.y) * 0.5 + 0.5, 0.0).rgb;
+	}
+
 	float3 get_night_sky(float3 dir) {
-		float3 color = get_night_glow(dir);
+		float3 color = get_night_glow(dir) + get_aurora(dir);
 
 		if (length(dir - ATMOSPHERE_MOON_DIRECTION) < ATMOSPHERE_MOON_ANGULAR_RADIUS) return color;
 
 		float3 eq = normalize(float3(dot(ATMOSPHERE_CELESTIAL_X, dir), dot(ATMOSPHERE_CELESTIAL_Y, dir), dot(ATMOSPHERE_CELESTIAL_Z, dir)));
-		return color + get_stars(eq) + get_milky_way(eq);
+		return color + (get_stars(eq) + get_milky_way(eq)) * ATMOSPHERE_STAR_SCALE;
 	}
 
 	float get_moon_albedo(float2 p) {

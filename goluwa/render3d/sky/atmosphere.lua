@@ -550,6 +550,12 @@ local atmosphere_shared_glsl = glsl_common.GetConstantsGLSL() .. glsl_common.Get
 	#ifndef ATMOSPHERE_WIND
 	#define ATMOSPHERE_WIND float3(0.0)
 	#endif
+	#ifndef ATMOSPHERE_AURORA_TEXTURE_INDEX
+	#define ATMOSPHERE_AURORA_TEXTURE_INDEX -1
+	#endif
+	#ifndef ATMOSPHERE_STAR_SCALE
+	#define ATMOSPHERE_STAR_SCALE 1.0
+	#endif
 	#ifndef ATMOSPHERE_WIND_TIME
 	#define ATMOSPHERE_WIND_TIME 0.0
 	#endif
@@ -1477,6 +1483,55 @@ function atmosphere.GetStarsTexture()
 	return atmosphere.stars_texture
 end
 
+do
+	local AURORA = {
+		-- cd/m2 of a bright fold. A strong real one is around 0.05, dusk needs far more to show it
+		Luminance = 0.05,
+		LowColor = Vec3(0.15, 1, 0.45),
+		HighColor = Vec3(0.45, 0.2, 1),
+		-- kilometers above the ground
+		LowAltitude = 95,
+		HighAltitude = 260,
+		-- kilometers between folds
+		Scale = 130,
+		-- how much of the sky has folds, 0 to 1
+		Coverage = 0.6,
+		Speed = 1,
+		-- radians the folds are turned by around up
+		Angle = 0,
+	}
+
+	-- curtains of light behind the clouds, nil for none
+	function atmosphere.SetAurora(config)
+		if config then
+			for key in pairs(config) do
+				if AURORA[key] == nil then
+					error("unknown aurora setting " .. tostring(key), 2)
+				end
+			end
+
+			config = table.merge_many(AURORA, config)
+		end
+
+		atmosphere.aurora = config
+	end
+
+	function atmosphere.GetAurora()
+		return atmosphere.aurora
+	end
+
+	atmosphere.star_scale = atmosphere.star_scale or 1
+
+	-- makes the stars and the milky way brighter than they are, to see them before the night is dark enough
+	function atmosphere.SetStarScale(scale)
+		atmosphere.star_scale = scale
+	end
+
+	function atmosphere.GetStarScale()
+		return atmosphere.star_scale
+	end
+end
+
 function atmosphere.SetOceanLevel(level)
 	atmosphere.ocean_level = level
 end
@@ -2255,6 +2310,8 @@ function atmosphere.GetBlockLayout()
 		{"atmosphere_celestial_x", "vec3"},
 		{"atmosphere_celestial_y", "vec3"},
 		{"atmosphere_celestial_z", "vec3"},
+		{"atmosphere_aurora_texture_index", "int"},
+		{"atmosphere_star_scale", "float"},
 		{"atmosphere_enabled", "int"},
 	}
 end
@@ -2319,6 +2376,11 @@ do
 		rect[3] = rain_map and rain_map.mean or 1
 		write_vec3(block.atmosphere_wind, atmosphere.wind)
 		block.atmosphere_wind_time = atmosphere.GetWindTime()
+		block.atmosphere_star_scale = atmosphere.star_scale
+		block.atmosphere_aurora_texture_index = atmosphere.aurora and
+			atmosphere.aurora_texture and
+			pipeline:GetTextureIndex(atmosphere.aurora_texture) or
+			-1
 		write_vec3(block.atmosphere_camera_point, get_shader_camera_position(cam_pos))
 		block.atmosphere_rain_rate = environment_map and 0 or atmosphere.rain_rate
 		local ground = atmosphere.ground_map
@@ -2409,6 +2471,8 @@ do
 		block.atmosphere_rain_map_rect[3] = 1
 		block.atmosphere_wind[0], block.atmosphere_wind[1], block.atmosphere_wind[2] = 0, 0, 0
 		block.atmosphere_wind_time = 0
+		block.atmosphere_aurora_texture_index = -1
+		block.atmosphere_star_scale = 0
 		block.atmosphere_camera_point[0], block.atmosphere_camera_point[1], block.atmosphere_camera_point[2] = 0, PLANET_RADIUS, 0
 		block.atmosphere_rain_rate = 0
 		block.atmosphere_ground_map_texture_index = -1
@@ -2437,7 +2501,7 @@ do
 end
 
 function atmosphere.GetGLSLDefines(uniform_name, sun_illuminance_expr)
-	return "#define ATMOSPHERE_SUN_ILLUMINANCE " .. sun_illuminance_expr .. "\n" .. "#define ATMOSPHERE_TRANSMITTANCE_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_transmittance_texture_index\n" .. "#define ATMOSPHERE_SCATTERING_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_scattering_texture_index\n" .. "#define ATMOSPHERE_SCATTERING_SOURCE_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_scattering_source_texture_index\n" .. "#define ATMOSPHERE_SCATTERING_AMBIENT_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_scattering_ambient_texture_index\n" .. "#define ATMOSPHERE_SKY_VIEW_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_sky_view_texture_index\n" .. "#define ATMOSPHERE_STARS_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_stars_texture_index\n" .. "#define ATMOSPHERE_ENVIRONMENT_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_environment_texture_index\n" .. "#define ATMOSPHERE_ENVIRONMENT_INTENSITY " .. uniform_name .. ".atmosphere_environment_intensity\n" .. "#define ATMOSPHERE_SKYBOX_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_skybox_texture_index\n" .. "#define ATMOSPHERE_SKYBOX_INTENSITY " .. uniform_name .. ".atmosphere_skybox_intensity\n" .. "#define ATMOSPHERE_SKYBOX_BLEND " .. uniform_name .. ".atmosphere_skybox_blend\n" .. "#define ATMOSPHERE_SKYBOX_MATCH " .. uniform_name .. ".atmosphere_skybox_match\n" .. "#define ATMOSPHERE_SKYBOX_TINT " .. uniform_name .. ".atmosphere_skybox_tint\n" .. "#define ATMOSPHERE_SKYBOX_MATCH_LOD " .. uniform_name .. ".atmosphere_skybox_match_lod\n" .. "#define ATMOSPHERE_SKYBOX_YAW " .. uniform_name .. ".atmosphere_skybox_yaw\n" .. "#define ATMOSPHERE_SKYBOX_FEEL " .. uniform_name .. ".atmosphere_skybox_feel\n" .. "#define ATMOSPHERE_SKYBOX_FEEL_LOD " .. uniform_name .. ".atmosphere_skybox_feel_lod\n" .. "#define ATMOSPHERE_GROUND_FOG_EXTINCTION " .. uniform_name .. ".atmosphere_ground_fog_extinction\n" .. "#define GROUND_FOG_SCALE_HEIGHT " .. uniform_name .. ".atmosphere_ground_fog_scale_height\n" .. "#define GROUND_FOG_START_HEIGHT " .. uniform_name .. ".atmosphere_ground_fog_start_height\n" .. "#define GROUND_FOG_TOP_HEIGHT " .. uniform_name .. ".atmosphere_ground_fog_top_height\n" .. "#define ATMOSPHERE_PRECIPITATION_EXTINCTION " .. uniform_name .. ".atmosphere_precipitation_extinction\n" .. "#define ATMOSPHERE_PRECIPITATION_TOP_HEIGHT " .. uniform_name .. ".atmosphere_precipitation_top_height\n" .. "#define ATMOSPHERE_RAIN_MAP_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_rain_map_texture_index\n" .. "#define ATMOSPHERE_RAIN_PHASE_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_rain_phase_texture_index\n" .. "#define ATMOSPHERE_RAIN_MAP_RECT " .. uniform_name .. ".atmosphere_rain_map_rect\n" .. "#define ATMOSPHERE_WIND " .. uniform_name .. ".atmosphere_wind\n" .. "#define ATMOSPHERE_WIND_TIME " .. uniform_name .. ".atmosphere_wind_time\n" .. "#define ATMOSPHERE_CAMERA_POINT " .. uniform_name .. ".atmosphere_camera_point\n" .. "#define ATMOSPHERE_RAIN_RATE " .. uniform_name .. ".atmosphere_rain_rate\n" .. "#define ATMOSPHERE_GROUND_MAP_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_ground_map_texture_index\n" .. "#define ATMOSPHERE_GROUND_MAP_MATRIX " .. uniform_name .. ".atmosphere_ground_map_matrix\n" .. "#define ATMOSPHERE_AEROSOL_EXTINCTION " .. uniform_name .. ".atmosphere_aerosol_extinction\n" .. "#define ATMOSPHERE_AEROSOL_SHAPE float4(" .. uniform_name .. ".atmosphere_aerosol_angstrom, " .. uniform_name .. ".atmosphere_aerosol_albedo, " .. uniform_name .. ".atmosphere_aerosol_g, " .. uniform_name .. ".atmosphere_aerosol_scale_height)\n" .. "#define ATMOSPHERE_FOG_RAY_STRENGTH " .. uniform_name .. ".atmosphere_fog_ray_strength\n" .. "#define ATMOSPHERE_FOG_COLOR " .. uniform_name .. ".atmosphere_fog_color\n" .. "#define ATMOSPHERE_CLOUD_SKY_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_cloud_sky_texture_index\n" .. "#define ATMOSPHERE_CLOUD_TRANSMITTANCE " .. uniform_name .. ".atmosphere_cloud_transmittance\n" .. "#define ATMOSPHERE_SKY_SUN_DIRECTION " .. uniform_name .. ".atmosphere_sun_direction\n" .. "#define ATMOSPHERE_SUN_DISC_ILLUMINANCE " .. uniform_name .. ".atmosphere_sun_disc_illuminance\n" .. "#define ATMOSPHERE_MOON_DIRECTION " .. uniform_name .. ".atmosphere_moon_direction\n" .. "#define ATMOSPHERE_MOON_SKY_SCALE " .. uniform_name .. ".atmosphere_moon_sky_scale\n" .. "#define ATMOSPHERE_MOON_SKY_VIEW_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_moon_sky_view_texture_index\n" .. "#define ATMOSPHERE_MOON_ANGULAR_RADIUS " .. uniform_name .. ".atmosphere_moon_angular_radius\n" .. "#define ATMOSPHERE_CELESTIAL_X " .. uniform_name .. ".atmosphere_celestial_x\n" .. "#define ATMOSPHERE_CELESTIAL_Y " .. uniform_name .. ".atmosphere_celestial_y\n" .. "#define ATMOSPHERE_CELESTIAL_Z " .. uniform_name .. ".atmosphere_celestial_z\n" .. "#define ATMOSPHERE_ENABLED " .. uniform_name .. ".atmosphere_enabled\n"
+	return "#define ATMOSPHERE_SUN_ILLUMINANCE " .. sun_illuminance_expr .. "\n" .. "#define ATMOSPHERE_TRANSMITTANCE_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_transmittance_texture_index\n" .. "#define ATMOSPHERE_SCATTERING_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_scattering_texture_index\n" .. "#define ATMOSPHERE_SCATTERING_SOURCE_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_scattering_source_texture_index\n" .. "#define ATMOSPHERE_SCATTERING_AMBIENT_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_scattering_ambient_texture_index\n" .. "#define ATMOSPHERE_SKY_VIEW_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_sky_view_texture_index\n" .. "#define ATMOSPHERE_STARS_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_stars_texture_index\n" .. "#define ATMOSPHERE_ENVIRONMENT_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_environment_texture_index\n" .. "#define ATMOSPHERE_ENVIRONMENT_INTENSITY " .. uniform_name .. ".atmosphere_environment_intensity\n" .. "#define ATMOSPHERE_SKYBOX_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_skybox_texture_index\n" .. "#define ATMOSPHERE_SKYBOX_INTENSITY " .. uniform_name .. ".atmosphere_skybox_intensity\n" .. "#define ATMOSPHERE_SKYBOX_BLEND " .. uniform_name .. ".atmosphere_skybox_blend\n" .. "#define ATMOSPHERE_SKYBOX_MATCH " .. uniform_name .. ".atmosphere_skybox_match\n" .. "#define ATMOSPHERE_SKYBOX_TINT " .. uniform_name .. ".atmosphere_skybox_tint\n" .. "#define ATMOSPHERE_SKYBOX_MATCH_LOD " .. uniform_name .. ".atmosphere_skybox_match_lod\n" .. "#define ATMOSPHERE_SKYBOX_YAW " .. uniform_name .. ".atmosphere_skybox_yaw\n" .. "#define ATMOSPHERE_SKYBOX_FEEL " .. uniform_name .. ".atmosphere_skybox_feel\n" .. "#define ATMOSPHERE_SKYBOX_FEEL_LOD " .. uniform_name .. ".atmosphere_skybox_feel_lod\n" .. "#define ATMOSPHERE_GROUND_FOG_EXTINCTION " .. uniform_name .. ".atmosphere_ground_fog_extinction\n" .. "#define GROUND_FOG_SCALE_HEIGHT " .. uniform_name .. ".atmosphere_ground_fog_scale_height\n" .. "#define GROUND_FOG_START_HEIGHT " .. uniform_name .. ".atmosphere_ground_fog_start_height\n" .. "#define GROUND_FOG_TOP_HEIGHT " .. uniform_name .. ".atmosphere_ground_fog_top_height\n" .. "#define ATMOSPHERE_PRECIPITATION_EXTINCTION " .. uniform_name .. ".atmosphere_precipitation_extinction\n" .. "#define ATMOSPHERE_PRECIPITATION_TOP_HEIGHT " .. uniform_name .. ".atmosphere_precipitation_top_height\n" .. "#define ATMOSPHERE_RAIN_MAP_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_rain_map_texture_index\n" .. "#define ATMOSPHERE_RAIN_PHASE_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_rain_phase_texture_index\n" .. "#define ATMOSPHERE_RAIN_MAP_RECT " .. uniform_name .. ".atmosphere_rain_map_rect\n" .. "#define ATMOSPHERE_WIND " .. uniform_name .. ".atmosphere_wind\n" .. "#define ATMOSPHERE_WIND_TIME " .. uniform_name .. ".atmosphere_wind_time\n" .. "#define ATMOSPHERE_CAMERA_POINT " .. uniform_name .. ".atmosphere_camera_point\n" .. "#define ATMOSPHERE_RAIN_RATE " .. uniform_name .. ".atmosphere_rain_rate\n" .. "#define ATMOSPHERE_GROUND_MAP_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_ground_map_texture_index\n" .. "#define ATMOSPHERE_GROUND_MAP_MATRIX " .. uniform_name .. ".atmosphere_ground_map_matrix\n" .. "#define ATMOSPHERE_AEROSOL_EXTINCTION " .. uniform_name .. ".atmosphere_aerosol_extinction\n" .. "#define ATMOSPHERE_AEROSOL_SHAPE float4(" .. uniform_name .. ".atmosphere_aerosol_angstrom, " .. uniform_name .. ".atmosphere_aerosol_albedo, " .. uniform_name .. ".atmosphere_aerosol_g, " .. uniform_name .. ".atmosphere_aerosol_scale_height)\n" .. "#define ATMOSPHERE_FOG_RAY_STRENGTH " .. uniform_name .. ".atmosphere_fog_ray_strength\n" .. "#define ATMOSPHERE_FOG_COLOR " .. uniform_name .. ".atmosphere_fog_color\n" .. "#define ATMOSPHERE_CLOUD_SKY_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_cloud_sky_texture_index\n" .. "#define ATMOSPHERE_CLOUD_TRANSMITTANCE " .. uniform_name .. ".atmosphere_cloud_transmittance\n" .. "#define ATMOSPHERE_SKY_SUN_DIRECTION " .. uniform_name .. ".atmosphere_sun_direction\n" .. "#define ATMOSPHERE_SUN_DISC_ILLUMINANCE " .. uniform_name .. ".atmosphere_sun_disc_illuminance\n" .. "#define ATMOSPHERE_MOON_DIRECTION " .. uniform_name .. ".atmosphere_moon_direction\n" .. "#define ATMOSPHERE_MOON_SKY_SCALE " .. uniform_name .. ".atmosphere_moon_sky_scale\n" .. "#define ATMOSPHERE_MOON_SKY_VIEW_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_moon_sky_view_texture_index\n" .. "#define ATMOSPHERE_MOON_ANGULAR_RADIUS " .. uniform_name .. ".atmosphere_moon_angular_radius\n" .. "#define ATMOSPHERE_CELESTIAL_X " .. uniform_name .. ".atmosphere_celestial_x\n" .. "#define ATMOSPHERE_CELESTIAL_Y " .. uniform_name .. ".atmosphere_celestial_y\n" .. "#define ATMOSPHERE_CELESTIAL_Z " .. uniform_name .. ".atmosphere_celestial_z\n" .. "#define ATMOSPHERE_AURORA_TEXTURE_INDEX " .. uniform_name .. ".atmosphere_aurora_texture_index\n" .. "#define ATMOSPHERE_STAR_SCALE " .. uniform_name .. ".atmosphere_star_scale\n" .. "#define ATMOSPHERE_ENABLED " .. uniform_name .. ".atmosphere_enabled\n"
 end
 
 local celestial_discs_glsl = [[
