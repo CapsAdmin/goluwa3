@@ -1,0 +1,299 @@
+-- the shader side of features/skin_detail.lua. Places on a face are in distances between the eyes, from the middle
+-- between them: x is up, y to the side and z forward. The params are written by components/face_skin.lua
+local skin_detail = {}
+skin_detail.PARAM_COUNT = 7
+
+function skin_detail.GetGLSL()
+	return [[
+		#if SURFACE_PARAMS_SKIN_DETAIL
+		struct SkinFaceParams_t { float4 v[]; }; typealias SkinFaceParams = Ptr<SkinFaceParams_t>;
+
+		struct SkinFace {
+			float brow; // how high the brows, the tip of the nose and the mouth are
+			float nose;
+			float mouth;
+			float size; // the distance between the eyes in meters
+			float wrinkles;
+			float pores;
+			float shine;
+			float seed;
+			// how much a muscle pulls, on the right side of the face and on the left
+			float2 raise_inner;
+			float2 raise_outer;
+			float2 frown;
+			float2 squint;
+			float2 sneer;
+			float2 smile;
+			float2 sad;
+			float pucker;
+			float chin;
+		};
+
+		SkinFace get_skin_face() {
+			SkinFaceParams p = SkinFaceParams(packUint2x32(uint2(uint(skin_detail_model.SkinFaceParamsLow), uint(skin_detail_model.SkinFaceParamsHigh))));
+			SkinFace f;
+			f.brow = p.v[0].x;
+			f.nose = p.v[0].y;
+			f.mouth = p.v[0].z;
+			f.size = p.v[0].w;
+			f.wrinkles = p.v[1].x;
+			f.pores = p.v[1].y;
+			f.shine = p.v[1].z;
+			f.seed = p.v[1].w;
+			f.raise_inner = p.v[2].xy;
+			f.raise_outer = p.v[2].zw;
+			f.frown = p.v[3].xy;
+			f.squint = p.v[3].zw;
+			f.sneer = p.v[4].xy;
+			f.smile = p.v[4].zw;
+			f.sad = p.v[5].xy;
+			f.pucker = p.v[5].z;
+			f.chin = p.v[5].w;
+			return f;
+		}
+
+		uint skin_hash(int3 p) {
+			uint3 q = uint3(p) * uint3(1597334673u, 3812015801u, 2798796415u);
+			uint n = (q.x ^ q.y ^ q.z) * 1597334673u;
+			n ^= n >> 15;
+			n *= 2246822519u;
+			return n ^ (n >> 13);
+		}
+
+		float skin_hash1(int3 p) {
+			return float(skin_hash(p)) / 4294967295.0;
+		}
+
+		// value noise from -1 to 1 in w and its slope
+		float4 skin_noise(float3 p) {
+			int3 i = int3(floor(p));
+			float3 f = p - floor(p);
+			float3 u = f * f * (3.0 - 2.0 * f);
+			float3 du = 6.0 * f * (1.0 - f);
+			float a = skin_hash1(i), b = skin_hash1(i + int3(1, 0, 0)), c = skin_hash1(i + int3(0, 1, 0)), d = skin_hash1(i + int3(1, 1, 0));
+			float e = skin_hash1(i + int3(0, 0, 1)), g = skin_hash1(i + int3(1, 0, 1)), h = skin_hash1(i + int3(0, 1, 1)), j = skin_hash1(i + int3(1, 1, 1));
+			float k1 = b - a, k2 = c - a, k3 = e - a;
+			float k4 = a - b - c + d, k5 = a - c - e + h, k6 = a - b - e + g, k7 = -a + b + c - d + e - g - h + j;
+			float3 slope = du * float3(
+				k1 + k4 * u.y + k6 * u.z + k7 * u.y * u.z,
+				k2 + k5 * u.z + k4 * u.x + k7 * u.z * u.x,
+				k3 + k6 * u.x + k5 * u.y + k7 * u.x * u.y
+			);
+			float value = a + k1 * u.x + k2 * u.y + k3 * u.z + k4 * u.x * u.y + k5 * u.y * u.z + k6 * u.z * u.x + k7 * u.x * u.y * u.z;
+			return float4(slope * 2.0, value * 2.0 - 1.0);
+		}
+
+		// dents, one in most cells, in w how deep it is from 0 to 1 and its slope
+		float4 skin_pores(float3 p) {
+			int3 i = int3(floor(p - 0.5));
+			float4 sum = float4(0.0);
+
+			for (int k = 0; k < 8; k++) {
+				int3 cell = i + int3(k & 1, (k >> 1) & 1, k >> 2);
+				uint n = skin_hash(cell);
+				float3 jitter = float3(n & 1023u, (n >> 10u) & 1023u, (n >> 20u) & 1023u) / 1023.0;
+				float3 to = p - (float3(cell) + 0.5 + (jitter - 0.5) * 0.9);
+				float size = frac(jitter.x * 7.3 + jitter.y * 3.1);
+				float radius = lerp(0.3, 0.6, size);
+				float x = dot(to, to) / (radius * radius);
+
+				if (x >= 1.0) continue;
+
+				float deep = lerp(0.25, 1.0, size * size);
+				float dent = (1.0 - x) * (1.0 - x) * deep;
+				sum += float4(-4.0 * (1.0 - x) / (radius * radius) * deep * to, dent);
+			}
+
+			return sum;
+		}
+
+		// a fold of skin over one unit of x: round between sharp valleys, which lie at whole numbers
+		float skin_fold(float x) {
+			float s = sin(x * PI);
+			return sqrt(s * s + 0.012);
+		}
+
+		// a single crease at 0, with the skin next to it pushed up
+		float skin_crease(float x, float width) {
+			float t = x / width;
+			return 0.3 * exp(-t * t * 0.08) - 0.5 * exp(-t * t * 0.4) - 0.45 * exp(-t * t * 3.0);
+		}
+
+		float skin_band(float x, float low, float high, float soft) {
+			return smoothstep(low - soft, low + soft, x) * (1.0 - smoothstep(high - soft, high + soft, x));
+		}
+
+		// how high the skin is with the creases of the expression, in millimeters
+		float skin_wrinkle_height(SkinFace f, float3 q, float3 wander) {
+			float side = smoothstep(-0.12, 0.12, q.y);
+			float a = abs(q.y);
+			float h = q.x;
+			float height = 0.0;
+			#define SKIN_PULL(w) lerp(w.y, w.x, side)
+
+			// the forehead, in lines that go along with the brows and are broken here and there
+			float raise = lerp(SKIN_PULL(f.raise_inner), SKIN_PULL(f.raise_outer), smoothstep(0.15, 0.6, a));
+			float above = h - f.brow;
+
+			if (raise > 0.0 && above > 0.0 && q.z > -0.7) {
+				float x = (above - 0.05 * cos(a * 4.0) + wander.x * 0.05) / 0.165;
+				float shape = skin_band(above, 0.1, 0.72, 0.09) * (1.0 - smoothstep(0.55, 1.0, a + wander.y * 0.12));
+				shape *= saturate(0.75 + 0.5 * sin(floor(x + 0.5) * 2.4 + f.seed + wander.z * 1.5));
+				height += (skin_fold(x) - 0.6) * raise * shape * 0.75;
+			}
+
+			// between the brows: two upright lines, and some lying ones at the root of the nose
+			float frown = SKIN_PULL(f.frown);
+			float sneer = SKIN_PULL(f.sneer);
+
+			if (max(frown, sneer) > 0.0) {
+				float line = 0.095 + max(above + 0.1, 0.0) * 0.16 + wander.x * 0.015;
+				height += skin_crease(a - line, 0.03) * skin_band(above, -0.1, 0.15, 0.12) * frown * (1.05 + 0.35 * wander.z);
+				height += skin_crease(a - line - 0.11, 0.025) * skin_band(above, 0.02, 0.12, 0.1) * frown * 0.35;
+				float root = (h - f.brow * 0.35 + wander.x * 0.02 - a * 0.15) / 0.085;
+				height += (skin_fold(root) - 0.6) * skin_band(h, f.brow * 0.35 - 0.14, f.brow * 0.35 + 0.08, 0.05) * (1.0 - smoothstep(0.08, 0.17, a)) * max(frown * 0.4, sneer) * 0.35;
+				// the sides of the nose
+				float bridge = (h * 0.75 + a * 0.9 + wander.x * 0.02) / 0.075;
+				height += (skin_fold(bridge) - 0.6) * skin_band(h, f.nose * 0.6, f.nose * 0.12, 0.07) * skin_band(a, 0.09, 0.24, 0.05) * sneer * 0.3;
+			}
+
+			// crow's feet, fanned out from the outer corner of the eye, and the lines below it
+			float squint = SKIN_PULL(f.squint);
+
+			if (squint > 0.0) {
+				float2 corner = float2(max(a - 0.68, 0.0) + max(0.08 - q.z, 0.0), h + 0.03);
+				float out_from = length(corner);
+				float angle = atan2(corner.y, max(corner.x, 1e-3));
+				float feet = angle / 0.33 + wander.x * 0.35 + 0.5;
+				float fan = skin_band(out_from, 0.2, 0.44 + wander.y * 0.08, 0.07) * (1.0 - smoothstep(0.65, 1.05, abs(angle + 0.1))) * step(0.68, a);
+				height += (skin_fold(feet) - 0.6) * fan * squint * 0.6;
+				float below = length(float2((a - 0.5) * 0.85, h - 0.03));
+				float bags = (below + wander.x * 0.012) / 0.075;
+				height += (skin_fold(bags) - 0.6) * skin_band(below, 0.29, 0.42, 0.04) * smoothstep(0.1, 0.22, -h) * skin_band(a, 0.3, 0.72, 0.08) * squint * 0.22;
+			}
+
+			// from the wing of the nose past the corner of the mouth, with the cheek pushed over it, and one more beside it
+			float smile = SKIN_PULL(f.smile);
+			float cheek = max(smile, sneer * 0.7);
+
+			if (cheek > 0.0) {
+				float top = f.nose + 0.04;
+				float way = saturate((top - h) / (top - f.mouth));
+				float line = lerp(0.27, 0.53, way) + 0.05 * sin(way * PI) + wander.x * 0.02;
+				float x = a - line;
+				float along = skin_band(h, f.mouth + 0.02, top - 0.02, 0.12);
+				height += (skin_crease(x, 0.035) + 0.5 * (smoothstep(-0.01, 0.05, x) * (1.0 - smoothstep(0.05, 0.3, x)))) * along * cheek * (1.25 + 0.3 * wander.z);
+				height += skin_crease(x - 0.15 - wander.y * 0.02, 0.03) * skin_band(h, f.mouth - 0.06, f.mouth + 0.2, 0.08) * smile * 0.45;
+			}
+
+			// down from the corners of the mouth
+			float sad = SKIN_PULL(f.sad);
+
+			if (sad > 0.0) {
+				float down = f.mouth - h;
+				height += skin_crease(a - 0.44 - down * 0.15 + wander.x * 0.02, 0.035) * skin_band(down, 0.05, 0.24, 0.07) * sad * 0.6;
+			}
+
+			// upright lines around pursed lips
+			if (f.pucker > 0.0) {
+				float2 from = float2(q.y, (h - f.mouth) * 1.6);
+				float ring = skin_band(length(from), 0.24, 0.42, 0.06);
+				height += (skin_fold(q.y / (0.075 + abs(from.y) * 0.05) + wander.x * 0.3) - 0.6) * ring * f.pucker * 0.22;
+			}
+
+			// a chin that is pushed up is dimpled
+			if (f.chin > 0.0) {
+				float there = (1.0 - smoothstep(0.12, 0.34, a)) * skin_band(f.mouth - h, 0.22, 0.6, 0.08);
+
+				if (there > 0.0) height += skin_noise(q * 17.0).w * there * f.chin * 0.35;
+			}
+
+			#undef SKIN_PULL
+			return height;
+		}
+
+		void apply_skin_detail(inout Surface s, float2 uv, float3x3 tbn) {
+			if (skin_detail_model.SkinFaceMap == -1) return;
+
+			float2 texel = 1.0 / float2(texture_size(TEXTURE(skin_detail_model.SkinFaceMap), 0));
+			float2 dx = ddx(uv);
+			float2 dy = ddy(uv);
+			float4 here = TEXTURE(skin_detail_model.SkinFaceMap).SampleLevel(uv, 0.0);
+
+			if (abs(here.w) < 0.5) return;
+
+			SkinFace f = get_skin_face();
+			float3 along_u = (TEXTURE(skin_detail_model.SkinFaceMap).SampleLevel(uv + float2(texel.x, 0.0), 0.0).xyz - here.xyz) / texel.x;
+			float3 along_v = (TEXTURE(skin_detail_model.SkinFaceMap).SampleLevel(uv + float2(0.0, texel.y), 0.0).xyz - here.xyz) / texel.y;
+			float3 T = normalize(along_u + float3(1e-9, 0.0, 0.0));
+			float3 B = normalize(along_v - T * dot(along_v, T) + float3(0.0, 1e-9, 0.0));
+			float3 q = here.xyz;
+			// millimeters from here on
+			float size = f.size * 1000.0;
+			float pixel = max(length(along_u * dx.x + along_v * dx.y), length(along_u * dy.x + along_v * dy.y)) * size;
+
+			float3 P = q * size + f.seed * 37.0;
+			// what is oily shines: the nose, the middle of the forehead and the chin
+			float a = abs(q.y);
+			float nose = (1.0 - smoothstep(0.12, 0.34, a)) * skin_band(q.x, f.nose - 0.12, f.brow * 0.6, 0.12);
+			float forehead = (1.0 - smoothstep(0.25, 0.9, a)) * skin_band(q.x, f.brow + 0.1, f.brow + 0.85, 0.2) * 0.75;
+			float chin = (1.0 - smoothstep(0.1, 0.35, a)) * skin_band(q.x, f.mouth - 0.55, f.mouth - 0.2, 0.1) * 0.6;
+			float front = smoothstep(-0.5, 0.0, q.z);
+			float oil = max(nose, max(forehead, chin)) * front;
+			float3 slope = float3(0.0);
+			float4 patches = skin_noise(P / 9.0);
+			float detail = f.pores;
+
+			// the skin is never quite even
+			slope += skin_noise(P / 3.1).xyz / 3.1 * 0.09 * detail * (1.0 - smoothstep(0.8, 2.0, pixel));
+			float pore_fade = 1.0 - smoothstep(0.3, 0.75, pixel);
+			float dents = 0.0;
+
+			if (pore_fade > 0.0) {
+				// the largest are on the nose and the cheeks next to it
+				float large = max(nose, skin_band(q.x, f.mouth, -0.2, 0.15) * (1.0 - smoothstep(0.4, 0.85, a))) * front;
+				float4 pores = skin_pores(P / 0.95);
+				float depth = lerp(0.07, 0.15, large) * detail * pore_fade;
+				slope -= pores.xyz / 0.95 * depth;
+				dents = pores.w * pore_fade * lerp(0.4, 1.0, large) * detail;
+				float fine_fade = 1.0 - smoothstep(0.12, 0.35, pixel);
+
+				if (fine_fade > 0.0) {
+					float4 lines = skin_noise(P / 0.62);
+					slope += sign(lines.w) * lines.xyz / 0.62 * (1.0 - smoothstep(0.0, 0.5, abs(lines.w))) * 0.05 * detail * fine_fade;
+				}
+			}
+
+			float tone = (skin_noise(P / 1.7 + 11.0).w * (1.0 - smoothstep(0.5, 1.2, pixel)) + skin_noise(P / 5.3 + 7.0).w * (1.0 - smoothstep(1.5, 4.0, pixel))) * 0.5;
+			float valley = 0.0;
+			float2 bump = float2(dot(slope, T), dot(slope, B));
+
+			if (f.wrinkles > 0.0 && pixel < 4.0) {
+				float3 wander = float3(skin_noise(q * 3.3 + f.seed).w, skin_noise(q * 3.3 + f.seed + 19.0).w, skin_noise(q * 2.1 + f.seed + 43.0).w);
+				float e = max(pixel, 0.15);
+				float fade = f.wrinkles * (1.0 - smoothstep(1.2, 4.0, pixel));
+				float height = skin_wrinkle_height(f, q, wander);
+				bump.x += (skin_wrinkle_height(f, q + T * (e / size), wander) - height) / e * fade;
+				bump.y += (skin_wrinkle_height(f, q + B * (e / size), wander) - height) / e * fade;
+				valley = (1.0 - exp(-max(-height - 0.03, 0.0) * 1.8)) * fade;
+			}
+
+			float3 tangent = tbn[0];
+			float3 bitangent = cross(tbn[2], tangent) * sign(here.w);
+			s.N = normalize(s.N - tangent * bump.x - bitangent * bump.y);
+			// little light gets into a crease, and what does comes out red
+			s.albedo *= lerp(float3(1.0), float3(0.62, 0.42, 0.37), valley);
+			s.albedo *= 1.0 - dents * 0.1;
+			// blood lies unevenly below it
+			s.albedo *= 1.0 + float3(0.07, 0.15, 0.14) * tone * detail;
+			float roughness = sqrt(s.roughness_alpha);
+			roughness += (lerp(0.05, -0.2, oil) + patches.w * 0.05 * (1.0 - smoothstep(3.0, 9.0, pixel))) * f.shine + dents * 0.1 + valley * 0.15;
+			roughness = clamp(roughness, 0.25, 1.0);
+			s.roughness_alpha = roughness * roughness;
+			s.specular *= 1.0 - max(valley * 0.8, dents * 0.35);
+		}
+		#endif
+	]]
+end
+
+return skin_detail

@@ -50,6 +50,7 @@ function outfit_source.GetDefinition(model)
 					model = {ModelPath = model},
 					animator = {},
 					eyes = {AutoBlink = true},
+					face_skin = {},
 					source_pose = {Profile = "gmod_player", Mirror = true},
 				},
 			},

@@ -140,6 +140,7 @@ local builtin = {
 		Biped = true,
 		Player = true,
 		Model = "models/player/alyx.mdl",
+		Wrinkles = 0.45,
 		WalkSpeed = 80,
 		RunSpeed = 210,
 		Health = 300,
@@ -239,6 +240,7 @@ local builtin = {
 		Biped = true,
 		Player = true,
 		Model = "models/player/mossman.mdl",
+		Wrinkles = 0.75,
 		Hair = {
 			Model = "models/hair/mossman/hair_bun.lua",
 			Bone = "ValveBiped.Bip01_Head1",
@@ -504,6 +506,7 @@ function npcs.Register(name, info)
 				model = info.Model and {ModelPath = info.Model} or nil,
 				animator = info.Model and {} or nil,
 				eyes = info.Model and {AutoBlink = true, AutoLook = true} or nil,
+				face_skin = info.Model and {Wrinkles = info.Wrinkles} or nil,
 				face_hair = (
 						info.Eyelashes or
 						info.Eyebrows or

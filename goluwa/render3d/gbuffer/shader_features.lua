@@ -21,6 +21,7 @@ for _, name in ipairs{
 	"specular_tint",
 	"medium",
 	"derived_roughness",
+	"skin_detail",
 } do
 	shader_features.param_groups[#shader_features.param_groups + 1] = {name = name, features = {name}}
 end
