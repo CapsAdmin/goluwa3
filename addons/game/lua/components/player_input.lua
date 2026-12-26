@@ -12,6 +12,7 @@ local View = import("goluwa/render3d/core/view.lua")
 local third_person = import("lua/third_person.lua")
 local camera_modes = import("lua/camera_modes.lua")
 local inventory_menu = import("lua/inventory_menu.lua")
+local action_wheel = import("lua/action_wheel.lua")
 local META = objects.CreateTemplate("player_input")
 local aim_slack = pvars.Setup2{
 	key = "cl_aim_slack",
@@ -251,7 +252,7 @@ function META:BuildCommand(cmd)
 		if input.IsKeyDown("left_alt") then buttons = bit.bor(buttons, BUTTON.WALK) end
 	end
 
-	if active then
+	if active and not action_wheel.IsOpen() then
 		if input.IsMouseDown("button_1") then
 			buttons = bit.bor(buttons, BUTTON.ATTACK1)
 		end
@@ -417,10 +418,25 @@ function META:OnPreUpdate(dt)
 	local left = input.IsKeyDown("left_alt")
 
 	if inventory_menu.IsOpen() then
+		action_wheel.Close()
 		self.wheel_accum = 0
 		self.look_delta = Vec2()
 		self.look_nudge = Vec2()
 		return
+	end
+
+	-- while the action wheel is held open the mouse points at it and turns nothing
+	action_wheel.Update(
+		self.Owner,
+		self.mouse_trapped and input.IsKeyDown("g"),
+		window:GetMouseDelta(),
+		self.wheel_accum
+	)
+
+	if action_wheel.IsOpen() then
+		self.wheel_accum = 0
+		self.look_delta = Vec2()
+		self.look_nudge = Vec2()
 	end
 
 	for slot = 1, 9 do
