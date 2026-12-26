@@ -448,6 +448,16 @@ function META:AddDonorClips(skeleton)
 
 	local donor = female and DONOR_FEMALE or DONOR_MALE
 	local mdl_decoder = import("lua/model_decoders/mdl.lua")
+
+	-- a body that is not from a game moves like the players of gmod
+	if not skeleton.Clips[1] then
+		local player = female and ALYX_CLIP_DONORS.female or ALYX_CLIP_DONORS.male
+
+		if not vfs.IsFile(player .. ".mdl") then return end
+
+		mdl_decoder.AddAnimations(skeleton, player, nil, DONOR_BIND_BONES)
+	end
+
 	mdl_decoder.AddAnimations(skeleton, donor, is_donor_clip, DONOR_BIND_BONES)
 	mdl_decoder.AddAnimations(skeleton, DONOR_GET_UP, is_get_up_clip, DONOR_BIND_BONES)
 	import("goluwa/render3d/animation/retarget.lua").AddBanks(skeleton)

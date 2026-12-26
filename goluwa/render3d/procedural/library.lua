@@ -71,7 +71,12 @@ local function write_model(namespace, path, parts, extra)
 	assert(
 		fs.write_file(
 			path,
-			model_file.Serialize{meshes = meshes, physics = parts.physics, extra = extra}
+			model_file.Serialize{
+				meshes = meshes,
+				physics = parts.physics,
+				skeleton = parts.skeleton,
+				extra = extra,
+			}
 		)
 	)
 
@@ -281,6 +286,7 @@ function library.New(namespace)
 
 		local parts = {}
 		local chains = {}
+		local skins = {}
 		local card
 
 		for _, info in ipairs(header.meshes) do
@@ -289,6 +295,11 @@ function library.New(namespace)
 			else
 				local polygon = reader.Polygon(info)
 				local chain = polygon:GetRootChain()
+
+				if info.skin then
+					skins[info.skin] = skins[info.skin] or reader.Skin(header.skins[info.skin])
+					polygon.Skin = skins[info.skin]
+				end
 
 				if chain then
 					local chain_key = table.serialize_sorted(chain)
@@ -316,6 +327,8 @@ function library.New(namespace)
 		end
 
 		if header.physics then parts.physics = reader.Physics(header.physics) end
+
+		if header.skeleton then parts.skeleton = reader.Skeleton(header.skeleton) end
 
 		parts.cloth = header.extra.cloth
 		local anchors = header.extra.anchors

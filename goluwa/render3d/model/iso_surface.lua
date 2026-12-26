@@ -51,7 +51,8 @@ end
 
 -- turns a signed distance field (negative inside) into triangles of a mesh builder with surface nets. The uvs are box
 -- projected in meters over options.tile. options.lipschitz is the steepest the field gets, above 1 for fields that
--- are bent or displaced: parts of the box further from the surface than that allows are skipped
+-- are bent or displaced: parts of the box further from the surface than that allows are skipped. options.keep(x, y, z)
+-- leaves out the faces with a corner it says no to, for a surface that ends without being closed
 function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 	options = options or {}
 	local tile = options.tile or 1
@@ -128,6 +129,7 @@ function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 	assert(count > 0, "the field has no surface inside its bounds")
 	-- a vertex is shared by the faces whose uvs are projected along the same axis
 	local shared = {{}, {}, {}}
+	local keep = options.keep
 
 	local function vertex(index, axis)
 		local found = shared[axis][index]
@@ -153,6 +155,18 @@ function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 
 	local function quad(a, b, c, d, flip)
 		if a == 0 or b == 0 or c == 0 or d == 0 then return end
+
+		if
+			keep and
+			not (
+				keep(positions[a * 3 - 2], positions[a * 3 - 1], positions[a * 3]) and
+				keep(positions[b * 3 - 2], positions[b * 3 - 1], positions[b * 3]) and
+				keep(positions[c * 3 - 2], positions[c * 3 - 1], positions[c * 3]) and
+				keep(positions[d * 3 - 2], positions[d * 3 - 1], positions[d * 3])
+			)
+		then
+			return
+		end
 
 		local nx = abs(normals[a * 3 - 2] + normals[b * 3 - 2] + normals[c * 3 - 2] + normals[d * 3 - 2])
 		local ny = abs(normals[a * 3 - 1] + normals[b * 3 - 1] + normals[c * 3 - 1] + normals[d * 3 - 1])

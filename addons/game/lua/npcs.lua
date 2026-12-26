@@ -31,6 +31,14 @@ local builtin = {
 		RunSpeed = 210,
 		Sounds = voices.citizen,
 	},
+	mannequin = {
+		Biped = true,
+		Player = true,
+		Model = "models/body/characters/male.lua",
+		WalkSpeed = 80,
+		RunSpeed = 210,
+		Sounds = voices.citizen,
+	},
 	barney = {
 		Biped = true,
 		Player = true,

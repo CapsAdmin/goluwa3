@@ -309,7 +309,8 @@ function Animator:Bind(skeleton)
 	self.mix_pose = skeleton:NewPose()
 	local parts = {}
 	local by_skin = {}
-	local model_extent = 0
+	-- a pose can put any mesh anywhere the body reaches (a head where the chest was), so they all have the bounds of all
+	local min_x, min_y, min_z, max_x, max_y, max_z = math.huge, math.huge, math.huge, -math.huge, -math.huge, -math.huge
 
 	for _, child in ipairs(self.Owner:GetChildrenList()) do
 		local primitive = not is_under_nested_visual(child, self.Owner) and child.visual_primitive
@@ -317,16 +318,16 @@ function Animator:Bind(skeleton)
 
 		if polygon and polygon.Skin then
 			local aabb = polygon.AABB
-			model_extent = math.max(
-				model_extent,
-				aabb.max_x - aabb.min_x,
-				aabb.max_y - aabb.min_y,
-				aabb.max_z - aabb.min_z
-			)
+			min_x, min_y, min_z = math.min(min_x, aabb.min_x), math.min(min_y, aabb.min_y), math.min(min_z, aabb.min_z)
+			max_x, max_y, max_z = math.max(max_x, aabb.max_x), math.max(max_y, aabb.max_y), math.max(max_z, aabb.max_z)
 		end
 	end
 
-	local min_margin = model_extent * MODEL_BOUNDS_MARGIN
+	local size_x, size_y, size_z = max_x - min_x, max_y - min_y, max_z - min_z
+	local min_margin = math.max(size_x, size_y, size_z) * MODEL_BOUNDS_MARGIN
+	local margin_x = math.max(size_x * BOUNDS_MARGIN, min_margin)
+	local margin_y = math.max(size_y * BOUNDS_MARGIN, min_margin)
+	local margin_z = math.max(size_z * BOUNDS_MARGIN, min_margin)
 
 	for _, child in ipairs(self.Owner:GetChildrenList()) do
 		local primitive = not is_under_nested_visual(child, self.Owner) and child.visual_primitive
@@ -335,18 +336,14 @@ function Animator:Bind(skeleton)
 		if polygon and polygon.Skin then
 			local shared = by_skin[polygon.Skin]
 			local clone = polygon:CloneDynamic(shared)
-			local aabb = polygon.AABB
-			local margin_x = math.max((aabb.max_x - aabb.min_x) * BOUNDS_MARGIN, min_margin)
-			local margin_y = math.max((aabb.max_y - aabb.min_y) * BOUNDS_MARGIN, min_margin)
-			local margin_z = math.max((aabb.max_z - aabb.min_z) * BOUNDS_MARGIN, min_margin)
 			clone:SetAABB(
 				AABB(
-					aabb.min_x - margin_x,
-					aabb.min_y - margin_y,
-					aabb.min_z - margin_z,
-					aabb.max_x + margin_x,
-					aabb.max_y + margin_y,
-					aabb.max_z + margin_z
+					min_x - margin_x,
+					min_y - margin_y,
+					min_z - margin_z,
+					max_x + margin_x,
+					max_y + margin_y,
+					max_z + margin_z
 				)
 			)
 			primitive:SetPolygon3D(clone)

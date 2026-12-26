@@ -220,6 +220,7 @@ function model_loader.LoadModel(path, callback, callback2, on_fail, config)
 				end
 
 				out.physics = primitives.physics
+				out.skeleton = primitives.skeleton
 				out.cloth = primitives.cloth
 				out.weathering = primitives.weathering
 				out.planar_card = primitives.planar_card and not primitives.has_planar_card
