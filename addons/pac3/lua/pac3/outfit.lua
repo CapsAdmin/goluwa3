@@ -774,6 +774,52 @@ local function get_events(state)
 	return out
 end
 
+-- what hides a node hides everything under it, so one whose events the nodes above it already have needs no
+-- script of its own. A part with a merged model keeps it: that model is not under the part's node, and its
+-- script hides it there
+local function drop_repeated_events(records)
+	local by_guid, repeated = {}, {}
+
+	local function events_of(record)
+		local script = record.components.script
+		return script and script.Values and script.Values.Events
+	end
+
+	for _, record in ipairs(records) do
+		by_guid[record.guid] = record
+	end
+
+	for _, record in ipairs(records) do
+		local events = events_of(record)
+		local model = by_guid[record.guid .. "_model"]
+
+		if events and not (model and model.components.bone_merge) then
+			local above, up = {}, by_guid[record.parent]
+
+			while up do
+				for _, event in ipairs(events_of(up) or {}) do
+					above[event] = true
+				end
+
+				up = by_guid[up.parent]
+			end
+
+			local covered = true
+
+			for _, event in ipairs(events) do
+				if not above[event] then covered = false end
+			end
+
+			if covered then list.insert(repeated, record) end
+		end
+	end
+
+	-- only after all of them have been looked at, as each is measured against the ones above
+	for _, record in ipairs(repeated) do
+		record.components.script.Values.Events = nil
+	end
+end
+
 -- the sprite component of a sprite part, and what the part script's proxies start from: {Size, SizeX, SizeY (in
 -- Source units), red, green, blue (0 to 255), Alpha, the strength}. Its material is a Source one, which says
 -- itself whether it is seen through walls. Source's warp materials bend what is behind them instead, those are
@@ -2221,6 +2267,8 @@ function pac_outfit.ToRecords(data, options)
 			end
 		end
 	end
+
+	drop_repeated_events(state.records)
 
 	-- what each part does over time becomes the scripts it needs
 	for _, record in ipairs(state.records) do
