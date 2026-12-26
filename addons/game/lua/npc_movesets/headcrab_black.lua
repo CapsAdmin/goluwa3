@@ -3,10 +3,11 @@ return {
 		claw = {
 			Duration = 0.84,
 			Face = false,
-			Clips = {{0, 1, "Spitattack"}},
 			Sound = "Attack",
 			PoseWeapon = false,
-			Events = {{At = 0.35714285714285715, Type = "strike", Damage = 14, Range = 1.26}},
+			Clips = {{0, 1, "Tele_Attack_a_2"}},
+			Keys = {},
+			Events = {{At = 0.76, Type = "strike", Damage = 14, Range = 1.26}},
 		},
 	},
 }

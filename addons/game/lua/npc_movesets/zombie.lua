@@ -50,7 +50,14 @@ return {
 			},
 			Keys = {},
 			Events = {
-				{At = 0.25, Type = "strike", Clip = "c1", Damage = 10, Range = 1.7, Time = 0.4770045454545454},
+				{
+					At = 0.25,
+					Type = "strike",
+					Clip = "c1",
+					Damage = 10,
+					Range = 1.7,
+					Time = 0.4770045454545454,
+				},
 				{
 					At = 0.3423803242939045,
 					Type = "strike",
@@ -67,9 +74,9 @@ return {
 			Face = false,
 			Sound = "Attack",
 			PoseWeapon = false,
-			Clips = {{0, 1, "alyx_zombie_kick1"}},
+			Clips = {{0, 0.375, "alyx_zombie_kick1", Out = 0.6253}},
 			Keys = {},
-			Events = {{At = 0.5, Type = "strike", Damage = 15, Range = 1.6}},
+			Events = {{At = 0.20500000000000002, Type = "strike", Damage = 15, Range = 1.6}},
 		},
 		swat_left = {
 			Duration = 1,
@@ -78,7 +85,7 @@ return {
 			PoseWeapon = false,
 			Clips = {{0, 1, "swatleftmid"}},
 			Keys = {},
-			Events = {{At = 0.45, Type = "strike", Damage = 12, Range = 1.7}},
+			Events = {{At = 0.29, Type = "strike", Damage = 12, Range = 1.7}},
 		},
 		swat_right = {
 			Duration = 1,
@@ -87,7 +94,7 @@ return {
 			PoseWeapon = false,
 			Clips = {{0, 1, "swatrightmid"}},
 			Keys = {},
-			Events = {{At = 0.45, Type = "strike", Damage = 12, Range = 1.7}},
+			Events = {{At = 0.265, Type = "strike", Damage = 12, Range = 1.7}},
 		},
 	},
 }
