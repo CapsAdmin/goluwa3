@@ -23,6 +23,7 @@ local MODEL_CACHE = "storage/cache/procedural_models/"
 local BASE_SOURCES = {
 	"goluwa/render3d/procedural/library.lua",
 	"goluwa/render3d/model/mesh_builder.lua",
+	"goluwa/render3d/model/iso_surface.lua",
 	"goluwa/physics/collision_builder.lua",
 	"goluwa/math/random.lua",
 	"goluwa/render3d/model/file.lua",
