@@ -465,6 +465,18 @@ function weather.GetMoonScale()
 	return weather.moon_scale
 end
 
+-- puts the moon somewhere the date and place don't, nil for where it is. Its phase follows from where the sun is
+function weather.SetMoonDirection(dir)
+	weather.moon_direction = dir and dir:GetNormalized() or nil
+	weather.UpdateSky()
+end
+
+-- lux on a surface facing the moon, nil for what its phase and distance give
+function weather.SetMoonIlluminance(lux)
+	weather.moon_illuminance = lux
+	weather.UpdateSky()
+end
+
 function weather.IsEnabled()
 	return enabled:Get()
 end
@@ -478,7 +490,10 @@ function weather.GetController()
 end
 
 function weather.GetMoonDirection()
-	return (weather.GetMoonAt(weather.time, weather.latitude, weather.longitude))
+	return weather.moon_direction or
+		(
+			weather.GetMoonAt(weather.time, weather.latitude, weather.longitude)
+		)
 end
 
 function weather.SetEnvironmentMap(path)
@@ -504,6 +519,8 @@ function weather.UpdateSky()
 	local sun_illuminance = weather.GetSunIlluminanceAt(weather.time)
 	atmosphere.SetSunIlluminance(sun_illuminance)
 	local moon_dir, moon_distance, moon_illuminance = weather.GetMoonAt(weather.time, weather.latitude, weather.longitude)
+	moon_dir = weather.moon_direction or moon_dir
+	moon_illuminance = weather.moon_illuminance or moon_illuminance
 	local x, y, z = weather.GetCelestialRotationAt(weather.time, weather.latitude, weather.longitude)
 	atmosphere.SetSky{
 		sun_direction = sun_dir,
