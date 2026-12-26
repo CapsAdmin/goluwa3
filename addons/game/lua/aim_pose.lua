@@ -573,6 +573,24 @@ local function solve_neutral(bones, arm, side)
 	solve_arm(bones, arm, identity, nil, nil, side, nil, ZERO)
 end
 
+-- puts the wrist at a place in model space, the hand goes on in line with the forearm
+function aim_pose.SolveWrist(bones, side, position, pole)
+	grip_target:Set(position.x, position.y, position.z)
+	solve_arm(
+		bones,
+		side == 1 and RIGHT or LEFT,
+		identity,
+		nil,
+		nil,
+		side,
+		nil,
+		ZERO,
+		nil,
+		nil,
+		pole
+	)
+end
+
 do
 	local grip_roll = Quat()
 

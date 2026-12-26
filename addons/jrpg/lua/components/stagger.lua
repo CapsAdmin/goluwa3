@@ -59,6 +59,17 @@ function META:CanEnter()
 		not is_taken(self.Owner)
 end
 
+-- nothing with a place on the body to go to stays in the hands of somebody on their knees
+local function put_away(entity)
+	local holder = entity.weapon_holder
+
+	if not holder then return end
+
+	for _, weapon in ipairs(holder:GetWeapons()) do
+		weapon.weapon:SetDrawn(false)
+	end
+end
+
 function META:Enter()
 	local owner = self.Owner
 	self:SetAmount(1)
@@ -72,6 +83,7 @@ function META:Enter()
 		owner.move_runner:Interrupt()
 	end
 
+	put_away(owner)
 	effects.Text(owner, "Staggered", TEXT)
 end
 
@@ -95,6 +107,7 @@ function META:OnUpdate(dt)
 	end
 
 	if self.Staggered then
+		put_away(owner)
 		self:SetAmount(math.max(self.Amount - dt / META.Duration, 0))
 
 		if self.Amount <= 0 then

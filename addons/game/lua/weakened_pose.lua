@@ -1,19 +1,26 @@
 local Quat = import("goluwa/structs/quat.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
+local Matrix44 = import("goluwa/structs/matrix44.lua")
+local aim_pose = import("lua/aim_pose.lua")
 local character_scale = import("lua/character_scale.lua")
 local animations = import("lua/animations.lua")
 local body_pose = import("lua/body_pose.lua")
 local stumble_pose = import("lua/stumble_pose.lua")
--- somebody who can not stand anymore: on both knees, folded over, the arms hanging and breathing hard. The numbers
--- are those of body_pose, with the hips and the feet as places over the ground
+-- somebody who can not stand anymore: down on the right knee with the left forearm resting on the other one, the
+-- head hung and breathing hard. The numbers are those of body_pose, with the hips and the feet as places over the
+-- ground
 local weakened_pose = {}
-weakened_pose.Pelvis = {0, 0.29, 0.02, -0.14, 0, 0.03}
-weakened_pose.Spine = {-0.75, 0.06, -0.05}
-weakened_pose.Head = {-0.45, 0.1, 0.08}
-weakened_pose.ArmRight = {0.55, 0.1, 0.25}
-weakened_pose.ArmLeft = {0.65, 0.14, 0.35}
-weakened_pose.FootRight = {0.12, 0.035, 0.35, -1.1}
-weakened_pose.FootLeft = {-0.13, 0.035, 0.31, -1.1}
+weakened_pose.Pelvis = {0.02, 0.33, 0.04, -0.08, 0.08, 0.02}
+weakened_pose.Spine = {-0.55, 0.08, -0.04}
+weakened_pose.Head = {-0.75, 0.05, 0.08}
+weakened_pose.ArmRight = {0.3, 0.12, 0.3}
+weakened_pose.FootRight = {0.13, 0.035, 0.34, -1.1}
+weakened_pose.FootLeft = {-0.12, 0, -0.26, 0}
+-- where the left wrist is from the knee it rests on, where the elbow is (as aim_pose.ElbowPole) and how far the
+-- hand hangs from the wrist
+weakened_pose.WristOnKnee = Vec3(0, 0.065, -0.085)
+weakened_pose.ElbowPole = Vec3(0.9, -0.1, 0.4)
+weakened_pose.HandDroop = -0.9
 weakened_pose.BreathRate = 5
 weakened_pose.SwayRate = 1.3
 -- how long a hit on somebody in the pose throws them about, and how much of a stumble the upper body and the
@@ -71,6 +78,51 @@ local function add_hits(pose)
 	end
 end
 
+local wrist = Vec3()
+local droop = Quat()
+local matrix = Matrix44():Identity()
+local HAND = {"hand_l"}
+local swivel = Quat()
+local LEG = {"thigh_l", "calf_l", "foot_l"}
+
+-- the leg solver keeps the knee to where the standing one was, which has it cave in here: swivel the raised leg
+-- about the line from its hip to its ankle until the knee is over the foot
+local function knee_over_foot(bones, weight)
+	local thigh, calf, foot = bones.thigh_l, bones.calf_l, bones.foot_l
+	local ax, ay, az = foot.m30 - thigh.m30, foot.m31 - thigh.m31, foot.m32 - thigh.m32
+	local length = math.sqrt(ax * ax + ay * ay + az * az)
+	ax, ay, az = ax / length, ay / length, az / length
+	local shin = math.sqrt((foot.m30 - calf.m30) ^ 2 + (foot.m31 - calf.m31) ^ 2 + (foot.m32 - calf.m32) ^ 2)
+	local kx, ky, kz = calf.m30 - thigh.m30, calf.m31 - thigh.m31, calf.m32 - thigh.m32
+	local along = kx * ax + ky * ay + kz * az
+	kx, ky, kz = kx - ax * along, ky - ay * along, kz - az * along
+	local wx, wy, wz = foot.m30 - thigh.m30, foot.m31 + shin - thigh.m31, foot.m32 - thigh.m32
+	along = wx * ax + wy * ay + wz * az
+	wx, wy, wz = wx - ax * along, wy - ay * along, wz - az * along
+	aim_pose.SetBetween(swivel, kx, ky, kz, wx, wy, wz)
+	swivel:Set(swivel.x * weight, swivel.y * weight, swivel.z * weight, math.lerp(weight, 1, swivel.w))
+	matrix:SetRotation(swivel:Normalize())
+	local rotation = foot:GetRotation()
+	local x, y, z = foot.m30, foot.m31, foot.m32
+	aim_pose.RotateChain(bones, LEG, #LEG, thigh, matrix)
+	foot:SetRotation(rotation)
+	foot:SetTranslation(x, y, z)
+end
+
+local function rest_on_knee(bones, weight)
+	local size = body_pose.GetSize(bones)
+	local knee, hand = bones.calf_l, bones.hand_l
+	local offset = weakened_pose.WristOnKnee
+	wrist:Set(
+		math.lerp(weight, hand.m30, knee.m30 + offset.x * size),
+		math.lerp(weight, hand.m31, knee.m31 + offset.y * size),
+		math.lerp(weight, hand.m32, knee.m32 + offset.z * size)
+	)
+	aim_pose.SolveWrist(bones, -1, wrist, weakened_pose.ElbowPole)
+	matrix:SetRotation(aim_pose.SetWrist(droop, weakened_pose.HandDroop * weight, 0, 0))
+	aim_pose.RotateChain(bones, HAND, 1, bones.hand_l, matrix)
+end
+
 function weakened_pose.Apply(bones, inst, pose)
 	local weight = inst.weight * (1 - get_reel(pose)) * (1 - animations.GetWeight(pose, "air"))
 
@@ -82,7 +134,6 @@ function weakened_pose.Apply(bones, inst, pose)
 	set(frame.spine, weakened_pose.Spine)
 	set(frame.head, weakened_pose.Head)
 	set(frame.arm_r, weakened_pose.ArmRight)
-	set(frame.arm_l, weakened_pose.ArmLeft)
 	set(frame.foot_r, weakened_pose.FootRight)
 	set(frame.foot_l, weakened_pose.FootLeft)
 	frame.pelvis[2] = frame.pelvis[2] + breath * 0.006
@@ -92,6 +143,8 @@ function weakened_pose.Apply(bones, inst, pose)
 	frame.head[1] = frame.head[1] - breath * 0.05
 	add_hits(pose)
 	body_pose.Apply(bones, frame, weight, pose)
+	knee_over_foot(bones, weight)
+	rest_on_knee(bones, weight)
 end
 
 -- A creature has no knees to go down on, it is on its back with the legs going. These are shares of its height, and a
