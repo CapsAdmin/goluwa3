@@ -59,11 +59,50 @@ T.Test("An outfit that is not the player's own is edited as the one without a na
 	T(outfit.Exists(draft))["=="](false)
 	T(vfs.IsFile(prefab.GetPath(name)))["=="](true)
 	T(outfit.GetEditable(name))["=="](name)
-	-- cleared, an outfit with no body of its own is the default one
-	outfit.Clear(name)
-	T(#prefab.Get(name).entities)["=="](#prefab.Get(outfit.DefaultName).entities)
+	-- cleared, what is worn is the outfit without a name again and the one that has a name is as it was saved
+	local saved = vfs.Read(prefab.GetPath(name))
+	T(outfit.Clear(name))["=="](outfit.DraftName)
+	T(outfit.GetLocalName())["=="](outfit.DraftName)
+	T(prefab.Get(outfit.DraftName).info.Base)["=="](outfit.GetTemplateName())
+	T(vfs.Read(prefab.GetPath(name)))["=="](saved)
+	T(prefab.Get(name).unsaved)["=="](nil)
+	outfit.Delete(outfit.DraftName)
 	outfit.Delete(name)
 	outfit.Wear(outfit.DefaultName)
+end)
+
+T.Test("Changes that are not saved are dropped with the outfit they are in and are left as its backup", function()
+	local kept = outfit.GetLocalName()
+	local a = outfit.Copy(outfit.DefaultName, outfit.CustomFolder .. "test switch a")
+	local b = outfit.Copy(outfit.DefaultName, outfit.CustomFolder .. "test switch b")
+
+	local function change(name, size)
+		local changed = prefab.Snapshot(name)
+		changed.entities[2].components.transform.Size = size
+		prefab.Restore(name, changed)
+	end
+
+	outfit.Wear(a)
+	local saved = vfs.Read(prefab.GetPath(a))
+	change(a, 4)
+	T(outfit.GetUnsaved()[1])["=="](a)
+	-- what is changed elsewhere is not what is saved with the outfit
+	change(b, 2)
+	T(#outfit.GetUnsaved())["=="](1)
+	outfit.Wear(b)
+	T(outfit.GetUnsaved()[1])["=="](b)
+	T(prefab.Get(a).unsaved)["=="](nil)
+	T(prefab.Get(a).entities[2].components.transform.Size)["=="](nil)
+	T(vfs.Read(prefab.GetPath(a)))["=="](saved)
+	T(prefab.HasBackup(a))["=="](true)
+	-- saved under another name, the changes are in that one and there is nothing to bring back
+	local c = outfit.SaveAs(b, outfit.CustomFolder .. "test switch c")
+	T(prefab.Get(c).entities[2].components.transform.Size)["=="](2)
+	T(prefab.HasBackup(b))["=="](false)
+	outfit.SetLocal(kept ~= outfit.AutoloadName and kept or nil)
+	outfit.Delete(a)
+	outfit.Delete(b)
+	outfit.Delete(c)
 end)
 
 T.Test("An outfit is renamed, and changes that were never saved are brought back from its backup", function()
@@ -89,6 +128,7 @@ end)
 
 T.Test("The game starts in the autoload outfit, which another outfit is saved over, and in the default one without it", function()
 	local had = vfs.Read(prefab.GetPath(outfit.AutoloadName))
+	local had_backup = vfs.Read(prefab.GetBackupPath(outfit.AutoloadName))
 	local kept = outfit.GetLocalName()
 
 	if had then outfit.Delete(outfit.AutoloadName) end
@@ -110,6 +150,10 @@ T.Test("The game starts in the autoload outfit, which another outfit is saved ov
 	if had then
 		vfs.Write(prefab.GetPath(outfit.AutoloadName), had)
 		import("goluwa/assets.lua").InvalidateIndex("prefabs")
+	end
+
+	if had_backup then
+		vfs.Write(prefab.GetBackupPath(outfit.AutoloadName), had_backup)
 	end
 
 	outfit.SetLocal(kept ~= outfit.AutoloadName and kept or nil)

@@ -21,6 +21,8 @@ outfit.DraftName = outfit.CustomFolder .. "untitled"
 outfit.AutoloadName = outfit.CustomFolder .. "autoload"
 -- what the local player wears now, which lasts until the game is closed
 local worn
+-- how many times something was put on, the same outfit again included
+local worn_count = 0
 
 -- the outfit the local player wears: what they put on since the game started, before that the autoload outfit,
 -- and the default one when that is not there (anymore)
@@ -38,6 +40,11 @@ end
 -- what the local player wears from now on, without telling anyone
 function outfit.SetLocal(name)
 	worn = name
+end
+
+-- changes each time an outfit is put on, for what wears it to know that it is to be made again
+function outfit.GetWornCount()
+	return worn_count
 end
 
 function outfit.IsCustom(name)
@@ -151,11 +158,48 @@ function outfit.Exists(name)
 end
 
 -- makes the local player wear the prefab name until the game is closed. This is also when other players get to see it as it is
--- now: what is changed in it after that stays with the local player until it is worn again
+-- now: what is changed in it after that stays with the local player until it is worn again. The one that is worn
+-- already is read and made again, as its file may have changed or something in it may have broken. Changes to it that
+-- are not saved are kept, while those to the outfit that is taken off are left as its backup
 function outfit.Wear(name)
-	prefab.Get(name)
+	prefab.Flush()
+	local previous = outfit.GetLocalName()
+
+	if previous ~= name and outfit.IsCustom(previous) then
+		local definition = prefab.definitions[previous]
+
+		if definition and definition.unsaved then prefab.Reload(previous) end
+	end
+
+	if not prefab.Get(name).unsaved then prefab.Reload(name) end
+
 	worn = name
+	worn_count = worn_count + 1
 	event.Call("OutfitWorn", name)
+end
+
+-- wears an outfit to edit it, as it is where it comes from: changes to it that are not saved are left as its
+-- backup. One that is not the player's own is copied into the draft
+function outfit.Load(name)
+	prefab.Flush()
+	prefab.Reload(name)
+	name = outfit.GetEditable(name, true)
+	outfit.Wear(name)
+	return name
+end
+
+-- the prefabs with changes that are not saved among the outfit that is worn and the prefabs in it
+function outfit.GetUnsaved()
+	local name = outfit.GetLocalName()
+	local names = prefab.GetDependencies(name)
+	names[name] = true
+	local out = {}
+
+	for _, unsaved in ipairs(prefab.GetUnsaved()) do
+		if names[unsaved] then out[#out + 1] = unsaved end
+	end
+
+	return out
 end
 
 -- a name under the player's own outfits that nothing has yet, base or base followed by a number
@@ -207,14 +251,11 @@ function outfit.SaveAs(name, new_name)
 
 	-- the one that was there by that name is written over
 	outfit.Copy(name, new_name)
+	-- what was changed went to the new one, the old one is as it was saved
+	prefab.Revert(name)
 	outfit.Wear(new_name)
 
-	if outfit.IsDraft(name) then
-		outfit.Delete(name)
-	else
-		-- what was changed went to the new one, the old one is as it was saved
-		prefab.Revert(name)
-	end
+	if outfit.IsDraft(name) then outfit.Delete(name) end
 
 	return new_name
 end
@@ -241,104 +282,45 @@ function outfit.IsListed(name)
 	return not listed or assets.IsVirtualAssetAvailable(listed)
 end
 
+local function get_copy(name)
+	local copy = prefab.Snapshot(name)
+	-- which outfit that is not the player's own it was made from
+	copy.info.Base = not outfit.IsCustom(name) and name or copy.info.Base
+	return copy
+end
+
 -- makes a saved copy of an outfit among the player's own, which is one they can change, and returns its name
 function outfit.Copy(name, new_name)
-	local source = prefab.Get(name)
 	new_name = new_name or outfit.GetFreeName(name)
-	local info = prefab.CopyValue(source.info)
-	-- what a copy of an outfit that is not the player's own was made from is what clearing it goes back to
-	info.Base = not outfit.IsCustom(name) and name or info.Base
-	local definition = prefab.Register(
-		new_name,
-		{
-			inputs = prefab.CopyValue(source.inputs),
-			entities = prefab.CopyValue(source.entities),
-			info = info,
-		}
-	)
+	local definition = prefab.Register(new_name, get_copy(name))
 	definition.local_only = true
 	prefab.Save(new_name)
 	return new_name
 end
 
--- what is left of an outfit when it is cleared: the body that is animated and the built in prefabs in it, with
--- what those hang under. An outfit without such a body is left as the default one
-function outfit.GetCleared(name)
-	local definition = prefab.Get(name)
-	local by_guid, keep = {}, {}
+-- the outfit a cleared one starts again from: a source player model, or the default one while its game is not mounted
+function outfit.GetTemplateName()
+	if not outfit_source.IsAvailable() then return outfit.DefaultName end
 
-	for _, node in ipairs(definition.entities) do
-		by_guid[node.guid] = node
-	end
-
-	for _, node in ipairs(definition.entities) do
-		local components = node.components or {}
-		local nested = components.prefab and components.prefab.Path
-		local nested_definition = nested and prefab.definitions[prefab.renamed[nested] or nested]
-		local kept = node.guid == "root" or
-			components.source_pose ~= nil or
-			(
-				nested_definition and
-				nested_definition.builtin
-			)
-
-		while kept and node and not keep[node.guid] do
-			keep[node.guid] = true
-			node = by_guid[node.parent]
-		end
-	end
-
-	local entities = {}
-
-	for _, node in ipairs(definition.entities) do
-		if keep[node.guid] then
-			local copy = prefab.CopyValue(node)
-			local components = copy.components or {}
-			local model = components.source_pose and components.model and components.model.ModelPath
-
-			-- the body is as it is in the outfit of its model alone: what the outfit did to it, such as hiding
-			-- it, goes with the rest
-			if model then
-				local plain = outfit_source.GetDefinition(model).entities[2].components
-				plain.source_pose = components.source_pose
-				copy.components = plain
-			end
-
-			entities[#entities + 1] = copy
-		end
-	end
-
-	local inputs = {}
-
-	for _, input in ipairs(definition.inputs) do
-		local targets = {}
-
-		for _, target in ipairs(input.Targets or {}) do
-			if keep[target.Node] or target.Node == "root" then
-				targets[#targets + 1] = prefab.CopyValue(target)
-			end
-		end
-
-		if targets[1] or not (input.Targets and input.Targets[1]) then
-			local copy = prefab.CopyValue(input)
-			copy.Targets = input.Targets and targets or nil
-			inputs[#inputs + 1] = copy
-		end
-	end
-
-	if not entities[2] then
-		local default = prefab.Get(outfit.DefaultName)
-		entities = prefab.CopyValue(default.entities)
-		-- the root stays as it is: what wears the outfit has put what it needs on it
-		entities[1] = prefab.CopyValue(definition.entities[1])
-		inputs = prefab.CopyValue(default.inputs)
-	end
-
-	return {inputs = inputs, entities = entities}
+	outfit_source.Register()
+	return outfit_source.GetName(outfit_source.Model)
 end
 
+-- starts again from a copy of the template, as the outfit without a name. One that has a name stays as it was saved,
+-- and what was changed in it and not saved is left as its backup
 function outfit.Clear(name)
-	prefab.Restore(name, outfit.GetCleared(name))
+	local template = outfit.GetTemplateName()
+
+	if outfit.IsDraft(name) then
+		prefab.Restore(name, get_copy(template))
+		return name
+	end
+
+	if outfit.IsCustom(name) then prefab.Reload(name) end
+
+	outfit.Copy(template, outfit.DraftName)
+	outfit.Wear(outfit.DraftName)
+	return outfit.DraftName
 end
 
 function outfit.GetDefault()

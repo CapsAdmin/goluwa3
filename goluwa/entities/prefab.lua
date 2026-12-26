@@ -194,6 +194,43 @@ function prefab.Revert(name)
 	event.Call("PrefabUnsaved", definition)
 end
 
+-- makes a prefab again from what it comes from: its file, or what lists it as an asset when that can make it again.
+-- Changes that are not saved are dropped, and are left as its backup to bring back
+function prefab.Reload(name)
+	local definition = prefab.definitions[name]
+
+	if not definition then return prefab.Get(name) end
+
+	if definition.saved then
+		local str = vfs.Read(prefabs_category.get_path(name))
+
+		-- the file is gone, what is here is all there is of it
+		if not str then return definition end
+
+		local data = prefab.Decode(str)
+
+		if definition.unsaved then
+			local path = prefab.GetBackupPath(name)
+			assert(vfs.CreateDirectoriesFromPath("os:" .. path))
+			assert(vfs.Write(path, prefab.Encode(definition)))
+		end
+
+		prefab.Register(name, data)
+		definition.unsaved = nil
+		pending_backups[definition] = nil
+		event.Call("PrefabChanged", definition)
+		event.Call("PrefabInputsChanged", definition)
+		event.Call("PrefabUnsaved", definition)
+		return definition
+	end
+
+	local listed = assets.virtual_assets[prefabs_category.get_path(name)]
+
+	if listed and listed.reload then listed.reload() end
+
+	return definition
+end
+
 -- whether there are changes to a prefab that were never saved and are not the ones it has now: what was
 -- written a little after each change, in a run that ended before they were saved or dropped
 function prefab.HasBackup(name)

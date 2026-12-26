@@ -229,6 +229,7 @@ end
 function META:UpdateOutfit()
 	local network = self.Owner.network
 	local name
+	local worn_count
 
 	if self.Outfit then
 		name = self.Outfit
@@ -236,9 +237,17 @@ function META:UpdateOutfit()
 		name = outfit.GetName(network:GetNetworkOwner())
 	else
 		name = outfit.LoadLocal()
+		worn_count = outfit.GetWornCount()
 	end
 
-	if self.outfit and self.outfit_name ~= name then
+	-- the same one that is put on again is made again
+	if
+		self.outfit and
+		(
+			self.outfit_name ~= name or
+			self.outfit_worn_count ~= worn_count
+		)
+	then
 		self.outfit:Remove()
 		self.outfit = nil
 	end
@@ -255,6 +264,7 @@ function META:UpdateOutfit()
 			visibility = {},
 		}
 		self.outfit_name = name
+		self.outfit_worn_count = worn_count
 	elseif self.outfit_revision == definition.revision then
 		return
 	end

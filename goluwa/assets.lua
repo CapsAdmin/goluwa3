@@ -592,6 +592,8 @@ function assets.RegisterVirtualAsset(path, config)
 		category = category_name,
 		kind = config.kind or (get_extension(path) == ".lua" and "lua" or "file"),
 		load = config.load,
+		-- makes it again from what it is made from, for one that load only makes once
+		reload = config.reload,
 		-- false for one that gets no picture in the asset browser
 		preview = config.preview,
 		-- a function that says whether it is listed now, for one that needs something that may not be there

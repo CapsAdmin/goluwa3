@@ -331,18 +331,18 @@ local function make_menu_items(h)
 					},
 					MenuItem{
 						Text = f.document.SaveText or
-							#prefab.GetUnsaved() > 0 and
-							("save prefabs (" .. table.concat(prefab.GetUnsaved(), ", ") .. ")") or
+							#h.get_unsaved() > 0 and
+							("save prefabs (" .. table.concat(h.get_unsaved(), ", ") .. ")") or
 							"save prefabs",
 						Icon = "save",
-						Disabled = #prefab.GetUnsaved() == 0 and not f.document.OnSave,
+						Disabled = #h.get_unsaved() == 0 and not f.document.OnSave,
 						Tooltip = "write the prefabs that were changed to their files (ctrl + s)",
 						OnClick = h.save_prefabs,
 					},
 					MenuItem{
 						Text = "revert prefabs",
 						Icon = "undo",
-						Disabled = #prefab.GetUnsaved() == 0,
+						Disabled = #h.get_unsaved() == 0,
 						Tooltip = "drop the changes to prefabs that are not saved",
 						OnClick = h.revert_prefabs,
 					},
@@ -1947,6 +1947,11 @@ local Editor = react.Component(
 					end
 				end
 
+				-- the prefabs with changes that saving or reverting is about: all there are, or the document's own
+				function h.get_unsaved()
+					return f.document.GetUnsaved and f.document.GetUnsaved() or prefab.GetUnsaved()
+				end
+
 				-- changes to prefabs are kept until they are saved: this writes them to their files
 				function h.save_prefabs()
 					prefab.Flush()
@@ -1954,7 +1959,7 @@ local Editor = react.Component(
 					-- the document saves itself another way, such as by asking for a name first
 					if f.document.OnSave and f.document.OnSave() == false then return end
 
-					for _, name in ipairs(prefab.GetUnsaved()) do
+					for _, name in ipairs(h.get_unsaved()) do
 						prefab.Save(name)
 						logf("saved prefab %s\n", name)
 					end
@@ -1963,7 +1968,7 @@ local Editor = react.Component(
 				function h.revert_prefabs()
 					prefab.Flush()
 
-					for _, name in ipairs(prefab.GetUnsaved()) do
+					for _, name in ipairs(h.get_unsaved()) do
 						prefab.Revert(name)
 					end
 
@@ -2492,7 +2497,7 @@ local Editor = react.Component(
 		end
 
 		-- a star in the title says there are changes to prefabs that are not saved
-		local unsaved = react.UsePoll(||->prefab.GetUnsaved()[1] ~= nil)
+		local unsaved = react.UsePoll(||->h.get_unsaved()[1] ~= nil)
 
 		return Window{
 			Ref = window,

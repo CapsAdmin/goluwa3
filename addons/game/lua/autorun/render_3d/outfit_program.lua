@@ -4,6 +4,15 @@ local assets = import("goluwa/assets.lua")
 local players = import("goluwa/network/players.lua")
 local outfit = import("lua/outfit.lua")
 local outfit_source = import("lua/outfit_source.lua")
+local event = import("goluwa/event.lua")
+local opening = false
+
+-- what is put on is made of new entities, which what was done before in the editor of it does not know
+event.AddListener("OutfitWorn", "outfit_editor_history", function()
+	if not opening and desktop.IsOpen("Outfit editor") then
+		import("lua/editor_history.lua").Barrier("an outfit was put on")
+	end
+end)
 
 -- every outfit there is as menu entries, a folder a sub menu with the folders in it as sub menus of their own. The
 -- ones that are only listed, such as a pac3 outfit that was never worn, are among them
@@ -82,7 +91,6 @@ end
 
 -- asks for a name and saves the outfit that is worn under it, which is then the one that is worn and edited
 local function save_as()
-	local editor_history = import("lua/editor_history.lua")
 	local name = outfit.GetLocalName()
 	local base = prefab.Get(name).info.Base
 	import("lua/name_prompt.lua"){
@@ -102,7 +110,6 @@ local function save_as()
 		OnSubmit = function(text)
 			prefab.Flush()
 			outfit.SaveAs(name, outfit.GetCustomName(text))
-			editor_history.Barrier("the outfit was saved under another name")
 		end,
 	}
 end
@@ -126,19 +133,14 @@ local function get_file_items()
 			OnClick = function()
 				prefab.Flush()
 				outfit.SaveAs(name, outfit.AutoloadName)
-				editor_history.Barrier("the outfit was saved as the autoload outfit")
 			end,
 		},
 		{
 			Text = "Load",
 			Icon = "folder_open",
-			Tooltip = "wear and edit another outfit, one that is not yours as an outfit without a name",
+			Tooltip = "wear and edit an outfit as it was saved, one that is not yours as an outfit without a name",
 			Items = function()
-				return get_load_items(function(picked)
-					prefab.Flush()
-					outfit.Wear(outfit.GetEditable(picked, true))
-					editor_history.Barrier("another outfit was loaded")
-				end)
+				return get_load_items(outfit.Load)
 			end,
 		},
 		{
@@ -155,16 +157,15 @@ local function get_file_items()
 		{
 			Text = "Wear",
 			Icon = "user",
-			Tooltip = "show other players the outfit as it is now",
+			Tooltip = "put the outfit on again as it is now, and show it to other players",
 			OnClick = function()
-				prefab.Flush()
 				outfit.Wear(name)
 			end,
 		},
 		{
 			Text = "Clear",
 			Icon = "trash",
-			Tooltip = "take everything off but the body the outfit is built on",
+			Tooltip = "start again from a plain player model as an outfit without a name, a saved outfit stays as it was saved",
 			Items = {
 				{
 					Text = "OK",
@@ -172,9 +173,13 @@ local function get_file_items()
 					OnClick = function()
 						prefab.Flush()
 
-						editor_history.EditPrefab("clear outfit", name, function()
+						if outfit.IsDraft(name) then
+							editor_history.EditPrefab("clear outfit", name, function()
+								outfit.Clear(name)
+							end)
+						else
 							outfit.Clear(name)
-						end)
+						end
 					end,
 				},
 			},
@@ -302,6 +307,7 @@ desktop.RegisterProgram{
 				Title = "OUTFIT EDITOR",
 				GetFileItems = get_file_items,
 				SaveText = "Save",
+				GetUnsaved = outfit.GetUnsaved,
 				-- an outfit without a name is asked for one in place of being written as it is
 				OnSave = function()
 					if outfit.IsDraft(outfit.GetLocalName()) then
@@ -323,7 +329,12 @@ desktop.RegisterProgram{
 	OnOpen = function()
 		local name = outfit.GetLocalName()
 
-		if not outfit.IsCustom(name) then outfit.Wear(outfit.GetEditable(name)) end
+		if not outfit.IsCustom(name) then
+			local editable = outfit.GetEditable(name)
+			opening = true
+			outfit.Wear(editable)
+			opening = false
+		end
 	end,
 	OnEscape = function(window)
 		if window:IsPlaying() then window:SetPlaying(false) else window:Deselect() end

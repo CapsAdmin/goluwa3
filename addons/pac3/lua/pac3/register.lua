@@ -214,6 +214,12 @@ function outfit_pac.Mount()
 				local name = ("outfits/pac3/" .. path:sub(1, -5)):gsub("[^%w_%-%. /]", "_"):gsub("/%.+", "/_")
 				local asset_path = assets.categories.prefabs.get_path(name)
 
+				local function convert()
+					import("goluwa/steam/steam.lua").MountSourceGame("gmod")
+					local data = pac_outfit.Load(directory .. path)
+					return (outfit_pac.Register(name, data, {ResolveURL = outfit_pac.ResolveURL}))
+				end
+
 				if not prefab.definitions[name] and not assets.virtual_assets[asset_path] then
 					assets.RegisterVirtualAsset(
 						asset_path,
@@ -223,12 +229,10 @@ function outfit_pac.Mount()
 							-- a picture would convert every outfit that is scrolled past
 							preview = false,
 							load = function()
-								if prefab.definitions[name] then return prefab.definitions[name] end
-
-								import("goluwa/steam/steam.lua").MountSourceGame("gmod")
-								local data = pac_outfit.Load(directory .. path)
-								return (outfit_pac.Register(name, data, {ResolveURL = outfit_pac.ResolveURL}))
+								return prefab.definitions[name] or convert()
 							end,
+							-- the file may have changed since
+							reload = convert,
 						}
 					)
 				end
