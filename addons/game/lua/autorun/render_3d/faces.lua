@@ -1,5 +1,6 @@
 local event = import("goluwa/event.lua")
 local faces = import("lua/faces.lua")
+local glare = import("lua/glare.lua")
 local movesets = import("lua/movesets.lua")
 local CharacterPose = import("lua/components/character_pose.lua")
 local victim_faces = {}
@@ -31,7 +32,11 @@ event.AddListener("Update", "faces", function(dt)
 				face = "dead"
 			else
 				if entity.ai_controller then
-					feeling = faces.GetFeeling(entity.ai_controller, dt)
+					local level = glare.Get(entity, dt)
+
+					if entity.eyes then entity.eyes:SetGlare(level) end
+
+					feeling = faces.GetFeeling(entity.ai_controller, dt, level)
 				end
 
 				face = victim_faces[entity]

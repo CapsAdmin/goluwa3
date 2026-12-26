@@ -438,6 +438,18 @@ faces.Feelings = {
 		left_part = 1,
 		jaw_drop = 0.5,
 	},
+	-- not a feeling, but it is on the face in the same way: light in the eyes, see lua/glare.lua
+	Glare = {
+		right_lid_tightener = 0.8,
+		left_lid_tightener = 0.8,
+		right_cheek_raiser = 1.2,
+		left_cheek_raiser = 1.2,
+		right_lowerer = 0.8,
+		left_lowerer = 0.8,
+		wrinkler = 0.6,
+		right_upper_raiser = 0.35,
+		left_upper_raiser = 0.35,
+	},
 	-- for who it follows
 	Loyalty = {
 		right_corner_puller = 0.8,
@@ -451,22 +463,23 @@ faces.Feelings = {
 do
 	-- a scare is on the face at once and stays there for a while after it is over
 	local RISE, FALL = 7, 0.5
+	local GLARE_RISE, GLARE_FALL = 14, 2
 	local STEPS = 50
 	local states = table.weak("k")
 
-	local function step(state, name, target, dt)
+	local function step(state, name, target, dt, rise, fall)
 		local level = state[name] or 0
 		level = level + (
 				target - level
 			) * (
-				1 - math.exp(-dt * (target > level and RISE or FALL))
+				1 - math.exp(-dt * (target > level and (rise or RISE) or (fall or FALL)))
 			)
 		state[name] = level
 		return math.floor(level * STEPS + 0.5) / STEPS
 	end
 
-	-- the face an npc has from what it feels, by flex controller, or nil. It is another table each time it changes
-	function faces.GetFeeling(agent, dt)
+	-- the face an npc has from what it feels and the light in its eyes, by flex controller, or nil. It is another table each time it changes
+	function faces.GetFeeling(agent, dt, glare)
 		local state = states[agent]
 
 		if not state then
@@ -477,17 +490,18 @@ do
 		local anger = step(state, "anger", agent.Anger, dt)
 		local fear = step(state, "fear", agent.Fear, dt)
 		local fond = step(state, "fond", agent.Following:IsValid() and agent.Loyalty or 0, dt)
+		local blinded = step(state, "glare", glare or 0, dt, GLARE_RISE, GLARE_FALL)
 		fond = fond * (1 - math.max(anger, fear))
 
 		if
 			state.shown_anger ~= anger or
 			state.shown_fear ~= fear or
-			state.shown_fond ~= fond
+			state.shown_fond ~= fond or state.shown_glare ~= blinded
 		then
-			state.shown_anger, state.shown_fear, state.shown_fond = anger, fear, fond
+			state.shown_anger, state.shown_fear, state.shown_fond, state.shown_glare = anger, fear, fond, blinded
 			local flexes
 
-			for name, level in pairs{Anger = anger, Fear = fear, Loyalty = fond} do
+			for name, level in pairs{Anger = anger, Fear = fear, Loyalty = fond, Glare = blinded} do
 				if level > 0 then
 					flexes = flexes or {}
 
@@ -495,6 +509,12 @@ do
 						flexes[controller] = math.max(flexes[controller] or 0, value * level)
 					end
 				end
+			end
+
+			-- wide eyes do not stay wide in the light
+			if flexes and flexes.right_lid_raiser then
+				flexes.right_lid_raiser = flexes.right_lid_raiser * (1 - blinded)
+				flexes.left_lid_raiser = flexes.left_lid_raiser * (1 - blinded)
 			end
 
 			state.flexes = flexes

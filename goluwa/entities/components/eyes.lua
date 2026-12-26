@@ -10,6 +10,8 @@ Eyes:GetSet("LookTarget", nil)
 Eyes:GetSet("LookEntity", nil)
 -- the eyes stay as they are, open or shut: those of the dead
 Eyes:GetSet("Still", false)
+-- how much light blinds them, 0 to 1: they blink more often and do not hold an idle look for long
+Eyes:GetSet("Glare", 0)
 Eyes:GetSet("Blink", 0)
 Eyes:GetSet("AutoBlink", false)
 Eyes:GetSet("AutoLook", false)
@@ -38,6 +40,9 @@ local IDLE_HOLD_MIN, IDLE_HOLD_MAX = 1.5, 5
 local IDLE_AWAY_MIN, IDLE_AWAY_MAX = 1.5, 6
 -- people tend to blink when their eyes jump far
 local JUMP_BLINK_CHANCE = 0.4
+-- how many seconds earlier than they would somebody who is blinded blinks, and looks away
+local GLARE_BLINK = 2.5
+local GLARE_HOLD = 3
 local MOVE_EPSILON = 1e-4
 local candidates = {}
 local up_offset = Vec3(0, 1.6, 0)
@@ -71,6 +76,40 @@ function Eyes:GetLookPosition()
 
 	local entity = self:GetWatched()
 	return entity and Eyes.GetTargetPosition(entity)
+end
+
+-- where the eyes are in the world, the way they look and what is up for the head, as nine numbers. nil without a rig
+function Eyes:GetView()
+	local animator = self.Owner.animator
+	local rig = animator and animator.rig
+	local info = rig and rig.skeleton.Eyes
+	local angles = self.angles[1]
+
+	if not info or not angles then return end
+
+	local first = info[1]
+	local matrices, bones = rig.matrices, rig.world
+	local o = rig.skeleton.parents[rig.bone_indices[first.name]] * 12
+	local f, u = first.forward, first.up
+	local fx, fy, fz = rotate_by_skin(matrices, o, f[1], f[2], f[3])
+	local ux, uy, uz = rotate_by_skin(matrices, o, u[1], u[2], u[3])
+	local rx, ry, rz = fy * uz - fz * uy, fz * ux - fx * uz, fx * uy - fy * ux
+	local cos_pitch = math.cos(angles[2])
+	local along, side, up = math.cos(angles[1]) * cos_pitch, -math.sin(angles[1]) * cos_pitch, math.sin(angles[2])
+	local gx, gy, gz = fx * along + rx * side + ux * up, fy * along + ry * side + uy * up, fz * along + rz * side + uz * up
+	local m = self.Owner.transform:GetWorldMatrix()
+	local bone = rig.bone_indices[first.name] * 12
+	local x, y, z = m:TransformVectorUnpacked(bones[bone + 3], bones[bone + 7], bones[bone + 11])
+	local scale = 1 / math.sqrt(m.m00 * m.m00 + m.m01 * m.m01 + m.m02 * m.m02)
+	return x,
+	y,
+	z,
+	(gx * m.m00 + gy * m.m10 + gz * m.m20) * scale,
+	(gx * m.m01 + gy * m.m11 + gz * m.m21) * scale,
+	(gx * m.m02 + gy * m.m12 + gz * m.m22) * scale,
+	(ux * m.m00 + uy * m.m10 + uz * m.m20) * scale,
+	(ux * m.m01 + uy * m.m11 + uz * m.m21) * scale,
+	(ux * m.m02 + uy * m.m12 + uz * m.m22) * scale
 end
 
 -- how far the eyes are turned in the head, yaw to the left and pitch up in radians, while they are on somebody. nil
@@ -154,7 +193,7 @@ function Eyes:GetAutoBlinkAmount(dt)
 		return math.sin(self.blink_time / BLINK_DURATION * math.pi)
 	end
 
-	if self.clock >= self.next_blink then self.blink_time = 0 end
+	if self.clock >= self.next_blink - self.Glare * GLARE_BLINK then self.blink_time = 0 end
 
 	return 0
 end
@@ -253,7 +292,7 @@ function Eyes:UpdateGlance(watched)
 				between(HOLD_MIN, HOLD_MAX) or
 				between(IDLE_HOLD_MIN, IDLE_HOLD_MAX)
 			)
-	elseif self.clock >= self.hold_until then
+	elseif self.clock >= self.hold_until - (meant and 0 or self.Glare * GLARE_HOLD) then
 		self.away = true
 		self.away_until = self.clock + (
 				meant and
