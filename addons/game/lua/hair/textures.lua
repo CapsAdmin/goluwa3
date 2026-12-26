@@ -145,3 +145,59 @@ Surface surface_at(float2 uv) {
 ]],
 	}
 )
+
+-- small tufts of eyebrow hair from root to tip along v, eight different ones next to each other
+textures.AddKind(
+	"eyebrow_tufts",
+	{
+		cutout = true,
+		width = 2048,
+		height = 512,
+		defaults = {
+			color = {0.16, 0.12, 0.1},
+			hairs = 9,
+			grey = 0,
+			thickness = 1,
+			roughness = 0.6,
+			bump = 0.0005,
+		},
+		glsl = [[
+Surface surface_at(float2 uv) {
+	float x = frac(uv.x * 8.0);
+	float y = uv.y;
+	int cell = int(floor(uv.x * 8.0)) * 64;
+	float tip = 0.5 + (rand(cell, 0) - 0.5) * 0.4;
+	float alpha = 0.0;
+	float height = 0.0;
+	float tone = 0.0;
+
+	for (int i = 0; i < int(HAIRS); i++) {
+		int id = cell + i + 1;
+		float reach = 0.45 + 0.53 * rand(id, 1);
+
+		if (y > reach) continue;
+
+		float t = y / reach;
+		float root = 0.12 + 0.76 * (float(i) + rand(id, 0)) / HAIRS;
+		float end = clamp(lerp(root, tip, 0.25 + 0.55 * rand(id, 2)) + (rand(id, 3) - 0.5) * 0.3, 0.06, 0.94);
+		float bow = (rand(id, 4) - 0.5) * 0.12;
+		float center = lerp(root, end, pow(t, 1.0 + rand(id, 5))) + bow * sin(3.14159 * t);
+		float half_width = 0.026 * THICKNESS * (0.7 + 0.6 * rand(id, 6)) * pow(1.0 - t, 0.6) * smoothstep(-0.15, 0.12, t) + 0.004;
+		float d = abs(x - center) / half_width;
+		float a = 1.0 - smoothstep(0.7, 1.3, d);
+
+		if (a > 0.5 || a > alpha) {
+			height = sqrt(saturate(1.0 - d * d)) * (0.6 + 0.4 * rand(id, 7));
+			tone = rand(id, 8);
+		}
+
+		alpha = max(alpha, a);
+	}
+
+	// some of them have lost their color
+	float3 color = tone > 1.0 - GREY ? float3(0.4, 0.37, 0.34) : COLOR * (0.55 + 0.9 * tone);
+	return surface(color, alpha, height, ROUGHNESS, 0.0);
+}
+]],
+	}
+)

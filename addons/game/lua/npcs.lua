@@ -166,6 +166,7 @@ local builtin = {
 			Rotation = Quat(-0.455, -0.455, 0.5413, 0.5413),
 		},
 		Eyelashes = "short",
+		Eyebrows = "breen",
 		Biped = true,
 		Player = true,
 		Model = "models/player/breen.mdl",
@@ -243,6 +244,7 @@ local builtin = {
 			Rotation = Quat(-0.455, -0.455, 0.5413, 0.5413),
 		},
 		Eyelashes = "natural",
+		Eyebrows = "mossman",
 		WalkSpeed = 79,
 		RunSpeed = 209,
 		Sounds = voices.mossman,
@@ -501,7 +503,7 @@ function npcs.Register(name, info)
 				model = info.Model and {ModelPath = info.Model} or nil,
 				animator = info.Model and {} or nil,
 				eyes = info.Model and {AutoBlink = true, AutoLook = true} or nil,
-				eyelashes = info.Eyelashes and {Style = info.Eyelashes} or nil,
+				face_hair = (info.Eyelashes or info.Eyebrows) and {Eyelashes = info.Eyelashes, Eyebrows = info.Eyebrows} or nil,
 				character_pose = {},
 				source_pose = info.Model and
 					{

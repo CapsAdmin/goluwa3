@@ -1,0 +1,344 @@
+-- what grows on the face of a model that is moved by flexes: where its eyes and the edges of its eyelids are, and the
+-- skin and the flexes of a mesh that is held by it
+local ffi = require("ffi")
+local model_file = import("goluwa/render3d/model/file.lua")
+local sqrt, min, max = math.sqrt, math.min, math.max
+local face = {}
+local WELD = 1e5
+local LID_THICKNESS = 0.0025
+
+function face.Add(a, b, s)
+	return {a[1] + b[1] * s, a[2] + b[2] * s, a[3] + b[3] * s}
+end
+
+function face.Dot(a, b)
+	return a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
+end
+
+function face.Cross(a, b)
+	return {a[2] * b[3] - a[3] * b[2], a[3] * b[1] - a[1] * b[3], a[1] * b[2] - a[2] * b[1]}
+end
+
+function face.Normalize(a)
+	local length = max(sqrt(face.Dot(a, a)), 1e-12)
+	return {a[1] / length, a[2] / length, a[3] / length}
+end
+
+local add, dot, cross, normalize = face.Add, face.Dot, face.Cross, face.Normalize
+
+-- where a bone is in the model as it is bound
+local function get_bone_position(skeleton, name)
+	for i, other in ipairs(skeleton.BoneNames) do
+		if other == name then
+			local m = skeleton.InverseBind + (i - 1) * 12
+			local x, y, z = m[3], m[7], m[11]
+			return {
+				-(m[0] * x + m[4] * y + m[8] * z),
+				-(m[1] * x + m[5] * y + m[9] * z),
+				-(m[2] * x + m[6] * y + m[10] * z),
+			}
+		end
+	end
+end
+
+-- the holes of a mesh: rings of {position, vertices}, the vertices being all that are in that place
+local function get_rings(geometry)
+	local places, place_of, by_key = {}, {}, {}
+
+	for i = 0, geometry.vertex_count - 1 do
+		local p = geometry.vertices[i].position
+		local key = math.floor(p[0] * WELD + 0.5) .. "," .. math.floor(p[1] * WELD + 0.5) .. "," .. math.floor(p[2] * WELD + 0.5)
+		local place = by_key[key]
+
+		if not place then
+			place = {position = {p[0], p[1], p[2]}, vertices = {}, next = {}, near = {}}
+			by_key[key] = place
+			places[#places + 1] = place
+			place.id = #places
+		end
+
+		place.vertices[#place.vertices + 1] = i
+		place_of[i] = place
+	end
+
+	local edges = {}
+
+	for i = 0, geometry.index_count - 3, 3 do
+		for k = 0, 2 do
+			local a = place_of[geometry.indices[i + k]]
+			local b = place_of[geometry.indices[i + (k + 1) % 3]]
+
+			if a ~= b then
+				local key = min(a.id, b.id) * 1048576 + max(a.id, b.id)
+				local edge = edges[key]
+
+				if edge then edge.count = edge.count + 1 else edges[key] = {a = a, b = b, count = 1} end
+			end
+		end
+	end
+
+	for _, edge in pairs(edges) do
+		table.insert(edge.a.near, edge.b)
+		table.insert(edge.b.near, edge.a)
+
+		if edge.count == 1 then
+			table.insert(edge.a.next, edge.b)
+			table.insert(edge.b.next, edge.a)
+		end
+	end
+
+	local rings = {}
+	local seen = {}
+
+	for _, start in ipairs(places) do
+		if #start.next == 2 and not seen[start] then
+			local ring = {}
+			local current = start
+
+			while current and not seen[current] and #current.next == 2 do
+				seen[current] = true
+				ring[#ring + 1] = current
+				local a, b = current.next[1], current.next[2]
+				current = not seen[a] and a or b
+			end
+
+			local last = ring[#ring]
+
+			if #ring > 2 and (last.next[1] == start or last.next[2] == start) then
+				rings[#rings + 1] = ring
+			end
+		end
+	end
+
+	return rings
+end
+
+-- the hole is the edge of the lid that lies against the eyeball. The one that is seen is a row further out, across
+-- the thickness of the lid
+local function get_lip(place)
+	local best, best_distance = place, LID_THICKNESS
+
+	for _, other in ipairs(place.near) do
+		if #other.next == 0 then
+			local d = add(other.position, place.position, -1)
+			local distance = sqrt(dot(d, d))
+
+			if distance < best_distance then best, best_distance = other, distance end
+		end
+	end
+
+	return best
+end
+
+function face.GetLips(path)
+	local lips = {}
+
+	for _, place in ipairs(path) do
+		local lip = get_lip(place)
+
+		if lip ~= lips[#lips] then lips[#lips + 1] = lip end
+	end
+
+	return lips
+end
+
+local function get_center(ring)
+	local center = {0, 0, 0}
+
+	for _, place in ipairs(ring) do
+		center = add(center, place.position, 1 / #ring)
+	end
+
+	return center
+end
+
+-- the edge of the eyelids: the hole in the face around an eyeball that expressions move
+local function find_lids(polygons, eye)
+	local best, best_distance, best_polygon
+
+	for _, polygon in ipairs(polygons) do
+		for _, ring in ipairs(polygon.rings) do
+			local center = get_center(ring)
+			local d = add(center, eye, -1)
+			local distance = sqrt(dot(d, d))
+			local moves = false
+
+			for _, place in ipairs(ring) do
+				moves = moves or polygon.moving[place.vertices[1]]
+			end
+
+			if moves and #ring >= 6 and distance < 0.02 and (not best or distance < best_distance) then
+				best, best_distance, best_polygon = ring, distance, polygon
+			end
+		end
+	end
+
+	return best, best_polygon
+end
+
+-- `polygons` are the skinned meshes of a model. Returns {skin, geometry, eyes}, or nil when the model has no eyelids
+-- that expressions move. An eye has its `position`, the `ring` of the edge of its lids and which way is `side` (to the
+-- outer corner), `up` and `out`
+function face.Find(polygons, skeleton)
+	if not skeleton.Eyes or not skeleton.Flex then return end
+
+	local faces = {}
+
+	for _, polygon in ipairs(polygons) do
+		if polygon.Skin.Flexes[1] and polygon:GetLODLevel() == 0 then
+			local geometry = model_file.GetGeometry(polygon)
+			local moving = {}
+
+			for _, flex in ipairs(polygon.Skin.Flexes) do
+				for k = 0, flex.Count - 1 do
+					moving[flex.Indices[k]] = true
+				end
+			end
+
+			faces[#faces + 1] = {
+				rings = get_rings(geometry),
+				moving = moving,
+				skin = polygon.Skin,
+				geometry = geometry,
+			}
+		end
+	end
+
+	local positions = {}
+	local middle = {0, 0, 0}
+
+	for i, eye in ipairs(skeleton.Eyes) do
+		positions[i] = get_bone_position(skeleton, eye.name)
+		middle = add(middle, positions[i], 1 / #skeleton.Eyes)
+	end
+
+	local found = {eyes = {}}
+
+	for i, position in ipairs(positions) do
+		local ring, owner = find_lids(faces, position)
+
+		if ring and (not found.skin or found.skin == owner.skin) then
+			found.skin = owner.skin
+			found.geometry = owner.geometry
+			local up = {0, 1, 0}
+			local out = normalize(add(get_center(ring), position, -1))
+			local side = normalize(cross(up, out))
+
+			if dot(side, add(position, middle, -1)) < 0 then side = {-side[1], -side[2], -side[3]} end
+
+			found.eyes[#found.eyes + 1] = {index = i, position = position, ring = ring, up = up, out = out, side = side}
+		end
+	end
+
+	return found.skin and found
+end
+
+-- the skin of a mesh that is held by the face. For every vertex `held` has the vertices of the face it is held by as
+-- {vertex, share} and, when it does more than move along with them, `Move(delta)`, which returns the change of its
+-- position and of its normal for a move of the face
+function face.BuildSkin(skin, held)
+	local count = #held
+	local bones, weights = ffi.new("uint8_t[?]", count * 4), ffi.new("float[?]", count * 4)
+
+	for i, vertex in ipairs(held) do
+		local sums, sorted, total = {}, {}, 0
+
+		for _, by in ipairs(vertex) do
+			for k = by[1] * 4, by[1] * 4 + 3 do
+				local weight = skin.BoneWeights[k] * by[2]
+
+				if weight > 0 then
+					local bone = skin.BoneIndices[k]
+					sums[bone] = (sums[bone] or 0) + weight
+				end
+			end
+		end
+
+		for bone, weight in pairs(sums) do
+			sorted[#sorted + 1] = {bone, weight}
+		end
+
+		table.sort(sorted, function(a, b)
+			return a[2] > b[2]
+		end)
+
+		for k = 1, min(#sorted, 4) do
+			total = total + sorted[k][2]
+		end
+
+		for k = 1, min(#sorted, 4) do
+			bones[(i - 1) * 4 + k - 1] = sorted[k][1]
+			weights[(i - 1) * 4 + k - 1] = sorted[k][2] / total
+		end
+	end
+
+	local flexes = {}
+
+	for _, flex in ipairs(skin.Flexes) do
+		local entry_of = {}
+
+		for k = 0, flex.Count - 1 do
+			entry_of[flex.Indices[k]] = k
+		end
+
+		local moved = {}
+
+		for i, vertex in ipairs(held) do
+			local delta, normal = {0, 0, 0}, {0, 0, 0}
+			local side, share = 0, 0
+
+			for _, by in ipairs(vertex) do
+				local k = entry_of[by[1]]
+
+				if k and by[2] > 0 then
+					for c = 1, 3 do
+						delta[c] = delta[c] + flex.Deltas[k * 6 + c - 1] * by[2]
+						normal[c] = normal[c] + flex.Deltas[k * 6 + c + 2] * by[2]
+					end
+
+					side = side + flex.Sides[k] * by[2]
+					share = share + by[2]
+				end
+			end
+
+			if share > 0 then
+				if vertex.Move then delta, normal = vertex.Move(delta) end
+
+				moved[#moved + 1] = {
+					index = i - 1,
+					side = math.floor(side / share + 0.5),
+					delta = delta,
+					normal = normal,
+				}
+			end
+		end
+
+		if moved[1] then
+			local out = {
+				Desc = flex.Desc,
+				Pair = flex.Pair,
+				Targets = flex.Targets,
+				Count = #moved,
+				Indices = ffi.new("uint32_t[?]", #moved),
+				Deltas = ffi.new("float[?]", #moved * 6),
+				Sides = ffi.new("uint8_t[?]", #moved),
+			}
+
+			for k, entry in ipairs(moved) do
+				out.Indices[k - 1] = entry.index
+				out.Sides[k - 1] = entry.side
+
+				for c = 1, 3 do
+					out.Deltas[(k - 1) * 6 + c - 1] = entry.delta[c]
+					out.Deltas[(k - 1) * 6 + c + 2] = entry.normal[c]
+				end
+			end
+
+			flexes[#flexes + 1] = out
+		end
+	end
+
+	return {BoneIndices = bones, BoneWeights = weights, Flexes = flexes}
+end
+
+return face
