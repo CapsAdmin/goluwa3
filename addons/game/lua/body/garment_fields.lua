@@ -54,6 +54,23 @@ end
 fields.Note = field("note", "Note", "for whoever edits this, it does nothing", {unit = "text"})
 fields.Name = field("name", "Name", "what it is called in the list", {unit = "text"})
 -- by what is selected: name, icon, help and fields
+-- who wears an outfit
+fields.Build = {
+	{
+		key = "build",
+		name = "Worn by",
+		open = true,
+		fields = {
+			field(
+				"muscle",
+				"Muscle",
+				"the clothes are made for the body below and moved along with this one",
+				{unit = "plain", min = 0, max = 1, default = 0.65}
+			),
+			field("weight", "Weight", "", {unit = "plain", min = 0, max = 1, default = 0.5}),
+		},
+	},
+}
 fields.Skin = {
 	name = "Skin",
 	icon = "user",
@@ -139,6 +156,12 @@ fields.Garment = {
 			"Pattern size",
 			"how large the picture of the cloth is on the body",
 			{min = 0.5}
+		),
+		field(
+			"stiff",
+			"Keeps its shape",
+			"on a thicker or thinner body, as shoes do",
+			{unit = "bool"}
 		),
 	},
 	groups = {

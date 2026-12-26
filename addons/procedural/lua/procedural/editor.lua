@@ -94,14 +94,31 @@ local function get_label(key, value)
 	return label and key .. " " .. label or tostring(key)
 end
 
--- signed is whether a number that is not below 0 can be made so
-local function build_nodes(library, children, tbl, path, keys, on_change, signed)
+-- signed is whether a number that is not below 0 can be made so, limits is the generator: ranges has {min, max} of
+-- the keys that are sliders, choices a function for each key that has a list of what it can be
+local function build_nodes(library, children, tbl, path, keys, on_change, signed, limits)
 	for _, key in ipairs(keys) do
 		local value = tbl[key]
 		local node_key = path .. "/" .. tostring(key)
 		local kind = type(value)
 
-		if kind == "number" then
+		if kind == "number" and limits and limits.ranges and limits.ranges[key] then
+			children[#children + 1] = {
+				Key = node_key,
+				Text = tostring(key),
+				Type = "number",
+				Value = value,
+				Min = limits.ranges[key][1],
+				Max = limits.ranges[key][2],
+				ShowSlider = true,
+				Step = 0.01,
+				Precision = 2,
+				OnChange = function(_, new_value)
+					tbl[key] = new_value
+					on_change()
+				end,
+			}
+		elseif kind == "number" then
 			local integer = value == math.floor(value) and math.abs(value) >= 1
 			local step = integer and 1 or number_step(value)
 			children[#children + 1] = {
@@ -122,6 +139,18 @@ local function build_nodes(library, children, tbl, path, keys, on_change, signed
 				Key = node_key,
 				Text = tostring(key),
 				Type = "boolean",
+				Value = value,
+				OnChange = function(_, new_value)
+					tbl[key] = new_value
+					on_change()
+				end,
+			}
+		elseif kind == "string" and limits and limits.choices and limits.choices[key] then
+			children[#children + 1] = {
+				Key = node_key,
+				Text = tostring(key),
+				Type = "enum",
+				Options = limits.choices[key](),
 				Value = value,
 				OnChange = function(_, new_value)
 					tbl[key] = new_value
@@ -176,7 +205,7 @@ local function build_nodes(library, children, tbl, path, keys, on_change, signed
 	end
 end
 
-local function build_items(library, config, on_change, signed)
+local function build_items(library, config, on_change, signed, limits)
 	local prefixes = {}
 
 	for key in pairs(config) do
@@ -208,7 +237,7 @@ local function build_items(library, config, on_change, signed)
 
 	local items = {}
 	local children = {}
-	build_nodes(library, children, config, "general", general, on_change, signed)
+	build_nodes(library, children, config, "general", general, on_change, signed, limits)
 	items[1] = {Key = "general", Text = "General", Children = children}
 
 	for _, name in ipairs(sorted_keys(groups)) do
@@ -230,7 +259,7 @@ local function build_items(library, config, on_change, signed)
 				signed
 			)
 		else
-			build_nodes(library, group_children, config, name, keys, on_change, signed)
+			build_nodes(library, group_children, config, name, keys, on_change, signed, limits)
 		end
 
 		items[#items + 1] = {
@@ -682,7 +711,8 @@ local ProceduralEditor = react.Component(function(props)
 				function()
 					state.dirty = true
 				end,
-				state.preview ~= nil
+				state.preview ~= nil,
+				generator
 			)
 		end,
 		{generator_name, version}

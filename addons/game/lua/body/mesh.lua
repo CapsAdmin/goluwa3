@@ -120,11 +120,17 @@ local function merge(entries)
 	local out, by_material = {}, {}
 
 	for _, entry in ipairs(entries) do
-		local found = by_material[entry.material]
+		local key = entry.material .. (entry.stiff and " stiff" or "")
+		local found = by_material[key]
 
 		if not found then
-			found = {material = entry.material, mesh = MeshBuilder.New(), skins = {}}
-			by_material[entry.material] = found
+			found = {
+				material = entry.material,
+				stiff = entry.stiff,
+				mesh = MeshBuilder.New(),
+				skins = {},
+			}
+			by_material[key] = found
 			out[#out + 1] = found
 		end
 
@@ -171,7 +177,7 @@ function body_mesh.Finish(get_pieces, detail, get_material, name, shape_of, extr
 				lod_distance = info.distance,
 			}
 			polygon.Skin = entry.skin
-			parts[#parts + 1] = {mesh = polygon, material = get_material(entry.material)}
+			parts[#parts + 1] = {mesh = polygon, material = get_material(entry.material), stiff = entry.stiff}
 		end
 	end
 

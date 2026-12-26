@@ -7,6 +7,8 @@ local cluster_lod = import("goluwa/render3d/model/cluster_lod/cluster_lod.lua")
 local planar_card = import("goluwa/render3d/vfx/planar_card.lua")
 local textures = import("goluwa/render3d/procedural/textures.lua")
 local source_version = import("goluwa/source_version.lua")
+local resource = import("goluwa/resource.lua")
+local vfs = import("goluwa/vfs.lua")
 local Random = import("goluwa/math/random.lua")
 local library = {}
 local TEXTURE_KEYS = {
@@ -139,7 +141,57 @@ function library.New(namespace)
 			generator.sources[#generator.sources + 1] = path
 		end
 
+		-- files that may have to be downloaded, the generator named fallback is used without them, or with
+		-- works_without_assets the build has to make do
+		if generator.assets then
+			assert(
+				generator.fallback or generator.works_without_assets,
+				name .. " needs a fallback for when its assets are missing"
+			)
+
+			for _, path in ipairs(generator.assets) do
+				generator.sources[#generator.sources + 1] = path
+			end
+		end
+
 		self.generators[name] = generator
+	end
+
+	local function get_missing_assets(name)
+		local missing = {}
+
+		for _, path in ipairs(self.generators[name].assets or {}) do
+			if not vfs.IsFile(path) then missing[#missing + 1] = path end
+		end
+
+		return missing
+	end
+
+	-- calls done when what the generator needs is there, or cannot be had
+	function self.PrepareAssets(name, done)
+		local missing = get_missing_assets(name)
+		local left = #missing
+
+		if left == 0 then return done() end
+
+		local function finish()
+			left = left - 1
+
+			if left == 0 then done() end
+		end
+
+		for _, path in ipairs(missing) do
+			resource.Download(path):Then(finish):Catch(function(reason)
+				wlog(
+					"%s %s is replaced by %s: %s",
+					namespace,
+					name,
+					self.generators[name].fallback or "one without " .. path,
+					reason
+				)
+				finish()
+			end)
+		end
 	end
 
 	function self.Resolve(name, config)
@@ -361,7 +413,17 @@ function library.New(namespace)
 
 	function self.Build(name, config)
 		local resolved, generator = self.Resolve(name, config)
+		local is_missing = get_missing_assets(name)[1] ~= nil
+
+		if is_missing and generator.fallback then
+			return self.Build(generator.fallback)
+		end
+
 		local key = table.serialize_sorted(resolved)
+
+		-- made again once they are there
+		if is_missing then key = key .. "\nwithout assets" end
+
 		local memory_key = name .. "\n" .. key
 		local id = namespace .. ":" .. name
 		local version = self.GetVersion(name)
@@ -573,6 +635,10 @@ function library.New(namespace)
 						name = path:match("([^/]+)%.lua$"),
 						kind = "procedural_model",
 						generator = name,
+						prepare = self.generators[name].assets and
+							function(done)
+								self.PrepareAssets(name, done)
+							end,
 						create_primitives = function(options)
 							local merged = self.GetModelConfig(path, options)
 							local parts = self.Build(name, merged)

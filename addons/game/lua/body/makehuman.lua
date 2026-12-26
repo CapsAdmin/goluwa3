@@ -1,0 +1,798 @@
+local ffi = require("ffi")
+local json = import("goluwa/codecs/json.lua")
+local deflate = import("goluwa/codecs/deflate.lua")
+local Vec3 = import("goluwa/structs/vec3.lua")
+local Quat = import("goluwa/structs/quat.lua")
+local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
+local shape = import("lua/body/shape.lua")
+local body_skeleton = import("lua/body/skeleton.lua")
+local max, min = math.max, math.min
+-- the body of makehuman, packed by models/body/source/makehuman.py in goluwa-assets, moved onto the bones of our bodies
+local makehuman = {}
+makehuman.Path = "models/body/makehuman.bin"
+local HEIGHT = 1.83
+-- how much of the way the trunk is moved forward or back to where our joints are, all of it leans too much
+local LEAN = 0.7
+-- their shoulder bone lies between the collarbone and the arm, which it is shared between: up to so much goes with the arm,
+-- from nothing at the neck, or the skin there folds over when the arm goes up. How far they are from the middle
+local SHOULDER_SHARE = 0.5
+local SHOULDER_FROM, SHOULDER_TO = 0.09, 0.2
+local SIDES = {
+	{suffix = ".R", side = "R_", mirror = 1},
+	{suffix = ".L", side = "L_", mirror = -1},
+}
+-- of the fingers in shape.lua, from the thumb to the little one
+local FINGER_ORDER = {5, 1, 2, 3, 4}
+-- each has a muscle and a weight of its own on top of those of the whole body. The rest is the head
+local REGIONS = {"arms", "torso", "legs"}
+makehuman.Regions = REGIONS
+local REGION_BONES = {
+	arms = {"upperarm", "lowerarm", "wrist", "metacarpal", "finger"},
+	legs = {"upperleg", "lowerleg", "foot", "toe"},
+	torso = {"root", "spine", "pelvis", "breast", "clavicle", "shoulder"},
+}
+-- how often the shares of the regions are evened out over the surface, so that a thick arm goes over into a thin trunk
+local REGION_SMOOTHING = 12
+
+local function smoothstep(from, to, x)
+	local t = max(min((x - from) / (to - from), 1), 0)
+	return t * t * (3 - 2 * t)
+end
+
+local function get_region(bone)
+	for region, prefixes in pairs(REGION_BONES) do
+		for _, prefix in ipairs(prefixes) do
+			if bone:sub(1, #prefix) == prefix then return region end
+		end
+	end
+end
+
+-- how much of each point belongs to each region
+local function get_regions(source)
+	local header, regions, at = source.header, {}, 0
+	local vertices, bones = header.vertices, {}
+
+	for _, region in ipairs(REGIONS) do
+		regions[region] = ffi.new("float[?]", source.point_count)
+	end
+
+	for i, bone in ipairs(header.bones) do
+		bones[i - 1] = regions[get_region(bone)]
+	end
+
+	for i = 0, vertices - 1 do
+		local total = 0
+
+		for k = at, at + source.counts[i] - 1 do
+			total = total + source.weights[k]
+		end
+
+		for k = at, at + source.counts[i] - 1 do
+			local shares = bones[source.bones[k]]
+
+			if shares then shares[i] = shares[i] + source.weights[k] / total end
+		end
+
+		at = at + source.counts[i]
+	end
+
+	local corners = ffi.sizeof(source.faces) / 2
+	local count = ffi.new("float[?]", vertices)
+
+	for corner = 0, corners - 1 do
+		count[source.faces[corner]] = count[source.faces[corner]] + 1
+	end
+
+	for _, region in ipairs(REGIONS) do
+		local shares = regions[region]
+
+		for _ = 1, REGION_SMOOTHING do
+			local sums = ffi.new("float[?]", vertices)
+
+			for corner = 0, corners - 1, 4 do
+				local a, b = source.faces[corner], source.faces[corner + 1]
+				local c, d = source.faces[corner + 2], source.faces[corner + 3]
+				local middle = (shares[a] + shares[b] + shares[c] + shares[d]) / 4
+				sums[a], sums[b] = sums[a] + middle, sums[b] + middle
+				sums[c], sums[d] = sums[c] + middle, sums[d] + middle
+			end
+
+			for i = 0, vertices - 1 do
+				if count[i] > 0 then shares[i] = sums[i] / count[i] end
+			end
+		end
+	end
+
+	for i, joint in ipairs(header.joints) do
+		local region = get_region(joint)
+
+		if region then
+			-- the first joint of a limb is where it meets the trunk
+			local is_first = joint:find("^upper%a+01.*/head$") ~= nil
+			regions[region][vertices + i - 1] = is_first and 0.5 or 1
+
+			if is_first then regions.torso[vertices + i - 1] = 0.5 end
+		end
+	end
+
+	return regions
+end
+
+function makehuman.Read(data)
+	local line, start = data:match("^([^\n]+)\n()")
+	local header = json.decode(line)
+	assert(header.version == 1, "unknown version of the makehuman body")
+	local buffer, size = deflate.Decode(data:sub(start), "zlib")
+	local bytes = buffer:ReadBytes(size)
+	local pointer = ffi.cast("const uint8_t *", bytes)
+	local offset = 0
+
+	local function take(type_name, count)
+		local array = ffi.new(type_name .. "[?]", count)
+		ffi.copy(array, pointer + offset, ffi.sizeof(array))
+		offset = offset + ffi.sizeof(array)
+		return array
+	end
+
+	local function take_differences(count)
+		local array = take("uint16_t", count)
+
+		for i = 1, count - 1 do
+			array[i] = array[i] + array[i - 1]
+		end
+
+		return array
+	end
+
+	local face_count = 0
+
+	for _, count in pairs(header.faces) do
+		face_count = face_count + count
+	end
+
+	local points = header.vertices + #header.joints
+	local self = {
+		header = header,
+		point_count = points,
+		positions = take("int16_t", points * 3),
+		uvs = take("uint16_t", header.uvs * 2),
+		faces = take_differences(face_count * 4),
+		face_uvs = take_differences(face_count * 4),
+		counts = take("uint8_t", header.vertices),
+		bones = take("uint8_t", header.influences),
+		weights = take("uint8_t", header.influences),
+		shapes = {},
+	}
+
+	for i = 1, #header.shapes do
+		self.shapes[i] = take("int16_t", points * 3)
+	end
+
+	assert(offset == #bytes, "the makehuman body is not as long as it says")
+	self.regions = get_regions(self)
+	return self
+end
+
+-- the shares of min, average and max for an amount from 0 to 1
+local function get_shares(amount)
+	local low, high = max(1 - amount * 2, 0), max(amount * 2 - 1, 0)
+	return {min = low, average = 1 - low - high, max = high}
+end
+
+-- how much of each shape a build has
+local function get_amounts(shapes, muscle, weight)
+	local muscles = get_shares(max(min(muscle, 1), 0))
+	local weights = get_shares(max(min(weight, 1), 0))
+	local amounts = {}
+
+	for i, info in ipairs(shapes) do
+		amounts[i] = muscles[info.muscle] * weights[info.weight] * info.scale
+	end
+
+	return amounts
+end
+
+-- the vertices and the joints by name of a person with this build, see makehuman.GetShape, standing on the ground
+local function get_points(source, build)
+	local header, count = source.header, source.point_count
+	local values = ffi.new("double[?]", count * 3)
+
+	for i = 0, count * 3 - 1 do
+		values[i] = source.positions[i] * header.position_scale
+	end
+
+	local whole = get_amounts(header.shapes, build.muscle, build.weight)
+	local parts = {}
+
+	for i, region in ipairs(REGIONS) do
+		parts[i] = get_amounts(
+			header.shapes,
+			build.muscle + (build[region .. "_muscle"] or 0),
+			build.weight + (build[region .. "_weight"] or 0)
+		)
+	end
+
+	local arms, torso, legs = source.regions.arms, source.regions.torso, source.regions.legs
+
+	for shape_index, added in ipairs(source.shapes) do
+		local base = whole[shape_index]
+		local arms_more = parts[1][shape_index] - base
+		local torso_more = parts[2][shape_index] - base
+		local legs_more = parts[3][shape_index] - base
+
+		if base ~= 0 or arms_more ~= 0 or torso_more ~= 0 or legs_more ~= 0 then
+			for i = 0, count - 1 do
+				local amount = base + arms[i] * arms_more + torso[i] * torso_more + legs[i] * legs_more
+				values[i] = values[i] + added[i] * amount
+				values[count + i] = values[count + i] + added[count + i] * amount
+				values[count * 2 + i] = values[count * 2 + i] + added[count * 2 + i] * amount
+			end
+		end
+	end
+
+	local low, high = math.huge, -math.huge
+
+	for i = count, count + header.vertices - 1 do
+		low, high = min(low, values[i]), max(high, values[i])
+	end
+
+	local scale = HEIGHT / (high - low)
+	local vertices, joints = {}, {}
+
+	for i = 0, count - 1 do
+		local point = Vec3(
+			values[count * 2 + i] * scale,
+			(values[count + i] - low) * scale,
+			-values[i] * scale
+		)
+
+		if i < header.vertices then
+			vertices[i] = point
+		else
+			joints[header.joints[i - header.vertices + 1]] = point
+		end
+	end
+
+	return vertices, joints
+end
+
+local function rotation_between(a, b)
+	a, b = a:GetNormalized(), b:GetNormalized()
+	local axis = a:GetCross(b)
+	return Quat(axis.x, axis.y, axis.z, 1 + a:Dot(b)):Normalize()
+end
+
+-- moves what is around one piece of a limb: from its ends to ours, longer or shorter along itself but as thick as it was
+local function move_limb(from, to, our_from, our_to, rotation)
+	local along = (to - from):GetNormalized()
+	local stretch = (our_to - our_from):GetLength() / (to - from):GetLength() - 1
+	return function(point)
+		local offset = point - from
+		return rotation:VecMul(offset + along * (offset:Dot(along) * stretch)) + our_from
+	end
+end
+
+-- moves the trunk, neck and head by their height, from their joints to ours
+local function move_trunk(joints)
+	local ours = {}
+
+	for _, bone in ipairs(body_skeleton.GetModelBones()) do
+		ours[bone[1]:gsub("^ValveBiped%.Bip01_", "")] = Vec3(bone[3], bone[4], bone[5]) / shape.Scale
+	end
+
+	local stations = {}
+
+	for i, pair in ipairs{
+		{joints["upperleg01.R/head"], Vec3(unpack(shape.Joints.hip))},
+		{joints["upperarm01.R/head"], Vec3(unpack(shape.Joints.shoulder))},
+		{joints["neck01/head"], ours.Neck1},
+		{joints["head/head"], ours.Head1},
+	} do
+		local from, to = pair[1], pair[2]
+		stations[i] = {y = from.y, offset = Vec3((to.x - from.x) * LEAN, to.y - from.y, 0)}
+	end
+
+	return function(point)
+		if point.y <= stations[1].y then return point + stations[1].offset end
+
+		for i = 1, #stations - 1 do
+			local a, b = stations[i], stations[i + 1]
+
+			if point.y < b.y then
+				return point + a.offset + (b.offset - a.offset) * smoothstep(a.y, b.y, point.y)
+			end
+		end
+
+		return point + stations[#stations].offset
+	end
+end
+
+-- for each of their bones what it does to its skin, nil if that is what the trunk does, and which of ours it is
+local function get_bones(joints)
+	local moves, targets = {},
+	{
+		root = {Pelvis = 1},
+		spine05 = {Pelvis = 1},
+		spine04 = {Spine = 1},
+		spine03 = {Spine1 = 1},
+		spine02 = {Spine2 = 1},
+		spine01 = {Spine4 = 1},
+		neck01 = {Neck1 = 1},
+		neck02 = {Neck1 = 1},
+		neck03 = {Neck1 = 1},
+	}
+
+	for _, info in ipairs(SIDES) do
+		local suffix, side = info.suffix, info.side
+
+		local function theirs(name)
+			return joints[name .. suffix .. "/head"]
+		end
+
+		local function ours(joint)
+			return Vec3(joint[1], joint[2], joint[3] * info.mirror)
+		end
+
+		local function set(names, bone, move)
+			for _, name in ipairs(names) do
+				moves[name .. suffix] = move
+				targets[name .. suffix] = {[side .. bone] = 1}
+			end
+		end
+
+		local J, F = shape.Joints, shape.Fingers
+		local shoulder, elbow, wrist = theirs("upperarm01"), theirs("lowerarm01"), theirs("wrist")
+		local our_shoulder, our_elbow, our_wrist = ours(J.shoulder), ours(J.elbow), ours(J.wrist)
+		local upper = rotation_between(elbow - shoulder, our_elbow - our_shoulder)
+		set(
+			{"upperarm01", "upperarm02"},
+			"UpperArm",
+			move_limb(shoulder, elbow, our_shoulder, our_elbow, upper)
+		)
+		-- the hand points to the middle finger, and lies flat across the first and the last
+		local middle, our_middle = theirs("finger3-1"), ours(F[2][1])
+		local flat = (middle - wrist):GetCross(theirs("finger5-1") - theirs("finger2-1"))
+		local our_flat = (our_middle - our_wrist):GetCross(ours(F[4][1]) - ours(F[1][1]))
+		local hand = rotation_between(middle - wrist, our_middle - our_wrist)
+		hand = rotation_between(hand:VecMul(flat), our_flat) * hand
+		set(
+			{"wrist", "metacarpal1", "metacarpal2", "metacarpal3", "metacarpal4"},
+			"Hand",
+			move_limb(wrist, middle, our_wrist, our_middle, hand)
+		)
+
+		-- the forearm is turned with the upper arm at the elbow and with the hand at the wrist
+		do
+			local fore = rotation_between(upper:VecMul(wrist - elbow), our_wrist - our_elbow) * upper
+			local turned = rotation_between(hand:VecMul(wrist - elbow), our_wrist - our_elbow) * hand
+
+			for name, share in pairs{lowerarm01 = 0.2, lowerarm02 = 0.7} do
+				local rotation = fore:Interpolate(turned, share)
+				set({name}, "Forearm", move_limb(elbow, wrist, our_elbow, our_wrist, rotation))
+			end
+		end
+
+		for i, index in ipairs(FINGER_ORDER) do
+			local finger, rotation = F[index], hand
+			local a, b, c = ours(finger[1]), ours(finger[2]), ours(finger[3])
+			local ends = {a, b, c, c + (c - b):GetNormalized() * finger.tip}
+
+			for joint = 1, 3 do
+				local name = "finger" .. i .. "-" .. joint
+				local from = theirs(name)
+				local to = joint < 3 and
+					theirs("finger" .. i .. "-" .. joint + 1) or
+					joints[name .. suffix .. "/tail"]
+				local our_from, our_to = ends[joint], ends[joint + 1]
+				rotation = rotation_between(rotation:VecMul(to - from), our_to - our_from) * rotation
+				set(
+					{name},
+					finger.bone .. (joint == 1 and "" or joint - 1),
+					move_limb(from, to, our_from, our_to, rotation)
+				)
+			end
+		end
+
+		local hip, knee, ankle, ball = theirs("upperleg01"), theirs("lowerleg01"), theirs("foot"), theirs("toe2-1")
+		local our_hip, our_knee, our_ankle, our_ball = ours(J.hip), ours(J.knee), ours(J.ankle), ours(J.ball)
+		-- the sole stays on the ground
+		our_ankle.y = ankle.y
+		set(
+			{"upperleg01", "upperleg02"},
+			"Thigh",
+			move_limb(hip, knee, our_hip, our_knee, rotation_between(knee - hip, our_knee - our_hip))
+		)
+		set(
+			{"lowerleg01", "lowerleg02"},
+			"Calf",
+			move_limb(
+				knee,
+				ankle,
+				our_knee,
+				our_ankle,
+				rotation_between(ankle - knee, our_ankle - our_knee)
+			)
+		)
+		local length = (our_ball.x - our_ankle.x) / (ball.x - ankle.x)
+
+		local function move_foot(point)
+			return Vec3(
+				our_ankle.x + (point.x - ankle.x) * length,
+				point.y,
+				point.z - ankle.z + our_ankle.z
+			)
+		end
+
+		set({"foot"}, "Foot", move_foot)
+
+		for toe = 1, 5 do
+			for joint = 1, 3 do
+				set({"toe" .. toe .. "-" .. joint}, "Toe0", move_foot)
+			end
+		end
+
+		set({"clavicle"}, "Clavicle")
+		set({"shoulder01"}, "Clavicle")
+		targets["pelvis" .. suffix] = {Pelvis = 1}
+		targets["breast" .. suffix] = {Spine4 = 0.5, Spine2 = 0.5}
+	end
+
+	return moves, targets
+end
+
+local function by_weight(a, b)
+	if a[2] == b[2] then return a[1] < b[1] end
+
+	return a[2] > b[2]
+end
+
+-- the three bones that count the most out of {[bone] = weight}, as a list of {bone, weight}
+local function limit_weights(weights)
+	local list, total = {}, 0
+
+	for bone, weight in pairs(weights) do
+		if weight > 0 then list[#list + 1] = {bone, weight} end
+	end
+
+	table.sort(list, by_weight)
+
+	for i = #list, 4, -1 do
+		list[i] = nil
+	end
+
+	for _, entry in ipairs(list) do
+		total = total + entry[2]
+	end
+
+	for _, entry in ipairs(list) do
+		entry[2] = entry[2] / total
+	end
+
+	return list
+end
+
+local function fit(source, vertices, joints)
+	local moves, targets = get_bones(joints)
+	local trunk = move_trunk(joints)
+	local indices = body_skeleton.GetIndices()
+	local bones = {}
+
+	for i, name in ipairs(source.header.bones) do
+		local ours = {}
+
+		-- what is not listed is in the face
+		for bone, share in pairs(targets[name] or {Head1 = 1}) do
+			ours[assert(indices[bone], bone)] = share
+		end
+
+		local side = name:match("^shoulder01%.(.)$")
+		bones[i - 1] = {
+			move = moves[name] or trunk,
+			ours = ours,
+			arm = side and indices[side .. "_UpperArm"],
+		}
+	end
+
+	local skins, at = {}, 0
+
+	for i = 0, source.header.vertices - 1 do
+		local position, total, weights = Vec3(), 0, {}
+
+		for _ = 1, source.counts[i] do
+			local bone, weight = bones[source.bones[at]], source.weights[at]
+			at = at + 1
+			position = position + bone.move(vertices[i]) * weight
+			total = total + weight
+
+			if bone.arm then
+				local share = SHOULDER_SHARE * smoothstep(SHOULDER_FROM, SHOULDER_TO, math.abs(vertices[i].z))
+				weights[bone.arm] = (weights[bone.arm] or 0) + weight * share
+				weight = weight * (1 - share)
+			end
+
+			for index, share in pairs(bone.ours) do
+				weights[index] = (weights[index] or 0) + weight * share
+			end
+		end
+
+		vertices[i], skins[i] = position / total, limit_weights(weights)
+	end
+
+	return skins
+end
+
+local function get_normals(source, positions)
+	local normals = {}
+
+	for i = 0, source.header.vertices - 1 do
+		normals[i] = Vec3()
+	end
+
+	for corner = 0, ffi.sizeof(source.faces) / 2 - 1, 4 do
+		local a, b = source.faces[corner], source.faces[corner + 1]
+		local c, d = source.faces[corner + 2], source.faces[corner + 3]
+		local normal = (positions[c] - positions[a]):GetCross(positions[d] - positions[b])
+		normals[a], normals[b] = normals[a] + normal, normals[b] + normal
+		normals[c], normals[d] = normals[c] + normal, normals[d] + normal
+	end
+
+	for i = 0, source.header.vertices - 1 do
+		normals[i] = normals[i]:GetNormalized()
+	end
+
+	return normals
+end
+
+-- a vertex of a layout: a place between the vertices a and b of the body
+local function mix_vertices(a, b, t)
+	return {
+		a = a.a,
+		b = b.a,
+		t = t,
+		position = a.position + (b.position - a.position) * t,
+		u = a.u + (b.u - a.u) * t,
+		v = a.v + (b.v - a.v) * t,
+	}
+end
+
+local function mix_weights(a, b, t)
+	local weights = {}
+
+	for _, entry in ipairs(a) do
+		weights[entry[1]] = entry[2] * (1 - t)
+	end
+
+	for _, entry in ipairs(b) do
+		weights[entry[1]] = (weights[entry[1]] or 0) + entry[2] * t
+	end
+
+	return limit_weights(weights)
+end
+
+-- cuts faces along where distance(x, y, z) is 0, returns those where it is above that and the others
+local function split(faces, distance)
+	local cuts, distances = {}, {}
+
+	local function get_distance(vertex)
+		local d = distances[vertex]
+
+		if not d then
+			local p = vertex.position
+			d = distance(p.x, p.y, p.z)
+			distances[vertex] = d
+		end
+
+		return d
+	end
+
+	-- both faces at an edge get the same vertex
+	local function cut(a, b)
+		if cuts[b] and cuts[b][a] then return cuts[b][a] end
+
+		cuts[a] = cuts[a] or {}
+
+		if not cuts[a][b] then
+			local from, to = get_distance(a), get_distance(b)
+			cuts[a][b] = mix_vertices(a, b, from / (from - to))
+		end
+
+		return cuts[a][b]
+	end
+
+	local above, below = {}, {}
+
+	for _, face in ipairs(faces) do
+		local inside, outside = {}, {}
+
+		for i, vertex in ipairs(face) do
+			local other = face[i % #face + 1]
+			local is_inside = get_distance(vertex) > 0
+			table.insert(is_inside and inside or outside, vertex)
+
+			if is_inside ~= (get_distance(other) > 0) then
+				local between = cut(vertex, other)
+				table.insert(inside, between)
+				table.insert(outside, between)
+			end
+		end
+
+		if inside[3] then above[#above + 1] = inside end
+
+		if outside[3] then below[#below + 1] = outside end
+	end
+
+	return above, below
+end
+
+local function build_mesh(faces, name, build, sunk)
+	local builder, ids, order = MeshBuilder.New(), {}, {}
+	local positions, normals, skins = build.positions, build.normals, build.skins
+
+	local function add(vertex)
+		if not ids[vertex] then
+			local p, n = positions[vertex.a], normals[vertex.a]
+			local sink = sunk and sunk[vertex.a]
+
+			if sink then p = p - n * sink end
+
+			if vertex.b then
+				p = p + (positions[vertex.b] - p) * vertex.t
+				n = n + (normals[vertex.b] - n) * vertex.t
+			end
+
+			p = p * shape.Scale
+			ids[vertex] = builder:Vertex(p.x, p.y, p.z, n.x, n.y, n.z, vertex.u, vertex.v)
+			order[#order + 1] = vertex
+		end
+
+		return ids[vertex]
+	end
+
+	for _, face in ipairs(faces) do
+		for i = 3, #face do
+			builder:Triangle(add(face[1]), add(face[i - 1]), add(face[i]))
+		end
+	end
+
+	local bone_indices = ffi.new("uint8_t[?]", #order * 4)
+	local bone_weights = ffi.new("float[?]", #order * 4)
+
+	for i, vertex in ipairs(order) do
+		local weights = skins[vertex.a]
+
+		if vertex.b then weights = mix_weights(weights, skins[vertex.b], vertex.t) end
+
+		for slot, entry in ipairs(weights) do
+			bone_indices[(i - 1) * 4 + slot - 1] = entry[1]
+			bone_weights[(i - 1) * 4 + slot - 1] = entry[2]
+		end
+	end
+
+	local polygon = builder:Build{static = true, name = name}
+	polygon.Skin = {BoneIndices = bone_indices, BoneWeights = bone_weights, Flexes = {}}
+	return polygon
+end
+
+-- a texture that is seen from the front, over the whole of the eye
+local function map_eye(faces)
+	local middle, count, seen, radius = Vec3(), 0, {}, 0
+
+	for _, face in ipairs(faces) do
+		for _, vertex in ipairs(face) do
+			if not seen[vertex] then
+				seen[vertex] = true
+				middle, count = middle + vertex.position, count + 1
+			end
+		end
+	end
+
+	middle = middle / count
+
+	for vertex in pairs(seen) do
+		radius = max(radius, (vertex.position - middle):GetLength())
+	end
+
+	for vertex in pairs(seen) do
+		local offset = (vertex.position - middle) / (radius * 2)
+		vertex.u, vertex.v = 0.5 + offset.z, 0.5 - offset.y
+	end
+end
+
+-- source is what Read returned. build has muscle and weight, both from 0 to 1, and what a region has more or less of them,
+-- such as arms_muscle. Returns the vertices as they are bound: positions and normals (Vec3, from 0) and skins (lists of {bone, weight}). They
+-- are the same places on the body whatever the build is
+function makehuman.GetShape(source, build)
+	local positions, joints = get_points(source, build)
+	local skins = fit(source, positions, joints)
+	return {positions = positions, skins = skins, normals = get_normals(source, positions)}
+end
+
+-- the faces of each mesh, made once with any build (GetShape), so that the meshes of all others have the same triangles
+-- and only their vertices differ. options: is_suit(x, y, z) is above 0 where the body is covered, hidden has true for the vertices
+-- that something is worn over: the faces between those are left out. is_kept(x, y, z) is below 0 for what is cut off. A
+-- mesh can be missing
+function makehuman.GetLayout(source, build, options)
+	options = options or {}
+	local is_suit, is_kept, hidden = options.is_suit, options.is_kept, options.hidden
+	local made, uv_count, corner = {}, source.header.uvs, 0
+
+	-- a place has more than one vertex where the uvs are apart
+	local function get_vertex(corner)
+		local i, uv = source.faces[corner], source.face_uvs[corner]
+		local key = i * 65536 + uv
+
+		if not made[key] then
+			made[key] = {
+				a = i,
+				position = build.positions[i],
+				u = source.uvs[uv] / 65535,
+				v = 1 - source.uvs[uv_count + uv] / 65535,
+			}
+		end
+
+		return made[key]
+	end
+
+	local function take(group)
+		local faces = {}
+
+		for _ = 1, source.header.faces[group] do
+			local is_seen = not hidden
+
+			for k = corner, corner + 3 do
+				is_seen = is_seen or not hidden[source.faces[k]]
+			end
+
+			if is_seen then
+				faces[#faces + 1] = {
+					get_vertex(corner),
+					get_vertex(corner + 1),
+					get_vertex(corner + 2),
+					get_vertex(corner + 3),
+				}
+			end
+
+			corner = corner + 4
+		end
+
+		return faces
+	end
+
+	local bare, covered = take("body"), {}
+
+	if is_kept then bare = split(bare, is_kept) end
+
+	if is_suit then covered, bare = split(bare, is_suit) end
+
+	local eyes = take("helper-l-eye")
+	local other = take("helper-r-eye")
+	map_eye(eyes)
+	map_eye(other)
+
+	for _, face in ipairs(other) do
+		eyes[#eyes + 1] = face
+	end
+
+	if is_kept and eyes[1] then
+		local p = eyes[1][1].position
+
+		if is_kept(p.x, p.y, p.z) < 0 then eyes = {} end
+	end
+
+	return {suit = covered, skin = bare, eyes = eyes}
+end
+
+-- the meshes of a layout for a build. sunk has how far some of its vertices are pushed in
+function makehuman.Build(layout, build, sunk)
+	local meshes = {}
+
+	for name, faces in pairs(layout) do
+		if faces[1] then
+			meshes[name] = build_mesh(faces, "makehuman_" .. name, build, sunk)
+		end
+	end
+
+	return meshes
+end
+
+return makehuman

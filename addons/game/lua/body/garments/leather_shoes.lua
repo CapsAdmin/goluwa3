@@ -1,6 +1,7 @@
 return {
 	note = "shoes with a cap on the toe",
 	material = "shoe_leather",
+	stiff = true,
 	pieces = {
 		{
 			kind = "shell",

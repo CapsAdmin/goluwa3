@@ -2,11 +2,10 @@ local system = import("goluwa/system.lua")
 local garments = import("lua/body/garments.lua")
 local skin = import("lua/body/skin.lua")
 local body_skeleton = import("lua/body/skeleton.lua")
-local hanging_skirt = import("lua/components/hanging_skirt.lua")
-local Rig = import("goluwa/render3d/animation/rig.lua")
+local posed_meshes = import("lua/body/posed_meshes.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
-local AABB = import("goluwa/structs/aabb.lua")
 local shape = import("lua/body/shape.lua")
+local dressing = import("lua/body/dressing.lua")
 -- builds an outfit piece by piece while its data is edited. Only pieces with something changed in what they depend on
 -- are made again: first a coarse one of the garment that was edited, then of what lies over and under it, then the
 -- fine ones. Until a piece is there again its last one is shown
@@ -28,11 +27,13 @@ function garment_preview.New(config, get_outfit, get_material, name, pose)
 			get_material = get_material,
 			name = name,
 			Pose = pose,
-			posed = {},
+			posed = pose and posed_meshes.New(pose),
 			Pause = PAUSE,
 			plan = {},
 			shown = {},
 			made = {},
+			-- the same pieces as they were made for the body of the outfit, before they were moved to the one that wears it
+			fitted = {},
 			uses = 0,
 			made_count = 0,
 		},
@@ -42,8 +43,12 @@ end
 
 -- takes over what is in Config now. Data that makes no sense is an error, and leaves all as it was
 function META:Update()
-	local plan, extra, shape_of = garments.Plan(self.get_outfit(self.Config))
+	local outfit = self.get_outfit(self.Config)
+	local plan, extra, shape_of, layers = garments.Plan(outfit)
 	local before = {}
+	-- the body that wears it, only made when there is something to put on it
+	local build = self.Config.build and dressing.IsAvailable() and self.Config.build or nil
+	local worn_by = build and table.serialize_sorted(build) or ""
 
 	for _, piece in ipairs(self.plan) do
 		before[piece.id] = piece
@@ -63,13 +68,14 @@ function META:Update()
 	for _, level in ipairs{COARSE, 1} do
 		for _, list in ipairs{edited, others} do
 			for _, piece in ipairs(list) do
-				local key = piece.key .. "\n" .. detail
+				local key = piece.key .. "\n" .. detail .. "\n" .. worn_by
 				-- no coarse one in between if the fine one is there
 				todo[#todo + 1] = {
 					piece = piece,
 					level = level,
 					detail = detail * level,
 					key = key .. "\n" .. level,
+					fitted = piece.key .. "\n" .. detail .. "\n" .. level,
 					fine = key .. "\n" .. 1,
 				}
 			end
@@ -77,7 +83,18 @@ function META:Update()
 	end
 
 	self.plan, self.extra, self.todo, self.at = plan, extra, todo, 1
-	self.shape_of = shape_of
+	self.shape_of, self.layers, self.outfit, self.build = shape_of, layers, outfit, build
+	self.wearers = {}
+
+	if not build then self.wearer = nil end
+
+	local used = {}
+
+	for _, job in ipairs(todo) do
+		used[job.fitted] = self.fitted[job.fitted]
+	end
+
+	self.fitted = used
 	self.remade, self.seconds, self.first = {}, 0, nil
 	self.changed = true
 	self.updated = system.GetTime()
@@ -96,15 +113,61 @@ local function forget(self)
 	end
 end
 
+-- the skin of who wears it, in place of the pieces of the body it was made for
+local function make_skin(self, wearer, id)
+	local meshes = wearer:BuildSkin(self.layers, self.outfit.skin)
+
+	if id == "skin/hands" then return {mesh = meshes.eyes, material = "eye"} end
+
+	return {mesh = meshes.skin}
+end
+
+local function get_wearer(self, level)
+	if not self.build then return end
+
+	if not self.wearers[level] then
+		self.wearers[level] = dressing.GetWearer(self.outfit.body, self.build, level ~= 1)
+		-- the arrows go by this one until there is another
+		self.wearer = self.wearers[level]
+	end
+
+	return self.wearers[level]
+end
+
 local function make(self, job)
+	local id = job.piece.id
+	local wearer = get_wearer(self, job.level)
+	local made = wearer and self.fitted[job.fitted]
+
+	if made then
+		made = {mesh = wearer:Move(made)}
+	elseif wearer and (id == "skin/hands" or id == "skin/body") then
+		made = make_skin(self, wearer, id)
+	else
+		made = nil
+	end
+
+	if made then
+		self.made[job.key] = made
+		self.made_count = self.made_count + 1
+		self.remade[id] = true
+		return made
+	end
+
 	local entry = job.piece.build(job.detail)
-	local made = {}
+	made = {}
 
 	if not entry.mesh:IsEmpty() then
 		local smoothing = math.ceil(entry.smoothing * job.level)
 		local bound = skin.Bind(entry.mesh, smoothing, entry.follow, self.extra, self.shape_of)
 		made.mesh = entry.mesh:Build{static = true, name = self.name}
 		made.mesh.Skin = bound
+
+		if wearer and not job.piece.stiff then
+			local attached = wearer:Attach(made.mesh)
+			self.fitted[job.fitted] = attached
+			made.mesh = wearer:Move(attached)
+		end
 	end
 
 	self.made[job.key] = made
@@ -175,92 +238,26 @@ function META:IsWhole()
 	return true
 end
 
--- how far what is on a bone goes from its joint at most
-local REACH = 0.18
-
--- the bones as they are posed, for the bones that there are now
-function META:get_rig()
-	if self.rig_extra ~= self.extra or not self.rig then
-		self.rig_extra = self.extra
-		self.rig = Rig.New(body_skeleton.New(self.extra), {})
-		self.rig_version = nil
-		self.indices = body_skeleton.GetIndices(self.extra)
-		self.skirt = self.extra and setmetatable({Cling = 0.12}, {__index = hanging_skirt})
-	end
-
-	if self.rig_version ~= self.Pose.Version then
-		self.rig_version = self.Pose.Version
-		self.Pose:Write(self.rig.pose.data)
-		self.rig:Invalidate()
-
-		if self.skirt then self.skirt:OnBonesMerged(self.rig, self.rig) end
-
-		self.rig:Compute()
-	end
-
-	return self.rig
-end
-
--- a mesh that bends with the pose. It is skinned as in the game, with the matrices of the rig of all pieces
-function META:get_posed(id, mesh)
-	local rig = self:get_rig()
-	local entry = self.posed[id]
-
-	if not entry or entry.mesh ~= mesh or entry.from ~= rig then
-		if entry then entry.rig:Remove() end
-
-		local clone = mesh:CloneDynamic()
-		entry = {mesh = mesh, clone = clone, from = rig, bones = {}}
-		entry.rig = Rig.New(
-			rig.skeleton,
-			{
-				{
-					bind_vertex_buffer = mesh.mesh.vertex_buffer,
-					vertex_buffer = clone.mesh.vertex_buffer,
-					skin = mesh.Skin,
-				},
-			}
-		)
-		entry.rig.matrices, entry.rig.dirty = rig.matrices, false
-		clone.SkinRig = entry.rig
-		local seen = {}
-
-		for i = 0, mesh:GetVertexCount() - 1 do
-			seen[mesh.Skin.BoneIndices[i * 4]] = true
-		end
-
-		for bone in pairs(seen) do
-			entry.bones[#entry.bones + 1] = bone
-		end
-
-		self.posed[id] = entry
-	end
-
-	if entry.version ~= self.rig_version then
-		entry.version = self.rig_version
-		local box = AABB(math.huge, math.huge, math.huge, -math.huge, -math.huge, -math.huge)
-		local world = rig.world
-
-		for _, bone in ipairs(entry.bones) do
-			local x, y, z = world[bone * 12 + 3], world[bone * 12 + 7], world[bone * 12 + 11]
-			box.min_x, box.max_x = math.min(box.min_x, x - REACH), math.max(box.max_x, x + REACH)
-			box.min_y, box.max_y = math.min(box.min_y, y - REACH), math.max(box.max_y, y + REACH)
-			box.min_z, box.max_z = math.min(box.min_z, z - REACH), math.max(box.max_z, z + REACH)
-		end
-
-		entry.clone:SetAABB(box)
-		entry.rig:Skin()
-	end
-
-	return entry.clone
-end
-
 -- where a place on the model (in the meters of shape.lua) goes in the pose, as a function of a place and one of a
--- direction. nil if there is no pose
+-- direction, to where it is on who wears it. nil if it stays where it is
 function META:GetBend(x, y, z)
-	if not (self.Pose and self.Pose:IsPosed()) then return end
+	local dx, dy, dz = 0, 0, 0
 
-	local source, indices = self:get_rig().matrices, self.indices
+	if self.wearer then
+		dx, dy, dz = self.wearer:GetShift(x, y, z)
+		dx, dy, dz = dx * shape.Scale, dy * shape.Scale, dz * shape.Scale
+	end
+
+	if not (self.Pose and self.Pose:IsPosed()) then
+		if not self.wearer then return end
+
+		return function(x, y, z, w)
+			return x + dx * w, y + dy * w, z + dz * w
+		end
+	end
+
+	local source = self.posed:GetRig(self.extra).matrices
+	local indices = body_skeleton.GetIndices(self.extra)
 	local m = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 
 	skin.AddWeights(
@@ -278,6 +275,7 @@ function META:GetBend(x, y, z)
 	)
 
 	return function(x, y, z, w)
+		x, y, z = x + dx * w, y + dy * w, z + dz * w
 		return m[1] * x + m[2] * y + m[3] * z + m[4] * w,
 		m[5] * x + m[6] * y + m[7] * z + m[8] * w,
 		m[9] * x + m[10] * y + m[11] * z + m[12] * w
@@ -295,8 +293,8 @@ function META:GetParts()
 		if made and made.mesh then
 			parts[#parts + 1] = {
 				id = piece.id,
-				mesh = is_posed and self:get_posed(piece.id, made.mesh) or made.mesh,
-				material = self.get_material(piece.material),
+				mesh = is_posed and self.posed:Get(piece.id, made.mesh, self.extra) or made.mesh,
+				material = self.get_material(made.material or piece.material),
 			}
 		end
 	end

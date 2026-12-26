@@ -21,7 +21,15 @@ local MARGIN = 0.03
 local DEPTH, REACH = 0.004, 0.03
 -- between which heights a collar presses
 local COLLAR, NAPE = 1.46, 1.6
-local GARMENT = {material = false, tile = 0.11, weave = {}, follow = {}, pieces = false}
+-- stiff is for what keeps its shape on any body, as a shoe does, see fitting.lua
+local GARMENT = {
+	material = false,
+	tile = 0.11,
+	weave = {},
+	follow = {},
+	stiff = {},
+	pieces = false,
+}
 local PIECES = {
 	shell = {
 		name = false,
@@ -513,16 +521,17 @@ end
 
 -- keep(x, y, z) is whether a place on the surface can be seen, skip(x, y, z, reach, d) whether nothing around it can,
 -- where d is how far the surface is
-local function get_visible(outer)
+local function get_visible(outer, margin, slack)
+	margin, slack = margin or MARGIN, slack or 0.002
 	local hides, hides_all = {}, {}
 
 	for i, shell in ipairs(outer) do
 		local cut, solid = shell.Cut, shell.Solid
 		hides[i] = function(x, y, z)
-			return cut(x, y, z) < -MARGIN and solid(x, y, z) < 0.002
+			return cut(x, y, z) < -margin and solid(x, y, z) < slack
 		end
 		hides_all[i] = function(x, y, z, reach, d)
-			return cut(x, y, z) < -MARGIN - reach and solid(x, y, z) < d + 0.01
+			return cut(x, y, z) < -margin - reach and solid(x, y, z) < d + 0.01
 		end
 	end
 
@@ -675,6 +684,7 @@ end
 
 -- where the skin is made as fine as a hand, and where it ends: a head has its own neck
 local HAND, SKIN = 0.17, {material = false, top = 1.5, cell = 0.0075, hand_cell = 0.0034}
+garments.SkinTop = SKIN.top
 local HAND_BOUNDS = body_mesh.Sides({-0.17, 0.83, 0.4}, {0.08, 1.2, 0.72})
 
 -- is what is under a shell near enough to it to be pushed or hidden by it, somewhere in some boxes
@@ -816,6 +826,7 @@ end
 -- material, and build(detail), which makes what body_mesh.Finish takes
 -- surface(y, z): how far forward the cloth it is or lies on is there
 -- where(x, y, z), if it is a shell: in which of its lists what is there is made
+-- The last thing returned is for GetVisible
 function garments.Plan(outfit)
 	local shape_of = bodies.Compile(outfit.body or bodies.Read())
 	local worn = {
@@ -909,6 +920,7 @@ function garments.Plan(outfit)
 				material = material,
 				where = piece.kind == "shell" and shell.Where or nil,
 				surface = shell.Surface,
+				stiff = garment.stiff == true,
 				build = function(detail)
 					return make[piece.kind](
 						data,
@@ -930,18 +942,31 @@ function garments.Plan(outfit)
 		end
 	end
 
-	return pieces, extra, shape_of
+	return pieces, extra, shape_of, layers
 end
 
--- the parts of a model of an outfit, baked to one mesh for each material
+-- a tight sweater lies inside of the skin in places, most where the neck goes over into the shoulders
+local EDGE, SKIN_SLACK = 0.006, 0.03
+local EVERYWHERE = {{{-10, -10, -10}, {10, 10, 10}}}
+
+-- two functions(x, y, z) that are false for a place on the skin that the layers of a plan cover: the first where it can not be seen,
+-- the second from right behind the edges of what is worn
+function garments.GetVisible(layers)
+	local outer = get_outer(layers, 1, EVERYWHERE)
+	return (get_visible(outer, MARGIN, SKIN_SLACK)),
+	(get_visible(outer, EDGE, SKIN_SLACK))
+end
+
+-- the parts of a model of an outfit, baked to one mesh for each material, and the bones it needs on top of those of the body
 function garments.Build(outfit, detail, get_material, name)
 	local plan, extra, shape_of = garments.Plan(outfit)
-	return body_mesh.Finish(
+	local parts = body_mesh.Finish(
 		function(detail)
 			local pieces = {}
 
 			for i, piece in ipairs(plan) do
 				pieces[i] = piece.build(detail)
+				pieces[i].stiff = piece.stiff
 			end
 
 			return pieces
@@ -953,6 +978,7 @@ function garments.Build(outfit, detail, get_material, name)
 		extra,
 		true
 	)
+	return parts, extra
 end
 
 return garments

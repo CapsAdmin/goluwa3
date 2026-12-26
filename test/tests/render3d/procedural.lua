@@ -164,3 +164,75 @@ T.Test3D("a built procedural model is read back from the disk cache until a gene
 	T(builds)["=="](2)
 	fs.remove_directory_recursive("storage/cache/procedural_models/procedural_test")
 end)
+
+T.Test3D("a generator without its asset is replaced by its fallback until the asset is there", function()
+	local library = import("goluwa/render3d/procedural/library.lua")
+	local vfs = import("goluwa/vfs.lua")
+	local fs = import("goluwa/filesystem/fs.lua")
+	local resource = import("goluwa/resource.lua")
+	local Color = import("goluwa/structs/color.lua")
+	local directory = vfs.GetStorageDirectory("temp") .. "library_asset_test/"
+	fs.create_directory_recursive(directory)
+	vfs.Mount("os:" .. directory)
+	local made = library.New("library_asset_test")
+	made.AddMaterial("plain", {textures = {}, material = {ColorMultiplier = Color(1, 1, 1, 1)}})
+
+	local function add(name, size, assets, fallback)
+		made.AddGenerator(
+			name,
+			{
+				category = "test",
+				defaults = {},
+				assets = assets,
+				fallback = fallback,
+				build = function()
+					local builder = MeshBuilder.New()
+					builder:Box(0, 0, 0, size, size, size, 0.1, 1)
+					return {{mesh = builder:Build(), material = made.GetMaterial("plain")}}
+				end,
+			}
+		)
+	end
+
+	add("simple", 1)
+	add("detailed", 2, {"library_asset_test.bin"}, "simple")
+	local repository, providers = resource.repository, resource.providers
+	resource.providers = {}
+	resource.repository = {
+		IsInside = function()
+			return false
+		end,
+		Find = function() end,
+		Get = function(_, path, on_success, on_error)
+			on_error("no network")
+		end,
+	}
+	local prepared = 0
+
+	local function prepare()
+		made.PrepareAssets("detailed", function()
+			prepared = prepared + 1
+		end)
+
+		T.WaitUntil(function()
+			return prepared > 0
+		end, 5)
+
+		prepared = 0
+		return made.Build("detailed")
+	end
+
+	T(prepare() == made.Build("simple"))["=="](true)
+	resource.repository.Get = function(_, path, on_success)
+		fs.write_file(directory .. path, "data")
+		vfs.ClearCallCache()
+		on_success(directory .. path, true)
+	end
+	local found = prepare()
+	T(found ~= made.Build("simple"))["=="](true)
+	T(found == made.Build("detailed"))["=="](true)
+	resource.repository, resource.providers = repository, providers
+	vfs.Unmount("os:" .. directory)
+	fs.remove_directory_recursive(directory:sub(1, -2))
+	fs.remove_directory_recursive("storage/cache/procedural_models/library_asset_test")
+end)

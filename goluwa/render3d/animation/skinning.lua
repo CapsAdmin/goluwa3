@@ -96,10 +96,9 @@ local skinning_pipeline = pipeline_registry.Register{
 			struct SkinDestination_t { float v[]; }; typealias SkinDestination = Ptr<SkinDestination_t>;
 			struct SkinPrevious_t { float v[]; }; typealias SkinPrevious = Ptr<SkinPrevious_t>;
 			struct SkinBone {
-				uint indices;
-				float w0;
-				float w1;
-				float w2;
+				// 16 bits for each of four, and the first weight is what the others leave
+				uint2 indices;
+				uint2 weights;
 			};
 			struct SkinBones_t { SkinBone b[]; }; typealias SkinBones = Ptr<SkinBones_t>;
 			struct SkinMatrices_t { float m[]; }; typealias SkinMatrices = Ptr<SkinMatrices_t>;
@@ -161,12 +160,14 @@ local skinning_pipeline = pipeline_registry.Register{
 				SkinDestination destination = SkinDestination(packUint2x32(job.destination));
 				SkinBone bone = SkinBones(packUint2x32(job.bones)).b[i];
 				SkinMatrices matrices = SkinMatrices(packUint2x32(job.matrices));
-				float4x3 m = skin_matrix(matrices, bone.indices & 0x3FFu) * bone.w0;
+				float w1 = float(bone.weights.x >> 16u) / 65535.0;
+				float w2 = float(bone.weights.y & 0xFFFFu) / 65535.0;
+				float w3 = float(bone.weights.y >> 16u) / 65535.0;
+				float4x3 m = skin_matrix(matrices, bone.indices.x & 0xFFFFu) * (1.0 - w1 - w2 - w3);
 
-				if (bone.w0 < 0.9999) {
-					if (bone.w1 > 0.0) m += skin_matrix(matrices, (bone.indices >> 10u) & 0x3FFu) * bone.w1;
-					if (bone.w2 > 0.0) m += skin_matrix(matrices, (bone.indices >> 20u) & 0x3FFu) * bone.w2;
-				}
+				if (w1 > 0.0) m += skin_matrix(matrices, bone.indices.x >> 16u) * w1;
+				if (w2 > 0.0) m += skin_matrix(matrices, bone.indices.y & 0xFFFFu) * w2;
+				if (w3 > 0.0) m += skin_matrix(matrices, bone.indices.y >> 16u) * w3;
 
 				float3 position = skin_bind_position(bind, i);
 				float3 normal = skin_bind_normal(bind, i);
@@ -222,16 +223,14 @@ end
 function skinning.GetBoneBuffer(skin, vertex_count)
 	if skin.GpuBuffer then return skin.GpuBuffer end
 
-	local data = ffi.new("uint32_t[?]", vertex_count * 4)
-	local floats = ffi.cast(FloatPtr, data)
+	local data = ffi.new("uint16_t[?]", vertex_count * 8)
 	local indices, weights = skin.BoneIndices, skin.BoneWeights
 
 	for i = 0, vertex_count - 1 do
-		local s = i * 4
-		data[s] = bit.bor(indices[s], bit.lshift(indices[s + 1], 10), bit.lshift(indices[s + 2], 20))
-		floats[s + 1] = weights[s]
-		floats[s + 2] = weights[s + 1]
-		floats[s + 3] = weights[s + 2]
+		for k = 0, 3 do
+			data[i * 8 + k] = indices[i * 4 + k]
+			data[i * 8 + 4 + k] = math.floor(math.max(math.min(weights[i * 4 + k], 1), 0) * 65535 + 0.5)
+		end
 	end
 
 	skin.GpuBuffer = render.CreateBuffer{
@@ -257,34 +256,21 @@ function skinning.PosePositions(skin, matrices, polygon, count, out)
 		local pz = (matrices[o + 8] * x + matrices[o + 9] * y + matrices[o + 10] * z + matrices[o + 11]) * w
 
 		if w < 0.9999 then
-			w = weights[s + 1]
+			for k = s + 1, s + 3 do
+				w = weights[k]
 
-			if w > 0 then
-				o = indices[s + 1] * 12
-				px = px + (
-						matrices[o] * x + matrices[o + 1] * y + matrices[o + 2] * z + matrices[o + 3]
-					) * w
-				py = py + (
-						matrices[o + 4] * x + matrices[o + 5] * y + matrices[o + 6] * z + matrices[o + 7]
-					) * w
-				pz = pz + (
-						matrices[o + 8] * x + matrices[o + 9] * y + matrices[o + 10] * z + matrices[o + 11]
-					) * w
-			end
-
-			w = weights[s + 2]
-
-			if w > 0 then
-				o = indices[s + 2] * 12
-				px = px + (
-						matrices[o] * x + matrices[o + 1] * y + matrices[o + 2] * z + matrices[o + 3]
-					) * w
-				py = py + (
-						matrices[o + 4] * x + matrices[o + 5] * y + matrices[o + 6] * z + matrices[o + 7]
-					) * w
-				pz = pz + (
-						matrices[o + 8] * x + matrices[o + 9] * y + matrices[o + 10] * z + matrices[o + 11]
-					) * w
+				if w > 0 then
+					o = indices[k] * 12
+					px = px + (
+							matrices[o] * x + matrices[o + 1] * y + matrices[o + 2] * z + matrices[o + 3]
+						) * w
+					py = py + (
+							matrices[o + 4] * x + matrices[o + 5] * y + matrices[o + 6] * z + matrices[o + 7]
+						) * w
+					pz = pz + (
+							matrices[o + 8] * x + matrices[o + 9] * y + matrices[o + 10] * z + matrices[o + 11]
+						) * w
+				end
 			end
 		end
 

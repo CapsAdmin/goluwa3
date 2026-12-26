@@ -7,6 +7,8 @@ local META = {}
 META.__index = META
 local sqrt, acos, atan2, sin, cos, max, min, pi = math.sqrt, math.acos, math.atan2, math.sin, math.cos, math.max, math.min, math.pi
 local STEPS = 12
+-- how much the collarbone goes up with an arm that is raised from where it is bound
+local COLLARBONE_SHARE = 0.25
 
 local function dot(a, b)
 	return a[1] * b[1] + a[2] * b[2] + a[3] * b[3]
@@ -160,6 +162,8 @@ function pose.New()
 		upper.hinge = rotate(invert(upper.rotation), axis)
 	end
 
+	self.chest_up = rotate(invert(self:get("Spine4").rotation), {0, 1, 0})
+	self.bound_raise = math.asin(normalize(sub(self:get("R_Forearm").position, self:get("R_UpperArm").position))[2])
 	return self
 end
 
@@ -201,6 +205,29 @@ function META:set_rotation(bone, rotation)
 	local length = sqrt(q[1] ^ 2 + q[2] ^ 2 + q[3] ^ 2 + q[4] ^ 2)
 	bone.turn = {q[1] / length, q[2] / length, q[3] / length, q[4] / length}
 	self:update()
+end
+
+-- how far the arm is up from where it is bound, seen from the chest, and which way is up there
+function META:get_raised(side)
+	local chest, upper = self:get("Spine4"), self:get(side .. "UpperArm")
+	local up = rotate(chest.rotation, self.chest_up)
+	local along = normalize(sub(self:get(side .. "Forearm").position, upper.position))
+	return max(math.asin(max(min(dot(along, up), 1), -1)) - self.bound_raise, 0), up
+end
+
+-- a hand takes the collarbone along when it is raised, as otherwise the skin over the shoulder folds
+function META:reach_hand(name, target)
+	local side = name:sub(1, 2)
+	local before = self:get_raised(side)
+	self:reach(name, target)
+	local raised, up = self:get_raised(side)
+	local collarbone = self:get(side .. "Clavicle")
+	local axis, length = normalize(cross(sub(self:get(side .. "UpperArm").position, collarbone.position), up))
+
+	if raised == before or length < 1e-6 then return end
+
+	self:turn(collarbone, around(axis, (raised - before) * COLLARBONE_SHARE))
+	self:reach(name, target)
 end
 
 function META:reach(name, target)
@@ -273,7 +300,12 @@ function META:solve()
 	local hips = name == "Pelvis"
 
 	if LIMBS[name] then
-		self:reach(name, target)
+		if name:find("Hand", nil, true) then
+			self:reach_hand(name, target)
+		else
+			self:reach(name, target)
+		end
+
 		rolled = self:get(LIMBS[name][1])
 	elseif CHAINS[name] then
 		local chain = CHAINS[name]

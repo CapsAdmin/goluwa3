@@ -89,3 +89,32 @@ Surface surface_at(float2 uv) {
 ]],
 	}
 )
+-- an eye from the front, over all of the ball
+textures.AddKind(
+	"eye",
+	{
+		wrap = false,
+		width = 512,
+		height = 512,
+		defaults = {
+			color = {0.68, 0.63, 0.58},
+			color_iris = {0.13, 0.075, 0.035},
+			roughness = 0.12,
+			bump = 0.0,
+			iris = 0.47,
+			pupil = 0.19,
+		},
+		glsl = [[
+Surface surface_at(float2 uv) {
+	float2 p = uv * 2.0 - 1.0;
+	float r = length(p);
+	float angle = atan2(p.y, p.x) / TAU + 0.5;
+	float fibers = gnoise(float2(angle * 64.0, r * 9.0), int2(64));
+	float3 iris = COLOR_IRIS * (0.9 + 0.9 * fibers) * lerp(1.5, 0.35, smoothstep(PUPIL, IRIS, r));
+	iris *= smoothstep(PUPIL - 0.02, PUPIL + 0.02, r);
+	float3 white = COLOR * lerp(1.0, 0.7, smoothstep(IRIS, 1.0, r));
+	return surface(lerp(iris, white, smoothstep(IRIS - 0.03, IRIS + 0.03, r)), 1.0, 0.5, ROUGHNESS, 0.0);
+}
+]],
+	}
+)

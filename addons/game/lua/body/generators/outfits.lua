@@ -1,8 +1,12 @@
 local body = import("lua/body/body.lua")
 local garments = import("lua/body/garments.lua")
 local files = import("lua/body/garment_files.lua")
+local dressing = import("lua/body/dressing.lua")
+local makehuman = import("lua/body/makehuman.lua")
+local body_skeleton = import("lua/body/skeleton.lua")
 
--- a generator for every file in lua/body/outfits: models/body/clothes/<outfit>.lua
+-- a generator for every file in lua/body/outfits: models/body/clothes/<outfit>.lua. One with a build is worn by the body
+-- of makehuman, or by the one it was made for if there is no file of that
 local function add(name)
 	local data = files.Outfits:Read(name)
 	local sources = {
@@ -20,24 +24,24 @@ local function add(name)
 			category = "clothes",
 			defaults = {detail = 1},
 			data = sources,
+			assets = data.build and {makehuman.Path} or nil,
+			works_without_assets = true,
 			build = function(config)
 				local data = files.Outfits:Read(name)
-				local layers = {}
+				local outfit = dressing.Resolve(data)
 
-				for i, garment in ipairs(data.layers) do
-					layers[i] = files.Garments:Read(garment)
+				if data.build and dressing.IsAvailable() then
+					local parts, extra = dressing.Build(data.build, outfit, {})
+
+					for _, part in ipairs(parts) do
+						part.material = body.GetMaterial(part.material)
+					end
+
+					parts.skeleton = body_skeleton.New(extra)
+					return parts
 				end
 
-				return garments.Build(
-					{
-						body = files.Bodies:Read(data.body or files.DefaultBody),
-						skin = data.skin,
-						layers = layers,
-					},
-					config.detail,
-					body.GetMaterial,
-					name
-				)
+				return (garments.Build(outfit, config.detail, body.GetMaterial, name))
 			end,
 			preview = function()
 				return import("lua/body/garment_editor.lua")(name, function(names, bodies)
@@ -49,6 +53,8 @@ local function add(name)
 					end
 
 					if bodies[files.DefaultBody] then body.Refresh("human") end
+
+					body.Refresh("makehuman")
 				end)
 			end,
 		}

@@ -1101,6 +1101,7 @@ function META:GetItems()
 						max = 1.5,
 					},
 				},
+				groups = fields.Build,
 			},
 			Data = config,
 			Parts = {},

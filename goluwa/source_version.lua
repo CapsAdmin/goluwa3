@@ -7,7 +7,13 @@ local versions = {}
 
 local function get_file(path)
 	if not files[path] then
-		local text = assert(path:sub(1, 4) == "lua/" and vfs.Read(path) or fs.read_file(path), path)
+		local text = assert(
+			path:sub(1, 4) == "lua/" and
+				vfs.Read(path) or
+				fs.read_file(path) or
+				vfs.Read(path),
+			path
+		)
 		local imports = {}
 
 		for imported in text:gmatch("import%(\"(lua/[^\"]+)\"%)") do

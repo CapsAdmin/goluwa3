@@ -33,6 +33,7 @@ function garment_document.New(name, on_saved)
 		detail = 1,
 		body = shape_of,
 		skin = data.skin and table.copy(data.skin) or nil,
+		build = data.build and table.copy(data.build) or nil,
 		layers = {},
 	}
 	self.origin[self.Config] = {detail = 1}
@@ -45,6 +46,7 @@ function garment_document.New(name, on_saved)
 		return self:read()
 	end, function(state)
 		self.Config.body, self.Config.skin = state.body, state.skin
+		self.Config.build = state.build
 		self.body_name = state.body_name
 
 		for i, garment in ipairs(self.Config.layers) do
@@ -72,6 +74,7 @@ function META:read()
 		body = self.Config.body,
 		body_name = self.body_name,
 		skin = self.Config.skin,
+		build = self.Config.build,
 		layers = self.Config.layers,
 		names = names,
 	}
@@ -190,6 +193,7 @@ function META:get_outfit()
 		note = self.outfit.note,
 		body = (self.outfit.body or state.body_name ~= files.DefaultBody) and state.body_name or nil,
 		skin = state.skin,
+		build = state.build,
 		layers = state.names,
 	}
 end

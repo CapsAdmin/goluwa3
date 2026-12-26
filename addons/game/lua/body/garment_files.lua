@@ -5,6 +5,9 @@ local data_files = import("goluwa/data_files.lua")
 local garment_files = {}
 local ORDER = {
 	"body",
+	"build",
+	"muscle",
+	"weight",
 	"joins",
 	"kind",
 	"name",
@@ -18,6 +21,7 @@ local ORDER = {
 	"tile",
 	"weave",
 	"follow",
+	"stiff",
 	"cell",
 	"smoothing",
 	"hold",
