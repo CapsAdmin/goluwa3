@@ -18,11 +18,51 @@ local J = {
 shape.Joints = J
 -- the joints of each finger, how far it is spread from how the skeleton has it, and how thick it is
 local FINGERS = {
-	{bone = "Finger1", spread = 0.13, r = 0.0094, {-0.0289, 0.9652, 0.6451}, {-0.0284, 0.9232, 0.6569}, {-0.0315, 0.8955, 0.6552}, tip = 0.023},
-	{bone = "Finger2", spread = 0.03, r = 0.0096, {-0.0519, 0.9671, 0.6467}, {-0.054, 0.9245, 0.6561}, {-0.0564, 0.8941, 0.6517}, tip = 0.025},
-	{bone = "Finger3", spread = -0.07, r = 0.0091, {-0.0737, 0.9683, 0.6489}, {-0.0776, 0.9293, 0.6488}, {-0.0793, 0.9, 0.6413}, tip = 0.023},
-	{bone = "Finger4", spread = -0.18, r = 0.0081, {-0.0931, 0.9668, 0.6439}, {-0.0988, 0.934, 0.6413}, {-0.0983, 0.9175, 0.6331}, tip = 0.02},
-	{bone = "Finger0", spread = 0.1, r = 0.0118, {-0.0269, 1.0149, 0.5853}, {0.0008, 0.9788, 0.5864}, {0.0137, 0.9512, 0.5895}, tip = 0.026},
+	{
+		bone = "Finger1",
+		spread = 0.13,
+		r = 0.0094,
+		{-0.0289, 0.9652, 0.6451},
+		{-0.0284, 0.9232, 0.6569},
+		{-0.0315, 0.8955, 0.6552},
+		tip = 0.023,
+	},
+	{
+		bone = "Finger2",
+		spread = 0.03,
+		r = 0.0096,
+		{-0.0519, 0.9671, 0.6467},
+		{-0.054, 0.9245, 0.6561},
+		{-0.0564, 0.8941, 0.6517},
+		tip = 0.025,
+	},
+	{
+		bone = "Finger3",
+		spread = -0.07,
+		r = 0.0091,
+		{-0.0737, 0.9683, 0.6489},
+		{-0.0776, 0.9293, 0.6488},
+		{-0.0793, 0.9, 0.6413},
+		tip = 0.023,
+	},
+	{
+		bone = "Finger4",
+		spread = -0.18,
+		r = 0.0081,
+		{-0.0931, 0.9668, 0.6439},
+		{-0.0988, 0.934, 0.6413},
+		{-0.0983, 0.9175, 0.6331},
+		tip = 0.02,
+	},
+	{
+		bone = "Finger0",
+		spread = 0.1,
+		r = 0.0118,
+		{-0.0269, 1.0149, 0.5853},
+		{0.0008, 0.9788, 0.5864},
+		{0.0137, 0.9512, 0.5895},
+		tip = 0.026,
+	},
 }
 
 local function normalize(x, y, z)
@@ -99,7 +139,15 @@ local function profile(stations)
 			local h = b[1] - a[1]
 			local t = (s - a[1]) / h
 			local t2, t3 = t * t, t * t * t
-			values[n] = (2 * t3 - 3 * t2 + 1) * a[c + 1] + (t3 - 2 * t2 + t) * h * slopes[i][c] + (3 * t2 - 2 * t3) * b[c + 1] + (t3 - t2) * h * slopes[i + 1][c]
+			values[n] = (
+					2 * t3 - 3 * t2 + 1
+				) * a[c + 1] + (
+					t3 - 2 * t2 + t
+				) * h * slopes[i][c] + (
+					3 * t2 - 2 * t3
+				) * b[c + 1] + (
+					t3 - t2
+				) * h * slopes[i + 1][c]
 		end
 
 		values[steps + 1] = values[steps]
@@ -151,11 +199,15 @@ local function limb(a, b, stations)
 
 	function self.Local(x, y, z)
 		x, y, z = x - a[1], y - a[2], z - a[3]
-		return x * dx + y * dy + z * dz, x * ux + y * uy + z * uz, x * vx + y * vy + z * vz
+		return x * dx + y * dy + z * dz,
+		x * ux + y * uy + z * uz,
+		x * vx + y * vy + z * vz
 	end
 
 	function self.World(s, u, v)
-		return a[1] + dx * s + ux * u + vx * v, a[2] + dy * s + uy * u + vy * v, a[3] + dz * s + uz * u + vz * v
+		return a[1] + dx * s + ux * u + vx * v,
+		a[2] + dy * s + uy * u + vy * v,
+		a[3] + dz * s + uz * u + vz * v
 	end
 
 	function self.Distance(x, y, z)
@@ -172,10 +224,10 @@ local upper_arm = limb(
 	J.elbow,
 	{
 		{-0.045, 0, -0.004, 0.02, 0.02},
-		{-0.015, 0, 0.002, 0.042, 0.042},
-		{0.03, 0, 0.004, 0.053, 0.05},
-		{0.08, 0, 0.002, 0.052, 0.046},
-		{0.14, 0.001, 0, 0.048, 0.041},
+		{-0.015, 0, -0.002, 0.037, 0.035},
+		{0.03, 0, -0.002, 0.047, 0.037},
+		{0.08, 0, -0.001, 0.048, 0.038},
+		{0.14, 0.001, 0, 0.046, 0.037},
 		{0.2, 0.001, 0, 0.044, 0.038},
 		{0.255, 0, 0, 0.038, 0.036},
 		{0.297, 0, 0, 0.036, 0.036},
@@ -233,17 +285,17 @@ local shin = limb(
 local torso = profile{
 	{0.88, 0, 0.09, 0.06, 0.07, 2},
 	{0.93, 0, 0.145, 0.086, 0.1, 2.1},
-	{0.98, 0, 0.163, 0.094, 0.112, 2.2},
-	{1.04, 0, 0.158, 0.092, 0.098, 2.3},
-	{1.1, -0.005, 0.151, 0.09, 0.086, 2.3},
-	{1.16, -0.01, 0.147, 0.09, 0.081, 2.3},
-	{1.22, -0.013, 0.147, 0.092, 0.086, 2.3},
-	{1.3, -0.018, 0.151, 0.098, 0.097, 2.3},
-	{1.38, -0.022, 0.157, 0.1, 0.102, 2.3},
-	{1.44, -0.028, 0.15, 0.092, 0.1, 2.2},
-	{1.49, -0.04, 0.125, 0.073, 0.082, 2.1},
-	{1.53, -0.05, 0.085, 0.056, 0.064, 2},
-	{1.56, -0.055, 0.06, 0.05, 0.055, 2},
+	{0.98, 0, 0.163, 0.099, 0.114, 2.2},
+	{1.04, 0, 0.158, 0.105, 0.105, 2.3},
+	{1.1, -0.005, 0.151, 0.107, 0.098, 2.3},
+	{1.16, -0.01, 0.147, 0.108, 0.094, 2.3},
+	{1.22, -0.013, 0.147, 0.11, 0.097, 2.3},
+	{1.3, -0.018, 0.151, 0.111, 0.106, 2.3},
+	{1.38, -0.022, 0.157, 0.112, 0.108, 2.3},
+	{1.44, -0.028, 0.15, 0.105, 0.104, 2.2},
+	{1.49, -0.04, 0.125, 0.088, 0.082, 2.1},
+	{1.53, -0.05, 0.085, 0.076, 0.064, 2},
+	{1.56, -0.055, 0.06, 0.066, 0.055, 2},
 }
 
 local function torso_distance(x, y, z)
@@ -290,8 +342,8 @@ local function trunk(x, y, z)
 	d = union(d, ellipsoid(x - 0.05, y - 1.17, z - 0.032, 0.036, 0.15, 0.04), 0.04)
 	d = union(d, ellipsoid(x + 0.055, y - 1.15, z - 0.04, 0.036, 0.15, 0.036), 0.04)
 	-- the shoulders go up into the neck
-	d = union(d, cone(x, y, z, -0.066, 1.585, 0.024, -0.055, 1.5, 0.165, 0.036, 0.034), 0.05)
-	d = union(d, cone(x, y, z, 0.022, 1.497, 0.018, -0.02, 1.52, 0.16, 0.008, 0.009), 0.025)
+	d = union(d, cone(x, y, z, -0.066, 1.585, 0.024, -0.055, 1.487, 0.165, 0.036, 0.032), 0.05)
+	d = union(d, cone(x, y, z, 0.036, 1.5, 0.018, -0.016, 1.52, 0.16, 0.008, 0.009), 0.025)
 
 	if x < -0.02 then
 		d = d + 0.011 * groove(z, 0.013) * window(y, 1.23, 0.24) + 0.022 * groove(z, 0.014) * window(y, 0.93, 0.08)
@@ -311,9 +363,9 @@ end
 
 local function arm(x, y, z)
 	local d = union(upper_arm.Distance(x, y, z), lower_arm.Distance(x, y, z), 0.02)
-	d = muscle(d, upper_arm, x, y, z, 0.045, 0, 0.012, 0.085, 0.053, 0.041, 0.03)
-	d = muscle(d, upper_arm, x, y, z, 0.165, 0.022, -0.004, 0.08, 0.03, 0.034, 0.025)
-	d = muscle(d, upper_arm, x, y, z, 0.13, -0.02, 0.004, 0.1, 0.032, 0.037, 0.025)
+	d = muscle(d, upper_arm, x, y, z, 0.065, 0, 0.007, 0.08, 0.047, 0.034, 0.03)
+	d = muscle(d, upper_arm, x, y, z, 0.165, 0.022, -0.004, 0.08, 0.03, 0.031, 0.025)
+	d = muscle(d, upper_arm, x, y, z, 0.13, -0.02, 0.002, 0.1, 0.032, 0.034, 0.025)
 	d = muscle(d, lower_arm, x, y, z, 0.06, 0.02, 0.006, 0.09, 0.028, 0.03, 0.025)
 	return muscle(d, lower_arm, x, y, z, -0.006, -0.026, 0.006, 0.02, 0.014, 0.014, 0.02)
 end
@@ -368,7 +420,9 @@ local function hand(x, y, z)
 		local j = finger.spread_joints
 		local a, b, c, e, r = j[1], j[2], j[3], j[4], finger.r
 		-- the bones of the palm lie over the middle of it
-		local px, py, pz = w[1] + (a[1] - w[1]) * 0.25, w[2] + (a[2] - w[2]) * 0.12, w[3] + (a[3] - w[3]) * 0.12
+		local px, py, pz = w[1] + (a[1] - w[1]) * 0.25,
+		w[2] + (a[2] - w[2]) * 0.12,
+		w[3] + (a[3] - w[3]) * 0.12
 		d = union(d, cone(x, y, z, px, py, pz, a[1], a[2], a[3], 0.0155, r + 0.0025), 0.014)
 		local f = cone(x, y, z, a[1], a[2], a[3], b[1], b[2], b[3], r + 0.0008, r)
 		f = union(f, cone(x, y, z, b[1], b[2], b[3], c[1], c[2], c[3], r, r * 0.9), 0.003)
@@ -379,7 +433,23 @@ local function hand(x, y, z)
 	local thumb = FINGERS[5]
 	local j, r = thumb.spread_joints, thumb.r
 	local a, b, c, e = j[1], j[2], j[3], j[4]
-	d = union(d, cone(x, y, z, w[1] + 0.012, w[2] - 0.008, w[3] + 0.004, a[1], a[2], a[3], 0.016, 0.0165), 0.02)
+	d = union(
+		d,
+		cone(
+			x,
+			y,
+			z,
+			w[1] + 0.012,
+			w[2] - 0.008,
+			w[3] + 0.004,
+			a[1],
+			a[2],
+			a[3],
+			0.016,
+			0.0165
+		),
+		0.02
+	)
 	d = union(d, cone(x, y, z, a[1], a[2], a[3], b[1], b[2], b[3], 0.0165, r), 0.018)
 	d = union(d, cone(x, y, z, b[1], b[2], b[3], c[1], c[2], c[3], r, r * 0.95), 0.004)
 	d = union(d, cone(x, y, z, c[1], c[2], c[3], e[1], e[2], e[3], r * 0.95, r * 0.74), 0.004)
@@ -428,7 +498,7 @@ function shape.Distance(x, y, z)
 	end
 
 	if z > 0.05 and y > 0.8 then
-		if z < 0.68 and y > 0.98 then d = union(d, arm(x, y, z), 0.07) end
+		if z < 0.68 and y > 0.98 then d = union(d, arm(x, y, z), 0.05) end
 
 		if z > 0.45 and y < 1.2 then d = union(d, hand(x, y, z), 0.016) end
 	end
@@ -442,6 +512,14 @@ function shape.Distance(x, y, z)
 	return d
 end
 
+-- for what is worn: the parts, and what they are made with
+shape.Profile = profile
+shape.Limb = limb
+shape.Ended = ended
+shape.Trunk = trunk
+shape.Neck = neck
+shape.Arm = arm
+shape.Leg = leg
 shape.UpperArm = upper_arm
 shape.LowerArm = lower_arm
 shape.Thigh = thigh

@@ -28,7 +28,15 @@ local function past(x, y, z, a, b, c)
 	local bx, by, bz = c[1] - b[1], c[2] - b[2], c[3] - b[3]
 	local la, lb = sqrt(ax * ax + ay * ay + az * az), sqrt(bx * bx + by * by + bz * bz)
 	local nx, ny, nz = ax / la + bx / lb, ay / la + by / lb, az / la + bz / lb
-	return ((x - b[1]) * nx + (y - b[2]) * ny + (z - b[3]) * nz) / sqrt(nx * nx + ny * ny + nz * nz)
+	return (
+			(
+				x - b[1]
+			) * nx + (
+				y - b[2]
+			) * ny + (
+				z - b[3]
+			) * nz
+		) / sqrt(nx * nx + ny * ny + nz * nz)
 end
 
 local function torso_weights(add, x, y, z, share, side)
@@ -42,7 +50,9 @@ local function torso_weights(add, x, y, z, share, side)
 		{"Spine", smoothstep(1.0, 1.12, y)},
 		{"Pelvis", 1},
 	}
-	local clavicle = smoothstep(0.065, 0.16, z) * smoothstep(1.34, 1.47, y) * (1 - steps[2][2]) * 0.85 * share
+	local clavicle = smoothstep(0.065, 0.16, z) * smoothstep(1.34, 1.47, y) * (
+			1 - steps[2][2]
+		) * 0.85 * share
 	add(side .. "Clavicle", clavicle)
 	local left = share - clavicle
 
@@ -57,11 +67,13 @@ local function hand_weights(add, x, y, z, share, side)
 
 	for _, finger in ipairs(shape.Fingers) do
 		local j = finger.spread_joints
-		local d = min(segment(x, y, z, j[1], j[2]), segment(x, y, z, j[2], j[3]), segment(x, y, z, j[3], j[4])) - finger.r
+		local d = min(
+				segment(x, y, z, j[1], j[2]),
+				segment(x, y, z, j[2], j[3]),
+				segment(x, y, z, j[3], j[4])
+			) - finger.r
 
-		if d < distance then
-			nearest, distance = finger, d
-		end
+		if d < distance then nearest, distance = finger, d end
 	end
 
 	local j = nearest.spread_joints
@@ -127,9 +139,10 @@ local function place_weights(add, x, y, z)
 end
 
 -- weights for the vertices of a mesh builder, which it also folds back to how the skeleton is bound: the fingers were
--- spread. Returns what a polygon has as its Skin
-function skin.Bind(mesh, smoothing)
-	local indices = body_skeleton.GetIndices()
+-- spread. follow(place, add, x, y, z) can change which bones a place follows: place(add, x, y, z) is what the skin there
+-- does. extra has the bones on top of those of the body. Returns what a polygon has as its Skin
+function skin.Bind(mesh, smoothing, follow, extra)
+	local indices = body_skeleton.GetIndices(extra)
 	local bones = 0
 
 	for _ in pairs(indices) do
@@ -155,15 +168,16 @@ function skin.Bind(mesh, smoothing)
 	local weights = ffi.new("float[?]", (#points + 1) * bones)
 
 	for p, point in ipairs(points) do
-		place_weights(
-			function(name, weight)
-				local o = p * bones + assert(indices[name], name)
-				weights[o] = weights[o] + weight
-			end,
-			point[1],
-			point[2],
-			point[3]
-		)
+		local function add(name, weight)
+			local o = p * bones + assert(indices[name], name)
+			weights[o] = weights[o] + weight
+		end
+
+		if follow then
+			follow(place_weights, add, point[1], point[2], point[3])
+		else
+			place_weights(add, point[1], point[2], point[3])
+		end
 	end
 
 	local neighbours = {}

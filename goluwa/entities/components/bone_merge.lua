@@ -128,6 +128,8 @@ function BoneMerge:OnLateUpdate()
 		end
 	end
 
+	-- the bones only this model has can be placed from the others now
+	self.Owner:CallLocalEvent("OnBonesMerged", rig, source_rig)
 	animator:Refresh()
 end
 

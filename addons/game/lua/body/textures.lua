@@ -1,0 +1,91 @@
+local textures = import("goluwa/render3d/procedural/textures.lua")
+-- woven wool: a herringbone of thick yarns that are light one way and dark the other, flecked and a little fuzzy
+textures.AddKind(
+	"tweed",
+	{
+		wrap = true,
+		width = 1024,
+		height = 1024,
+		defaults = {
+			color = {0.34, 0.33, 0.31},
+			color_dark = {0.13, 0.127, 0.12},
+			roughness = 0.88,
+			bump = 0.002,
+			yarns = 96,
+			columns = 14,
+		},
+		glsl = [[
+Surface surface_at(float2 uv) {
+	float2 bent = uv + 0.0016 * float2(gnoise(uv * 32.0, int2(32)), gnoise(uv * 32.0 + 7.3, int2(32)));
+	float column = bent.x * COLUMNS;
+	float side = frac(column * 0.5) < 0.5 ? 1.0 : -1.0;
+	float diagonal = bent.y * YARNS + side * bent.x * YARNS;
+	float yarn = frac(diagonal);
+	int id = int(floor(diagonal)) + int(floor(column)) * 97;
+	float ridge = sqrt(saturate(1.0 - pow(abs(yarn - 0.5) * 2.0, 2.0)));
+	float twist = 0.5 + 0.5 * sin((bent.x * side - bent.y) * YARNS * TAU * 1.0 + yarn * 3.0);
+	float light = step(0.5, frac(diagonal * 0.5));
+	float fleck = rand(id & 1023, 3);
+	float fuzz = fbm(uv * 180.0, int2(180), 3);
+	float tone = lerp(0.18, 0.85, light) + 0.3 * (fleck - 0.5) + fuzz * 0.35 + 0.22 * fbm(uv * 6.0, int2(6), 3);
+	float3 albedo = lerp(COLOR_DARK, COLOR, saturate(tone)) * lerp(0.62, 1.05, ridge);
+	return surface(albedo, 1.0, ridge * 0.6 + twist * 0.25 * ridge + fuzz * 0.12, ROUGHNESS + fuzz * 0.05, 0.0);
+}
+]],
+	}
+)
+-- where two pieces of cloth are sewn together: a dark line where the texture blend of the mesh is close to 1, see the
+-- line of iso_surface. Wider with a lower edge
+textures.AddKind(
+	"seam",
+	{
+		wrap = true,
+		width = 256,
+		height = 256,
+		defaults = {
+			color = {0.03, 0.027, 0.02},
+			roughness = 0.95,
+			bump = 0.002,
+			edge = 0.8,
+			soft = 0.14,
+		},
+		glsl = [[
+Surface surface_at(float2 uv) {
+	return surface(COLOR, 1.0, 0.5, ROUGHNESS, 0.0);
+}
+
+float2 blend_at(float2 uv) {
+	return float2(SOFT, EDGE + 0.06 * gnoise(uv * 24.0, int2(24)));
+}
+]],
+	}
+)
+-- knitted ribs along v
+textures.AddKind(
+	"knit",
+	{
+		wrap = true,
+		width = 1024,
+		height = 1024,
+		defaults = {
+			color = {0.05, 0.05, 0.052},
+			roughness = 0.9,
+			bump = 0.006,
+			ribs = 22,
+			stitches = 44,
+		},
+		glsl = [[
+Surface surface_at(float2 uv) {
+	float across = frac(uv.x * RIBS);
+	float rib = pow(saturate(sin(across * PI)), 0.6);
+	float half_way = abs(across - 0.5) * 2.0;
+	float stitch = 0.5 + 0.5 * sin((uv.y * STITCHES - half_way * 0.9) * TAU);
+	float middle = smoothstep(0.0, 0.12, abs(across - 0.5));
+	float fuzz = fbm(uv * 160.0, int2(160), 3);
+	float height = rib * 0.7 + stitch * 0.18 * rib + 0.1 * middle + fuzz * 0.06;
+	float3 albedo = COLOR * (0.45 + 0.65 * rib) * (0.85 + 0.2 * stitch) * (1.0 + fuzz * 0.3);
+	return surface(albedo, 1.0, height, ROUGHNESS, 0.0);
+}
+]],
+	}
+)

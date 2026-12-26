@@ -180,6 +180,8 @@ local builtin = {
 		Eyelashes = "short",
 		Eyebrows = "breen",
 		Beard = "breen",
+		-- his own suit and hands are one mesh
+		Clothes = {Model = "models/body/clothes/tweed_suit.lua", Replaces = "players_sheet"},
 		Biped = true,
 		Player = true,
 		Model = "models/player/breen.mdl",
@@ -532,6 +534,7 @@ function npcs.Register(name, info)
 					and
 					{Eyelashes = info.Eyelashes, Eyebrows = info.Eyebrows, Beard = info.Beard} or
 					nil,
+				hidden_meshes = info.Clothes and {Material = info.Clothes.Replaces} or nil,
 				character_pose = {},
 				source_pose = info.Model and
 					{
@@ -577,13 +580,28 @@ function npcs.Register(name, info)
 	}
 
 	if info.Hair then
-		entities[2] = {
+		entities[#entities + 1] = {
 			guid = "hair",
 			parent = "root",
 			properties = {Name = "hair"},
 			components = {
 				transform = {Attachment = info.Hair.Bone, Rotation = info.Hair.Rotation},
 				visual = {ModelPath = info.Hair.Model},
+			},
+		}
+	end
+
+	if info.Clothes then
+		entities[#entities + 1] = {
+			guid = "clothes",
+			parent = "root",
+			properties = {Name = "clothes"},
+			components = {
+				transform = {},
+				visual = {ModelPath = info.Clothes.Model},
+				animator = {},
+				bone_merge = {},
+				hanging_skirt = {},
 			},
 		}
 	end

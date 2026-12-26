@@ -49,13 +49,34 @@ local function gradient(field, x, y, z, e)
 	return gx / length, gy / length, gz / length, length / (2 * e)
 end
 
+-- moves a place onto a line on the surface
+local function onto_line(field, line, x, y, z)
+	for _ = 1, 3 do
+		local nx, ny, nz, steepness = gradient(field, x, y, z, 1e-3)
+		local lx, ly, lz, slope = gradient(line, x, y, z, 1e-3)
+		local along = lx * nx + ly * ny + lz * nz
+		local step = line(x, y, z) / max(slope * (1 - along * along), 0.2)
+		x, y, z = x - (lx - nx * along) * step,
+		y - (ly - ny * along) * step,
+		z - (lz - nz * along) * step
+		local off = field(x, y, z) / max(steepness, 0.2)
+		x, y, z = x - nx * off, y - ny * off, z - nz * off
+	end
+
+	return x, y, z
+end
+
 -- turns a signed distance field (negative inside) into triangles of a mesh builder with surface nets. The uvs are box
 -- projected in meters over options.tile. options.lipschitz is the steepest the field gets, above 1 for fields that
 -- are bent or displaced: parts of the box further from the surface than that allows are skipped. options.keep(x, y, z)
--- leaves out the faces with a corner it says no to, for a surface that ends without being closed
+-- leaves out the faces with a corner it says no to, for a surface that ends without being closed. options.chart(x, y, z)
+-- names the part of the surface a face is on, and options.uv(chart, x, y, z) lays it out flat instead, in meters.
+-- options.line(x, y, z) is how far a place is from a line that the vertices next to it are moved onto. They
+-- have a texture blend of 1 and all others 0, so a material with a blend texture can draw the line
 function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 	options = options or {}
 	local tile = options.tile or 1
+	local line = options.line
 	local x0, y0, z0 = bounds_min[1], bounds_min[2], bounds_min[3]
 	local nx = ceil((bounds_max[1] - x0) / cell) + 1
 	local ny = ceil((bounds_max[2] - y0) / cell) + 1
@@ -67,6 +88,7 @@ function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 	local count = 0
 	local positions = {}
 	local normals = {}
+	local on_line = {}
 
 	for z = 0, nz - 2 do
 		for y = 0, ny - 2 do
@@ -114,6 +136,17 @@ function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 					if steepness > 0.1 then
 						local step = max(min(field(px, py, pz) / steepness, cell * 0.5), -cell * 0.5)
 						px, py, pz = px - gx * step, py - gy * step, pz - gz * step
+
+						if line and abs(line(px, py, pz)) < cell * 0.7 then
+							local lx, ly, lz = onto_line(field, line, px, py, pz)
+
+							-- where the line ends there is nothing to move onto
+							if max(abs(lx - px), abs(ly - py), abs(lz - pz)) < cell * 1.5 then
+								px, py, pz = lx, ly, lz
+								on_line[count + 1] = true
+							end
+						end
+
 						gx, gy, gz = gradient(field, px, py, pz, cell * 0.5)
 					end
 
@@ -128,10 +161,12 @@ function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 
 	assert(count > 0, "the field has no surface inside its bounds")
 	-- a vertex is shared by the faces whose uvs are projected along the same axis
-	local shared = {{}, {}, {}}
+	local shared = {}
 	local keep = options.keep
+	local chart, layout = options.chart, options.uv
 
 	local function vertex(index, axis)
+		shared[axis] = shared[axis] or {}
 		local found = shared[axis][index]
 
 		if found then return found end
@@ -139,6 +174,9 @@ function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 		local x, y, z = positions[index * 3 - 2], positions[index * 3 - 1], positions[index * 3]
 		local u = axis == 1 and z or x
 		local v = axis == 2 and z or y
+
+		if layout then u, v = layout(axis, x, y, z) end
+
 		found = mesh:Vertex(
 			x,
 			y,
@@ -149,6 +187,9 @@ function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 			u / tile,
 			v / tile
 		)
+
+		if on_line[index] then mesh:SetVertexTextureBlend(found, 1) end
+
 		shared[axis][index] = found
 		return found
 	end
@@ -165,6 +206,19 @@ function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 				keep(positions[d * 3 - 2], positions[d * 3 - 1], positions[d * 3])
 			)
 		then
+			return
+		end
+
+		if chart then
+			local axis = chart(
+				(positions[a * 3 - 2] + positions[c * 3 - 2]) * 0.5,
+				(positions[a * 3 - 1] + positions[c * 3 - 1]) * 0.5,
+				(positions[a * 3] + positions[c * 3]) * 0.5
+			)
+			a, b, c, d = vertex(a, axis), vertex(b, axis), vertex(c, axis), vertex(d, axis)
+
+			if flip then mesh:Quad(a, d, c, b) else mesh:Quad(a, b, c, d) end
+
 			return
 		end
 

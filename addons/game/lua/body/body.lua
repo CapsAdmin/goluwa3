@@ -2,6 +2,7 @@ local Color = import("goluwa/structs/color.lua")
 -- bodies made in code on the skeleton of the Source player models
 local body = import("goluwa/render3d/procedural/library.lua").New("body")
 import.loaded["lua/body/body.lua"] = body
+import("lua/body/textures.lua")
 body.AddMaterial(
 	"skin",
 	{
@@ -25,6 +26,89 @@ body.AddMaterial(
 		},
 	}
 )
+
+local function add_cloth(name, kind, config, material)
+	material = material or {}
+	material.MetallicMultiplier = 0
+	body.AddMaterial(
+		name,
+		{
+			textures = {albedo = {kind, config}, normal = {kind, config}, roughness = {kind, config}},
+			material = material,
+		}
+	)
+end
+
+-- the fuzz of wool glows where it is seen or lit from the side. It is as bright as white cloth would be, so a dark one
+-- needs little: more than this and the weave fades
+local WOOL = {Sheen = 0.15, SheenRoughness = 0.6}
+local TWEED = {"tweed", {color = {0.33, 0.295, 0.23}, color_dark = {0.205, 0.182, 0.14}}}
+add_cloth(
+	"tweed_brown",
+	TWEED[1],
+	TWEED[2],
+	{Sheen = WOOL.Sheen, SheenRoughness = WOOL.SheenRoughness}
+)
+-- with seams where the mesh says so
+body.AddMaterial(
+	"tweed_brown_sewn",
+	{
+		textures = {
+			albedo = TWEED,
+			normal = TWEED,
+			roughness = TWEED,
+			albedo2 = {"seam", {}},
+			normal2 = {"seam", {}},
+			blend = {"seam", {}},
+		},
+		material = {
+			MetallicMultiplier = 0,
+			Sheen = WOOL.Sheen,
+			SheenRoughness = WOOL.SheenRoughness,
+		},
+	}
+)
+add_cloth(
+	"knit_charcoal",
+	"knit",
+	{color = {0.17, 0.17, 0.175}},
+	{Sheen = 0.22, SheenRoughness = 0.6}
+)
+body.AddMaterial(
+	"skin_breen",
+	{
+		textures = {},
+		material = {
+			ColorMultiplier = Color(0.47, 0.25, 0.17, 1),
+			RoughnessMultiplier = 0.55,
+			MetallicMultiplier = 0,
+			Subsurface = 1,
+		},
+	}
+)
+body.AddMaterial(
+	"shoe_leather",
+	{
+		textures = {},
+		material = {
+			ColorMultiplier = Color(0.018, 0.016, 0.015, 1),
+			RoughnessMultiplier = 0.38,
+			MetallicMultiplier = 0,
+		},
+	}
+)
+body.AddMaterial(
+	"button_horn",
+	{
+		textures = {},
+		material = {
+			ColorMultiplier = Color(0.03, 0.026, 0.022, 1),
+			RoughnessMultiplier = 0.3,
+			MetallicMultiplier = 0,
+		},
+	}
+)
 import("lua/body/generators/human.lua")
+import("lua/body/generators/tweed_suit.lua")
 body.RegisterAll()
 return body
