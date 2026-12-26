@@ -73,3 +73,75 @@ Surface surface_at(float2 uv) {
 ]],
 	}
 )
+-- lashes from root to tip along v: the upper lid's in the left half and the lower lid's in the right, each with two
+-- layers above each other that are drawn on sheets of their own. They grow in uneven clumps whose tips lean together,
+-- a lash may belong to the clump next to its own and cross its neighbours, and some belong to none
+textures.AddKind(
+	"eyelashes",
+	{
+		cutout = true,
+		width = 4096,
+		height = 1024,
+		defaults = {
+			color = {0.13, 0.085, 0.065},
+			upper = 74,
+			lower = 34,
+			upper_clumps = 15,
+			lower_clumps = 9,
+			gather = 0.85,
+			strays = 0.2,
+			thickness = 1,
+			roughness = 0.5,
+			bump = 0.0005,
+		},
+		glsl = [[
+Surface surface_at(float2 uv) {
+	bool lower = uv.x >= 0.5;
+	int layer = uv.y >= 0.5 ? 1 : 0;
+	float x = frac(uv.x * 2.0);
+	float y = frac(uv.y * 2.0);
+	int count = int(lower ? LOWER : UPPER);
+	float clumps = lower ? LOWER_CLUMPS : UPPER_CLUMPS;
+	int seed = (lower ? 512 : 0) + layer * 1024;
+	float alpha = 0.0;
+	float height = 0.0;
+	float tone = 0.0;
+
+	for (int i = 0; i < count; i++) {
+		int id = seed + i;
+		float at = (float(i) + 0.5 + (rand(id, 0) - 0.5) * 1.6) / float(count);
+		float root = 0.03 + 0.94 * saturate(at);
+		int clump = seed + 4096 + int(floor(at * clumps + (rand(id, 1) - 0.5) * 0.9));
+		bool stray = rand(id, 2) < STRAYS;
+		float clump_reach = 0.62 + 0.33 * rand(clump, 0);
+		float reach = stray ? 0.35 + 0.6 * rand(id, 3) : clump_reach * (0.6 + 0.4 * sqrt(rand(id, 3)));
+
+		if (y > reach) continue;
+
+		float t = y / reach;
+		float middle = 0.03 + 0.94 * (float(clump - seed - 4096) + 0.5 + (rand(clump, 1) - 0.5) * 0.9) / clumps;
+		float tip = middle + (rand(clump, 2) - 0.5) * 0.05;
+		float pull = GATHER * (0.55 + 0.45 * rand(id, 4));
+		float lean = stray ? (rand(id, 5) - 0.5) * 0.13 : (tip - root) * pull + (rand(id, 5) - 0.5) * 0.012;
+		float power = 1.0 + 0.9 * rand(id, 6);
+		float bow = (rand(id, 7) - 0.5) * 0.016;
+		float center = root + lean * pow(t, power) + bow * sin(3.14159 * t);
+		// how far it goes sideways for how far it goes out, both as shares of the same length
+		float slope = (lean * power * pow(max(t, 0.001), power - 1.0) + bow * 3.14159 * cos(3.14159 * t)) / reach * 4.0;
+		float half_width = 0.0029 * THICKNESS * (0.7 + 0.5 * rand(id, 8)) * pow(1.0 - t, 0.65) + 0.0005;
+		float d = abs(x - center) / (half_width * sqrt(1.0 + slope * slope));
+		float a = 1.0 - smoothstep(0.75, 1.25, d);
+
+		if (a > 0.5 || a > alpha) {
+			height = sqrt(saturate(1.0 - d * d)) * (0.6 + 0.4 * rand(id, 9));
+			tone = rand(id, 10);
+		}
+
+		alpha = max(alpha, a);
+	}
+
+	return surface(COLOR * (0.65 + 0.7 * tone), alpha, height, ROUGHNESS, 0.0);
+}
+]],
+	}
+)

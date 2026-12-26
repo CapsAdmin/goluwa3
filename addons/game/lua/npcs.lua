@@ -165,6 +165,7 @@ local builtin = {
 			Bone = "ValveBiped.Bip01_Head1",
 			Rotation = Quat(-0.455, -0.455, 0.5413, 0.5413),
 		},
+		Eyelashes = "short",
 		Biped = true,
 		Player = true,
 		Model = "models/player/breen.mdl",
@@ -241,6 +242,7 @@ local builtin = {
 			Bone = "ValveBiped.Bip01_Head1",
 			Rotation = Quat(-0.455, -0.455, 0.5413, 0.5413),
 		},
+		Eyelashes = "natural",
 		WalkSpeed = 79,
 		RunSpeed = 209,
 		Sounds = voices.mossman,
@@ -499,6 +501,7 @@ function npcs.Register(name, info)
 				model = info.Model and {ModelPath = info.Model} or nil,
 				animator = info.Model and {} or nil,
 				eyes = info.Model and {AutoBlink = true, AutoLook = true} or nil,
+				eyelashes = info.Eyelashes and {Style = info.Eyelashes} or nil,
 				character_pose = {},
 				source_pose = info.Model and
 					{

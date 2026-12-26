@@ -291,6 +291,10 @@ end
 
 function Animator:Bind(skeleton)
 	self:Unbind()
+
+	-- a component can add skinned meshes of its own here, they are posed with the rest of the model
+	if skeleton then self.Owner:CallLocalEvent("OnAnimatorBind", skeleton) end
+
 	self.skeleton = skeleton
 	self.clip_dirty = true
 	self.dirty = true
