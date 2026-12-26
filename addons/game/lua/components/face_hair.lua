@@ -2,11 +2,13 @@ local objects = import("goluwa/objects/objects.lua")
 local META = objects.CreateTemplate("face_hair")
 META:GetSet("Eyelashes", "")
 META:GetSet("Eyebrows", "")
+META:GetSet("Beard", "")
 -- the hair of a skeleton by kind and style: every character with the same model has the same
 local built = table.weak("k")
 local KINDS = {
 	{property = "Eyelashes", path = "lua/hair/eyelashes.lua"},
 	{property = "Eyebrows", path = "lua/hair/eyebrows.lua"},
+	{property = "Beard", path = "lua/hair/beard.lua"},
 }
 
 local function get_built(skeleton, visual, kind, style)

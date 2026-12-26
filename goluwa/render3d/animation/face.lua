@@ -317,6 +317,15 @@ function face.BuildSkin(skin, held)
 	local bones, weights = ffi.new("uint8_t[?]", count * 4), ffi.new("float[?]", count * 4)
 
 	for i, vertex in ipairs(held) do
+		if vertex == held[i - 1] then
+			-- held by the same place as the one before it
+			for k = (i - 1) * 4, (i - 1) * 4 + 3 do
+				bones[k], weights[k] = bones[k - 4], weights[k - 4]
+			end
+
+			goto next_vertex
+		end
+
 		local sums, sorted, total = {}, {}, 0
 
 		for _, by in ipairs(vertex) do
@@ -346,6 +355,8 @@ function face.BuildSkin(skin, held)
 			bones[(i - 1) * 4 + k - 1] = sorted[k][1]
 			weights[(i - 1) * 4 + k - 1] = sorted[k][2] / total
 		end
+
+		::next_vertex::
 	end
 
 	local flexes = {}
@@ -358,12 +369,18 @@ function face.BuildSkin(skin, held)
 		end
 
 		local moved = {}
+		local none = {}
+		local delta, normal, side, share
 
 		for i, vertex in ipairs(held) do
-			local delta, normal = {0, 0, 0}, {0, 0, 0}
-			local side, share = 0, 0
+			local same = vertex == held[i - 1]
 
-			for _, by in ipairs(vertex) do
+			if not same then
+				delta, normal = {0, 0, 0}, {0, 0, 0}
+				side, share = 0, 0
+			end
+
+			for _, by in ipairs(same and none or vertex) do
 				local k = entry_of[by[1]]
 
 				if k and by[2] > 0 then
@@ -378,7 +395,7 @@ function face.BuildSkin(skin, held)
 			end
 
 			if share > 0 then
-				if vertex.Move then delta, normal = vertex.Move(delta) end
+				if vertex.Move and not same then delta, normal = vertex.Move(delta) end
 
 				moved[#moved + 1] = {
 					index = i - 1,

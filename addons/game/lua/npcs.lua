@@ -167,6 +167,7 @@ local builtin = {
 		},
 		Eyelashes = "short",
 		Eyebrows = "breen",
+		Beard = "breen",
 		Biped = true,
 		Player = true,
 		Model = "models/player/breen.mdl",
@@ -503,7 +504,14 @@ function npcs.Register(name, info)
 				model = info.Model and {ModelPath = info.Model} or nil,
 				animator = info.Model and {} or nil,
 				eyes = info.Model and {AutoBlink = true, AutoLook = true} or nil,
-				face_hair = (info.Eyelashes or info.Eyebrows) and {Eyelashes = info.Eyelashes, Eyebrows = info.Eyebrows} or nil,
+				face_hair = (
+						info.Eyelashes or
+						info.Eyebrows or
+						info.Beard
+					)
+					and
+					{Eyelashes = info.Eyelashes, Eyebrows = info.Eyebrows, Beard = info.Beard} or
+					nil,
 				character_pose = {},
 				source_pose = info.Model and
 					{

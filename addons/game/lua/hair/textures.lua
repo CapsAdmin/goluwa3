@@ -145,7 +145,6 @@ Surface surface_at(float2 uv) {
 ]],
 	}
 )
-
 -- small tufts of eyebrow hair from root to tip along v, eight different ones next to each other
 textures.AddKind(
 	"eyebrow_tufts",
@@ -196,6 +195,61 @@ Surface surface_at(float2 uv) {
 
 	// some of them have lost their color
 	float3 color = tone > 1.0 - GREY ? float3(0.4, 0.37, 0.34) : COLOR * (0.55 + 0.9 * tone);
+	return surface(color, alpha, height, ROUGHNESS, 0.0);
+}
+]],
+	}
+)
+textures.AddKind(
+	"beard_tufts",
+	{
+		cutout = true,
+		width = 2048,
+		height = 512,
+		defaults = {
+			color = {0.88, 0.85, 0.8},
+			hairs = 14,
+			grey = 0.1,
+			roughness = 0.6,
+			bump = 0.0005,
+		},
+		glsl = [[
+// each hair of a cell starts and ends somewhere else, so no edge of a card is seen
+Surface surface_at(float2 uv) {
+	float x = frac(uv.x * 8.0);
+	float y = uv.y;
+	int cell = int(floor(uv.x * 8.0)) * 64;
+	float alpha = 0.0;
+	float height = 0.0;
+	float tone = 0.5;
+	float lean = (rand(cell, 0) - 0.5) * 0.25;
+
+	for (int i = 0; i < int(HAIRS); i++) {
+		int id = cell + i + 1;
+		float start = 0.42 * rand(id, 0) * rand(id, 9);
+		float reach = start + (0.98 - start) * (0.55 + 0.45 * rand(id, 1));
+
+		if (y < start || y > reach) continue;
+
+		float t = (y - start) / (reach - start);
+		float root = 0.14 + 0.72 * (float(i) + rand(id, 2)) / HAIRS;
+		float wave = sin(t * (4.0 + 4.0 * rand(id, 3)) + 6.28 * rand(id, 4)) - sin(6.28 * rand(id, 4));
+		float center = root + (lean + (rand(id, 5) - 0.5) * 0.34) * t * t + wave * 0.022 * t;
+		center = clamp(center, 0.04, 0.96);
+		float half_width = 0.0135 * (0.75 + 0.6 * rand(id, 6)) * pow(1.0 - t, 0.5) * smoothstep(0.0, 0.18, t) + 0.0035;
+		float d = abs(x - center) / half_width;
+		float a = 1.0 - smoothstep(0.7, 1.35, d);
+
+		if (a > 0.5 || a > alpha) {
+			height = sqrt(saturate(1.0 - d * d)) * (0.6 + 0.4 * rand(id, 7));
+			tone = rand(id, 8);
+		}
+
+		alpha = max(alpha, a);
+	}
+
+	// some of them have kept a bit of their color
+	float3 color = tone > 1.0 - GREY ? COLOR * float3(0.62, 0.56, 0.5) : COLOR * (0.62 + 0.55 * tone);
 	return surface(color, alpha, height, ROUGHNESS, 0.0);
 }
 ]],
