@@ -1982,10 +1982,13 @@ local Editor = react.Component(
 				local stack = f.stack
 
 				if stack[1] then
-					local pruned = {table.unpack(stack)}
+					-- what is still there to edit: up to the first that was removed or is no longer a prefab
+					local pruned = {}
 
-					while pruned[1] and not pruned[#pruned]:IsValid() do
-						pruned[#pruned] = nil
+					for i, entity in ipairs(stack) do
+						if not (entity:IsValid() and entity.prefab) then break end
+
+						pruned[i] = entity
 					end
 
 					if #pruned ~= #stack then h.set_stack(pruned) end
@@ -2481,6 +2484,9 @@ local Editor = react.Component(
 			if not document.GetEntity then names[1] = "scene" end
 
 			for _, entity in ipairs(edit_stack) do
+				-- one can be gone before the stack is told, as this is drawn first
+				if not (entity:IsValid() and entity.prefab) then break end
+
 				names[#names + 1] = entity.prefab.Path
 			end
 		end
