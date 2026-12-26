@@ -623,6 +623,18 @@ function battlecam.Update(owner, eye, view_offset, aim, aim_fov, velocity, dt)
 	return view_origin, rotation, view_fov, BLEND_NEAR
 end
 
+-- the yaw a walk input points at as seen on screen, which another view than this one may be showing. Its up axis is
+-- mixed in so that a view looking straight down still has a heading
+local function get_screen_yaw(move_x, move_z)
+	local rotation = render3d.GetMainCamera():GetRotation()
+	local forward = rotation:VecMul(FORWARD)
+	local heading = forward - rotation:VecMul(UP) * forward.y
+	return math.atan2(
+		-(heading.x * move_z - heading.z * move_x),
+		-(heading.z * move_z + heading.x * move_x)
+	)
+end
+
 function battlecam.ApplyMovement(player_input, dt, attacking)
 	state.walking = false
 
@@ -636,25 +648,26 @@ function battlecam.ApplyMovement(player_input, dt, attacking)
 	local target_pitch = 0
 	local target = targeting.Get()
 	local move = player_input.move_local
+	local moving = move.z ~= 0 or move.x ~= 0
 
 	if target then
 		local to_target = targeting.GetPosition() - pivot
 		local flat = math.sqrt(to_target.x * to_target.x + to_target.z * to_target.z)
 		target_yaw = math.atan2(-to_target.x, -to_target.z)
 		target_pitch = math.atan2(to_target.y, math.max(flat, 1e-3))
-	elseif move.z ~= 0 or move.x ~= 0 then
+
+		-- this view keeps the target ahead, so walking relative to the body is walking relative to the screen
+		if moving and not state.owner.camera:IsRendered() then
+			state.walking = true
+			state.walk_yaw = get_screen_yaw(move.x, move.z)
+		end
+	elseif moving then
 		state.walking = true
-		local camera_forward = state.rotation:VecMul(FORWARD)
-		local flat = math.sqrt(camera_forward.x * camera_forward.x + camera_forward.z * camera_forward.z)
-
-		if flat < 1e-3 then return end
-
-		local fx, fz = camera_forward.x / flat, camera_forward.z / flat
-		target_yaw = math.atan2(-(fx * move.z + -fz * move.x), -(fz * move.z + fx * move.x))
+		target_yaw = get_screen_yaw(move.x, move.z)
 		state.walk_yaw = target_yaw
 	elseif attacking then
+		target_yaw = get_screen_yaw(0, 1)
 		local camera_forward = state.rotation:VecMul(FORWARD)
-		target_yaw = math.atan2(-camera_forward.x, -camera_forward.z)
 		target_pitch = math.asin(math.clamp(camera_forward.y, -1, 1)) + AIM_LIFT
 	else
 		target_yaw = yaw
