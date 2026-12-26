@@ -31,6 +31,14 @@ function sounds.CreateSource(path)
 
 	if not (assets.virtual_assets[full_path] or vfs.IsFile(full_path)) then
 		missing[path] = true
+
+		-- silent until it is there
+		if resource.repository then
+			resource.repository:Get(full_path, function()
+				missing[path] = nil
+			end, function() end)
+		end
+
 		return
 	end
 

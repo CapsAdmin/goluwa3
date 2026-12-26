@@ -308,6 +308,11 @@ local function download(
 	return {socket = client}
 end
 
+-- what is not found locally comes from one of asset_repository.lua, if there is one
+function resource.SetRepository(repository)
+	resource.repository = repository
+end
+
 local function download_from_providers(path, callback, on_fail, check_etag)
 	if event.Call("ResourceDownload", path, callback, on_fail) ~= nil then
 		on_fail("ResourceDownload hook returned not nil\n")
@@ -363,6 +368,9 @@ resource.Download = callback.WrapKeyedTask(
 
 		local url
 		local existing_path
+		local repository = not resource.skip_providers and resource.repository
+		-- a file that may be of another commit, for when it is not known what there should be
+		local maybe_old
 
 		if path:find("^.-://") then
 			url = path
@@ -394,6 +402,27 @@ resource.Download = callback.WrapKeyedTask(
 			if mixed_case and not existing_path then
 				existing_path = vfs.FindMixedCasePath(path)
 			end
+
+			if existing_path and repository then
+				local was_downloaded = repository:IsInside(existing_path) or
+					existing_path:sub(1, #DOWNLOAD_FOLDER) == DOWNLOAD_FOLDER
+
+				if
+					was_downloaded and
+					(
+						not repository.Files or
+						(
+							repository:Find(path) and
+							not repository:IsInside(existing_path)
+						)
+					)
+				then
+					existing_path, maybe_old = nil, existing_path
+				end
+			end
+
+			-- one commit does not change
+			if not resource.providers[1] then check_etag = nil end
 		end
 
 		if not existing_path then check_etag = nil end
@@ -435,14 +464,30 @@ resource.Download = callback.WrapKeyedTask(
 				ext
 			)
 		elseif not resource.skip_providers then
-			download_from_providers(
-				path,
-				resolve,
-				function(...)
-					reject(... or path .. " not found")
-				end,
-				check_etag
-			)
+			local function from_providers()
+				download_from_providers(
+					path,
+					resolve,
+					function(...)
+						reject(... or path .. " not found")
+					end,
+					check_etag
+				)
+			end
+
+			if repository and not check_etag then
+				repository:Get(path, resolve, function(reason)
+					if maybe_old then
+						resolve(maybe_old)
+					elseif resource.providers[1] then
+						from_providers()
+					else
+						reject(reason)
+					end
+				end)
+			else
+				from_providers()
+			end
 		end
 
 		return true

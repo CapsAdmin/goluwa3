@@ -11,5 +11,7 @@ android/build/
 # made by nsight graphics's overlay
 imgui.ini
 ucode.elf
+# a checkout of the content, see agent-notes/addons.md
+addons/goluwa-assets/
 # a scene that is kept local
 addons/aetherfall/

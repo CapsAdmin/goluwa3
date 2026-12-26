@@ -8,6 +8,31 @@ Addons are ordered so dependencies come first (a topological sort over priority 
 
 An addon that imports another addon's file (a `lua/` path only that addon has, or `addons/<folder>/...`) must list it in `dependencies`, directly or through a dependency; `test/tests/other/addon_dependencies.lua` checks every import in every mounted addon, tests included. When a lower addon needs behaviour from a higher one, the higher one plugs in (an event, a registry, or overriding a method from its autorun, like `jrpg` replacing `ai_controller:Cast`) instead of being imported.
 
+## Content
+
+Fonts, textures and models that are not made in code are in the [goluwa-assets](https://github.com/CapsAdmin/goluwa-assets) repository (branch `main`), which is laid out as an addon. Ask for a file with `resource.Download("fonts/vera.ttf")`; it is found, in this order:
+
+1. in any addon, so also in a checkout at `addons/goluwa-assets/` (git-ignored): nothing is downloaded then, and edits show up without publishing them
+2. in `storage/shared/assets/files/`, where it was downloaded to before
+3. on github, at the commit in `goluwa/asset_repository.lua`
+
+There is no list of files to maintain. The list comes from git for that commit, once, and a download is checked against the hash in it. A path that is not in the list fails without a request. When the commit changes only files with another hash are downloaded again; without a network the old ones are used.
+
+`download_assets` downloads everything (`glw download_assets --quit` from a shell). `vfs.Find` only sees what is there already, use it on content only after that or with a checkout. The `master` branch is for older versions and some tests link to it.
+
+### Adding a binary file
+
+No binary files (images, sounds, fonts, models, packed data) in this repository. They go in goluwa-assets, also those that only one addon uses, in a folder with its name: `sounds/jrpg/woosh/1.wav`. What can be made in code stays code, and a cache or a test's output goes in `storage/`.
+
+1. Put it in `addons/goluwa-assets/` at the path the code asks for. Without that folder: `git clone git@github.com:CapsAdmin/goluwa-assets addons/goluwa-assets --branch main --single-branch`. It works locally from then on.
+2. Commit it there. It is a repository of its own, `git status` here does not show it.
+3. Write that commit in `asset_repository.Default` (`goluwa/asset_repository.lua`), in the same change as the code that uses the file.
+4. Push the assets before this repository. When asked to push, use ssh: an https remote waits for a login window. For a minute or so after that github can answer 422 for the new commit.
+
+- Pack generated or converted data into one file rather than many, and keep the script that makes it next to it. Git keeps every version of a binary, so add it when it is done, not for each try. Github refuses files over 100 MB, and its raw links do not serve LFS.
+- Code that needs a file has to download it: `resource.Download`, or for sounds `sounds.CreateSource` / `sounds.Preload` (`addons/game/lua/sounds.lua`), which are silent until it is there. `vfs.Open`, `vfs.IsFile` and the `SoundEmitter` component only see what is on disk. It must also work when the file never arrives, with something else in its place.
+- An existing copy hides that a download does not work. To test one, unmount `addons/goluwa-assets/` and set a repository with an empty `Directory`, `test/tests/async/asset_repository.lua` does it without a network.
+
 ## Game addons
 
 All of them always load, they are not exclusive modes.

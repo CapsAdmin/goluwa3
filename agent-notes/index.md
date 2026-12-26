@@ -159,7 +159,7 @@ System specific notes live in `agent-notes/`. Read the relevant file before work
 - [agent-notes/material-baking.md](agent-notes/material-baking.md): baking flag derived roughness, metallic, normals and tints into cached compressed textures (`r_bake_materials`), what is not baked yet
 - [agent-notes/networking.md](agent-notes/networking.md): server/client, replication, players, visibility, ownership and permissions
 - [agent-notes/examples.md](agent-notes/examples.md): example galleries made of segments (small local space scenes), stations, `GALLERY_SEGMENT`, anchored saved views
-- [agent-notes/addons.md](agent-notes/addons.md): how addons mount, depend on each other and autorun; the `game` base and the `sandbox` and `jrpg` gamemode addons
+- [agent-notes/addons.md](agent-notes/addons.md): how addons mount, depend on each other and autorun; the `game` base and the `sandbox` and `jrpg` gamemode addons; where binary files go (the goluwa-assets repository, never this one), how they are downloaded and published
 - [agent-notes/hot-reload.md](agent-notes/hot-reload.md): how `--hot-reload` reloads modules, the import graph, state that survives, pipeline rebuilds, limits
 - [agent-notes/prefabs-and-scripts.md](agent-notes/prefabs-and-scripts.md): prefabs, the script component, the use system, finding entities by where they are (`spatial.lua`)
 - [agent-notes/ui.md](agent-notes/ui.md): render2d/ui widgets, entity construction, input history, autocomplete, undo, icons, asset browser

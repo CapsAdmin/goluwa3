@@ -183,7 +183,44 @@ commands.Add("lua=string", function(code, ...)
 	return lrun.Execute(code, {log_error = false, arguments = {...}})
 end)
 
-local NON_INTERACTIVE_COMMANDS = {test = true, bench = true, ngfx = true, shot = true, lua = true}
+commands.Add{
+	command = "download_assets",
+	help = "Download all content that is not there yet, to not need a network later",
+	flags = {quit = {type = "boolean", description = "Quit when it is done"}},
+	callback = function(flags)
+		local system = import("goluwa/system.lua")
+		local repository = import("goluwa/resource.lua").repository
+		local shown = system.GetTime()
+
+		repository:GetAll(function(count, bytes, errors)
+			for i = 1, math.min(#errors, 5) do
+				logn(errors[i])
+			end
+
+			logf(
+				"%d files downloaded, %.1f MB%s\n",
+				count,
+				bytes / 1e6,
+				errors[1] and (", %d failed"):format(#errors) or ""
+			)
+
+			if flags.quit then system.ShutDown(errors[1] and 1 or 0) end
+		end, function(finished, total)
+			if system.GetTime() - shown > 2 then
+				shown = system.GetTime()
+				logf("%d of %d files\n", finished, total)
+			end
+		end)
+	end,
+}
+local NON_INTERACTIVE_COMMANDS = {
+	test = true,
+	bench = true,
+	ngfx = true,
+	shot = true,
+	lua = true,
+	download_assets = true,
+}
 
 local function run_game(startup_command)
 	startup.Begin("run_game")
@@ -291,8 +328,8 @@ local function run_game(startup_command)
 	do
 		startup.Begin("mount addons")
 		local resource = import("goluwa/resource.lua")
-		resource.AddProvider("https://raw.githubusercontent.com/CapsAdmin/goluwa-assets/master/extras/", true)
-		resource.AddProvider("https://raw.githubusercontent.com/CapsAdmin/goluwa-assets/master/base/", true)
+		local asset_repository = import("goluwa/asset_repository.lua")
+		resource.SetRepository(asset_repository.New(asset_repository.Default))
 		vfs.MountAddons("os:downloads/")
 		vfs.InitAddons()
 		startup.End("mount addons")

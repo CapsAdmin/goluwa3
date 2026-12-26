@@ -16,8 +16,8 @@ local order_log
 T.Test2D("derma skin images are available locally", function()
 	local resource = import("goluwa/resource.lua")
 	local vfs = import("goluwa/vfs.lua")
-	resource.AddProvider("https://raw.githubusercontent.com/CapsAdmin/goluwa-assets/master/extras/", true)
-	resource.AddProvider("https://raw.githubusercontent.com/CapsAdmin/goluwa-assets/master/base/", true)
+	local asset_repository = import("goluwa/asset_repository.lua")
+	resource.SetRepository(asset_repository.New(asset_repository.Default))
 
 	for _, path in ipairs{"textures/gui/skins/gmod.png", "textures/gui/skins/dark.png"} do
 		if not vfs.GetAbsolutePath(path) then
