@@ -9,6 +9,7 @@ local AABB = import("goluwa/structs/aabb.lua")
 local system = import("goluwa/system.lua")
 local memcmp = import("goluwa/bindings/memory.lua").memcmp
 local spatial = import("goluwa/entities/spatial.lua")
+local pose_version = import("goluwa/entities/pose_version.lua")
 local physics
 local model_loader
 local MATRIX_SIZE = ffi.sizeof(Matrix44)
@@ -937,6 +938,7 @@ function META:GetWorldMatrix()
 		self.WorldMatrix and
 		not self.WorldMatrixDirty and
 		self.WorldMatrixFrame == frame and
+		self.WorldMatrixPose == pose_version.value and
 		self.WorldMatrixBone == bone
 	then
 		return self.WorldMatrix
@@ -945,6 +947,7 @@ function META:GetWorldMatrix()
 	self.WorldMatrixDirty = false
 	self.WorldMatrixBone = bone
 	self.WorldMatrixFrame = dynamic and frame or nil
+	self.WorldMatrixPose = pose_version.value
 	local local_matrix = self:GetLocalMatrix()
 
 	if not self.ScaleChildren then
@@ -1086,6 +1089,7 @@ META.FieldLayout = {
 	"WorldMatrixDirty",
 	"WorldMatrixVersion",
 	"WorldMatrixFrame",
+	"WorldMatrixPose",
 	"WorldMatrixBone",
 	"LocalFrameMatrix",
 	"ChildWorldMatrix",

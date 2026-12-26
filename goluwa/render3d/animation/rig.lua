@@ -3,6 +3,7 @@ local skinning = import("goluwa/render3d/animation/skinning.lua")
 local Cloth = import("goluwa/render3d/animation/cloth.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
 local Quat = import("goluwa/structs/quat.lua")
+local pose_version = import("goluwa/entities/pose_version.lua")
 local Rig = {}
 Rig.__index = Rig
 
@@ -93,6 +94,12 @@ function Rig.New(skeleton, parts)
 	return self
 end
 
+-- the bones are to be computed again
+function Rig:Invalidate()
+	self.dirty = true
+	pose_version.value = pose_version.value + 1
+end
+
 function Rig:Remove()
 	self.removed = true
 
@@ -105,7 +112,7 @@ function Rig:SetHeld(held)
 		self.held = true
 	else
 		self.held = nil
-		self.dirty = true
+		self:Invalidate()
 	end
 end
 
@@ -117,7 +124,7 @@ function Rig:SetPose(pose)
 	if self.held then return end
 
 	self.pose:Copy(pose)
-	self.dirty = true
+	self:Invalidate()
 end
 
 do
@@ -156,7 +163,7 @@ do
 			error("space is \"local\" or \"model\", got " .. tostring(space), 2)
 		end
 
-		self.dirty = true
+		self:Invalidate()
 	end
 
 	-- sizes what is skinned to a bone along the bone's own axes; nil or ones to stop
@@ -173,7 +180,7 @@ do
 		end
 
 		set_flag(overrides, overrides.scale_set, index, on)
-		self.dirty = true
+		self:Invalidate()
 	end
 
 	-- the size SetBoneScale gave a bone (x, y, z), or nil for one that has none
@@ -194,7 +201,7 @@ do
 		local overrides = self.overrides
 		set_flag(overrides, overrides.local_set, index, false)
 		set_flag(overrides, overrides.model_set, index, false)
-		self.dirty = true
+		self:Invalidate()
 	end
 
 	function Rig:ClearBones()
@@ -205,7 +212,7 @@ do
 		ffi.fill(overrides.model_set, self.skeleton.BoneCount)
 		ffi.fill(overrides.scale_set, self.skeleton.BoneCount)
 		overrides.count = 0
-		self.dirty = true
+		self:Invalidate()
 	end
 
 	function Rig:GetBonePosition(name)
@@ -364,7 +371,7 @@ end
 
 function Rig:SimulateCloth(dt, matrix, owner)
 	self.cloth:Advance(dt, matrix, owner)
-	self.dirty = true
+	self:Invalidate()
 end
 
 function Rig:Skin()
