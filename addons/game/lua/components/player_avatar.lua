@@ -8,21 +8,18 @@ import("lua/outfit_source.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local biped = import("lua/biped.lua")
 local rig_profiles = import("lua/rig_profiles.lua")
+local first_person_view = import("lua/components/first_person_view.lua")
+local first_person_hiding = import("lua/first_person_hiding.lua")
+local Quat = import("goluwa/structs/quat.lua")
 local clients = import("goluwa/network/clients.lua")
 local View = import("goluwa/render3d/core/view.lua")
 local third_person = import("lua/third_person.lua")
 local camera_modes = import("lua/camera_modes.lua")
 local META = objects.CreateTemplate("player_avatar")
 local HEAD_MAX_LAG = 0.04
-local HEAD_BONES = {}
-
-for _, profile in ipairs{rig_profiles.ValveBiped, rig_profiles.Alyx} do
-	for _, name in ipairs{"head", "neck", "chest"} do
-		HEAD_BONES[#HEAD_BONES + 1] = profile.Bones[name]
-	end
-end
-
-local NO_BONES = {}
+-- how long what the view takes of the turning of its node is compared to, what is steadier than this is how
+-- the node sits and not movement
+local ROTATION_REST_TIME = 0.5
 META.Network = {Scale = {"number", 0.1, "reliable", to_owner = true}}
 META:GetSet("Outfit", nil)
 META:GetSet("Scale", 1)
@@ -41,7 +38,8 @@ function META:Initialize()
 	if movement then self.Scale = movement.Scale end
 
 	self.head_offset = Vec3()
-	self.head_camera_active = false
+	self.view_tilt = Quat(0, 0, 0, 1)
+	self.hidden_visuals = setmetatable({}, {__mode = "k"})
 	self.player_hidden = false
 	self:AddGlobalEvent("Update")
 end
@@ -87,11 +85,12 @@ function META:SetFirstPerson(first_person)
 end
 
 function META:ApplyFirstPerson()
-	for _, child in ipairs(self.outfit:GetChildrenList()) do
-		if child.animator then
-			child.animator:SetViewHiddenBones(self.first_person and HEAD_BONES or NO_BONES)
-		end
-	end
+	first_person_hiding.Apply(
+		self.outfit,
+		first_person_view.Find(self.outfit),
+		self.first_person,
+		self.hidden_visuals
+	)
 end
 
 function META:UpdateWeaponHidden()
@@ -114,8 +113,14 @@ function META:GetHeadOffset()
 	return self.head_offset
 end
 
-function META:IsHeadCameraActive()
-	return self.head_camera_active
+-- the first_person_view of the outfit that the view is at, nothing while it is at the eye point of the capsule
+function META:GetView()
+	return self.view
+end
+
+-- what the view node adds to where one looks
+function META:GetViewTilt()
+	return self.view_tilt
 end
 
 function META:GetEyeRig()
@@ -154,9 +159,9 @@ end
 function META:UpdateHeadOffset(dt)
 	local owner = self.Owner
 	local offset = self.head_offset
-	local active, vertical, smoothing = outfit.GetHeadCamera()
 	local ragdoll = owner.ragdoll
-	active = active and
+	local view = self.outfit and
+		owner.player_input and
 		not self.player_hidden and
 		not (
 			owner.character_movement and
@@ -167,33 +172,22 @@ function META:UpdateHeadOffset(dt)
 			ragdoll and
 			ragdoll.Limp
 		)
+		and
+		first_person_view.Find(self.outfit) or
+		nil
+	self.view = view
 	local x, y, z = 0, 0, 0
-	local rig = active and
-		owner.player_input and
-		self.outfit_source and
-		self:GetEyeRig()
-	self.head_camera_active = rig and true or false
 
-	if rig then
-		local movement = owner.character_movement
-		local _, rotation = owner.transform:GetRenderPositionRotation()
-		local eyes = self.eye_bones
-		local sum_x, sum_y, sum_z = 0, 0, 0
+	if view and view.Follow ~= "none" then
+		local at = view.Owner.transform:GetWorldMatrix()
+		local base = owner.transform:GetWorldMatrix()
+		local eye = owner.character_movement:GetEyeOffset()
+		x, y, z = at.m30 - base.m30 - eye.x, at.m31 - base.m31 - eye.y, at.m32 - base.m32 - eye.z
 
-		for _, eye in ipairs(eyes) do
-			local ex, ey, ez = rig:GetBonePosition(eye)
-			sum_x, sum_y, sum_z = sum_x + ex, sum_y + ey, sum_z + ez
-		end
-
-		local scale = movement.Scale / #eyes
-		sum_x, sum_y, sum_z = sum_x * scale, sum_y * scale, sum_z * scale
-		local world = (
-				rotation or
-				owner.transform:GetRotation()
-			):VecMul(Vec3(sum_x, sum_y, sum_z)) - movement:GetEyeOffset()
-		x, y, z = world.x, vertical and world.y or 0, world.z
+		if view.Follow == "horizontal" then y = 0 end
 	end
 
+	local smoothing = view and view.Smoothing or 0
 	local alpha = smoothing > 0 and 1 - math.exp(-dt / smoothing) or 1
 	local dx, dy, dz = x - offset.x, y - offset.y, z - offset.z
 	local lag = math.sqrt(dx * dx + dy * dy + dz * dz) * (1 - alpha)
@@ -201,6 +195,23 @@ function META:UpdateHeadOffset(dt)
 	if lag > HEAD_MAX_LAG then alpha = 1 - HEAD_MAX_LAG / (lag / (1 - alpha)) end
 
 	offset:Set(offset.x + dx * alpha, offset.y + dy * alpha, offset.z + dz * alpha)
+	self:UpdateViewTilt(dt, view)
+end
+
+-- the node is compared with where one looks, so that a head that turns with the look adds nothing, and then with
+-- how it has mostly been lately, so that neither does the way it happens to be turned
+function META:UpdateViewTilt(dt, view)
+	if not view or view.FollowRotation <= 0 then
+		self.view_rest = nil
+		self.view_tilt:Identity()
+		return
+	end
+
+	local look = self.Owner.player_input:GetRotation()
+	local turned = look:GetConjugated() * view.Owner.transform:GetWorldRotation()
+	self.view_rest = self.view_rest or turned:Copy()
+	Quat.SetInterpolated(self.view_rest, self.view_rest, turned, 1 - math.exp(-dt / ROTATION_REST_TIME))
+	self.view_tilt = Quat(0, 0, 0, 1):Interpolate(turned * self.view_rest:GetConjugated(), view.FollowRotation)
 end
 
 function META:ApplyViewHidden()
@@ -258,9 +269,7 @@ end
 function META:UpdateOutfitScale()
 	local scale = character_scale.Get(self.Owner)
 
-	if self.outfit_scale == scale or not self.outfit_source then
-		return
-	end
+	if self.outfit_scale == scale or not self.outfit_source then return end
 
 	self.outfit_scale = scale
 	self.outfit:EnsureComponent("transform"):SetScale(Vec3(scale, scale, scale))
@@ -285,6 +294,9 @@ function META:OnUpdate(dt)
 	if self.outfit then
 		self:UpdateOutfitScale()
 		self:UpdateWeaponHidden()
+
+		-- parts load and are edited while it lasts
+		if self.first_person then self:ApplyFirstPerson() end
 	end
 end
 

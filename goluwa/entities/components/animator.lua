@@ -487,26 +487,27 @@ function Animator:ApplyViewHiddenBones()
 
 	if not rig then return end
 
-	local root
+	local roots = {}
 
 	for _, name in ipairs(self.ViewHiddenBones) do
-		root = rig.bone_indices[name:lower()]
+		local bone = rig.bone_indices[name:lower()]
 
-		if root then break end
+		if bone then roots[bone] = true end
 	end
 
 	local parents = self.skeleton.parents
 	local subtree = {}
+	local any = next(roots) ~= nil
 
-	if root then
+	if any then
 		for bone = 0, self.skeleton.BoneCount - 1 do
 			local ancestor = bone
 
-			while ancestor >= 0 and ancestor ~= root do
+			while ancestor >= 0 and not roots[ancestor] do
 				ancestor = parents[ancestor]
 			end
 
-			subtree[bone] = ancestor == root
+			subtree[bone] = ancestor >= 0
 		end
 	end
 
@@ -516,7 +517,7 @@ function Animator:ApplyViewHiddenBones()
 		local seen = {}
 		local total, inside = 0, 0
 
-		if root then
+		if any then
 			local function count(vertex)
 				if seen[vertex] then return end
 

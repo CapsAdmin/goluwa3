@@ -4,7 +4,6 @@ local Quat = import("goluwa/structs/quat.lua")
 local physics = import("goluwa/physics.lua")
 local event = import("goluwa/event.lua")
 local camera_modes = import("lua/camera_modes.lua")
-local outfit = import("lua/outfit.lua")
 local seat_camera = {Priority = 100}
 local MAX_PITCH = 1.4
 local MAX_DT = 0.05
@@ -98,10 +97,11 @@ function seat_camera.Update(owner, eye, view_offset, aim, aim_fov, velocity, dt)
 		local look = state.look:Identity():RotateYaw(state.yaw):RotatePitch(state.pitch)
 		local avatar = owner.player_avatar
 		local near_z = NEAR_Z
+		local head_view = avatar and avatar:GetView()
 
-		if avatar and avatar:IsHeadCameraActive() then
+		if head_view then
 			eye_position = eye_position + avatar:GetHeadOffset()
-			near_z = outfit.GetHeadNear()
+			near_z = head_view.NearZ
 		end
 
 		return eye_position, seat_rotation * look, aim_fov, near_z

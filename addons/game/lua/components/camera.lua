@@ -7,7 +7,6 @@ local camera_modes = import("lua/camera_modes.lua")
 import("lua/seat_camera.lua")
 import("lua/weapon_camera.lua")
 import("lua/dialog_camera.lua")
-local outfit = import("lua/outfit.lua")
 local screen_shake = import("lua/screen_shake.lua")
 local handheld = import("lua/handheld.lua")
 local META = objects.CreateTemplate("camera")
@@ -175,9 +174,11 @@ function META:OnLateUpdate(dt)
 			third_person.Disable()
 			local avatar = self.Owner.player_avatar
 			local near = self.default_near_z
+			local head_view = avatar and avatar:GetView()
 
-			if avatar and avatar:IsHeadCameraActive() then
-				near = outfit.GetHeadNear()
+			if head_view then
+				near = head_view.NearZ
+				rotation = rotation * avatar:GetViewTilt()
 			end
 
 			view:SetNearZ(near * scale)

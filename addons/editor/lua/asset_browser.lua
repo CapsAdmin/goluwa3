@@ -6,6 +6,7 @@ local Color = import("goluwa/structs/color.lua")
 local Panel = import("goluwa/render2d/ui/panel.lua")
 local react = import("goluwa/render2d/ui/react.lua")
 local assets = import("goluwa/assets.lua")
+local vfs = import("goluwa/vfs.lua")
 local system = import("goluwa/system.lua")
 local clipboard = import("goluwa/bindings/clipboard.lua")
 local render2d = import("goluwa/render2d/render2d.lua")
@@ -148,7 +149,18 @@ local function sync_component_assets(target, hide_present)
 		if path:starts_with("components/") then assets.UnregisterVirtualAsset(path) end
 	end
 
-	for name, meta in pairs(target and target:GetValidComponents() or Entity.GetValidComponents()) do
+	local components = target and target:GetValidComponents() or Entity.GetValidComponents()
+
+	-- those of the addons are loaded when something first has one, so all of them are asked for
+	for name in pairs(vfs.GetAddonModules("components")) do
+		local ok, err = pcall(function()
+			return components[name]
+		end)
+
+		if not ok then llog("component %s failed to load: %s", name, err) end
+	end
+
+	for name, meta in pairs(components) do
 		if not (hide_present and target:HasComponent(name) and not meta.Multiple) then
 			assets.RegisterVirtualAsset(
 				assets.categories.components.get_path(name),

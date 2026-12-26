@@ -200,7 +200,7 @@ T.Test3D("an alyx character walks and runs on the gmod clips retargeted onto its
 	outfit.SetLocal("outfits/default")
 end)
 
-T.Test3D("the head camera of the source outfit follows the head bone and stays within two capsule radii", function()
+T.Test3D("the view of an outfit is at its view node, and what is on its head is not seen from there", function()
 	steam.MountSourceGame("gmod")
 
 	if not vfs.IsFile(outfit_source.Model) then
@@ -208,7 +208,6 @@ T.Test3D("the head camera of the source outfit follows the head bone and stays w
 	end
 
 	outfit.SetLocal(outfit_source.GetName(outfit_source.Model))
-	pvars.SetSession("cl_outfit_head_smoothing", 0)
 	local player = Entity.New{
 		transform = {Position = Vec3(0, 0, 0)},
 		player_avatar = {},
@@ -218,10 +217,11 @@ T.Test3D("the head camera of the source outfit follows the head bone and stays w
 		character_movement = {},
 	}
 	local avatar = player.player_avatar
+	local model
 
 	T.WaitUntil(
 		function()
-			local model = avatar.outfit and avatar.outfit:GetChildren()[1]
+			model = avatar.outfit and avatar.outfit:GetChildren()[1]
 			return model and
 				model.animator and
 				model.animator:GetRig() and
@@ -231,61 +231,45 @@ T.Test3D("the head camera of the source outfit follows the head bone and stays w
 		30
 	)
 
+	-- without a view node the view stays at the capsule
 	avatar:UpdateHeadOffset(1 / 60)
+	T(avatar:GetView())["=="](nil)
 	T(avatar:GetHeadOffset():GetLength())["=="](0)
-	player.character_pose.grounded = true
-
-	for _ = 1, 5 do
-		avatar.outfit:GetChildren()[1].source_pose:OnUpdate(1 / 60)
-	end
-
-	pvars.SetSession("cl_outfit_head_camera", true)
+	local eyes = Entity.New{
+		Parent = model,
+		transform = {Attachment = "eyes"},
+		first_person_view = {Smoothing = 0},
+	}
 	avatar:UpdateHeadOffset(1 / 60)
-	local rig = avatar:GetEyeRig()
-	T(#avatar.eye_bones)[">="](1)
-	local middle = Vec3()
-
-	for _, eye in ipairs(avatar.eye_bones) do
-		middle = middle + Vec3(rig:GetBonePosition(eye))
-	end
-
-	middle = middle / #avatar.eye_bones
-	local expected = middle - player.character_movement:GetEyeOffset()
-	local offset = avatar:GetHeadOffset()
-	local limit = player.character_movement:GetRadius() * 2
-	T(offset:GetLength())["~"](expected:GetLength(), 1e-4)
-	T(player.character_movement:ClampHeadOffset(offset):GetLength())["<="](limit + 1e-5)
-	T(avatar:IsHeadCameraActive())["=="](true)
-	avatar.player_hidden = true
-	avatar:UpdateHeadOffset(1 / 60)
-	T(avatar:GetHeadOffset():GetLength())["=="](0)
-	T(avatar:IsHeadCameraActive())["=="](false)
-	avatar.player_hidden = false
-	avatar:UpdateHeadOffset(1 / 60)
-	pvars.SetSession("cl_outfit_head_vertical", false)
+	T(avatar:GetView() == eyes.first_person_view)["=="](true)
+	local m, base = eyes.transform:GetWorldMatrix(), player.transform:GetWorldMatrix()
+	local expected = Vec3(m.m30 - base.m30, m.m31 - base.m31, m.m32 - base.m32) - player.character_movement:GetEyeOffset()
+	T(avatar:GetHeadOffset():Distance(expected))["<="](1e-4)
+	eyes.first_person_view:SetFollow("horizontal")
 	avatar:UpdateHeadOffset(1 / 60)
 	T(avatar:GetHeadOffset().y)["=="](0)
-	pvars.SetSession("cl_outfit_head_camera", false)
+	eyes.first_person_view:SetFollow("none")
 	avatar:UpdateHeadOffset(1 / 60)
-	T(avatar:IsHeadCameraActive())["=="](false)
-	pvars.SetSession("cl_outfit_head_vertical", true)
-	pvars.SetSession("cl_outfit_head_camera", true)
-	pvars.SetSession("cl_outfit_head_smoothing", 0)
-	avatar:UpdateHeadOffset(1 / 60)
-	T(avatar:IsHeadCameraActive())["=="](true)
+	T(avatar:GetHeadOffset():GetLength())["=="](0)
+	eyes.first_person_view:SetFollow("full")
 	player.character_movement.dead = true
 	avatar:UpdateHeadOffset(1 / 60)
-	T(avatar:IsHeadCameraActive())["=="](false)
-	T(avatar:GetHeadOffset():GetLength())["=="](0)
+	T(avatar:GetView())["=="](nil)
 	player.character_movement.dead = false
-	avatar:UpdateHeadOffset(1 / 60)
-	local target = avatar:GetHeadOffset():Copy()
-	avatar.head_offset:Set(target.x + 0.5, target.y - 0.5, target.z)
-	pvars.SetSession("cl_outfit_head_smoothing", 0.5)
-	avatar:UpdateHeadOffset(1 / 60)
-	T(avatar:GetHeadOffset():Distance(target))["<="](0.04 + 1e-6)
-	T(avatar:GetHeadOffset():Distance(target) > 0.03)["=="](true)
-	pvars.SetSession("cl_outfit_head_smoothing", 0.05)
+	local hat = Entity.New{Parent = model, transform = {Attachment = "eyes"}, visual = {}}
+	local belt = Entity.New{
+		Parent = model,
+		transform = {Attachment = "ValveBiped.Bip01_Pelvis"},
+		visual = {},
+	}
+	local under_hat = Entity.New{Parent = hat, transform = {}, visual = {}}
+	avatar:SetFirstPerson(true)
+	T(hat.visual.ViewHidden)["=="](true)
+	T(under_hat.visual.ViewHidden)["=="](true)
+	T(belt.visual.ViewHidden)["=="](false)
+	avatar:SetFirstPerson(false)
+	T(hat.visual.ViewHidden)["=="](false)
+	T(under_hat.visual.ViewHidden)["=="](false)
 	player:Remove()
 	outfit.SetLocal("outfits/default")
 end)

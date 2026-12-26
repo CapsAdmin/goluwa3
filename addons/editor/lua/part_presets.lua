@@ -28,6 +28,17 @@ local builtin = {
 		info = {Label = "group", Icon = "entity", Category = "general", Order = 1},
 		entities = {{guid = "root", components = {}}},
 	},
+	-- where the wearer of an outfit sees from
+	["parts/first_person_view"] = {
+		info = {
+			Label = "first person view",
+			Icon = "eye",
+			Category = "general",
+			Order = 3,
+			Attachment = "eyes",
+		},
+		entities = {{guid = "root", components = {first_person_view = {}}}},
+	},
 	["parts/model"] = {
 		info = {
 			Label = "model",
@@ -250,6 +261,19 @@ local function link_nodes(entity, link)
 	component["Set" .. link.Property](component, target:GetGUID())
 end
 
+-- parent or the first model under it that has the attachment or bone
+local function find_model_with(parent, attachment)
+	local animator = parent.animator
+
+	if animator and animator:GetBoneMatrix(attachment) then return parent end
+
+	for _, child in ipairs(parent:GetChildren()) do
+		local found = find_model_with(child, attachment)
+
+		if found then return found end
+	end
+end
+
 -- adds the part under parent, at the parent's origin or on the head of its character, and returns it and whether
 -- it was put on a bone. asset is the path picked for a part with info.Pick
 function presets.Create(name, parent, asset)
@@ -274,6 +298,14 @@ function presets.Create(name, parent, asset)
 	if info.Link then link_nodes(entity, info.Link) end
 
 	local attachment, armature = presets.GetAttachment(parent)
+
+	-- a part that belongs on an attachment of a model goes under the model, which is what has it
+	if info.Attachment then
+		local model = find_model_with(parent, info.Attachment)
+
+		if model then parent, attachment, armature = model, info.Attachment, nil end
+	end
+
 	entity:SetParent(parent)
 
 	if attachment then entity.transform:SetAttachment(attachment) end

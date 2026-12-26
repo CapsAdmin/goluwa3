@@ -80,74 +80,6 @@ local function get_load_items(pick)
 	return to_items(root, true)
 end
 
-local HEAD_CAMERA = {
-	{"cl_outfit_head_camera", "follow the eyes"},
-	{"cl_outfit_head_vertical", "follow them up and down"},
-	{"cl_outfit_head_smoothing", "smoothing (seconds)"},
-	{"cl_outfit_head_near", "near plane (meters)"},
-}
-
--- a small window with how the view follows the head of the outfit that is worn
-local function open_head_camera()
-	local Vec2 = import("goluwa/structs/vec2.lua")
-	local react = import("goluwa/render2d/ui/react.lua")
-	local pvars = import("goluwa/cli/pvars.lua")
-	local pvar_node = import("goluwa/render2d/ui/pvar_node.lua")
-	local Window = react.Element(import("goluwa/render2d/ui/widgets/window.lua"))
-	local PropertyEditor = react.Element(import("goluwa/render2d/ui/widgets/property_editor.lua"))
-	local infos = pvars.GetAll()
-	local children = {}
-
-	for _, entry in ipairs(HEAD_CAMERA) do
-		local key = entry[1]
-		local node = pvar_node.Build(infos[key], function(value)
-			pvars.Set(key, value)
-		end)
-		node.Text = entry[2]
-		children[#children + 1] = node
-	end
-
-	react.OpenWindow(
-		"OutfitHeadCamera",
-		react.Component(function()
-			return Window{
-				Title = "HEAD CAMERA",
-				Size = Vec2(460, 220),
-				Position = Vec2(420, 80),
-				Padding = "S",
-				layout = {FitHeight = false, FitWidth = false},
-			}{
-				PropertyEditor{
-					Items = {{Key = "head camera", Text = "head camera", Children = children}},
-					layout = {GrowWidth = 1},
-				},
-			}
-		end),
-		{}
-	)
-end
-
--- what VIEW has for the outfit that is worn and edited
-local function get_view_items()
-	local pvars = import("goluwa/cli/pvars.lua")
-	local on = pvars.Get("cl_outfit_head_camera")
-	return {
-		{
-			Text = "Head camera" .. (on and " (on)" or " (off)"),
-			Icon = "eye",
-			Tooltip = "the view follows the eyes of the outfit instead of the eye point of the capsule",
-			OnClick = function()
-				pvars.Set("cl_outfit_head_camera", not on)
-			end,
-		},
-		{
-			Text = "Head camera settings",
-			Icon = "settings",
-			OnClick = open_head_camera,
-		},
-	}
-end
-
 -- asks for a name and saves the outfit that is worn under it, which is then the one that is worn and edited
 local function save_as()
 	local editor_history = import("lua/editor_history.lua")
@@ -369,7 +301,6 @@ desktop.RegisterProgram{
 				Kind = "prefab",
 				Title = "OUTFIT EDITOR",
 				GetFileItems = get_file_items,
-				GetViewItems = get_view_items,
 				SaveText = "Save",
 				-- an outfit without a name is asked for one in place of being written as it is
 				OnSave = function()
