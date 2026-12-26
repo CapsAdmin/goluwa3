@@ -350,3 +350,38 @@ T.Test("changes to an outfit can be undone and saved", function()
 
 	if not ok then error(err, 0) end
 end)
+
+T.Test("the skeleton of a body can be posed by its joints", function()
+	local pose = import("lua/body/pose.lua").New()
+
+	local function find(name)
+		for i, bone in ipairs(pose:GetBones()) do
+			if bone[1] == name then return i, bone[3], bone[4], bone[5] end
+		end
+	end
+
+	-- returns how far from where it was dragged to it ends up
+	local function drag(name, dx, dy, dz)
+		local x, y, z = pose:Grab((find(name)))
+		pose:Move(x + dx, y + dy, z + dz)
+		pose:Release()
+		local _, ax, ay, az = find(name)
+		return math.sqrt((ax - x - dx) ^ 2 + (ay - y - dy) ^ 2 + (az - z - dz) ^ 2)
+	end
+
+	local _, foot_x, foot_y = find("R_Foot")
+	local _, knee_x = find("R_Calf")
+	-- the feet stay on the ground when the hips go down, and the knees go forward
+	T(drag("Pelvis", 0, -0.2, 0))["<"](1e-6)
+	local _, x, y = find("R_Foot")
+	T(math.abs(x - foot_x) + math.abs(y - foot_y))["<"](1e-5)
+	local _, bent_x = find("R_Calf")
+	T(bent_x - knee_x)[">"](0.1)
+	T(drag("R_Hand", 0.2, 0.3, 0))["<"](1e-5)
+	-- out of reach it gets as close as it can
+	T(drag("L_Hand", 0, 0, -2))["<"](2)
+	pose:Reset()
+	local _, x, y = find("R_Foot")
+	T(math.abs(x - foot_x) + math.abs(y - foot_y))["<"](1e-6)
+	T(pose:IsPosed())["=="](false)
+end)

@@ -668,6 +668,8 @@ local function test_skinned_polygon(ray, poly3d, primitive_idx, entity, max_hit_
 		position = origin + direction * best_t,
 		primitive_index = primitive_idx,
 		triangle_index = best_tri,
+		-- its first corner, for GetVertexPosition of the SkinSource
+		vertex_index = indices[best_tri * 3 + 1],
 		face_normal = face_normal,
 		normal = face_normal,
 	}

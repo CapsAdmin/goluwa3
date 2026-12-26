@@ -389,7 +389,7 @@ local function pick(state, x, y)
 
 	if not ok then error(hit, 0) end
 
-	if hit then return ids[hit.poly], hit.position end
+	if hit then return ids[hit.poly], hit.position, hit end
 end
 
 -- how long a preview may work in a frame
@@ -421,7 +421,7 @@ local function show(state, parts)
 
 		-- update_light gives it this one
 		child.part_material = part.material
-		vertices = vertices + part.mesh:GetVertexCount()
+		vertices = vertices + (part.mesh.SkinSource or part.mesh):GetVertexCount()
 	end
 
 	for id, child in pairs(children) do
@@ -455,8 +455,9 @@ end
 -- it over and Step does some of the work and returns whether there are other parts to show.
 -- It can have an Outline, which is then shown as a tree with the settings of what is selected instead of all of Config:
 -- {GetItems(), GetSettings(node), CanDrop(drop), Drop(drop), OnChange, OnRestructure(select)}, see the garment_outline.lua
--- of the game, and Find(part id, position) gives the key of the row for a place on the model.
--- GetBones() gives {{name, parent, x, y, z}, ...} if there is a skeleton to show, the first parent is 0.
+-- of the game, and Find(part id, position, hit) gives the key of the row for a place on the model.
+-- With a Pose its skeleton can be shown and dragged: {GetBones() gives {{name, parent, x, y, z}, ...} with the first parent
+-- at 0, Grab(index), Move(x, y, z), Roll(angle), Release(), Reset()}, GetParts then gives them bent. See pose.lua of the game.
 -- With a Document next to the Outline it can be undone and saved: {History, Commit(), Release(), Step(redo), Save(),
 -- SaveAs(name), Revert(), Refresh(), GetChanged(), CheckOutfitName(name), OnRestore}, see its garment_document.lua. Such a
 -- preview is kept while the engine runs, so closing the window or looking at another one loses nothing
@@ -787,6 +788,12 @@ local ProceduralEditor = react.Component(function(props)
 			whole, message = rebuild(state)
 		end
 
+		if state.pose_changed and state.preview and not state.dirty then
+			show(state, state.preview:GetParts())
+		end
+
+		state.pose_changed = nil
+
 		if message then
 			set_status(whole and message .. "   " .. (state.outline and OUTLINE_HELP or HELP) or message)
 
@@ -816,7 +823,7 @@ local ProceduralEditor = react.Component(function(props)
 	local on_mouse_input = react.UseCallback(
 		function(self, button, press, local_position)
 			if button == "mwheel_up" or button == "mwheel_down" then
-				if press then
+				if press and not state.guides:Roll(button == "mwheel_up" and 1 or -1) then
 					state.orbit:Zoom(button == "mwheel_up" and -1 or 1)
 					state.orbit:Apply()
 					state.view:Invalidate()
@@ -873,8 +880,8 @@ local ProceduralEditor = react.Component(function(props)
 
 				if state.outline and (at - from):GetLength() < CLICK_DISTANCE then
 					local spot, size = self.transform:GlobalToLocal(at), self.transform:GetSize()
-					local id, position = pick(state, spot.x / size.x, spot.y / size.y)
-					local key = id and state.preview:Find(id, position)
+					local id, position, hit = pick(state, spot.x / size.x, spot.y / size.y)
+					local key = id and state.preview:Find(id, position, hit)
 
 					if key then
 						flash(state, {[id] = true})
@@ -906,8 +913,10 @@ local ProceduralEditor = react.Component(function(props)
 			-- what is outside of the picture is not drawn over the rest of the window
 			render2d.PushClipRect(0, 0, size.x, size.y)
 
-			if state.bones_shown and state.fitted and state.preview and state.preview.GetBones then
-				state.guides:DrawBones(self.Owner, state.preview:GetBones())
+			if state.bones_shown and state.fitted and state.preview and state.preview.Pose then
+				state.guides:DrawBones(self.Owner, state.preview.Pose)
+			else
+				state.guides:HideBones()
 			end
 
 			state.guides:Draw(self.Owner)
@@ -1075,13 +1084,24 @@ local ProceduralEditor = react.Component(function(props)
 			} or
 			nil,
 			state.preview and
-			state.preview.GetBones and
+			state.preview.Pose and
 			Checkbox{
 				Text = "Skeleton",
 				Value = state.bones_shown == true,
-				Tooltip = "show the bones through the model. Point at a joint for its name",
+				Tooltip = "show the bones through the model. Drag a joint to pose it, and use the wheel while dragging to turn it",
 				OnChange = function(value)
 					state.bones_shown = value
+				end,
+			} or
+			nil,
+			state.preview and
+			state.preview.Pose and
+			Button{
+				Text = "Reset pose",
+				Mode = "outline",
+				OnClick = function()
+					state.preview.Pose:Reset()
+					state.pose_changed = true
 				end,
 			} or
 			nil,

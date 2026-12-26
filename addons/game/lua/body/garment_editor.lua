@@ -3,6 +3,9 @@ local files = import("lua/body/garment_files.lua")
 local garment_document = import("lua/body/garment_document.lua")
 local garment_outline = import("lua/body/garment_outline.lua")
 local garment_preview = import("lua/body/garment_preview.lua")
+local body_pose = import("lua/body/pose.lua")
+-- all outfits are shown in the same one
+local pose = body_pose.New()
 -- what lua/procedural/editor.lua needs to edit an outfit
 return function(name, on_saved)
 	local document = garment_document.New(name, on_saved)
@@ -35,7 +38,8 @@ return function(name, on_saved)
 			}
 		end,
 		body.GetMaterial,
-		name
+		name,
+		pose
 	)
 	preview.Outline, preview.Document, outline.preview = outline, document, preview
 	return preview

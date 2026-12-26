@@ -140,6 +140,12 @@ local function place_weights(add, x, y, z)
 	if rest - legs > 0 then torso_weights(add, x, y, z, rest - legs, side) end
 end
 
+-- calls add(name of a bone, how much) for a place on a body, before that is evened out
+function skin.AddWeights(shape_of, add, x, y, z)
+	torso_distance = shape_of.TorsoDistance
+	place_weights(add, x, y, z)
+end
+
 -- the different places of vertices to a tenth of a micrometer: the place of each vertex, and {x, y, z} of each place
 local function get_places(mesh, count)
 	local place_of, points, point_count = {}, {}, 0

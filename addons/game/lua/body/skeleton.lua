@@ -620,7 +620,7 @@ local BONES = {
 		0.9835712,
 	},
 }
-local body_skeleton = {}
+local body_skeleton = {Bones = BONES}
 -- what hangs from the hips in front of and behind the legs, bound where the thighs are. hanging_skirt moves them
 body_skeleton.SkirtBones = {}
 

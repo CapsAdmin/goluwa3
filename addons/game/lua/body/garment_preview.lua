@@ -2,6 +2,10 @@ local system = import("goluwa/system.lua")
 local garments = import("lua/body/garments.lua")
 local skin = import("lua/body/skin.lua")
 local body_skeleton = import("lua/body/skeleton.lua")
+local hanging_skirt = import("lua/components/hanging_skirt.lua")
+local Rig = import("goluwa/render3d/animation/rig.lua")
+local Vec3 = import("goluwa/structs/vec3.lua")
+local AABB = import("goluwa/structs/aabb.lua")
 local shape = import("lua/body/shape.lua")
 -- builds an outfit piece by piece while its data is edited. Only pieces with something changed in what they depend on
 -- are made again: first a coarse one of the garment that was edited, then of what lies over and under it, then the
@@ -15,14 +19,16 @@ local REMEMBERED = 128
 local META = {}
 META.__index = META
 
--- get_outfit(config) makes the outfit of garments.Plan out of what is edited
-function garment_preview.New(config, get_outfit, get_material, name)
+-- get_outfit(config) makes the outfit of garments.Plan out of what is edited, pose is one of pose.lua to show it in
+function garment_preview.New(config, get_outfit, get_material, name, pose)
 	return setmetatable(
 		{
 			Config = config,
 			get_outfit = get_outfit,
 			get_material = get_material,
 			name = name,
+			Pose = pose,
+			posed = {},
 			Pause = PAUSE,
 			plan = {},
 			shown = {},
@@ -169,15 +175,129 @@ function META:IsWhole()
 	return true
 end
 
+-- how far what is on a bone goes from its joint at most
+local REACH = 0.18
+
+-- the bones as they are posed, for the bones that there are now
+function META:get_rig()
+	if self.rig_extra ~= self.extra or not self.rig then
+		self.rig_extra = self.extra
+		self.rig = Rig.New(body_skeleton.New(self.extra), {})
+		self.rig_version = nil
+		self.indices = body_skeleton.GetIndices(self.extra)
+		self.skirt = self.extra and setmetatable({Cling = 0.12}, {__index = hanging_skirt})
+	end
+
+	if self.rig_version ~= self.Pose.Version then
+		self.rig_version = self.Pose.Version
+		self.Pose:Write(self.rig.pose.data)
+		self.rig:Invalidate()
+
+		if self.skirt then self.skirt:OnBonesMerged(self.rig, self.rig) end
+
+		self.rig:Compute()
+	end
+
+	return self.rig
+end
+
+-- a mesh that bends with the pose. It is skinned as in the game, with the matrices of the rig of all pieces
+function META:get_posed(id, mesh)
+	local rig = self:get_rig()
+	local entry = self.posed[id]
+
+	if not entry or entry.mesh ~= mesh or entry.from ~= rig then
+		if entry then entry.rig:Remove() end
+
+		local clone = mesh:CloneDynamic()
+		entry = {mesh = mesh, clone = clone, from = rig, bones = {}}
+		entry.rig = Rig.New(
+			rig.skeleton,
+			{
+				{
+					bind_vertex_buffer = mesh.mesh.vertex_buffer,
+					vertex_buffer = clone.mesh.vertex_buffer,
+					skin = mesh.Skin,
+				},
+			}
+		)
+		entry.rig.matrices, entry.rig.dirty = rig.matrices, false
+		clone.SkinRig = entry.rig
+		local seen = {}
+
+		for i = 0, mesh:GetVertexCount() - 1 do
+			seen[mesh.Skin.BoneIndices[i * 4]] = true
+		end
+
+		for bone in pairs(seen) do
+			entry.bones[#entry.bones + 1] = bone
+		end
+
+		self.posed[id] = entry
+	end
+
+	if entry.version ~= self.rig_version then
+		entry.version = self.rig_version
+		local box = AABB(math.huge, math.huge, math.huge, -math.huge, -math.huge, -math.huge)
+		local world = rig.world
+
+		for _, bone in ipairs(entry.bones) do
+			local x, y, z = world[bone * 12 + 3], world[bone * 12 + 7], world[bone * 12 + 11]
+			box.min_x, box.max_x = math.min(box.min_x, x - REACH), math.max(box.max_x, x + REACH)
+			box.min_y, box.max_y = math.min(box.min_y, y - REACH), math.max(box.max_y, y + REACH)
+			box.min_z, box.max_z = math.min(box.min_z, z - REACH), math.max(box.max_z, z + REACH)
+		end
+
+		entry.clone:SetAABB(box)
+		entry.rig:Skin()
+	end
+
+	return entry.clone
+end
+
+-- where a place on the model (in the meters of shape.lua) goes in the pose, as a function of a place and one of a
+-- direction. nil if there is no pose
+function META:GetBend(x, y, z)
+	if not (self.Pose and self.Pose:IsPosed()) then return end
+
+	local source, indices = self:get_rig().matrices, self.indices
+	local m = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
+
+	skin.AddWeights(
+		self.shape_of,
+		function(name, weight)
+			local o = indices[name] * 12 - 1
+
+			for i = 1, 12 do
+				m[i] = m[i] + source[o + i] * weight
+			end
+		end,
+		x,
+		y,
+		z
+	)
+
+	return function(x, y, z, w)
+		return m[1] * x + m[2] * y + m[3] * z + m[4] * w,
+		m[5] * x + m[6] * y + m[7] * z + m[8] * w,
+		m[9] * x + m[10] * y + m[11] * z + m[12] * w
+	end
+end
+
 -- what to show: {id, mesh, material}
 function META:GetParts()
 	local parts = {}
+	local is_posed = self.Pose and self.Pose:IsPosed()
 
 	for _, piece in ipairs(self.plan) do
 		local made = self.shown[piece.id]
 
 		if made and made.mesh then
-			parts[#parts + 1] = {id = piece.id, mesh = made.mesh, material = self.get_material(piece.material)}
+			parts[#parts + 1] = {
+				id = piece.id,
+				mesh = is_posed and self:get_posed(piece.id, made.mesh) or made.mesh,
+				material = self.get_material(piece.material),
+			}
 		end
 	end
 
@@ -191,8 +311,13 @@ function META:GetSurface(id)
 	end
 end
 
--- what is at a place on a piece, for the outline to find its row
-function META:Find(id, position)
+-- what is at a place on a piece, for the outline to find its row. hit is that of a raycast
+function META:Find(id, position, hit)
+	local source = hit and hit.poly.SkinSource
+
+	-- where the corner of it is that is not bent
+	if source then position = Vec3(source:GetVertexPosition(hit.vertex_index)) end
+
 	for _, piece in ipairs(self.plan) do
 		if piece.id == id then
 			-- the model has the size of a character
@@ -200,25 +325,6 @@ function META:Find(id, position)
 			return self.Outline:Find(id, piece.where and piece.where(x, y, z))
 		end
 	end
-end
-
--- the bones that the model is bound to, without those that only hold things
-function META:GetBones()
-	if not self.bones or self.bones.extra ~= self.extra then
-		self.bones = {extra = self.extra}
-		local places = {}
-
-		for i, bone in ipairs(body_skeleton.GetModelBones(self.extra)) do
-			local name = bone[1]:gsub("^ValveBiped%.Bip01_", "")
-
-			if not name:find("^ValveBiped") then
-				places[i] = #self.bones
-				self.bones[#self.bones + 1] = {name, places[bone[2] + 1] or -1, bone[3], bone[4], bone[5]}
-			end
-		end
-	end
-
-	return self.bones
 end
 
 function META:GetStatus()

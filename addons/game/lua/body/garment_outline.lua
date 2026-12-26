@@ -570,24 +570,33 @@ function META:GetGuides(node, side)
 	local found = guides.Get(kind, data, node.Defaults, node.Key, side, surface)
 	local scale = shape.Scale
 
+	-- as the model is bent, before the lines, which may have the same points
+	for _, handle in ipairs(found.handles) do
+		local at, axis = handle.at, handle.axis
+		local x, y, z = at[1] * scale, at[2] * scale, at[3] * scale
+		local bend = self.preview:GetBend(at[1], at[2], at[3])
+
+		if bend then
+			x, y, z = bend(x, y, z, 1)
+			handle.axis = {bend(axis[1], axis[2], axis[3], 0)}
+		end
+
+		handle.at = {x, y, z}
+		handle.rate = handle.rate / scale
+	end
+
 	for _, line in ipairs(found.lines) do
 		for _, point in ipairs(line.points) do
 			if not point.scaled then
-				point[1], point[2], point[3] = point[1] * scale, point[2] * scale, point[3] * scale
+				local x, y, z = point[1] * scale, point[2] * scale, point[3] * scale
+				local bend = self.preview:GetBend(point[1], point[2], point[3])
+
+				if bend then x, y, z = bend(x, y, z, 1) end
+
+				point[1], point[2], point[3] = x, y, z
 				point.scaled = true
 			end
 		end
-	end
-
-	for _, handle in ipairs(found.handles) do
-		local at = handle.at
-
-		-- a line may have the same one
-		if not at.scaled then
-			handle.at = {at[1] * scale, at[2] * scale, at[3] * scale, scaled = true}
-		end
-
-		handle.rate = handle.rate / scale
 	end
 
 	return found
