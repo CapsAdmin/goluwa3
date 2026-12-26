@@ -11,3 +11,5 @@ android/build/
 # made by nsight graphics's overlay
 imgui.ini
 ucode.elf
+# a scene that is kept local
+addons/aetherfall/
