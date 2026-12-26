@@ -110,7 +110,7 @@ bool surface_program_active() {
 }
 
 SurfaceProgramResult surface_program_eval(float2 uv) {
-	if (uv == surface_program_cache_uv) return surface_program_cache;
+	if (all(uv == surface_program_cache_uv)) return surface_program_cache;
 
 	SurfaceProgramResult r;
 	r.albedo = float3(0.5);
