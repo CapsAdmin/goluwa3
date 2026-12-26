@@ -7,7 +7,7 @@ local pvars = import("goluwa/cli/pvars.lua")
 -- One shader does all of them, going through the program of the function
 local lua_compute = {}
 local GROUP_SIZE = 64
-local BINDINGS = {places = 0, results = 1, numbers = 2, program = 3}
+local BINDINGS = {places = 0, results = 1, numbers = 2, program = 3, grids = 4}
 local floats = ffi.typeof("float*")
 local buffers, translated = {}, setmetatable({}, {__mode = "k"})
 local pipeline
@@ -50,6 +50,7 @@ local HELPERS = [[
 	[vk::binding(1, 0)] RWStructuredBuffer<float, Std430DataLayout> results;
 	[vk::binding(2, 0)] RWStructuredBuffer<float, Std430DataLayout> numbers;
 	[vk::binding(3, 0)] RWStructuredBuffer<uint, Std430DataLayout> program;
+	[vk::binding(4, 0)] RWStructuredBuffer<float, Std430DataLayout> grids;
 	static float registers[REGISTERS];
 
 	float hash(int3 p) {
@@ -88,6 +89,36 @@ local HELPERS = [[
 		float3 d = b - a;
 		float t = saturate(dot(p - a, d) / dot(d, d));
 		return length(p - a - d * t) - (ra + (rb - ra) * t);
+	}
+
+	// the same as in distance_grid.lua
+	float read_grid(float3 p, uint start) {
+		float cell = grids[start + 3];
+		int3 size = int3(grids[start + 4], grids[start + 5], grids[start + 6]);
+		p = (p - float3(grids[start], grids[start + 1], grids[start + 2])) / cell;
+		float3 q = clamp(p, float3(1.0), float3(size - 2));
+		int3 i = int3(floor(q + 0.5));
+		float3 f = q - float3(i);
+		float3 low = 0.5 * (0.5 - f) * (0.5 - f);
+		float3 middle = 0.75 - f * f;
+		float3 high = 1.0 - low - middle;
+		int row = size.x;
+		int slice = size.x * size.y;
+		int at = int(start) + 7 + (i.z - 1) * slice + (i.y - 1) * row + i.x;
+		float3 sums;
+
+		[unroll] for (int z = 0; z < 3; z++) {
+			float3 rows;
+
+			[unroll] for (int y = 0; y < 3; y++) {
+				int o = at + z * slice + y * row;
+				rows[y] = dot(float3(grids[o - 1], grids[o], grids[o + 1]), float3(low.x, middle.x, high.x));
+			}
+
+			sums[z] = dot(rows, float3(low.y, middle.y, high.y));
+		}
+
+		return dot(sums, float3(low.z, middle.z, high.z)) + length(p - q) * cell;
 	}
 
 	float read_operand(uint word, uint half) {
@@ -142,6 +173,7 @@ local function get_pipeline()
 			{binding_index = BINDINGS.results},
 			{binding_index = BINDINGS.numbers},
 			{binding_index = BINDINGS.program},
+			{binding_index = BINDINGS.grids},
 		},
 		CustomDeclarations = HELPERS:gsub("REGISTERS", lua_program.REGISTERS),
 		-- all jumps go forward, so it always ends
@@ -171,6 +203,20 @@ local function get_pipeline()
 	return pipeline
 end
 
+-- they are long and stay the same
+local function update_grids()
+	local grids = lua_program.Grids
+	local held = get_buffer("grids", grids and grids.count or 1)
+
+	if grids and held.grids ~= grids then
+		for _, grid in ipairs(grids.list) do
+			ffi.copy(held.data + grid.start, grid.data, grid.count * 4)
+		end
+
+		held.grids = grids
+	end
+end
+
 -- writes what f(x, y, z) gives at places {x, y, z, x, ...} (doubles from 1) into values (doubles from 1). True is 1 and
 -- false is 0
 function lua_compute.Run(f, places, count, values)
@@ -187,6 +233,7 @@ function lua_compute.Run(f, places, count, values)
 	local numbers = get_buffer("numbers", #info.numbers)
 	local program = ffi.cast("uint32_t*", get_buffer("program", #info.words + 1).data)
 	program[0] = count
+	update_grids()
 
 	for i, word in ipairs(info.words) do
 		program[i] = word

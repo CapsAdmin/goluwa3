@@ -482,6 +482,7 @@ local OPERATIONS = {
 	{"cut", 3, "-smooth_union(-a, b, c)"},
 	{"ellipsoid", 6, "ellipsoid(float3(a, b, c), float3(d, e, f))"},
 	{"cone", 11, "cone(float3(a, b, c), float3(d, e, f), float3(g, h, i), j, k)"},
+	{"read_grid", 4, "read_grid(float3(a, b, c), uint(d + 0.5))"},
 }
 lua_program.Operations = OPERATIONS
 -- an operand is a register, or with this a place in the numbers
@@ -507,6 +508,12 @@ end
 
 ignored[coroutine.running] = true
 ignored[import("goluwa/jit/tracebreak.lua")] = true
+
+-- what read_grid reads, see render3d/model/distance_grid.lua: a list of {start, data, count} (floats), and how many
+-- floats those are together
+function lua_program.SetGrids(list, count)
+	lua_program.Grids = {list = list, count = count}
+end
 
 -- a function that gives the same as another but can not be translated, as it remembers something
 function lua_program.SetSource(f, source)

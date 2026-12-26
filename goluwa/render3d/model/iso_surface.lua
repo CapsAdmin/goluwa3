@@ -360,7 +360,7 @@ function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 	assert(count > 0, "the field has no surface inside its bounds")
 	local normals, steepness = gradients(batch, field, positions, count, cell * 0.25)
 	local distances = sample(batch, field, positions, count)
-	local chosen = {}
+	local chosen, on_rim = {}, {}
 
 	for i = 1, count do
 		if steepness[i] > 0.1 then
@@ -373,8 +373,7 @@ function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 	end
 
 	if rim then
-		local _, off = onto_line(batch, uncut, rim, positions, chosen, cell, uncut)
-		chosen = off
+		on_rim, chosen = onto_line(batch, uncut, rim, positions, chosen, cell, uncut)
 	end
 
 	if line then
@@ -395,6 +394,21 @@ function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 		for i = 1, count do
 			if steepness[i] > 0.1 then
 				normals[i * 3 - 2], normals[i * 3 - 1], normals[i * 3] = final[i * 3 - 2], final[i * 3 - 1], final[i * 3]
+			end
+		end
+
+		-- the light goes over the surface up to the edge, instead of turning somewhere before it
+		if on_rim[1] then
+			local places = DoubleArray(#on_rim * 3 + 1)
+
+			for n, i in ipairs(on_rim) do
+				places[n * 3 - 2], places[n * 3 - 1], places[n * 3] = positions[i * 3 - 2], positions[i * 3 - 1], positions[i * 3]
+			end
+
+			final = gradients(batch, uncut, places, #on_rim, cell * 0.5)
+
+			for n, i in ipairs(on_rim) do
+				normals[i * 3 - 2], normals[i * 3 - 1], normals[i * 3] = final[n * 3 - 2], final[n * 3 - 1], final[n * 3]
 			end
 		end
 	end
