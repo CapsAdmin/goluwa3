@@ -228,10 +228,13 @@ local function onto_line(batch, field, line, positions, chosen, cell, surface)
 		end
 	end
 
+	local left = sample(batch, line, places, count)
+
 	for n, i in ipairs(near) do
 		local x, y, z = places[n * 3 - 2], places[n * 3 - 1], places[n * 3]
 
 		if
+			abs(left[n]) < cell * 0.1 and
 			max(
 				abs(x - positions[i * 3 - 2]),
 				abs(y - positions[i * 3 - 1]),
@@ -254,7 +257,8 @@ end
 -- the field there. A surface that is skipped everywhere needs options.may_be_empty. options.chart(x, y, z)
 -- names the part of the surface a face is on, and options.uv(chart, x, y, z) lays it out flat instead, in meters.
 -- options.line(x, y, z) is how far a place is from a line that the vertices next to it are moved onto. They
--- have a texture blend of 1 and all others 0, so a material with a blend texture can draw the line. For a field that
+-- have a texture blend of 1, which falls to 0 at options.line_reach from it, so a material with a blend texture can draw
+-- the line as wide everywhere. For a field that
 -- is options.uncut with everything taken off where options.rim is above 0, the vertices next to the sharp edge between
 -- the two are moved onto it, or it looks frayed. options.batch(f, places, count, values) can fill in what one of these
 -- functions gives at many places at once, or return false to have it called for each
@@ -284,7 +288,7 @@ function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 	local cells = IntArray(slice * nz)
 	local count = 0
 	local positions, room = DoubleArray(3 * 4096 + 1), 4096
-	local on_line = {}
+	local on_line, line_blend = {}, nil
 	-- 1 for what is inside of the surface, and more than a cell has corners for what is not known
 	local inside = IntArray(slice * nz)
 
@@ -377,6 +381,12 @@ function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 		for _, i in ipairs((onto_line(batch, field, line, positions, chosen, cell))) do
 			on_line[i] = true
 		end
+
+		line_blend = sample(batch, line, positions, count)
+
+		for i = 1, count do
+			line_blend[i] = on_line[i] and 1 or max(1 - abs(line_blend[i]) / options.line_reach, 0)
+		end
 	end
 
 	do
@@ -417,7 +427,9 @@ function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 			v / tile
 		)
 
-		if on_line[index] then mesh:SetVertexTextureBlend(found, 1) end
+		if line_blend and line_blend[index] > 0 then
+			mesh:SetVertexTextureBlend(found, line_blend[index])
+		end
 
 		shared[axis][index] = found
 		return found
@@ -425,6 +437,11 @@ function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 
 	local function quad(a, b, c, d, flip)
 		if a == 0 or b == 0 or c == 0 or d == 0 then return end
+
+		-- it is split from a to c. A line that goes from b to d has to be an edge, or it is broken there
+		if on_line[b] and on_line[d] and not (on_line[a] and on_line[c]) then
+			a, b, c, d = b, c, d, a
+		end
 
 		if kept and kept[a] + kept[b] + kept[c] + kept[d] < 4 then return end
 

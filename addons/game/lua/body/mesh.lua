@@ -32,6 +32,9 @@ local function trim(mesh, edge)
 	end
 end
 
+-- how far from a seam the texture blend ends, for the seam texture to know how wide it is
+local SEAM_REACH = 0.03
+
 -- the same box on both sides
 function body_mesh.Sides(min, max)
 	return {{min, max}, {{min[1], min[2], -max[3]}, {max[1], max[2], -min[3]}}}
@@ -85,6 +88,7 @@ function body_mesh.Piece(options)
 				chart = options.chart,
 				uv = options.uv,
 				line = options.seam,
+				line_reach = SEAM_REACH,
 				rim = options.rim,
 				uncut = options.uncut,
 				skip = options.skip,

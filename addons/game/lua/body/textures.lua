@@ -46,8 +46,8 @@ textures.AddKind(
 			color = {0.03, 0.027, 0.02},
 			roughness = 0.95,
 			bump = 0.002,
-			edge = 0.8,
-			soft = 0.14,
+			edge = 0.935,
+			soft = 0.04,
 		},
 		glsl = [[
 Surface surface_at(float2 uv) {
@@ -55,7 +55,7 @@ Surface surface_at(float2 uv) {
 }
 
 float2 blend_at(float2 uv) {
-	return float2(SOFT, EDGE + 0.06 * gnoise(uv * 24.0, int2(24)));
+	return float2(SOFT, EDGE + 0.012 * gnoise(uv * 24.0, int2(24)));
 }
 ]],
 	}

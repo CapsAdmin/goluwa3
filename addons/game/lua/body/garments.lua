@@ -254,12 +254,15 @@ local function compile_shell(piece, worn, shape_of)
 	end
 
 	if armhole and armhole.seam then
+		-- more than 0 on the sleeve. It is sewn on at the armhole, and below that where it comes out of the trunk
 		function shell.Seam(x, y, z)
 			local side = abs(z)
 
-			if y < first - 0.028 or arm_shape(1, x, y, side, side) > 0.03 then return 1 end
+			if y < 1.2 or side < 0.1 then return -1 end
 
-			return side - shell.Armhole(y)
+			local own = arm_shape(1, x, y, side, side)
+			local out = trunk_shape(1, x, y, side, side) - own + 0.2 * smoothstep(first, last - 0.03, y)
+			return union(side - shell.Armhole(y), out * 0.7, 0.1)
 		end
 	end
 
@@ -363,22 +366,28 @@ local function get_weave(weave, shell)
 			return u > 0 and "leg_front" or "leg_back"
 		end
 
-		if
-			arm and
-			y > 0.9 and
-			side > (
-				y > 1.36 and
-				(
-					armhole and
-					armhole(y) or
-					0.19
+		local on_sleeve
+
+		if shell.Seam and y > 1.2 then
+			on_sleeve = shell.Seam(x, y, z) > 0
+		else
+			on_sleeve = arm and
+				y > 0.9 and
+				side > (
+					y > 1.36 and
+					(
+						armhole and
+						armhole(y) or
+						0.19
+					)
+					or
+					0.145
 				)
-				or
-				0.145
-			)
-			and
-			arm(1, x, y, side, side) < trunk(1, x, y, side, side) + 0.03 * smoothstep(1.34, 1.4, y)
-		then
+				and
+				arm(1, x, y, side, side) < trunk(1, x, y, side, side) + 0.03 * smoothstep(1.34, 1.4, y)
+		end
+
+		if on_sleeve then
 			local _, u, v = along(shape.UpperArm, shape.LowerArm, ARM, x, y, z)
 			return abs(atan2(u, v)) < 2.1 and "sleeve" or "under_sleeve"
 		end
@@ -414,11 +423,11 @@ local function get_weave(weave, shell)
 		-- over the shoulder to its seam
 		if y > 1.4 then
 			local away = name == "back" and SHOULDER_X - x or x - SHOULDER_X
-			v = 1.4 + (name == "back" and 0.13 or 0.15) * atan2(y - 1.4, max(away, 0))
+			v = y + max(0.12 - away, 0) * smoothstep(1.42, 1.54, y)
 		end
 
 		-- up there it is flat to the side
-		return u + (z * 1.05 - u) * smoothstep(1.36, 1.46, y), v
+		return u + (z * 1.05 - u) * smoothstep(1.2, 1.46, y), v
 	end
 
 	return chart, uv
@@ -471,10 +480,10 @@ local function tuck(field, outer)
 		local cut, solid = shell.Cut, shell.Solid
 		local hold, grip = shell.piece.hold, shell.piece.grip
 		functions[i] = function(d, x, y, z)
-			-- at the sides and the back, the front may be open
+			-- at the sides and the back. It lets go little by little to the front, which may be open
 			if grip > 0 and y > COLLAR and y < NAPE then
-				local behind = max(-0.01 - x, abs(z) - 0.08)
-				d = max(d, min(steps.NeckDistance(x, y, z) - grip, y - COLLAR, NAPE - y, behind))
+				local loose = 0.12 * smoothstep(-0.04, 0.07, x) * (1 - smoothstep(0.05, 0.12, abs(z)))
+				d = max(d, min(steps.NeckDistance(x, y, z) - grip - loose, y - COLLAR, NAPE - y))
 			end
 
 			local past = cut(x, y, z)
