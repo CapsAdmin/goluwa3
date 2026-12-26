@@ -74,6 +74,13 @@ add_cloth(
 	{color = {0.17, 0.17, 0.175}},
 	{Sheen = 0.22, SheenRoughness = 0.6}
 )
+-- a knit so fine that it looks smooth
+add_cloth(
+	"cotton_white",
+	"knit",
+	{color = {0.66, 0.65, 0.62}, ribs = 100, stitches = 90, bump = 0.0008},
+	{Sheen = 0.1, SheenRoughness = 0.6}
+)
 body.AddMaterial(
 	"skin_breen",
 	{
@@ -109,6 +116,6 @@ body.AddMaterial(
 	}
 )
 import("lua/body/generators/human.lua")
-import("lua/body/generators/tweed_suit.lua")
+import("lua/body/generators/outfits.lua")
 body.RegisterAll()
 return body

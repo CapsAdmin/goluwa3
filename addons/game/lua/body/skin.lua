@@ -167,17 +167,46 @@ function skin.Bind(mesh, smoothing, follow, extra)
 
 	local weights = ffi.new("float[?]", (#points + 1) * bones)
 
+	local row
+
+	local function add(name, weight)
+		local o = row + assert(indices[name], name)
+		weights[o] = weights[o] + weight
+	end
+
 	for p, point in ipairs(points) do
-		local function add(name, weight)
-			local o = p * bones + assert(indices[name], name)
-			weights[o] = weights[o] + weight
-		end
+		row = p * bones
 
 		if follow then
 			follow(place_weights, add, point[1], point[2], point[3])
 		else
 			place_weights(add, point[1], point[2], point[3])
 		end
+	end
+
+	-- a piece goes with few of the bones, the others are left out from here on
+	local used = {}
+
+	for bone = 0, bones - 1 do
+		for p = 1, #points do
+			if weights[p * bones + bone] ~= 0 then
+				used[#used + 1] = bone
+
+				break
+			end
+		end
+	end
+
+	do
+		local few = ffi.new("float[?]", (#points + 1) * #used)
+
+		for column, bone in ipairs(used) do
+			for p = 1, #points do
+				few[p * #used + column - 1] = weights[p * bones + bone]
+			end
+		end
+
+		weights, bones = few, #used
 	end
 
 	local neighbours = {}
@@ -241,33 +270,29 @@ function skin.Bind(mesh, smoothing, follow, extra)
 
 	for i = 0, count - 1 do
 		local o = place_of[i] * bones
-		local total = 0
+		-- the three that count the most
+		local a, b, c, most, second, third = 0, 0, 0, 0, 0, 0
 
-		for slot = 0, 2 do
-			local best, most = 0, 0
+		for column = 0, bones - 1 do
+			local weight = weights[o + column]
 
-			for bone = 0, bones - 1 do
-				local weight = weights[o + bone]
+			if weight > third then
+				local bone = used[column + 1]
 
-				if
-					weight > most and
-					not (
-						slot > 0 and
-						bone_indices[i * 4] == bone
-					)
-					and
-					not (
-						slot > 1 and
-						bone_indices[i * 4 + 1] == bone
-					)
-				then
-					best, most = bone, weight
+				if weight > most then
+					a, b, c, most, second, third = bone, a, b, weight, most, second
+				elseif weight > second then
+					b, c, second, third = bone, b, weight, second
+				else
+					c, third = bone, weight
 				end
 			end
-
-			bone_indices[i * 4 + slot], bone_weights[i * 4 + slot] = best, most
-			total = total + most
 		end
+
+		bone_indices[i * 4], bone_weights[i * 4] = a, most
+		bone_indices[i * 4 + 1], bone_weights[i * 4 + 1] = b, second
+		bone_indices[i * 4 + 2], bone_weights[i * 4 + 2] = c, third
+		local total = most + second + third
 
 		local x, y, z = mesh:GetPosition(i)
 		local nx, ny, nz = mesh:GetNormal(i)

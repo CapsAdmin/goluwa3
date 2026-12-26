@@ -1,8 +1,10 @@
+local ffi = require("ffi")
 local iso = import("goluwa/render3d/model/iso_surface.lua")
 local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local body_skeleton = import("lua/body/skeleton.lua")
 local shape = import("lua/body/shape.lua")
 local skin = import("lua/body/skin.lua")
+local lua_compute = import("goluwa/render/lua_compute.lua")
 -- meshes the pieces of a body or of what it wears, and binds them to the bones
 local body_mesh = {}
 -- a deep piece goes this far under what it meets and lies this much deeper there
@@ -38,12 +40,13 @@ end
 -- options: material, cell (how fine it is), field (the body if there is none), edge (how far a place is inside of the
 -- piece, for one with an open end), deep, bounds (boxes), smoothing (of the weights), tile (meters of a texture),
 -- chart and uv (how the texture lies, see iso_surface), follow (see skin.Bind), seam (how far a place is from a line
--- the corners should lie on)
+-- the corners should lie on), keep and skip (what can be seen, a piece can end up empty), rim
+-- and uncut (see iso_surface)
 function body_mesh.Piece(options)
 	local mesh = MeshBuilder.New()
 	local source = options.field or shape.Distance
 	local field, edge, cell = source, options.edge, options.cell
-	local inside = edge
+	local inside, visible = edge, options.keep
 
 	if options.deep then
 		inside = function(x, y, z)
@@ -55,6 +58,19 @@ function body_mesh.Piece(options)
 		end
 	end
 
+	local keep = visible
+
+	if inside then
+		keep = function(x, y, z)
+			if inside(x, y, z) <= -cell * 1.8 then return false end
+
+			return not visible or visible(x, y, z)
+		end
+	end
+
+	-- without a gpu it is worked out here, which takes longer
+	local batch = lua_compute.IsAvailable() and lua_compute.Batch or nil
+
 	for _, box in ipairs(options.bounds) do
 		iso.Build(
 			mesh,
@@ -64,15 +80,16 @@ function body_mesh.Piece(options)
 			cell,
 			{
 				lipschitz = 1.7,
+				batch = batch,
 				tile = options.tile,
 				chart = options.chart,
 				uv = options.uv,
 				line = options.seam,
-				keep = inside and
-					function(x, y, z)
-						return inside(x, y, z) > -cell * 1.8
-					end or
-					nil,
+				rim = options.rim,
+				uncut = options.uncut,
+				skip = options.skip,
+				may_be_empty = visible ~= nil,
+				keep = keep,
 			}
 		)
 	end
@@ -94,21 +111,62 @@ local LEVELS = {
 	{detail = 0.3, distance = 13},
 }
 
--- get_pieces(detail) makes the pieces of a level, extra has bones on top of those of the body
-function body_mesh.Finish(get_pieces, detail, get_material, name, extra)
+-- puts the pieces of one material into one mesh, {mesh, skin, material}
+local function merge(entries)
+	local out, by_material = {}, {}
+
+	for _, entry in ipairs(entries) do
+		local found = by_material[entry.material]
+
+		if not found then
+			found = {material = entry.material, mesh = MeshBuilder.New(), skins = {}}
+			by_material[entry.material] = found
+			out[#out + 1] = found
+		end
+
+		table.insert(found.skins, {found.mesh:Append(entry.mesh), entry.mesh:GetVertexCount(), entry.skin})
+	end
+
+	for _, found in ipairs(out) do
+		local count = found.mesh:GetVertexCount() * 4
+		local indices, weights = ffi.new("uint8_t[?]", count), ffi.new("float[?]", count)
+
+		for _, piece in ipairs(found.skins) do
+			local first, size, skinned = piece[1] * 4, piece[2] * 4, piece[3]
+			ffi.copy(indices + first, skinned.BoneIndices, size)
+			ffi.copy(weights + first, skinned.BoneWeights, size * 4)
+		end
+
+		found.skin = {BoneIndices = indices, BoneWeights = weights, Flexes = {}}
+	end
+
+	return out
+end
+
+-- get_pieces(detail) makes the pieces of a level, extra has bones on top of those of the body. merged is one mesh for
+-- each material instead of for each piece
+function body_mesh.Finish(get_pieces, detail, get_material, name, extra, merged)
 	local parts = {skeleton = body_skeleton.New(extra)}
 
 	for level, info in ipairs(LEVELS) do
+		local entries = {}
+
 		for _, entry in ipairs(get_pieces(detail * info.detail)) do
-			-- the corners are further apart, so the same evening out needs fewer steps
-			local weights = skin.Bind(entry.mesh, math.ceil(entry.smoothing * info.detail), entry.follow, extra)
+			if not entry.mesh:IsEmpty() then
+				-- the corners are further apart, so the same evening out needs fewer steps
+				entry.skin = skin.Bind(entry.mesh, math.ceil(entry.smoothing * info.detail), entry.follow, extra)
+				entries[#entries + 1] = entry
+			end
+		end
+
+		for _, entry in ipairs(merged and merge(entries) or entries) do
 			local polygon = entry.mesh:Build{
 				static = true,
 				name = name,
 				lod_level = level - 1,
 				lod_distance = info.distance,
 			}
-			polygon.Skin = weights
+			polygon.Skin = entry.skin
 			parts[#parts + 1] = {mesh = polygon, material = get_material(entry.material)}
 		end
 	end

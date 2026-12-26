@@ -1,4 +1,5 @@
 local iso = import("goluwa/render3d/model/iso_surface.lua")
+local trace_break = import("goluwa/jit/tracebreak.lua")
 local abs, sqrt, exp, min, max, cos, sin = math.abs, math.sqrt, math.exp, math.min, math.max, math.cos, math.sin
 local ellipsoid, cone, union, cut = iso.Ellipsoid, iso.Cone, iso.SmoothUnion, iso.SmoothCut
 -- a male body as a distance field, in the meters of a person of 1.83 m standing with the arms half down: x is forward,
@@ -330,6 +331,7 @@ local function muscle(d, part, x, y, z, s, u, v, rs, ru, rv, k)
 end
 
 local function trunk(x, y, z)
+	trace_break()
 	local d = torso_distance(x, y, z)
 
 	if d > 0.25 then return d - 0.06 end
@@ -356,12 +358,14 @@ local function trunk(x, y, z)
 end
 
 local function neck(x, y, z)
+	trace_break()
 	local d = cone(x, y, z, -0.056, 1.48, 0, -0.018, 1.69, 0, 0.063, 0.057)
 	d = union(d, cone(x, y, z, 0.016, 1.505, 0.014, -0.028, 1.67, 0.056, 0.009, 0.013), 0.02)
 	return union(d, ellipsoid(x - 0.028, y - 1.585, z, 0.012, 0.018, 0.011), 0.02)
 end
 
 local function arm(x, y, z)
+	trace_break()
 	local d = union(upper_arm.Distance(x, y, z), lower_arm.Distance(x, y, z), 0.02)
 	d = muscle(d, upper_arm, x, y, z, 0.065, 0, 0.007, 0.08, 0.047, 0.034, 0.03)
 	d = muscle(d, upper_arm, x, y, z, 0.165, 0.022, -0.004, 0.08, 0.03, 0.031, 0.025)
@@ -371,6 +375,7 @@ local function arm(x, y, z)
 end
 
 local function leg(x, y, z)
+	trace_break()
 	local d = union(thigh.Distance(x, y, z), shin.Distance(x, y, z), 0.02)
 	d = muscle(d, thigh, x, y, z, 0.2, 0.03, 0.022, 0.19, 0.058, 0.055, 0.03)
 	d = muscle(d, thigh, x, y, z, 0.385, 0.026, -0.028, 0.06, 0.028, 0.026, 0.025)
@@ -393,6 +398,7 @@ local TOES = {
 }
 
 local function foot(x, y, z)
+	trace_break()
 	local d = ellipsoid(x + 0.078, y - 0.034, z - 0.102, 0.036, 0.038, 0.031)
 	d = union(d, cone(x, y, z, -0.045, 0.085, 0.102, 0.045, 0.045, 0.106, 0.036, 0.026), 0.035)
 	d = union(d, cone(x, y, z, -0.06, 0.028, 0.112, 0.055, 0.022, 0.126, 0.026, 0.022), 0.03)
@@ -412,6 +418,7 @@ local function foot(x, y, z)
 end
 
 local function hand(x, y, z)
+	trace_break()
 	local w = J.wrist
 	local d = 1
 
@@ -459,6 +466,7 @@ local function hand(x, y, z)
 end
 
 local function head(x, y, z)
+	trace_break()
 	local d = ellipsoid(x + 0.008, y - 1.742, z, 0.1, 0.09, 0.077)
 	d = union(d, ellipsoid(x - 0.036, y - 1.685, z, 0.062, 0.088, 0.06), 0.04)
 	d = union(d, cone(x, y, z, 0.075, 1.612, 0.01, 0, 1.655, 0.052, 0.014, 0.014), 0.03)

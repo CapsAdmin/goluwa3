@@ -113,6 +113,34 @@ function MeshBuilder:Quad(a, b, c, d)
 	self:Triangle(a, c, d)
 end
 
+-- adds the vertices and triangles of another one
+function MeshBuilder:Append(other)
+	local first = self.vertex_count
+	local vertex_count, index_count = first + other.vertex_count, self.index_count + other.index_count
+
+	if vertex_count > self.vertex_capacity then
+		local vertices = VertexType(vertex_count)
+		ffi.copy(vertices, self.vertices, ffi.sizeof(VertexType, first))
+		self.vertices, self.vertex_capacity = vertices, vertex_count
+	end
+
+	if index_count > self.index_capacity then
+		local indices = Index32Array(index_count)
+		ffi.copy(indices, self.indices, ffi.sizeof(Index32Array, self.index_count))
+		self.indices, self.index_capacity = indices, index_count
+	end
+
+	ffi.copy(self.vertices + first, other.vertices, ffi.sizeof(VertexType, other.vertex_count))
+
+	for i = 0, other.index_count - 1 do
+		self.indices[self.index_count + i] = other.indices[i] + first
+	end
+
+	self.vertex_count, self.index_count = vertex_count, index_count
+	self.chain_vertices = self.chain_vertices + other.chain_vertices
+	return first
+end
+
 function MeshBuilder:GetVertexCount()
 	return self.vertex_count
 end

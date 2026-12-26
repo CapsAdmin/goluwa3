@@ -24,6 +24,8 @@ local BASE_SOURCES = {
 	"goluwa/render3d/procedural/library.lua",
 	"goluwa/render3d/model/mesh_builder.lua",
 	"goluwa/render3d/model/iso_surface.lua",
+	"goluwa/render/lua_program.lua",
+	"goluwa/render/lua_compute.lua",
 	"goluwa/physics/collision_builder.lua",
 	"goluwa/math/random.lua",
 	"goluwa/render3d/model/file.lua",
@@ -131,6 +133,12 @@ function library.New(namespace)
 		end
 
 		generator.sources[#generator.sources + 1] = import.SourceToPath(debug.getinfo(generator.build, "S").source)
+
+		-- files that the build reads its data from
+		for _, path in ipairs(generator.data or {}) do
+			generator.sources[#generator.sources + 1] = path
+		end
+
 		self.generators[name] = generator
 	end
 

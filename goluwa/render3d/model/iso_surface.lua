@@ -1,168 +1,388 @@
 local ffi = require("ffi")
+local lua_program = import("goluwa/render/lua_program.lua")
 local iso_surface = {}
 local floor, ceil, abs, sqrt, max, min = math.floor, math.ceil, math.abs, math.sqrt, math.max, math.min
 local FloatArray = ffi.typeof("float[?]")
+local DoubleArray = ffi.typeof("double[?]")
 local IntArray = ffi.typeof("int32_t[?]")
 local BLOCK = 8
+-- what is not known, no surface goes through a cell with it
+local SKIPPED = 0 / 0
 
-local function evaluate(field, lipschitz, x0, y0, z0, cell, nx, ny, nz)
-	local values = FloatArray(nx * ny * nz)
-	local reach = BLOCK * 0.5 * sqrt(3) * cell * lipschitz + cell
+-- fewer places than this are not worth a trip to the gpu
+local FEW = 256
 
-	for bz = 0, nz - 1, BLOCK do
-		for by = 0, ny - 1, BLOCK do
-			for bx = 0, nx - 1, BLOCK do
-				local half = BLOCK * 0.5
-				local middle = field(x0 + (bx + half) * cell, y0 + (by + half) * cell, z0 + (bz + half) * cell)
-				local empty = abs(middle) > reach
+-- the field at places {x, y, z, x, ...} from 1. It is called from one place in a plain loop, as six times next to each
+-- other is a lot to compile for a field with many shapes. With batch (options.batch) that is asked first
+local function sample(batch, field, places, count)
+	local values = DoubleArray(count + 1)
 
-				for z = bz, min(bz + BLOCK, nz) - 1 do
-					for y = by, min(by + BLOCK, ny) - 1 do
-						local row = (z * ny + y) * nx
+	if batch and count >= FEW and batch(field, places, count, values) then
+		return values
+	end
 
-						if empty then
-							for x = bx, min(bx + BLOCK, nx) - 1 do
-								values[row + x] = middle
-							end
-						else
-							for x = bx, min(bx + BLOCK, nx) - 1 do
-								values[row + x] = field(x0 + x * cell, y0 + y * cell, z0 + z * cell)
-							end
-						end
-					end
-				end
-			end
-		end
+	for i = 1, count do
+		values[i] = field(places[i * 3 - 2], places[i * 3 - 1], places[i * 3])
 	end
 
 	return values
 end
 
-local function gradient(field, x, y, z, e)
-	local gx = field(x + e, y, z) - field(x - e, y, z)
-	local gy = field(x, y + e, z) - field(x, y - e, z)
-	local gz = field(x, y, z + e) - field(x, y, z - e)
-	local length = sqrt(gx * gx + gy * gy + gz * gz)
+-- the same for a function that says yes or no
+local function check(batch, f, places, count)
+	local values = DoubleArray(count + 1)
 
-	if length < 1e-12 then return 0, 1, 0, 0 end
-
-	return gx / length, gy / length, gz / length, length / (2 * e)
-end
-
--- moves a place onto a line on the surface
-local function onto_line(field, line, x, y, z)
-	for _ = 1, 3 do
-		local nx, ny, nz, steepness = gradient(field, x, y, z, 1e-3)
-		local lx, ly, lz, slope = gradient(line, x, y, z, 1e-3)
-		local along = lx * nx + ly * ny + lz * nz
-		local step = line(x, y, z) / max(slope * (1 - along * along), 0.2)
-		x, y, z = x - (lx - nx * along) * step,
-		y - (ly - ny * along) * step,
-		z - (lz - nz * along) * step
-		local off = field(x, y, z) / max(steepness, 0.2)
-		x, y, z = x - nx * off, y - ny * off, z - nz * off
+	if batch and count >= FEW and batch(f, places, count, values) then
+		return values
 	end
 
-	return x, y, z
+	for i = 1, count do
+		values[i] = f(places[i * 3 - 2], places[i * 3 - 1], places[i * 3]) and 1 or 0
+	end
+
+	return values
+end
+
+local function evaluate(batch, field, lipschitz, skip, x0, y0, z0, cell, nx, ny, nz)
+	local values = FloatArray(nx * ny * nz)
+	local half = BLOCK * 0.5
+	local reach = half * sqrt(3) * cell * lipschitz + cell
+	local blocks = ceil(nx / BLOCK) * ceil(ny / BLOCK) * ceil(nz / BLOCK)
+	local middles, block = DoubleArray(blocks * 3 + 1), 0
+
+	for bz = 0, nz - 1, BLOCK do
+		for by = 0, ny - 1, BLOCK do
+			for bx = 0, nx - 1, BLOCK do
+				middles[block * 3 + 1] = x0 + (bx + half) * cell
+				middles[block * 3 + 2] = y0 + (by + half) * cell
+				middles[block * 3 + 3] = z0 + (bz + half) * cell
+				block = block + 1
+			end
+		end
+	end
+
+	local distances = sample(batch, field, middles, blocks)
+	local count = 0
+
+	for i = 1, blocks do
+		local middle = distances[i]
+
+		if abs(middle) > reach then
+			middles[i * 3 - 2] = 1 / 0
+		elseif
+			skip and
+			skip(middles[i * 3 - 2], middles[i * 3 - 1], middles[i * 3], half * sqrt(3) * cell, middle)
+		then
+			middles[i * 3 - 2], distances[i] = 1 / 0, SKIPPED
+		else
+			count = count + BLOCK ^ 3
+		end
+	end
+
+	-- first where to look, then what is there. A block at the end of the grid is not a whole one
+	local places, near
+	places = DoubleArray(count * 3 + 1)
+
+	for pass = 1, 2 do
+		block, count = 0, 0
+
+		for bz = 0, nz - 1, BLOCK do
+			for by = 0, ny - 1, BLOCK do
+				for bx = 0, nx - 1, BLOCK do
+					block = block + 1
+					local empty, middle = middles[block * 3 - 2] == 1 / 0, distances[block]
+
+					if pass == 2 or not empty then
+						for z = bz, min(bz + BLOCK, nz) - 1 do
+							for y = by, min(by + BLOCK, ny) - 1 do
+								local row = (z * ny + y) * nx
+
+								if pass == 1 then
+									for x = bx, min(bx + BLOCK, nx) - 1 do
+										places[count * 3 + 1] = x0 + x * cell
+										places[count * 3 + 2] = y0 + y * cell
+										places[count * 3 + 3] = z0 + z * cell
+										count = count + 1
+									end
+								elseif empty then
+									for x = bx, min(bx + BLOCK, nx) - 1 do
+										values[row + x] = middle
+									end
+								else
+									for x = bx, min(bx + BLOCK, nx) - 1 do
+										count = count + 1
+										values[row + x] = near[count]
+									end
+								end
+							end
+						end
+					end
+				end
+			end
+		end
+
+		if pass == 1 then near = sample(batch, field, places, count) end
+	end
+
+	return values
+end
+
+local function gradients(batch, field, places, count, e)
+	local moved = DoubleArray(count * 3 + 1)
+	local out, steepness = DoubleArray(count * 3 + 1), DoubleArray(count + 1)
+	ffi.copy(moved, places, (count * 3 + 1) * 8)
+
+	for axis = 1, 3 do
+		for i = axis, count * 3, 3 do
+			moved[i] = places[i] + e
+		end
+
+		local ahead = sample(batch, field, moved, count)
+
+		for i = axis, count * 3, 3 do
+			moved[i] = places[i] - e
+		end
+
+		local behind = sample(batch, field, moved, count)
+
+		for i = 1, count do
+			out[i * 3 - 3 + axis] = ahead[i] - behind[i]
+			moved[i * 3 - 3 + axis] = places[i * 3 - 3 + axis]
+		end
+	end
+
+	for i = 1, count do
+		local x, y, z = out[i * 3 - 2], out[i * 3 - 1], out[i * 3]
+		local length = sqrt(x * x + y * y + z * z)
+
+		if length < 1e-12 then
+			x, y, z, length = 0, 1, 0, 1
+			steepness[i] = 0
+		else
+			steepness[i] = length / (2 * e)
+		end
+
+		out[i * 3 - 2], out[i * 3 - 1], out[i * 3] = x / length, y / length, z / length
+	end
+
+	return out, steepness
+end
+
+-- moves the places near a line on the surface onto it. chosen are those to look at, returns those that are now on it
+-- and those that were not near
+local function onto_line(batch, field, line, positions, chosen, cell, surface)
+	local on, off, near = {}, {}, {}
+	local places = DoubleArray(#chosen * 3 + 1)
+
+	local function gather(list)
+		for n, i in ipairs(list) do
+			places[n * 3 - 2], places[n * 3 - 1], places[n * 3] = positions[i * 3 - 2], positions[i * 3 - 1], positions[i * 3]
+		end
+	end
+
+	gather(chosen)
+	local away = sample(batch, line, places, #chosen)
+
+	for n, i in ipairs(chosen) do
+		if abs(away[n]) < cell * 0.7 then near[#near + 1] = i else off[#off + 1] = i end
+	end
+
+	-- where a line ends there is nothing to move onto
+	if surface then
+		gather(near)
+		local distance = sample(batch, surface, places, #near)
+		local close = {}
+
+		for n, i in ipairs(near) do
+			if abs(distance[n]) < cell then close[#close + 1] = i else off[#off + 1] = i end
+		end
+
+		near = close
+	end
+
+	gather(near)
+	local count = #near
+
+	for _ = 1, 3 do
+		local normals, steepness = gradients(batch, field, places, count, 1e-3)
+		local ahead, slopes = gradients(batch, line, places, count, 1e-3)
+		local distances = sample(batch, line, places, count)
+
+		for n = 1, count do
+			local a, b, c = n * 3 - 2, n * 3 - 1, n * 3
+			local along = ahead[a] * normals[a] + ahead[b] * normals[b] + ahead[c] * normals[c]
+			local step = distances[n] / max(slopes[n] * (1 - along * along), 0.2)
+			places[a] = places[a] - (ahead[a] - normals[a] * along) * step
+			places[b] = places[b] - (ahead[b] - normals[b] * along) * step
+			places[c] = places[c] - (ahead[c] - normals[c] * along) * step
+		end
+
+		distances = sample(batch, field, places, count)
+
+		for n = 1, count do
+			local back = distances[n] / max(steepness[n], 0.2)
+
+			for axis = 0, 2 do
+				places[n * 3 - axis] = places[n * 3 - axis] - normals[n * 3 - axis] * back
+			end
+		end
+	end
+
+	for n, i in ipairs(near) do
+		local x, y, z = places[n * 3 - 2], places[n * 3 - 1], places[n * 3]
+
+		if
+			max(
+				abs(x - positions[i * 3 - 2]),
+				abs(y - positions[i * 3 - 1]),
+				abs(z - positions[i * 3])
+			) < cell * 1.5
+		then
+			positions[i * 3 - 2], positions[i * 3 - 1], positions[i * 3] = x, y, z
+			on[#on + 1] = i
+		end
+	end
+
+	return on, off
 end
 
 -- turns a signed distance field (negative inside) into triangles of a mesh builder with surface nets. The uvs are box
 -- projected in meters over options.tile. options.lipschitz is the steepest the field gets, above 1 for fields that
 -- are bent or displaced: parts of the box further from the surface than that allows are skipped. options.keep(x, y, z)
--- leaves out the faces with a corner it says no to, for a surface that ends without being closed. options.chart(x, y, z)
+-- leaves out the faces with a corner it says no to, for a surface that ends without being closed. To not spend time on
+-- them, options.skip(x, y, z, reach, distance) can say that no face within reach of a place is kept, where distance is
+-- the field there. A surface that is skipped everywhere needs options.may_be_empty. options.chart(x, y, z)
 -- names the part of the surface a face is on, and options.uv(chart, x, y, z) lays it out flat instead, in meters.
 -- options.line(x, y, z) is how far a place is from a line that the vertices next to it are moved onto. They
--- have a texture blend of 1 and all others 0, so a material with a blend texture can draw the line
+-- have a texture blend of 1 and all others 0, so a material with a blend texture can draw the line. For a field that
+-- is options.uncut with everything taken off where options.rim is above 0, the vertices next to the sharp edge between
+-- the two are moved onto it, or it looks frayed. options.batch(f, places, count, values) can fill in what one of these
+-- functions gives at many places at once, or return false to have it called for each
 function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 	options = options or {}
-	local tile = options.tile or 1
-	local line = options.line
+	local tile, batch = options.tile or 1, options.batch
+	local line, rim, uncut = options.line, options.rim, options.uncut
 	local x0, y0, z0 = bounds_min[1], bounds_min[2], bounds_min[3]
 	local nx = ceil((bounds_max[1] - x0) / cell) + 1
 	local ny = ceil((bounds_max[2] - y0) / cell) + 1
 	local nz = ceil((bounds_max[3] - z0) / cell) + 1
-	local values = evaluate(field, options.lipschitz or 1.2, x0, y0, z0, cell, nx, ny, nz)
+	local values = evaluate(batch, field, options.lipschitz or 1.2, options.skip, x0, y0, z0, cell, nx, ny, nz)
 	local first = mesh:GetVertexCount()
 	local slice = nx * ny
 	local cells = IntArray(slice * nz)
 	local count = 0
-	local positions = {}
-	local normals = {}
+	local positions, room = DoubleArray(3 * 4096 + 1), 4096
 	local on_line = {}
+
+	-- 1 for what is inside of the surface, and more than a cell has corners for what is not known
+	local inside = IntArray(slice * nz)
+
+	for i = 0, slice * nz - 1 do
+		local value = values[i]
+		inside[i] = value < 0 and 1 or value >= 0 and 0 or 8
+	end
 
 	for z = 0, nz - 2 do
 		for y = 0, ny - 2 do
 			for x = 0, nx - 2 do
 				local i = z * slice + y * nx + x
-				local sx, sy, sz, crossings = 0, 0, 0, 0
+				local corners = inside[i] + inside[i + 1] + inside[i + nx] + inside[i + nx + 1] + inside[i + slice] + inside[i + slice + 1] + inside[i + slice + nx] + inside[i + slice + nx + 1]
 
-				for corner = 0, 7 do
-					local cx = corner % 2
-					local cy = floor(corner / 2) % 2
-					local cz = floor(corner / 4)
-					local a = values[i + cx + cy * nx + cz * slice]
+				-- most cells are all in or all out
+				if corners > 0 and corners < 8 then
+					local sx, sy, sz, crossings = 0, 0, 0, 0
 
-					if cx == 0 then
-						local b = values[i + 1 + cy * nx + cz * slice]
+					for corner = 0, 7 do
+						local cx = corner % 2
+						local cy = floor(corner / 2) % 2
+						local cz = floor(corner / 4)
+						local a = values[i + cx + cy * nx + cz * slice]
 
-						if (a < 0) ~= (b < 0) then
-							sx, sy, sz, crossings = sx + a / (a - b), sy + cy, sz + cz, crossings + 1
-						end
-					end
+						if cx == 0 then
+							local b = values[i + 1 + cy * nx + cz * slice]
 
-					if cy == 0 then
-						local b = values[i + cx + nx + cz * slice]
-
-						if (a < 0) ~= (b < 0) then
-							sx, sy, sz, crossings = sx + cx, sy + a / (a - b), sz + cz, crossings + 1
-						end
-					end
-
-					if cz == 0 then
-						local b = values[i + cx + cy * nx + slice]
-
-						if (a < 0) ~= (b < 0) then
-							sx, sy, sz, crossings = sx + cx, sy + cy, sz + a / (a - b), crossings + 1
-						end
-					end
-				end
-
-				if crossings > 0 then
-					local px = x0 + (x + sx / crossings) * cell
-					local py = y0 + (y + sy / crossings) * cell
-					local pz = z0 + (z + sz / crossings) * cell
-					local gx, gy, gz, steepness = gradient(field, px, py, pz, cell * 0.25)
-
-					if steepness > 0.1 then
-						local step = max(min(field(px, py, pz) / steepness, cell * 0.5), -cell * 0.5)
-						px, py, pz = px - gx * step, py - gy * step, pz - gz * step
-
-						if line and abs(line(px, py, pz)) < cell * 0.7 then
-							local lx, ly, lz = onto_line(field, line, px, py, pz)
-
-							-- where the line ends there is nothing to move onto
-							if max(abs(lx - px), abs(ly - py), abs(lz - pz)) < cell * 1.5 then
-								px, py, pz = lx, ly, lz
-								on_line[count + 1] = true
+							if (a < 0) ~= (b < 0) then
+								sx, sy, sz, crossings = sx + a / (a - b), sy + cy, sz + cz, crossings + 1
 							end
 						end
 
-						gx, gy, gz = gradient(field, px, py, pz, cell * 0.5)
+						if cy == 0 then
+							local b = values[i + cx + nx + cz * slice]
+
+							if (a < 0) ~= (b < 0) then
+								sx, sy, sz, crossings = sx + cx, sy + a / (a - b), sz + cz, crossings + 1
+							end
+						end
+
+						if cz == 0 then
+							local b = values[i + cx + cy * nx + slice]
+
+							if (a < 0) ~= (b < 0) then
+								sx, sy, sz, crossings = sx + cx, sy + cy, sz + a / (a - b), crossings + 1
+							end
+						end
 					end
 
 					count = count + 1
 					cells[i] = count
-					positions[count * 3 - 2], positions[count * 3 - 1], positions[count * 3] = px, py, pz
-					normals[count * 3 - 2], normals[count * 3 - 1], normals[count * 3] = gx, gy, gz
+
+					if count > room then
+						local larger = DoubleArray(room * 6 + 1)
+						ffi.copy(larger, positions, ffi.sizeof(positions))
+						positions, room = larger, room * 2
+					end
+
+					positions[count * 3 - 2] = x0 + (x + sx / crossings) * cell
+					positions[count * 3 - 1] = y0 + (y + sy / crossings) * cell
+					positions[count * 3] = z0 + (z + sz / crossings) * cell
 				end
 			end
 		end
 	end
 
+	if count == 0 and options.may_be_empty then return first end
+
 	assert(count > 0, "the field has no surface inside its bounds")
+	local normals, steepness = gradients(batch, field, positions, count, cell * 0.25)
+	local distances = sample(batch, field, positions, count)
+
+	local chosen = {}
+
+	for i = 1, count do
+		if steepness[i] > 0.1 then
+			local step = max(min(distances[i] / steepness[i], cell * 0.5), -cell * 0.5)
+			positions[i * 3 - 2] = positions[i * 3 - 2] - normals[i * 3 - 2] * step
+			positions[i * 3 - 1] = positions[i * 3 - 1] - normals[i * 3 - 1] * step
+			positions[i * 3] = positions[i * 3] - normals[i * 3] * step
+			chosen[#chosen + 1] = i
+		end
+	end
+
+	if rim then
+		local _, off = onto_line(batch, uncut, rim, positions, chosen, cell, uncut)
+		chosen = off
+	end
+
+	if line then
+		for _, i in ipairs((onto_line(batch, field, line, positions, chosen, cell))) do
+			on_line[i] = true
+		end
+	end
+
+	do
+		local final = gradients(batch, field, positions, count, cell * 0.5)
+
+		for i = 1, count do
+			if steepness[i] > 0.1 then
+				normals[i * 3 - 2], normals[i * 3 - 1], normals[i * 3] = final[i * 3 - 2], final[i * 3 - 1], final[i * 3]
+			end
+		end
+	end
+
+	local kept = options.keep and check(batch, options.keep, positions, count)
+
 	-- a vertex is shared by the faces whose uvs are projected along the same axis
 	local shared = {}
-	local keep = options.keep
 	local chart, layout = options.chart, options.uv
 
 	local function vertex(index, axis)
@@ -197,17 +417,7 @@ function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 	local function quad(a, b, c, d, flip)
 		if a == 0 or b == 0 or c == 0 or d == 0 then return end
 
-		if
-			keep and
-			not (
-				keep(positions[a * 3 - 2], positions[a * 3 - 1], positions[a * 3]) and
-				keep(positions[b * 3 - 2], positions[b * 3 - 1], positions[b * 3]) and
-				keep(positions[c * 3 - 2], positions[c * 3 - 1], positions[c * 3]) and
-				keep(positions[d * 3 - 2], positions[d * 3 - 1], positions[d * 3])
-			)
-		then
-			return
-		end
+		if kept and kept[a] + kept[b] + kept[c] + kept[d] < 4 then return end
 
 		if chart then
 			local axis = chart(
@@ -329,6 +539,12 @@ do
 		a, e = a + (c - a) * fy, e + (g - e) * fy
 		return (a + (e - a) * fz) * 2 - 1
 	end
+
+	lua_program.SetNative(iso_surface.Noise, "noise")
+	lua_program.SetNative(iso_surface.SmoothUnion, "union")
+	lua_program.SetNative(iso_surface.SmoothCut, "cut")
+	lua_program.SetNative(iso_surface.Ellipsoid, "ellipsoid")
+	lua_program.SetNative(iso_surface.Cone, "cone")
 
 	function iso_surface.Fbm(x, y, z, octaves)
 		local sum, amplitude, norm = 0, 1, 0
