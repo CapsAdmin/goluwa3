@@ -232,9 +232,9 @@ T.Test("changes to an outfit can be undone and saved", function()
 	local garment_document = import("lua/body/garment_document.lua")
 	-- in copies of the files
 	local directory = os.tmpname() .. "_garments/"
-	local before = {files.Garments.Directory, files.Outfits.Directory}
+	local before = {files.Garments.Directory, files.Outfits.Directory, files.Bodies.Directory}
 
-	for i, registry in ipairs{files.Garments, files.Outfits} do
+	for i, registry in ipairs{files.Garments, files.Outfits, files.Bodies} do
 		local target = directory .. i .. "/"
 		assert(fs.create_directory_recursive(target))
 
@@ -244,6 +244,7 @@ T.Test("changes to an outfit can be undone and saved", function()
 	end
 
 	files.Garments.Directory, files.Outfits.Directory = directory .. "1/", directory .. "2/"
+	files.Bodies.Directory = directory .. "3/"
 
 	local function run()
 		local told
@@ -321,6 +322,22 @@ T.Test("changes to an outfit can be undone and saved", function()
 		-- a second one of the same garment has its own file
 		layers[5] = document:Load("tweed_jacket")
 		T(document.names[layers[5]])["=="]("tweed_jacket_2")
+		-- the body is shared, and one that was changed gets its own file under another name
+		document:Save()
+		document.Config.body.joins.neck = 0.04
+		document:Commit("neck")
+		T(document:GetChanged()[1].name)["=="]("male")
+		T(document:SaveAs("thick"))["=="]("thick")
+		T(files.Outfits:Read("thick").body)["=="]("male_thick")
+		T(files.Bodies:Read("male_thick").joins.neck)["=="](0.04)
+		T(files.Bodies:Read("male").joins.neck)["=="](0.035)
+		T(document.Config.body.joins.neck)["=="](0.035)
+		document:Step()
+		T((document:Save()))["=="](true)
+		T(files.Bodies:Read("male").joins.neck)["=="](0.04)
+		T(told:find("t_shirt", nil, true) ~= nil)["=="](true)
+		other:Refresh()
+		T(other.Config.body.joins.neck)["=="](0.04)
 		-- what makes no sense is not written
 		jacket.nonsense = 1
 		T((document:Save()))["=="](false)
@@ -328,7 +345,7 @@ T.Test("changes to an outfit can be undone and saved", function()
 	end
 
 	local ok, err = xpcall(run, debug.traceback)
-	files.Garments.Directory, files.Outfits.Directory = before[1], before[2]
+	files.Garments.Directory, files.Outfits.Directory, files.Bodies.Directory = unpack(before)
 	fs.remove_directory_recursive(directory)
 
 	if not ok then error(err, 0) end

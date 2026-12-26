@@ -27,7 +27,12 @@ return function(name, on_saved)
 	local preview = garment_preview.New(
 		document.Config,
 		function(config)
-			return {skin = config.skin, layers = config.layers, hidden = outline.hidden}
+			return {
+				body = config.body,
+				skin = config.skin,
+				layers = config.layers,
+				hidden = outline.hidden,
+			}
 		end,
 		body.GetMaterial,
 		name

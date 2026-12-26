@@ -4,6 +4,7 @@ local body_skeleton = import("lua/body/skeleton.lua")
 local lapels = import("lua/body/lapels.lua")
 local shape = import("lua/body/shape.lua")
 local steps = import("lua/body/garment_steps.lua")
+local bodies = import("lua/body/bodies.lua")
 local trace_break = import("goluwa/jit/tracebreak.lua")
 local lua_program = import("goluwa/render/lua_program.lua")
 -- makes what a body wears out of data. An outfit lists garments from the inside out, a garment is a list of pieces and a
@@ -109,7 +110,7 @@ local function get_outline(rods)
 end
 
 -- the solid of a shell: Solid is it before its edges are cut, Cut how far a place is past them, and Field both
-local function compile_shell(piece, worn)
+local function compile_shell(piece, worn, shape_of)
 	local context = {Worn = worn, Outline = get_outline(piece.outline)}
 	local shell = {piece = piece}
 	local trunk = steps.Compile(piece.trunk, context)
@@ -220,7 +221,9 @@ local function compile_shell(piece, worn)
 		if arm_cut and y > 0.8 and side > 0.15 then
 			local own = arm_cut(x, y, side, z)
 
-			if own > d and shape.Arm(x, y, side) < shape.Trunk(x, y, side) then d = own end
+			if own > d and shape_of.Arm(x, y, side) < shape_of.Trunk(x, y, side) then
+				d = own
+			end
 		end
 
 		return d
@@ -704,9 +707,9 @@ local function get_outer(layers, from, boxes)
 	return outer, table.concat(keys, "\n")
 end
 
-local function add_skin(pieces, data, layers)
+local function add_skin(pieces, data, layers, shape_of)
 	local skin = steps.Resolve("skin", data, SKIN)
-	local own = table.serialize_sorted(skin)
+	local own = table.serialize_sorted(skin) .. "\n" .. shape_of.Key
 
 	local function down_arm(x, y, z)
 		z = abs(z)
@@ -719,13 +722,14 @@ local function add_skin(pieces, data, layers)
 
 	local function add(name, cell, edge, smoothing, deep, bounds)
 		local outer, keys = get_outer(layers, 1, bounds)
-		local field = tuck(shape.Distance, outer)
+		local field = tuck(shape_of.Distance, outer)
 		local visible, skip = get_visible(outer)
 		pieces[#pieces + 1] = {
 			id = "skin/" .. name,
 			own = own,
 			key = table.concat({name, own, keys}, "\n"),
 			material = skin.material,
+			where = shape_of.Where,
 			build = function(detail)
 				return body_mesh.Piece{
 					material = skin.material,
@@ -794,9 +798,9 @@ local function get_active(list)
 	return active
 end
 
--- outfit = {skin, layers, hidden}, where the layers are the tables of garments and hidden has true for each table of a
+-- outfit = {body, skin, layers, hidden}, where body is the table of one (the default one if there is none), the layers are the tables of garments and hidden has true for each table of a
 -- garment, a piece or the skin that is not worn, which leaves the ids of the others as they are. Returns the pieces it is made of from the inside
--- out, and the bones it needs on top of those of the body. A piece has
+-- out, the bones it needs on top of those of the body, and the body itself (bodies.lua). A piece has
 -- id: which one it is, the same when its numbers change
 -- own: its own numbers and those of the shell it is on, as a string
 -- key: all that its shape depends on. Two pieces with one key are the same
@@ -804,7 +808,13 @@ end
 -- surface(y, z): how far forward the cloth it is or lies on is there
 -- where(x, y, z), if it is a shell: in which of its lists what is there is made
 function garments.Plan(outfit)
-	local worn = {trunk = shape.Trunk, neck = shape.Neck, arm = shape.Arm, leg = shape.Leg}
+	local shape_of = bodies.Compile(outfit.body or bodies.Read())
+	local worn = {
+		trunk = shape_of.Trunk,
+		neck = shape_of.Neck,
+		arm = shape_of.Arm,
+		leg = shape_of.Leg,
+	}
 	local layers, below, extra = {}, {}
 	local hidden = outfit.hidden or {}
 
@@ -834,7 +844,7 @@ function garments.Plan(outfit)
 					resolved[name] = get_active(resolved[name])
 				end
 
-				shell = compile_shell(resolved, worn)
+				shell = compile_shell(resolved, worn, shape_of)
 				shell.key = get_shell_key(resolved, below)
 				shell.own = table.serialize_sorted(resolved)
 				shell.bounds = get_bounds(resolved)
@@ -861,7 +871,7 @@ function garments.Plan(outfit)
 	local pieces = {}
 
 	if outfit.skin and not hidden[outfit.skin] then
-		add_skin(pieces, outfit.skin, layers)
+		add_skin(pieces, outfit.skin, layers, shape_of)
 	end
 
 	for i, layer in ipairs(layers) do
@@ -886,7 +896,7 @@ function garments.Plan(outfit)
 			pieces[#pieces + 1] = {
 				id = i .. "/" .. piece.index,
 				own = table.concat({own, shell.own, lies}, "\n"),
-				key = table.concat({own, lies, shell.key, tostring(extra ~= nil), keys}, "\n"),
+				key = table.concat({own, lies, shell.key, tostring(extra ~= nil), keys, shape_of.Key}, "\n"),
 				material = material,
 				where = piece.kind == "shell" and shell.Where or nil,
 				surface = shell.Surface,
@@ -911,12 +921,12 @@ function garments.Plan(outfit)
 		end
 	end
 
-	return pieces, extra
+	return pieces, extra, shape_of
 end
 
 -- the parts of a model of an outfit, baked to one mesh for each material
 function garments.Build(outfit, detail, get_material, name)
-	local plan, extra = garments.Plan(outfit)
+	local plan, extra, shape_of = garments.Plan(outfit)
 	return body_mesh.Finish(
 		function(detail)
 			local pieces = {}
@@ -930,6 +940,7 @@ function garments.Build(outfit, detail, get_material, name)
 		detail,
 		get_material,
 		name,
+		shape_of,
 		extra,
 		true
 	)

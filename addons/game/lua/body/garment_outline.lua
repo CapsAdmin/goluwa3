@@ -12,7 +12,7 @@ META.__index = META
 local TABLE_WIDTH = 310
 local GARMENT_ICON = "layers"
 
--- options: config = {detail, skin, layers}, names (of the garments by their tables), origin (what a table is in its
+-- options: config = {detail, body, skin, layers}, names (of the garments by their tables), origin (what a table is in its
 -- file), materials (names), get_available(), which gives names of garments, and document, see garment_document.lua
 function outline.New(options)
 	local self = setmetatable(options, META)
@@ -322,11 +322,13 @@ local function add_field(self, out, prefix, info, data, defaults)
 		return
 	end
 
-	if unit == "limb" or unit == "part" or unit == "weave" then
+	if unit == "limb" or unit == "part" or unit == "weave" or unit == "finger" then
 		local options = unit == "limb" and
 			fields.Limbs or
 			unit == "part" and
 			fields.Parts or
+			unit == "finger" and
+			fields.Fingers or
 			fields.Weaves
 
 		if unit == "weave" then
@@ -463,6 +465,10 @@ function META:GetSettings(node)
 	self.settings_title = node.Text
 	local items = {add_fields(self, "Settings", prefix, info.fields, data, node.Defaults)}
 
+	if node.IsStep then
+		add_field(self, items[1].Children, prefix, fields.Name, data)
+	end
+
 	if not node.IsRoot then
 		add_field(self, items[1].Children, prefix, fields.Note, data)
 	end
@@ -488,7 +494,7 @@ function META:GetSettings(node)
 			end
 
 			local item = add_fields(self, group.name, prefix .. "/" .. group.key, group.fields, shared)
-			item.Collapsed = true
+			item.Collapsed = not group.open or nil
 			items[#items + 1] = item
 		end
 	end
@@ -590,10 +596,8 @@ end
 -- the tree
 local function copy_new(info, list_key)
 	local new = info.new or {}
-
-	if new[list_key] then new = new[list_key] end
-
-	return table.copy(new)
+	-- a part of a body can start with the same as that of a garment
+	return table.copy(new[list_key] or new[list_key:gsub("^body_", "")] or new)
 end
 
 local function get_step_info(list_key, step)
@@ -617,7 +621,8 @@ function META:new_step(list_key, kind)
 end
 
 -- kinds of steps that can be added to a list, as items of a menu
-function META:get_step_menu(piece, list_key, after)
+-- accepts is what they have to be made for
+function META:get_step_menu(piece, list_key, accepts)
 	local function add(kind)
 		local list = piece[list_key]
 
@@ -626,8 +631,8 @@ function META:get_step_menu(piece, list_key, after)
 			piece[list_key] = list
 		end
 
-		local step = self:new_step(list_key, kind)
-		table.insert(list, after and index_of(list, after) + 1 or #list + 1, step)
+		local step = self:new_step(accepts, kind)
+		table.insert(list, step)
 		self:restructure("add " .. get_step_info(list_key, step).name:lower(), step)
 	end
 
@@ -645,7 +650,7 @@ function META:get_step_menu(piece, list_key, after)
 	local items = {}
 
 	for kind, info in pairs(fields.Steps) do
-		if info.lists[list_key] then
+		if info.lists[accepts] then
 			items[#items + 1] = {
 				Text = info.name,
 				Icon = info.icon,
@@ -739,7 +744,7 @@ local function add_eye(self, node, object)
 	return node
 end
 
-function META:step_node(piece, list_key, step, parts)
+function META:step_node(piece, list_key, step, parts, accepts)
 	local info = get_step_info(list_key, step)
 	local list = piece[list_key]
 	local name = info.name
@@ -750,7 +755,12 @@ function META:step_node(piece, list_key, step, parts)
 		name = name .. ", " .. step.part
 	end
 
+	if step.finger then name = prettify(step.finger) end
+
+	if step.name then name = prettify(step.name) end
+
 	return {
+		IsStep = true,
 		Key = self:get_key(step),
 		Text = name,
 		Icon = info.icon,
@@ -763,7 +773,7 @@ function META:step_node(piece, list_key, step, parts)
 			nil,
 		Parts = parts,
 		List = list,
-		ListKey = list_key,
+		ListKey = accepts,
 		IsOff = function()
 			return step.off == true
 		end,
@@ -782,11 +792,11 @@ function META:step_node(piece, list_key, step, parts)
 end
 
 function META:list_node(piece, info, parts)
-	local list = piece[info.key]
+	local list, accepts = piece[info.key], info.list or info.key
 	local children = {}
 
 	for i, step in ipairs(list) do
-		children[i] = self:step_node(piece, info.key, step, parts)
+		children[i] = self:step_node(piece, info.key, step, parts, accepts)
 	end
 
 	return {
@@ -798,10 +808,10 @@ function META:list_node(piece, info, parts)
 		Parts = parts,
 		Children = children,
 		List = list,
-		ListKey = info.key,
+		ListKey = accepts,
 		IsList = true,
 		Add = function()
-			return self:get_step_menu(piece, info.key)
+			return self:get_step_menu(piece, info.key, accepts)
 		end,
 	}
 end
@@ -955,6 +965,87 @@ function META:garment_node(garment, layer)
 	)
 end
 
+local SKIN_PARTS = {["skin/body"] = true, ["skin/hands"] = true}
+
+function META:body_node(body)
+	local config = self.config
+	local children = {}
+
+	for i, info in ipairs(fields.BodyLists) do
+		body[info.key] = body[info.key] or {}
+		children[i] = self:list_node(body, info, SKIN_PARTS)
+	end
+
+	local name = self.document.body_name
+	local help = fields.Body.help
+	local others = self.document:GetOtherUsers()
+
+	if others[1] then
+		help = help .. "\n\nAlso the body of " .. table.concat(others, ", ") .. (
+				others[2] and
+				", which change" or
+				", which changes"
+			) .. " with it. Right click it in the list to give this outfit its own."
+	end
+
+	local function wear(hidden)
+		for _, garment in ipairs(config.layers) do
+			self.hidden[garment] = hidden
+		end
+
+		self:restructure("")
+	end
+
+	return {
+		Key = self:get_key(body),
+		Text = "Body, " .. prettify(name):lower(),
+		Icon = fields.Body.icon,
+		Info = setmetatable({help = help}, {__index = fields.Body}),
+		Data = body,
+		Parts = SKIN_PARTS,
+		Children = children,
+		Menu = function()
+			return {
+				{
+					Text = "Take off all clothes",
+					Icon = "eye_off",
+					Tooltip = "only in this view",
+					Disabled = not config.layers[1],
+					OnClick = function()
+						wear(true)
+					end,
+				},
+				{
+					Text = "Put them on again",
+					Icon = "eye",
+					Disabled = not config.layers[1],
+					OnClick = function()
+						wear(nil)
+					end,
+				},
+				{
+					Text = "Save as another body",
+					Icon = "edit",
+					Tooltip = "gives it a file of its own, so other outfits keep the one they have",
+					OnClick = function()
+						import("lua/name_prompt.lua"){
+							Title = "NAME OF THE BODY",
+							Text = name .. "_" .. self.name,
+							Validate = function(text)
+								return self.document:CheckBodyName(text)
+							end,
+							OnSubmit = function(text)
+								self.document:RenameBody(text)
+								self:restructure("name it " .. self.document.body_name, body)
+							end,
+						}
+					end,
+				},
+			}
+		end,
+	}
+end
+
 -- rows for a tree with one root, the outermost garment first. On top of what a tree takes, a row has
 -- Parts: the ids of the pieces it is about, IsOff(), Switch = {Icons, Tooltip, OnClick}, and Menu() and Add(), which give
 -- items for a menu
@@ -976,12 +1067,13 @@ function META:GetItems()
 				Info = fields.Skin,
 				Data = config.skin,
 				Defaults = {top = 1.5, cell = 0.0075, hand_cell = 0.0034},
-				Parts = {["skin/body"] = true, ["skin/hands"] = true},
+				Parts = SKIN_PARTS,
 			},
 			config.skin
 		)
 	end
 
+	children[#children + 1] = self:body_node(config.body)
 	return {
 		{
 			Key = "outfit",
@@ -1074,7 +1166,9 @@ end
 function META:Find(id, where)
 	local layer, index = id:match("^(%d+)/(%d+)$")
 
-	if not layer then return self:get_key(self.config.skin) end
+	if not layer then
+		return self:get_key(self.config.body) .. (where and "/" .. where or "")
+	end
 
 	local garment = self.config.layers[tonumber(layer)]
 	local piece = garment and garment.pieces[tonumber(index)]

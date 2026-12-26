@@ -6,6 +6,8 @@ local abs, sqrt, max, min = math.abs, math.sqrt, math.max, math.min
 -- through them, evened out over the surface so that it stretches instead of folding
 local skin = {}
 local J = shape.Joints
+-- of the body that is bound right now
+local torso_distance
 local FINGER_ROOT = 0.008
 
 local function smoothstep(from, to, x)
@@ -101,7 +103,7 @@ local function place_weights(add, x, y, z)
 		local d = min(segment(x, y, z, J.shoulder, J.elbow), segment(x, y, z, J.elbow, J.wrist)) - 0.05
 		arm = z > 0.3 and
 			1 or
-			smoothstep(-0.03, 0.05, shape.TorsoDistance(x, y, z) - d) * smoothstep(0.135, 0.225, z + (1.4855 - y) * 0.25)
+			smoothstep(-0.03, 0.05, torso_distance(x, y, z) - d) * smoothstep(0.135, 0.225, z + (1.4855 - y) * 0.25)
 	end
 
 	if arm > 0 then
@@ -179,8 +181,9 @@ end
 
 -- weights for the vertices of a mesh builder, which it also folds back to how the skeleton is bound: the fingers were
 -- spread. follow(place, add, x, y, z) can change which bones a place follows: place(add, x, y, z) is what the skin there
--- does. extra has the bones on top of those of the body. Returns what a polygon has as its Skin
-function skin.Bind(mesh, smoothing, follow, extra)
+-- does. extra has the bones on top of those of the body, shape_of is the body, see bodies.lua. Returns what a polygon has as its Skin
+function skin.Bind(mesh, smoothing, follow, extra, shape_of)
+	torso_distance = shape_of.TorsoDistance
 	local indices = body_skeleton.GetIndices(extra)
 	local bones = 0
 

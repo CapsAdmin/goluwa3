@@ -15,6 +15,7 @@ META.__index = META
 local ARROW, HANDLE_REACH, LINE_REACH = 30, 9, 8
 local LABEL_WIDTH, LABEL_HEIGHT = 90, 15
 local AXES = {{0.95, 0.35, 0.3}, {0.45, 0.85, 0.35}, {0.35, 0.6, 1}}
+local BONE, JOINT_REACH = {1, 0.55, 0.85}, 10
 local LINE, ACTIVE_LINE = {0.35, 0.85, 0.95}, {1, 0.85, 0.35}
 
 function guides.New(state)
@@ -94,20 +95,23 @@ function META:highlight(slot, key)
 	self.highlighted[slot] = control
 end
 
-function META:project(size)
-	local state = self.state
-	local camera = state.view:GetCamera()
+-- gives where a place on the model is in a panel of that size
+local function get_projection(camera, size)
 	local viewport = camera:GetViewport()
-	local eye = camera:GetPosition()
 	local scale_x, scale_y = size.x / viewport.w, size.y / viewport.h
 	local position = Vec3()
-
-	local function to_screen(x, y, z)
+	return function(x, y, z)
 		position.x, position.y, position.z = x, y, z
 		local spot = camera:WorldPositionToScreen(position, viewport.w, viewport.h, true)
 		return Vec2(spot.x * scale_x, spot.y * scale_y)
 	end
+end
 
+function META:project(size)
+	local state = self.state
+	local camera = state.view:GetCamera()
+	local eye = camera:GetPosition()
+	local to_screen = get_projection(camera, size)
 	local found = state.outline:GetGuides(state.node, eye.z >= 0 and 1 or -1)
 	local lines, handles = {}, {}
 
@@ -285,6 +289,50 @@ local function draw_label(text, x, y, bright)
 	font:DrawText(text, x + 1, y + 1)
 	render2d.SetColor(1, 1, 1, bright and 1 or 0.75)
 	font:DrawText(text, x, y)
+end
+
+-- bones are {name, parent, x, y, z} with the first parent at 0, seen through the model. The joint that the mouse is on
+-- says its name
+function META:DrawBones(panel, bones)
+	local to_screen = get_projection(self.state.view:GetCamera(), panel.transform:GetSize())
+	local spots = {}
+
+	for i, bone in ipairs(bones) do
+		spots[i] = to_screen(bone[3], bone[4], bone[5])
+	end
+
+	for i, bone in ipairs(bones) do
+		local parent = spots[bone[2] + 1]
+
+		if parent then draw_line(parent, spots[i], 2, BONE, 0.9) end
+	end
+
+	local pointed
+
+	if not self.drag and MouseInput.GetHoveredObject() == panel then
+		local mouse = panel.transform:GlobalToLocal(panel:GetPointer():GetPosition())
+		local best = JOINT_REACH
+
+		for i, spot in ipairs(spots) do
+			local distance = (spot - mouse):GetLength()
+
+			if distance < best then best, pointed = distance, i end
+		end
+	end
+
+	render2d.SetTexture(nil)
+
+	for i, spot in ipairs(spots) do
+		local size = i == pointed and 8 or 5
+		render2d.SetColor(0, 0, 0, 0.7)
+		render2d.DrawRect(spot.x - size / 2 - 1, spot.y - size / 2 - 1, size + 2, size + 2)
+		render2d.SetColor(1, 1, 1, 1)
+		render2d.DrawRect(spot.x - size / 2, spot.y - size / 2, size, size)
+	end
+
+	if pointed then
+		draw_label(bones[pointed][1], spots[pointed].x + 10, spots[pointed].y + 6, true)
+	end
 end
 
 function META:Draw(panel)

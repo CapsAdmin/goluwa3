@@ -37,14 +37,14 @@ function body_mesh.Sides(min, max)
 	return {{min, max}, {{min[1], min[2], -max[3]}, {max[1], max[2], -min[3]}}}
 end
 
--- options: material, cell (how fine it is), field (the body if there is none), edge (how far a place is inside of the
+-- options: material, cell (how fine it is), field (the distance), edge (how far a place is inside of the
 -- piece, for one with an open end), deep, bounds (boxes), smoothing (of the weights), tile (meters of a texture),
 -- chart and uv (how the texture lies, see iso_surface), follow (see skin.Bind), seam (how far a place is from a line
 -- the corners should lie on), keep and skip (what can be seen, a piece can end up empty), rim
 -- and uncut (see iso_surface)
 function body_mesh.Piece(options)
 	local mesh = MeshBuilder.New()
-	local source = options.field or shape.Distance
+	local source = options.field
 	local field, edge, cell = source, options.edge, options.cell
 	local inside, visible = edge, options.keep
 
@@ -143,9 +143,9 @@ local function merge(entries)
 	return out
 end
 
--- get_pieces(detail) makes the pieces of a level, extra has bones on top of those of the body. merged is one mesh for
+-- get_pieces(detail) makes the pieces of a level, shape_of is the body (bodies.lua), extra has bones on top of those of the body. merged is one mesh for
 -- each material instead of for each piece
-function body_mesh.Finish(get_pieces, detail, get_material, name, extra, merged)
+function body_mesh.Finish(get_pieces, detail, get_material, name, shape_of, extra, merged)
 	local parts = {skeleton = body_skeleton.New(extra)}
 
 	for level, info in ipairs(LEVELS) do
@@ -154,7 +154,7 @@ function body_mesh.Finish(get_pieces, detail, get_material, name, extra, merged)
 		for _, entry in ipairs(get_pieces(detail * info.detail)) do
 			if not entry.mesh:IsEmpty() then
 				-- the corners are further apart, so the same evening out needs fewer steps
-				entry.skin = skin.Bind(entry.mesh, math.ceil(entry.smoothing * info.detail), entry.follow, extra)
+				entry.skin = skin.Bind(entry.mesh, math.ceil(entry.smoothing * info.detail), entry.follow, extra, shape_of)
 				entries[#entries + 1] = entry
 			end
 		end
@@ -175,8 +175,9 @@ function body_mesh.Finish(get_pieces, detail, get_material, name, extra, merged)
 end
 
 -- the hands, from where on the forearm: how far a place is past that
-function body_mesh.Hands(material, cell, from)
+function body_mesh.Hands(material, cell, from, shape_of)
 	return body_mesh.Piece{
+		field = shape_of.Distance,
 		material = material,
 		cell = cell,
 		edge = function(x, y, z)

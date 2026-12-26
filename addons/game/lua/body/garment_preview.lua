@@ -1,6 +1,7 @@
 local system = import("goluwa/system.lua")
 local garments = import("lua/body/garments.lua")
 local skin = import("lua/body/skin.lua")
+local body_skeleton = import("lua/body/skeleton.lua")
 local shape = import("lua/body/shape.lua")
 -- builds an outfit piece by piece while its data is edited. Only pieces with something changed in what they depend on
 -- are made again: first a coarse one of the garment that was edited, then of what lies over and under it, then the
@@ -35,7 +36,7 @@ end
 
 -- takes over what is in Config now. Data that makes no sense is an error, and leaves all as it was
 function META:Update()
-	local plan, extra = garments.Plan(self.get_outfit(self.Config))
+	local plan, extra, shape_of = garments.Plan(self.get_outfit(self.Config))
 	local before = {}
 
 	for _, piece in ipairs(self.plan) do
@@ -70,6 +71,7 @@ function META:Update()
 	end
 
 	self.plan, self.extra, self.todo, self.at = plan, extra, todo, 1
+	self.shape_of = shape_of
 	self.remade, self.seconds, self.first = {}, 0, nil
 	self.changed = true
 	self.updated = system.GetTime()
@@ -94,7 +96,7 @@ local function make(self, job)
 
 	if not entry.mesh:IsEmpty() then
 		local smoothing = math.ceil(entry.smoothing * job.level)
-		local bound = skin.Bind(entry.mesh, smoothing, entry.follow, self.extra)
+		local bound = skin.Bind(entry.mesh, smoothing, entry.follow, self.extra, self.shape_of)
 		made.mesh = entry.mesh:Build{static = true, name = self.name}
 		made.mesh.Skin = bound
 	end
@@ -198,6 +200,25 @@ function META:Find(id, position)
 			return self.Outline:Find(id, piece.where and piece.where(x, y, z))
 		end
 	end
+end
+
+-- the bones that the model is bound to, without those that only hold things
+function META:GetBones()
+	if not self.bones or self.bones.extra ~= self.extra then
+		self.bones = {extra = self.extra}
+		local places = {}
+
+		for i, bone in ipairs(body_skeleton.GetModelBones(self.extra)) do
+			local name = bone[1]:gsub("^ValveBiped%.Bip01_", "")
+
+			if not name:find("^ValveBiped") then
+				places[i] = #self.bones
+				self.bones[#self.bones + 1] = {name, places[bone[2] + 1] or -1, bone[3], bone[4], bone[5]}
+			end
+		end
+	end
+
+	return self.bones
 end
 
 function META:GetStatus()

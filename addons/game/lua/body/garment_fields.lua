@@ -1,6 +1,6 @@
 -- what the numbers of garments are called and mean, for the editor. The data is in meters, shown are centimeters.
 -- A field is {key, label, help} and
--- unit: "cm" if not given, "plain" for a number without one, or "bool", "text", "material", "limb", "part", "weave"
+-- unit: "cm" if not given, "plain" for a number without one, or "bool", "text", "material", "limb", "part", "weave", "finger"
 -- parts: a list of numbers as one row for each with these labels, names: as one row with several boxes
 -- columns: a list of such lists, as a table. min: the smallest it can be, in what is shown
 local fields = {}
@@ -52,6 +52,7 @@ end
 
 -- everything can have one
 fields.Note = field("note", "Note", "for whoever edits this, it does nothing", {unit = "text"})
+fields.Name = field("name", "Name", "what it is called in the list", {unit = "text"})
 -- by what is selected: name, icon, help and fields
 fields.Skin = {
 	name = "Skin",
@@ -62,6 +63,72 @@ fields.Skin = {
 		field("top", "Ends at height", "the head has a neck of its own above this"),
 		CELL,
 		field("hand_cell", "Mesh size of the hands", "", {min = 0.1}),
+	},
+}
+fields.Body = {
+	name = "Body",
+	icon = "user",
+	help = "The shape of the body itself. Clothes are fitted over it, take them off with the eye to see it. Its joints are those of the skeleton and stay where they are.",
+	fields = {},
+	groups = {
+		{
+			key = "joins",
+			name = "How softly its parts melt together",
+			open = true,
+			fields = {
+				field("neck", "Neck and trunk", "", {min = 0.1}),
+				field("head", "Head and neck", "", {min = 0.1}),
+				field("arm", "Arms and trunk", "", {min = 0.1}),
+				field("hand", "Hands and arms", "", {min = 0.1}),
+				field("leg", "Legs and trunk", "", {min = 0.1}),
+				field("foot", "Feet and legs", "", {min = 0.1}),
+			},
+		},
+	},
+}
+-- the lists of a body. list is what a step says it can be in
+fields.BodyLists = {
+	{
+		key = "head",
+		list = "body_head",
+		name = "Head",
+		help = "The skull and the face, the same on both sides.",
+	},
+	{
+		key = "neck",
+		list = "body_neck",
+		name = "Neck",
+		help = "Between the trunk and the head.",
+	},
+	{
+		key = "trunk",
+		list = "body_trunk",
+		name = "Trunk",
+		help = "The chest, the back, the belly and the hips.",
+	},
+	{
+		key = "arm",
+		list = "body_arm",
+		name = "Arms",
+		help = "From the shoulder to the wrist, the same on both sides.",
+	},
+	{
+		key = "hand",
+		list = "body_hand",
+		name = "Hands",
+		help = "The palm and the fingers, the same on both sides.",
+	},
+	{
+		key = "leg",
+		list = "body_leg",
+		name = "Legs",
+		help = "From the hip to the ankle, the same on both sides.",
+	},
+	{
+		key = "foot",
+		list = "body_foot",
+		name = "Feet",
+		help = "Below the ankle, the same on both sides.",
 	},
 }
 fields.Garment = {
@@ -277,7 +344,28 @@ fields.Rod = {
 }
 local BODY = {trunk = true, arm = true, leg = true}
 local ANY = {trunk = true, arm = true, leg = true, foot = true, steps = true}
-local SOLID = {trunk = true, arm = true, leg = true, foot = true}
+local SOLID = {
+	trunk = true,
+	arm = true,
+	leg = true,
+	foot = true,
+	body_trunk = true,
+	body_neck = true,
+	body_arm = true,
+	body_hand = true,
+	body_leg = true,
+	body_foot = true,
+	body_head = true,
+}
+local BODY_ANY = {
+	body_trunk = true,
+	body_neck = true,
+	body_arm = true,
+	body_hand = true,
+	body_leg = true,
+	body_foot = true,
+	body_head = true,
+}
 local WHOLE = {steps = true}
 -- lists: which ones it can be in, new: what one starts with, by list if there is one of that name
 fields.Steps = {
@@ -305,7 +393,7 @@ fields.Steps = {
 		name = "Shaped tube",
 		icon = "layers",
 		help = "A tube around the trunk, given by its outline at several heights.",
-		lists = {trunk = true},
+		lists = {trunk = true, body_trunk = true},
 		new = {
 			stations = {
 				{0.9, 0, 0.18, 0.13, 0.13, 2.3},
@@ -339,7 +427,7 @@ fields.Steps = {
 		name = "Shaped sleeve",
 		icon = "layers",
 		help = "A tube around a limb, given by its size at several places down it.",
-		lists = {arm = true, leg = true},
+		lists = {arm = true, leg = true, body_arm = true, body_leg = true},
 		new = {
 			arm = {
 				limb = "upper_arm",
@@ -385,6 +473,24 @@ fields.Steps = {
 				radius = {0.05, 0.05},
 				blend = 0.03,
 			},
+			body_neck = {
+				from = {0, 1.55, 0.02},
+				to = {-0.01, 1.62, 0.03},
+				radius = {0.02, 0.02},
+				blend = 0.02,
+			},
+			body_hand = {
+				from = {-0.06, 1.02, 0.59},
+				to = {-0.06, 0.98, 0.62},
+				radius = {0.015, 0.015},
+				blend = 0.01,
+			},
+			body_head = {
+				from = {0.08, 1.7, 0.02},
+				to = {0.07, 1.7, 0.04},
+				radius = {0.01, 0.01},
+				blend = 0.01,
+			},
 			leg = {from = {0, 0.8, 0.1}, to = {0, 0.6, 0.1}, radius = {0.09, 0.08}, blend = 0.03},
 			foot = {
 				from = {0, 0.05, 0.11},
@@ -419,6 +525,9 @@ fields.Steps = {
 		new = {
 			trunk = {at = {0.08, 1.2, 0.05}, size = {0.04, 0.05, 0.05}, blend = 0.03},
 			arm = {at = {-0.03, 1.4, 0.29}, size = {0.06, 0.06, 0.06}, blend = 0.03},
+			body_neck = {at = {0.01, 1.58, 0}, size = {0.02, 0.02, 0.02}, blend = 0.02},
+			body_hand = {at = {-0.07, 0.99, 0.61}, size = {0.015, 0.02, 0.02}, blend = 0.01},
+			body_head = {at = {0.08, 1.68, 0.03}, size = {0.012, 0.012, 0.012}, blend = 0.01},
 			leg = {at = {0.02, 0.5, 0.1}, size = {0.08, 0.08, 0.08}, blend = 0.03},
 			foot = {at = {0.05, 0.05, 0.11}, size = {0.05, 0.04, 0.04}, blend = 0.03},
 		},
@@ -426,6 +535,158 @@ fields.Steps = {
 			field("at", "Middle", "forward, height and side", SPOT),
 			field("size", "Size", "forward, up and to the side", {names = SPOT.names, min = 0.1}),
 			BLEND,
+		},
+	},
+	muscle = {
+		name = "Muscle",
+		icon = "sphere",
+		help = "A stretched ball along a limb.",
+		lists = {body_arm = true, body_leg = true},
+		new = {
+			body_arm = {limb = "upper_arm", at = {0.15, 0.02, 0}, size = {0.08, 0.035, 0.035}},
+			body_leg = {limb = "thigh", at = {0.2, 0.03, 0}, size = {0.1, 0.06, 0.06}},
+		},
+		fields = {
+			LIMB,
+			field(
+				"at",
+				"Middle",
+				"down the limb, forward and outward",
+				{names = {"down", "forward", "outward"}}
+			),
+			field(
+				"size",
+				"Size",
+				"along the limb, forward and outward",
+				{names = {"along", "forward", "outward"}, min = 0.1}
+			),
+			BLEND,
+		},
+	},
+	hollow = {
+		name = "Hollow",
+		icon = "minus",
+		help = "A stretched ball that is taken away from the shape.",
+		lists = BODY_ANY,
+		new = {
+			body_trunk = {at = {0.12, 1.2, 0.05}, size = {0.03, 0.03, 0.03}, blend = 0.02},
+			body_neck = {at = {0.04, 1.58, 0}, size = {0.02, 0.02, 0.02}, blend = 0.02},
+			body_arm = {at = {0, 1.38, 0.31}, size = {0.02, 0.02, 0.02}, blend = 0.02},
+			body_hand = {at = {-0.09, 1, 0.61}, size = {0.01, 0.01, 0.01}, blend = 0.01},
+			body_leg = {at = {0.09, 0.7, 0.1}, size = {0.03, 0.03, 0.03}, blend = 0.02},
+			body_foot = {at = {0, 0.02, 0.07}, size = {0.04, 0.015, 0.02}, blend = 0.02},
+			body_head = {at = {0.09, 1.7, 0.05}, size = {0.01, 0.01, 0.01}, blend = 0.01},
+		},
+		fields = {
+			field("at", "Middle", "forward, height and side", SPOT),
+			field("size", "Size", "forward, up and to the side", {names = SPOT.names, min = 0.1}),
+			BLEND,
+		},
+	},
+	furrow = {
+		name = "Furrow",
+		icon = "minus",
+		help = "Down the middle of the front or the back.",
+		lists = {body_trunk = true, body_neck = true, body_head = true},
+		new = {
+			body_neck = {y = 1.6, reach = 0.05},
+			body_head = {y = 1.63, reach = 0.02, width = 0.004, amount = 0.001},
+			body_trunk = {y = 1.2, reach = 0.1},
+		},
+		fields = {
+			field("behind", "At the back", "", {unit = "bool"}),
+			field("y", "Height", "of its middle"),
+			field("reach", "Reach", "how far up and down from there", {min = 0.1}),
+			field("width", "Width", "", {min = 0.05}),
+			field("amount", "Depth", "less than 0 is a ridge"),
+		},
+	},
+	dent = {
+		name = "Dent",
+		icon = "minus",
+		help = "A small round one in the middle of the front.",
+		lists = {body_trunk = true, body_neck = true, body_head = true},
+		new = {
+			body_trunk = {y = 1.2},
+			body_neck = {y = 1.55},
+			body_head = {y = 1.625, radius = 0.004, amount = 0.001},
+		},
+		fields = {
+			field("y", "Height", ""),
+			field("radius", "Radius", "", {min = 0.05}),
+			field("amount", "Depth", "less than 0 is a bump"),
+		},
+	},
+	line = {
+		name = "Line across",
+		icon = "minus",
+		help = "A thin one across the front, like that between the lips.",
+		lists = {body_head = true},
+		fields = {
+			field("y", "Height", ""),
+			field("x", "Only in front of", "how far forward it starts"),
+			field("width", "Width", "", {min = 0.02}),
+			field("length", "Length", "how far to the side", {min = 0.1}),
+			field("amount", "Depth", ""),
+		},
+	},
+	ear = {
+		name = "Ear",
+		icon = "component",
+		help = "",
+		lists = {body_head = true},
+		fields = {
+			field("at", "Middle", "forward, height and side", SPOT),
+			field("size", "Size", "forward, up and to the side", {names = SPOT.names, min = 0.1}),
+			field(
+				"inner",
+				"Size of the hollow",
+				"forward, up and to the side",
+				{names = SPOT.names, min = 0.1}
+			),
+			BLEND,
+		},
+	},
+	finger = {
+		name = "Finger",
+		icon = "scale",
+		help = "One finger with its bone in the palm. Its joints are those of the skeleton.",
+		lists = {body_hand = true},
+		new = {finger = "index"},
+		fields = {
+			field("finger", "Which one", "", {unit = "finger"}),
+			field("radius", "Radius", "", {min = 0.2}),
+			field("tip", "Length of the tip", "from the last joint", {min = 0.1}),
+			field("palm", "Radius at the wrist", "of its bone in the palm", {min = 0.2}),
+		},
+	},
+	toes = {
+		name = "Toes",
+		icon = "scale",
+		help = "A rod for each toe.",
+		lists = {body_foot = true},
+		new = {rods = {{0.09, 0.016, 0.11, 0.14, 0.012, 0.11, 0.011, 0.009}}},
+		fields = {
+			field("softness", "Softness between them", "", {min = 0}),
+			BLEND,
+			field(
+				"rods",
+				"Toes",
+				"from where to where: forward, height and side, then the radius at the start and the end",
+				{
+					columns = {
+						{"Fwd"},
+						{"Up"},
+						{"Side"},
+						{"To fwd"},
+						{"Up"},
+						{"Side"},
+						{"Radius", min = 0.1},
+						{"End", min = 0.1},
+					},
+					least = 1,
+				}
+			),
 		},
 	},
 	padding = {
@@ -552,8 +813,8 @@ fields.Steps = {
 		name = "Flat bottom",
 		icon = "minus",
 		help = "Nothing of what is before it goes below this height.",
-		lists = {foot = true},
-		fields = {field("y", "Height", "")},
+		lists = {foot = true, body_foot = true},
+		fields = {field("y", "Height", ""), BLEND},
 	},
 	toe_cap = {
 		name = "Toe cap",
@@ -669,6 +930,7 @@ fields.Steps = {
 		},
 	},
 }
+fields.Fingers = {"index", "middle", "ring", "little", "thumb"}
 fields.Limbs = {"upper_arm", "lower_arm", "thigh", "shin"}
 fields.Parts = {"trunk", "neck", "arm", "leg"}
 fields.Weaves = {"panels", "ribs"}

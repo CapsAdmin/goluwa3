@@ -2,7 +2,7 @@ local iso = import("goluwa/render3d/model/iso_surface.lua")
 local shape = import("lua/body/shape.lua")
 local lua_program = import("goluwa/render/lua_program.lua")
 local abs, sqrt, min, max, exp = math.abs, math.sqrt, math.min, math.max, math.exp
-local union, cone, ellipsoid = iso.SmoothUnion, iso.Cone, iso.Ellipsoid
+local union, cut, cone, ellipsoid = iso.SmoothUnion, iso.SmoothCut, iso.Cone, iso.Ellipsoid
 -- what the steps of a garment can be. Data names a kind and has its numbers, the kind is what they do. All is in the
 -- meters of shape.lua, and both sides are the same: side is how far a place is from the middle, z tells left from right
 local steps = {}
@@ -14,7 +14,7 @@ steps.Kinds = kinds
 -- "shape": (d, x, y, side, z) returns the distance with the step added. What lies on the cloth lies on this
 -- "detail": the same, but what lies on the cloth does not notice
 -- "cut": (x, y, side, z) returns how far a place is past the edge that it cuts, less than 0 where there is cloth
--- a step with off = true is left out, and what has a note says something about itself to whoever edits it
+-- a step with off = true is left out, a name is what it is called in the editor, and a note says something to whoever edits it
 -- context has Worn (the parts of what is under the garment) and Outline (of the piece)
 local function add(kind, stage, defaults, build)
 	kinds[kind] = {stage = stage, defaults = defaults, build = build}
@@ -302,10 +302,183 @@ add(
 add(
 	"floor",
 	"shape",
-	{y = 0.012},
+	{y = 0.012, blend = 0},
 	function(step)
+		local height, k = step.y, step.blend
 		return function(d, x, y)
-			return max(d, step.y - y)
+			if k > 0 then return cut(d, y - height, k) end
+
+			return max(d, height - y)
+		end
+	end
+)
+
+-- shapes of a body
+-- a ball along a limb: at and size are {down, forward, outward}
+add(
+	"muscle",
+	"shape",
+	{limb = false, at = false, size = false, blend = 0.025},
+	function(step)
+		local axes, at, size, k = get_limb(step.limb)[1].Local, step.at, step.size, step.blend
+		return function(d, x, y, side)
+			local s, u, v = axes(x, y, side)
+			return blend(d, ellipsoid(s - at[1], u - at[2], v - at[3], size[1], size[2], size[3]), k)
+		end
+	end
+)
+
+-- a ball that is taken away
+add(
+	"hollow",
+	"shape",
+	{at = false, size = false, blend = 0.01},
+	function(step)
+		local at, size, k = step.at, step.size, step.blend
+		return function(d, x, y, side)
+			return cut(d, ellipsoid(x - at[1], y - at[2], side - at[3], size[1], size[2], size[3]), k)
+		end
+	end
+)
+
+-- down the middle, in front or behind, fading out as far as reach from the height
+add(
+	"furrow",
+	"shape",
+	{behind = {}, y = 1.2, reach = 0.1, width = 0.014, amount = 0.003},
+	function(step)
+		local behind, at, reach, width, amount = step.behind == true, step.y, step.reach, step.width, step.amount
+		return function(d, x, y, side)
+			if behind ~= (x < -0.02) then return d end
+
+			local near = 1 - ((y - at) / reach) ^ 2
+
+			if near <= 0 then return d end
+
+			return d + amount * exp(-(side / width) ^ 2) * (near * near)
+		end
+	end
+)
+
+-- a round one in front
+add(
+	"dent",
+	"shape",
+	{y = 1.105, radius = 0.0077, amount = 0.006},
+	function(step)
+		local at, size, amount = step.y, step.radius * step.radius, step.amount
+		return function(d, x, y, side)
+			if x < -0.02 then return d end
+
+			return d + amount * exp(-(side * side + (y - at) ^ 2) / size)
+		end
+	end
+)
+
+-- across the front, further forward than x
+add(
+	"line",
+	"shape",
+	{y = 1.6447, x = 0.07, width = 0.0018, length = 0.02, amount = 0.0025},
+	function(step)
+		local at, from, width, length, amount = step.y, step.x, step.width, step.length, step.amount
+		return function(d, x, y, side)
+			if x <= from then return d end
+
+			return d + amount * exp(-((y - at) / width) ^ 2) * exp(-(side / length) ^ 2)
+		end
+	end
+)
+
+-- leaning back and out, hollow by a ball of the size inner
+add(
+	"ear",
+	"shape",
+	{
+		at = {-0.012, 1.702, 0.081},
+		size = {0.018, 0.031, 0.0065},
+		inner = {0.01, 0.019, 0.007},
+		blend = 0.008,
+	},
+	function(step)
+		local at, size, inner, k = step.at, step.size, step.inner, step.blend
+		return function(d, x, y, side)
+			local ex, ey = x - at[1], y - at[2]
+			ex, ey = ex * 0.97 + ey * 0.24, ey * 0.97 - ex * 0.24
+			local ear = ellipsoid(ex, ey, side - at[3] + ex * 0.35, size[1], size[2], size[3])
+			ear = cut(
+				ear,
+				ellipsoid(ex - 0.003, ey - 0.002, side - (at[3] + 0.009), inner[1], inner[2], inner[3]),
+				0.006
+			)
+			return blend(d, ear, k)
+		end
+	end
+)
+
+-- rods of {forward, height, side, forward, height, side, radius, radius}, softness is between them
+add(
+	"toes",
+	"shape",
+	{rods = false, softness = 0.004, blend = 0.012},
+	function(step)
+		local rods, softness, k = step.rods, step.softness, step.blend
+		return function(d, x, y, side)
+			local toes = 1
+
+			for i = 1, #rods do
+				local t = rods[i]
+				toes = blend(
+					toes,
+					cone(x, y, side, t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8]),
+					softness
+				)
+			end
+
+			return blend(d, toes, k)
+		end
+	end
+)
+
+local FINGERS = {index = 1, middle = 2, ring = 3, little = 4, thumb = 5}
+steps.Fingers = FINGERS
+
+-- one finger with its bone in the palm. Its joints are those of the skeleton, tip is how far it goes on after the last
+-- and palm how thick it is at the wrist
+add(
+	"finger",
+	"shape",
+	{finger = false, radius = 0.0092, tip = 0.023, palm = 0.0155},
+	function(step)
+		local index = assert(FINGERS[step.finger], "unknown finger " .. tostring(step.finger))
+		local w, r, palm = shape.Joints.wrist, step.radius, step.palm
+		local j = shape.GetFingerJoints(shape.Fingers[index], step.tip)
+		local a, b, c, e = j[1], j[2], j[3], j[4]
+
+		if index == 5 then
+			local px, py, pz = w[1] + 0.012, w[2] - 0.008, w[3] + 0.004
+			return function(d, x, y, side)
+				d = union(d, cone(x, y, side, px, py, pz, a[1], a[2], a[3], palm, 0.0165), 0.02)
+				d = union(d, cone(x, y, side, a[1], a[2], a[3], b[1], b[2], b[3], 0.0165, r), 0.018)
+				d = union(d, cone(x, y, side, b[1], b[2], b[3], c[1], c[2], c[3], r, r * 0.95), 0.004)
+				return union(
+					d,
+					cone(x, y, side, c[1], c[2], c[3], e[1], e[2], e[3], r * 0.95, r * 0.74),
+					0.004
+				)
+			end
+		end
+
+		-- the bones of the palm lie over the middle of it
+		local px, py, pz = w[1] + (a[1] - w[1]) * 0.25,
+		w[2] + (a[2] - w[2]) * 0.12,
+		w[3] + (a[3] - w[3]) * 0.12
+		return function(d, x, y, side)
+			d = union(d, cone(x, y, side, px, py, pz, a[1], a[2], a[3], palm, r + 0.0025), 0.014)
+			local f = cone(x, y, side, a[1], a[2], a[3], b[1], b[2], b[3], r + 0.0008, r)
+			f = union(f, cone(x, y, side, b[1], b[2], b[3], c[1], c[2], c[3], r, r * 0.9), 0.003)
+			f = union(f, cone(x, y, side, c[1], c[2], c[3], e[1], e[2], e[3], r * 0.9, r * 0.74), 0.003)
+			return union(d, f, 0.006)
 		end
 	end
 )
@@ -488,6 +661,9 @@ function steps.Unroll(functions, arguments, first, line, last)
 	)(unpack(functions))
 end
 
+-- what every table may have
+local ANYWHERE = {kind = true, off = true, note = true, name = true}
+
 -- fills in what a table does not say, and refuses what nothing would read
 function steps.Resolve(name, data, defaults)
 	local out = {}
@@ -497,7 +673,7 @@ function steps.Resolve(name, data, defaults)
 	end
 
 	for key, value in pairs(data) do
-		if key ~= "kind" and key ~= "off" and key ~= "note" and defaults[key] == nil then
+		if not ANYWHERE[key] and defaults[key] == nil then
 			error(("unknown key %s of %s"):format(tostring(key), name), 0)
 		end
 

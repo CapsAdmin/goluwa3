@@ -456,6 +456,7 @@ end
 -- It can have an Outline, which is then shown as a tree with the settings of what is selected instead of all of Config:
 -- {GetItems(), GetSettings(node), CanDrop(drop), Drop(drop), OnChange, OnRestructure(select)}, see the garment_outline.lua
 -- of the game, and Find(part id, position) gives the key of the row for a place on the model.
+-- GetBones() gives {{name, parent, x, y, z}, ...} if there is a skeleton to show, the first parent is 0.
 -- With a Document next to the Outline it can be undone and saved: {History, Commit(), Release(), Step(redo), Save(),
 -- SaveAs(name), Revert(), Refresh(), GetChanged(), CheckOutfitName(name), OnRestore}, see its garment_document.lua. Such a
 -- preview is kept while the engine runs, so closing the window or looking at another one loses nothing
@@ -902,7 +903,15 @@ local ProceduralEditor = react.Component(function(props)
 			render2d.PopColorUV()
 			render2d.PopTexture()
 			state.settings_editor = editor.current
+			-- what is outside of the picture is not drawn over the rest of the window
+			render2d.PushClipRect(0, 0, size.x, size.y)
+
+			if state.bones_shown and state.fitted and state.preview and state.preview.GetBones then
+				state.guides:DrawBones(self.Owner, state.preview:GetBones())
+			end
+
 			state.guides:Draw(self.Owner)
+			render2d.PopClip()
 		end,
 		{}
 	)
@@ -1062,6 +1071,17 @@ local ProceduralEditor = react.Component(function(props)
 				Mode = "outline",
 				OnClick = function()
 					if state.node then zoom_to(state, state.node.Parts) end
+				end,
+			} or
+			nil,
+			state.preview and
+			state.preview.GetBones and
+			Checkbox{
+				Text = "Skeleton",
+				Value = state.bones_shown == true,
+				Tooltip = "show the bones through the model. Point at a joint for its name",
+				OnChange = function(value)
+					state.bones_shown = value
 				end,
 			} or
 			nil,

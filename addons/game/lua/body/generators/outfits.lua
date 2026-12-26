@@ -4,9 +4,13 @@ local files = import("lua/body/garment_files.lua")
 
 -- a generator for every file in lua/body/outfits: models/body/clothes/<outfit>.lua
 local function add(name)
-	local sources = {files.Outfits:GetPath(name)}
+	local data = files.Outfits:Read(name)
+	local sources = {
+		files.Outfits:GetPath(name),
+		files.Bodies:GetPath(data.body or files.DefaultBody),
+	}
 
-	for _, garment in ipairs(files.Outfits:Read(name).layers) do
+	for _, garment in ipairs(data.layers) do
 		sources[#sources + 1] = files.Garments:GetPath(garment)
 	end
 
@@ -24,16 +28,27 @@ local function add(name)
 					layers[i] = files.Garments:Read(garment)
 				end
 
-				return garments.Build({skin = data.skin, layers = layers}, config.detail, body.GetMaterial, name)
+				return garments.Build(
+					{
+						body = files.Bodies:Read(data.body or files.DefaultBody),
+						skin = data.skin,
+						layers = layers,
+					},
+					config.detail,
+					body.GetMaterial,
+					name
+				)
 			end,
 			preview = function()
-				return import("lua/body/garment_editor.lua")(name, function(names)
+				return import("lua/body/garment_editor.lua")(name, function(names, bodies)
 					for _, changed in ipairs(names) do
 						add(changed)
 						body.RegisterModel(body.GetGeneratorPath(changed), changed, {})
 						body.RegisterModel(body.GetModelPath("clothes", changed), changed, {})
 						body.Refresh(changed)
 					end
+
+					if bodies[files.DefaultBody] then body.Refresh("human") end
 				end)
 			end,
 		}
