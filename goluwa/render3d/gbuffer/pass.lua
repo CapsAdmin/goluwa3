@@ -280,7 +280,7 @@ struct PrismInstanceData_t { float4x4 worlds[]; }; typealias PrismInstanceData =
 	return pass
 end
 
-local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visibility_ids)
+local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visibility_ids, layered_program)
 	return [[
 		struct SSDMData {
 			float2 uv;
@@ -886,6 +886,14 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 			surface.geometric_N = tbn[2];
 			prepare_terrain_layers(displacement.uv, displacement.texture_pos);
 			init_surface_features(surface, displacement.uv);
+			]] .. (
+			layered_program and
+			[[
+			surface.clearcoat *= surface_program_eval(displacement.uv).clearcoat;
+			surface.subsurface *= surface_program_eval(displacement.uv).subsurface;
+			]] or
+			""
+		) .. [[
 			surface.alpha = alpha;
 			surface.albedo = get_albedo_world(displacement.uv, displacement.world_pos);
 
@@ -1054,7 +1062,7 @@ do
 				-- only its own code is compiled
 				if scene_draw.IsProgramVariant(variant) then
 					return build_multi_draw_pass(
-						build_ssdm_fragment_shader(false, true, false, false),
+						build_ssdm_fragment_shader(false, true, false, false, scene_draw.GetVariantProgram(variant).layered),
 						scene_draw.GetVariantBits(variant),
 						false,
 						nil,

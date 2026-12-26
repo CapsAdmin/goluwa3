@@ -33,6 +33,9 @@ static const float EYE_IRIS_DEPTH = 0.15;
 static const float EYE_PUPIL_DEPTH = 0.16;
 static const float EYE_FIBER_HEIGHT = 0.04;
 // the radius of the iris in an iris texture, short of the rim painted around some, and of the pupil within the iris
+// what is reflected is mostly the lids, the lashes and the face, which the reflection of the scene does not know of. The
+// sun is so bright that its highlight stays white
+static const float EYE_REFLECTION = 0.55;
 static const float EYE_TEXTURE_IRIS = 0.375;
 static const float EYE_TEXTURE_PUPIL = 0.36;
 
@@ -179,7 +182,7 @@ void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 	// the lids leave an opening about this wide and high, and shade what is near them, most below the upper one
 	float2 opening = place / float2(1.02, place.y > 0.0 ? 0.44 : 0.62);
 	float shade = smoothstep(0.45, 1.1, length(opening));
-	r.albedo *= lerp(float3(1.0), float3(0.38, 0.27, 0.25), shade * lerp(1.0, 0.75, inside));
+	r.albedo *= lerp(float3(1.0), float3(0.3, 0.2, 0.18), shade * lerp(1.0, 0.75, inside));
 
 	// the iris is a shallow bowl, so light from one side falls on the other. The white is soft inside, which its light
 	// shows by reaching around it
@@ -195,6 +198,13 @@ void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 	float scale = max(1.0 - k * k, 1e-3);
 	r.normal = float3((along.x - k * along.y) / scale, dot(wanted, bitangent) / scale, (along.y - k * along.x) / scale);
 	r.roughness = lerp(0.5, 0.6, inside);
+	r.subsurface = 1.0 - inside;
+
+	// the lids and the lashes hide what is seen in the mirror a bit further along the way of the reflection
+	float3 mirror = reflect(-view, local_normal);
+	float2 ahead = place + mirror.xy * (mirror.y > 0.0 ? 0.3 : 0.2);
+	float hidden = smoothstep(0.7, 1.25, length(ahead / float2(1.02, ahead.y > 0.0 ? 0.44 : 0.62)));
+	r.clearcoat = EYE_REFLECTION * (1.0 - 0.7 * hidden);
 }
 ]]
 
@@ -203,6 +213,7 @@ void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 -- eye as its tangent and its uv the place on it seen from the front, 0.5 around the middle
 function eye.Apply(material, config)
 	local surface_programs = import("goluwa/render3d/material/surface_programs.lua")
+	local Color = import("goluwa/structs/color.lua")
 	PROGRAM = PROGRAM or surface_programs.Register("eye", SOURCE, "eye", true)
 	local buffer, low, high = surface_programs.CreateParams{{config.iris_size, config.pupil or 0.33, config.seed or 1, 0}}
 	material.eye_params = buffer
@@ -215,6 +226,10 @@ function eye.Apply(material, config)
 	-- below the cornea there is hardly a surface to reflect
 	material:SetSpecularMultiplier(0.3)
 	material:SetClearcoatRoughness(0.12)
+	-- the white lets light through, which softens the shadows on it
+	material:SetSubsurface(1)
+	material:SetSubsurfaceRadius(config.subsurface_radius or 0.5)
+	material:SetSubsurfaceColor(Color(1, 0.6, 0.45, 1))
 end
 
 -- for what stands in for the iris where the program is not used: with it nothing is drawn
