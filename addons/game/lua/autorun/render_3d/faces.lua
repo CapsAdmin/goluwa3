@@ -4,7 +4,7 @@ local movesets = import("lua/movesets.lua")
 local CharacterPose = import("lua/components/character_pose.lua")
 local victim_faces = {}
 
-event.AddListener("Update", "faces", function()
+event.AddListener("Update", "faces", function(dt)
 	table.clear(victim_faces)
 
 	for _, pose in ipairs(CharacterPose.Instances) do
@@ -23,13 +23,17 @@ event.AddListener("Update", "faces", function()
 		local rig = faces.GetRig(entity)
 
 		if rig then
-			local face, amount, mouth
+			local face, amount, mouth, feeling
 			local speech = entity.speech
 			local health = entity.health
 
 			if health and health:IsDead() then
 				face = "dead"
 			else
+				if entity.ai_controller then
+					feeling = faces.GetFeeling(entity.ai_controller, dt)
+				end
+
 				face = victim_faces[entity]
 
 				if not face then
@@ -46,7 +50,7 @@ event.AddListener("Update", "faces", function()
 				end
 			end
 
-			faces.Show(rig, face, amount, mouth)
+			faces.Show(rig, face, amount, mouth, feeling)
 		end
 	end
 end)

@@ -6,6 +6,10 @@ Eyes.Is3D = true
 Eyes:GetSet("LookYaw", 0)
 Eyes:GetSet("LookPitch", 0)
 Eyes:GetSet("LookTarget", nil)
+-- with AutoLook, the entity to look at instead of the nearest one
+Eyes:GetSet("LookEntity", nil)
+-- the eyes stay as they are, open or shut: those of the dead
+Eyes:GetSet("Still", false)
 Eyes:GetSet("Blink", 0)
 Eyes:GetSet("AutoBlink", false)
 Eyes:GetSet("AutoLook", false)
@@ -18,10 +22,22 @@ local BLINK_INTERVAL_MAX = 6
 local SCAN_INTERVAL = 0.5
 local MAX_YAW = math.rad(35)
 local MAX_PITCH = math.rad(25)
-local FOLLOW_RATE = 14
+-- the eyes jump, they do not glide: a jump is over in a few hundredths of a second
+local FOLLOW_RATE = 45
 local GLANCE_YAW = math.rad(22)
 local GLANCE_PITCH = math.rad(8)
-local CULL_DISTANCE = 40
+-- who is looked at is looked at in one eye, the other and the mouth in turn: right and up from between the
+-- eyes in meters, and for how long
+local FACE_POINTS = {{-0.032, 0}, {0.032, 0}, {0, -0.07}}
+local FIXATION_MIN, FIXATION_MAX = 0.25, 1.3
+-- how long somebody holds a look, and looks elsewhere in between: at who they mean to look at, and at whoever
+-- happens to be there
+local HOLD_MIN, HOLD_MAX = 3, 9
+local AWAY_MIN, AWAY_MAX = 0.4, 1.4
+local IDLE_HOLD_MIN, IDLE_HOLD_MAX = 1.5, 5
+local IDLE_AWAY_MIN, IDLE_AWAY_MAX = 1.5, 6
+-- people tend to blink when their eyes jump far
+local JUMP_BLINK_CHANCE = 0.4
 local MOVE_EPSILON = 1e-4
 local candidates = {}
 local up_offset = Vec3(0, 1.6, 0)
@@ -53,9 +69,32 @@ end
 function Eyes:GetLookPosition()
 	if self.LookTarget then return self.LookTarget end
 
-	if self.auto_target and self.auto_target:IsValid() then
-		return Eyes.GetTargetPosition(self.auto_target)
+	local entity = self:GetWatched()
+	return entity and Eyes.GetTargetPosition(entity)
+end
+
+-- how far the eyes are turned in the head, yaw to the left and pitch up in radians, while they are on somebody. nil
+-- while they look elsewhere
+function Eyes:GetWatchAngles()
+	local right, left = self.angles[1], self.angles[2]
+
+	if self.away or self.LookTarget or not right or not self:GetWatched() then
+		return
 	end
+
+	left = left or right
+	return (right[1] + left[1]) / 2, (right[2] + left[2]) / 2
+end
+
+-- who AutoLook has them look at
+function Eyes:GetWatched()
+	local entity = self.LookEntity
+
+	if entity and entity:IsValid() then return entity end
+
+	entity = self.auto_target
+
+	if entity and entity:IsValid() then return entity end
 end
 
 function Eyes:Initialize()
@@ -66,6 +105,9 @@ function Eyes:Initialize()
 	self.next_glance = 0
 	self.glance_yaw, self.glance_pitch = 0, 0
 	self.glancing = false
+	self.away = false
+	self.hold_until = 0
+	self.face_point = FACE_POINTS[1]
 	self.angles = {}
 end
 
@@ -86,7 +128,9 @@ end
 
 -- the flesh between the lids and the eyeballs takes its color from the texture of the face
 function Eyes:UpdateSocket()
-	if not self.socket or not self.socket:IsValid() or not self.face:IsValid() then return end
+	if not self.socket or not self.socket:IsValid() or not self.face:IsValid() then
+		return
+	end
 
 	local material = self.face:GetMaterial()
 	local texture = material and material:GetAlbedoTexture()
@@ -115,8 +159,8 @@ function Eyes:GetAutoBlinkAmount(dt)
 	return 0
 end
 
-function Eyes:ScanTargets(world, forward_x, forward_y, forward_z)
-	local ox, oy, oz = world:GetTranslation()
+-- from where the eyes are, along the way the face points
+function Eyes:ScanTargets(ox, oy, oz, forward_x, forward_y, forward_z)
 	local best, best_distance = nil, self.LookDistance
 	local cos_view = math.cos(self.ViewAngle)
 	local count = 0
@@ -149,21 +193,79 @@ function Eyes:ScanTargets(world, forward_x, forward_y, forward_z)
 	self.auto_target = best
 end
 
-function Eyes:UpdateGlance()
+local function between(min, max)
+	return min + math.random() * (max - min)
+end
+
+function Eyes:Glance(duration)
+	self.glancing = true
+	self.glance_yaw = (math.random() * 2 - 1) * GLANCE_YAW
+	self.glance_pitch = (math.random() * 2 - 1) * GLANCE_PITCH
+	self.next_glance = self.clock + duration
+
+	if self.AutoBlink and not self.blink_time and math.random() < JUMP_BLINK_CHANCE then
+		self.blink_time = 0
+	end
+end
+
+function Eyes:StopGlance()
+	self.glancing = false
+	self.glance_yaw, self.glance_pitch = 0, 0
+end
+
+-- where the eyes jump to next. watched is who they look at, if anybody
+function Eyes:UpdateGlance(watched)
+	-- somebody new is looked at at once
+	if watched ~= self.watched then
+		self.watched = watched
+		self.away = false
+		self:StopGlance()
+		self.next_glance = self.clock + between(FIXATION_MIN, FIXATION_MAX)
+		self.hold_until = self.clock + between(HOLD_MIN, HOLD_MAX)
+	end
+
 	if self.clock < self.next_glance then return end
 
-	if self.glancing then
-		self.glancing = false
-		self.glance_yaw, self.glance_pitch = 0, 0
-		self.next_glance = self.clock + 1 + math.random() * 3
+	if not watched then
+		if self.glancing then
+			self:StopGlance()
+			self.next_glance = self.clock + between(1, 4)
+		else
+			self:Glance(between(0.4, 1.6))
+		end
+
 		return
 	end
 
-	local amplitude = self.auto_target and 0.4 or 1
-	self.glancing = true
-	self.glance_yaw = (math.random() * 2 - 1) * GLANCE_YAW * amplitude
-	self.glance_pitch = (math.random() * 2 - 1) * GLANCE_PITCH * amplitude
-	self.next_glance = self.clock + 0.4 + math.random() * 1.2
+	local meant = watched == self.LookEntity
+
+	if self.away then
+		-- an idle look away is long enough to look at several things
+		if self.clock < self.away_until then
+			self:Glance(math.min(between(0.4, 1.6), self.away_until - self.clock))
+			return
+		end
+
+		self.away = false
+		self:StopGlance()
+		self.hold_until = self.clock + (
+				meant and
+				between(HOLD_MIN, HOLD_MAX) or
+				between(IDLE_HOLD_MIN, IDLE_HOLD_MAX)
+			)
+	elseif self.clock >= self.hold_until then
+		self.away = true
+		self.away_until = self.clock + (
+				meant and
+				between(AWAY_MIN, AWAY_MAX) or
+				between(IDLE_AWAY_MIN, IDLE_AWAY_MAX)
+			)
+		self:Glance(math.min(between(0.4, 1.6), self.away_until - self.clock))
+		return
+	end
+
+	self.face_point = FACE_POINTS[math.random(#FACE_POINTS)]
+	self.next_glance = self.clock + between(FIXATION_MIN, FIXATION_MAX)
 end
 
 function Eyes:Update(dt)
@@ -173,6 +275,8 @@ function Eyes:Update(dt)
 	local rig = animator and animator.rig
 
 	if not rig or not rig.skeleton.Eyes then return end
+
+	if self.Still then return end
 
 	self.clock = self.clock + dt
 	local blink = self.Blink
@@ -211,9 +315,9 @@ function Eyes:Update(dt)
 	local head_offset = head * 12
 	local manual = self.LookTarget
 	local target = manual
+	local face_point
 
-	if self.AutoLook then
-		self:UpdateGlance()
+	if self.AutoLook and not manual then
 		local f = first.forward
 		local fx = matrices[head_offset] * f[1] + matrices[head_offset + 1] * f[2] + matrices[head_offset + 2] * f[3]
 		local fy = matrices[head_offset + 4] * f[1] + matrices[head_offset + 5] * f[2] + matrices[head_offset + 6] * f[3]
@@ -222,24 +326,26 @@ function Eyes:Update(dt)
 		local wy = fx * world.m01 + fy * world.m11 + fz * world.m21
 		local wz = fx * world.m02 + fy * world.m12 + fz * world.m22
 
-		if self.clock >= self.next_scan then
+		if not self.LookEntity and self.clock >= self.next_scan then
 			self.next_scan = self.clock + SCAN_INTERVAL
-			self:ScanTargets(world, wx, wy, wz)
+			local bone = rig.bone_indices[first.name] * 12
+			local ox, oy, oz = world:TransformVectorUnpacked(bones[bone + 3], bones[bone + 7], bones[bone + 11])
+			self:ScanTargets(ox, oy, oz, wx, wy, wz)
 		end
 
-		if not manual and self.auto_target then
-			if self.auto_target:IsValid() then
-				target = Eyes.GetTargetPosition(self.auto_target)
-			else
-				self.auto_target = nil
-			end
+		local watched = self:GetWatched()
+		self:UpdateGlance(watched)
+
+		if watched and not self.away then
+			target = Eyes.GetTargetPosition(watched)
+			face_point = self.face_point
 		end
 	end
 
 	local follow = 1 - math.exp(-dt * FOLLOW_RATE)
 	local glance_yaw, glance_pitch = 0, 0
 
-	if self.AutoLook and not manual and self.glancing then
+	if self.AutoLook and not manual then
 		glance_yaw, glance_pitch = self.glance_yaw, self.glance_pitch
 	end
 
@@ -270,6 +376,11 @@ function Eyes:Update(dt)
 				local sideways = dx * cx + dy * cy + dz * cz
 				goal_yaw = math.atan2(-sideways, forward)
 				goal_pitch = math.asin(math.clamp(upward, -1, 1))
+
+				if face_point then
+					goal_yaw = goal_yaw + math.atan2(face_point[1], length)
+					goal_pitch = goal_pitch + math.atan2(face_point[2], length)
+				end
 			end
 		end
 

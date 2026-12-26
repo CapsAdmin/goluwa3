@@ -20,6 +20,7 @@ local drives = import("lua/npc_drives.lua")
 local activities = import("lua/npc_activities.lua")
 local memory = import("lua/npc_memory.lua")
 local dialog = import("lua/dialog.lua")
+local gaze = import("lua/gaze.lua")
 import("lua/dialog_scripts.lua")
 import("lua/npc_ambient.lua")
 import("lua/npc_motors/ground.lua")
@@ -1268,17 +1269,15 @@ function META:NextCommand(dt)
 	-- too dazed to follow anybody
 	if pose and pose:IsWeakened() then focus = nil end
 
+	self.focus = focus
+
 	if focus then
 		local fighting = target ~= nil and self:CanFight()
 		local eye = position + movement:GetViewOffset()
-		local target_movement = focus.character_movement
-		local aim = focus.transform:GetPosition() + Vec3(
-				0,
-				fighting and
-					target_movement:GetHeight() * TARGET_CHEST or
-					target_movement:GetEyeOffset().y,
-				0
-			)
+		local aim = fighting and
+			focus.transform:GetPosition() + Vec3(0, focus.character_movement:GetHeight() * TARGET_CHEST, 0)
+			or
+			gaze.GetEyePosition(focus)
 
 		if back_x then
 			local sin, cos = math.sin(yaw), math.cos(yaw)

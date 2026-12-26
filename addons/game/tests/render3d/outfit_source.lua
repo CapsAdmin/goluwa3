@@ -242,6 +242,8 @@ T.Test3D("the view of an outfit is at its view node, and what is on its head is 
 	}
 	avatar:UpdateHeadOffset(1 / 60)
 	T(avatar:GetView() == eyes.first_person_view)["=="](true)
+	-- it is also where others look
+	T(import("lua/gaze.lua").GetEyePosition(player):Distance(eyes.transform:GetWorldPosition()))["<="](1e-4)
 	local m, base = eyes.transform:GetWorldMatrix(), player.transform:GetWorldMatrix()
 	local expected = Vec3(m.m30 - base.m30, m.m31 - base.m31, m.m32 - base.m32) - player.character_movement:GetEyeOffset()
 	T(avatar:GetHeadOffset():Distance(expected))["<="](1e-4)

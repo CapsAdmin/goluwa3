@@ -8,6 +8,7 @@ local aim_pose = import("lua/aim_pose.lua")
 local carry_pose = import("lua/carry_pose.lua")
 local guard_pose = import("lua/guard_pose.lua")
 local leg_pose = import("lua/leg_pose.lua")
+local vital_pose = import("lua/vital_pose.lua")
 local bone_keys = import("lua/bone_keys.lua")
 local pose_variation = import("lua/pose_variation.lua")
 local system = import("goluwa/system.lua")
@@ -155,6 +156,7 @@ function META:Initialize()
 	self.grip_blend = Matrix44():Identity()
 	self.leg_shift = {0, 0}
 	self.leg_state = leg_pose.NewState()
+	self.vital = vital_pose.NewState()
 	self.leg_ground = {0, 0}
 	self.leg_scale = 1
 	self.pelvis_ground = 0
@@ -977,7 +979,13 @@ function META:UpdateLegs(character, pose, dt, bones)
 	local plane = self:UpdateFeet(character, pose, dt, bones, FEET)
 	local shift = self.leg_shift
 	local owner_scale = character_scale.Get(character)
-	leg_pose.ApplyKeys(bones, pose, self.held_l and not self.held_r and -1 or 1, self.leg_state)
+	leg_pose.ApplyKeys(
+		bones,
+		pose,
+		self.held_l and not self.held_r and -1 or 1,
+		self.leg_state,
+		self.vital.pelvis
+	)
 	leg_pose.Apply(
 		bones,
 		shift[1] / owner_scale,
@@ -1259,6 +1267,13 @@ do
 			guard_pose.ApplyStance(bones, pose, shield)
 			aim_pose.SolveShield(bones, pose, shield, guard_pose.GetHit(pose) * guard_pose.HitShield)
 		end
+
+		-- whoever looks out of the body would have the view and the weapon go up and down with it
+		local agent = pose.Owner.ai_controller
+		vital_pose.Update(self.vital, pose, system.GetGameTime(), dt, agent)
+		vital_pose.UpdateHead(self.vital, agent and not agent.focus and self.Owner.eyes or nil, dt)
+
+		if not pose:IsFirstPerson() then vital_pose.Apply(bones, self.vital) end
 
 		local body_scale = self:GetBodyScale()
 
@@ -1567,6 +1582,35 @@ function META:OnUpdate(dt)
 	prefab.Unsuppress()
 end
 
+-- the eyes of a person look where the character aims, those of an npc at who it has to do with or at whoever is
+-- near and in front of it
+function META:UpdateLook(rig, pose)
+	local character = self.character
+	local eyes = self.Owner.eyes
+	local agent = character.ai_controller
+
+	if agent then
+		eyes:SetLookTarget(nil)
+		eyes:SetLookEntity(agent.focus)
+		return
+	end
+
+	local head = biped.GetNearestBone(rig, "head", self.look_head)
+	local scale = character_scale.Get(character)
+	local look = LOOK_HEAD
+	look.x, look.y, look.z = head.m30 * scale, head.m31 * scale, head.m32 * scale
+	Quat.SetVecMul(look, character.transform:GetRotation(), look)
+	local position = character.transform:GetPosition()
+	local forward = Quat.SetForwardAxis(LOOK_FORWARD, pose.aim_rotation)
+	eyes:SetLookTarget(
+		Vec3(
+			position.x + look.x + forward.x * EYE_LOOK_DISTANCE,
+			position.y + look.y + forward.y * EYE_LOOK_DISTANCE,
+			position.z + look.z + forward.z * EYE_LOOK_DISTANCE
+		)
+	)
+end
+
 function META:Drive(dt)
 	local owner = self.Owner
 	local animator = owner.animator
@@ -1645,25 +1689,15 @@ function META:Drive(dt)
 		if host then copy_to_armature(rig, host, owner.transform:GetScale().y) end
 	end
 
+	if owner.eyes then
+		owner.eyes:SetStill(ragdoll ~= nil and ragdoll.Limp or false)
+	end
+
 	if not knocked_out and not (ragdoll and ragdoll.Limp) then
 		if self.Profile == "gmod_player" then
 			self:AddDonorClips(animator.skeleton)
 			self:UpdatePlayer(animator, pose, dt)
-			local character = self.character
-			local head = biped.GetNearestBone(rig, "head", self.look_head)
-			local scale = character_scale.Get(character)
-			local look = LOOK_HEAD
-			look.x, look.y, look.z = head.m30 * scale, head.m31 * scale, head.m32 * scale
-			Quat.SetVecMul(look, character.transform:GetRotation(), look)
-			local position = character.transform:GetPosition()
-			local forward = Quat.SetForwardAxis(LOOK_FORWARD, pose.aim_rotation)
-			owner.eyes:SetLookTarget(
-				Vec3(
-					position.x + look.x + forward.x * EYE_LOOK_DISTANCE,
-					position.y + look.y + forward.y * EYE_LOOK_DISTANCE,
-					position.z + look.z + forward.z * EYE_LOOK_DISTANCE
-				)
-			)
+			self:UpdateLook(rig, pose)
 		else
 			self:UpdateCreature(animator, animator.skeleton, pose, dt)
 

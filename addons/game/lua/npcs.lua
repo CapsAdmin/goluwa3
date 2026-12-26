@@ -8,6 +8,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local UNIT = import("goluwa/static_world/units.lua").meters
 import("lua/damage.lua")
 local outfit = import("lua/outfit.lua")
+local gaze = import("lua/gaze.lua")
 local movesets = import("lua/movesets.lua")
 local voices = import("lua/npc_voices.lua")
 local taunts = import("lua/npc_taunts.lua")
@@ -18,6 +19,8 @@ local eyes = RENDER_3D and import("goluwa/entities/components/eyes.lua")
 local BoxShape = import("goluwa/physics/shapes/box.lua")
 local npc_motor = import("lua/npc_motor.lua")
 local npcs = {}
+-- a person only looks with the eyes at what the head already faces, or they would be stuck in the corners
+local HUMAN_VIEW_ANGLE = math.rad(35)
 npcs.Definitions = import("lua/npc_definitions.lua")
 local builtin = {
 	citizen = {
@@ -505,7 +508,13 @@ function npcs.Register(name, info)
 			components = {
 				model = info.Model and {ModelPath = info.Model} or nil,
 				animator = info.Model and {} or nil,
-				eyes = info.Model and {AutoBlink = true, AutoLook = true} or nil,
+				eyes = info.Model and
+					{
+						AutoBlink = true,
+						AutoLook = true,
+						ViewAngle = info.Player and HUMAN_VIEW_ANGLE or nil,
+					} or
+					nil,
 				face_skin = info.Model and {Wrinkles = info.Wrinkles} or nil,
 				face_hair = (
 						info.Eyelashes or
@@ -590,13 +599,7 @@ if eyes then
 	local fallback = eyes.GetTargetPosition
 
 	function eyes.GetTargetPosition(entity)
-		local movement = entity.character_movement
-
-		if movement and not entity.eyes then
-			return entity.transform:GetPosition() + movement:GetViewOffset()
-		end
-
-		return fallback(entity)
+		return not entity.eyes and gaze.GetEyePosition(entity) or fallback(entity)
 	end
 
 	eyes.AddTargetSource(function(out, count)

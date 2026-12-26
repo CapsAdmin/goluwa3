@@ -402,24 +402,130 @@ function faces.GetRig(entity)
 	if rig and rig.skeleton.Flex then return rig end
 end
 
+-- what a feeling does to a face at its strongest, for somebody who is not in the middle of a move. Brows and mouth can go
+-- past 1 to be seen from some way off, the eyelids can not without coming off the eyes
+faces.Feelings = {
+	Anger = {
+		right_lid_tightener = 0.7,
+		left_lid_tightener = 0.7,
+		right_lowerer = 1.7,
+		left_lowerer = 1.7,
+		wrinkler = 1.2,
+		dilator = 0.9,
+		right_upper_raiser = 0.7,
+		left_upper_raiser = 0.7,
+		right_corner_depressor = 0.9,
+		left_corner_depressor = 0.9,
+		chin_raiser = 0.4,
+		presser = 0.8,
+		jaw_clencher = 0.7,
+	},
+	Fear = {
+		right_lid_raiser = 1,
+		left_lid_raiser = 1,
+		right_inner_raiser = 1.7,
+		left_inner_raiser = 1.7,
+		right_outer_raiser = 0.8,
+		left_outer_raiser = 0.8,
+		right_lowerer = 0.6,
+		left_lowerer = 0.6,
+		dilator = 0.6,
+		right_stretcher = 1.5,
+		left_stretcher = 1.5,
+		right_corner_depressor = 0.6,
+		left_corner_depressor = 0.6,
+		right_part = 1,
+		left_part = 1,
+		jaw_drop = 0.5,
+	},
+	-- for who it follows
+	Loyalty = {
+		right_corner_puller = 0.8,
+		left_corner_puller = 0.8,
+		right_cheek_raiser = 0.5,
+		left_cheek_raiser = 0.5,
+		smile = 0.35,
+	},
+}
+
+do
+	-- a scare is on the face at once and stays there for a while after it is over
+	local RISE, FALL = 7, 0.5
+	local STEPS = 50
+	local states = table.weak("k")
+
+	local function step(state, name, target, dt)
+		local level = state[name] or 0
+		level = level + (
+				target - level
+			) * (
+				1 - math.exp(-dt * (target > level and RISE or FALL))
+			)
+		state[name] = level
+		return math.floor(level * STEPS + 0.5) / STEPS
+	end
+
+	-- the face an npc has from what it feels, by flex controller, or nil. It is another table each time it changes
+	function faces.GetFeeling(agent, dt)
+		local state = states[agent]
+
+		if not state then
+			state = {}
+			states[agent] = state
+		end
+
+		local anger = step(state, "anger", agent.Anger, dt)
+		local fear = step(state, "fear", agent.Fear, dt)
+		local fond = step(state, "fond", agent.Following:IsValid() and agent.Loyalty or 0, dt)
+		fond = fond * (1 - math.max(anger, fear))
+
+		if
+			state.shown_anger ~= anger or
+			state.shown_fear ~= fear or
+			state.shown_fond ~= fond
+		then
+			state.shown_anger, state.shown_fear, state.shown_fond = anger, fear, fond
+			local flexes
+
+			for name, level in pairs{Anger = anger, Fear = fear, Loyalty = fond} do
+				if level > 0 then
+					flexes = flexes or {}
+
+					for controller, value in pairs(faces.Feelings[name]) do
+						flexes[controller] = math.max(flexes[controller] or 0, value * level)
+					end
+				end
+			end
+
+			state.flexes = flexes
+		end
+
+		return state.flexes
+	end
+end
+
 do
 	local states = table.weak("k")
 
 	-- with an amount, that much of the expression is shown without the preset's exaggeration, which is for fights and
-	-- pushes the eyelids off the eyes. mouth is a shape by flex controller that replaces the expression's own mouth
-	function faces.Show(rig, name, amount, mouth)
+	-- pushes the eyelids off the eyes. mouth is a shape by flex controller that replaces the expression's own mouth.
+	-- feeling is what faces.GetFeeling has, it is under an expression with an amount and hidden by one without
+	function faces.Show(rig, name, amount, mouth, feeling)
 		if rig:IsHeld() then return end
+
+		if name and not amount then feeling = nil end
 
 		local state = states[rig]
 
 		if not state then
-			state = {}
+			state = {shown = {}, next = {}}
 			states[rig] = state
 		end
 
 		if
 			state.name == name and
 			state.amount == amount and
+			state.feeling == feeling and
 			not mouth and
 			not state.speaking
 		then
@@ -427,36 +533,43 @@ do
 		end
 
 		local preset = faces.Presets[name or "neutral"]
-
-		if state.name ~= name then
-			for controller in pairs(faces.Presets[state.name or "neutral"].Flex) do
-				if rig:HasFlex(controller) then rig:SetFlex(controller, 0) end
-			end
-		end
-
 		local scale = amount and 1 or preset.Scale
 		local strength = amount or 1
-
-		if rig:GetFlexScale() ~= scale then rig:SetFlexScale(scale) end
+		local flexes, shown = state.next, state.shown
+		table.clear(flexes)
 
 		for controller, value in pairs(preset.Flex) do
-			if rig:HasFlex(controller) then rig:SetFlex(controller, value * strength) end
+			flexes[controller] = value * strength
+		end
+
+		if feeling then
+			for controller, value in pairs(feeling) do
+				flexes[controller] = math.max(flexes[controller] or 0, value)
+			end
 		end
 
 		if mouth then
 			for controller, value in pairs(mouth) do
-				if rig:HasFlex(controller) then rig:SetFlex(controller, value / scale) end
-			end
-		elseif state.speaking then
-			for controller in pairs(state.speaking) do
-				if rig:HasFlex(controller) then
-					rig:SetFlex(controller, (preset.Flex[controller] or 0) * strength)
-				end
+				flexes[controller] = value / scale
 			end
 		end
 
+		if rig:GetFlexScale() ~= scale then rig:SetFlexScale(scale) end
+
+		for controller in pairs(shown) do
+			if not flexes[controller] and rig:HasFlex(controller) then
+				rig:SetFlex(controller, 0)
+			end
+		end
+
+		for controller, value in pairs(flexes) do
+			if rig:HasFlex(controller) then rig:SetFlex(controller, value) end
+		end
+
+		state.shown, state.next = flexes, shown
 		state.name = name
 		state.amount = amount
+		state.feeling = feeling
 		state.speaking = mouth
 	end
 end

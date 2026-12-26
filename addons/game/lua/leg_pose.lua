@@ -305,11 +305,17 @@ function leg_pose.NewState()
 	return {{x = 0, y = 0, z = 0}, {x = 0, y = 0, z = 0}, active = false}
 end
 
-function leg_pose.ApplyKeys(bones, pose, side, state)
+-- shift is what else moves the hips, as the keys do but for its sides, which are its own
+function leg_pose.ApplyKeys(bones, pose, side, state, shift)
 	local anims = pose.anims
 
 	for i = 1, 6 do
 		pelvis[i] = 0
+	end
+
+	if shift then
+		pelvis[1], pelvis[2], pelvis[3] = shift[1] * side, shift[2], shift[3]
+		pelvis[4], pelvis[5], pelvis[6] = shift[5] * side, shift[4], shift[6] * side
 	end
 
 	for i = 1, #anims do
