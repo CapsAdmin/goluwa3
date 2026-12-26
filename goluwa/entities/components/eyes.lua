@@ -69,6 +69,34 @@ function Eyes:Initialize()
 	self.angles = {}
 end
 
+function Eyes:OnAnimatorBind(skeleton)
+	if not RENDER_3D or not skeleton.Eyes or (self.socket and self.socket:IsValid()) then
+		return
+	end
+
+	local visual = self.Owner.visual
+	local polygon, face = import("goluwa/render3d/animation/eye_socket.lua").Get(visual, skeleton)
+
+	if polygon then
+		self.socket = visual:AddModelPrimitive(polygon, {material = face:GetMaterial()})
+		self.face = face
+		self.face_texture = nil
+	end
+end
+
+-- the flesh between the lids and the eyeballs takes its color from the texture of the face
+function Eyes:UpdateSocket()
+	if not self.socket or not self.socket:IsValid() or not self.face:IsValid() then return end
+
+	local material = self.face:GetMaterial()
+	local texture = material and material:GetAlbedoTexture()
+
+	if not texture or texture == self.face_texture then return end
+
+	self.face_texture = texture
+	self.socket:SetMaterial(import("goluwa/render3d/animation/eye_socket.lua").GetMaterial(material))
+end
+
 function Eyes:GetAutoBlinkAmount(dt)
 	if self.blink_time then
 		self.blink_time = self.blink_time + dt
@@ -139,6 +167,7 @@ function Eyes:UpdateGlance()
 end
 
 function Eyes:Update(dt)
+	self:UpdateSocket()
 	local owner = self.Owner
 	local animator = owner.animator
 	local rig = animator and animator.rig

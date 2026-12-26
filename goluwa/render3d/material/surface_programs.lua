@@ -7,14 +7,16 @@ surface_programs.by_key = surface_programs.by_key or {}
 
 -- source defines `void SP_MAIN(vec2 uv, inout SurfaceProgramResult r)`; it reads its params with sp_param(i),
 -- its textures with TEXTURE(sp_texture(i)) and uv sets with sp_uv(uv, k).
--- each program is drawn by its own lean gbuffer pipeline variant (the program slots in scene/draw.lua)
-function surface_programs.Register(key, source, name)
+-- each program is drawn by its own lean gbuffer pipeline variant (the program slots in scene/draw.lua). A layered one
+-- keeps the surface features of its material (clearcoat, subsurface...) on top of what it writes, with another it is
+-- not used when its material has any
+function surface_programs.Register(key, source, name, layered)
 	local id = surface_programs.by_key[key]
 
 	if id then return id end
 
 	id = #surface_programs.programs + 1
-	surface_programs.programs[id] = {key = key, source = source, name = name or tostring(id)}
+	surface_programs.programs[id] = {key = key, source = source, name = name or tostring(id), layered = layered}
 	surface_programs.by_key[key] = id
 	return id
 end

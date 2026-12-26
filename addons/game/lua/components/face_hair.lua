@@ -21,20 +21,7 @@ local function get_built(skeleton, visual, kind, style)
 	local hair = hairs[key]
 
 	if not hair then
-		local polygons = {}
-
-		for _, primitive in ipairs(visual.ModelPrimitives) do
-			local polygon = primitive:IsValid() and primitive:GetPolygon3D()
-
-			if polygon and polygon.Skin and not polygon.IsFaceHair then
-				polygons[#polygons + 1] = polygon
-			end
-		end
-
-		local mesh, material = import(kind.path).Build(polygons, skeleton, style)
-
-		if mesh then mesh.IsFaceHair = true end
-
+		local mesh, material = import(kind.path).Build(visual, skeleton, style)
 		hair = {mesh = mesh, material = material}
 		hairs[key] = hair
 	end

@@ -1033,11 +1033,16 @@ do
 			save = scene_draw.SaveVariant,
 			load = scene_draw.LoadVariant,
 			label = function(variant)
+				local features = shader_features.GetName(scene_draw.GetVariantBits(variant))
+
 				if scene_draw.IsProgramVariant(variant) then
-					return "program," .. scene_draw.GetVariantProgram(variant).name
+					return "program," .. scene_draw.GetVariantProgram(variant).name .. (
+							features ~= "" and
+							"," .. features or
+							""
+						)
 				end
 
-				local features = shader_features.GetName(scene_draw.GetVariantBits(variant))
 				return SHAPE_NAMES[scene_draw.GetVariantShape(variant)] .. (
 						features ~= "" and
 						"," .. features or
@@ -1045,11 +1050,12 @@ do
 					)
 			end,
 			build = function(variant)
-				-- a surface program draws through the plain shape with no features, so only its own code is compiled
+				-- a surface program draws through the plain shape with no features but those of a layered one's material, so
+				-- only its own code is compiled
 				if scene_draw.IsProgramVariant(variant) then
 					return build_multi_draw_pass(
 						build_ssdm_fragment_shader(false, true, false, false),
-						0,
+						scene_draw.GetVariantBits(variant),
 						false,
 						nil,
 						scene_draw.GetVariantProgram(variant).source

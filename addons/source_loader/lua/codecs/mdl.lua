@@ -4,6 +4,8 @@ local file_path = import("goluwa/filesystem/path.lua")
 local source = import("goluwa/static_world/units.lua")
 local blob = import("goluwa/codecs/internal/blob.lua")
 local mdl = {}
+-- eyeballs are as large as the inside of the eyelids and stick through where those are flat, so they are made a bit smaller
+mdl.EYE_RADIUS_SCALE = 0.97
 mdl.file_extensions = {"mdl"}
 mdl.magic_headers = {"IDST"}
 mdl.returns_blob = true

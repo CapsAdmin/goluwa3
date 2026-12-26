@@ -994,6 +994,7 @@ do
 		for k, eye in ipairs(eyes) do
 			skeleton.Eyes[k] = {
 				name = "eye_" .. k,
+				radius = eye.radius * mdl_codec.EYE_RADIUS_SCALE,
 				up = eye.up,
 				forward = eye.forward,
 				upper_descs = eye.upper_descs,
@@ -1339,23 +1340,35 @@ local job_source = [=[
 			return set
 		end
 
+		local eye_material = import("goluwa/render3d/material/eye.lua")
 		local EYE_MAX_INDICES = 1500
 		local EYE_IRIS_RADIUS = 1.015
 		local EYE_SCLERA_RADIUS = 1
 		local EYE_SCLERA_ANGLE = math.rad(100)
+		-- how much of the width of an iris texture its iris takes
+		local EYE_IRIS_TEXTURE_SHARE = 0.82
 
-		local function build_eye_sphere(eye, rings, segments, max_angle, radius_scale, uv_scale)
+		-- with an iris_size it is the eyeball the eye shader (material/eye.lua) draws all of: bulged where the cornea is and
+		-- with the side axis of the eye as its tangent
+		local function build_eye_sphere(eye, rings, segments, max_angle, radius_scale, uv_scale, iris_size)
 			local ox, oy, oz = eye.origin[1], eye.origin[2], eye.origin[3]
 			local fx, fy, fz = eye.forward[1], eye.forward[2], eye.forward[3]
 			local ux, uy, uz = eye.up[1], eye.up[2], eye.up[3]
 			local rx, ry, rz = uy * fz - uz * fy, uz * fx - ux * fz, ux * fy - uy * fx
 			local count = (rings + 1) * (segments + 1)
 			local packed = vertex_math.VertexType(count)
-			local radius = eye.radius * radius_scale
+			local radius = eye.radius * mdl.EYE_RADIUS_SCALE * radius_scale
 
 			for i = 0, rings do
-				local theta = max_angle * i / rings
+				local theta = max_angle * (iris_size and (i / rings) ^ 1.3 or i / rings)
 				local st, ct = math.sin(theta), math.cos(theta)
+				local radius, normal_s, normal_c = radius, st, ct
+
+				if iris_size then
+					local lift, angle = eye_material.GetCornea(theta, iris_size)
+					radius = radius * (1 + lift)
+					normal_s, normal_c = math.sin(angle), math.cos(angle)
+				end
 
 				for j = 0, segments do
 					local phi = math.pi * 2 * j / segments
@@ -1365,8 +1378,16 @@ local job_source = [=[
 					local nz = ct * fz + cp * rz + sp * uz
 					local v = packed[i * (segments + 1) + j]
 					v.position[0], v.position[1], v.position[2] = ox + nx * radius, oy + ny * radius, oz + nz * radius
-					v.normal[0], v.normal[1], v.normal[2] = nx, ny, nz
 					v.uv[0], v.uv[1] = 0.5 + cp * uv_scale, 0.5 - sp * uv_scale
+
+					if iris_size then
+						local c, s = math.cos(phi) * normal_s, math.sin(phi) * normal_s
+						nx = normal_c * fx + c * rx + s * ux
+						ny = normal_c * fy + c * ry + s * uy
+						nz = normal_c * fz + c * rz + s * uz
+					end
+
+					v.normal[0], v.normal[1], v.normal[2] = nx, ny, nz
 				end
 			end
 
@@ -1385,6 +1406,14 @@ local job_source = [=[
 			end
 
 			vertex_math.BuildTangents(packed, count, indices, index_count)
+
+			if iris_size then
+				for i = 0, count - 1 do
+					local tangent = packed[i].tangent
+					tangent[0], tangent[1], tangent[2], tangent[3] = rx, ry, rz, 1
+				end
+			end
+
 			return packed, count, indices, index_count
 		end
 
@@ -1490,20 +1519,23 @@ local job_source = [=[
 							end
 
 							if eye and (index_count > 0 or lod_i == 1) then
-								local rings, segments = 12, 24
+								local rings, segments = 24, 32
 
 								if lod_i > 2 then rings, segments = 6, 12 end
 
 								local iris_angle = math.asin(math.min(0.845 / eye.iris_scale, 0.9))
 
+								local iris_size = EYE_IRIS_TEXTURE_SHARE * math.sin(iris_angle)
+
 								for _, iris in ipairs{false, true} do
 									local packed, count, indices, indices_count = build_eye_sphere(
 										eye,
-										rings,
+										iris and rings / 2 or rings,
 										segments,
 										iris and iris_angle or EYE_SCLERA_ANGLE,
 										iris and EYE_IRIS_RADIUS or EYE_SCLERA_RADIUS,
-										iris and 0.5 / math.sin(iris_angle) or 0.5
+										iris and 0.5 / math.sin(iris_angle) or 0.5,
+										not iris and iris_size or nil
 									)
 									local eye_skin_key
 
@@ -1533,6 +1565,7 @@ local job_source = [=[
 										skin = eye_skin_key,
 										material = mesh_info.material,
 										eye_iris = iris,
+										eye_iris_size = iris_size,
 										vertex_count = count,
 										index_size = 2,
 										index_count = indices_count,
@@ -1661,7 +1694,7 @@ function mdl_decoder.Gather(path, full_path)
 	return input, size
 end
 
-local function load_material(mdl, index, eye_iris, surface_property)
+local function load_material(mdl, index, eye_variant, surface_property)
 	local material_path = mdl.materials[index]
 
 	if not material_path then return nil end
@@ -1680,7 +1713,7 @@ local function load_material(mdl, index, eye_iris, surface_property)
 		end
 	end
 
-	local material = vmt_material.FromVMT(material_path, nil, eye_iris and "iris" or nil)
+	local material = vmt_material.FromVMT(material_path, nil, eye_variant)
 	vmt_material.SetModelSurfaceProperty(material, surface_property)
 	return material
 end
@@ -1862,7 +1895,7 @@ function mdl_decoder.Finish(
 
 	local surface_property = meta.physics and meta.physics.surface_property
 	local material_skins = {}
-	local iris_slots = {}
+	local eye_slots = {}
 
 	for skin = 2, #mdl.skin_families do
 		local family = mdl.skin_families[skin]
@@ -1874,7 +1907,7 @@ function mdl_decoder.Finish(
 
 					if not index or index == mdl.skin_families[1][slot] then return nil end
 
-					slots[slot] = load_material(mdl, index, iris_slots[slot], surface_property)
+					slots[slot] = load_material(mdl, index, eye_slots[slot], surface_property)
 					return slots[slot]
 				end,
 			}
@@ -1919,11 +1952,21 @@ function mdl_decoder.Finish(
 		mesh:SetLODLevel(mesh_info.lod)
 		mesh:SetLODDistance(mesh_info.switch_point * lod.SOURCE_SWITCH_TO_RADII)
 		local slot = mesh_info.material + 1
-		mesh:SetMaterialSlot(slot)
+		local eye_variant
 
-		if mesh_info.eye_iris then iris_slots[slot] = true end
+		if mesh_info.eye_iris then
+			-- only drawn where the eye shader can not draw the eyeball, so it keeps out of the skins
+			eye_variant = "iris"
+		else
+			mesh:SetMaterialSlot(slot)
 
-		local material = load_material(mdl, mdl.skin_families[1][slot], mesh_info.eye_iris, surface_property)
+			if mesh_info.eye_iris_size then
+				eye_variant = string.format("eyeball:%.3f", mesh_info.eye_iris_size)
+				eye_slots[slot] = eye_variant
+			end
+		end
+
+		local material = load_material(mdl, mdl.skin_families[1][slot], eye_variant, surface_property)
 		mesh.Skin = skin
 		mesh_callback(mesh, material)
 		list.insert(models, mesh)

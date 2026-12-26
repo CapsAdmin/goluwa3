@@ -1,6 +1,6 @@
 local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local hair = import("lua/hair/hair.lua")
-local face = import("lua/hair/face.lua")
+local face = import("goluwa/render3d/animation/face.lua")
 local add, dot, cross, normalize = face.Add, face.Dot, face.Cross, face.Normalize
 local sqrt, min, max = math.sqrt, math.min, math.max
 local eyelashes = {}
@@ -63,7 +63,10 @@ eyelashes.Styles = {
 }
 local COLUMNS, ROWS = 40, 6
 -- each lid has two sheets of lashes, one lying lower and shorter than the other, so that they cross in depth
-local LAYERS = {{length = 1, up = 1, out = 1, sweep = 1}, {length = 0.86, up = 0.45, out = 1.1, sweep = 0.6}}
+local LAYERS = {
+	{length = 1, up = 1, out = 1, sweep = 1},
+	{length = 0.86, up = 0.45, out = 1.1, sweep = 0.6},
+}
 
 local function add_material(name, config)
 	hair.AddMaterial(
@@ -87,7 +90,17 @@ local function add_material(name, config)
 end
 
 add_material("eyelashes", {thickness = 1.45})
-add_material("eyelashes_short", {color = {0.17, 0.125, 0.1}, upper = 46, lower = 20, upper_clumps = 13, lower_clumps = 7, gather = 0.6})
+add_material(
+	"eyelashes_short",
+	{
+		color = {0.17, 0.125, 0.1},
+		upper = 46,
+		lower = 20,
+		upper_clumps = 13,
+		lower_clumps = 7,
+		gather = 0.6,
+	}
+)
 
 local function smoothstep(low, high, x)
 	x = min(max((x - low) / (high - low), 0), 1)
@@ -107,10 +120,10 @@ local function turn(v, a, b)
 	}
 end
 
--- `polygons` are the skinned meshes of a model. Returns a mesh with the skin and the flexes of the edge of the lids it
+-- returns a mesh for the model of a visual with the skin and the flexes of the edge of the lids it
 -- grows from, or nil when the model has no lids to grow them from
-function eyelashes.Build(polygons, skeleton, style)
-	local found = face.Find(polygons, skeleton)
+function eyelashes.Build(visual, skeleton, style)
+	local found = face.Find(visual, skeleton)
 
 	if not found then return end
 
@@ -205,39 +218,39 @@ function eyelashes.Build(polygons, skeleton, style)
 		local ring, eye, side, up = info.ring, info.position, info.side, info.up
 		local inner, outer = 1, 1
 
-			for i, place in ipairs(ring) do
-				if dot(place.position, side) < dot(ring[inner].position, side) then inner = i end
+		for i, place in ipairs(ring) do
+			if dot(place.position, side) < dot(ring[inner].position, side) then inner = i end
 
-				if dot(place.position, side) > dot(ring[outer].position, side) then outer = i end
-			end
-
-			local paths = {}
-
-			for index, step in ipairs{1, -1} do
-				local path = {ring[inner]}
-				local height, i = 0, inner
-
-				while i ~= outer do
-					i = (i - 1 + step) % #ring + 1
-					path[#path + 1] = ring[i]
-					height = height + ring[i].position[2]
-				end
-
-				paths[index] = {path = path, height = height / (#path - 1)}
-			end
-
-			if paths[1].height < paths[2].height then paths[1], paths[2] = paths[2], paths[1] end
-
-			for layer = 1, #LAYERS do
-				add_lid(face.GetLips(paths[1].path), eye, side, up, style.upper, 0, layer)
-				add_lid(face.GetLips(paths[2].path), eye, side, {0, -1, 0}, style.lower, 1, layer)
-			end
+			if dot(place.position, side) > dot(ring[outer].position, side) then outer = i end
 		end
 
-	local polygon = mesh:Build{static = true}
-	polygon:SetName("eyelashes")
-	polygon.Skin = face.BuildSkin(found.skin, grown)
-	return polygon, hair.GetMaterial(style.material)
+		local paths = {}
+
+		for index, step in ipairs{1, -1} do
+			local path = {ring[inner]}
+			local height, i = 0, inner
+
+			while i ~= outer do
+				i = (i - 1 + step) % #ring + 1
+				path[#path + 1] = ring[i]
+				height = height + ring[i].position[2]
+			end
+
+			paths[index] = {path = path, height = height / (#path - 1)}
+		end
+
+		if paths[1].height < paths[2].height then
+			paths[1], paths[2] = paths[2], paths[1]
+		end
+
+		for layer = 1, #LAYERS do
+			add_lid(face.GetLips(paths[1].path), eye, side, up, style.upper, 0, layer)
+			add_lid(face.GetLips(paths[2].path), eye, side, {0, -1, 0}, style.lower, 1, layer)
+		end
+	end
+
+	return face.BuildPolygon("eyelashes", mesh, found.skin, grown),
+	hair.GetMaterial(style.material)
 end
 
 return eyelashes

@@ -1,6 +1,6 @@
 local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local hair = import("lua/hair/hair.lua")
-local face = import("lua/hair/face.lua")
+local face = import("goluwa/render3d/animation/face.lua")
 local add, dot, cross, normalize = face.Add, face.Dot, face.Cross, face.Normalize
 local sin, cos, rad, floor, min, max = math.sin, math.cos, math.rad, math.floor, math.min, math.max
 local eyebrows = {}
@@ -98,7 +98,10 @@ local function add_material(name, config)
 	)
 end
 
-add_material("eyebrows_breen", {color = {0.25, 0.19, 0.155}, hairs = 6, thickness = 0.6, grey = 0.05})
+add_material(
+	"eyebrows_breen",
+	{color = {0.25, 0.19, 0.155}, hairs = 6, thickness = 0.6, grey = 0.05}
+)
 add_material("eyebrows_mossman", {color = {0.4, 0.215, 0.14}, hairs = 5, thickness = 0.62})
 
 local function mix(a, b, t)
@@ -124,7 +127,9 @@ local function get_surface(geometry, eye)
 	local up = {0, 1, 0}
 	local forward = cross(side, up)
 
-	if dot(forward, eye.out) < 0 then forward = {-forward[1], -forward[2], -forward[3]} end
+	if dot(forward, eye.out) < 0 then
+		forward = {-forward[1], -forward[2], -forward[3]}
+	end
 
 	local surface = {}
 	local points = {}
@@ -184,7 +189,9 @@ local function project(surface, x, y)
 		if w1 >= -1e-6 and w2 >= -1e-6 and w3 >= -1e-6 then
 			local z = a.z * w1 + b.z * w2 + c.z * w3
 
-			if not best or z > best_z then best, best_z, b1, b2, b3 = triangle, z, w1, w2, w3 end
+			if not best or z > best_z then
+				best, best_z, b1, b2, b3 = triangle, z, w1, w2, w3
+			end
 		end
 	end
 
@@ -196,10 +203,10 @@ local function project(surface, x, y)
 	return position, normal, {{a.index, b1}, {b.index, b2}, {c.index, b3}}
 end
 
--- `polygons` are the skinned meshes of a model. Returns a mesh with the skin and the flexes of the face it lies on: each
+-- returns a mesh for the model of a visual with the skin and the flexes of the face it lies on: each
 -- of its vertices is held by the place on the face it is above
-function eyebrows.Build(polygons, skeleton, style)
-	local found = face.Find(polygons, skeleton)
+function eyebrows.Build(visual, skeleton, style)
+	local found = face.Find(visual, skeleton)
 
 	if not found then return end
 
@@ -229,7 +236,9 @@ function eyebrows.Build(polygons, skeleton, style)
 			-- hair that goes up starts lower
 			local y = mix(low, high, 0.04 + 0.78 * across)
 			local inner, middle, outer = style.angles[1], style.angles[2], style.angles[3]
-			local angle = along < 0.4 and mix(inner, middle, (along / 0.4) ^ 0.7) or mix(middle, outer, (along - 0.4) / 0.6)
+			local angle = along < 0.4 and
+				mix(inner, middle, (along / 0.4) ^ 0.7) or
+				mix(middle, outer, (along - 0.4) / 0.6)
 			angle = rad(angle + (0.5 - across) * 2 * style.gather + random(-1, 1) * style.wild)
 			local thin = min(1, (high - low) / 4)
 			local length = style.length * mix(0.55, 1, thin) * random(0.7, 1.1)
@@ -290,10 +299,8 @@ function eyebrows.Build(polygons, skeleton, style)
 		end
 	end
 
-	local polygon = mesh:Build{static = true}
-	polygon:SetName("eyebrows")
-	polygon.Skin = face.BuildSkin(found.skin, held)
-	return polygon, hair.GetMaterial(style.material)
+	return face.BuildPolygon("eyebrows", mesh, found.skin, held),
+	hair.GetMaterial(style.material)
 end
 
 return eyebrows

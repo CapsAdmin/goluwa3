@@ -1,4 +1,4 @@
--- what grows on the face of a model that is moved by flexes: where its eyes and the edges of its eyelids are, and the
+-- what is put on the face of a model that is moved by flexes: where its eyes and the edges of its eyelids are, and the
 -- skin and the flexes of a mesh that is held by it
 local ffi = require("ffi")
 local model_file = import("goluwa/render3d/model/file.lua")
@@ -6,6 +6,8 @@ local sqrt, min, max = math.sqrt, math.min, math.max
 local face = {}
 local WELD = 1e5
 local LID_THICKNESS = 0.0025
+-- the edges of the eyelids are looked for this near to the middle of an eye
+local REACH = 0.03
 
 function face.Add(a, b, s)
 	return {a[1] + b[1] * s, a[2] + b[2] * s, a[3] + b[3] * s}
@@ -33,46 +35,69 @@ local function get_bone_position(skeleton, name)
 			local m = skeleton.InverseBind + (i - 1) * 12
 			local x, y, z = m[3], m[7], m[11]
 			return {
-				-(m[0] * x + m[4] * y + m[8] * z),
-				-(m[1] * x + m[5] * y + m[9] * z),
-				-(m[2] * x + m[6] * y + m[10] * z),
+				-(
+					m[0] * x + m[4] * y + m[8] * z
+				),
+				-(
+					m[1] * x + m[5] * y + m[9] * z
+				),
+				-(
+					m[2] * x + m[6] * y + m[10] * z
+				),
 			}
 		end
 	end
 end
 
 -- the holes of a mesh: rings of {position, vertices}, the vertices being all that are in that place
-local function get_rings(geometry)
+local function get_rings(geometry, eyes)
 	local places, place_of, by_key = {}, {}, {}
 
 	for i = 0, geometry.vertex_count - 1 do
 		local p = geometry.vertices[i].position
-		local key = math.floor(p[0] * WELD + 0.5) .. "," .. math.floor(p[1] * WELD + 0.5) .. "," .. math.floor(p[2] * WELD + 0.5)
-		local place = by_key[key]
+		local near = false
 
-		if not place then
-			place = {position = {p[0], p[1], p[2]}, vertices = {}, next = {}, near = {}}
-			by_key[key] = place
-			places[#places + 1] = place
-			place.id = #places
+		for _, eye in ipairs(eyes) do
+			local x, y, z = p[0] - eye[1], p[1] - eye[2], p[2] - eye[3]
+			near = near or x * x + y * y + z * z < REACH * REACH
 		end
 
-		place.vertices[#place.vertices + 1] = i
-		place_of[i] = place
+		if near then
+			local key = math.floor(p[0] * WELD + 0.5) .. "," .. math.floor(p[1] * WELD + 0.5) .. "," .. math.floor(p[2] * WELD + 0.5)
+			local place = by_key[key]
+
+			if not place then
+				place = {position = {p[0], p[1], p[2]}, vertices = {}, next = {}, near = {}}
+				by_key[key] = place
+				places[#places + 1] = place
+				place.id = #places
+			end
+
+			place.vertices[#place.vertices + 1] = i
+			place_of[i] = place
+		end
 	end
 
 	local edges = {}
 
 	for i = 0, geometry.index_count - 3, 3 do
-		for k = 0, 2 do
-			local a = place_of[geometry.indices[i + k]]
-			local b = place_of[geometry.indices[i + (k + 1) % 3]]
+		local x, y, z = place_of[geometry.indices[i]],
+		place_of[geometry.indices[i + 1]],
+		place_of[geometry.indices[i + 2]]
+
+		for k = 0, x and y and z and 2 or -1 do
+			local a = k == 0 and x or k == 1 and y or z
+			local b = k == 0 and y or k == 1 and z or x
 
 			if a ~= b then
 				local key = min(a.id, b.id) * 1048576 + max(a.id, b.id)
 				local edge = edges[key]
 
-				if edge then edge.count = edge.count + 1 else edges[key] = {a = a, b = b, count = 1} end
+				if edge then
+					edge.count = edge.count + 1
+				else
+					edges[key] = {a = a, b = b, count = 1}
+				end
 			end
 		end
 	end
@@ -167,7 +192,15 @@ local function find_lids(polygons, eye)
 				moves = moves or polygon.moving[place.vertices[1]]
 			end
 
-			if moves and #ring >= 6 and distance < 0.02 and (not best or distance < best_distance) then
+			if
+				moves and
+				#ring >= 6 and
+				distance < 0.02 and
+				(
+					not best or
+					distance < best_distance
+				)
+			then
 				best, best_distance, best_polygon = ring, distance, polygon
 			end
 		end
@@ -176,11 +209,19 @@ local function find_lids(polygons, eye)
 	return best, best_polygon
 end
 
--- `polygons` are the skinned meshes of a model. Returns {skin, geometry, eyes}, or nil when the model has no eyelids
+-- Returns {skin, geometry, slot, eyes}, slot being the material slot of the face, or nil when the model has no eyelids
 -- that expressions move. An eye has its `position`, the `ring` of the edge of its lids and which way is `side` (to the
 -- outer corner), `up` and `out`
-function face.Find(polygons, skeleton)
+local function find(polygons, skeleton)
 	if not skeleton.Eyes or not skeleton.Flex then return end
+
+	local positions = {}
+	local middle = {0, 0, 0}
+
+	for i, eye in ipairs(skeleton.Eyes) do
+		positions[i] = get_bone_position(skeleton, eye.name)
+		middle = add(middle, positions[i], 1 / #skeleton.Eyes)
+	end
 
 	local faces = {}
 
@@ -196,20 +237,13 @@ function face.Find(polygons, skeleton)
 			end
 
 			faces[#faces + 1] = {
-				rings = get_rings(geometry),
+				rings = get_rings(geometry, positions),
 				moving = moving,
 				skin = polygon.Skin,
 				geometry = geometry,
+				slot = polygon:GetMaterialSlot(),
 			}
 		end
-	end
-
-	local positions = {}
-	local middle = {0, 0, 0}
-
-	for i, eye in ipairs(skeleton.Eyes) do
-		positions[i] = get_bone_position(skeleton, eye.name)
-		middle = add(middle, positions[i], 1 / #skeleton.Eyes)
 	end
 
 	local found = {eyes = {}}
@@ -220,17 +254,59 @@ function face.Find(polygons, skeleton)
 		if ring and (not found.skin or found.skin == owner.skin) then
 			found.skin = owner.skin
 			found.geometry = owner.geometry
+			found.slot = owner.slot
 			local up = {0, 1, 0}
 			local out = normalize(add(get_center(ring), position, -1))
 			local side = normalize(cross(up, out))
 
-			if dot(side, add(position, middle, -1)) < 0 then side = {-side[1], -side[2], -side[3]} end
+			if dot(side, add(position, middle, -1)) < 0 then
+				side = {-side[1], -side[2], -side[3]}
+			end
 
-			found.eyes[#found.eyes + 1] = {index = i, position = position, ring = ring, up = up, out = out, side = side}
+			found.eyes[#found.eyes + 1] = {
+				index = i,
+				position = position,
+				radius = skeleton.Eyes[i].radius,
+				ring = ring,
+				up = up,
+				out = out,
+				side = side,
+			}
 		end
 	end
 
 	return found.skin and found
+end
+
+local found_faces = table.weak("k")
+local face_meshes = table.weak("k")
+
+-- the face of a visual with this skeleton, found once for all that have the same model
+function face.Find(visual, skeleton)
+	if found_faces[skeleton] == nil then
+		local polygons = {}
+
+		for _, primitive in ipairs(visual.ModelPrimitives) do
+			local polygon = primitive:IsValid() and primitive:GetPolygon3D()
+
+			if polygon and polygon.Skin and not face_meshes[polygon] then
+				polygons[#polygons + 1] = polygon
+			end
+		end
+
+		found_faces[skeleton] = find(polygons, skeleton) or false
+	end
+
+	return found_faces[skeleton] or nil
+end
+
+-- builds the polygon of what `mesh`, a MeshBuilder, holds, see BuildSkin
+function face.BuildPolygon(name, mesh, skin, held)
+	local polygon = mesh:Build{static = true}
+	polygon:SetName(name)
+	polygon.Skin = face.BuildSkin(skin, held)
+	face_meshes[polygon] = true
+	return polygon
 end
 
 -- the skin of a mesh that is held by the face. For every vertex `held` has the vertices of the face it is held by as

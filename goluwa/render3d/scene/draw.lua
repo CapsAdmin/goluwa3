@@ -425,15 +425,21 @@ local function get_set(material, overlay)
 	if overlay then bits = bits + shader_features.OVERLAYS end
 
 	local variant
+	local program = material:GetSurfaceProgram()
 
 	if
-		material:GetSurfaceProgram() ~= 0 and
-		bits == 0 and
+		program ~= 0 and
+		(
+			bits == 0 or
+			surface_programs.Get(program).layered and
+			bit.band(bits, shader_features.PARAMS) == bits
+		)
+		and
 		not material:MarchesRelief()
 		and
 		not material:IsTransparent()
 	then
-		variant = draw.GetVariant(draw.SHAPE_PLAIN, 0, material:GetSurfaceProgram())
+		variant = draw.GetVariant(draw.SHAPE_PLAIN, bits, program)
 	end
 
 	variant = variant or

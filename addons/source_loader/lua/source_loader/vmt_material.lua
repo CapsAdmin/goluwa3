@@ -11,6 +11,7 @@ local Vec4 = import("goluwa/structs/vec4.lua")
 local projected_decals = import("goluwa/render3d/surfaces/projected_decals.lua")
 local Material = import("goluwa/render3d/material/material.lua")
 local families = import("goluwa/render3d/material/families.lua")
+local eye_material = import("goluwa/render3d/material/eye.lua")
 local acoustics = import("goluwa/audio/acoustics.lua")
 local material_proxies = import("lua/source_loader/material_proxies.lua")
 local surface_types = import("lua/source_loader/surface_types.lua")
@@ -1415,10 +1416,23 @@ do
 
 		elseif shader == "eyes" then
 			self:SetRoughnessMultiplier(EYE_ROUGHNESS)
+			self.is_eye = true
+			vmt_material.ApplyWeathering(self)
+			local iris_size = self.vmt_variant and self.vmt_variant:match("^eyeball:(.+)")
 
 			if self.vmt_variant == "iris" then
 				self:SetAlbedoTexture(srgb(vmt.iris))
 				self:SetAlphaTest(true)
+				eye_material.ApplyHidden(self)
+			elseif iris_size and vmt.iris then
+				eye_material.Apply(
+					self,
+					{
+						iris = srgb(vmt.iris),
+						sclera = self:GetAlbedoTexture(),
+						iris_size = tonumber(iris_size),
+					}
+				)
 			end
 		elseif shader == "pbr" then
 			apply_pbr(self, vmt, ctx)
@@ -1854,7 +1868,12 @@ do
 	-- source roughness textures hold no depth
 	function vmt_material.ApplyWeathering(material)
 		local surface = material:GetSurfaceType()
-		local weathering = WEATHERING[surface] or WEATHERING[surface:match("^(%a+)_")] or CLEAN
+		-- eyes are kept clean by blinking
+		local weathering = material.is_eye and
+			CLEAN or
+			WEATHERING[surface] or
+			WEATHERING[surface:match("^(%a+)_")] or
+			CLEAN
 		material:SetGrime(weathering.grime)
 		material:SetMoss(weathering.moss)
 		material:SetChipping(weathering.chipping or 0)
