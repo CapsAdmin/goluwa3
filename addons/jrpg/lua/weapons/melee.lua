@@ -309,14 +309,6 @@ function META:PlayHit(paths)
 	if #paths > 0 then sounds.EmitRandom(self.Owner, paths, HIT_SPL) end
 end
 
-local function is_slam(move)
-	for _, effect in ipairs(move.Effects or {}) do
-		if effect[2] == "slam" then return true end
-	end
-
-	return false
-end
-
 function META:Hit(move, hit, forward)
 	local weapon = self.Owner.weapon
 	local holder = self:GetHolder()
@@ -353,9 +345,6 @@ function META:Hit(move, hit, forward)
 		self:PlayHit(self.HitSounds)
 	end
 
-	-- a slam is meant for the ground, only a wall stops it
-	if is_slam(move) then hit_world = hit_wall end
-
 	if blocked and not landed and #move.Locks > 0 then
 		-- there is no way back out of the middle of a special, whoever guards against it stops it
 		local victim = hits[1].victim
@@ -364,7 +353,8 @@ function META:Hit(move, hit, forward)
 		push = push:GetLength() > 1e-3 and push:GetNormalized() or forward * -1
 		stagger.Fill(holder, stagger.ParryFill)
 		stagger.Apply(holder, victim, push, stagger.MaxHitstop, nil, push, true)
-	elseif hit_world and #hits == 0 or blocked and not landed then
+	-- swings go through the ground, only a wall stops one
+	elseif hit_wall and #hits == 0 or blocked and not landed then
 		self:GetRunner():Rewind()
 	end
 
