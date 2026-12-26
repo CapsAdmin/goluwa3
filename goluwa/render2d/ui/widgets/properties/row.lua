@@ -18,6 +18,20 @@ META:GetSet("Alternate", false)
 META:GetSet("Selectable", false)
 META:EndStorable()
 
+local function is_changed(value, default)
+	if default == nil then return false end
+
+	if type(value) == "table" and type(default) == "table" and value[1] ~= nil then
+		for i = 1, #value do
+			if value[i] ~= default[i] then return true end
+		end
+
+		return false
+	end
+
+	return value ~= default
+end
+
 function META:OnCreate()
 	META.BaseClass.OnCreate(self)
 
@@ -57,7 +71,7 @@ function META:OnDraw()
 	if self.Selectable then
 		local node = info.node
 
-		if node.Default ~= nil and node.Value ~= node.Default then
+		if is_changed(node.Value, node.Default) then
 			theme.active:DrawRoundRect(0, 0, 3, self.transform:GetSize().y, 0, theme.active:GetColor("primary"), 1)
 		end
 	end

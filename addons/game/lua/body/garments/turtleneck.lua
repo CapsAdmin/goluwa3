@@ -1,8 +1,15 @@
--- a knitted sweater, its collar folded once
 return {
+	note = "a knitted sweater, its collar folded once",
 	material = "knit_charcoal",
 	tile = 0.11,
-	weave = {kind = "ribs", width = 0.15, depth = 0.115, square = 2.2, neck = 0.068, arm = 0.036},
+	weave = {
+		kind = "ribs",
+		width = 0.15,
+		depth = 0.115,
+		square = 2.2,
+		neck = 0.068,
+		arm = 0.036,
+	},
 	follow = {head = {1.55, 1.615}},
 	pieces = {
 		{

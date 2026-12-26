@@ -9,7 +9,9 @@ local lex, parse
 do
 	local KEYWORDS = {}
 
-	for word in ("and break do else elseif end false for function goto if in local nil not or repeat return then true until while"):gmatch("%a+") do
+	for word in (
+		"and break do else elseif end false for function goto if in local nil not or repeat return then true until while"
+	):gmatch("%a+") do
 		KEYWORDS[word] = true
 	end
 
@@ -122,7 +124,9 @@ do
 		local function expect(symbol)
 			if not accept(symbol) then
 				error(
-					("line %d: expected %s, got %s"):format(tokens[at].line, symbol, tostring(tokens[at].value)),
+					(
+						"line %d: expected %s, got %s"
+					):format(tokens[at].line, symbol, tostring(tokens[at].value)),
 					0
 				)
 			end
@@ -188,13 +192,17 @@ do
 
 			if accept("nil") then return {op = "constant", line = token.line} end
 
-			if accept("true") then return {op = "constant", line = token.line, value = true} end
+			if accept("true") then
+				return {op = "constant", line = token.line, value = true}
+			end
 
 			if accept("false") then
 				return {op = "constant", line = token.line, value = false}
 			end
 
-			if accept("function") then return {op = "function", line = token.line, body = body()} end
+			if accept("function") then
+				return {op = "function", line = token.line, body = body()}
+			end
 
 			if is("{") or is("...") then
 				error(("line %d: tables and varargs can not be translated"):format(token.line), 0)
@@ -293,7 +301,9 @@ do
 
 			local first = suffixed()
 
-			if first.op == "call" then return {op = "call_statement", line = line, call = first} end
+			if first.op == "call" then
+				return {op = "call_statement", line = line, call = first}
+			end
 
 			local targets = {first}
 
@@ -366,7 +376,7 @@ end
 local get_tree
 
 do
-	local lexed, trees = {}, {}
+	local lexed, trees, by_function = {}, {}, setmetatable({}, {__mode = "k"})
 
 	local function get_tokens(source)
 		if not lexed[source] then
@@ -385,6 +395,8 @@ do
 	end
 
 	function get_tree(f)
+		if by_function[f] then return by_function[f] end
+
 		local info = debug.getinfo(f, "Su")
 
 		if info.what == "C" then error("a function of C can not be translated", 0) end
@@ -423,12 +435,13 @@ do
 			trees[key] = found
 		end
 
+		by_function[f] = found
 		return found
 	end
 
 	-- the files were changed
 	function lua_program.Forget()
-		lexed, trees = {}, {}
+		lexed, trees, by_function = {}, {}, setmetatable({}, {__mode = "k"})
 	end
 end
 
@@ -520,7 +533,8 @@ end
 
 -- returns the words of the program, the numbers it uses, and whether it gives a "number" or a "boolean"
 function lua_program.Translate(f)
-	local words, numbers, places, arrays = {}, {}, {}, {}
+	local words, numbers, places, arrays, known = {}, {}, {}, {}, {}
+	local word_count = 0
 	local top, highest, depth = 3, 3, 0
 	local inline
 
@@ -554,31 +568,33 @@ function lua_program.Translate(f)
 		return NUMBER + places[number]
 	end
 
+	local function write(word)
+		word_count = word_count + 1
+		words[word_count] = word
+	end
+
 	-- the first word has the operation, where the result goes and an operand, the next ones have two operands each
 	local function emit(operation, register, values)
-		local operands = {}
+		local count = #values
+		local first = count > 0 and get_operand(values[1]) or 0
+		write(CODES[operation] + register * 0x100 + first * 0x10000)
 
-		for i, value in ipairs(values) do
-			operands[i] = get_operand(value)
-		end
-
-		words[#words + 1] = CODES[operation] + register * 2 ^ 8 + (operands[1] or 0) * 2 ^ 16
-
-		for i = 2, #operands, 2 do
-			words[#words + 1] = operands[i] + (operands[i + 1] or 0) * 2 ^ 16
+		for i = 2, count, 2 do
+			local low = get_operand(values[i])
+			write(low + (i < count and get_operand(values[i + 1]) or 0) * 0x10000)
 		end
 	end
 
 	-- a jump has where it goes in a word of its own, which is filled in later
 	local function emit_jump(operation, value)
 		emit(operation, 0, {value})
-		words[#words + 1] = 0
-		return #words
+		write(0)
+		return word_count
 	end
 
 	local function land(jump)
 		-- the program starts at 1 in its buffer
-		words[jump] = #words + 1
+		words[jump] = word_count + 1
 	end
 
 	local function compute(operation, type, values, want)
@@ -616,27 +632,35 @@ function lua_program.Translate(f)
 
 		local register = want or allocate()
 		local place = NUMBER + arrays[list].place
-		words[#words + 1] = CODES.look_up + register * 2 ^ 8 + place * 2 ^ 16
-		words[#words + 1] = get_operand(key)
+		write(CODES.look_up + register * 0x100 + place * 0x10000)
+		write(get_operand(key))
 		return {type = "number", register = register}
 	end
 
 	-- writes a call of a function out in place, returns what it gives
 	function inline(source, arguments, want)
 		local tree = get_tree(source)
-		local upvalues = {}
+		local upvalues = known[source]
 		depth = depth + 1
 
 		if depth > 40 then error(tree.where .. ": calls itself", 0) end
 
-		for i = 1, 255 do
-			local name, value = debug.getupvalue(source, i)
+		if not upvalues then
+			upvalues = {}
 
-			if not name then break end
+			for i = 1, 255 do
+				local name, value = debug.getupvalue(source, i)
 
-			if upvalues[name] then error(tree.where .. ": two upvalues named " .. name, 0) end
+				if not name then break end
 
-			upvalues[name] = {value = value}
+				if upvalues[name] then
+					error(tree.where .. ": two upvalues named " .. name, 0)
+				end
+
+				upvalues[name] = {value = value}
+			end
+
+			known[source] = upvalues
 		end
 
 		local results, returns = {}, {}
@@ -736,7 +760,9 @@ function lua_program.Translate(f)
 			local count = OPERATIONS[CODES[native] + 1][2]
 
 			if native ~= "min" and native ~= "max" then
-				if #arguments ~= count then fail(node, native .. " needs " .. count .. " numbers") end
+				if #arguments ~= count then
+					fail(node, native .. " needs " .. count .. " numbers")
+				end
 
 				return {compute(native, "number", arguments, want)}
 			end
@@ -986,7 +1012,11 @@ function lua_program.Translate(f)
 						targets[i] = target.op == "name" and find(target, scope) or NIL
 
 						-- an argument that was left out gets its default
-						if targets[i] == NIL and scope.parent == parameters and parameters.names[target.name] == NIL then
+						if
+							targets[i] == NIL and
+							scope.parent == parameters and
+							parameters.names[target.name] == NIL
+						then
 							targets[i] = {type = "number", register = allocate()}
 							fresh[target.name] = targets[i]
 							kept = top
@@ -1048,7 +1078,9 @@ function lua_program.Translate(f)
 						end
 					end
 
-					if open then all = node.otherwise and run(node.otherwise, scope) and all or false end
+					if open then
+						all = node.otherwise and run(node.otherwise, scope) and all or false
+					end
 
 					for _, jump in ipairs(ends) do
 						land(jump)
@@ -1136,7 +1168,13 @@ function lua_program.Translate(f)
 		for i, name in ipairs(tree.parameters) do
 			local value = arguments[i] or NIL
 
-			if tree.assigned[name] and (get_type(value) == "number" or get_type(value) == "boolean") then
+			if
+				tree.assigned[name] and
+				(
+					get_type(value) == "number" or
+					get_type(value) == "boolean"
+				)
+			then
 				local register = allocate()
 				move(value, register)
 				value = {type = get_type(value), register = register}
@@ -1150,9 +1188,9 @@ function lua_program.Translate(f)
 		end
 
 		-- the last return is already at the end
-		if returns[#returns] == #words then
-			words[#words] = nil
-			words[#words] = nil
+		if returns[#returns] == word_count then
+			words[word_count], words[word_count - 1] = nil, nil
+			word_count = word_count - 2
 			returns[#returns] = nil
 		end
 

@@ -1,0 +1,86 @@
+local vfs = import("goluwa/vfs.lua")
+local data_files = import("goluwa/data_files.lua")
+-- the files of garments and of the outfits made of them. They are read again whenever they are asked for, as the editor
+-- writes them. A comment in one is lost then, what is worth saying about a garment, a piece or a step goes in its note
+local garment_files = {}
+local ORDER = {
+	"kind",
+	"name",
+	"note",
+	"off",
+	"skin",
+	"layers",
+	"limb",
+	"part",
+	"material",
+	"tile",
+	"weave",
+	"follow",
+	"cell",
+	"smoothing",
+	"hold",
+	"grip",
+	"armhole",
+	"outline",
+	"trunk",
+	"arm",
+	"leg",
+	"foot",
+	"steps",
+	"pieces",
+	"at",
+	"y",
+	"z",
+	"from",
+	"to",
+	"radius",
+	"inner",
+	"outer",
+	"width",
+	"depth",
+	"size",
+	"gap",
+	"blend",
+	"stations",
+}
+garment_files.Garments = data_files.New("lua/body/garments/", ORDER)
+garment_files.Outfits = data_files.New("lua/body/outfits/", ORDER)
+
+function garment_files.GetNames(files)
+	local names = {}
+
+	for i, file in ipairs(vfs.Find(files.Directory .. "%.lua$")) do
+		names[i] = file:match("([^/]+)%.lua$")
+	end
+
+	return names
+end
+
+function garment_files.Write(files, name, data)
+	files:Remember(name, data)
+	return files:Save(name)
+end
+
+-- the outfits that have a garment
+function garment_files.GetWearers(garment)
+	local names = {}
+
+	for _, name in ipairs(garment_files.GetNames(garment_files.Outfits)) do
+		for _, other in ipairs(garment_files.Outfits:Read(name).layers) do
+			if other == garment then
+				names[#names + 1] = name
+
+				break
+			end
+		end
+	end
+
+	return names
+end
+
+-- what a name that someone typed becomes, nil if nothing is left of it
+function garment_files.ToName(text)
+	return text:lower():gsub("[^%w]+", "_"):match("^_*(%a.-)_*$")
+end
+
+return garment_files

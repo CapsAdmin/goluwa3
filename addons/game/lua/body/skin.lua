@@ -138,6 +138,45 @@ local function place_weights(add, x, y, z)
 	if rest - legs > 0 then torso_weights(add, x, y, z, rest - legs, side) end
 end
 
+-- the different places of vertices to a tenth of a micrometer: the place of each vertex, and {x, y, z} of each place
+local function get_places(mesh, count)
+	local place_of, points, point_count = {}, {}, 0
+	local size = 2 ^ math.ceil(math.log(count * 2 + 2) / math.log(2))
+	-- where to find a place by its numbers, or at the next free one after that
+	local slots, rounded = ffi.new("int32_t[?]", size), ffi.new("int32_t[?]", (count + 1) * 3)
+
+	for i = 0, count - 1 do
+		local x, y, z = mesh:GetPosition(i)
+		local a, b, c = math.floor(x * 1e7 + 0.5), math.floor(y * 1e7 + 0.5), math.floor(z * 1e7 + 0.5)
+		local slot = (a * 7919 + b * 104729 + c * 1299709) % size
+		local found = slots[slot]
+
+		while
+			found ~= 0 and
+			(
+				rounded[found * 3] ~= a or
+				rounded[found * 3 + 1] ~= b or
+				rounded[found * 3 + 2] ~= c
+			)
+		do
+			slot = (slot + 1) % size
+			found = slots[slot]
+		end
+
+		if found == 0 then
+			point_count = point_count + 1
+			found = point_count
+			slots[slot] = found
+			rounded[found * 3], rounded[found * 3 + 1], rounded[found * 3 + 2] = a, b, c
+			points[found] = {x, y, z}
+		end
+
+		place_of[i] = found
+	end
+
+	return place_of, points
+end
+
 -- weights for the vertices of a mesh builder, which it also folds back to how the skeleton is bound: the fingers were
 -- spread. follow(place, add, x, y, z) can change which bones a place follows: place(add, x, y, z) is what the skin there
 -- does. extra has the bones on top of those of the body. Returns what a polygon has as its Skin
@@ -151,22 +190,8 @@ function skin.Bind(mesh, smoothing, follow, extra)
 
 	local count = mesh:GetVertexCount()
 	-- vertices at one place are one, whatever their uv
-	local places, place_of, points = {}, {}, {}
-
-	for i = 0, count - 1 do
-		local x, y, z = mesh:GetPosition(i)
-		local key = string.format("%.7f %.7f %.7f", x, y, z)
-
-		if not places[key] then
-			points[#points + 1] = {x, y, z}
-			places[key] = #points
-		end
-
-		place_of[i] = places[key]
-	end
-
+	local place_of, points = get_places(mesh, count)
 	local weights = ffi.new("float[?]", (#points + 1) * bones)
-
 	local row
 
 	local function add(name, weight)
@@ -293,7 +318,6 @@ function skin.Bind(mesh, smoothing, follow, extra)
 		bone_indices[i * 4 + 1], bone_weights[i * 4 + 1] = b, second
 		bone_indices[i * 4 + 2], bone_weights[i * 4 + 2] = c, third
 		local total = most + second + third
-
 		local x, y, z = mesh:GetPosition(i)
 		local nx, ny, nz = mesh:GetNormal(i)
 		local mirror = z < 0 and -1 or 1

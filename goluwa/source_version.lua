@@ -56,6 +56,12 @@ function source_version.Get(paths)
 	return versions[key]
 end
 
+-- to call when a file was written while the engine runs
+function source_version.Forget(path)
+	files[path] = nil
+	versions = {}
+end
+
 function source_version.GetCaller(level)
 	return import.SourceToPath(debug.getinfo(level + 1, "S").source)
 end

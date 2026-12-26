@@ -1,5 +1,5 @@
--- a jacket with lapels and three buttons
 return {
+	note = "a jacket with lapels and three buttons",
 	material = "tweed_brown_sewn",
 	tile = 0.11,
 	weave = {kind = "panels", width = 0.18, depth = 0.122, square = 2.4, arm = 0.055},
@@ -36,9 +36,9 @@ return {
 						{1.58, -0.045, 0.07, 0.05, 0.04, 2},
 					},
 				},
-				-- the muscles beside the neck are under the collar
 				{
 					kind = "over",
+					note = "the muscles beside the neck are under the collar",
 					part = "trunk",
 					gap = 0.001,
 					blend = 0.03,
@@ -81,9 +81,9 @@ return {
 					},
 				},
 				{kind = "over", part = "arm", gap = 0.0005, blend = 0.02},
-				-- its top starts at the square end of the shoulder
 				{
 					kind = "capsule",
+					note = "its top starts at the square end of the shoulder",
 					across = {-0.055},
 					from = {0.028, 1.51, 0.198},
 					to = {0.008, 1.360925, 0.301435},

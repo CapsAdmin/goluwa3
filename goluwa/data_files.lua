@@ -43,7 +43,9 @@ function META:GetPath(name)
 end
 
 function META:Read(name)
-	return assert(loadfile(vfs.GetAbsolutePath(self:GetPath(name))))()
+	local path = self:GetPath(name)
+	-- loadfile without a path reads what is typed in
+	return assert(loadfile(vfs.GetAbsolutePath(path) or error("there is no " .. path, 2)))()
 end
 
 -- nil when it has no file
@@ -63,6 +65,8 @@ function META:Save(name)
 	local file = assert(io.open(path, "wb"))
 	file:write(table.to_source(self.Source[name], self.KeyPriority))
 	file:close()
+	-- a new file is found from now on
+	vfs.ClearCallCache()
 	return path
 end
 

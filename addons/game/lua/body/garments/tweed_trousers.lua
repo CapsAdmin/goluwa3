@@ -1,5 +1,5 @@
--- trousers with a pressed crease
 return {
+	note = "trousers with a pressed crease",
 	material = "tweed_brown_sewn",
 	tile = 0.11,
 	weave = {kind = "panels", leg = 0.082},
@@ -41,8 +41,14 @@ return {
 			},
 			steps = {
 				{kind = "crease", limb = "shin", width = 0.006, amount = 0.0035},
-				-- behind the knee, and where the cloth rests on the shoe
-				{kind = "folds", limb = "shin", at = 0, reach = 0.1, amount = 0.004},
+				{
+					kind = "folds",
+					note = "behind the knee, and where the cloth rests on the shoe",
+					limb = "shin",
+					at = 0,
+					reach = 0.1,
+					amount = 0.004,
+				},
 				{kind = "folds", limb = "shin", at = 0.4, reach = 0.1, amount = 0.006},
 				{kind = "hem", y = 0.036, slope = 0.35, x = -0.03},
 				{kind = "top", y = 1.02},

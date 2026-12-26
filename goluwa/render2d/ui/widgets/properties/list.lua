@@ -211,6 +211,10 @@ local function draw_row(row)
 	local active = theme.active
 	active:DrawPropertyCells(size, row, row)
 
+	if row.Highlighted then
+		active:DrawRoundRect(0, 0, size.x, size.y, 0, active:GetColor("primary"), 0.25)
+	end
+
 	if drag and drag.drop ~= drag.from and drag.drop ~= drag.from + 1 then
 		local color = active:GetColor("primary")
 
@@ -239,6 +243,8 @@ end
 function META:create_row(index, height)
 	local row = Panel.New{
 		Name = "property_list_row",
+		-- set from outside to point it out
+		Highlighted = false,
 		List = self,
 		Index = index,
 		transform = true,

@@ -8,7 +8,6 @@ local IntArray = ffi.typeof("int32_t[?]")
 local BLOCK = 8
 -- what is not known, no surface goes through a cell with it
 local SKIPPED = 0 / 0
-
 -- fewer places than this are not worth a trip to the gpu
 local FEW = 256
 
@@ -127,27 +126,28 @@ local function evaluate(batch, field, lipschitz, skip, x0, y0, z0, cell, nx, ny,
 	return values
 end
 
+-- which way the field gets larger at places, and how much. All that has to be asked is asked at once
 local function gradients(batch, field, places, count, e)
-	local moved = DoubleArray(count * 3 + 1)
+	local moved = DoubleArray(count * 18 + 1)
 	local out, steepness = DoubleArray(count * 3 + 1), DoubleArray(count + 1)
-	ffi.copy(moved, places, (count * 3 + 1) * 8)
+
+	for side = 0, 5 do
+		local from, axis = side * count * 3, floor(side / 2) + 1
+		local by = side % 2 == 0 and e or -e
+		ffi.copy(moved + from + 1, places + 1, count * 24)
+
+		for i = axis, count * 3, 3 do
+			moved[from + i] = places[i] + by
+		end
+	end
+
+	local values = sample(batch, field, moved, count * 6)
 
 	for axis = 1, 3 do
-		for i = axis, count * 3, 3 do
-			moved[i] = places[i] + e
-		end
-
-		local ahead = sample(batch, field, moved, count)
-
-		for i = axis, count * 3, 3 do
-			moved[i] = places[i] - e
-		end
-
-		local behind = sample(batch, field, moved, count)
+		local ahead, behind = (axis - 1) * 2 * count, ((axis - 1) * 2 + 1) * count
 
 		for i = 1, count do
-			out[i * 3 - 3 + axis] = ahead[i] - behind[i]
-			moved[i * 3 - 3 + axis] = places[i * 3 - 3 + axis]
+			out[i * 3 - 3 + axis] = values[ahead + i] - values[behind + i]
 		end
 	end
 
@@ -266,14 +266,25 @@ function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 	local nx = ceil((bounds_max[1] - x0) / cell) + 1
 	local ny = ceil((bounds_max[2] - y0) / cell) + 1
 	local nz = ceil((bounds_max[3] - z0) / cell) + 1
-	local values = evaluate(batch, field, options.lipschitz or 1.2, options.skip, x0, y0, z0, cell, nx, ny, nz)
+	local values = evaluate(
+		batch,
+		field,
+		options.lipschitz or 1.2,
+		options.skip,
+		x0,
+		y0,
+		z0,
+		cell,
+		nx,
+		ny,
+		nz
+	)
 	local first = mesh:GetVertexCount()
 	local slice = nx * ny
 	local cells = IntArray(slice * nz)
 	local count = 0
 	local positions, room = DoubleArray(3 * 4096 + 1), 4096
 	local on_line = {}
-
 	-- 1 for what is inside of the surface, and more than a cell has corners for what is not known
 	local inside = IntArray(slice * nz)
 
@@ -345,7 +356,6 @@ function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 	assert(count > 0, "the field has no surface inside its bounds")
 	local normals, steepness = gradients(batch, field, positions, count, cell * 0.25)
 	local distances = sample(batch, field, positions, count)
-
 	local chosen = {}
 
 	for i = 1, count do
@@ -380,7 +390,6 @@ function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 	end
 
 	local kept = options.keep and check(batch, options.keep, positions, count)
-
 	-- a vertex is shared by the faces whose uvs are projected along the same axis
 	local shared = {}
 	local chart, layout = options.chart, options.uv

@@ -14,6 +14,7 @@ steps.Kinds = kinds
 -- "shape": (d, x, y, side, z) returns the distance with the step added. What lies on the cloth lies on this
 -- "detail": the same, but what lies on the cloth does not notice
 -- "cut": (x, y, side, z) returns how far a place is past the edge that it cuts, less than 0 where there is cloth
+-- a step with off = true is left out, and what has a note says something about itself to whoever edits it
 -- context has Worn (the parts of what is under the garment) and Outline (of the piece)
 local function add(kind, stage, defaults, build)
 	kinds[kind] = {stage = stage, defaults = defaults, build = build}
@@ -45,6 +46,8 @@ local function get_limb(name)
 	return assert(LIMBS[name], "unknown limb " .. tostring(name))
 end
 
+steps.GetLimb = get_limb
+
 -- how far from the line through the neck
 function steps.NeckDistance(x, y, z)
 	local t = (y - 1.48) / 0.21
@@ -57,7 +60,6 @@ end
 local neck_distance = steps.NeckDistance
 
 -- shapes
-
 -- follows what is worn under it: gap is how far the outside of the cloth is from that. neck blends the neck in, and
 -- fade = {from, to, amount} sinks it by the height
 add(
@@ -74,7 +76,9 @@ add(
 
 			local own = under(x, y, side)
 
-			if neck_blend > 0 and y > 1.3 then own = union(own, neck(x, y, side), neck_blend) end
+			if neck_blend > 0 and y > 1.3 then
+				own = union(own, neck(x, y, side), neck_blend)
+			end
 
 			own = own - gap
 
@@ -84,6 +88,7 @@ add(
 		end
 	end
 )
+
 -- a hull around the trunk. Each station: the height, the middle, how far it goes to the side, forward and back, and how
 -- square it is (2 is round)
 add(
@@ -111,6 +116,7 @@ add(
 		end
 	end
 )
+
 -- a tube around a limb. Each station: how far down it, forward and outward offset, forward and outward radius
 add(
 	"limb",
@@ -124,6 +130,7 @@ add(
 		end
 	end
 )
+
 -- a rod with round ends. With across it is at both sides of that x
 add(
 	"capsule",
@@ -138,6 +145,7 @@ add(
 		end
 	end
 )
+
 add(
 	"ball",
 	"shape",
@@ -149,6 +157,7 @@ add(
 		end
 	end
 )
+
 -- the shoulders of a jacket are its own, whatever is under them: they slope down from the neck to the side, round to the
 -- front and the back. inner and outer are {y, side, radius}, depth is how flat it is there from front to back
 add(
@@ -172,6 +181,7 @@ add(
 		end
 	end
 )
+
 -- cloth gathers in rings around a limb, uneven and in few places
 add(
 	"folds",
@@ -190,6 +200,7 @@ add(
 		end
 	end
 )
+
 -- a pressed line down the front and the back of a limb
 add(
 	"crease",
@@ -203,6 +214,7 @@ add(
 		end
 	end
 )
+
 -- the cloth hangs from the chest and is drawn together at a button
 add(
 	"pull",
@@ -218,6 +230,7 @@ add(
 		end
 	end
 )
+
 add(
 	"noise",
 	"shape",
@@ -229,11 +242,20 @@ add(
 		end
 	end
 )
+
 -- a tube around the neck, folded over once: top is where it ends in the middle of the neck, higher at the nape by slope
 add(
 	"collar",
 	"shape",
-	{radius = 0.0675, bottom = 1.47, top = 1.636, slope = 0.46, fold = 0.05, amount = 0.004, blend = 0.012},
+	{
+		radius = 0.0675,
+		bottom = 1.47,
+		top = 1.636,
+		slope = 0.46,
+		fold = 0.05,
+		amount = 0.004,
+		blend = 0.012,
+	},
 	function(step)
 		local radius, bottom, k = step.radius, step.bottom, step.blend
 		local height, slope, fold, amount = step.top, step.slope, step.fold, step.amount
@@ -246,6 +268,7 @@ add(
 		end
 	end
 )
+
 -- parts of a shoe: they follow the outline of the piece
 add(
 	"heel",
@@ -258,6 +281,7 @@ add(
 		end
 	end
 )
+
 add(
 	"sole",
 	"shape",
@@ -273,6 +297,7 @@ add(
 		end
 	end
 )
+
 -- nothing below a height
 add(
 	"floor",
@@ -284,6 +309,7 @@ add(
 		end
 	end
 )
+
 add(
 	"toe_cap",
 	"shape",
@@ -295,8 +321,8 @@ add(
 		end
 	end
 )
--- details
 
+-- details
 -- one side lies over the other in front, up to a height
 add(
 	"overlap",
@@ -312,6 +338,7 @@ add(
 		end
 	end
 )
+
 -- a slit at the back, up to a height
 add(
 	"slit",
@@ -321,12 +348,14 @@ add(
 		return function(d, x, y, side, z)
 			if x >= -0.05 then return d end
 
-			return d + step.amount * exp(-(z / 0.004) ^ 2) * (1 - smoothstep(step.top - 0.03, step.top, y))
+			return d + step.amount * exp(-(z / 0.004) ^ 2) * (
+					1 - smoothstep(step.top - 0.03, step.top, y)
+				)
 		end
 	end
 )
--- cuts
 
+-- cuts
 -- the lower edge, higher in front by slope from the place x on
 add(
 	"hem",
@@ -340,6 +369,7 @@ add(
 		end
 	end
 )
+
 -- the upper edge, lower in front by slope. y is its height in the middle of the neck
 add(
 	"top",
@@ -353,6 +383,7 @@ add(
 		end
 	end
 )
+
 -- the edge around the neck of a shirt, by its heights
 add(
 	"neckline",
@@ -367,6 +398,7 @@ add(
 		end
 	end
 )
+
 -- where a sleeve or a leg ends, how far down the limb
 add(
 	"cuff",
@@ -379,6 +411,7 @@ add(
 		end
 	end
 )
+
 -- a jacket is open above y, wider by slope. in_fold = {low, high} is how much further its edge is under the lapels
 add(
 	"opening",
@@ -396,6 +429,7 @@ add(
 		end
 	end
 )
+
 -- and its sides part below y
 add(
 	"parting",
@@ -413,6 +447,7 @@ add(
 		end
 	end
 )
+
 -- a hole around the neck, wider at the nape by back and in front by front. Everything above top (at the nape, falling
 -- forward by slope) goes too, that is nearer to the neck than radius and rim
 add(
@@ -462,7 +497,7 @@ function steps.Resolve(name, data, defaults)
 	end
 
 	for key, value in pairs(data) do
-		if key ~= "kind" and defaults[key] == nil then
+		if key ~= "kind" and key ~= "off" and key ~= "note" and defaults[key] == nil then
 			error(("unknown key %s of %s"):format(tostring(key), name), 0)
 		end
 

@@ -16,6 +16,8 @@ META.CMP.layout = {
 	Padding = "XS",
 }
 META.CMP.visual = {Clipping = true}
+-- looks as if the mouse is on it
+META.Highlighted = false
 META.CMP.mouse_input = {Cursor = "hand"}
 META:StartStorable()
 META:GetSet("Value", nil)
@@ -371,7 +373,7 @@ end
 
 function META:OnDraw()
 	self:SetState("editing", self._editing)
-	self:SetState("hovered", self._hovered)
+	self:SetState("hovered", self._hovered or self.Highlighted)
 	self:SetState("edit_fill", self.EditPanelColor)
 	self:SetState("hover_fill", self.HoverPanelColor)
 	theme.active:Draw(self)

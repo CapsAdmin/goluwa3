@@ -1,5 +1,5 @@
--- shoes with a cap on the toe
 return {
+	note = "shoes with a cap on the toe",
 	material = "shoe_leather",
 	pieces = {
 		{
@@ -21,11 +21,27 @@ return {
 					radius = {0.044, 0.035},
 					blend = 0.03,
 				},
-				{kind = "ball", at = {0.085, 0.034, 0.114}, size = {0.066, 0.035, 0.05}, blend = 0.03},
-				{kind = "ball", at = {0.14, 0.026, 0.113}, size = {0.05, 0.026, 0.042}, blend = 0.03},
+				{
+					kind = "ball",
+					at = {0.085, 0.034, 0.114},
+					size = {0.066, 0.035, 0.05},
+					blend = 0.03,
+				},
+				{
+					kind = "ball",
+					at = {0.14, 0.026, 0.113},
+					size = {0.05, 0.026, 0.042},
+					blend = 0.03,
+				},
 				{kind = "heel", x = 0.02, height = 0.07, inset = 0.005, blend = 0.03},
 				{kind = "floor", y = 0.012},
-				{kind = "toe_cap", at = {0.105, 0.113}, curve = 9, width = 0.005, amount = 0.0014},
+				{
+					kind = "toe_cap",
+					at = {0.105, 0.113},
+					curve = 9,
+					width = 0.005,
+					amount = 0.0014,
+				},
 				{kind = "sole", height = 0.021, arch = {-0.03, 0.05, 0.008}},
 			},
 			steps = {{kind = "top", y = 0.125}},

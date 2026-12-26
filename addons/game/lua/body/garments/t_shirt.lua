@@ -1,5 +1,5 @@
--- a plain shirt with short sleeves
 return {
+	note = "a plain shirt with short sleeves",
 	material = "cotton_white",
 	tile = 0.11,
 	weave = {kind = "panels", width = 0.16, depth = 0.115, square = 2.2, arm = 0.045},
@@ -11,9 +11,9 @@ return {
 			smoothing = 6,
 			trunk = {
 				{kind = "over", part = "trunk", gap = 0.005, neck = 0.035},
-				-- it hangs from the chest and the shoulder blades
 				{
 					kind = "profile",
+					note = "it hangs from the chest and the shoulder blades",
 					blend = 0.03,
 					stations = {
 						{0.84, 0, 0.172, 0.122, 0.118, 2.3},

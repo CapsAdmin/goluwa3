@@ -133,10 +133,9 @@ local function compile_shell(piece, worn)
 		end
 	end
 
-	shell.Middle = shell.Middle or
-		function(y)
-			return -0.045 * smoothstep(0.9, 1.5, y)
-		end
+	shell.Middle = shell.Middle or function(y)
+		return -0.045 * smoothstep(0.9, 1.5, y)
+	end
 	local first, inner, last, outer, crown, blend_low, blend_high
 
 	if armhole then
@@ -151,6 +150,7 @@ local function compile_shell(piece, worn)
 
 	local trunk_shape, arm_shape, leg_shape, foot_shape = trunk.shape, arm.shape, leg.shape, foot.shape
 	local whole_shape, detail = whole.shape, whole.detail
+	local steps_by_part = {trunk = trunk_shape, arm = arm_shape, leg = leg_shape, foot = foot_shape}
 
 	local function get_solid(x, y, z, arm_cut)
 		trace_break()
@@ -183,7 +183,9 @@ local function compile_shell(piece, worn)
 			end
 		end
 
-		if leg_shape and y < 1.1 then d = union(leg_shape(1, x, y, side, side), d, 0.035) end
+		if leg_shape and y < 1.1 then
+			d = union(leg_shape(1, x, y, side, side), d, 0.035)
+		end
 
 		if foot_shape then d = min(d, foot_shape(1, x, y, side, side)) end
 
@@ -222,6 +224,30 @@ local function compile_shell(piece, worn)
 		end
 
 		return d
+	end
+
+	function shell.Surface(y, z)
+		local x = 0.22
+
+		for _ = 1, 40 do
+			x = x - shell.Solid(x, y, z) * 0.7
+		end
+
+		return x
+	end
+
+	function shell.Where(x, y, z)
+		local side = abs(z)
+		local nearest, name = math.huge
+
+		for _, part in ipairs{"trunk", "arm", "leg", "foot"} do
+			local own = steps_by_part[part]
+			local d = own and own(1, x, y, side, side)
+
+			if d and d < nearest then nearest, name = d, part end
+		end
+
+		return name
 	end
 
 	if armhole and armhole.seam then
@@ -535,7 +561,7 @@ function make.shell(piece, common)
 		chart = chart,
 		uv = uv,
 		follow = common.follow,
-		bounds = get_bounds(piece),
+		bounds = common.bounds,
 	}
 end
 
@@ -585,7 +611,6 @@ function make.patch(piece, common)
 			if left then off = min(off, abs(z - left)) end
 
 			local flat = max(off - half, abs(y - cy - (abs(z) - abs(right)) * tilt) - height)
-
 			local d = solid(x, y, z)
 			return max(corner(d - thickness, flat, 0.004), -d - 0.004)
 		end,
@@ -638,11 +663,50 @@ end
 
 -- where the skin is made as fine as a hand, and where it ends: a head has its own neck
 local HAND, SKIN = 0.17, {material = false, top = 1.5, cell = 0.0075, hand_cell = 0.0034}
+local HAND_BOUNDS = body_mesh.Sides({-0.17, 0.83, 0.4}, {0.08, 1.2, 0.72})
 
-local function make_skin(data, outer)
+-- is what is under a shell near enough to it to be pushed or hidden by it, somewhere in some boxes
+local function is_near(shell, boxes)
+	for _, a in ipairs(shell.bounds) do
+		for _, b in ipairs(boxes) do
+			local apart = false
+
+			for axis = 1, 3 do
+				local high = a[2][axis]
+
+				if axis == 2 and shell.piece.grip > 0 then high = max(high, NAPE) end
+
+				if a[1][axis] - REACH > b[2][axis] or high + REACH < b[1][axis] then
+					apart = true
+				end
+			end
+
+			if not apart then return true end
+		end
+	end
+
+	return false
+end
+
+-- the shells over boxes, from the outside in, and what they are made of
+local function get_outer(layers, from, boxes)
+	local outer, keys = {}, {}
+
+	for i = #layers, from, -1 do
+		for _, shell in ipairs(layers[i].shells) do
+			if is_near(shell, boxes) then
+				outer[#outer + 1] = shell
+				keys[#keys + 1] = shell.key
+			end
+		end
+	end
+
+	return outer, table.concat(keys, "\n")
+end
+
+local function add_skin(pieces, data, layers)
 	local skin = steps.Resolve("skin", data, SKIN)
-	local field = tuck(shape.Distance, outer)
-	local visible, skip = get_visible(outer)
+	local own = table.serialize_sorted(skin)
 
 	local function down_arm(x, y, z)
 		z = abs(z)
@@ -653,113 +717,212 @@ local function make_skin(data, outer)
 		return min(-down_arm(x, y, z), skin.top - y - (x + 0.05) * 0.46)
 	end
 
-	return function(detail, pieces)
-		pieces[#pieces + 1] = body_mesh.Piece{
+	local function add(name, cell, edge, smoothing, deep, bounds)
+		local outer, keys = get_outer(layers, 1, bounds)
+		local field = tuck(shape.Distance, outer)
+		local visible, skip = get_visible(outer)
+		pieces[#pieces + 1] = {
+			id = "skin/" .. name,
+			own = own,
+			key = table.concat({name, own, keys}, "\n"),
 			material = skin.material,
-			cell = skin.hand_cell / detail,
-			field = field,
-			edge = down_arm,
-			deep = true,
-			keep = visible,
-			skip = skip,
-			bounds = body_mesh.Sides({-0.17, 0.83, 0.4}, {0.08, 1.2, 0.72}),
-		}
-		pieces[#pieces + 1] = body_mesh.Piece{
-			material = skin.material,
-			cell = skin.cell / detail,
-			field = field,
-			smoothing = 6,
-			edge = above_hand,
-			keep = visible,
-			skip = skip,
-			bounds = {{{-0.21, -0.02, -0.56}, {0.22, skin.top + 0.05, 0.56}}},
+			build = function(detail)
+				return body_mesh.Piece{
+					material = skin.material,
+					cell = cell / detail,
+					field = field,
+					smoothing = smoothing,
+					edge = edge,
+					deep = deep,
+					keep = visible,
+					skip = skip,
+					bounds = bounds,
+				}
+			end,
 		}
 	end
+
+	add("hands", skin.hand_cell, down_arm, nil, true, HAND_BOUNDS)
+	add(
+		"body",
+		skin.cell,
+		above_hand,
+		6,
+		nil,
+		{{{-0.21, -0.02, -0.56}, {0.22, skin.top + 0.05, 0.56}}}
+	)
 end
 
--- outfit = {skin, layers}, where the layers are the tables of garments. Returns the parts of a model
-function garments.Build(outfit, detail, get_material, name)
+-- what the solid of a shell is made of, with what it lies on
+local function get_shell_key(piece, below)
+	local own = table.serialize_sorted{
+		piece.trunk,
+		piece.arm,
+		piece.leg,
+		piece.foot,
+		piece.steps,
+		piece.outline,
+		piece.armhole,
+		piece.hold,
+		piece.grip,
+	}
+	local keys = {own}
+
+	for _, name in ipairs{"trunk", "arm", "leg", "foot", "steps"} do
+		for _, step in ipairs(piece[name]) do
+			if step.kind == "over" then
+				for _, shell in ipairs(below) do
+					if shell[step.part] then keys[#keys + 1] = shell.key end
+				end
+			end
+		end
+	end
+
+	return table.concat(keys, "\n")
+end
+
+local LISTS = {"trunk", "arm", "leg", "foot", "steps", "outline"}
+
+-- without what is switched off, if there is any
+local function get_active(list)
+	local active = {}
+
+	for _, step in ipairs(list) do
+		if not step.off then active[#active + 1] = step end
+	end
+
+	return active
+end
+
+-- outfit = {skin, layers, hidden}, where the layers are the tables of garments and hidden has true for each table of a
+-- garment, a piece or the skin that is not worn, which leaves the ids of the others as they are. Returns the pieces it is made of from the inside
+-- out, and the bones it needs on top of those of the body. A piece has
+-- id: which one it is, the same when its numbers change
+-- own: its own numbers and those of the shell it is on, as a string
+-- key: all that its shape depends on. Two pieces with one key are the same
+-- material, and build(detail), which makes what body_mesh.Finish takes
+-- surface(y, z): how far forward the cloth it is or lies on is there
+-- where(x, y, z), if it is a shell: in which of its lists what is there is made
+function garments.Plan(outfit)
 	local worn = {trunk = shape.Trunk, neck = shape.Neck, arm = shape.Arm, leg = shape.Leg}
-	local layers, hangs = {}, false
+	local layers, below, extra = {}, {}
+	local hidden = outfit.hidden or {}
 
 	for i, data in ipairs(outfit.layers) do
 		local garment = steps.Resolve("garment", data, GARMENT)
-		local layer = {
-			garment = garment,
-			pieces = {},
-			shells = {},
-			follow = get_follow(garment.follow),
-		}
-		hangs = hangs or garment.follow.hang == true
+		local layer = {garment = garment, pieces = {}, shells = {}}
 		local shell
+		layers[i] = layer
+
+		if hidden[data] then goto continue end
+
+		if garment.follow.hang == true then extra = body_skeleton.SkirtBones end
 
 		for n, piece in ipairs(garment.pieces) do
 			local kind = PIECES[piece.kind] or error("unknown piece " .. tostring(piece.kind), 0)
 			local resolved = steps.Resolve(piece.kind, piece, kind)
 
 			if piece.kind == "shell" then
+				-- what is on it goes with it
+				if hidden[piece] then
+					shell = false
+
+					goto continue
+				end
+
+				for _, name in ipairs(LISTS) do
+					resolved[name] = get_active(resolved[name])
+				end
+
 				shell = compile_shell(resolved, worn)
+				shell.key = get_shell_key(resolved, below)
+				shell.own = table.serialize_sorted(resolved)
+				shell.bounds = get_bounds(resolved)
 				layer.shells[#layer.shells + 1] = shell
 			end
 
-			assert(shell, "a garment starts with a shell")
-			layer.pieces[n] = {kind = piece.kind, data = resolved, shell = shell}
+			if shell == nil then error("a garment starts with a shell", 0) end
+
+			if shell and not hidden[piece] then
+				layer.pieces[#layer.pieces + 1] = {index = n, kind = piece.kind, data = resolved, shell = shell}
+			end
+
+			::continue::
 		end
 
 		for _, made in ipairs(layer.shells) do
 			made.Cover()
+			below[#below + 1] = made
 		end
 
-		layers[i] = layer
+		::continue::
 	end
 
-	local function get_outer(from)
-		local outer = {}
+	local pieces = {}
 
-		for i = #layers, from, -1 do
-			for _, shell in ipairs(layers[i].shells) do
-				outer[#outer + 1] = shell
-			end
-		end
-
-		return outer
+	if outfit.skin and not hidden[outfit.skin] then
+		add_skin(pieces, outfit.skin, layers)
 	end
 
-	-- the same for every level of detail
 	for i, layer in ipairs(layers) do
-		local outer = get_outer(i + 1)
-		layer.keep, layer.skip = get_visible(outer)
+		local garment = layer.garment
+		local follow = get_follow(garment.follow)
+		local lies = table.serialize_sorted{garment.tile, garment.weave, garment.follow}
 
 		for _, piece in ipairs(layer.pieces) do
-			if piece.kind == "shell" then piece.field = tuck(piece.shell.Field, outer) end
+			local shell, data = piece.shell, piece.data
+			local material = type(data.material) == "string" and data.material or garment.material
+			local own = table.serialize_sorted(data)
+			local field, keep, skip
+			local keys = ""
+
+			if piece.kind == "shell" then
+				local outer
+				outer, keys = get_outer(layers, i + 1, shell.bounds)
+				field = tuck(shell.Field, outer)
+				keep, skip = get_visible(outer)
+			end
+
+			pieces[#pieces + 1] = {
+				id = i .. "/" .. piece.index,
+				own = table.concat({own, shell.own, lies}, "\n"),
+				key = table.concat({own, lies, shell.key, tostring(extra ~= nil), keys}, "\n"),
+				material = material,
+				where = piece.kind == "shell" and shell.Where or nil,
+				surface = shell.Surface,
+				build = function(detail)
+					return make[piece.kind](
+						data,
+						{
+							shell = shell,
+							material = material,
+							tile = garment.tile,
+							weave = garment.weave,
+							follow = follow,
+							detail = detail,
+							field = field,
+							keep = keep,
+							skip = skip,
+							bounds = shell.bounds,
+						}
+					)
+				end,
+			}
 		end
 	end
 
-	local make_skin = outfit.skin and make_skin(outfit.skin, get_outer(1))
+	return pieces, extra
+end
+
+-- the parts of a model of an outfit, baked to one mesh for each material
+function garments.Build(outfit, detail, get_material, name)
+	local plan, extra = garments.Plan(outfit)
 	return body_mesh.Finish(
 		function(detail)
 			local pieces = {}
 
-			if make_skin then make_skin(detail, pieces) end
-
-			for _, layer in ipairs(layers) do
-				for _, piece in ipairs(layer.pieces) do
-					local material = piece.data.material
-					pieces[#pieces + 1] = make[piece.kind](
-						piece.data,
-						{
-							shell = piece.shell,
-							material = type(material) == "string" and material or layer.garment.material,
-							tile = layer.garment.tile,
-							weave = layer.garment.weave,
-							follow = layer.follow,
-							detail = detail,
-							field = piece.field,
-							keep = layer.keep,
-							skip = layer.skip,
-						}
-					)
-				end
+			for i, piece in ipairs(plan) do
+				pieces[i] = piece.build(detail)
 			end
 
 			return pieces
@@ -767,7 +930,7 @@ function garments.Build(outfit, detail, get_material, name)
 		detail,
 		get_material,
 		name,
-		hangs and body_skeleton.SkirtBones or nil,
+		extra,
 		true
 	)
 end

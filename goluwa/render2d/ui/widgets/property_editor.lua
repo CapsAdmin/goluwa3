@@ -328,6 +328,12 @@ local property_types = {
 			return Color(v[1], v[2], v[3], v[4])
 		end,
 	},
+	-- a list of numbers, Components has a name for each
+	numbers = {
+		factory = function(v)
+			return {unpack(v)}
+		end,
+	},
 	material = {
 		object = true,
 		default_precision = nil,
@@ -878,9 +884,9 @@ function META:create_control(node, path, key)
 		shared.FontSize = self._font_size
 		shared.layout = {FitWidth = false}
 		control = PropertyNumber(shared)
-	elseif type_info and type_info.components then
+	elseif type_info and (type_info.components or node.Components) then
 		shared.Value = node.Value
-		shared.Components = type_info.components
+		shared.Components = type_info.components or node.Components
 		shared.Factory = type_info.factory
 		shared.Min = node.Min
 		shared.Max = node.Max

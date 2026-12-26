@@ -362,7 +362,7 @@ function library.New(namespace)
 	function self.Build(name, config)
 		local resolved, generator = self.Resolve(name, config)
 		local key = table.serialize_sorted(resolved)
-		local memory_key = name .. key
+		local memory_key = name .. "\n" .. key
 		local id = namespace .. ":" .. name
 		local version = self.GetVersion(name)
 		note_use(id, version)
@@ -400,6 +400,31 @@ function library.New(namespace)
 
 		self.cache[memory_key] = parts
 		return parts
+	end
+
+	-- to call when the data of a generator was changed: its models are made again the next time they are loaded
+	function self.Refresh(name)
+		for _, path in ipairs(self.generators[name].sources) do
+			source_version.Forget(path)
+		end
+
+		for key in pairs(self.cache) do
+			if key:sub(1, #name + 1) == name .. "\n" then self.cache[key] = nil end
+		end
+
+		local model_loader = import.loaded["goluwa/render3d/model/loader.lua"]
+
+		if not model_loader then return end
+
+		for path, model in pairs(self.models) do
+			if model.generator == name then
+				for key in pairs(model_loader.model_cache) do
+					if key == path or key:sub(1, #path + 1) == path .. "|" then
+						model_loader.model_loads:Forget(key)
+					end
+				end
+			end
+		end
 	end
 
 	function self.GetOutlineVersion(material)

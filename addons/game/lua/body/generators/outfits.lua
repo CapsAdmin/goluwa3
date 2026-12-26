@@ -1,17 +1,13 @@
-local vfs = import("goluwa/vfs.lua")
 local body = import("lua/body/body.lua")
 local garments = import("lua/body/garments.lua")
+local files = import("lua/body/garment_files.lua")
+
 -- a generator for every file in lua/body/outfits: models/body/clothes/<outfit>.lua
-local OUTFITS, GARMENTS = "lua/body/outfits/", "lua/body/garments/"
+local function add(name)
+	local sources = {files.Outfits:GetPath(name)}
 
-for _, file in ipairs(vfs.Find(OUTFITS .. "%.lua$")) do
-	local name = file:match("([^/]+)%.lua$")
-	local data = import(OUTFITS .. name .. ".lua")
-	local layers, files = {}, {OUTFITS .. name .. ".lua"}
-
-	for i, garment in ipairs(data.layers) do
-		local path = GARMENTS .. garment .. ".lua"
-		layers[i], files[#files + 1] = import(path), path
+	for _, garment in ipairs(files.Outfits:Read(name).layers) do
+		sources[#sources + 1] = files.Garments:GetPath(garment)
 	end
 
 	body.AddGenerator(
@@ -19,11 +15,32 @@ for _, file in ipairs(vfs.Find(OUTFITS .. "%.lua$")) do
 		{
 			category = "clothes",
 			defaults = {detail = 1},
-			data = files,
+			data = sources,
 			build = function(config)
+				local data = files.Outfits:Read(name)
+				local layers = {}
+
+				for i, garment in ipairs(data.layers) do
+					layers[i] = files.Garments:Read(garment)
+				end
+
 				return garments.Build({skin = data.skin, layers = layers}, config.detail, body.GetMaterial, name)
+			end,
+			preview = function()
+				return import("lua/body/garment_editor.lua")(name, function(names)
+					for _, changed in ipairs(names) do
+						add(changed)
+						body.RegisterModel(body.GetGeneratorPath(changed), changed, {})
+						body.RegisterModel(body.GetModelPath("clothes", changed), changed, {})
+						body.Refresh(changed)
+					end
+				end)
 			end,
 		}
 	)
 	body.AddPreset("clothes", name, name, {})
+end
+
+for _, name in ipairs(files.GetNames(files.Outfits)) do
+	add(name)
 end
