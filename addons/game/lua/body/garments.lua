@@ -14,13 +14,14 @@ local garments = {}
 local abs, sqrt, min, max, atan2, floor = math.abs, math.sqrt, math.min, math.max, math.atan2, math.floor
 local union, cone = iso.SmoothUnion, iso.Cone
 local smoothstep = steps.Smoothstep
-local J = shape.Joints
 -- how far behind the edge of a garment what is under it is left out
 local MARGIN = 0.03
 -- how deep under a garment and how far through it something is pushed back in
 local DEPTH, REACH = 0.004, 0.03
--- between which heights a collar presses
-local COLLAR, NAPE = 1.46, 1.6
+-- cloth does not follow the edge of what is under it at once: how much closer it gets for each meter away from that
+local SPAN = 0.2
+-- between which heights a collar presses, from where the neck starts
+local COLLAR, NAPE = -0.105, 0.035
 -- stiff is for what keeps its shape on any body, as a shoe does, see fitting.lua
 local GARMENT = {
 	material = false,
@@ -38,7 +39,7 @@ local PIECES = {
 		smoothing = 4,
 		-- from how far behind its edges it holds in what is under it
 		hold = 0.012,
-		-- how close a collar presses what is under it to the neck, 0 for none
+		-- how close to the neck a collar presses what is under it, 0 for not at all
 		grip = 0,
 		armhole = {},
 		outline = {},
@@ -118,8 +119,8 @@ local function get_outline(rods)
 end
 
 -- the solid of a shell: Solid is it before its edges are cut, Cut how far a place is past them, and Field both
-local function compile_shell(piece, worn, shape_of)
-	local context = {Worn = worn, Outline = get_outline(piece.outline)}
+local function compile_shell(piece, worn, body)
+	local context = {Body = body, Worn = worn, Outline = get_outline(piece.outline)}
 	local shell = {piece = piece}
 	local trunk = steps.Compile(piece.trunk, context)
 	local arm = steps.Compile(piece.arm, context)
@@ -229,7 +230,7 @@ local function compile_shell(piece, worn, shape_of)
 		if arm_cut and y > 0.8 and side > 0.15 then
 			local own = arm_cut(x, y, side, z)
 
-			if own > d and shape_of.Arm(x, y, side) < shape_of.Trunk(x, y, side) then
+			if own > d and body.Arm(x, y, side) < body.Trunk(x, y, side) then
 				d = own
 			end
 		end
@@ -286,7 +287,7 @@ local function compile_shell(piece, worn, shape_of)
 
 			if past <= 0 then return own(1, x, y, side, side) end
 
-			return min(under(x, y, side), max(own(1, x, y, side, side), past))
+			return min(under(x, y, side), max(own(1, x, y, side, side), past * SPAN))
 		end)
 	end
 
@@ -338,7 +339,6 @@ local function distance(a, b)
 	return sqrt((a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 + (a[3] - b[3]) ^ 2)
 end
 
-local ARM, THIGH = distance(J.shoulder, J.elbow), distance(J.hip, J.knee)
 local SHOULDER_X = -0.057
 local WEAVE = {
 	kind = false,
@@ -352,25 +352,35 @@ local WEAVE = {
 
 -- the cloth is cut in panels, and the weave runs along each: a front and a back, two along a sleeve and a leg. The ribs
 -- of a knitted one go straight up the chest and around the neck
-local function get_weave(weave, shell)
+local function get_weave(weave, shell, body)
 	if not weave.kind then return end
 
 	weave = steps.Resolve("weave", weave, WEAVE)
 	local around = arc(weave.width, weave.depth, weave.square)
 	local ribs = weave.kind == "ribs"
 	local arm, trunk, armhole = shell.arm, shell.trunk, shell.Armhole
+	local J = body.Joints
+	local upper_arm, lower_arm, arm_length = body.UpperArm, body.LowerArm, distance(J.shoulder, J.elbow)
+	local thigh, shin, thigh_length = body.Thigh, body.Shin, distance(J.hip, J.knee)
+
+	local neck, neck_y, armpit = body.NeckMiddle, J.neck[2], body.Armpit
 
 	local function get_middle(y)
-		if ribs and y > 1.4 then return -0.056 + 0.038 * (y - 1.48) / 0.21 end
+		local middle = shell.Middle(min(y, 1.46))
 
-		return shell.Middle(min(y, 1.46))
+		if ribs then
+			local leaning = neck[1] + 0.18 * (y - neck[2])
+			middle = middle + (leaning - middle) * smoothstep(armpit[2] - 0.1, neck_y - 0.06, y)
+		end
+
+		return middle
 	end
 
 	local function chart(x, y, z)
 		local side = abs(z)
 
 		if shell.leg then
-			local _, u = along(shape.Thigh, shape.Shin, THIGH, x, y, z)
+			local _, u = along(thigh, shin, thigh_length, x, y, z)
 			return u > 0 and "leg_front" or "leg_back"
 		end
 
@@ -382,21 +392,21 @@ local function get_weave(weave, shell)
 			on_sleeve = arm and
 				y > 0.9 and
 				side > (
-					y > 1.36 and
+					y > armpit[2] - 0.02 and
 					(
 						armhole and
 						armhole(y) or
-						0.19
+						armpit[3] + 0.019
 					)
 					or
-					0.145
+					armpit[3] - 0.026
 				)
 				and
 				arm(1, x, y, side, side) < trunk(1, x, y, side, side) + 0.03 * smoothstep(1.34, 1.4, y)
 		end
 
 		if on_sleeve then
-			local _, u, v = along(shape.UpperArm, shape.LowerArm, ARM, x, y, z)
+			local _, u, v = along(upper_arm, lower_arm, arm_length, x, y, z)
 			return abs(atan2(u, v)) < 2.1 and "sleeve" or "under_sleeve"
 		end
 
@@ -405,12 +415,12 @@ local function get_weave(weave, shell)
 
 	local function uv(name, x, y, z)
 		if name == "leg_front" or name == "leg_back" then
-			local s, u, v = along(shape.Thigh, shape.Shin, THIGH, x, y, z)
+			local s, u, v = along(thigh, shin, thigh_length, x, y, z)
 			return weave.leg * atan2(v, name == "leg_front" and u or -u), -s
 		end
 
 		if name == "sleeve" or name == "under_sleeve" then
-			local s, u, v = along(shape.UpperArm, shape.LowerArm, ARM, x, y, z)
+			local s, u, v = along(upper_arm, lower_arm, arm_length, x, y, z)
 			return weave.arm * atan2(u, name == "sleeve" and v or -v), -s
 		end
 
@@ -422,8 +432,8 @@ local function get_weave(weave, shell)
 		local u = around(angle)
 
 		if ribs then
-			u = u + (z - u) * smoothstep(1.2, 1.3, y)
-			return u + (weave.neck * angle - u) * smoothstep(1.47, 1.54, y), y
+			-- they come closer to each other from the chest to the neck, and run along the top of the shoulder
+			return u + (weave.neck * angle - u) * smoothstep(armpit[2] - 0.1, neck_y - 0.015, y), y
 		end
 
 		local v = y
@@ -481,17 +491,19 @@ local function get_follow(data)
 end
 
 -- a surface under others: it stays below them where they cover it. outer are the shells over it
-local function tuck(field, outer)
+local function tuck(field, outer, body)
 	local functions = {}
+	local neck, low, high = body.Neck, body.Joints.neck[2] + COLLAR, body.Joints.neck[2] + NAPE
 
 	for i, shell in ipairs(outer) do
 		local cut, solid = shell.Cut, shell.Solid
 		local hold, grip = shell.piece.hold, shell.piece.grip
 		functions[i] = function(d, x, y, z)
 			-- at the sides and the back. It lets go little by little to the front, which may be open
-			if grip > 0 and y > COLLAR and y < NAPE then
-				local loose = 0.12 * smoothstep(-0.04, 0.07, x) * (1 - smoothstep(0.05, 0.12, abs(z)))
-				d = max(d, min(steps.NeckDistance(x, y, z) - grip - loose, y - COLLAR, NAPE - y))
+			if grip > 0 and y > low and y < high then
+				local side = abs(z)
+				local loose = 0.12 * smoothstep(-0.04, 0.07, x) * (1 - smoothstep(0.05, 0.12, side))
+				d = max(d, min(neck(x, y, side) - grip - loose, y - low, high - y))
 			end
 
 			local past = cut(x, y, z)
@@ -549,7 +561,7 @@ local function get_bounds(piece)
 	local low, high, wide = piece.trunk[1] and 0.7 or 0, 1.7, 0.3
 
 	if piece.foot[1] then
-		return body_mesh.Sides({-0.14, -0.02, 0.03}, {0.22, 0.14, 0.2})
+		return body_mesh.Sides({-0.14, -0.02, 0.004}, {0.22, 0.14, 0.2})
 	end
 
 	for _, step in ipairs(piece.steps) do
@@ -567,7 +579,7 @@ local make = {}
 
 function make.shell(piece, common)
 	local shell = common.shell
-	local chart, uv = get_weave(common.weave, shell)
+	local chart, uv = get_weave(common.weave, shell, common.body)
 	return body_mesh.Piece{
 		material = common.material,
 		cell = piece.cell / common.detail,
@@ -609,7 +621,7 @@ end
 function make.patch(piece, common)
 	local solid, thickness, tilt = common.shell.Solid, piece.thickness, piece.tilt
 	local cy, height, half = piece.at[1], piece.size[1] / 2, piece.size[2] / 2
-	local chart, uv = get_weave(common.weave, common.shell)
+	local chart, uv = get_weave(common.weave, common.shell, common.body)
 	local right = piece.at[2]
 	local left = piece.mirror == true and -right or nil
 	local bounds = {}
@@ -682,10 +694,9 @@ function make.buttons(piece, common)
 	}
 end
 
--- where the skin is made as fine as a hand, and where it ends: a head has its own neck
-local HAND, SKIN = 0.17, {material = false, top = 1.5, cell = 0.0075, hand_cell = 0.0034}
-garments.SkinTop = SKIN.top
-local HAND_BOUNDS = body_mesh.Sides({-0.17, 0.83, 0.4}, {0.08, 1.2, 0.72})
+-- top is where it ends: a head has its own neck
+local SKIN = {material = false, top = 1.5}
+garments.Skin = SKIN
 
 -- is what is under a shell near enough to it to be pushed or hidden by it, somewhere in some boxes
 local function is_near(shell, boxes)
@@ -696,7 +707,7 @@ local function is_near(shell, boxes)
 			for axis = 1, 3 do
 				local high = a[2][axis]
 
-				if axis == 2 and shell.piece.grip > 0 then high = max(high, NAPE) end
+				if axis == 2 and shell.piece.grip > 0 then high = high + 0.1 end
 
 				if a[1][axis] - REACH > b[2][axis] or high + REACH < b[1][axis] then
 					apart = true
@@ -709,6 +720,8 @@ local function is_near(shell, boxes)
 
 	return false
 end
+
+local EVERYWHERE = {{{-10, -10, -10}, {10, 10, 10}}}
 
 -- the shells over boxes, from the outside in, and what they are made of
 local function get_outer(layers, from, boxes)
@@ -724,56 +737,6 @@ local function get_outer(layers, from, boxes)
 	end
 
 	return outer, table.concat(keys, "\n")
-end
-
-local function add_skin(pieces, data, layers, shape_of)
-	local skin = steps.Resolve("skin", data, SKIN)
-	local own = table.serialize_sorted(skin) .. "\n" .. shape_of.Key
-
-	local function down_arm(x, y, z)
-		z = abs(z)
-		return z > 0.3 and shape.LowerArm.Local(x, y, z) - HAND or -1
-	end
-
-	local function above_hand(x, y, z)
-		return min(-down_arm(x, y, z), skin.top - y - (x + 0.05) * 0.46)
-	end
-
-	local function add(name, cell, edge, smoothing, deep, bounds)
-		local outer, keys = get_outer(layers, 1, bounds)
-		local field = tuck(shape_of.Distance, outer)
-		local visible, skip = get_visible(outer)
-		pieces[#pieces + 1] = {
-			id = "skin/" .. name,
-			own = own,
-			key = table.concat({name, own, keys}, "\n"),
-			material = skin.material,
-			where = shape_of.Where,
-			build = function(detail)
-				return body_mesh.Piece{
-					material = skin.material,
-					cell = cell / detail,
-					field = field,
-					smoothing = smoothing,
-					edge = edge,
-					deep = deep,
-					keep = visible,
-					skip = skip,
-					bounds = bounds,
-				}
-			end,
-		}
-	end
-
-	add("hands", skin.hand_cell, down_arm, nil, true, HAND_BOUNDS)
-	add(
-		"body",
-		skin.cell,
-		above_hand,
-		6,
-		nil,
-		{{{-0.21, -0.02, -0.56}, {0.22, skin.top + 0.05, 0.56}}}
-	)
 end
 
 -- what the solid of a shell is made of, with what it lies on
@@ -817,24 +780,20 @@ local function get_active(list)
 	return active
 end
 
--- outfit = {body, skin, layers, hidden}, where body is the table of one (the default one if there is none), the layers are the tables of garments and hidden has true for each table of a
--- garment, a piece or the skin that is not worn, which leaves the ids of the others as they are. Returns the pieces it is made of from the inside
--- out, the bones it needs on top of those of the body, and the body itself (bodies.lua). A piece has
+-- outfit = {body, skin, layers, hidden}, where body is the name of one (bodies.lua), the layers are the tables of garments and
+-- hidden has true for each table of a garment, a piece or the skin that is not worn, which leaves the ids of the others as they
+-- are. Returns the pieces it is made of from the inside out, the bones it needs on top of those of the body, and the body itself.
+-- A piece has
 -- id: which one it is, the same when its numbers change
 -- own: its own numbers and those of the shell it is on, as a string
 -- key: all that its shape depends on. Two pieces with one key are the same
--- material, and build(detail), which makes what body_mesh.Finish takes
+-- material, and build(detail), which makes what body_mesh.Finish takes. The skin has none of the two, see dressing.lua
 -- surface(y, z): how far forward the cloth it is or lies on is there
 -- where(x, y, z), if it is a shell: in which of its lists what is there is made
 -- The last thing returned is for GetVisible
 function garments.Plan(outfit)
-	local shape_of = bodies.Compile(outfit.body or bodies.Read())
-	local worn = {
-		trunk = shape_of.Trunk,
-		neck = shape_of.Neck,
-		arm = shape_of.Arm,
-		leg = shape_of.Leg,
-	}
+	local body = bodies.Get(outfit.body)
+	local worn = {trunk = body.Trunk, neck = body.Neck, arm = body.Arm, leg = body.Leg}
 	local layers, below, extra = {}, {}
 	local hidden = outfit.hidden or {}
 
@@ -864,7 +823,7 @@ function garments.Plan(outfit)
 					resolved[name] = get_active(resolved[name])
 				end
 
-				shell = compile_shell(resolved, worn, shape_of)
+				shell = compile_shell(resolved, worn, body)
 				shell.key = get_shell_key(resolved, below)
 				shell.own = table.serialize_sorted(resolved)
 				shell.bounds = get_bounds(resolved)
@@ -891,7 +850,17 @@ function garments.Plan(outfit)
 	local pieces = {}
 
 	if outfit.skin and not hidden[outfit.skin] then
-		add_skin(pieces, outfit.skin, layers, shape_of)
+		local own = table.serialize_sorted(steps.Resolve("skin", outfit.skin, SKIN))
+		local _, keys = get_outer(layers, 1, EVERYWHERE)
+
+		for i, part in ipairs{"skin", "eyes"} do
+			pieces[i] = {
+				id = "skin/" .. part,
+				own = own,
+				key = table.concat({part, body.Name, own, keys}, "\n"),
+				skin = part,
+			}
+		end
 	end
 
 	for i, layer in ipairs(layers) do
@@ -909,14 +878,14 @@ function garments.Plan(outfit)
 			if piece.kind == "shell" then
 				local outer
 				outer, keys = get_outer(layers, i + 1, shell.bounds)
-				field = tuck(shell.Field, outer)
+				field = tuck(shell.Field, outer, body)
 				keep, skip = get_visible(outer)
 			end
 
 			pieces[#pieces + 1] = {
 				id = i .. "/" .. piece.index,
 				own = table.concat({own, shell.own, lies}, "\n"),
-				key = table.concat({own, lies, shell.key, tostring(extra ~= nil), keys, shape_of.Key}, "\n"),
+				key = table.concat({own, lies, shell.key, tostring(extra ~= nil), keys, body.Name}, "\n"),
 				material = material,
 				where = piece.kind == "shell" and shell.Where or nil,
 				surface = shell.Surface,
@@ -926,6 +895,7 @@ function garments.Plan(outfit)
 						data,
 						{
 							shell = shell,
+							body = body,
 							material = material,
 							tile = garment.tile,
 							weave = garment.weave,
@@ -942,43 +912,49 @@ function garments.Plan(outfit)
 		end
 	end
 
-	return pieces, extra, shape_of, layers
+	return pieces, extra, body, layers
 end
 
--- a tight sweater lies inside of the skin in places, most where the neck goes over into the shoulders
-local EDGE, SKIN_SLACK = 0.006, 0.03
-local EVERYWHERE = {{{-10, -10, -10}, {10, 10, 10}}}
+-- the skin comes through the edge of what is tight a bit
+local EDGE, SKIN_SLACK = 0.006, 0.006
+
+local function is_everywhere()
+	return true
+end
 
 -- two functions(x, y, z) that are false for a place on the skin that the layers of a plan cover: the first where it can not be seen,
 -- the second from right behind the edges of what is worn
 function garments.GetVisible(layers)
 	local outer = get_outer(layers, 1, EVERYWHERE)
+
+	-- nothing is worn
+	if not outer[1] then return is_everywhere, is_everywhere end
+
 	return (get_visible(outer, MARGIN, SKIN_SLACK)),
 	(get_visible(outer, EDGE, SKIN_SLACK))
 end
 
--- the parts of a model of an outfit, baked to one mesh for each material, and the bones it needs on top of those of the body
-function garments.Build(outfit, detail, get_material, name)
-	local plan, extra, shape_of = garments.Plan(outfit)
-	local parts = body_mesh.Finish(
-		function(detail)
-			local pieces = {}
+-- what an outfit is made of as it is on the body it was made on, one mesh for each material (body_mesh.Finish), and the bones it needs on top of those
+-- of the body
+function garments.Build(outfit, name)
+	local plan, extra, body = garments.Plan{body = outfit.body, layers = outfit.layers}
 
-			for i, piece in ipairs(plan) do
-				pieces[i] = piece.build(detail)
-				pieces[i].stiff = piece.stiff
-			end
+	local function get_pieces(detail)
+		local pieces = {}
 
-			return pieces
-		end,
-		detail,
-		get_material,
-		name,
-		shape_of,
-		extra,
-		true
-	)
-	return parts, extra
+		for i, piece in ipairs(plan) do
+			pieces[i] = piece.build(detail)
+			pieces[i].stiff = piece.stiff
+		end
+
+		return pieces
+	end
+
+	local function get_material(name)
+		return name
+	end
+
+	return body_mesh.Finish(get_pieces, get_material, name, body, extra), extra
 end
 
 return garments

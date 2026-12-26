@@ -6,15 +6,14 @@ local build_preview = {}
 local META = {}
 META.__index = META
 
--- build(config) returns {id, mesh, material} for each part and the bones they need on top of those of the body
+-- config has the name of a body. build(config) returns {id, mesh, material} for each part and the bones they need on top
+-- of those of the body
 function build_preview.New(config, build)
-	local pose = body_pose.New()
 	return setmetatable(
 		{
 			Config = config,
 			build = build,
-			Pose = pose,
-			posed = posed_meshes.New(pose),
+			poses = {},
 			parts = {},
 			seconds = 0,
 		},
@@ -23,6 +22,14 @@ function build_preview.New(config, build)
 end
 
 function META:Update()
+	local body = self.Config.body
+
+	if not self.poses[body] then
+		local pose = body_pose.New(body)
+		self.poses[body] = {pose, posed_meshes.New(pose)}
+	end
+
+	self.Pose, self.posed = unpack(self.poses[body])
 	self.dirty = true
 end
 

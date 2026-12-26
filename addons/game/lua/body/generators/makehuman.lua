@@ -4,11 +4,11 @@ local makehuman = import("lua/body/makehuman.lua")
 local dressing = import("lua/body/dressing.lua")
 local files = import("lua/body/garment_files.lua")
 local shape = import("lua/body/shape.lua")
--- where the suit ends: along the forearm, on the neck and on the shin
-local CUFF, COLLAR, SOCK = 0.2, 1.53, 0.14
+-- where the suit ends: up from the wrist, from where the neck starts, and on the shin
+local CUFF, COLLAR, SOCK = 0.09, -0.035, 0.14
 -- in the suit instead of an outfit
 local NONE = "none"
-local defaults = {muscle = 0.65, weight = 0.5, outfit = NONE}
+local defaults = {body = "male", muscle = 0.65, weight = 0.5, outfit = NONE}
 local ranges = {muscle = {0, 1}, weight = {0, 1}}
 
 for _, region in ipairs(makehuman.Regions) do
@@ -18,17 +18,25 @@ for _, region in ipairs(makehuman.Regions) do
 	end
 end
 
-local function is_suit(x, y, z)
-	z = math.abs(z)
-	local cuff = z > 0.3 and shape.LowerArm.Local(x, y, z) - CUFF or -1
-	return math.min(y - SOCK, COLLAR + z * 0.6 - (x + 0.05) * 0.3 - y, -cuff)
+local function get_is_suit(body)
+	local figure = shape.Get(body)
+	local J, along = figure.Joints, figure.LowerArm.Local
+	local cuff, collar = along(unpack(J.wrist)) - CUFF, J.neck[2] + COLLAR
+	return function(x, y, z)
+		z = math.abs(z)
+		return math.min(
+			y - SOCK,
+			collar + z * 0.6 - (x + 0.05) * 0.3 - y,
+			z > J.elbow[3] and cuff - along(x, y, z) or 1
+		)
+	end
 end
 
 local function build(config, finest)
 	local outfit = config.outfit ~= NONE and
 		dressing.Resolve(files.Outfits:Read(config.outfit)) or
 		nil
-	local parts, extra = dressing.Build(config, outfit, {is_suit = is_suit, has_head = true, finest = finest})
+	local parts, extra = dressing.Build(config, outfit, {is_suit = get_is_suit(config.body), has_head = true, finest = finest})
 
 	for _, part in ipairs(parts) do
 		part.material = body.GetMaterial(part.material)
@@ -40,7 +48,7 @@ end
 -- all that an outfit can be made of
 local data = {}
 
-for _, kind in ipairs{files.Outfits, files.Garments, files.Bodies} do
+for _, kind in ipairs{files.Outfits, files.Garments} do
 	for _, name in ipairs(files.GetNames(kind)) do
 		data[#data + 1] = kind:GetPath(name)
 	end
@@ -53,6 +61,9 @@ body.AddGenerator(
 		defaults = defaults,
 		ranges = ranges,
 		choices = {
+			body = function()
+				return shape.Bodies
+			end,
 			outfit = function()
 				local names = files.GetNames(files.Outfits)
 				table.insert(names, 1, NONE)
@@ -61,10 +72,10 @@ body.AddGenerator(
 		},
 		data = data,
 		assets = {makehuman.Path},
-		fallback = "human",
+		fallback = "placeholder",
 		build = function(config)
 			local parts, extra = build(config)
-			parts.skeleton = body_skeleton.New(extra)
+			parts.skeleton = body_skeleton.New(config.body, extra)
 			return parts
 		end,
 		preview = function()
@@ -84,6 +95,8 @@ for name, config in pairs{
 	makehuman_strong = {muscle = 1, weight = 0.55, outfit = "t_shirt"},
 	makehuman_heavy = {muscle = 0.45, weight = 0.95, outfit = "t_shirt"},
 	makehuman_thin = {muscle = 0.25, weight = 0.1, outfit = "t_shirt"},
+	makehuman_female = {body = "female", muscle = 0.5},
+	makehuman_female_dressed = {body = "female", muscle = 0.5, outfit = "t_shirt"},
 } do
 	body.AddPreset("characters", name, "makehuman", config)
 end

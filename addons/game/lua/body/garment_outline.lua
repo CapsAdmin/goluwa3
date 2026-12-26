@@ -322,18 +322,23 @@ local function add_field(self, out, prefix, info, data, defaults)
 		return
 	end
 
-	if unit == "limb" or unit == "part" or unit == "weave" or unit == "finger" then
+	if unit == "limb" or unit == "part" or unit == "weave" or unit == "body" or unit == "wearer" then
 		local options = unit == "limb" and
 			fields.Limbs or
 			unit == "part" and
 			fields.Parts or
-			unit == "finger" and
-			fields.Fingers or
+			(
+				unit == "body" or
+				unit == "wearer"
+			) and
+			shape.Bodies or
 			fields.Weaves
 
 		if unit == "weave" then
 			options = {NONE, unpack(options)}
 			value, default = value or NONE, NONE
+		elseif unit == "wearer" then
+			default = self.config.body
 		end
 
 		local labels, values = {}, {}
@@ -567,7 +572,7 @@ function META:GetGuides(node, side)
 			"skin"
 		)
 	local surface = node.Parts and next(node.Parts) and self.preview:GetSurface(next(node.Parts))
-	local found = guides.Get(kind, data, node.Defaults, node.Key, side, surface)
+	local found = guides.Get(kind, data, node.Defaults, node.Key, side, shape.Get(self.config.body), surface)
 	local scale = shape.Scale
 
 	-- as the model is bent, before the lines, which may have the same points
@@ -605,8 +610,7 @@ end
 -- the tree
 local function copy_new(info, list_key)
 	local new = info.new or {}
-	-- a part of a body can start with the same as that of a garment
-	return table.copy(new[list_key] or new[list_key:gsub("^body_", "")] or new)
+	return table.copy(new[list_key] or new)
 end
 
 local function get_step_info(list_key, step)
@@ -763,8 +767,6 @@ function META:step_node(piece, list_key, step, parts, accepts)
 	if step.part and step.part ~= list_key then
 		name = name .. ", " .. step.part
 	end
-
-	if step.finger then name = prettify(step.finger) end
 
 	if step.name then name = prettify(step.name) end
 
@@ -974,85 +976,52 @@ function META:garment_node(garment, layer)
 	)
 end
 
-local SKIN_PARTS = {["skin/body"] = true, ["skin/hands"] = true}
+local SKIN_PARTS = {["skin/skin"] = true, ["skin/eyes"] = true}
 
-function META:body_node(body)
-	local config = self.config
-	local children = {}
-
-	for i, info in ipairs(fields.BodyLists) do
-		body[info.key] = body[info.key] or {}
-		children[i] = self:list_node(body, info, SKIN_PARTS)
-	end
-
-	local name = self.document.body_name
-	local help = fields.Body.help
-	local others = self.document:GetOtherUsers()
-
-	if others[1] then
-		help = help .. "\n\nAlso the body of " .. table.concat(others, ", ") .. (
-				others[2] and
-				", which change" or
-				", which changes"
-			) .. " with it. Right click it in the list to give this outfit its own."
-	end
-
+function META:skin_node(skin)
 	local function wear(hidden)
-		for _, garment in ipairs(config.layers) do
+		for _, garment in ipairs(self.config.layers) do
 			self.hidden[garment] = hidden
 		end
 
 		self:restructure("")
 	end
 
-	return {
-		Key = self:get_key(body),
-		Text = "Body, " .. prettify(name):lower(),
-		Icon = fields.Body.icon,
-		Info = setmetatable({help = help}, {__index = fields.Body}),
-		Data = body,
-		Parts = SKIN_PARTS,
-		Children = children,
-		Menu = function()
-			return {
-				{
-					Text = "Take off all clothes",
-					Icon = "eye_off",
-					Tooltip = "only in this view",
-					Disabled = not config.layers[1],
-					OnClick = function()
-						wear(true)
-					end,
-				},
-				{
-					Text = "Put them on again",
-					Icon = "eye",
-					Disabled = not config.layers[1],
-					OnClick = function()
-						wear(nil)
-					end,
-				},
-				{
-					Text = "Save as another body",
-					Icon = "edit",
-					Tooltip = "gives it a file of its own, so other outfits keep the one they have",
-					OnClick = function()
-						import("lua/name_prompt.lua"){
-							Title = "NAME OF THE BODY",
-							Text = name .. "_" .. self.name,
-							Validate = function(text)
-								return self.document:CheckBodyName(text)
-							end,
-							OnSubmit = function(text)
-								self.document:RenameBody(text)
-								self:restructure("name it " .. self.document.body_name, body)
-							end,
-						}
-					end,
-				},
-			}
-		end,
-	}
+	local is_bare = not self.config.layers[1]
+	return add_eye(
+		self,
+		{
+			Key = self:get_key(skin),
+			Text = fields.Skin.name,
+			Icon = fields.Skin.icon,
+			Info = fields.Skin,
+			Data = skin,
+			Defaults = garments.Skin,
+			Parts = SKIN_PARTS,
+			Menu = function()
+				return {
+					{
+						Text = "Take off all clothes",
+						Icon = "eye_off",
+						Tooltip = "only in this view",
+						Disabled = is_bare,
+						OnClick = function()
+							wear(true)
+						end,
+					},
+					{
+						Text = "Put them on again",
+						Icon = "eye",
+						Disabled = is_bare,
+						OnClick = function()
+							wear(nil)
+						end,
+					},
+				}
+			end,
+		},
+		skin
+	)
 end
 
 -- rows for a tree with one root, the outermost garment first. On top of what a tree takes, a row has
@@ -1067,22 +1036,9 @@ function META:GetItems()
 	end
 
 	if config.skin then
-		children[#children + 1] = add_eye(
-			self,
-			{
-				Key = self:get_key(config.skin),
-				Text = fields.Skin.name,
-				Icon = fields.Skin.icon,
-				Info = fields.Skin,
-				Data = config.skin,
-				Defaults = {top = 1.5, cell = 0.0075, hand_cell = 0.0034},
-				Parts = SKIN_PARTS,
-			},
-			config.skin
-		)
+		children[#children + 1] = self:skin_node(config.skin)
 	end
 
-	children[#children + 1] = self:body_node(config.body)
 	return {
 		{
 			Key = "outfit",
@@ -1092,6 +1048,7 @@ function META:GetItems()
 			Info = {
 				help = "All that is worn, the outermost first. Click something on the model to find it here.",
 				fields = {
+					fields.Outfit[1],
 					{
 						key = "detail",
 						label = "Detail",
@@ -1176,9 +1133,7 @@ end
 function META:Find(id, where)
 	local layer, index = id:match("^(%d+)/(%d+)$")
 
-	if not layer then
-		return self:get_key(self.config.body) .. (where and "/" .. where or "")
-	end
+	if not layer then return self:get_key(self.config.skin) end
 
 	local garment = self.config.layers[tonumber(layer)]
 	local piece = garment and garment.pieces[tonumber(index)]

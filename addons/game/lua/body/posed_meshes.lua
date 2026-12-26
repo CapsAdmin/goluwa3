@@ -17,7 +17,7 @@ end
 function META:GetRig(extra)
 	if self.rig_extra ~= extra or not self.rig then
 		self.rig_extra = extra
-		self.rig = Rig.New(body_skeleton.New(extra), {})
+		self.rig = Rig.New(body_skeleton.New(self.Pose.Body, extra), {})
 		self.rig_version = nil
 		self.skirt = extra and setmetatable({Cling = 0.12}, {__index = hanging_skirt})
 	end

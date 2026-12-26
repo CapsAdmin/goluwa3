@@ -4,14 +4,9 @@ local body_skeleton = import("lua/body/skeleton.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local max, min, sqrt, exp, floor, abs = math.max, math.min, math.sqrt, math.exp, math.floor, math.abs
--- moves clothes that were made for one of our bodies (bodies.lua) along with the body of makehuman. Its mesh is pressed
--- onto the body they were made for once, so that each of its vertices has a place there. Cloth remembers the vertices
--- near it, and goes where those go. All is in the meters of shape.lua
+-- moves clothes from the body that they were made on (bodies.lua) to any build of it. Cloth remembers the vertices of the
+-- body near it, and goes where those go. All is in the meters of shape.lua
 local fitting = {}
--- how often the mesh is pressed on and evened out, and how much of the evening out is left at the end
-local PRESSES = 20
--- the same when it starts from how it lay on a body that was a little different
-local QUICK_PRESSES = 4
 -- of how many vertices of the body a place on the cloth knows
 local NEAR = 16
 -- how far around it those count at least, and how much further for each meter it is away from the skin
@@ -30,9 +25,11 @@ local LID = -0.001
 -- how often the way the cloth moves is evened out over it, and how often it is pushed out of the skin, with a little of that
 -- after each. Otherwise it crumples where the skin under it goes different ways, as below the jaw
 local SHIFT_ROUNDS, PUSHES = 6, 4
+-- on the other body it has more to go over, as a flat chest
+local OTHER_SHIFT_ROUNDS, OTHER_PUSHES, OTHER_PUSH_ROUNDS = 40, 8, 4
 local CELL = 0.05
 local HEAD = "Head1"
-local BODY_BONES = #body_skeleton.Bones
+local BODY_BONES = body_skeleton.Count
 -- cloth this far from the skin starts to and only follows the body evened out so often, so that it hangs over the hollows
 local LOOSE_FROM, LOOSE_TO, LOOSE_ROUNDS = 0.003, 0.01, 12
 local neighbours_of = setmetatable({}, {__mode = "k"})
@@ -280,28 +277,9 @@ local function find_inside(source, base, list, neighbours, p, count, names)
 	return inside
 end
 
--- which part of our bodies most of the weight of a vertex is on, so that an arm is pressed onto the arm even where it is
--- next to the chest
-local function get_part(skin, names)
-	local arm, leg = 0, 0
-
-	for _, entry in ipairs(skin) do
-		local name = names[entry[1]]
-
-		if name:find("UpperArm", nil, true) or name:find("Forearm", nil, true) then
-			arm = arm + entry[2]
-		elseif name:find("Thigh", nil, true) or name:find("Calf", nil, true) then
-			leg = leg + entry[2]
-		end
-	end
-
-	return arm > 0.95 and "Arm" or leg > 0.95 and "Leg" or "Distance"
-end
-
--- presses a build of makehuman (makehuman.GetShape) that is about as big onto the body shape_of (bodies.Compile). last is
--- what this returned for a body that was a little different, which gives a rougher one in less time
-function fitting.Press(source, base, shape_of, last)
-	local names = {}
+-- the vertices of a build of makehuman (makehuman.GetShape) that clothes are made on, for what lies on it to know its place
+function fitting.New(source, base)
+	local names, arms = {}, {}
 
 	for name, index in pairs(body_skeleton.GetIndices()) do
 		names[index] = name
@@ -309,53 +287,19 @@ function fitting.Press(source, base, shape_of, last)
 
 	local count = source.header.vertices
 	local list, neighbours = get_neighbours(source)
-	local start = to_array(base.positions, count)
-	local moved = ffi.new("double[?]", count * 3)
-	local parts = {}
-	local presses = last and QUICK_PRESSES or PRESSES
+	local places = to_array(base.positions, count)
 
-	if last then
-		for o = 0, count * 3 - 1 do
-			moved[o] = last.places[o] - start[o]
-		end
-	end
-
+	-- how much of a vertex goes with an arm or a hand
 	for _, i in ipairs(list) do
-		parts[i] = shape_of[get_part(base.skins[i], names)]
-	end
+		arms[i] = 0
 
-	local e = 1e-3
+		for _, entry in ipairs(base.skins[i]) do
+			local name = names[entry[1]]
 
-	local function press(i, field)
-		local o = i * 3
-		local x, y, z = start[o] + moved[o], start[o + 1] + moved[o + 1], start[o + 2] + moved[o + 2]
-		local side = z < 0 and -1 or 1
-		z = z * side
-		local d = field(x, y, z)
-		local gx = (field(x + e, y, z) - d) / e
-		local gy = (field(x, y + e, z) - d) / e
-		local gz = (field(x, y, z + e) - d) / e
-		local step = max(min(d / max(gx * gx + gy * gy + gz * gz, 0.3), 0.02), -0.02)
-		moved[o] = moved[o] - gx * step
-		moved[o + 1] = moved[o + 1] - gy * step
-		moved[o + 2] = moved[o + 2] - gz * step * side
-	end
-
-	local inside = find_inside(source, base, list, neighbours, start, count, names)
-
-	for round = 1, presses do
-		for _, i in ipairs(list) do
-			press(i, parts[i])
+			if name:find("Arm", nil, true) or name:find("Forearm", nil, true) or name:find("Hand", nil, true) or name:find("Finger", nil, true) then
+				arms[i] = arms[i] + entry[2]
+			end
 		end
-
-		-- the shifts are evened out so that the vertices stay in order, less and less
-		moved = even_out(moved, count, list, neighbours, presses - round)
-	end
-
-	local places = ffi.new("double[?]", count * 3)
-
-	for o = 0, count * 3 - 1 do
-		places[o] = start[o] + moved[o]
 	end
 
 	return {
@@ -364,7 +308,8 @@ function fitting.Press(source, base, shape_of, last)
 		list = list,
 		neighbours = neighbours,
 		places = places,
-		inside = inside,
+		arms = arms,
+		inside = find_inside(source, base, list, neighbours, places, count, names),
 		normals = get_normals(source, places, count),
 		skins = base.skins,
 	}
@@ -378,20 +323,20 @@ local function get_key(x, y, z)
 		) * 256 + floor(z / CELL) + 64
 end
 
-local function get_grid(pressed)
-	if pressed.grid then return pressed.grid end
+local function get_grid(under)
+	if under.grid then return under.grid end
 
 	local grid = {}
 
-	for _, i in ipairs(pressed.list) do
-		if not pressed.inside[i] then
-			local key = get_key(pressed.places[i * 3], pressed.places[i * 3 + 1], pressed.places[i * 3 + 2])
+	for _, i in ipairs(under.list) do
+		if not under.inside[i] then
+			local key = get_key(under.places[i * 3], under.places[i * 3 + 1], under.places[i * 3 + 2])
 			grid[key] = grid[key] or {}
 			table.insert(grid[key], i)
 		end
 	end
 
-	pressed.grid = grid
+	under.grid = grid
 	return grid
 end
 
@@ -399,6 +344,62 @@ local function by_distance(a, b)
 	if a[2] == b[2] then return a[1] < b[1] end
 
 	return a[2] < b[2]
+end
+
+-- what is this far away counts as much as what is of the other part of the body, or of the other side
+local APART = 0.06
+
+-- calls add(name of a bone, how much) for what the skin near a place goes with. arm is how much of that is the arm and not the trunk or a leg
+function fitting.AddWeights(under, names, arm, add, x, y, z)
+	local grid, places, arms, skins = get_grid(under), under.places, under.arms, under.skins
+	local found, squares, closest = {}, {}, math.huge
+
+	for rings = 1, 3 do
+		for cx = -rings, rings do
+			for cy = -rings, rings do
+				for cz = -rings, rings do
+					local cell = grid[get_key(x + cx * CELL, y + cy * CELL, z + cz * CELL)]
+
+					for n = 1, cell and #cell or 0 do
+						local i = cell[n]
+						local px, py, pz = places[i * 3], places[i * 3 + 1], places[i * 3 + 2]
+						local other = abs(arm - arms[i]) * APART
+						local squared = (x - px) ^ 2 + (y - py) ^ 2 + (z - pz) ^ 2 + other * other
+
+						if pz * z < 0 then
+							squared = squared + min(abs(z), abs(pz), APART) ^ 2 * 9
+						end
+
+						closest = min(closest, squared)
+						found[#found + 1], squares[#squares + 1] = i, squared
+					end
+				end
+			end
+		end
+
+		if closest < (rings * CELL) ^ 2 then break end
+
+		if rings < 3 then found, squares, closest = {}, {}, math.huge end
+	end
+
+	local reach = BEND_REACH + sqrt(closest) * LOOSE_BEND_REACH
+	local total, sums = 0, {}
+
+	for n = 1, #found do
+		local share = exp((closest - squares[n]) / (reach * reach))
+
+		if share > 0.01 then
+			total = total + share
+
+			for _, entry in ipairs(skins[found[n]]) do
+				sums[entry[1]] = (sums[entry[1]] or 0) + entry[2] * share
+			end
+		end
+	end
+
+	for bone, weight in pairs(sums) do
+		add(names[bone], weight / total)
+	end
 end
 
 -- how far a place is out of the skin around it: near are its vertices, reach how far they count
@@ -436,7 +437,7 @@ end
 
 -- how the mesh bends: like the skin under it, but for bones that the skin does not have, as those of a skirt. That is
 -- evened out over the cloth, or it tears where the skin goes from one bone to another
-local function get_skin(pressed, polygon, near, bends, same)
+local function get_skin(under, polygon, near, bends, same)
 	local packed, skin = polygon.packed, polygon.Skin
 	local count, indices = packed.vertex_count, packed.indices
 	local columns, bones = {}, {}
@@ -458,7 +459,7 @@ local function get_skin(pressed, polygon, near, bends, same)
 
 	for k = 0, count * NEAR - 1 do
 		if near[k] >= 0 then
-			for _, entry in ipairs(pressed.skins[near[k]]) do
+			for _, entry in ipairs(under.skins[near[k]]) do
 				get_column(entry[1])
 			end
 		end
@@ -482,7 +483,7 @@ local function get_skin(pressed, polygon, near, bends, same)
 
 			for k = i * NEAR, i * NEAR + NEAR - 1 do
 				if near[k] >= 0 then
-					for _, entry in ipairs(pressed.skins[near[k]]) do
+					for _, entry in ipairs(under.skins[near[k]]) do
 						local o = row + columns[entry[1]]
 						weights[o] = weights[o] + entry[2] * bends[k] * skin_share
 					end
@@ -543,9 +544,9 @@ local function get_skin(pressed, polygon, near, bends, same)
 	return {BoneIndices = bone_indices, BoneWeights = bone_weights, Flexes = skin.Flexes}
 end
 
--- remembers for a mesh with a Skin that lies on the body it was pressed onto which vertices of it are near each of its own
-function fitting.Attach(pressed, polygon)
-	local grid, places = get_grid(pressed), pressed.places
+-- remembers for a mesh with a Skin that lies on a body (fitting.New) which vertices of it are near each of its own
+function fitting.Attach(under, polygon)
+	local grid, places = get_grid(under), under.places
 	local vertices, count = polygon.packed.vertices, polygon.packed.vertex_count
 	local skin = polygon.Skin
 	local near, shares = ffi.new("int32_t[?]", count * NEAR, -1), ffi.new("double[?]", count * NEAR)
@@ -587,7 +588,7 @@ function fitting.Attach(pressed, polygon)
 								-- what does not bend with it is another part of the body that happens to be near
 								local alike = 0
 
-								for _, entry in ipairs(pressed.skins[vertex]) do
+								for _, entry in ipairs(under.skins[vertex]) do
 									alike = alike + min(entry[2], own[entry[1]] or 0)
 								end
 
@@ -621,7 +622,7 @@ function fitting.Attach(pressed, polygon)
 				bends[i * NEAR + k] = bends[i * NEAR + k] / bend_total
 			end
 
-			local gap, nx, ny, nz = get_distance(places, pressed.normals, near, i * NEAR, x, y, z, 0.012)
+			local gap, nx, ny, nz = get_distance(places, under.normals, near, i * NEAR, x, y, z, 0.012)
 			local normal = vertices[i].normal
 			local along = nx * normal[0] + ny * normal[1] + nz * normal[2]
 			gaps[i], wanted[i] = gap, min(gap, GAP)
@@ -636,13 +637,13 @@ function fitting.Attach(pressed, polygon)
 	end
 
 	return {
-		pressed = pressed,
+		under = under,
 		polygon = polygon,
 		near = near,
 		shares = shares,
 		gaps = gaps,
 		wanted = wanted,
-		skin = get_skin(pressed, polygon, near, bends, same),
+		skin = get_skin(under, polygon, near, bends, same),
 		same = same,
 	}
 end
@@ -721,20 +722,35 @@ local function even_out_cloth(values, attached, rounds)
 	end
 end
 
--- the mesh as it is on a build of makehuman (makehuman.GetShape)
-function fitting.Move(attached, build)
-	local pressed, polygon = attached.pressed, attached.polygon
-	local packed, places = polygon.packed, pressed.places
-	local count, near, shares, same = packed.vertex_count, attached.near, attached.shares, attached.same
-	local body = to_array(build.positions, pressed.count)
-	local body_normals = get_normals(pressed.source, body, pressed.count)
-	local moved = ffi.new("double[?]", pressed.count * 3)
+-- the same triangles with other vertices
+local function copy_mesh(polygon, vertices, skin)
+	local packed = polygon.packed
+	local size = ffi.sizeof(packed.indices) / packed.index_count
+	local indices = ffi.new(size == 2 and "uint16_t[?]" or "uint32_t[?]", packed.index_count)
+	ffi.copy(indices, packed.indices, size * packed.index_count)
+	local out = Polygon3D.New()
+	out:UploadVertexArray(vertices, packed.vertex_count, indices, packed.index_count, true)
+	out:SetName(polygon:GetName())
+	out:SetLODLevel(polygon:GetLODLevel())
+	out:SetLODDistance(polygon:GetLODDistance())
+	out.Skin = skin
+	return out
+end
 
-	for o = 0, pressed.count * 3 - 1 do
+-- the mesh as it is on a build of makehuman (makehuman.GetShape), is_other for one of the other body
+function fitting.Move(attached, build, is_other)
+	local under, polygon = attached.under, attached.polygon
+	local packed, places = polygon.packed, under.places
+	local count, near, shares, same = packed.vertex_count, attached.near, attached.shares, attached.same
+	local body = to_array(build.positions, under.count)
+	local body_normals = get_normals(under.source, body, under.count)
+	local moved = ffi.new("double[?]", under.count * 3)
+
+	for o = 0, under.count * 3 - 1 do
 		moved[o] = body[o] - places[o]
 	end
 
-	local evened = even_out(moved, pressed.count, pressed.list, pressed.neighbours, LOOSE_ROUNDS)
+	local evened = even_out(moved, under.count, under.list, under.neighbours, LOOSE_ROUNDS)
 	local positions, old = ffi.new("double[?]", count * 3), ffi.new("double[?]", count * 3)
 	local shifts = ffi.new("double[?]", count * 3)
 
@@ -758,9 +774,9 @@ function fitting.Move(attached, build)
 		end
 	end
 
-	even_out_cloth(shifts, attached, SHIFT_ROUNDS)
+	even_out_cloth(shifts, attached, is_other and OTHER_SHIFT_ROUNDS or SHIFT_ROUNDS)
 
-	for round = 1, PUSHES do
+	for _ = 1, is_other and OTHER_PUSHES or PUSHES do
 		for i = 0, count - 1 do
 			if same[i] == i then
 				local o = i * 3
@@ -776,7 +792,7 @@ function fitting.Move(attached, build)
 			end
 		end
 
-		even_out_cloth(shifts, attached, 1)
+		even_out_cloth(shifts, attached, is_other and OTHER_PUSH_ROUNDS or 1)
 	end
 
 	for o = 0, count * 3 - 1 do
@@ -810,21 +826,31 @@ function fitting.Move(attached, build)
 		end
 	end
 
-	local size = ffi.sizeof(packed.indices) / packed.index_count
-	local indices = ffi.new(size == 2 and "uint16_t[?]" or "uint32_t[?]", packed.index_count)
-	ffi.copy(indices, packed.indices, size * packed.index_count)
-	local out = Polygon3D.New()
-	out:UploadVertexArray(vertices, count, indices, packed.index_count, true)
-	out:SetName(polygon:GetName())
-	out:SetLODLevel(polygon:GetLODLevel())
-	out:SetLODDistance(polygon:GetLODDistance())
-	out.Skin = attached.skin
-	return out
+	return copy_mesh(polygon, vertices, attached.skin)
 end
 
--- how far a place on the body it was pressed onto has moved on a build
-function fitting.GetShift(pressed, build, x, y, z)
-	local grid, places = get_grid(pressed), pressed.places
+-- shoes, which keep their shape, from the feet of one body (bodies.lua) to those of another: only as long and wide as those are
+function fitting.MoveShoes(polygon, from, to)
+	local packed = polygon.packed
+	local vertices = vertex_layout.ArrayType(packed.vertex_count)
+	ffi.copy(vertices, packed.vertices, packed.vertex_count * vertex_layout.Stride)
+	local ankle, ball = from.Joints.ankle, from.Joints.ball
+	local new_ankle, new_ball = to.Joints.ankle, to.Joints.ball
+	local size = (new_ball[1] - new_ankle[1]) / (ball[1] - ankle[1])
+
+	for i = 0, packed.vertex_count - 1 do
+		local p = vertices[i].position
+		local side = p[2] < 0 and -1 or 1
+		p[0] = (new_ankle[1] + (p[0] / shape.Scale - ankle[1]) * size) * shape.Scale
+		p[2] = (new_ankle[3] + (p[2] * side / shape.Scale - ankle[3]) * size) * side * shape.Scale
+	end
+
+	return copy_mesh(polygon, vertices, polygon.Skin)
+end
+
+-- how far a place on the body has moved on a build
+function fitting.GetShift(under, build, x, y, z)
+	local grid, places = get_grid(under), under.places
 	local dx, dy, dz, total = 0, 0, 0, 1e-12
 
 	for cx = -2, 2 do

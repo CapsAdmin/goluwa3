@@ -10,7 +10,7 @@ local system = import("goluwa/system.lua")
 local asset_repository = {
 	Default = {
 		Repository = "CapsAdmin/goluwa-assets",
-		Commit = "9fd6928b3c2922076d54fe9013b5a8505f94dd99",
+		Commit = "1befd9f25fda250c250e45ddd25be78f0535f618",
 	},
 }
 local META = {}

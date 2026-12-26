@@ -15,7 +15,7 @@ steps.Kinds = kinds
 -- "detail": the same, but what lies on the cloth does not notice
 -- "cut": (x, y, side, z) returns how far a place is past the edge that it cuts, less than 0 where there is cloth
 -- a step with off = true is left out, a name is what it is called in the editor, and a note says something to whoever edits it
--- context has Worn (the parts of what is under the garment) and Outline (of the piece)
+-- context has Body (bodies.lua), Worn (the parts of what is under the garment) and Outline (of the piece)
 local function add(kind, stage, defaults, build)
 	kinds[kind] = {stage = stage, defaults = defaults, build = build}
 end
@@ -35,29 +35,10 @@ local function blend(a, b, k)
 end
 
 steps.Blend = blend
-local LIMBS = {
-	upper_arm = {shape.UpperArm, shape.Joints.shoulder, shape.Joints.elbow},
-	lower_arm = {shape.LowerArm, shape.Joints.elbow, shape.Joints.wrist},
-	thigh = {shape.Thigh, shape.Joints.hip, shape.Joints.knee},
-	shin = {shape.Shin, shape.Joints.knee, shape.Joints.ankle},
-}
 
-local function get_limb(name)
-	return assert(LIMBS[name], "unknown limb " .. tostring(name))
+local function get_limb(context, name)
+	return assert(context.Body.Limbs[name], "unknown limb " .. tostring(name))
 end
-
-steps.GetLimb = get_limb
-
--- how far from the line through the neck
-function steps.NeckDistance(x, y, z)
-	local t = (y - 1.48) / 0.21
-	local dx = x + 0.056 - 0.038 * t
-	-- the nape is flatter than the throat
-	dx = dx - 0.0096 * smoothstep(1.52, 1.59, y) * smoothstep(0.01, 0.06, -dx)
-	return sqrt(dx * dx + (z * 1.02) ^ 2)
-end
-
-local neck_distance = steps.NeckDistance
 
 -- shapes
 -- follows what is worn under it: gap is how far the outside of the cloth is from that. neck blends the neck in, and
@@ -122,8 +103,8 @@ add(
 	"limb",
 	"shape",
 	{limb = false, stations = false, blend = 0},
-	function(step)
-		local info = get_limb(step.limb)
+	function(step, context)
+		local info = get_limb(context, step.limb)
 		local distance, k = shape.Limb(info[2], info[3], step.stations).Distance, step.blend
 		return function(d, x, y, side)
 			return blend(d, distance(x, y, side), k)
@@ -187,8 +168,8 @@ add(
 	"folds",
 	"shape",
 	{limb = false, at = 0, reach = 0.1, amount = 0.004},
-	function(step)
-		local axes = get_limb(step.limb)[1].Local
+	function(step, context)
+		local axes = get_limb(context, step.limb)[1].Local
 		local at, reach, amount = step.at, step.reach, step.amount
 		return function(d, x, y, side)
 			local s, u, v = axes(x, y, side)
@@ -206,10 +187,11 @@ add(
 	"crease",
 	"shape",
 	{limb = "shin", width = 0.006, amount = 0.0035},
-	function(step)
-		local axes, width, amount = get_limb(step.limb)[1].Local, step.width, step.amount
+	function(step, context)
+		local axes, width, amount = get_limb(context, step.limb)[1].Local, step.width, step.amount
 		return function(d, x, y, side)
 			local _, u, v = axes(x, y, side)
+
 			return d - amount * exp(-(v / width) ^ 2) * smoothstep(0.02, 0.05, abs(u))
 		end
 	end
@@ -243,12 +225,12 @@ add(
 	end
 )
 
--- a tube around the neck, folded over once: top is where it ends in the middle of the neck, higher at the nape by slope
+-- a tube around the neck, folded over once: gap is how far it is from that, top is where it ends in the middle of the neck, higher at the nape by slope
 add(
 	"collar",
 	"shape",
 	{
-		radius = 0.0675,
+		gap = 0.007,
 		bottom = 1.47,
 		top = 1.636,
 		slope = 0.46,
@@ -256,15 +238,15 @@ add(
 		amount = 0.004,
 		blend = 0.012,
 	},
-	function(step)
-		local radius, bottom, k = step.radius, step.bottom, step.blend
+	function(step, context)
+		local neck, gap, bottom, k = context.Body.Neck, step.gap, step.bottom, step.blend
 		local height, slope, fold, amount = step.top, step.slope, step.fold, step.amount
 		return function(d, x, y, side)
 			if y < bottom - 0.1 then return d end
 
 			local top = height - (x + 0.05) * slope
-			local r = radius + amount * smoothstep(top - fold, top - fold + 0.007, y) - 0.003 * smoothstep(top - 0.006, top, y)
-			return union(d, max(neck_distance(x, y, side) - r, bottom - y), k)
+			local r = gap + amount * smoothstep(top - fold, top - fold + 0.007, y) - 0.003 * smoothstep(top - 0.006, top, y)
+			return union(d, max(neck(x, y, side) - r, bottom - y), k)
 		end
 	end
 )
@@ -309,176 +291,6 @@ add(
 			if k > 0 then return cut(d, y - height, k) end
 
 			return max(d, height - y)
-		end
-	end
-)
-
--- shapes of a body
--- a ball along a limb: at and size are {down, forward, outward}
-add(
-	"muscle",
-	"shape",
-	{limb = false, at = false, size = false, blend = 0.025},
-	function(step)
-		local axes, at, size, k = get_limb(step.limb)[1].Local, step.at, step.size, step.blend
-		return function(d, x, y, side)
-			local s, u, v = axes(x, y, side)
-			return blend(d, ellipsoid(s - at[1], u - at[2], v - at[3], size[1], size[2], size[3]), k)
-		end
-	end
-)
-
--- a ball that is taken away
-add(
-	"hollow",
-	"shape",
-	{at = false, size = false, blend = 0.01},
-	function(step)
-		local at, size, k = step.at, step.size, step.blend
-		return function(d, x, y, side)
-			return cut(d, ellipsoid(x - at[1], y - at[2], side - at[3], size[1], size[2], size[3]), k)
-		end
-	end
-)
-
--- down the middle, in front or behind, fading out as far as reach from the height
-add(
-	"furrow",
-	"shape",
-	{behind = {}, y = 1.2, reach = 0.1, width = 0.014, amount = 0.003},
-	function(step)
-		local behind, at, reach, width, amount = step.behind == true, step.y, step.reach, step.width, step.amount
-		return function(d, x, y, side)
-			if behind ~= (x < -0.02) then return d end
-
-			local near = 1 - ((y - at) / reach) ^ 2
-
-			if near <= 0 then return d end
-
-			return d + amount * exp(-(side / width) ^ 2) * (near * near)
-		end
-	end
-)
-
--- a round one in front
-add(
-	"dent",
-	"shape",
-	{y = 1.105, radius = 0.0077, amount = 0.006},
-	function(step)
-		local at, size, amount = step.y, step.radius * step.radius, step.amount
-		return function(d, x, y, side)
-			if x < -0.02 then return d end
-
-			return d + amount * exp(-(side * side + (y - at) ^ 2) / size)
-		end
-	end
-)
-
--- across the front, further forward than x
-add(
-	"line",
-	"shape",
-	{y = 1.6447, x = 0.07, width = 0.0018, length = 0.02, amount = 0.0025},
-	function(step)
-		local at, from, width, length, amount = step.y, step.x, step.width, step.length, step.amount
-		return function(d, x, y, side)
-			if x <= from then return d end
-
-			return d + amount * exp(-((y - at) / width) ^ 2) * exp(-(side / length) ^ 2)
-		end
-	end
-)
-
--- leaning back and out, hollow by a ball of the size inner
-add(
-	"ear",
-	"shape",
-	{
-		at = {-0.012, 1.702, 0.081},
-		size = {0.018, 0.031, 0.0065},
-		inner = {0.01, 0.019, 0.007},
-		blend = 0.008,
-	},
-	function(step)
-		local at, size, inner, k = step.at, step.size, step.inner, step.blend
-		return function(d, x, y, side)
-			local ex, ey = x - at[1], y - at[2]
-			ex, ey = ex * 0.97 + ey * 0.24, ey * 0.97 - ex * 0.24
-			local ear = ellipsoid(ex, ey, side - at[3] + ex * 0.35, size[1], size[2], size[3])
-			ear = cut(
-				ear,
-				ellipsoid(ex - 0.003, ey - 0.002, side - (at[3] + 0.009), inner[1], inner[2], inner[3]),
-				0.006
-			)
-			return blend(d, ear, k)
-		end
-	end
-)
-
--- rods of {forward, height, side, forward, height, side, radius, radius}, softness is between them
-add(
-	"toes",
-	"shape",
-	{rods = false, softness = 0.004, blend = 0.012},
-	function(step)
-		local rods, softness, k = step.rods, step.softness, step.blend
-		return function(d, x, y, side)
-			local toes = 1
-
-			for i = 1, #rods do
-				local t = rods[i]
-				toes = blend(
-					toes,
-					cone(x, y, side, t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8]),
-					softness
-				)
-			end
-
-			return blend(d, toes, k)
-		end
-	end
-)
-
-local FINGERS = {index = 1, middle = 2, ring = 3, little = 4, thumb = 5}
-steps.Fingers = FINGERS
-
--- one finger with its bone in the palm. Its joints are those of the skeleton, tip is how far it goes on after the last
--- and palm how thick it is at the wrist
-add(
-	"finger",
-	"shape",
-	{finger = false, radius = 0.0092, tip = 0.023, palm = 0.0155},
-	function(step)
-		local index = assert(FINGERS[step.finger], "unknown finger " .. tostring(step.finger))
-		local w, r, palm = shape.Joints.wrist, step.radius, step.palm
-		local j = shape.GetFingerJoints(shape.Fingers[index], step.tip)
-		local a, b, c, e = j[1], j[2], j[3], j[4]
-
-		if index == 5 then
-			local px, py, pz = w[1] + 0.012, w[2] - 0.008, w[3] + 0.004
-			return function(d, x, y, side)
-				d = union(d, cone(x, y, side, px, py, pz, a[1], a[2], a[3], palm, 0.0165), 0.02)
-				d = union(d, cone(x, y, side, a[1], a[2], a[3], b[1], b[2], b[3], 0.0165, r), 0.018)
-				d = union(d, cone(x, y, side, b[1], b[2], b[3], c[1], c[2], c[3], r, r * 0.95), 0.004)
-				return union(
-					d,
-					cone(x, y, side, c[1], c[2], c[3], e[1], e[2], e[3], r * 0.95, r * 0.74),
-					0.004
-				)
-			end
-		end
-
-		-- the bones of the palm lie over the middle of it
-		local px, py, pz = w[1] + (a[1] - w[1]) * 0.25,
-		w[2] + (a[2] - w[2]) * 0.12,
-		w[3] + (a[3] - w[3]) * 0.12
-		return function(d, x, y, side)
-			d = union(d, cone(x, y, side, px, py, pz, a[1], a[2], a[3], palm, r + 0.0025), 0.014)
-			local f = cone(x, y, side, a[1], a[2], a[3], b[1], b[2], b[3], r + 0.0008, r)
-			f = union(f, cone(x, y, side, b[1], b[2], b[3], c[1], c[2], c[3], r, r * 0.9), 0.003)
-			f = union(f, cone(x, y, side, c[1], c[2], c[3], e[1], e[2], e[3], r * 0.9, r * 0.74), 0.003)
-			return union(d, f, 0.006)
 		end
 	end
 )
@@ -557,17 +369,19 @@ add(
 	end
 )
 
--- the edge around the neck of a shirt, by its heights
+-- the edge around the neck of a shirt, by how far it is from the middle of the neck
 add(
 	"neckline",
 	"cut",
-	{front = 1.48, side = 1.53, back = 1.55},
-	function(step)
+	{front = 0.115, side = 0.085, back = 0.088},
+	function(step, context)
 		local front, at_side, back = step.front, step.side, step.back
+		local mx, my = unpack(context.Body.NeckMiddle)
 		return function(x, y, side)
-			local ahead = x + 0.06
+			local ahead = x - mx
 			local across = ahead * ahead / (ahead * ahead + side * side + 1e-6)
-			return (y - at_side - ((ahead > 0 and front or back) - at_side) * across) / 1.2
+			local radius = at_side + ((ahead > 0 and front or back) - at_side) * across
+			return max(radius - sqrt(ahead * ahead + side * side + (y - my) ^ 2), y - my + 0.02)
 		end
 	end
 )
@@ -577,8 +391,8 @@ add(
 	"cuff",
 	"cut",
 	{limb = false, at = false},
-	function(step)
-		local axes, at = get_limb(step.limb)[1].Local, step.at
+	function(step, context)
+		local axes, at = get_limb(context, step.limb)[1].Local, step.at
 		return function(x, y, side)
 			return axes(x, y, side) - at
 		end
@@ -622,21 +436,21 @@ add(
 )
 
 -- a hole around the neck, wider at the nape by back and in front by front. Everything above top (at the nape, falling
--- forward by slope) goes too, that is nearer to the neck than radius and rim
+-- forward by slope) goes too, that is nearer to the neck than gap and rim
 add(
 	"neck",
 	"cut",
-	{radius = 0.0755, back = 0, front = 0, top = 2, slope = 0.52, rim = 0.0125},
-	function(step)
-		local radius, back, front = step.radius, step.back, step.front
+	{gap = 0.015, back = 0, front = 0, top = 2, slope = 0.52, rim = 0.0125},
+	function(step, context)
+		local neck, gap, back, front = context.Body.Neck, step.gap, step.back, step.front
 		local top, slope, rim = step.top, step.slope, step.rim
 		return function(x, y, side)
 			if y <= 1.4 then return -1 end
 
-			local r = neck_distance(x, y, side)
-			local hole = radius + back * smoothstep(1.48, 1.52, y) * smoothstep(-0.09, -0.06, x) + front * smoothstep(-0.06, 0.02, x)
+			local r = neck(x, y, side)
+			local hole = gap + back * smoothstep(1.48, 1.52, y) * smoothstep(-0.09, -0.06, x) + front * smoothstep(-0.06, 0.02, x)
 			local ahead = max(x + 0.1, 0)
-			return max(hole - r, min(y - top + ahead * slope, radius + rim - r))
+			return max(hole - r, min(y - top + ahead * slope, gap + rim - r))
 		end
 	end
 )

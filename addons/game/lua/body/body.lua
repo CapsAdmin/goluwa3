@@ -122,7 +122,7 @@ body.AddMaterial(
 		material = {MetallicMultiplier = 0},
 	}
 )
-import("lua/body/generators/human.lua")
+import("lua/body/generators/placeholder.lua")
 import("lua/body/generators/makehuman.lua")
 import("lua/body/generators/outfits.lua")
 body.RegisterAll()

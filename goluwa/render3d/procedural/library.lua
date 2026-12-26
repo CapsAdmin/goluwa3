@@ -141,11 +141,10 @@ function library.New(namespace)
 			generator.sources[#generator.sources + 1] = path
 		end
 
-		-- files that may have to be downloaded, the generator named fallback is used without them, or with
-		-- works_without_assets the build has to make do
+		-- files that may have to be downloaded, the generator named fallback is used without them
 		if generator.assets then
 			assert(
-				generator.fallback or generator.works_without_assets,
+				generator.fallback,
 				name .. " needs a fallback for when its assets are missing"
 			)
 
@@ -186,7 +185,7 @@ function library.New(namespace)
 					"%s %s is replaced by %s: %s",
 					namespace,
 					name,
-					self.generators[name].fallback or "one without " .. path,
+					self.generators[name].fallback,
 					reason
 				)
 				finish()
@@ -415,14 +414,11 @@ function library.New(namespace)
 		local resolved, generator = self.Resolve(name, config)
 		local is_missing = get_missing_assets(name)[1] ~= nil
 
-		if is_missing and generator.fallback then
+		if is_missing then
 			return self.Build(generator.fallback)
 		end
 
 		local key = table.serialize_sorted(resolved)
-
-		-- made again once they are there
-		if is_missing then key = key .. "\nwithout assets" end
 
 		local memory_key = name .. "\n" .. key
 		local id = namespace .. ":" .. name

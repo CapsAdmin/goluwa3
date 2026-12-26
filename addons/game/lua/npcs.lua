@@ -34,18 +34,18 @@ local builtin = {
 	mannequin = {
 		Biped = true,
 		Player = true,
-		Model = "models/body/characters/male.lua",
-		WalkSpeed = 80,
-		RunSpeed = 210,
-		Sounds = voices.citizen,
-	},
-	mannequin_makehuman = {
-		Biped = true,
-		Player = true,
 		Model = "models/body/characters/makehuman_dressed.lua",
 		WalkSpeed = 80,
 		RunSpeed = 210,
 		Sounds = voices.citizen,
+	},
+	mannequin_female = {
+		Biped = true,
+		Player = true,
+		Model = "models/body/characters/makehuman_female_dressed.lua",
+		WalkSpeed = 80,
+		RunSpeed = 210,
+		Sounds = voices.citizen_female,
 	},
 	mannequin_strong = {
 		Biped = true,

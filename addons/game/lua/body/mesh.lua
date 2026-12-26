@@ -2,36 +2,10 @@ local ffi = require("ffi")
 local iso = import("goluwa/render3d/model/iso_surface.lua")
 local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local body_skeleton = import("lua/body/skeleton.lua")
-local shape = import("lua/body/shape.lua")
 local skin = import("lua/body/skin.lua")
 local lua_compute = import("goluwa/render/lua_compute.lua")
--- meshes the pieces of a body or of what it wears, and binds them to the bones
+-- meshes the pieces of what a body wears, and binds them to the bones
 local body_mesh = {}
--- a deep piece goes this far under what it meets and lies this much deeper there
-local OVERLAP, SINK = 0.014, 0.0016
-
--- moves the corners outside of an edge onto it, so that it is a line and not steps
-local function trim(mesh, edge)
-	local e = 1e-3
-
-	for i = 0, mesh:GetVertexCount() - 1 do
-		local x, y, z = mesh:GetPosition(i)
-		local over = edge(x, y, z)
-
-		if over < 0 then
-			local gx = (edge(x + e, y, z) - edge(x - e, y, z)) / (2 * e)
-			local gy = (edge(x, y + e, z) - edge(x, y - e, z)) / (2 * e)
-			local gz = (edge(x, y, z + e) - edge(x, y, z - e)) / (2 * e)
-			-- along the surface
-			local nx, ny, nz = mesh:GetNormal(i)
-			local off = gx * nx + gy * ny + gz * nz
-			gx, gy, gz = gx - nx * off, gy - ny * off, gz - nz * off
-			local step = over / math.max(gx * gx + gy * gy + gz * gz, 0.2)
-			mesh:SetPosition(i, x - gx * step, y - gy * step, z - gz * step)
-		end
-	end
-end
-
 -- how far from a seam the texture blend ends, for the seam texture to know how wide it is
 local SEAM_REACH = 0.03
 
@@ -40,47 +14,22 @@ function body_mesh.Sides(min, max)
 	return {{min, max}, {{min[1], min[2], -max[3]}, {max[1], max[2], -min[3]}}}
 end
 
--- options: material, cell (how fine it is), field (the distance), edge (how far a place is inside of the
--- piece, for one with an open end), deep, bounds (boxes), smoothing (of the weights), tile (meters of a texture),
--- chart and uv (how the texture lies, see iso_surface), follow (see skin.Bind), seam (how far a place is from a line
--- the corners should lie on), keep and skip (what can be seen, a piece can end up empty), rim
--- and uncut (see iso_surface)
+-- options: material, cell (how fine it is), field (the distance), bounds (boxes), smoothing (of the weights), tile (meters of
+-- a texture), chart and uv (how the texture lies, see iso_surface), follow (see skin.Bind), seam (how far a place is from a
+-- line the corners should lie on), keep and skip (what can be seen, a piece can end up empty), rim and uncut (see
+-- iso_surface)
 function body_mesh.Piece(options)
 	local mesh = MeshBuilder.New()
-	local source = options.field
-	local field, edge, cell = source, options.edge, options.cell
-	local inside, visible = edge, options.keep
-
-	if options.deep then
-		inside = function(x, y, z)
-			return edge(x, y, z) + OVERLAP
-		end
-		field = function(x, y, z)
-			local under = 1 - edge(x, y, z) / 0.006
-			return source(x, y, z) + (under > 0 and SINK * math.min(under, 1) or 0)
-		end
-	end
-
-	local keep = visible
-
-	if inside then
-		keep = function(x, y, z)
-			if inside(x, y, z) <= -cell * 1.8 then return false end
-
-			return not visible or visible(x, y, z)
-		end
-	end
-
 	-- without a gpu it is worked out here, which takes longer
 	local batch = lua_compute.IsAvailable() and lua_compute.Batch or nil
 
 	for _, box in ipairs(options.bounds) do
 		iso.Build(
 			mesh,
-			field,
+			options.field,
 			box[1],
 			box[2],
-			cell,
+			options.cell,
 			{
 				lipschitz = 1.7,
 				batch = batch,
@@ -92,13 +41,11 @@ function body_mesh.Piece(options)
 				rim = options.rim,
 				uncut = options.uncut,
 				skip = options.skip,
-				may_be_empty = visible ~= nil,
-				keep = keep,
+				may_be_empty = options.keep ~= nil,
+				keep = options.keep,
 			}
 		)
 	end
-
-	if inside then trim(mesh, inside) end
 
 	return {
 		mesh = mesh,
@@ -153,23 +100,23 @@ local function merge(entries)
 	return out
 end
 
--- get_pieces(detail) makes the pieces of a level, shape_of is the body (bodies.lua), extra has bones on top of those of the body. merged is one mesh for
--- each material instead of for each piece
-function body_mesh.Finish(get_pieces, detail, get_material, name, shape_of, extra, merged)
-	local parts = {skeleton = body_skeleton.New(extra)}
+-- get_pieces(detail) makes the pieces of a level, body is the one (bodies.lua) that wears it, extra has bones on top of
+-- those of the body. Returns one mesh for each material
+function body_mesh.Finish(get_pieces, get_material, name, body, extra)
+	local parts = {skeleton = body_skeleton.New(body.Name, extra)}
 
 	for level, info in ipairs(LEVELS) do
 		local entries = {}
 
-		for _, entry in ipairs(get_pieces(detail * info.detail)) do
+		for _, entry in ipairs(get_pieces(info.detail)) do
 			if not entry.mesh:IsEmpty() then
 				-- the corners are further apart, so the same evening out needs fewer steps
-				entry.skin = skin.Bind(entry.mesh, math.ceil(entry.smoothing * info.detail), entry.follow, extra, shape_of)
+				entry.skin = skin.Bind(entry.mesh, math.ceil(entry.smoothing * info.detail), entry.follow, extra, body)
 				entries[#entries + 1] = entry
 			end
 		end
 
-		for _, entry in ipairs(merged and merge(entries) or entries) do
+		for _, entry in ipairs(merge(entries)) do
 			local polygon = entry.mesh:Build{
 				static = true,
 				name = name,
@@ -182,21 +129,6 @@ function body_mesh.Finish(get_pieces, detail, get_material, name, shape_of, extr
 	end
 
 	return parts
-end
-
--- the hands, from where on the forearm: how far a place is past that
-function body_mesh.Hands(material, cell, from, shape_of)
-	return body_mesh.Piece{
-		field = shape_of.Distance,
-		material = material,
-		cell = cell,
-		edge = function(x, y, z)
-			z = math.abs(z)
-			return z > 0.3 and shape.LowerArm.Local(x, y, z) - from or -1
-		end,
-		deep = true,
-		bounds = body_mesh.Sides({-0.17, 0.83, 0.44}, {0.08, 1.2, 0.72}),
-	}
 end
 
 return body_mesh

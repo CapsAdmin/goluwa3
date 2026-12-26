@@ -10,7 +10,7 @@ local max, min = math.max, math.min
 -- the body of makehuman, packed by models/body/source/makehuman.py in goluwa-assets, moved onto the bones of our bodies
 local makehuman = {}
 makehuman.Path = "models/body/makehuman.bin"
-local HEIGHT = 1.83
+local HEIGHT = {male = 1.83, female = 1.79}
 -- how much of the way the trunk is moved forward or back to where our joints are, all of it leans too much
 local LEAN = 0.7
 -- their shoulder bone lies between the collarbone and the arm, which it is shared between: up to so much goes with the arm,
@@ -21,8 +21,6 @@ local SIDES = {
 	{suffix = ".R", side = "R_", mirror = 1},
 	{suffix = ".L", side = "L_", mirror = -1},
 }
--- of the fingers in shape.lua, from the thumb to the little one
-local FINGER_ORDER = {5, 1, 2, 3, 4}
 -- each has a muscle and a weight of its own on top of those of the whole body. The rest is the head
 local REGIONS = {"arms", "torso", "legs"}
 makehuman.Regions = REGIONS
@@ -121,7 +119,7 @@ end
 function makehuman.Read(data)
 	local line, start = data:match("^([^\n]+)\n()")
 	local header = json.decode(line)
-	assert(header.version == 1, "unknown version of the makehuman body")
+	assert(header.version == 2, "unknown version of the makehuman body")
 	local buffer, size = deflate.Decode(data:sub(start), "zlib")
 	local bytes = buffer:ReadBytes(size)
 	local pointer = ffi.cast("const uint8_t *", bytes)
@@ -151,10 +149,16 @@ function makehuman.Read(data)
 	end
 
 	local points = header.vertices + #header.joints
+	local positions = {}
+
+	for _, body in ipairs(header.bodies) do
+		positions[body] = take("int16_t", points * 3)
+	end
+
 	local self = {
 		header = header,
 		point_count = points,
-		positions = take("int16_t", points * 3),
+		positions = positions,
 		uvs = take("uint16_t", header.uvs * 2),
 		faces = take_differences(face_count * 4),
 		face_uvs = take_differences(face_count * 4),
@@ -180,13 +184,13 @@ local function get_shares(amount)
 end
 
 -- how much of each shape a build has
-local function get_amounts(shapes, muscle, weight)
+local function get_amounts(shapes, body, muscle, weight)
 	local muscles = get_shares(max(min(muscle, 1), 0))
 	local weights = get_shares(max(min(weight, 1), 0))
 	local amounts = {}
 
 	for i, info in ipairs(shapes) do
-		amounts[i] = muscles[info.muscle] * weights[info.weight] * info.scale
+		amounts[i] = info.body == body and muscles[info.muscle] * weights[info.weight] * info.scale or 0
 	end
 
 	return amounts
@@ -195,18 +199,19 @@ end
 -- the vertices and the joints by name of a person with this build, see makehuman.GetShape, standing on the ground
 local function get_points(source, build)
 	local header, count = source.header, source.point_count
-	local values = ffi.new("double[?]", count * 3)
+	local values, positions = ffi.new("double[?]", count * 3), source.positions[build.body]
 
 	for i = 0, count * 3 - 1 do
-		values[i] = source.positions[i] * header.position_scale
+		values[i] = positions[i] * header.position_scale
 	end
 
-	local whole = get_amounts(header.shapes, build.muscle, build.weight)
+	local whole = get_amounts(header.shapes, build.body, build.muscle, build.weight)
 	local parts = {}
 
 	for i, region in ipairs(REGIONS) do
 		parts[i] = get_amounts(
 			header.shapes,
+			build.body,
 			build.muscle + (build[region .. "_muscle"] or 0),
 			build.weight + (build[region .. "_weight"] or 0)
 		)
@@ -236,7 +241,7 @@ local function get_points(source, build)
 		low, high = min(low, values[i]), max(high, values[i])
 	end
 
-	local scale = HEIGHT / (high - low)
+	local scale = HEIGHT[build.body] / (high - low)
 	local vertices, joints = {}, {}
 
 	for i = 0, count - 1 do
@@ -273,20 +278,14 @@ local function move_limb(from, to, our_from, our_to, rotation)
 end
 
 -- moves the trunk, neck and head by their height, from their joints to ours
-local function move_trunk(joints)
-	local ours = {}
-
-	for _, bone in ipairs(body_skeleton.GetModelBones()) do
-		ours[bone[1]:gsub("^ValveBiped%.Bip01_", "")] = Vec3(bone[3], bone[4], bone[5]) / shape.Scale
-	end
-
+local function move_trunk(joints, J)
 	local stations = {}
 
 	for i, pair in ipairs{
-		{joints["upperleg01.R/head"], Vec3(unpack(shape.Joints.hip))},
-		{joints["upperarm01.R/head"], Vec3(unpack(shape.Joints.shoulder))},
-		{joints["neck01/head"], ours.Neck1},
-		{joints["head/head"], ours.Head1},
+		{joints["upperleg01.R/head"], Vec3(unpack(J.hip))},
+		{joints["upperarm01.R/head"], Vec3(unpack(J.shoulder))},
+		{joints["neck01/head"], Vec3(unpack(J.neck))},
+		{joints["head/head"], Vec3(unpack(J.head))},
 	} do
 		local from, to = pair[1], pair[2]
 		stations[i] = {y = from.y, offset = Vec3((to.x - from.x) * LEAN, to.y - from.y, 0)}
@@ -308,7 +307,7 @@ local function move_trunk(joints)
 end
 
 -- for each of their bones what it does to its skin, nil if that is what the trunk does, and which of ours it is
-local function get_bones(joints)
+local function get_bones(joints, figure)
 	local moves, targets = {},
 	{
 		root = {Pelvis = 1},
@@ -340,7 +339,7 @@ local function get_bones(joints)
 			end
 		end
 
-		local J, F = shape.Joints, shape.Fingers
+		local J, F = figure.Joints, figure.Fingers
 		local shoulder, elbow, wrist = theirs("upperarm01"), theirs("lowerarm01"), theirs("wrist")
 		local our_shoulder, our_elbow, our_wrist = ours(J.shoulder), ours(J.elbow), ours(J.wrist)
 		local upper = rotation_between(elbow - shoulder, our_elbow - our_shoulder)
@@ -350,9 +349,9 @@ local function get_bones(joints)
 			move_limb(shoulder, elbow, our_shoulder, our_elbow, upper)
 		)
 		-- the hand points to the middle finger, and lies flat across the first and the last
-		local middle, our_middle = theirs("finger3-1"), ours(F[2][1])
+		local middle, our_middle = theirs("finger3-1"), ours(F[3][1])
 		local flat = (middle - wrist):GetCross(theirs("finger5-1") - theirs("finger2-1"))
-		local our_flat = (our_middle - our_wrist):GetCross(ours(F[4][1]) - ours(F[1][1]))
+		local our_flat = (our_middle - our_wrist):GetCross(ours(F[5][1]) - ours(F[2][1]))
 		local hand = rotation_between(middle - wrist, our_middle - our_wrist)
 		hand = rotation_between(hand:VecMul(flat), our_flat) * hand
 		set(
@@ -372,8 +371,8 @@ local function get_bones(joints)
 			end
 		end
 
-		for i, index in ipairs(FINGER_ORDER) do
-			local finger, rotation = F[index], hand
+		for i, finger in ipairs(F) do
+			local rotation = hand
 			local a, b, c = ours(finger[1]), ours(finger[2]), ours(finger[3])
 			local ends = {a, b, c, c + (c - b):GetNormalized() * finger.tip}
 
@@ -446,7 +445,7 @@ local function by_weight(a, b)
 	return a[2] > b[2]
 end
 
--- the three bones that count the most out of {[bone] = weight}, as a list of {bone, weight}
+-- the four bones that count the most out of {[bone] = weight}, as a list of {bone, weight}
 local function limit_weights(weights)
 	local list, total = {}, 0
 
@@ -456,7 +455,7 @@ local function limit_weights(weights)
 
 	table.sort(list, by_weight)
 
-	for i = #list, 4, -1 do
+	for i = #list, 5, -1 do
 		list[i] = nil
 	end
 
@@ -471,9 +470,9 @@ local function limit_weights(weights)
 	return list
 end
 
-local function fit(source, vertices, joints)
-	local moves, targets = get_bones(joints)
-	local trunk = move_trunk(joints)
+local function fit(source, vertices, joints, figure)
+	local moves, targets = get_bones(joints, figure)
+	local trunk = move_trunk(joints, figure.Joints)
 	local indices = body_skeleton.GetIndices()
 	local bones = {}
 
@@ -698,12 +697,12 @@ local function map_eye(faces)
 	end
 end
 
--- source is what Read returned. build has muscle and weight, both from 0 to 1, and what a region has more or less of them,
+-- source is what Read returned. build has body ("male" or "female"), muscle and weight, both from 0 to 1, and what a region has more or less of them,
 -- such as arms_muscle. Returns the vertices as they are bound: positions and normals (Vec3, from 0) and skins (lists of {bone, weight}). They
 -- are the same places on the body whatever the build is
 function makehuman.GetShape(source, build)
 	local positions, joints = get_points(source, build)
-	local skins = fit(source, positions, joints)
+	local skins = fit(source, positions, joints, shape.Get(build.body))
 	return {positions = positions, skins = skins, normals = get_normals(source, positions)}
 end
 

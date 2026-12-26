@@ -1,5 +1,4 @@
 local shape = import("lua/body/shape.lua")
-local steps = import("lua/body/garment_steps.lua")
 -- where the numbers of a step are on the body, for the editor to draw them there and to let them be dragged. Everything
 -- is in the meters of shape.lua
 local guides = {}
@@ -11,6 +10,7 @@ local BACK = {-1, 0, 0}
 local TRUNK = {middle = -0.01, forward = 0.17, side = 0.21}
 local FOOT = {middle = 0.03, forward = 0.14, side = 0.06, at = 0.11}
 local LIMB_RADIUS = {upper_arm = 0.07, lower_arm = 0.06, thigh = 0.1, shin = 0.08}
+local NECK_RADIUS = 0.06
 local kinds = {}
 
 -- group: only the handles of one group are shown at a time, that of the line that is pointed at
@@ -85,7 +85,7 @@ local function flat(y)
 end
 
 local function add_limb_ring(self, name, down, group, key, rate)
-	local limb, radius = steps.GetLimb(name)[1], LIMB_RADIUS[name]
+	local limb, radius = self.body.Limbs[name][1], LIMB_RADIUS[name]
 
 	add_ring(self, group, function(c, s)
 		local x, y, z = limb.World(down, c * radius, s * radius)
@@ -127,7 +127,7 @@ function kinds.profile(self, step)
 end
 
 function kinds.limb(self, step)
-	local info = steps.GetLimb(step.limb)
+	local info = self.body.Limbs[step.limb]
 	local limb = shape.Limb(info[2], info[3], step.stations)
 
 	local function world(s, u, v)
@@ -205,132 +205,6 @@ function kinds.ball(self, step)
 	add_handle(self, "size/3", {at[1], at[2], at[3] + size[3] * self.side}, {0, 0, self.side})
 end
 
-kinds.hollow = kinds.ball
-
-function kinds.ear(self, step)
-	kinds.ball(self, step)
-end
-
-function kinds.muscle(self, step)
-	local limb = steps.GetLimb(step.limb)[1]
-	local s, u, v = unpack(step.at)
-	local size = step.size
-
-	local function world(s, u, v)
-		local x, y, z = limb.World(s, u, v)
-		return x, y, z * self.side
-	end
-
-	local at = {world(s, u, v)}
-	local axes = {}
-
-	for i = 1, 3 do
-		local x, y, z = world(s + (i == 1 and 1 or 0), u + (i == 2 and 1 or 0), v + (i == 3 and 1 or 0))
-		axes[i] = {x - at[1], y - at[2], z - at[3]}
-	end
-
-	for i = 1, 3 do
-		local a, b = i, i % 3 + 1
-
-		add_ring(self, nil, function(c, n)
-			local out = {0, 0, 0}
-			out[a], out[b] = c * size[a], n * size[b]
-			return world(s + out[1], u + out[2], v + out[3])
-		end)
-
-		local out = {0, 0, 0}
-		out[i] = size[i]
-		add_handle(self, "at/" .. i, at, axes[i])
-		add_handle(self, "size/" .. i, {world(s + out[1], u + out[2], v + out[3])}, axes[i])
-	end
-end
-
--- about where the front and the back of a body are at a height
-local function get_middle(y, behind)
-	if y > 1.6 then return behind and -0.1 or 0.11 end
-
-	if y > 1.5 then return behind and -0.11 or 0.03 end
-
-	return behind and -0.14 or 0.13
-end
-
-function kinds.furrow(self, step)
-	local behind = step.behind == true
-	local x = get_middle(step.y, behind)
-	add_line(self, {{x, step.y - step.reach, 0}, {x, step.y, 0}, {x, step.y + step.reach, 0}})
-	add_line(self, {{x, step.y, -step.width}, {x, step.y, step.width}})
-	add_handle(self, "y", {x, step.y, 0}, Y)
-	add_handle(self, "reach", {x, step.y + step.reach, 0}, Y)
-	add_handle(self, "width", {x, step.y, step.width * self.side}, {0, 0, self.side})
-end
-
-function kinds.dent(self, step)
-	local x = get_middle(step.y)
-
-	add_ring(self, nil, function(c, s)
-		return x, step.y + s * step.radius, c * step.radius
-	end)
-
-	add_handle(self, "y", {x, step.y, 0}, Y)
-	add_handle(self, "radius", {x, step.y, step.radius * self.side}, {0, 0, self.side})
-end
-
-function kinds.line(self, step)
-	local x = get_middle(step.y)
-	add_line(self, {{x, step.y, -step.length}, {x, step.y, step.length}})
-	add_handle(self, "y", {x, step.y, 0}, Y)
-	add_handle(self, "length", {x, step.y, step.length * self.side}, {0, 0, self.side})
-end
-
-function kinds.toes(self, step)
-	for i, toe in ipairs(step.rods) do
-		local key = "rods/" .. i .. "/"
-		local a, b = {toe[1], toe[2], toe[3] * self.side}, {toe[4], toe[5], toe[6] * self.side}
-		add_line(self, {a, b}, i)
-		add_ball(self, a, toe[7], toe[7], toe[7], i)
-		add_ball(self, b, toe[8], toe[8], toe[8], i)
-
-		for n, at in ipairs{a, b} do
-			local first = (n - 1) * 3
-			add_handle(self, key .. first + 1, at, X, i)
-			add_handle(self, key .. first + 2, at, Y, i)
-			add_handle(self, key .. first + 3, at, {0, 0, self.side}, i)
-			add_handle(self, key .. 6 + n, {at[1], at[2] - toe[6 + n], at[3]}, {0, -1, 0}, i)
-		end
-	end
-end
-
--- as it is on the skeleton, not spread
-function kinds.finger(self, step)
-	local finger = shape.Fingers[steps.Fingers[step.finger]]
-	local points = {
-		{unpack(shape.Joints.wrist)},
-		{unpack(finger[1])},
-		{unpack(finger[2])},
-		{unpack(finger[3])},
-	}
-	local a, b = points[3], points[4]
-	local length = sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2 + (b[3] - a[3]) ^ 2)
-	local along = {(b[1] - a[1]) / length, (b[2] - a[2]) / length, (b[3] - a[3]) / length}
-	points[5] = {
-		b[1] + along[1] * step.tip,
-		b[2] + along[2] * step.tip,
-		b[3] + along[3] * step.tip,
-	}
-
-	for _, point in ipairs(points) do
-		point[3] = point[3] * self.side
-	end
-
-	along[3] = along[3] * self.side
-	local radius, palm = step.radius, step.palm
-	add_line(self, points)
-	add_ball(self, points[3], radius, radius, radius)
-	add_handle(self, "tip", points[5], along)
-	add_handle(self, "radius", {points[3][1] + radius, points[3][2], points[3][3]}, X)
-	add_handle(self, "palm", {points[1][1] + palm, points[1][2], points[1][3]}, X)
-end
-
 function kinds.padding(self, step)
 	local ends = {}
 
@@ -368,34 +242,41 @@ function kinds.pull(self, step)
 	add_level(self, nil, flat(step.y - step.height))
 end
 
--- a ring around the neck, leaning as it does
-local function add_neck_ring(self, radius, get_height, key, radius_key)
+-- a ring so far from the neck, leaning as it does
+local function add_neck_ring(self, gap, get_height, key, gap_key)
+	local neck, radius = self.body.Joints.neck, NECK_RADIUS + gap
+
+	-- the middle of the neck is in front of its bones
+	local function get_middle(y)
+		return neck[1] + 0.029 + (y - neck[2]) * 0.18
+	end
+
 	local function get(c, s)
-		local y = get_height(-0.056)
+		local y = neck[2]
 
 		-- the height is where the neck is, which leans with the height
-		for _ = 1, 3 do
-			y = get_height(-0.056 + 0.038 * (y - 1.48) / 0.21 + c * radius)
+		for _ = 1, 4 do
+			y = get_height(get_middle(y) + c * radius)
 		end
 
-		return -0.056 + 0.038 * (y - 1.48) / 0.21 + c * radius, y, s * radius
+		return get_middle(y) + c * radius, y, s * radius
 	end
 
 	add_ring(self, nil, get)
 
 	if key then add_handle(self, key, {get(1, 0)}, Y) end
 
-	if radius_key then
-		add_handle(self, radius_key, {get(0, self.side)}, {0, 0, self.side})
+	if gap_key then
+		add_handle(self, gap_key, {get(0, self.side)}, {0, 0, self.side})
 	end
 end
 
 function kinds.collar(self, step)
-	add_neck_ring(self, step.radius, flat(step.bottom), "bottom", "radius")
+	add_neck_ring(self, step.gap, flat(step.bottom), "bottom", "gap")
 
 	add_neck_ring(
 		self,
-		step.radius,
+		step.gap,
 		function(x)
 			return step.top - (x + 0.05) * step.slope
 		end,
@@ -406,26 +287,32 @@ end
 function kinds.neck(self, step)
 	add_neck_ring(
 		self,
-		step.radius,
+		step.gap,
 		function(x)
 			return step.top - max(x + 0.1, 0) * step.slope
 		end,
 		"top",
-		"radius"
+		"gap"
 	)
 end
 
 function kinds.neckline(self, step)
+	local x, y = unpack(self.body.NeckMiddle)
+
+	-- about as steep as it is from there to where the neck ends
 	local function get(c, s)
-		return -0.06 + c * 0.1,
-		step.side + ((c > 0 and step.front or step.back) - step.side) * c * c,
-		s * 0.1
+		local radius = step.side + ((c > 0 and step.front or step.back) - step.side) * c * c
+		local down = c > 0 and 0.8 * c * c + 0.35 * s * s or 0.5 * c * c + 0.35 * s * s
+		local out = sqrt(1 - down * down)
+		return x + c * radius * out, y - radius * down, s * radius * out
 	end
 
 	add_ring(self, nil, get)
-	add_handle(self, "front", {get(1, 0)}, Y)
-	add_handle(self, "side", {get(0, self.side)}, Y)
-	add_handle(self, "back", {get(-1, 0)}, Y)
+
+	for key, at in pairs{front = {get(1, 0)}, side = {get(0, self.side)}, back = {get(-1, 0)}} do
+		local radius = step[key]
+		add_handle(self, key, at, {(at[1] - x) / radius, (at[2] - y) / radius, at[3] / radius})
+	end
 end
 
 function kinds.hem(self, step)
@@ -645,13 +532,15 @@ function kinds.skin(self, step)
 end
 
 -- kind: that of the step or piece, data: its table, defaults: what that leaves out, prefix: of the keys of its numbers,
--- side: 1 or -1, on which one the handles of what is on both are, surface(y, z): how far forward the cloth is there
-function guides.Get(kind, data, defaults, prefix, side, surface)
+-- side: 1 or -1, on which one the handles of what is on both are, body: which one it is on (shape.Get), surface(y, z): how
+-- far forward the cloth is there
+function guides.Get(kind, data, defaults, prefix, side, body, surface)
 	local self = {
 		lines = {},
 		handles = {},
 		prefix = prefix,
 		side = side,
+		body = body,
 		surface = surface or function()
 			return 0.14
 		end,

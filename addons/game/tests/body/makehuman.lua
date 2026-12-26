@@ -3,8 +3,8 @@ local T = import("test/environment.lua")
 T.Test3D("the makehuman body stands on the ground on our bones, whatever its build", function()
 	local body = import("lua/body/body.lua")
 	local makehuman = import("lua/body/makehuman.lua")
+	local bodies = import("lua/body/bodies.lua")
 	local shape = import("lua/body/shape.lua")
-	local vfs = import("goluwa/vfs.lua")
 	local prepared = false
 
 	body.PrepareAssets("makehuman", function()
@@ -15,10 +15,17 @@ T.Test3D("the makehuman body stands on the ground on our bones, whatever its bui
 		return prepared
 	end, 60, "downloading the makehuman body")
 
-	local source = makehuman.Read(assert(vfs.Read(makehuman.Path)))
+	local source = bodies.GetSource()
 
-	for _, build in ipairs{{0.65, 0.5}, {0, 0}, {1, 1}} do
-		local made = makehuman.GetShape(source, {muscle = build[1], weight = build[2]})
+	for _, build in ipairs{
+		{"male", 0.65, 0.5},
+		{"male", 0, 0},
+		{"male", 1, 1},
+		{"female", 0.5, 0.5},
+		{"female", 0, 0},
+		{"female", 1, 1},
+	} do
+		local made = makehuman.GetShape(source, {body = build[1], muscle = build[2], weight = build[3]})
 		local layout = makehuman.GetLayout(
 			source,
 			made,
@@ -30,7 +37,7 @@ T.Test3D("the makehuman body stands on the ground on our bones, whatever its bui
 		)
 		local meshes = makehuman.Build(layout, made)
 		local low, high, elbow = math.huge, -math.huge, math.huge
-		local J = shape.Joints.elbow
+		local J = shape.Get(build[1]).Joints.elbow
 
 		for _, mesh in pairs(meshes) do
 			for i = 0, mesh.packed.vertex_count - 1 do
@@ -49,23 +56,24 @@ T.Test3D("the makehuman body stands on the ground on our bones, whatever its bui
 		end
 
 		T(math.abs(low))["<"](0.02)
-		T(math.abs(high - 1.83))["<"](0.04)
+		T(math.abs(high - (build[1] == "male" and 1.83 or 1.76)))["<"](0.04)
 		T(elbow > 0.012 and elbow < 0.05)["=="](true)
 	end
 end)
 
-T.Test3D("an outfit has the same triangles on any makehuman body and is as wide as it", function()
-	local makehuman = import("lua/body/makehuman.lua")
+T.Test3D("an outfit has the same triangles on any body and is as wide as it", function()
 	local dressing = import("lua/body/dressing.lua")
 	local files = import("lua/body/garment_files.lua")
 	local triangles, widths = {}, {}
 
-	for i, weight in ipairs{0, 1} do
-		local parts = dressing.Build(
-			{muscle = 0.5, weight = weight},
-			dressing.Resolve(files.Outfits:Read("t_shirt")),
-			{finest = true}
-		)
+	-- it is cut on the male body
+	for i, build in ipairs{
+		{body = "male", muscle = 0.5, weight = 0},
+		{body = "male", muscle = 0.5, weight = 1},
+		{body = "female", muscle = 0.5, weight = 0},
+		{body = "female", muscle = 0.5, weight = 1},
+	} do
+		local parts = dressing.Build(build, dressing.Resolve(files.Outfits:Read("t_shirt")), {finest = true})
 		triangles[i], widths[i] = 0, 0
 
 		for _, part in ipairs(parts) do
@@ -82,7 +90,33 @@ T.Test3D("an outfit has the same triangles on any makehuman body and is as wide 
 		end
 	end
 
-	T(triangles[1])["=="](triangles[2])
-	T(widths[1])[">"](0.08)
-	T(widths[2])[">"](widths[1] + 0.01)
+	for i = 1, 3, 2 do
+		T(triangles[i])["=="](triangles[1])
+		T(triangles[i + 1])["=="](triangles[1])
+		T(widths[i])[">"](0.08)
+		T(widths[i + 1])[">"](widths[i] + 0.01)
+	end
+end)
+
+T.Test("every outfit is made of what exists", function()
+	local body = import("lua/body/body.lua")
+	local files = import("lua/body/garment_files.lua")
+
+	for _, name in ipairs(files.GetNames(files.Outfits)) do
+		local preview = body.generators[name].preview()
+		preview:Update()
+
+		for _, garment in ipairs(preview.Config.layers) do
+			T(body.GetMaterial(garment.material) ~= nil)["=="](true)
+		end
+
+		T(body.GetMaterial(preview.Config.skin.material) ~= nil)["=="](true)
+	end
+end)
+
+T.Test("a body can wear nothing", function()
+	local dressing = import("lua/body/dressing.lua")
+	local files = import("lua/body/garment_files.lua")
+	local outfit = dressing.Resolve(files.Outfits:Read("body"))
+	T(#dressing.Build(outfit.build, outfit, {finest = true}))["=="](2)
 end)

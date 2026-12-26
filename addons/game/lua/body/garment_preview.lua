@@ -18,21 +18,21 @@ local REMEMBERED = 128
 local META = {}
 META.__index = META
 
--- get_outfit(config) makes the outfit of garments.Plan out of what is edited, pose is one of pose.lua to show it in
-function garment_preview.New(config, get_outfit, get_material, name, pose)
+-- get_outfit(config) makes the outfit of garments.Plan out of what is edited, get_pose(body) gives one of pose.lua to show
+-- it in
+function garment_preview.New(config, get_outfit, get_material, name, get_pose)
 	return setmetatable(
 		{
 			Config = config,
 			get_outfit = get_outfit,
 			get_material = get_material,
 			name = name,
-			Pose = pose,
-			posed = pose and posed_meshes.New(pose),
+			get_pose = get_pose,
 			Pause = PAUSE,
 			plan = {},
 			shown = {},
 			made = {},
-			-- the same pieces as they were made for the body of the outfit, before they were moved to the one that wears it
+			-- the same pieces as they were made on the body, before they were moved to the build that wears them
 			fitted = {},
 			uses = 0,
 			made_count = 0,
@@ -44,11 +44,10 @@ end
 -- takes over what is in Config now. Data that makes no sense is an error, and leaves all as it was
 function META:Update()
 	local outfit = self.get_outfit(self.Config)
-	local plan, extra, shape_of, layers = garments.Plan(outfit)
+	local plan, extra, body, layers = garments.Plan(outfit)
 	local before = {}
-	-- the body that wears it, only made when there is something to put on it
-	local build = self.Config.build and dressing.IsAvailable() and self.Config.build or nil
-	local worn_by = build and table.serialize_sorted(build) or ""
+	local build = outfit.build
+	local worn_by = table.serialize_sorted(build)
 
 	for _, piece in ipairs(self.plan) do
 		before[piece.id] = piece
@@ -83,10 +82,13 @@ function META:Update()
 	end
 
 	self.plan, self.extra, self.todo, self.at = plan, extra, todo, 1
-	self.shape_of, self.layers, self.outfit, self.build = shape_of, layers, outfit, build
-	self.wearers = {}
+	self.layers, self.outfit, self.build = layers, outfit, build
+	self.is_worn, self.body = false, body
 
-	if not build then self.wearer = nil end
+	if not self.Pose or self.Pose.Body ~= build.body then
+		self.Pose = self.get_pose(build.body)
+		self.posed = posed_meshes.New(self.Pose)
+	end
 
 	local used = {}
 
@@ -113,66 +115,47 @@ local function forget(self)
 	end
 end
 
--- the skin of who wears it, in place of the pieces of the body it was made for
-local function make_skin(self, wearer, id)
-	local meshes = wearer:BuildSkin(self.layers, self.outfit.skin)
-
-	if id == "skin/hands" then return {mesh = meshes.eyes, material = "eye"} end
-
-	return {mesh = meshes.skin}
-end
-
-local function get_wearer(self, level)
-	if not self.build then return end
-
-	if not self.wearers[level] then
-		self.wearers[level] = dressing.GetWearer(self.outfit.body, self.build, level ~= 1)
-		-- the arrows go by this one until there is another
-		self.wearer = self.wearers[level]
+local function get_wearer(self)
+	-- the arrows go by the last one until there is another
+	if not self.is_worn then
+		self.wearer, self.is_worn = dressing.GetWearer(self.build, self.outfit.body), true
 	end
 
-	return self.wearers[level]
+	return self.wearer
 end
 
 local function make(self, job)
-	local id = job.piece.id
-	local wearer = get_wearer(self, job.level)
-	local made = wearer and self.fitted[job.fitted]
+	local piece, wearer = job.piece, get_wearer(self)
+	local attached = self.fitted[job.fitted]
+	local made = {}
 
-	if made then
-		made = {mesh = wearer:Move(made)}
-	elseif wearer and (id == "skin/hands" or id == "skin/body") then
-		made = make_skin(self, wearer, id)
+	if piece.skin then
+		made.mesh = wearer:BuildSkin(self.layers, self.outfit.skin)[piece.skin]
+		made.material = piece.skin == "eyes" and "eye" or self.outfit.skin.material
+	elseif attached then
+		made.mesh = wearer:Move(attached)
 	else
-		made = nil
-	end
+		local entry = piece.build(job.detail)
 
-	if made then
-		self.made[job.key] = made
-		self.made_count = self.made_count + 1
-		self.remade[id] = true
-		return made
-	end
+		if not entry.mesh:IsEmpty() then
+			local smoothing = math.ceil(entry.smoothing * job.level)
+			local bound = skin.Bind(entry.mesh, smoothing, entry.follow, self.extra, self.body)
+			made.mesh = entry.mesh:Build{static = true, name = self.name}
+			made.mesh.Skin = bound
 
-	local entry = job.piece.build(job.detail)
-	made = {}
-
-	if not entry.mesh:IsEmpty() then
-		local smoothing = math.ceil(entry.smoothing * job.level)
-		local bound = skin.Bind(entry.mesh, smoothing, entry.follow, self.extra, self.shape_of)
-		made.mesh = entry.mesh:Build{static = true, name = self.name}
-		made.mesh.Skin = bound
-
-		if wearer and not job.piece.stiff then
-			local attached = wearer:Attach(made.mesh)
-			self.fitted[job.fitted] = attached
-			made.mesh = wearer:Move(attached)
+			if piece.stiff then
+				made.mesh = wearer:MoveStiff(made.mesh)
+			else
+				attached = wearer:Attach(made.mesh)
+				self.fitted[job.fitted] = attached
+				made.mesh = wearer:Move(attached)
+			end
 		end
 	end
 
 	self.made[job.key] = made
 	self.made_count = self.made_count + 1
-	self.remade[job.piece.id] = true
+	self.remade[piece.id] = true
 	return made
 end
 
@@ -248,7 +231,7 @@ function META:GetBend(x, y, z)
 		dx, dy, dz = dx * shape.Scale, dy * shape.Scale, dz * shape.Scale
 	end
 
-	if not (self.Pose and self.Pose:IsPosed()) then
+	if not self.Pose:IsPosed() then
 		if not self.wearer then return end
 
 		return function(x, y, z, w)
@@ -260,8 +243,7 @@ function META:GetBend(x, y, z)
 	local indices = body_skeleton.GetIndices(self.extra)
 	local m = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}
 
-	skin.AddWeights(
-		self.shape_of,
+	self.body.AddWeights(
 		function(name, weight)
 			local o = indices[name] * 12 - 1
 
@@ -285,7 +267,7 @@ end
 -- what to show: {id, mesh, material}
 function META:GetParts()
 	local parts = {}
-	local is_posed = self.Pose and self.Pose:IsPosed()
+	local is_posed = self.Pose:IsPosed()
 
 	for _, piece in ipairs(self.plan) do
 		local made = self.shown[piece.id]

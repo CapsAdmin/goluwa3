@@ -36,7 +36,7 @@ T.Test3D("an outfit edited in parts ends up like one built from nothing", functi
 
 	local preview = open()
 	local before = finish(preview)
-	local shell = preview.Config.layers[1].pieces[1]
+	local shell = preview.Config.layers[3].pieces[1]
 	local step
 
 	for _, other in ipairs(shell.trunk) do
@@ -232,9 +232,9 @@ T.Test("changes to an outfit can be undone and saved", function()
 	local garment_document = import("lua/body/garment_document.lua")
 	-- in copies of the files
 	local directory = os.tmpname() .. "_garments/"
-	local before = {files.Garments.Directory, files.Outfits.Directory, files.Bodies.Directory}
+	local before = {files.Garments.Directory, files.Outfits.Directory}
 
-	for i, registry in ipairs{files.Garments, files.Outfits, files.Bodies} do
+	for i, registry in ipairs{files.Garments, files.Outfits} do
 		local target = directory .. i .. "/"
 		assert(fs.create_directory_recursive(target))
 
@@ -244,7 +244,6 @@ T.Test("changes to an outfit can be undone and saved", function()
 	end
 
 	files.Garments.Directory, files.Outfits.Directory = directory .. "1/", directory .. "2/"
-	files.Bodies.Directory = directory .. "3/"
 
 	local function run()
 		local told
@@ -291,7 +290,7 @@ T.Test("changes to an outfit can be undone and saved", function()
 		T(#document:GetChanged())["=="](1)
 		-- another outfit takes it over
 		local other = open("tweed_t_shirt")
-		local other_shirt = other.Config.layers[1]
+		local other_shirt = other.Config.layers[3]
 		other_shirt.tile = 0.2
 		other:Commit("tile")
 		T((document:Save()))["=="](true)
@@ -322,22 +321,15 @@ T.Test("changes to an outfit can be undone and saved", function()
 		-- a second one of the same garment has its own file
 		layers[5] = document:Load("tweed_jacket")
 		T(document.names[layers[5]])["=="]("tweed_jacket_2")
-		-- the body is shared, and one that was changed gets its own file under another name
+		-- it can be cut on the other body, which is only a name
 		document:Save()
-		document.Config.body.joins.neck = 0.04
-		document:Commit("neck")
-		T(document:GetChanged()[1].name)["=="]("male")
-		T(document:SaveAs("thick"))["=="]("thick")
-		T(files.Outfits:Read("thick").body)["=="]("male_thick")
-		T(files.Bodies:Read("male_thick").joins.neck)["=="](0.04)
-		T(files.Bodies:Read("male").joins.neck)["=="](0.035)
-		T(document.Config.body.joins.neck)["=="](0.035)
-		document:Step()
+		T(document.Config.body)["=="]("male")
+		document.Config.body = "female"
+		document:Commit("body")
 		T((document:Save()))["=="](true)
-		T(files.Bodies:Read("male").joins.neck)["=="](0.04)
-		T(told:find("t_shirt", nil, true) ~= nil)["=="](true)
-		other:Refresh()
-		T(other.Config.body.joins.neck)["=="](0.04)
+		T(files.Outfits:Read("tweed_suit").body)["=="]("female")
+		document:Step()
+		T(document.Config.body)["=="]("male")
 		-- what makes no sense is not written
 		jacket.nonsense = 1
 		T((document:Save()))["=="](false)
@@ -345,14 +337,14 @@ T.Test("changes to an outfit can be undone and saved", function()
 	end
 
 	local ok, err = xpcall(run, debug.traceback)
-	files.Garments.Directory, files.Outfits.Directory, files.Bodies.Directory = unpack(before)
+	files.Garments.Directory, files.Outfits.Directory = unpack(before)
 	fs.remove_directory_recursive(directory)
 
 	if not ok then error(err, 0) end
 end)
 
-T.Test("the skeleton of a body can be posed by its joints", function()
-	local pose = import("lua/body/pose.lua").New()
+local function pose_by_joints(name)
+	local pose = import("lua/body/pose.lua").New(name)
 
 	local function find(name)
 		for i, bone in ipairs(pose:GetBones()) do
@@ -384,4 +376,9 @@ T.Test("the skeleton of a body can be posed by its joints", function()
 	local _, x, y = find("R_Foot")
 	T(math.abs(x - foot_x) + math.abs(y - foot_y))["<"](1e-6)
 	T(pose:IsPosed())["=="](false)
+end
+
+T.Test("the skeleton of a body can be posed by its joints", function()
+	pose_by_joints("male")
+	pose_by_joints("female")
 end)

@@ -71,11 +71,7 @@ local CHAINS = {
 	Head1 = {"Spine4", "Neck1"},
 	Face = {"Head1"},
 }
--- where nothing comes after the last bone there is a point to turn it by: its bone and where it is on the body
-local ENDS = {}
-
 for _, side in ipairs{"R_", "L_"} do
-	local mirror = side == "R_" and 1 or -1
 	CHAINS[side .. "Clavicle"] = {"Spine", "Spine1", "Spine2", "Spine4"}
 	CHAINS[side .. "UpperArm"] = {side .. "Clavicle"}
 	CHAINS[side .. "Forearm"] = {side .. "UpperArm"}
@@ -83,27 +79,13 @@ for _, side in ipairs{"R_", "L_"} do
 	CHAINS[side .. "Calf"] = {side .. "Thigh"}
 	CHAINS[side .. "Toe0"] = {side .. "Foot"}
 	CHAINS[side .. "Toe end"] = {side .. "Toe0"}
-	ENDS[#ENDS + 1] = {side .. "Toe end", side .. "Toe0", {0.165, 0.0123, 0.111 * mirror}}
 
-	for _, finger in ipairs(shape.Fingers) do
-		local name = side .. finger.bone
-		local a, b = finger[2], finger[3]
-		local along = normalize(sub(b, a))
+	for i = 0, 4 do
+		local name = side .. "Finger" .. i
 		CHAINS[name] = {side .. "Hand"}
 		CHAINS[name .. "1"] = {name}
 		CHAINS[name .. "2"] = {name, name .. "1"}
 		CHAINS[name .. " end"] = {name, name .. "1", name .. "2"}
-		ENDS[#ENDS + 1] = {
-			name .. " end",
-			name .. "2",
-			{
-				b[1] + along[1] * finger.tip,
-				b[2] + along[2] * finger.tip,
-				(
-					b[3] + along[3] * finger.tip
-				) * mirror,
-			},
-		}
 	end
 end
 
@@ -114,11 +96,42 @@ for _, side in ipairs{"R_", "L_"} do
 	LIMBS[side .. "Foot"] = {side .. "Thigh", side .. "Calf"}
 end
 
-function pose.New()
-	local self = setmetatable({Version = 0, index = {}, bones = {}}, META)
-	local model = body_skeleton.GetModelBones()
+-- where nothing comes after the last bone there is a point to turn it by: its name, the bone and where it is on the body
+local function get_ends(figure)
+	local ends = {}
 
-	for i, bone in ipairs(body_skeleton.Bones) do
+	for _, side in ipairs{"R_", "L_"} do
+		local mirror = side == "R_" and 1 or -1
+		local ball = figure.Joints.ball
+		ends[#ends + 1] = {side .. "Toe end", side .. "Toe0", {ball[1] + 0.065, ball[2], ball[3] * mirror}}
+
+		for _, finger in ipairs(figure.Fingers) do
+			local name = side .. finger.bone
+			local a, b = finger[2], finger[3]
+			local along = normalize(sub(b, a))
+			ends[#ends + 1] = {
+				name .. " end",
+				name .. "2",
+				{
+					b[1] + along[1] * finger.tip,
+					b[2] + along[2] * finger.tip,
+					(
+						b[3] + along[3] * finger.tip
+					) * mirror,
+				},
+			}
+		end
+	end
+
+	return ends
+end
+
+-- body is the name of one (shape.Get)
+function pose.New(body)
+	local self = setmetatable({Body = body, Version = 0, index = {}, bones = {}}, META)
+	local model = body_skeleton.GetModelBones(body)
+
+	for i, bone in ipairs(body_skeleton.GetBones(body)) do
 		local name = bone[1]:gsub("^ValveBiped%.Bip01_", ""):gsub("^ValveBiped%.forward$", "Face")
 		self.bones[i] = {
 			name = name,
@@ -132,7 +145,7 @@ function pose.New()
 
 	self.count = #self.bones
 
-	for _, info in ipairs(ENDS) do
+	for _, info in ipairs(get_ends(shape.Get(body))) do
 		local parent = self.index[info[2]]
 		local bone = model[parent]
 		local scale = shape.Scale

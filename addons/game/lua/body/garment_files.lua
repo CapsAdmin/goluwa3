@@ -8,7 +8,6 @@ local ORDER = {
 	"build",
 	"muscle",
 	"weight",
-	"joins",
 	"kind",
 	"name",
 	"note",
@@ -29,19 +28,14 @@ local ORDER = {
 	"armhole",
 	"outline",
 	"trunk",
-	"neck",
 	"arm",
-	"hand",
 	"leg",
 	"foot",
-	"head",
 	"steps",
 	"pieces",
 	"at",
 	"y",
 	"z",
-	"finger",
-	"behind",
 	"from",
 	"to",
 	"radius",
@@ -55,10 +49,7 @@ local ORDER = {
 	"stations",
 }
 garment_files.Garments = data_files.New("lua/body/garments/", ORDER)
-garment_files.Bodies = data_files.New("lua/body/bodies/", ORDER)
 garment_files.Outfits = data_files.New("lua/body/outfits/", ORDER)
--- that of an outfit that names none
-garment_files.DefaultBody = "male"
 
 function garment_files.GetNames(files)
 	local names = {}
@@ -73,19 +64,6 @@ end
 function garment_files.Write(files, name, data)
 	files:Remember(name, data)
 	return files:Save(name)
-end
-
--- the outfits that have a body
-function garment_files.GetUsers(body)
-	local names = {}
-
-	for _, name in ipairs(garment_files.GetNames(garment_files.Outfits)) do
-		if (garment_files.Outfits:Read(name).body or garment_files.DefaultBody) == body then
-			names[#names + 1] = name
-		end
-	end
-
-	return names
 end
 
 -- the outfits that have a garment
