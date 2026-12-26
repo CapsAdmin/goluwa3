@@ -182,15 +182,18 @@ add(
 	end
 )
 
--- a pressed line down the front and the back of a limb
+-- a pressed line down the front and the back of a limb, or down its sides, where a seam is
 add(
 	"crease",
 	"shape",
-	{limb = "shin", width = 0.006, amount = 0.0035},
+	{limb = "shin", width = 0.006, amount = 0.0035, sides = {}},
 	function(step, context)
 		local axes, width, amount = get_limb(context, step.limb)[1].Local, step.width, step.amount
+		local sides = step.sides == true
 		return function(d, x, y, side)
 			local _, u, v = axes(x, y, side)
+
+			if sides then u, v = v, u end
 
 			return d - amount * exp(-(v / width) ^ 2) * smoothstep(0.02, 0.05, abs(u))
 		end

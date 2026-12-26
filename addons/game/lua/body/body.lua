@@ -74,6 +74,13 @@ add_cloth(
 	{color = {0.17, 0.17, 0.175}},
 	{Sheen = 0.22, SheenRoughness = 0.6}
 )
+add_cloth(
+	"knit_wool",
+	"knit",
+	{color = {0.98, 0.95, 0.89}, ribs = 18, stitches = 30, bump = 0.004},
+	{Sheen = 0.15, SheenRoughness = 0.6}
+)
+add_cloth("denim_grey", "denim", {color = {0.3, 0.31, 0.325}, color_dark = {0.07, 0.075, 0.082}})
 -- a knit so fine that it looks smooth
 add_cloth(
 	"cotton_white",
@@ -90,6 +97,29 @@ body.AddMaterial(
 			RoughnessMultiplier = 0.55,
 			MetallicMultiplier = 0,
 			Subsurface = 1,
+		},
+	}
+)
+body.AddMaterial(
+	"skin_mossman",
+	{
+		textures = {},
+		material = {
+			ColorMultiplier = Color(0.5, 0.27, 0.185, 1),
+			RoughnessMultiplier = 0.55,
+			MetallicMultiplier = 0,
+			Subsurface = 1,
+		},
+	}
+)
+body.AddMaterial(
+	"shoe_leather_brown",
+	{
+		textures = {},
+		material = {
+			ColorMultiplier = Color(0.075, 0.024, 0.014, 1),
+			RoughnessMultiplier = 0.42,
+			MetallicMultiplier = 0,
 		},
 	}
 )

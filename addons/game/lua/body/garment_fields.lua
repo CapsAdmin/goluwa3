@@ -516,12 +516,13 @@ fields.Steps = {
 	crease = {
 		name = "Pressed crease",
 		icon = "minus",
-		help = "A line down the front and the back of a limb.",
+		help = "A line down the front and the back of a limb, or a seam down its sides.",
 		lists = {arm = true, leg = true, steps = true},
 		fields = {
 			LIMB,
 			field("width", "Width", "", {min = 0.1}),
 			AMOUNT,
+			field("sides", "At the sides", "", {unit = "bool"}),
 		},
 	},
 	pull = {

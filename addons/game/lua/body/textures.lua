@@ -60,6 +60,34 @@ float2 blend_at(float2 uv) {
 ]],
 	}
 )
+-- cotton in a fine diagonal weave, worn lighter in places
+textures.AddKind(
+	"denim",
+	{
+		wrap = true,
+		width = 1024,
+		height = 1024,
+		defaults = {
+			color = {0.16, 0.17, 0.18},
+			color_dark = {0.035, 0.038, 0.043},
+			roughness = 0.85,
+			bump = 0.0012,
+			yarns = 110,
+		},
+		glsl = [[
+Surface surface_at(float2 uv) {
+	float2 bent = uv + 0.0012 * float2(gnoise(uv * 40.0, int2(40)), gnoise(uv * 40.0 + 5.1, int2(40)));
+	float diagonal = frac((bent.y * 1.0 + bent.x * 2.0) * YARNS);
+	float ridge = sqrt(saturate(1.0 - pow(abs(diagonal - 0.5) * 2.0, 2.0)));
+	float slub = gnoise(float2(uv.x * 220.0, uv.y * 7.0), int2(220, 7));
+	float fuzz = fbm(uv * 180.0, int2(180), 3);
+	float worn = fbm(uv * 9.0, int2(9), 3);
+	float tone = 0.3 + 0.3 * ridge + 0.25 * slub + 0.12 * worn + 0.25 * fuzz;
+	return surface(lerp(COLOR_DARK, COLOR, saturate(tone)), 1.0, ridge * 0.7 + fuzz * 0.2, ROUGHNESS, 0.0);
+}
+]],
+	}
+)
 -- knitted ribs along v
 textures.AddKind(
 	"knit",

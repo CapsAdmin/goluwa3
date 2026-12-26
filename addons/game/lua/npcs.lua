@@ -293,6 +293,7 @@ local builtin = {
 		},
 		Eyelashes = "natural",
 		Eyebrows = "mossman",
+		Clothes = {Model = "models/body/clothes/sweater_jeans.lua", Replaces = "players_sheet"},
 		WalkSpeed = 79,
 		RunSpeed = 209,
 		Sounds = voices.mossman,
