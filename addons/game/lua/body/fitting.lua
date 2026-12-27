@@ -17,6 +17,8 @@ local REACH, LOOSE_REACH = 0.022, 1.2
 -- the same for which bones it goes with. Close to the skin it has to bend just like it, or the skin comes through
 local BEND_REACH, LOOSE_BEND_REACH = 0.009, 0.8
 local BEND_ROUNDS = 6
+-- over how much of the cloth the weights are evened out to see where it is pressed together
+local SLOPE_REACH = 0.015
 -- how close cloth may come to the skin where it was not closer already
 local GAP = 0.004
 -- what lies along the skin gets this even if it was closer, or inside, as a tight sweater is and a collar
@@ -539,6 +541,62 @@ local function get_distance(positions, normals, near, from, x, y, z, reach)
 	return sum / total, nx / length, ny / length, nz / length
 end
 
+-- the edges between the places of a mesh, once for each triangle, with how long they are on average
+local function get_edges(indices, index_count, same, count, positions)
+	local from, to, totals = ffi.new("int32_t[?]", index_count), ffi.new("int32_t[?]", index_count), ffi.new("double[?]", count)
+	local squares = 0
+
+	for corner = 0, index_count - 1, 3 do
+		for k = 0, 2 do
+			local a, b = same[indices[corner + k]], same[indices[corner + (k + 1) % 3]]
+			from[corner + k], to[corner + k] = a, b
+			totals[a], totals[b] = totals[a] + 1, totals[b] + 1
+			a, b = a * 3, b * 3
+			local x, y, z = positions[a] - positions[b], positions[a + 1] - positions[b + 1], positions[a + 2] - positions[b + 2]
+			squares = squares + x * x + y * y + z * z
+		end
+	end
+
+	return {from = from, to = to, totals = totals, count = index_count, length = sqrt(squares / max(index_count, 1))}
+end
+
+local function add_neighbours(sums, values, edges)
+	local from, to = edges.from, edges.to
+
+	for edge = 0, edges.count - 1 do
+		local a, b = from[edge], to[edge]
+		sums[a], sums[b] = sums[a] + values[b], sums[b] + values[a]
+	end
+end
+
+local function mix(values, sums, totals, count)
+	for i = 0, count - 1 do
+		values[i] = values[i] * 0.5 + sums[i] / max(totals[i], 1) * 0.5
+	end
+end
+
+-- a row of numbers for each vertex, each round mixes half of the neighbours into it. One column after the other, as luajit
+-- does not always compile a short loop over the columns within a long one, and then this takes four times as long
+local function even_out_rows(rows, width, count, edges, rounds)
+	local values, sums = ffi.new("double[?]", count), ffi.new("double[?]", count)
+
+	for column = 0, width - 1 do
+		for i = 0, count - 1 do
+			values[i] = rows[i * width + column]
+		end
+
+		for _ = 1, rounds do
+			ffi.fill(sums, count * 8)
+			add_neighbours(sums, values, edges)
+			mix(values, sums, edges.totals, count)
+		end
+
+		for i = 0, count - 1 do
+			rows[i * width + column] = values[i]
+		end
+	end
+end
+
 -- how the mesh bends: like the skin under it, but for bones that the skin does not have, as those of a skirt. That is
 -- evened out over the cloth, or it tears where the skin goes from one bone to another
 local function get_skin(under, polygon, near, bends, same, positions)
@@ -597,29 +655,8 @@ local function get_skin(under, polygon, near, bends, same, positions)
 		end
 	end
 
-	for _ = 1, BEND_ROUNDS do
-		local sums, totals = ffi.new("double[?]", count * width), ffi.new("double[?]", count)
-
-		for corner = 0, packed.index_count - 1, 3 do
-			for k = 0, 2 do
-				local to, from = same[indices[corner + k]], same[indices[corner + (k + 1) % 3]]
-				totals[to], totals[from] = totals[to] + 1, totals[from] + 1
-
-				for column = 0, width - 1 do
-					local a, b = to * width + column, from * width + column
-					sums[a], sums[b] = sums[a] + weights[b], sums[b] + weights[a]
-				end
-			end
-		end
-
-		for i = 0, count - 1 do
-			if totals[i] > 0 then
-				for o = i * width, i * width + width - 1 do
-					weights[o] = weights[o] * 0.5 + sums[o] / totals[i] * 0.5
-				end
-			end
-		end
-	end
+	local edges = get_edges(indices, packed.index_count, same, count, positions)
+	even_out_rows(weights, width, count, edges, BEND_ROUNDS)
 
 	local bone_indices, bone_weights = ffi.new("uint8_t[?]", count * 4), ffi.new("float[?]", count * 4)
 	local most, most_bones = ffi.new("double[5]"), ffi.new("int32_t[5]")
@@ -665,6 +702,8 @@ local function get_skin(under, polygon, near, bends, same, positions)
 		end
 	end
 
+	-- where the skin has them from one of its vertices to the next is too uneven to see how they change
+	even_out_rows(weights, width, count, edges, floor((SLOPE_REACH / (0.5 * edges.length)) ^ 2 + 0.5))
 	local scaled = ffi.new("double[?]", count * 3)
 
 	for i = 0, count * 3 - 1 do

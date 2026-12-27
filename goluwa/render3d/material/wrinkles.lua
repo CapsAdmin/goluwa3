@@ -21,7 +21,7 @@ function wrinkles.GetGLSL()
 			// a sine that is e longer than what it covers is 2 * sqrt(e) steep. What is pressed one way is also pressed half
 			// as much between that and the other way, so divided by the root of the most it has fewer folds there. A
 			// little more than that lets them begin slowly, the root alone goes straight up from nothing
-			float4 amount = pressed / sqrt(most + 0.003);
+			float4 amount = pressed / sqrt(most + 0.025);
 			float4 slope = (TEXTURE(aux_model.WrinkleSlopeTexture).SampleGrad(at, dx, dy) - 0.5) * 4.0 * amount * 2.0 * factor_model.WrinkleDepth;
 			float2 bump = float2(slope.x + (slope.y - slope.w) * 0.70710678, slope.z + (slope.y + slope.w) * 0.70710678);
 			// where folds cross they are not steeper than one of them can be, and their far side is not in its own shadow
