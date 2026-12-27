@@ -18,6 +18,7 @@ local AIController = import("lua/components/ai_controller.lua")
 local eyes = RENDER_3D and import("goluwa/entities/components/eyes.lua")
 local BoxShape = import("goluwa/physics/shapes/box.lua")
 local npc_motor = import("lua/npc_motor.lua")
+local heads = import("lua/body/heads.lua")
 local npcs = {}
 -- a person only looks with the eyes at what the head already faces, or they would be stuck in the corners
 local HUMAN_VIEW_ANGLE = math.rad(35)
@@ -617,6 +618,10 @@ function npcs.Register(name, info)
 			},
 		},
 	}
+
+	-- the glasses of the model are not on a head that is dressed
+	if info.DressedAs then entities[2] = heads.GetGlasses(name, "root") end
+
 	return prefab.Register(
 		npcs.GetPrefabName(name),
 		{

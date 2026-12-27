@@ -2,6 +2,7 @@ local prefab = import("goluwa/entities/prefab.lua")
 local steam = import("goluwa/steam/steam.lua")
 local vfs = import("goluwa/vfs.lua")
 local assets = import("goluwa/assets.lua")
+local heads = import("lua/body/heads.lua")
 local outfit_source = {}
 outfit_source.Models = {
 	"models/player/zombie_classic.mdl",
@@ -88,6 +89,7 @@ local function get_dressed_definition(info)
 		properties = {Name = "first person view"},
 		components = {transform = {Attachment = "eyes"}, first_person_view = {}},
 	}
+	definition.entities[4] = heads.GetGlasses(info.Name:match("[^/]+$"), "model")
 	return definition
 end
 

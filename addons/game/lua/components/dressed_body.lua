@@ -10,7 +10,6 @@ local files = import("lua/body/garment_files.lua")
 local dressing = import("lua/body/dressing.lua")
 local wardrobe = import("lua/body/wardrobe.lua")
 local makehuman = import("lua/body/makehuman.lua")
-local HEAD_BONE = "ValveBiped.Bip01_Head1"
 -- how long nothing has to change until the body is made again, or a slider that is dragged would make many
 local SETTLE = 0.3
 -- how many frames a body that has loaded may take to get its bones
@@ -116,7 +115,7 @@ function META:PutOnHead(look)
 			Name = "hair",
 			Parent = self.Owner,
 			Transient = true,
-			transform = {Attachment = HEAD_BONE, Rotation = info.hair.rotation},
+			transform = {Attachment = heads.Bone, Rotation = info.hair.rotation},
 			visual = {Visible = false, ModelPath = info.hair.model},
 		}
 	end
@@ -135,7 +134,9 @@ end
 function META:ShowParts()
 	local visual, animator = self.Owner.visual, self.Owner.animator
 
-	if not visual or visual.Loading or not animator or not animator:GetRig() then return end
+	if not visual or visual.Loading or not animator or not animator:GetRig() then
+		return
+	end
 
 	for _, part in ipairs{self.body or false, self.hair or false} do
 		if part and part:IsValid() and part.visual.OwnVisible == false then
@@ -253,11 +254,13 @@ function META:Prepare(look)
 
 	local waiting = {look = look, loading = 0, frames = 0}
 	self.waiting = waiting
+
 	prepare_clothes(look, function()
 		if self:IsValid() and self.waiting == waiting then
 			waiting.body = self:MakeBody(look)
 		end
 	end)
+
 	local info = look.head ~= self.worn.head and heads.List[look.head]
 
 	if not info then return end
@@ -296,7 +299,9 @@ function META:OnUpdate()
 
 	waiting.frames = waiting.frames + 1
 
-	if not waiting.body.animator:GetRig() and waiting.frames < BIND_FRAMES then return end
+	if not waiting.body.animator:GetRig() and waiting.frames < BIND_FRAMES then
+		return
+	end
 
 	self.waiting = nil
 	remove(self.body)
@@ -328,10 +333,15 @@ function META:OnAnimatorBind(skeleton)
 	for _, child in ipairs(self.Owner:GetChildrenList()) do
 		local primitive = child.visual_primitive
 		local material = primitive and primitive:GetMaterial()
+		local name = material and tostring(material:GetName()):lower()
 
 		if
-			material and
-			tostring(material:GetName()):lower():find(head.body_mesh, 1, true)
+			name and
+			(
+				name:find(head.body_mesh, 1, true) or
+				head.model_glasses and
+				name:find(head.model_glasses, 1, true)
+			)
 		then
 			taken[#taken + 1] = child
 		end
@@ -474,10 +484,7 @@ do
 					return edit_button("edit it in the clothes editor", function()
 						local look = self.look
 						local garment = look.worn[slot]
-						import("lua/body/open_editor.lua")(
-							wardrobe.FindWearer(garment, look.body, bodies.Default, look.outfit),
-							garment
-						)
+						import("lua/body/open_editor.lua")(wardrobe.FindWearer(garment, look.body, bodies.Default, look.outfit), garment)
 					end)
 				end,
 			}

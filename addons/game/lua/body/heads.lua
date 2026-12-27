@@ -2,13 +2,17 @@
 -- the neck is sewn onto. The mesh comes with the model that the clothes are worn on, here is what the neck has to know, and what else
 -- belongs to the head wherever it is worn
 local Quat = import("goluwa/structs/quat.lua")
+local Vec3 = import("goluwa/structs/vec3.lua")
 local heads = {}
--- how hair that is made in the space of a head sits on the head bone
-local HAIR_ROTATION = Quat(-0.455, -0.455, 0.5413, 0.5413)
+-- what is on a head is attached to
+heads.Bone = "ValveBiped.Bip01_Head1"
+-- how what is made to face -z with y up, as hair and glasses, sits on the head bone
+local UPRIGHT = Quat(-0.455, -0.455, 0.5413, 0.5413)
 -- body: whose bones it is made for, bones: how the edge is shared between them, skin: the color of the body it belongs to,
 -- model: the character it is from, body_mesh: what the material of the rest of that has in its name, which is not worn, skin_material:
 -- that of the body, outfit: the one that has the build that goes with it, hair, eyelashes, eyebrows, beard: what is put on it (lua/hair), wrinkles: Wrinkles of its face_skin,
--- face: the material of the head, whose tone the body gets too (lua/skin_tones.lua), edge: the
+-- glasses: what is worn as an entity of its own, which can be moved in the outfit editor (heads.GetGlasses), model_glasses: what the
+-- materials of those of the model have in their names, which are not worn, face: the material of the head, whose tone the body gets too (lua/skin_tones.lua), edge: the
 -- vertices around it as the model is bound, from the front over the right side, as {x, y, z, the normal, the color of the face there}
 heads.List = {
 	breen = {
@@ -20,7 +24,7 @@ heads.List = {
 		body_mesh = "players_sheet",
 		skin_material = "skin_breen",
 		outfit = "tweed_suit",
-		hair = {model = "models/hair/breen/swept_back.lua", rotation = HAIR_ROTATION},
+		hair = {model = "models/hair/breen/swept_back.lua", rotation = UPRIGHT},
 		eyelashes = "short",
 		eyebrows = "breen",
 		beard = "breen",
@@ -64,6 +68,13 @@ heads.List = {
 		body_mesh = "players_sheet",
 		skin_material = "skin_kleiner",
 		outfit = "scientist",
+		model_glasses = "glass",
+		-- between the eyes, which are 2 mm to the left in the model, and as close as the brow and the nose let them
+		glasses = {
+			model = "models/glasses.lua",
+			position = Vec3(0.0852, -0.0019, -0.0687),
+			rotation = UPRIGHT,
+		},
 		edge = {
 			{0.0426, 1.5247, 0.0081, 0.92, -0.18, 0.35, 0.55, 0.25, 0.19},
 			{0.0364, 1.5259, 0.0157, 0.84, -0.17, 0.52, 0.55, 0.23, 0.18},
@@ -99,7 +110,7 @@ heads.List = {
 		skin_material = "skin_mossman",
 		outfit = "sweater_jeans",
 		wrinkles = 0.75,
-		hair = {model = "models/hair/mossman/hair_bun.lua", rotation = HAIR_ROTATION},
+		hair = {model = "models/hair/mossman/hair_bun.lua", rotation = UPRIGHT},
 		eyelashes = "natural",
 		eyebrows = "mossman",
 		edge = {
@@ -174,6 +185,27 @@ function heads.Get(name)
 
 	made[name] = self
 	return self
+end
+
+-- the glasses of a head as an entity of a prefab, nil for one without
+function heads.GetGlasses(name, parent)
+	local glasses = heads.List[name] and heads.List[name].glasses
+
+	if not glasses then return end
+
+	return {
+		guid = "glasses",
+		parent = parent,
+		properties = {Name = "glasses"},
+		components = {
+			transform = {
+				Attachment = heads.Bone,
+				Position = glasses.position,
+				Rotation = glasses.rotation,
+			},
+			model = {ModelPath = glasses.model},
+		},
+	}
 end
 
 -- what an outfit can have, the first is that of the body itself
