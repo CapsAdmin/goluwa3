@@ -71,6 +71,8 @@ local PIECES = {
 		material = {},
 		smoothing = 4,
 		lift = 0.013,
+		thickness = 0.0055,
+		roll = 0.004,
 		notch = {0.57, 0.008},
 		collar_fold = false,
 		collar_edge = false,
@@ -197,7 +199,8 @@ end
 -- the solid of a shell: Solid is it before its edges are cut, Cut how far a place is past them, and Field both
 local function compile_shell(piece, worn, body)
 	local context = {Body = body, Worn = worn, Outline = get_outline(piece.outline)}
-	local shell = {piece = piece}
+	-- what is worn under it, as it is before the shell itself is put over that
+	local shell = {piece = piece, Under = worn.trunk}
 	local trunk = steps.Compile(piece.trunk, context)
 	local arm = steps.Compile(piece.arm, context)
 	local leg = steps.Compile(piece.leg, context)
@@ -907,12 +910,21 @@ function make.shell(piece, common)
 	}
 end
 
+-- how far over what is worn under the jacket the lapels lie at least, and how softly they go over from one to the other
+local CLEAR, CLEAR_BLEND = 0.002, 0.01
+
 function make.lapels(piece, common)
+	local solid, under = common.shell.Solid, common.shell.Under
 	local mesh = lapels{
-		field = common.shell.Solid,
+		-- near its edge the jacket may be further in than that, and they would be under it as well
+		field = function(x, y, z)
+			return union(solid(x, y, z), under(x, y, abs(z)) - CLEAR, CLEAR_BLEND)
+		end,
 		tile = common.tile,
 		detail = common.detail,
 		lift = piece.lift,
+		thickness = piece.thickness,
+		roll = piece.roll,
 		notch = piece.notch,
 		collar_fold = piece.collar_fold,
 		collar_edge = piece.collar_edge,

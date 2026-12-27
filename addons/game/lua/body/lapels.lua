@@ -1,9 +1,8 @@
 local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local abs, sqrt, min, max, exp, floor = math.abs, math.sqrt, math.min, math.max, math.exp, math.floor
 -- the collar and the lapels of a jacket: strips of cloth that are folded over, swept along the fold. They lie on the
--- jacket at the fold and stand off it at their free edge, which a solid cut out of a distance field is too coarse for
-local THICKNESS = 0.0055
--- how far over the jacket the underside is
+-- jacket at the fold and stand off it at their free edge, which a solid cut out of a distance field is too coarse for.
+-- OVER is how far over the jacket the underside is
 local OVER = 0.0015
 
 local function smoothstep(from, to, x)
@@ -79,10 +78,10 @@ end
 
 -- a strip along rows of points: rows[i][j] is the middle of the cloth from the fold (j = 1) to the free edge. inner[i]
 -- are more points from the fold on, down into the jacket. Both sides of the body get one
-local function sweep(mesh, rows, inner, closed_back)
+local function sweep(mesh, rows, inner, closed_back, thickness)
 	local count = #rows
 	local width = #rows[1]
-	local h = THICKNESS / 2
+	local h = thickness / 2
 	-- the line around a section of the cloth: over it, around the edge, and back under it
 	local sections = {}
 
@@ -269,7 +268,8 @@ local function sweep(mesh, rows, inner, closed_back)
 	end
 end
 
--- options: field (the jacket without anything cut out), tile, detail, lift (how far the free edges stand off), and as
+-- options: field (what they lie on, the jacket without anything cut out), tile, detail, lift (how far the free edges stand off),
+-- thickness, roll (how much higher the fold is), and as
 -- lines of {x, y, z} from the nape to the front the fold and the edge of the collar, and as {y, z} from the button up
 -- the fold and the edge of the lapel. The top end of the lapel is where the collar ends. They are sewn together from
 -- the fold up to a part of the way to the edge, and cut away from each other from there: the collar straight to the
@@ -277,7 +277,7 @@ end
 return function(options)
 	local mesh = MeshBuilder.New()
 	local field, detail = options.field, options.detail
-	local lift = options.lift
+	local lift, thickness, fold_height = options.lift, options.thickness, options.roll
 	local columns = max(floor(14 * detail + 0.5), 5)
 	local seam, drop = options.notch[1], options.notch[2]
 	-- a column runs through the corner of the notch
@@ -322,8 +322,8 @@ return function(options)
 		-- its edge stands off, but not at the button and less at the notch
 		local off = smoothstep(0.1, 1, w) * smoothstep(0.01, 0.07, across) * smoothstep(0.17, 0.5, t)
 		-- the roll is only at the fold, also where it is narrow
-		local roll = 0.004 * exp(-(w * max(across, 0.035) / 0.013) ^ 2)
-		local height = OVER + THICKNESS / 2 + roll + lift * off * (1 - 0.6 * smoothstep(0.6, 0.95, t))
+		local roll = fold_height * exp(-(w * max(across, 0.035) / 0.013) ^ 2)
+		local height = OVER + thickness / 2 + roll + lift * off * (1 - 0.6 * smoothstep(0.6, 0.95, t))
 		-- it comes out of the cloth above the button, so slowly that it is not steep there
 		height = height - 0.0095 * (1 - smoothstep(0, 0.4, t))
 		return over(x, y, z, height)
@@ -351,7 +351,7 @@ return function(options)
 			}
 		end
 
-		sweep(mesh, rows, inner, false)
+		sweep(mesh, rows, inner, false, thickness)
 	end
 
 	do
@@ -361,7 +361,7 @@ return function(options)
 		fold[#fold + 1] = lapel(1, 0)
 
 		for i, p in ipairs(options.collar_edge) do
-			edge[i] = {settle(field, p[1], p[2], p[3], OVER + THICKNESS / 2 + lift * 0.05)}
+			edge[i] = {settle(field, p[1], p[2], p[3], OVER + thickness / 2 + lift * 0.05)}
 
 			-- the middle of the back stays in the middle
 			if i == 1 then edge[i][3] = 0 end
@@ -414,7 +414,7 @@ return function(options)
 					x,
 					y,
 					z,
-					OVER + THICKNESS / 2 - 0.0015 * smoothstep(0.3, 1, w),
+					OVER + thickness / 2 - 0.0015 * smoothstep(0.3, 1, w),
 					true
 				)
 				-- and as flat as that is
@@ -424,7 +424,7 @@ return function(options)
 				local flat = max(front, smoothstep(0.6, 1, w) * smoothstep(0.1, 0.25, t))
 
 				if flat > 0 then
-					local height = OVER + THICKNESS / 2 + 0.004 * exp(-(w * 0.058 / 0.013) ^ 2) + (
+					local height = OVER + thickness / 2 + fold_height * exp(-(w * 0.058 / 0.013) ^ 2) + (
 							lift * 0.4 * raised - 0.0015 * (
 								1 - raised
 							)
@@ -471,7 +471,7 @@ return function(options)
 			end end
 		end
 
-		sweep(mesh, rows, inner, true)
+		sweep(mesh, rows, inner, true, thickness)
 	end
 
 	return mesh

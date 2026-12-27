@@ -280,7 +280,9 @@ fields.Pieces = {
 		fields = {
 			PIECE_MATERIAL,
 			SMOOTHING,
-			field("lift", "Height of the fold", "how far it stands off the cloth", {min = 0}),
+			field("lift", "Edges stand off", "how far the free edges are from the cloth", {min = 0}),
+			field("roll", "Height of the fold", "how much higher it is than the rest", {min = 0}),
+			field("thickness", "Thickness", "", {min = 0.1}),
 			field(
 				"notch",
 				"",
