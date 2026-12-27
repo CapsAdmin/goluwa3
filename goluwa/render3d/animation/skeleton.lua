@@ -19,6 +19,8 @@ function Skeleton.New(config)
 	self.ClipsByName = {}
 	self.ClipsByLowerName = {}
 	self.DeltaClips = {}
+	self.LayeredClips = {}
+	self.LayersByLowerName = {}
 	self.parents = ffi.new("int32_t[?]", self.BoneCount)
 
 	for i = 1, self.BoneCount do
@@ -56,6 +58,39 @@ end
 function Pose:Add(a, scratch, clip, cycle, t)
 	scratch:Sample(clip, cycle)
 	self.skeleton:AddPose(a.data, scratch.data, clip.Weights, t, clip.Post, self.data)
+	return self
+end
+
+-- a clip on top of this pose, of any kind: one with bone weights only has the bones it has a weight for, a delta clip is
+-- added and a layered one plays the clips it is made of. scratch is another pose
+function Pose:Accumulate(clip, cycle, weight, scratch, pose_parameters)
+	if weight <= 0 then return self end
+
+	if clip.Layers then
+		for _, layer in ipairs(clip.Layers) do
+			local layer_cycle, layer_weight = self.skeleton.GetLayer(layer, cycle, weight)
+			local layer_clip = layer_weight > 0 and self.skeleton:GetLayerClip(layer.Name)
+
+			if layer_clip then
+				self:Accumulate(layer_clip, layer_cycle, layer_weight, scratch, pose_parameters)
+			end
+		end
+
+		return self
+	end
+
+	if self.skeleton.DeltaClips[clip.Name] == clip then
+		return self:Add(self, scratch, clip, cycle, weight)
+	end
+
+	scratch:Sample(clip, cycle, pose_parameters)
+
+	if clip.Weights then
+		self.skeleton:BlendPosesMasked(self.data, scratch.data, clip.Weights, self.data, weight)
+	else
+		self.skeleton:BlendPoses(self.data, scratch.data, weight, self.data)
+	end
+
 	return self
 end
 
@@ -110,6 +145,50 @@ end
 -- good on top of another, so it is not among the clips
 function Skeleton:AddDeltaClip(clip)
 	self.DeltaClips[clip.Name] = clip
+	self.LayersByLowerName[clip.Name:lower()] = self.LayersByLowerName[clip.Name:lower()] or clip
+end
+
+-- a clip that has nothing of its own and plays others (Layers) at parts of its time, see Skeleton.GetLayer. It is also
+-- only good on top of another
+function Skeleton:AddLayeredClip(clip)
+	self.LayeredClips[clip.Name] = clip
+	self.LayersByLowerName[clip.Name:lower()] = clip
+end
+
+-- a clip that can be played on top of another, see Pose:Accumulate: a layered one, a delta clip or any other
+function Skeleton:GetLayerClip(name)
+	return self.LayersByLowerName[name:lower()] or self:GetClip(name)
+end
+
+-- where in its clip a layer is and how much there is of it, for the cycle and the weight of the clip it is in. It fades in
+-- from Start to Peak and out from Tail to End
+function Skeleton.GetLayer(layer, cycle, weight)
+	local from, to = layer.Start, layer.End
+
+	if from == to then return cycle, weight end
+
+	if cycle < from or cycle >= to then return 0, 0 end
+
+	local fade = 1
+
+	if cycle < layer.Peak and from ~= layer.Peak then
+		fade = (cycle - from) / (layer.Peak - from)
+	elseif cycle > layer.Tail and to ~= layer.Tail then
+		fade = (to - cycle) / (to - layer.Tail)
+	end
+
+	if layer.Smooth then fade = fade * fade * (3 - 2 * fade) end
+
+	if layer.CrossFade and cycle > layer.Tail then
+		-- the one that fades in over it is on top, both together have the whole weight
+		weight = fade * weight / (1 - weight + fade * weight)
+	elseif layer.IgnoreWeight then
+		weight = fade
+	else
+		weight = weight * fade
+	end
+
+	return (cycle - from) / (to - from), weight
 end
 
 -- the clip of that name; another case of it finds it too, as Source looks sequences up
@@ -172,9 +251,12 @@ function Skeleton:BlendPoses(a, b, t, out)
 	end
 end
 
-function Skeleton:BlendPosesMasked(a, b, weights, out)
+-- scale is how much of the weights, all of it by default
+function Skeleton:BlendPosesMasked(a, b, weights, out, scale)
+	scale = scale or 1
+
 	for i = 0, self.BoneCount - 1 do
-		local weight = weights[i]
+		local weight = weights[i] * scale
 
 		if weight >= 1 then
 			ffi.copy(out + i * 7, b + i * 7, 28)

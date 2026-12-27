@@ -12,6 +12,7 @@ local gaze = import("lua/gaze.lua")
 local movesets = import("lua/movesets.lua")
 local voices = import("lua/npc_voices.lua")
 local taunts = import("lua/npc_taunts.lua")
+local cutscenes = import("lua/npc_cutscenes.lua")
 local rigs = import("lua/creature_rigs.lua")
 local PlayerController = import("lua/components/player_controller.lua")
 local AIController = import("lua/components/ai_controller.lua")
@@ -457,6 +458,16 @@ local builtin = {
 		Sounds = voices.lamarr,
 	},
 }
+-- acts out scenes of half-life 2, the next one each time he is used
+builtin.breen_cutscenes = table.copy(builtin.breen)
+builtin.breen_cutscenes.Taunts = nil
+builtin.breen_cutscenes.Scenes = cutscenes.breen
+builtin.breen_cutscenes.SceneIdle = "B_idle01"
+builtin.breen_cutscenes.SceneDonors = {
+	"models/breen_anims",
+	"models/breen_postures",
+	"models/breen_gestures",
+}
 
 local function input(name, type, default, property)
 	return {
@@ -585,7 +596,13 @@ function npcs.Register(name, info)
 				player_avatar = info.Outfit and {Outfit = info.Outfit} or nil,
 				attachment_points = info.Biped and {} or nil,
 				ai_controller = npc,
-				usable = not info.Dummy and {Prompt = info.Dialog and "talk" or "follow"} or nil,
+				usable = (
+						not info.Dummy or
+						info.Scenes
+					)
+					and
+					{Prompt = info.Scenes and "play a scene" or info.Dialog and "talk" or "follow"} or
+					nil,
 				weapon_holder = info.Biped and {} or nil,
 				ragdoll = (
 						info.Biped or
@@ -602,6 +619,9 @@ function npcs.Register(name, info)
 				npc_sounds = info.Sounds and {Sounds = info.Sounds} or nil,
 				speech = info.Speaker and {Speaker = info.Speaker} or nil,
 				taunts = info.Taunts and {Lines = info.Taunts} or nil,
+				choreography = info.Scenes and
+					{Scenes = info.Scenes, Idle = info.SceneIdle, Donors = info.SceneDonors} or
+					nil,
 				surface_exposure = RENDER_3D and {} or nil,
 				health = {
 					Health = info.Health or 50,

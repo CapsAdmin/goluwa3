@@ -1281,9 +1281,24 @@ do
 		-- whoever looks out of the body would have the view and the weapon go up and down with it
 		local agent = pose.Owner.ai_controller
 		vital_pose.Update(self.vital, pose, system.GetGameTime(), dt, agent)
-		vital_pose.UpdateHead(self.vital, agent and not agent.focus and self.Owner.eyes or nil, dt)
+		local choreography = pose.Owner.choreography
+		local _, look_point = nil, nil
+
+		if choreography then _, look_point = choreography:GetLook() end
+
+		vital_pose.UpdateHead(
+			self.vital,
+			agent and
+				not agent.focus and
+				not look_point and
+				self.Owner.eyes or
+				nil,
+			dt
+		)
 
 		if not pose:IsFirstPerson() then vital_pose.Apply(bones, self.vital) end
+
+		if choreography then choreography:ApplyBones(bones) end
 
 		local body_scale = self:GetBodyScale()
 
@@ -1600,8 +1615,14 @@ function META:UpdateLook(rig, pose)
 	local agent = character.ai_controller
 
 	if agent then
-		eyes:SetLookTarget(nil)
-		eyes:SetLookEntity(agent.focus)
+		local entity, point
+
+		if character.choreography then
+			entity, point = character.choreography:GetLook()
+		end
+
+		eyes:SetLookTarget(point)
+		eyes:SetLookEntity(entity or agent.focus)
 		return
 	end
 

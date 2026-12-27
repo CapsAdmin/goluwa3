@@ -126,6 +126,15 @@ function Animator:SetLayer(name, cycle, weight, root)
 	self.dirty = true
 end
 
+-- clips played on top of the sequence, the grip and under the layer, each over the ones before it: a list of
+-- {Clip = see Skeleton:GetLayerClip, Cycle = 0 to 1, Weight = 0 to 1}. It is read each time the model is posed. nil takes
+-- them off
+function Animator:SetGestures(gestures)
+	if self.gestures or gestures then self.dirty = true end
+
+	self.gestures = gestures
+end
+
 -- the bones under some bones (the fingers of hands) held as they are at the start of a clip, over whatever sequence
 -- plays and under the layer. weights has how much of it each of the bones has. nil takes it off
 function Animator:SetGrip(name, roots, weights)
@@ -622,6 +631,24 @@ function Animator:ApplyGrip(pose)
 	return self.grip_mix:BlendMasked(pose, self.grip_pose, self.grip_mask)
 end
 
+function Animator:ApplyGestures(pose)
+	if not self.gestures or not self.gestures[1] or self.rest then return pose end
+
+	if self.gesture_skeleton ~= self.skeleton then
+		self.gesture_skeleton = self.skeleton
+		self.gesture_pose = self.skeleton:NewPose()
+		self.gesture_scratch = self.skeleton:NewPose()
+	end
+
+	local out = self.gesture_pose:Copy(pose)
+
+	for _, gesture in ipairs(self.gestures) do
+		out:Accumulate(gesture.Clip, gesture.Cycle, gesture.Weight, self.gesture_scratch, self.pose_parameters)
+	end
+
+	return out
+end
+
 function Animator:ApplyLayer(pose)
 	if not self.layer_sequence or self.rest then return pose end
 
@@ -711,7 +738,9 @@ function Animator:Animate(dt)
 
 	self.dirty = false
 
-	if pose_changed then rig:SetPose(self:ApplyLayer(self:ApplyGrip(self.pose))) end
+	if pose_changed then
+		rig:SetPose(self:ApplyLayer(self:ApplyGestures(self:ApplyGrip(self.pose))))
+	end
 
 	self.posed = self.posed or true
 	self:Refresh()

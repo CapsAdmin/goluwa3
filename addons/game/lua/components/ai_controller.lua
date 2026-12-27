@@ -446,6 +446,11 @@ function META:MoveTo(position, running)
 	if running ~= nil then self:SetRunning(running) end
 end
 
+-- turns on the spot, until it has somewhere to go or somebody to look at
+function META:TurnTo(yaw)
+	self.wanted_yaw = yaw
+end
+
 function META:Stop()
 	self.seeking = false
 	self.goal = nil
@@ -622,6 +627,9 @@ end
 
 function META:OnUsed(user)
 	if self.Faction ~= PLAYER_FACTION or not self:HasAuthority() then return end
+
+	-- it has something else to do when it is used
+	if self.Owner.choreography then return end
 
 	local script = self:GetDialog()
 
@@ -1242,6 +1250,14 @@ function META:NextCommand(dt)
 	cmd.buttons = far and 0 or BUTTON.ACTIVE
 	cmd.forward, cmd.side = 0, 0
 	local speed = (self.Running or self.chasing) and self.RunSpeed or self.WalkSpeed
+
+	if dir_x or target or self:IsTalking() then
+		self.wanted_yaw = nil
+	elseif self.wanted_yaw then
+		local step = self.TurnSpeed * dt
+		yaw = yaw + math.clamp(math.normalizeangle(self.wanted_yaw - yaw), -step, step)
+		self.yaw = yaw
+	end
 
 	if dir_x then
 		local delta = math.normalizeangle(math.atan2(-dir_x, -dir_z) - yaw)

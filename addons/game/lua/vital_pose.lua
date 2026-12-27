@@ -183,10 +183,13 @@ end
 local rotation = Quat()
 local matrix = Matrix44():Identity()
 
-local function rotate(bones, pivot, pitch, yaw, roll)
+-- turns the head, neck, chest, waist or an arm and what is on it, in radians: up, to the left and the right side up
+function vital_pose.Turn(bones, pivot, pitch, yaw, roll)
 	matrix:SetRotation(aim_pose.SetWrist(rotation, pitch, yaw, roll))
 	aim_pose.RotateChain(bones, ABOVE[pivot], #ABOVE[pivot], bones[pivot], matrix)
 end
+
+local rotate = vital_pose.Turn
 
 -- the upper body, over whatever the rig is in
 function vital_pose.Apply(bones, state)

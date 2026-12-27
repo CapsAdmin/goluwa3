@@ -23,7 +23,7 @@ end
 
 -- whether the sequence a character is held in is one it moves along the ground in, such as a run. That one is
 -- not a pose to hold: it takes the place of what the character walks and runs in, in step with the ground and
--- with its legs and footsteps as they are
+-- with its legs and footsteps as they are. One that does not loop is always held, some acted ones end a step away
 local FORWARD = {move_x = 1, move_y = 0}
 
 local function get_moved(inst, clips)
@@ -31,7 +31,7 @@ local function get_moved(inst, clips)
 
 	if inst.moved_clip ~= clip then
 		inst.moved_clip = clip
-		inst.moved = clip ~= nil and clip:GetGroundSpeed(FORWARD) > 0
+		inst.moved = clip ~= nil and clip.Loop ~= false and clip:GetGroundSpeed(FORWARD) > 0
 	end
 
 	return inst.moved

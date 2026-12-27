@@ -237,6 +237,7 @@ do
 	local ATTACHMENT_SIZE = 92
 	local ANIMDESC_SIZE = 100
 	local SEQDESC_SIZE = 212
+	local AUTOLAYER_SIZE = 24
 	local POSEPARAM_SIZE = 20
 	local ANIM_RAWPOS = 0x01
 	local ANIM_RAWROT = 0x02
@@ -247,6 +248,10 @@ do
 	local SEQ_LOOPING = 0x0001
 	local SEQ_DELTA = 0x0004
 	local SEQ_POST = 0x0010
+	local LAYER_SPLINE = 0x0040
+	local LAYER_XFADE = 0x0080
+	local LAYER_NOBLEND = 0x0200
+	local LAYER_POSE = 0x4000
 	local ANIMDESC_DELTA = 0x0004
 	local ANIMDESC_ALLZEROS = 0x0020
 	local ANIMDESC_FRAMEANIM = 0x0040
@@ -692,6 +697,80 @@ do
 		}
 	end
 
+	-- how much of each bone a sequence has, nil when it has all of them
+	local function get_bone_weights(skeleton, source, seq, bone_map)
+		local source_weights = ffi.cast(F32, seq + ffi.cast(I32, seq)[39])
+		local weights
+
+		for i = 0, source.header.bone_count - 1 do
+			if source_weights[i] < 1 then
+				weights = ffi.new("float[?]", skeleton.BoneCount)
+
+				break
+			end
+		end
+
+		if weights then
+			for i = 0, source.header.bone_count - 1 do
+				if bone_map[i] >= 0 then weights[bone_map[i]] = source_weights[i] end
+			end
+		end
+
+		return weights
+	end
+
+	-- a sequence without an animation that plays others of its file: the gestures of the actors in Half-Life 2 are made
+	-- of a pose of the arms, one of the spine and what moves on top of them. False when it is not one
+	local function add_layered_clip(skeleton, source, seq, name)
+		local seq_i32 = ffi.cast(I32, seq)
+		local shdr = source.header
+		local count = seq_i32[37]
+
+		if count == 0 or seq_i32[14] ~= 1 then return false end
+
+		local desc = source.data + shdr.localanim_offset + ffi.cast(I16, seq + seq_i32[15])[0] * ANIMDESC_SIZE
+		local desc_i32 = ffi.cast(I32, desc)
+
+		if band(desc_i32[3], ANIMDESC_ALLZEROS) == 0 then return false end
+
+		local layers = {}
+
+		for i = 0, count - 1 do
+			local layer = seq + seq_i32[38] + i * AUTOLAYER_SIZE
+			local flags = ffi.cast(I32, layer)[1]
+			local index = ffi.cast(I16, layer)[0]
+
+			-- one that follows a pose parameter instead of the time
+			if band(flags, LAYER_POSE) ~= 0 or index < 0 or index >= shdr.localseq_count then
+				return false
+			end
+
+			local layer_seq = source.data + shdr.localseq_offset + index * SEQDESC_SIZE
+			local times = ffi.cast(F32, layer + 8)
+			layers[i + 1] = {
+				Name = ffi.string(layer_seq + ffi.cast(I32, layer_seq)[1]),
+				Start = times[0],
+				Peak = times[1],
+				Tail = times[2],
+				End = times[3],
+				Smooth = band(flags, LAYER_SPLINE) ~= 0,
+				CrossFade = band(flags, LAYER_XFADE) ~= 0,
+				IgnoreWeight = band(flags, LAYER_NOBLEND) ~= 0,
+			}
+		end
+
+		if not skeleton.LayeredClips[name] then
+			local frames, fps = desc_i32[4], ffi.cast(F32, desc + 8)[0]
+			skeleton:AddLayeredClip{
+				Name = name,
+				Duration = frames > 1 and fps > 0 and (frames - 1) / fps or 0,
+				Layers = layers,
+			}
+		end
+
+		return true
+	end
+
 	local function get_ground_speed(clip, params)
 		local ix, fx = axis_position(clip, 1, params)
 		local iy, fy = axis_position(clip, 2, params)
@@ -760,6 +839,14 @@ do
 				if
 					band(flags, SEQ_DELTA) == 0 and
 					blend_count > 0 and
+					not (
+						(
+							not filter or
+							filter(name)
+						) and
+						add_layered_clip(skeleton, source, seq, name)
+					)
+					and
 					not skeleton.ClipsByName[name] and
 					(
 						not filter or
@@ -825,6 +912,7 @@ do
 							Name = name,
 							Duration = frames > 1 and fps > 0 and (frames - 1) / fps or 0,
 							Loop = band(flags, SEQ_LOOPING) ~= 0,
+							Weights = get_bone_weights(skeleton, source, seq, bone_map),
 							Sample = sample_sequence,
 							GetGroundSpeed = get_ground_speed,
 							movement_x = movement_x,

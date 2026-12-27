@@ -27,9 +27,13 @@ event.AddListener("Update", "faces", function(dt)
 			local face, amount, mouth, feeling
 			local speech = entity.speech
 			local health = entity.health
+			local choreography = entity.choreography
+			local flexes = choreography and choreography:GetFlexes()
 
 			if health and health:IsDead() then
 				face = "dead"
+			elseif flexes then
+				feeling = flexes
 			else
 				if entity.ai_controller then
 					local level = glare.Get(entity, dt)

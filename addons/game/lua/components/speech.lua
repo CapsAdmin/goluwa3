@@ -42,6 +42,13 @@ function META:GetExpression()
 	if self.face_amount > 0 then return self.Face, self.face_amount end
 end
 
+-- has the sound of a line that is said soon at hand
+function META:Prepare(path)
+	if AUDIO and CLIENT and not self.sources[path] then
+		self.sources[path] = sounds.CreateSource(path)
+	end
+end
+
 function META:Begin(path)
 	self:End()
 	local full_path = "sound/" .. path
@@ -54,8 +61,8 @@ function META:Begin(path)
 	lip_sync.Sample(self.sentence, 0, self.mouth)
 
 	if AUDIO and CLIENT then
-		local source = self.sources[path] or sounds.CreateSource(path)
-		self.sources[path] = source
+		self:Prepare(path)
+		local source = self.sources[path]
 		self.source = source
 		source:SetGain(sounds.GetSpeechVolume())
 		source:SetPitch(self.pitch)
