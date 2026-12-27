@@ -9,6 +9,8 @@ return {
 		{name = "WrinkleTiling", default = 1.0, requires = "WrinkleSlopeTexture"},
 		-- 1 is as steep as cloth gets that is pressed together as much as the vertices say
 		{name = "WrinkleDepth", default = 1.0, requires = "WrinkleSlopeTexture"},
+		-- how much of what a pose presses together goes into folds, on top of those that the cloth has at rest
+		{name = "WrinkleBend", default = 1.0, requires = "WrinkleSlopeTexture"},
 		-- how dark it is between them
 		{name = "WrinkleShade", default = 1.0, requires = "WrinkleSlopeTexture"},
 	},

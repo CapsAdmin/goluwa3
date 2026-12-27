@@ -88,6 +88,7 @@ do
 		{"SnowLow", "int", "int SnowLow;"},
 		{"SnowHigh", "int", "int SnowHigh;"},
 		{"SnowSag", "float", "float SnowSag;"},
+		{"WrinkleBend", "float", "float WrinkleBend;"},
 	}
 	local DETAIL_BENDING_MODES = {none = 0, leaves = 1, grass = 2, threads = 3}
 	local MAIN_MOTION = 0.015 * 12 * 0.45
@@ -245,6 +246,7 @@ do
 		end
 
 		block.SnowSag = sways and snow_sag.value or 0
+		block.WrinkleBend = material:GetWrinkleBend()
 		return block
 	end
 end
@@ -327,7 +329,7 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 
 				PreviousPositions previous = PreviousPositions(packUint2x32(address));
 				uint at = index * 4u;
-				pressed = unpackSnorm4x8ToFloat(asuint(previous.p[at + 3u])) * 0.5;
+				pressed = unpackSnorm4x8ToFloat(asuint(previous.p[at + 3u])) * 0.5 * vertex_animation.WrinkleBend;
 				return float3(previous.p[at], previous.p[at + 1u], previous.p[at + 2u]);
 			}
 

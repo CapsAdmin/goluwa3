@@ -29,27 +29,35 @@ body.AddMaterial(
 
 -- the meters that a texture of cloth is on a garment (tile)
 local TILE = 0.11
--- how a cloth folds: size is how many meters its wrinkle map covers, depth how steep they are and the rest goes to the
--- texture kind
+-- how a cloth folds: size is how many meters its wrinkle map covers, depth how steep they are, bend how much it folds more
+-- where a pose presses it together, shade how dark it is between them, and config goes to the texture kind
 local WRINKLES = {
 	tweed = {
 		size = 0.7,
 		depth = 1.2,
+		bend = 1.4,
+		shade = 1,
 		config = {folds = 6, long = 3, few = 0.25, sharp = 0.15, fine = 0.1, bent = 0.35, sag = 0.4},
 	},
 	denim = {
 		size = 0.5,
 		depth = 1.3,
+		bend = 2.5,
+		shade = 1.5,
 		config = {folds = 6, long = 3.5, few = 0.35, sharp = 0.5, fine = 0.35, bent = 0.45, sag = 0.5},
 	},
 	knit = {
 		size = 0.9,
 		depth = 1,
+		bend = 0.8,
+		shade = 1,
 		config = {folds = 6, long = 3, few = 0.1, sharp = 0, fine = 0, bent = 0.3, sag = 0.2},
 	},
 	cotton = {
 		size = 0.65,
 		depth = 1,
+		bend = 1.5,
+		shade = 1,
 		config = {folds = 6, long = 4, few = 0.4, sharp = 0.35, fine = 0.2, bent = 0.3, sag = 0.4},
 	},
 }
@@ -60,6 +68,8 @@ local function add_wrinkles(definition, name)
 	definition.textures.wrinkle_hollow = {"wrinkles", wrinkles.config}
 	definition.material.WrinkleTiling = TILE / wrinkles.size
 	definition.material.WrinkleDepth = wrinkles.depth
+	definition.material.WrinkleBend = wrinkles.bend
+	definition.material.WrinkleShade = wrinkles.shade
 	return definition
 end
 
