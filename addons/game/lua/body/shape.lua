@@ -144,6 +144,9 @@ local FINGERS = {
 	{bone = "Finger3", tip = {male = 0.028, female = 0.023}},
 	{bone = "Finger4", tip = {male = 0.024, female = 0.02}},
 }
+-- the shoulder is around a place that is lower and further out than its bone, as it is on the models of the game, or the
+-- head sinks between the shoulders: how much, and an outfit with numbers of its own for its shoulders has to fit that
+local SHOULDER = {male = {0.023, 0}, female = {0.044, 0.015}}
 local figures = {}
 
 -- the joints and the axes of the limbs of a body
@@ -156,6 +159,8 @@ function shape.Get(name)
 		places[bone[1]:gsub("^ValveBiped%.Bip01_", "")] = {bone[3] / shape.Scale, bone[4] / shape.Scale, bone[5] / shape.Scale}
 	end
 
+	local lower, out = unpack(SHOULDER[name])
+	local shoulder = places.R_UpperArm
 	local J = {
 		neck = places.Neck1,
 		head = places.Head1,
@@ -163,7 +168,7 @@ function shape.Get(name)
 		knee = places.R_Calf,
 		ankle = places.R_Foot,
 		ball = places.R_Toe0,
-		shoulder = places.R_UpperArm,
+		shoulder = {shoulder[1], shoulder[2] - lower, shoulder[3] + out},
 		elbow = places.R_Forearm,
 		wrist = places.R_Hand,
 	}
