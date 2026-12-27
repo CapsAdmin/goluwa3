@@ -156,6 +156,13 @@ add_cloth(
 	"cotton",
 	{Sheen = 0.1, SheenRoughness = 0.6}
 )
+-- hands, forearms and neck, made by models/body/source/skins.py in goluwa-assets. The rest of the skin is plain
+local SKIN_TEXTURES = {
+	male = "textures/body/skin_male.dds",
+	female = "textures/body/skin_female.dds",
+	normal = "textures/body/skin_normal.dds",
+}
+body.SkinTextures = SKIN_TEXTURES
 
 -- the bodies that heads of other models are on, tinted near the edge of those
 for name, head in pairs(import("lua/body/heads.lua").List) do
@@ -163,8 +170,13 @@ for name, head in pairs(import("lua/body/heads.lua").List) do
 		"skin_" .. name,
 		{
 			textures = {},
+			files = {
+				albedo = SKIN_TEXTURES[head.body],
+				normal = SKIN_TEXTURES.normal,
+			},
 			material = {
-				ColorMultiplier = Color(head.skin[1], head.skin[2], head.skin[3], 1),
+				-- the hands on the texture are a gray of 0.5
+				ColorMultiplier = Color(head.skin[1] * 2, head.skin[2] * 2, head.skin[3] * 2, 1),
 				RoughnessMultiplier = 0.55,
 				MetallicMultiplier = 0,
 				Subsurface = 1,

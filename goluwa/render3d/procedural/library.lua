@@ -514,6 +514,7 @@ function library.New(namespace)
 		return "materials/" .. namespace .. "/" .. name .. ".lua"
 	end
 
+	-- textures has a kind and its config for each channel, files the path of an image instead
 	function self.AddMaterial(name, definition)
 		definition.source = definition.source or source_version.GetCaller(2)
 		self.materials[name] = definition
@@ -546,6 +547,10 @@ function library.New(namespace)
 
 					for channel in pairs(definition.textures) do
 						config[TEXTURE_KEYS[channel]] = assets.GetTexture(self.GetTexturePath(name, channel))
+					end
+
+					for channel, path in pairs(definition.files or {}) do
+						config[TEXTURE_KEYS[channel]] = assets.GetTexture(path, {config = {srgb = channel == "albedo"}})
 					end
 
 					if definition.back then

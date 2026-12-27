@@ -60,6 +60,20 @@ makehuman.Sliders = {
 -- how much larger the hands are at 1. There are no shapes for that, they grow out of the wrist, and the joints of the fingers stay
 -- where the bones are
 local HAND_GROWTH = 0.2
+-- what there is of the skin on its texture (body.SkinTextures), out of the one that the uvs of makehuman are for: x, y, width and
+-- height there and x and y on ours, in pixels from the top left, the same as in models/body/source/skins.py of goluwa-assets.
+-- They are of the right side. mirror and down say where the left one has it: at mirror - x and y + down
+local SOURCE_SIZE, SKIN_WIDTH, SKIN_HEIGHT = 2048, 1024, 512
+local BARE = {
+	-- a hand
+	{728, 1632, 416, 416, 0, 0, mirror = 2302.8, down = 1},
+	-- a forearm
+	{0, 248, 264, 272, 432, 0, mirror = 1558.5, down = 0},
+	-- half of the neck
+	{548, 36, 232, 280, 712, 0, mirror = 1558.5, down = 0},
+}
+-- where nothing is on it, for the rest
+local PLAIN = {x = 992, y = 480}
 -- how often the shares of the regions are evened out over the surface, so that a thick arm goes over into a thin trunk
 local REGION_SMOOTHING = 12
 
@@ -977,17 +991,57 @@ function makehuman.GetLayout(source, build, options)
 	local is_suit, head, hidden = options.is_suit, options.head, options.hidden
 	local made, uv_count, corner = {}, source.header.uvs, 0
 
+	-- the pixel of a corner of a face, on the texture of makehuman
+	local function get_pixel(corner)
+		local uv = source.face_uvs[corner]
+		return source.uvs[uv] / 65535 * SOURCE_SIZE,
+		(1 - source.uvs[uv_count + uv] / 65535) * SOURCE_SIZE
+	end
+
+	-- which of BARE a face is on, less than 0 for the left side, and 0 for none
+	local function get_part(corner)
+		for i, part in ipairs(BARE) do
+			for side = 1, -1, -2 do
+				local is_inside = true
+
+				for k = corner, corner + 3 do
+					local x, y = get_pixel(k)
+
+					if side == -1 then x, y = part.mirror - x, y - part.down end
+
+					x, y = x - part[1], y - part[2]
+					is_inside = is_inside and x >= 0 and y >= 0 and x <= part[3] and y <= part[4]
+				end
+
+				if is_inside then return i * side end
+			end
+		end
+
+		return 0
+	end
+
 	-- a place has more than one vertex where the uvs are apart
-	local function get_vertex(corner)
+	local function get_vertex(corner, index)
 		local i, uv = source.faces[corner], source.face_uvs[corner]
-		local key = i * 65536 + uv
+		local key = (i * 65536 + uv) * 16 + index + 8
 
 		if not made[key] then
+			local x, y = PLAIN.x, PLAIN.y
+
+			if index ~= 0 then
+				local part = BARE[math.abs(index)]
+				x, y = get_pixel(corner)
+
+				if index < 0 then x, y = part.mirror - x, y - part.down end
+
+				x, y = x - part[1] + part[5], y - part[2] + part[6]
+			end
+
 			made[key] = {
 				a = i,
 				position = build.positions[i],
-				u = source.uvs[uv] / 65535,
-				v = 1 - source.uvs[uv_count + uv] / 65535,
+				u = x / SKIN_WIDTH,
+				v = 1 - y / SKIN_HEIGHT,
 			}
 		end
 
@@ -1005,11 +1059,12 @@ function makehuman.GetLayout(source, build, options)
 			end
 
 			if is_seen then
+				local part = group == "body" and get_part(corner) or 0
 				faces[#faces + 1] = {
-					get_vertex(corner),
-					get_vertex(corner + 1),
-					get_vertex(corner + 2),
-					get_vertex(corner + 3),
+					get_vertex(corner, part),
+					get_vertex(corner + 1, part),
+					get_vertex(corner + 2, part),
+					get_vertex(corner + 3, part),
 				}
 			end
 

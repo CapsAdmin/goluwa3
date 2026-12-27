@@ -1,6 +1,7 @@
 local body = import("lua/body/body.lua")
 local files = import("lua/body/garment_files.lua")
 local dressing = import("lua/body/dressing.lua")
+local bodies = import("lua/body/bodies.lua")
 local makehuman = import("lua/body/makehuman.lua")
 local body_skeleton = import("lua/body/skeleton.lua")
 
@@ -19,7 +20,11 @@ local function add(name)
 			category = "clothes",
 			defaults = {},
 			data = sources,
-			assets = {makehuman.Path},
+			assets = {
+				makehuman.Path,
+				body.SkinTextures[data.body or bodies.Default],
+				body.SkinTextures.normal,
+			},
 			fallback = "placeholder",
 			build = function()
 				local outfit = dressing.Resolve(files.Outfits:Read(name))
