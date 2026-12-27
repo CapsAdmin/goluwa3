@@ -38,7 +38,18 @@ function data_files.New(directory, key_priority)
 	return setmetatable({Directory = directory, KeyPriority = key_priority, Source = {}}, META)
 end
 
+-- a name can come from another player and what it finds is run: it stays in the directory
+function data_files.IsName(name)
+	return type(name) == "string" and
+		name:find("^[%w_%-%. /]+$") ~= nil and
+		not name:find("..", 1, true)
+end
+
 function META:GetPath(name)
+	if not data_files.IsName(name) then
+		error("not a name of a file: " .. tostring(name), 2)
+	end
+
 	return self.Directory .. name .. ".lua"
 end
 
