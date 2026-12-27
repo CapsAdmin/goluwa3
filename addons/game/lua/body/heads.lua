@@ -69,6 +69,7 @@ heads.List = {
 		skin_material = "skin_kleiner",
 		outfit = "scientist",
 		model_glasses = "glass",
+		hair = {model = "models/hair/kleiner/layered_cut.lua", rotation = UPRIGHT},
 		-- between the eyes, which are 2 mm to the left in the model, and as close as the brow and the nose let them
 		glasses = {
 			model = "models/glasses.lua",
