@@ -3,6 +3,7 @@ local shape = import("lua/body/shape.lua")
 local body_skeleton = import("lua/body/skeleton.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
+local weld = import("lua/body/weld.lua")
 local max, min, sqrt, exp, floor, abs = math.max, math.min, math.sqrt, math.exp, math.floor, math.abs
 -- moves clothes from the body that they were made on (bodies.lua) to any build of it. Cloth remembers the vertices of the
 -- body near it, and goes where those go. All is in the meters of shape.lua
@@ -298,19 +299,26 @@ end
 
 -- the vertices of a build of makehuman (makehuman.GetShape) that clothes are made on, for what lies on it to know its place
 function fitting.New(source, base)
-	local names, arms, legs = {}, {}, {}
+	local names = {}
 
 	for name, index in pairs(body_skeleton.GetIndices()) do
 		names[index] = name
 	end
 
 	local count = source.header.vertices
+	local arms, legs = ffi.new("double[?]", count), ffi.new("double[?]", count)
 	local list, neighbours = get_neighbours(source)
 	local places = to_array(base.positions, count)
+	-- four bones for each vertex and how much it goes with them, which is 0 for those it does not have
+	local bones, bone_shares = ffi.new("int32_t[?]", count * 4), ffi.new("double[?]", count * 4)
 
 	-- how much of a vertex goes with an arm or a hand, and with a leg, less than 0 for the left one
 	for _, i in ipairs(list) do
-		arms[i], legs[i] = 0, 0
+		assert(#base.skins[i] <= 4)
+
+		for n, entry in ipairs(base.skins[i]) do
+			bones[i * 4 + n - 1], bone_shares[i * 4 + n - 1] = entry[1], entry[2]
+		end
 
 		for _, entry in ipairs(base.skins[i]) do
 			local name = names[entry[1]]
@@ -342,52 +350,95 @@ function fitting.New(source, base)
 		legs = legs,
 		inside = find_inside(source, base, list, neighbours, places, count, names),
 		normals = get_normals(source, places, count),
-		skins = base.skins,
+		bones = bones,
+		bone_shares = bone_shares,
 	}
 end
 
-local function get_key(x, y, z)
-	return (
-			floor(x / CELL) + 64
-		) * 65536 + (
-			floor(y / CELL) + 64
-		) * 256 + floor(z / CELL) + 64
-end
-
+-- the vertices that cloth can follow, sorted by which cell of a grid they are in: those of a cell are from starts[cell] up to
+-- starts[cell + 1], and the cells of a column along z come after each other
 local function get_grid(under)
 	if under.grid then return under.grid end
 
-	local grid = {}
+	local places, inside = under.places, under.inside
+	local list, cells = {}, {}
+	local low, high = {math.huge, math.huge, math.huge}, {-math.huge, -math.huge, -math.huge}
 
 	for _, i in ipairs(under.list) do
-		if not under.inside[i] then
-			local key = get_key(under.places[i * 3], under.places[i * 3 + 1], under.places[i * 3 + 2])
-			grid[key] = grid[key] or {}
-			table.insert(grid[key], i)
+		if not inside[i] then
+			list[#list + 1] = i
+
+			for k = 1, 3 do
+				local cell = floor(places[i * 3 + k - 1] / CELL)
+				low[k], high[k] = min(low[k], cell), max(high[k], cell)
+			end
 		end
 	end
 
-	under.grid = grid
-	return grid
+	local nx, ny, nz = high[1] - low[1] + 1, high[2] - low[2] + 1, high[3] - low[3] + 1
+	local starts = ffi.new("int32_t[?]", nx * ny * nz + 1)
+
+	for n, i in ipairs(list) do
+		local x, y, z = places[i * 3], places[i * 3 + 1], places[i * 3 + 2]
+		cells[n] = (
+				(
+					floor(x / CELL) - low[1]
+				) * ny + floor(y / CELL) - low[2]
+			) * nz + floor(z / CELL) - low[3]
+		starts[cells[n] + 1] = starts[cells[n] + 1] + 1
+	end
+
+	for cell = 1, nx * ny * nz do
+		starts[cell] = starts[cell] + starts[cell - 1]
+	end
+
+	local vertices, ends = ffi.new("int32_t[?]", #list), ffi.new("int32_t[?]", nx * ny * nz + 1)
+	ffi.copy(ends, starts, (nx * ny * nz + 1) * 4)
+
+	for n, i in ipairs(list) do
+		vertices[ends[cells[n]]] = i
+		ends[cells[n]] = ends[cells[n]] + 1
+	end
+
+	under.grid = {
+		vertices = vertices,
+		starts = starts,
+		x = low[1],
+		y = low[2],
+		z = low[3],
+		nx = nx,
+		ny = ny,
+		nz = nz,
+		-- room for as many of them as there are, for who looks for some
+		found = ffi.new("int32_t[?]", #list),
+		squares = ffi.new("double[?]", #list),
+	}
+	return under.grid
 end
 
-local function by_distance(a, b)
-	if a[2] == b[2] then return a[1] < b[1] end
-
-	return a[2] < b[2]
+-- the cells up to so many away from a place: from which to which along x and y, and along z from which up to how many
+local function get_range(grid, rings, x, y, z)
+	local cx, cy, cz = floor(x / CELL) - grid.x, floor(y / CELL) - grid.y, floor(z / CELL) - grid.z
+	local from_z = min(max(cz - rings, 0), grid.nz)
+	return max(cx - rings, 0),
+	min(cx + rings, grid.nx - 1),
+	max(cy - rings, 0),
+	min(cy + rings, grid.ny - 1),
+	from_z,
+	max(min(cz + rings + 1, grid.nz) - from_z, 0)
 end
 
 -- what is this far away counts as much as what is of the other part of the body, or of the other side
 local APART = 0.06
 
 -- how much further away, squared, a vertex counts as that is of the other side. The legs touch, and reach over the middle a bit
--- where they do, so below the crotch it matters which leg it is of
-local function get_other_side(under, vertex, y, z)
-	local pz, below = under.places[vertex * 3 + 2], smoothstep(0, 0.03, under.crotch - y)
+-- where they do, so below the crotch, which goes from 0 to 1, it matters which leg it is of
+local function get_other_side(places, legs, vertex, below, z)
+	local pz = places[vertex * 3 + 2]
 	local apart = z * pz < 0 and min(abs(z), abs(pz), APART) * (1 - below) or 0
 
 	if below > 0 then
-		local leg = under.legs[vertex]
+		local leg = legs[vertex]
 
 		if leg * z < 0 then apart = max(apart, APART * below * abs(leg)) end
 	end
@@ -395,52 +446,62 @@ local function get_other_side(under, vertex, y, z)
 	return apart * apart * 9
 end
 
+local bone_sums = ffi.new("double[?]", BODY_BONES)
+
 -- calls add(name of a bone, how much) for what the skin near a place goes with. arm is how much of that is the arm and not the trunk or a leg
 function fitting.AddWeights(under, names, arm, add, x, y, z)
-	local grid, places, arms, skins = get_grid(under), under.places, under.arms, under.skins
-	local found, squares, closest = {}, {}, math.huge
+	local grid, places, arms, legs = get_grid(under), under.places, under.arms, under.legs
+	local starts, vertices, ny, nz = grid.starts, grid.vertices, grid.ny, grid.nz
+	local found, squares = grid.found, grid.squares
+	local below = smoothstep(0, 0.03, under.crotch - y)
+	local count, closest = 0, math.huge
 
 	for rings = 1, 3 do
-		for cx = -rings, rings do
-			for cy = -rings, rings do
-				for cz = -rings, rings do
-					local cell = grid[get_key(x + cx * CELL, y + cy * CELL, z + cz * CELL)]
+		local from_x, to_x, from_y, to_y, from_z, depth = get_range(grid, rings, x, y, z)
+		count, closest = 0, math.huge
 
-					for n = 1, cell and #cell or 0 do
-						local i = cell[n]
-						local px, py, pz = places[i * 3], places[i * 3 + 1], places[i * 3 + 2]
-						local other = abs(arm - arms[i]) * APART
-						local squared = (x - px) ^ 2 + (y - py) ^ 2 + (z - pz) ^ 2 + other * other
-						squared = squared + get_other_side(under, i, y, z)
-						closest = min(closest, squared)
-						found[#found + 1], squares[#squares + 1] = i, squared
-					end
+		for cx = from_x, to_x do
+			for cy = from_y, to_y do
+				local cell = (cx * ny + cy) * nz + from_z
+
+				for n = starts[cell], starts[cell + depth] - 1 do
+					local i = vertices[n]
+					local px, py, pz = places[i * 3], places[i * 3 + 1], places[i * 3 + 2]
+					local other = abs(arm - arms[i]) * APART
+					local squared = (x - px) ^ 2 + (y - py) ^ 2 + (z - pz) ^ 2 + other * other
+					squared = squared + get_other_side(places, legs, i, below, z)
+					closest = min(closest, squared)
+					found[count], squares[count] = i, squared
+					count = count + 1
 				end
 			end
 		end
 
 		if closest < (rings * CELL) ^ 2 then break end
-
-		if rings < 3 then found, squares, closest = {}, {}, math.huge end
 	end
 
 	local reach = BEND_REACH + sqrt(closest) * LOOSE_BEND_REACH
-	local total, sums = 0, {}
+	local total, sums = 0, bone_sums
+	local bones, bone_shares = under.bones, under.bone_shares
+	ffi.fill(sums, BODY_BONES * 8)
 
-	for n = 1, #found do
+	for n = 0, count - 1 do
 		local share = exp((closest - squares[n]) / (reach * reach))
 
 		if share > 0.01 then
 			total = total + share
-
-			for _, entry in ipairs(skins[found[n]]) do
-				sums[entry[1]] = (sums[entry[1]] or 0) + entry[2] * share
-			end
+			local i = found[n]
+			local k = i * 4
+			local a, b, c, d = bones[k], bones[k + 1], bones[k + 2], bones[k + 3]
+			sums[a] = sums[a] + bone_shares[k] * share
+			sums[b] = sums[b] + bone_shares[k + 1] * share
+			sums[c] = sums[c] + bone_shares[k + 2] * share
+			sums[d] = sums[d] + bone_shares[k + 3] * share
 		end
 	end
 
-	for bone, weight in pairs(sums) do
-		add(names[bone], weight / total)
+	for bone = 0, BODY_BONES - 1 do
+		if sums[bone] > 0 then add(names[bone], sums[bone] / total) end
 	end
 end
 
@@ -482,32 +543,33 @@ end
 local function get_skin(under, polygon, near, bends, same)
 	local packed, skin = polygon.packed, polygon.Skin
 	local count, indices = packed.vertex_count, packed.indices
-	local columns, bones = {}, {}
-
-	local function get_column(bone)
-		if not columns[bone] then
-			bones[#bones + 1] = bone
-			columns[bone] = #bones - 1
-		end
-
-		return columns[bone]
-	end
+	local body_bones, bone_shares = under.bones, under.bone_shares
+	local is_used = ffi.new("bool[256]")
 
 	for slot = 0, count * 4 - 1 do
 		if skin.BoneWeights[slot] > 0 and skin.BoneIndices[slot] >= BODY_BONES then
-			get_column(skin.BoneIndices[slot])
+			is_used[skin.BoneIndices[slot]] = true
 		end
 	end
 
 	for k = 0, count * NEAR - 1 do
 		if near[k] >= 0 then
-			for _, entry in ipairs(under.skins[near[k]]) do
-				get_column(entry[1])
+			for n = near[k] * 4, near[k] * 4 + 3 do
+				if bone_shares[n] > 0 then is_used[body_bones[n]] = true end
 			end
 		end
 	end
 
-	local width = #bones
+	-- a row for each vertex with a column for each bone that is used
+	local columns, bones, width = ffi.new("int32_t[256]"), ffi.new("int32_t[256]"), 0
+
+	for bone = 0, 255 do
+		if is_used[bone] then
+			columns[bone], bones[width] = width, bone
+			width = width + 1
+		end
+	end
+
 	local weights = ffi.new("double[?]", count * width)
 
 	for i = 0, count - 1 do
@@ -525,9 +587,9 @@ local function get_skin(under, polygon, near, bends, same)
 
 			for k = i * NEAR, i * NEAR + NEAR - 1 do
 				if near[k] >= 0 then
-					for _, entry in ipairs(under.skins[near[k]]) do
-						local o = row + columns[entry[1]]
-						weights[o] = weights[o] + entry[2] * bends[k] * skin_share
+					for n = near[k] * 4, near[k] * 4 + 3 do
+						local o = row + columns[body_bones[n]]
+						weights[o] = weights[o] + bone_shares[n] * bends[k] * skin_share
 					end
 				end
 			end
@@ -559,27 +621,46 @@ local function get_skin(under, polygon, near, bends, same)
 	end
 
 	local bone_indices, bone_weights = ffi.new("uint8_t[?]", count * 4), ffi.new("float[?]", count * 4)
+	local most, most_bones = ffi.new("double[5]"), ffi.new("int32_t[5]")
 
 	for i = 0, count - 1 do
-		local list, total = {}, 0
+		if same[i] == i then
+			-- the five that count the most, the largest first
+			ffi.fill(most, 5 * 8)
 
-		for column = 0, width - 1 do
-			local weight = weights[same[i] * width + column]
+			for column = 0, width - 1 do
+				local weight, bone = weights[i * width + column], bones[column]
 
-			if weight > 0 then list[#list + 1] = {bones[column + 1], -weight} end
-		end
+				if weight > most[4] then
+					local slot = 4
 
-		table.sort(list, by_distance)
-		-- without a jump where two of them change places
-		local rest = list[5] and -list[5][2] or 0
+					while slot > 0 and weight > most[slot - 1] do
+						most[slot], most_bones[slot] = most[slot - 1], most_bones[slot - 1]
+						slot = slot - 1
+					end
 
-		for slot = 1, min(4, #list) do
-			total = total - list[slot][2] - rest
-		end
+					most[slot], most_bones[slot] = weight, bone
+				end
+			end
 
-		for slot = 1, min(4, #list) do
-			bone_indices[i * 4 + slot - 1] = list[slot][1]
-			bone_weights[i * 4 + slot - 1] = (-list[slot][2] - rest) / total
+			-- without a jump where two of them change places
+			local rest, total = most[4], 0
+
+			for slot = 0, 3 do
+				if most[slot] > 0 then total = total + most[slot] - rest end
+			end
+
+			for slot = 0, 3 do
+				if most[slot] > 0 then
+					bone_indices[i * 4 + slot] = most_bones[slot]
+					bone_weights[i * 4 + slot] = (most[slot] - rest) / total
+				end
+			end
+		else
+			for slot = 0, 3 do
+				bone_indices[i * 4 + slot] = bone_indices[same[i] * 4 + slot]
+				bone_weights[i * 4 + slot] = bone_weights[same[i] * 4 + slot]
+			end
 		end
 	end
 
@@ -588,82 +669,120 @@ end
 
 -- remembers for a mesh with a Skin that lies on a body (fitting.New) which vertices of it are near each of its own
 function fitting.Attach(under, polygon)
-	local grid, places = get_grid(under), under.places
+	local grid, places, legs = get_grid(under), under.places, under.legs
+	local starts, grid_vertices, ny, nz = grid.starts, grid.vertices, grid.ny, grid.nz
+	local bones, bone_shares = under.bones, under.bone_shares
 	local vertices, count = polygon.packed.vertices, polygon.packed.vertex_count
 	local skin = polygon.Skin
 	local near, shares = ffi.new("int32_t[?]", count * NEAR, -1), ffi.new("double[?]", count * NEAR)
 	local bends = ffi.new("double[?]", count * NEAR)
 	-- how far it is from the skin, and how far it has to stay at least
 	local wanted = ffi.new("double[?]", count)
-	local gaps, first_at = ffi.new("double[?]", count), {}
+	local gaps = ffi.new("double[?]", count)
 	-- how much it hangs, see get_hang
 	local hangs = ffi.new("double[?]", count)
-	local same = ffi.new("int32_t[?]", count)
+	local positions = ffi.new("double[?]", count * 3)
 
 	for i = 0, count - 1 do
 		local p = vertices[i].position
-		local x, y, z = p[0] / shape.Scale, p[1] / shape.Scale, p[2] / shape.Scale
-		-- vertices at one place are one, whatever their uv
-		local id = ("%.5f %.5f %.5f"):format(x, y, z)
-		local first = first_at[id]
-		same[i] = first or i
+		positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2] = p[0] / shape.Scale, p[1] / shape.Scale, p[2] / shape.Scale
+	end
 
-		if not first then
-			first_at[id] = i
-			local own = {}
+	-- vertices at one place are one, whatever their uv
+	local same = weld(positions, count, 1e-5)
+	-- how much it goes with each bone
+	local own = ffi.new("double[256]")
+	-- the nearest so far, the closest first
+	local found, squares = ffi.new("int32_t[?]", NEAR), ffi.new("double[?]", NEAR)
 
-			for slot = 0, 3 do
-				local weight = skin.BoneWeights[i * 4 + slot]
+	for i = 0, count - 1 do
+		if same[i] == i then
+			local x, y, z = positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]
+			local own_bones, arm = 0, 0
 
-				if weight > 0 then own[skin.BoneIndices[i * 4 + slot]] = weight end
+			for slot = i * 4, i * 4 + 3 do
+				local weight, bone = skin.BoneWeights[slot], skin.BoneIndices[slot]
+
+				if weight > 0 then
+					own[bone] = weight
+
+					if bone >= BODY_BONES then own_bones = own_bones + weight end
+				end
 			end
 
-			local found = {}
+			local below = smoothstep(0, 0.03, under.crotch - y)
+			local kept = 0
 
 			for rings = 1, 3 do
-				found = {}
+				local from_x, to_x, from_y, to_y, from_z, depth = get_range(grid, rings, x, y, z)
+				kept = 0
 
-				for dx = -rings, rings do
-					for dy = -rings, rings do
-						for dz = -rings, rings do
-							local cell = grid[get_key(x + dx * CELL, y + dy * CELL, z + dz * CELL)]
+				for cx = from_x, to_x do
+					for cy = from_y, to_y do
+						local cell = (cx * ny + cy) * nz + from_z
 
-							for _, vertex in ipairs(cell or {}) do
+						for n = starts[cell], starts[cell + depth] - 1 do
+							local vertex = grid_vertices[n]
+							local o = vertex * 3
+							local squared = (x - places[o]) ^ 2 + (y - places[o + 1]) ^ 2 + (z - places[o + 2]) ^ 2
+
+							-- it only counts as further away from here on
+							if kept < NEAR or squared <= squares[NEAR - 1] then
 								-- what does not bend with it is another part of the body that happens to be near
-								local alike = 0
-
-								for _, entry in ipairs(under.skins[vertex]) do
-									alike = alike + min(entry[2], own[entry[1]] or 0)
-								end
-
-								local o = vertex * 3
-								local squared = (x - places[o]) ^ 2 + (y - places[o + 1]) ^ 2 + (z - places[o + 2]) ^ 2
+								local k = vertex * 4
+								local alike = min(bone_shares[k], own[bones[k]]) + min(bone_shares[k + 1], own[bones[k + 1]]) + min(bone_shares[k + 2], own[bones[k + 2]]) + min(bone_shares[k + 3], own[bones[k + 3]])
 								squared = squared * (1 + 8 * (1 - alike) ^ 2)
 
-								if y < under.crotch then
-									squared = squared + get_other_side(under, vertex, y, z)
+								if below > 0 then
+									squared = squared + get_other_side(places, legs, vertex, below, z)
 								end
 
-								found[#found + 1] = {vertex, squared, alike}
+								local at = kept
+
+								while
+									at > 0 and
+									(
+										squares[at - 1] > squared or
+										squares[at - 1] == squared and
+										found[at - 1] > vertex
+									)
+								do
+									at = at - 1
+								end
+
+								if at < NEAR then
+									kept = min(kept + 1, NEAR)
+
+									for k = kept - 1, at + 1, -1 do
+										found[k], squares[k] = found[k - 1], squares[k - 1]
+									end
+
+									found[at], squares[at] = vertex, squared
+								end
 							end
 						end
 					end
 				end
 
-				if #found >= NEAR then break end
+				if kept == NEAR then break end
 			end
 
-			table.sort(found, by_distance)
-			local closest = sqrt(found[1][2])
+			assert(kept > 0, "too far away from the body")
+
+			for slot = i * 4, i * 4 + 3 do
+				own[skin.BoneIndices[slot]] = 0
+			end
+
+			local closest = sqrt(squares[0])
 			local reach, total = REACH + closest * LOOSE_REACH, 0
 			local bend_reach, bend_total = BEND_REACH + closest * LOOSE_BEND_REACH, 0
 
-			for k = 1, min(NEAR, #found) do
-				local share = exp((found[1][2] - found[k][2]) / (reach * reach))
-				near[i * NEAR + k - 1], shares[i * NEAR + k - 1] = found[k][1], share
+			for k = 0, kept - 1 do
+				local share = exp((squares[0] - squares[k]) / (reach * reach))
+				near[i * NEAR + k], shares[i * NEAR + k] = found[k], share
 				total = total + share
-				local bend = exp((found[1][2] - found[k][2]) / (bend_reach * bend_reach))
-				bends[i * NEAR + k - 1] = bend
+				local bend = exp((squares[0] - squares[k]) / (bend_reach * bend_reach))
+				bends[i * NEAR + k] = bend
 				bend_total = bend_total + bend
 			end
 
@@ -676,11 +795,6 @@ function fitting.Attach(under, polygon)
 			local normal = vertices[i].normal
 			local along = nx * normal[0] + ny * normal[1] + nz * normal[2]
 			gaps[i], wanted[i] = gap, min(gap, GAP)
-			local own_bones, arm = 0, 0
-
-			for bone, weight in pairs(own) do
-				if bone >= BODY_BONES then own_bones = own_bones + weight end
-			end
 
 			for k = 0, NEAR - 1 do
 				if near[i * NEAR + k] >= 0 then
@@ -1052,21 +1166,23 @@ end
 -- how far a place on the body has moved on a build
 function fitting.GetShift(under, build, x, y, z)
 	local grid, places = get_grid(under), under.places
+	local from_x, to_x, from_y, to_y, from_z, depth = get_range(grid, 2, x, y, z)
 	local dx, dy, dz, total = 0, 0, 0, 1e-12
 
-	for cx = -2, 2 do
-		for cy = -2, 2 do
-			for cz = -2, 2 do
-				for _, i in ipairs(grid[get_key(x + cx * CELL, y + cy * CELL, z + cz * CELL)] or {}) do
-					local px, py, pz = places[i * 3], places[i * 3 + 1], places[i * 3 + 2]
-					local squared = (x - px) ^ 2 + (y - py) ^ 2 + (z - pz) ^ 2
-					local weight = 1 / (squared + 1e-4) ^ 2
-					local to = build.positions[i]
-					dx = dx + (to.x - px) * weight
-					dy = dy + (to.y - py) * weight
-					dz = dz + (to.z - pz) * weight
-					total = total + weight
-				end
+	for cx = from_x, to_x do
+		for cy = from_y, to_y do
+			local cell = (cx * grid.ny + cy) * grid.nz + from_z
+
+			for n = grid.starts[cell], grid.starts[cell + depth] - 1 do
+				local i = grid.vertices[n]
+				local px, py, pz = places[i * 3], places[i * 3 + 1], places[i * 3 + 2]
+				local squared = (x - px) ^ 2 + (y - py) ^ 2 + (z - pz) ^ 2
+				local weight = 1 / (squared + 1e-4) ^ 2
+				local to = build.positions[i]
+				dx = dx + (to.x - px) * weight
+				dy = dy + (to.y - py) * weight
+				dz = dz + (to.z - pz) * weight
+				total = total + weight
 			end
 		end
 	end

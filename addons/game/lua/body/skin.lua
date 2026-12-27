@@ -1,48 +1,84 @@
 local ffi = require("ffi")
 local shape = import("lua/body/shape.lua")
 local body_skeleton = import("lua/body/skeleton.lua")
+local weld = import("lua/body/weld.lua")
 local max = math.max
 -- which bones what is worn follows: those of the skin under it, evened out over the surface so that it stretches instead of
 -- folding
 local skin = {}
 
--- the different places of vertices to a tenth of a micrometer: the place of each vertex, and {x, y, z} of each place
+-- the place of each vertex, counted from 1, how many there are, and three numbers for each of them. The same place is a tenth of
+-- a micrometer
 local function get_places(mesh, count)
-	local place_of, points, point_count = {}, {}, 0
-	local size = 2 ^ math.ceil(math.log(count * 2 + 2) / math.log(2))
-	-- where to find a place by its numbers, or at the next free one after that
-	local slots, rounded = ffi.new("int32_t[?]", size), ffi.new("int32_t[?]", (count + 1) * 3)
+	local positions = ffi.new("double[?]", count * 3)
 
 	for i = 0, count - 1 do
-		local x, y, z = mesh:GetPosition(i)
-		local a, b, c = math.floor(x * 1e7 + 0.5), math.floor(y * 1e7 + 0.5), math.floor(z * 1e7 + 0.5)
-		local slot = (a * 7919 + b * 104729 + c * 1299709) % size
-		local found = slots[slot]
-
-		while
-			found ~= 0 and
-			(
-				rounded[found * 3] ~= a or
-				rounded[found * 3 + 1] ~= b or
-				rounded[found * 3 + 2] ~= c
-			)
-		do
-			slot = (slot + 1) % size
-			found = slots[slot]
-		end
-
-		if found == 0 then
-			point_count = point_count + 1
-			found = point_count
-			slots[slot] = found
-			rounded[found * 3], rounded[found * 3 + 1], rounded[found * 3 + 2] = a, b, c
-			points[found] = {x, y, z}
-		end
-
-		place_of[i] = found
+		positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2] = mesh:GetPosition(i)
 	end
 
-	return place_of, points
+	local same = weld(positions, count, 1e-7)
+	local place_of, points, point_count = ffi.new("int32_t[?]", count), ffi.new("double[?]", (count + 1) * 3), 0
+
+	for i = 0, count - 1 do
+		if same[i] == i then
+			point_count = point_count + 1
+			local from, to = i * 3, point_count * 3
+			points[to], points[to + 1], points[to + 2] = positions[from], positions[from + 1], positions[from + 2]
+			place_of[i] = point_count
+		else
+			place_of[i] = place_of[same[i]]
+		end
+	end
+
+	return place_of, point_count, points
+end
+
+-- the places that share a triangle with each, in order: those of one are in the list from starts[place] up to starts[place + 1]
+local function get_neighbours(mesh, place_of, point_count)
+	local indices, index_count = mesh.indices, mesh.index_count
+	local starts = ffi.new("int32_t[?]", point_count + 2)
+
+	for i = 0, index_count - 1 do
+		local p = place_of[indices[i]]
+		starts[p + 1] = starts[p + 1] + 2
+	end
+
+	for p = 1, point_count + 1 do
+		starts[p] = starts[p] + starts[p - 1]
+	end
+
+	local list, ends = ffi.new("int32_t[?]", index_count * 2), ffi.new("int32_t[?]", point_count + 2)
+	ffi.copy(ends, starts, (point_count + 2) * 4)
+
+	-- where it goes in order, unless it is there already
+	local function connect(p, other)
+		local first, at = starts[p], ends[p]
+
+		while at > first and list[at - 1] > other do
+			at = at - 1
+		end
+
+		if at > first and list[at - 1] == other then return end
+
+		for i = ends[p], at + 1, -1 do
+			list[i] = list[i - 1]
+		end
+
+		list[at] = other
+		ends[p] = ends[p] + 1
+	end
+
+	for i = 0, index_count - 1, 3 do
+		local a, b, c = place_of[indices[i]], place_of[indices[i + 1]], place_of[indices[i + 2]]
+		connect(a, b)
+		connect(b, a)
+		connect(b, c)
+		connect(c, b)
+		connect(c, a)
+		connect(a, c)
+	end
+
+	return starts, ends, list
 end
 
 -- weights for the vertices of a mesh builder, which it also makes as small as the characters are. follow(place, add, x, y, z)
@@ -58,8 +94,8 @@ function skin.Bind(mesh, smoothing, follow, extra, body)
 
 	local count = mesh:GetVertexCount()
 	-- vertices at one place are one, whatever their uv
-	local place_of, points = get_places(mesh, count)
-	local weights = ffi.new("float[?]", (#points + 1) * bones)
+	local place_of, point_count, points = get_places(mesh, count)
+	local weights = ffi.new("float[?]", (point_count + 1) * bones)
 	local row
 
 	local function add(name, weight)
@@ -67,13 +103,14 @@ function skin.Bind(mesh, smoothing, follow, extra, body)
 		weights[o] = weights[o] + weight
 	end
 
-	for p, point in ipairs(points) do
+	for p = 1, point_count do
 		row = p * bones
+		local x, y, z = points[p * 3], points[p * 3 + 1], points[p * 3 + 2]
 
 		if follow then
-			follow(body.AddWeights, add, point[1], point[2], point[3])
+			follow(body.AddWeights, add, x, y, z)
 		else
-			body.AddWeights(add, point[1], point[2], point[3])
+			body.AddWeights(add, x, y, z)
 		end
 	end
 
@@ -81,7 +118,7 @@ function skin.Bind(mesh, smoothing, follow, extra, body)
 	local used = {}
 
 	for bone = 0, bones - 1 do
-		for p = 1, #points do
+		for p = 1, point_count do
 			if weights[p * bones + bone] ~= 0 then
 				used[#used + 1] = bone
 
@@ -91,10 +128,10 @@ function skin.Bind(mesh, smoothing, follow, extra, body)
 	end
 
 	do
-		local few = ffi.new("float[?]", (#points + 1) * #used)
+		local few = ffi.new("float[?]", (point_count + 1) * #used)
 
 		for column, bone in ipairs(used) do
-			for p = 1, #points do
+			for p = 1, point_count do
 				few[p * #used + column - 1] = weights[p * bones + bone]
 			end
 		end
@@ -102,42 +139,20 @@ function skin.Bind(mesh, smoothing, follow, extra, body)
 		weights, bones = few, #used
 	end
 
-	local neighbours = {}
-
-	for p = 1, #points do
-		neighbours[p] = {}
-	end
-
-	for i = 0, mesh.index_count - 1, 3 do
-		local a, b, c = place_of[mesh.indices[i]], place_of[mesh.indices[i + 1]], place_of[mesh.indices[i + 2]]
-		neighbours[a][b], neighbours[b][a] = true, true
-		neighbours[b][c], neighbours[c][b] = true, true
-		neighbours[c][a], neighbours[a][c] = true, true
-	end
-
-	for p = 1, #points do
-		local list = {}
-
-		for other in pairs(neighbours[p]) do
-			list[#list + 1] = other
-		end
-
-		table.sort(list)
-		neighbours[p] = list
-	end
+	local starts, ends, neighbours = get_neighbours(mesh, place_of, point_count)
 
 	for _ = 1, smoothing do
-		local out = ffi.new("float[?]", (#points + 1) * bones)
+		local out = ffi.new("float[?]", (point_count + 1) * bones)
 
-		for p = 1, #points do
-			local list = neighbours[p]
-			local share = 0.5 / max(#list, 1)
+		for p = 1, point_count do
+			local from, to = starts[p], ends[p] - 1
+			local share = 0.5 / max(to - from + 1, 1)
 
 			for bone = 0, bones - 1 do
 				local sum = 0
 
-				for i = 1, #list do
-					sum = sum + weights[list[i] * bones + bone]
+				for i = from, to do
+					sum = sum + weights[neighbours[i] * bones + bone]
 				end
 
 				out[p * bones + bone] = weights[p * bones + bone] * 0.5 + sum * share

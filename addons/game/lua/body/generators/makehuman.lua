@@ -89,6 +89,12 @@ body.AddGenerator(
 		fallback = "placeholder",
 		build = function(config)
 			local parts, extra = build(config)
+
+			-- the id is only for the preview, a model with it could not be cached
+			for i, part in ipairs(parts) do
+				parts[i] = {mesh = part.mesh, material = part.material}
+			end
+
 			parts.skeleton = body_skeleton.New(config.body, extra)
 			return parts
 		end,

@@ -48,17 +48,22 @@ local libraries = {}
 local building = {}
 local cache_files = setmetatable({}, {__mode = "k"})
 
+-- returns false and why if it cannot be
 local function write_model(namespace, path, parts, extra)
 	local meshes = {}
 
 	for i, part in ipairs(parts) do
 		for key in pairs(part) do
-			if not PART_KEYS[key] then return false end
+			if not PART_KEYS[key] then
+				return false, "a part has " .. tostring(key)
+			end
 		end
 
 		local polygon, material = part.mesh, part.material
 
-		if not model_file.GetGeometry(polygon) then return false end
+		if not model_file.GetGeometry(polygon) then
+			return false, "a mesh has no geometry left"
+		end
 
 		local name = material:GetName()
 
@@ -67,7 +72,7 @@ local function write_model(namespace, path, parts, extra)
 		elseif name:sub(1, #namespace + 1) == namespace .. "/" then
 			meshes[i] = {polygon = polygon, material = name:sub(#namespace + 2)}
 		else
-			return false
+			return false, "a material is not one of the library: " .. tostring(name)
 		end
 	end
 
@@ -143,10 +148,7 @@ function library.New(namespace)
 
 		-- files that may have to be downloaded, the generator named fallback is used without them
 		if generator.assets then
-			assert(
-				generator.fallback,
-				name .. " needs a fallback for when its assets are missing"
-			)
+			assert(generator.fallback, name .. " needs a fallback for when its assets are missing")
 
 			for _, path in ipairs(generator.assets) do
 				generator.sources[#generator.sources + 1] = path
@@ -414,12 +416,9 @@ function library.New(namespace)
 		local resolved, generator = self.Resolve(name, config)
 		local is_missing = get_missing_assets(name)[1] ~= nil
 
-		if is_missing then
-			return self.Build(generator.fallback)
-		end
+		if is_missing then return self.Build(generator.fallback) end
 
 		local key = table.serialize_sorted(resolved)
-
 		local memory_key = name .. "\n" .. key
 		local id = namespace .. ":" .. name
 		local version = self.GetVersion(name)
@@ -448,12 +447,16 @@ function library.New(namespace)
 
 			parts = result
 			assert(parts[1], name .. " made nothing")
-			write_model(
+			local is_written, reason = write_model(
 				namespace,
 				path,
 				parts,
 				{key = key, versions = used, anchors = parts.anchors, cloth = parts.cloth}
 			)
+
+			if not is_written then
+				logf("[procedural] %s is not cached and will be made again: %s\n", id, reason)
+			end
 		end
 
 		self.cache[memory_key] = parts

@@ -492,6 +492,7 @@ local function get_weave(weave, shell, body)
 end
 
 local FOLLOW = {padding = 0, hang = {}, head = {}}
+local THIGHS = {L_Thigh = "L", R_Thigh = "R"}
 
 -- which bones it goes with, if not those of the skin there. padding: the shoulders go with the chest this much further
 -- out than the skin under them. hang: below the hips it hangs instead of being stretched over the legs. head: between
@@ -503,30 +504,30 @@ local function get_follow(data)
 
 	if padding == 0 and not hang and not low then return end
 
+	-- those of the place it is at, as this is made once and not for every place
+	local add_bone, rest, front = nil, 1, 0
+
+	local function add_skin(name, weight)
+		weight = weight * rest
+		local leg = hang and THIGHS[name]
+
+		if leg then
+			add_bone("Skirt_Front_" .. leg, weight * front)
+			add_bone("Skirt_Back_" .. leg, weight * (1 - front))
+		else
+			add_bone(name, weight)
+		end
+	end
+
 	return function(place, add, x, y, z)
 		local side = abs(z)
 		side = side - padding * smoothstep(1.46, 1.53, y) * smoothstep(0.1, 0.15, side)
-		local front = smoothstep(-0.05, 0.05, x)
 		local head = low and smoothstep(low, high, y + (x + 0.056) * 0.4) or 0
 
 		if head > 0 then add("Head1", head) end
 
-		place(
-			function(name, weight)
-				weight = weight * (1 - head)
-				local leg = hang and name:match("^(%a)_Thigh$")
-
-				if leg then
-					add("Skirt_Front_" .. leg, weight * front)
-					add("Skirt_Back_" .. leg, weight * (1 - front))
-				else
-					add(name, weight)
-				end
-			end,
-			x,
-			y,
-			z < 0 and -side or side
-		)
+		add_bone, rest, front = add, 1 - head, smoothstep(-0.05, 0.05, x)
+		place(add_skin, x, y, z < 0 and -side or side)
 	end
 end
 

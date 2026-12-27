@@ -12,59 +12,81 @@ local BAND = 1.5
 -- the grids are kept, by where they start when they are put after each other
 local grids, order, total = {}, {}, 0
 
--- the squared distance of a place from a triangle, by the first number of its corners
-local function to_triangle(p, a, b, c, x, y, z)
-	local ax, ay, az = p[a], p[a + 1], p[a + 2]
-	local ux, uy, uz = p[b] - ax, p[b + 1] - ay, p[b + 2] - az
-	local vx, vy, vz = p[c] - ax, p[c + 1] - ay, p[c + 2] - az
+-- the squared distance of a place from a triangle: o is where its nine numbers start. What it is inside of the triangle and
+-- what it is at the closest of its edges are both worked out and one is taken without a branch, as the loops around it do not
+-- compile with one ("register coalescing too complex")
+local function to_triangle(corners, o, x, y, z)
+	local ax, ay, az = corners[o], corners[o + 1], corners[o + 2]
+	local ux, uy, uz = corners[o + 3] - ax, corners[o + 4] - ay, corners[o + 5] - az
+	local vx, vy, vz = corners[o + 6] - ax, corners[o + 7] - ay, corners[o + 8] - az
 	local wx, wy, wz = x - ax, y - ay, z - az
-	local uu, uv, vv = ux * ux + uy * uy + uz * uz, ux * vx + uy * vy + uz * vz, vx * vx + vy * vy + vz * vz
+	local uu, uv, vv = ux * ux + uy * uy + uz * uz,
+	ux * vx + uy * vy + uz * vz,
+	vx * vx + vy * vy + vz * vz
 	local wu, wv = wx * ux + wy * uy + wz * uz, wx * vx + wy * vy + wz * vz
 	local det = uu * vv - uv * uv
 	local s, t = wu * vv - wv * uv, wv * uu - wu * uv
-
-	if det > 1e-20 and s >= 0 and t >= 0 and s + t <= det then
-		s, t = s / det, t / det
-	else
-		-- the closest of its edges
-		local s1 = max(min(wu / max(uu, 1e-20), 1), 0)
-		local t2 = max(min(wv / max(vv, 1e-20), 1), 0)
-		local t3 = max(min((wv - wu + uu - uv) / max(uu - 2 * uv + vv, 1e-20), 1), 0)
-		local d1 = (wx - ux * s1) ^ 2 + (wy - uy * s1) ^ 2 + (wz - uz * s1) ^ 2
-		local d2 = (wx - vx * t2) ^ 2 + (wy - vy * t2) ^ 2 + (wz - vz * t2) ^ 2
-		local s3 = 1 - t3
-		local d3 = (wx - ux * s3 - vx * t3) ^ 2 + (wy - uy * s3 - vy * t3) ^ 2 + (wz - uz * s3 - vz * t3) ^ 2
-		return min(d1, d2, d3)
-	end
-
+	-- 1 if it is next to it or there is no inside, otherwise 0
+	local outside = min(max(-s, -t, s + t - det, 1e-20 - det, 0) * 1e300 * 1e300, 1)
+	local s1 = max(min(wu / max(uu, 1e-20), 1), 0)
+	local t2 = max(min(wv / max(vv, 1e-20), 1), 0)
+	local t3 = max(min((wv - wu + uu - uv) / max(uu - 2 * uv + vv, 1e-20), 1), 0)
+	local s3 = 1 - t3
+	local d1 = (wx - ux * s1) ^ 2 + (wy - uy * s1) ^ 2 + (wz - uz * s1) ^ 2
+	local d2 = (wx - vx * t2) ^ 2 + (wy - vy * t2) ^ 2 + (wz - vz * t2) ^ 2
+	local d3 = (
+			wx - ux * s3 - vx * t3
+		) ^ 2 + (
+			wy - uy * s3 - vy * t3
+		) ^ 2 + (
+			wz - uz * s3 - vz * t3
+		) ^ 2
+	det = max(det, 1e-20)
+	s, t = s / det, t / det
 	wx, wy, wz = wx - ux * s - vx * t, wy - uy * s - vy * t, wz - uz * s - vz * t
-	return wx * wx + wy * wy + wz * wz
+	return (wx * wx + wy * wy + wz * wz) * (1 - outside) + min(d1, d2, d3) * outside
 end
 
+-- squared, with one more cell around the grid on all sides
 local function get_distances(p, triangles, count, low, cell, nx, ny, nz)
-	local size = nx * ny * nz
+	local row, slice = nx + 2, (nx + 2) * (ny + 2)
+	local size = slice * (nz + 2)
+	-- of each cell, and which triangle that is to
 	local squared, nearest = ffi.new("float[?]", size), ffi.new("int32_t[?]", size)
+	local corners = ffi.new("double[?]", count * 9)
 
 	for i = 0, size - 1 do
 		squared[i], nearest[i] = 1e9, -1
 	end
 
+	for i = 0, count * 3 - 1 do
+		local from = triangles[i] * 3
+		corners[i * 3], corners[i * 3 + 1], corners[i * 3 + 2] = p[from], p[from + 1], p[from + 2]
+	end
+
 	local x0, y0, z0 = low[1], low[2], low[3]
 
-	for i = 0, count * 3 - 1, 3 do
-		local a, b, c = triangles[i] * 3, triangles[i + 1] * 3, triangles[i + 2] * 3
-		local from_x = max(ceil((min(p[a], p[b], p[c]) - x0) / cell - BAND), 0)
-		local from_y = max(ceil((min(p[a + 1], p[b + 1], p[c + 1]) - y0) / cell - BAND), 0)
-		local from_z = max(ceil((min(p[a + 2], p[b + 2], p[c + 2]) - z0) / cell - BAND), 0)
-		local to_x = min(floor((max(p[a], p[b], p[c]) - x0) / cell + BAND), nx - 1)
-		local to_y = min(floor((max(p[a + 1], p[b + 1], p[c + 1]) - y0) / cell + BAND), ny - 1)
-		local to_z = min(floor((max(p[a + 2], p[b + 2], p[c + 2]) - z0) / cell + BAND), nz - 1)
+	for i = 0, count - 1 do
+		local a = i * 9
+		local b, c = a + 3, a + 6
+		local from_x = max(ceil((min(corners[a], corners[b], corners[c]) - x0) / cell - BAND), 0)
+		local from_y = max(ceil((min(corners[a + 1], corners[b + 1], corners[c + 1]) - y0) / cell - BAND), 0)
+		local from_z = max(ceil((min(corners[a + 2], corners[b + 2], corners[c + 2]) - z0) / cell - BAND), 0)
+		local to_x = min(floor((max(corners[a], corners[b], corners[c]) - x0) / cell + BAND), nx - 1)
+		local to_y = min(
+			floor((max(corners[a + 1], corners[b + 1], corners[c + 1]) - y0) / cell + BAND),
+			ny - 1
+		)
+		local to_z = min(
+			floor((max(corners[a + 2], corners[b + 2], corners[c + 2]) - z0) / cell + BAND),
+			nz - 1
+		)
 
 		for iz = from_z, to_z do
 			for iy = from_y, to_y do
 				for ix = from_x, to_x do
-					local o = (iz * ny + iy) * nx + ix
-					local d = to_triangle(p, a, b, c, x0 + ix * cell, y0 + iy * cell, z0 + iz * cell)
+					local o = (iz + 1) * slice + (iy + 1) * row + ix + 1
+					local d = to_triangle(corners, a, x0 + ix * cell, y0 + iy * cell, z0 + iz * cell)
 
 					if d < squared[o] then squared[o], nearest[o] = d, i end
 				end
@@ -80,40 +102,34 @@ local function get_distances(p, triangles, count, low, cell, nx, ny, nz)
 
 		for iz = dz == 1 and 0 or nz - 1, dz == 1 and nz - 1 or 0, dz do
 			for iy = dy == 1 and 0 or ny - 1, dy == 1 and ny - 1 or 0, dy do
-				local x_from, x_to = dx == 1 and 0 or nx - 1, dx == 1 and nx - 1 or 0
+				local start = (iz + 1) * slice + (iy + 1) * row + 1
+				local y, z = y0 + iy * cell, z0 + iz * cell
 
-				for ix = x_from, x_to, dx do
-					local o = (iz * ny + iy) * nx + ix
-					local own = nearest[o]
-					local x, y, z = x0 + ix * cell, y0 + iy * cell, z0 + iz * cell
+				for ix = dx == 1 and 0 or nx - 1, dx == 1 and nx - 1 or 0, dx do
+					local o = start + ix
+					local x = x0 + ix * cell
+					local other = nearest[o - dx]
 
-					for axis = 1, 3 do
-						local other = -1
+					if other >= 0 and other ~= nearest[o] then
+						local d = to_triangle(corners, other * 9, x, y, z)
 
-						if axis == 1 then
-							if ix ~= x_from then other = nearest[o - dx] end
-						elseif axis == 2 then
-							if iy - dy >= 0 and iy - dy < ny then other = nearest[o - dy * nx] end
-						elseif iz - dz >= 0 and iz - dz < nz then
-							other = nearest[o - dz * nx * ny]
-						end
+						if d < squared[o] then squared[o], nearest[o] = d, other end
+					end
 
-						if other >= 0 and other ~= own then
-							local d = to_triangle(
-								p,
-								triangles[other] * 3,
-								triangles[other + 1] * 3,
-								triangles[other + 2] * 3,
-								x,
-								y,
-								z
-							)
+					other = nearest[o - dy * row]
 
-							if d < squared[o] then
-								squared[o], nearest[o] = d, other
-								own = other
-							end
-						end
+					if other >= 0 and other ~= nearest[o] then
+						local d = to_triangle(corners, other * 9, x, y, z)
+
+						if d < squared[o] then squared[o], nearest[o] = d, other end
+					end
+
+					other = nearest[o - dz * slice]
+
+					if other >= 0 and other ~= nearest[o] then
+						local d = to_triangle(corners, other * 9, x, y, z)
+
+						if d < squared[o] then squared[o], nearest[o] = d, other end
 					end
 				end
 			end
@@ -137,7 +153,17 @@ local function side_of(p, a, b, y, z)
 			)
 	end
 
-	return -((p[a + 1] - p[b + 1]) * (z - p[b + 2]) - (p[a + 2] - p[b + 2]) * (y - p[b + 1]))
+	return -(
+		(
+			p[a + 1] - p[b + 1]
+		) * (
+			z - p[b + 2]
+		) - (
+			p[a + 2] - p[b + 2]
+		) * (
+			y - p[b + 1]
+		)
+	)
 end
 
 -- how often the mesh goes around each place, from what is crossed on the way there along x
@@ -235,9 +261,15 @@ function distance_grid.New(options)
 	local size = nx * ny * nz
 	local data = ffi.new("float[?]", size + HEADER, low[1], low[2], low[3], cell, nx, ny, nz)
 
-	for i = 0, size - 1 do
-		local d = sqrt(squared[i])
-		data[i + HEADER] = windings[i] ~= 0 and -d or d
+	for iz = 0, nz - 1 do
+		for iy = 0, ny - 1 do
+			local from, to = ((iz + 1) * (ny + 2) + iy + 1) * (nx + 2) + 1, (iz * ny + iy) * nx
+
+			for ix = 0, nx - 1 do
+				local d = sqrt(squared[from + ix])
+				data[to + ix + HEADER] = windings[to + ix] ~= 0 and -d or d
+			end
+		end
 	end
 
 	local start = total

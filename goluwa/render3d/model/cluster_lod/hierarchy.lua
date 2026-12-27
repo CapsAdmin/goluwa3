@@ -176,56 +176,57 @@ local function make_clusters(mesh, tris, n, level, out, isl)
 	return made
 end
 
+-- 0 if x is 0 or less and 1 if it is more, without a branch
+local function above(x)
+	return min(max(x, 0) * 1e300 * 1e300, 1)
+end
+
+-- the squared distance of p from a triangle and the closest place on it. All that it can be closest to is worked out, and the
+-- first that it is gets a share of 1 and the others of 0, as the loops around it do not compile with branches
+-- ("register coalescing too complex")
 local function point_tri_dist2(px, py, pz, ax, ay, az, bx, by, bz, cx, cy, cz)
 	local abx, aby, abz = bx - ax, by - ay, bz - az
 	local acx, acy, acz = cx - ax, cy - ay, cz - az
 	local apx, apy, apz = px - ax, py - ay, pz - az
 	local d1, d2 = abx * apx + aby * apy + abz * apz, acx * apx + acy * apy + acz * apz
-	local qx, qy, qz
-
-	if d1 <= 0 and d2 <= 0 then
-		qx, qy, qz = ax, ay, az
-	else
-		local bpx, bpy, bpz = px - bx, py - by, pz - bz
-		local d3, d4 = abx * bpx + aby * bpy + abz * bpz, acx * bpx + acy * bpy + acz * bpz
-
-		if d3 >= 0 and d4 <= d3 then
-			qx, qy, qz = bx, by, bz
-		else
-			local vc = d1 * d4 - d3 * d2
-
-			if vc <= 0 and d1 >= 0 and d3 <= 0 then
-				local v = d1 / (d1 - d3)
-				qx, qy, qz = ax + v * abx, ay + v * aby, az + v * abz
-			else
-				local cpx, cpy, cpz = px - cx, py - cy, pz - cz
-				local d5, d6 = abx * cpx + aby * cpy + abz * cpz, acx * cpx + acy * cpy + acz * cpz
-
-				if d6 >= 0 and d5 <= d6 then
-					qx, qy, qz = cx, cy, cz
-				else
-					local vb = d5 * d2 - d1 * d6
-
-					if vb <= 0 and d2 >= 0 and d6 <= 0 then
-						local w = d2 / (d2 - d6)
-						qx, qy, qz = ax + w * acx, ay + w * acy, az + w * acz
-					else
-						local va = d3 * d6 - d5 * d4
-
-						if va <= 0 and (d4 - d3) >= 0 and (d5 - d6) >= 0 then
-							local w = (d4 - d3) / ((d4 - d3) + (d5 - d6))
-							qx, qy, qz = bx + w * (cx - bx), by + w * (cy - by), bz + w * (cz - bz)
-						else
-							local denom = 1 / (va + vb + vc)
-							local v, w = vb * denom, vc * denom
-							qx, qy, qz = ax + abx * v + acx * w, ay + aby * v + acy * w, az + abz * v + acz * w
-						end
-					end
-				end
-			end
-		end
-	end
-
+	local bpx, bpy, bpz = px - bx, py - by, pz - bz
+	local d3, d4 = abx * bpx + aby * bpy + abz * bpz, acx * bpx + acy * bpy + acz * bpz
+	local cpx, cpy, cpz = px - cx, py - cy, pz - cz
+	local d5, d6 = abx * cpx + aby * cpy + abz * cpz, acx * cpx + acy * cpy + acz * cpz
+	local va, vb, vc = d3 * d6 - d5 * d4, d5 * d2 - d1 * d6, d1 * d4 - d3 * d2
+	-- the corners a and b, the edge ab, the corner c, the edges ac and bc, and what is left is inside
+	local left = above(max(d1, d2))
+	local is_a = 1 - left
+	local other = above(max(-d3, d4 - d3))
+	local is_b = left * (1 - other)
+	left = left * other
+	other = above(max(vc, -d1, d3))
+	local is_ab = left * (1 - other)
+	left = left * other
+	other = above(max(-d6, d5 - d6))
+	local is_c = left * (1 - other)
+	left = left * other
+	other = above(max(vb, -d2, d6))
+	local is_ac = left * (1 - other)
+	left = left * other
+	other = above(max(va, d3 - d4, d6 - d5))
+	local is_bc = left * (1 - other)
+	left = left * other
+	-- how far along the edges, where a length of 0 is taken for 1
+	local length = d1 - d3
+	local v = d1 / (length + (1 - above(abs(length)))) * is_ab
+	length = d2 - d6
+	local w = d2 / (length + (1 - above(abs(length)))) * is_ac
+	length = (d4 - d3) + (d5 - d6)
+	local u = (d4 - d3) / (length + (1 - above(abs(length)))) * is_bc
+	length = va + vb + vc
+	local denom = 1 / (length + (1 - above(abs(length)))) * left
+	v, w = v + vb * denom, w + vc * denom
+	local from_b = is_b + is_bc
+	local from_a = 1 - from_b - is_c
+	local qx = ax * from_a + bx * from_b + cx * is_c + abx * v + acx * w + (cx - bx) * u
+	local qy = ay * from_a + by * from_b + cy * is_c + aby * v + acy * w + (cy - by) * u
+	local qz = az * from_a + bz * from_b + cz * is_c + abz * v + acz * w + (cz - bz) * u
 	local dx, dy, dz = px - qx, py - qy, pz - qz
 	return dx * dx + dy * dy + dz * dz, qx, qy, qz
 end
@@ -1653,23 +1654,16 @@ local function compute_clearance(mesh)
 									local e2x, e2y, e2z = mx[c] - mx[a], my[c] - my[a], mz[c] - mz[a]
 									local px, py, pz = dy * e2z - dz * e2y, dz * e2x - dx * e2z, dx * e2y - dy * e2x
 									local det = e1x * px + e1y * py + e1z * pz
-
-									if abs(det) > 1e-20 then
-										local inv = 1 / det
-										local qx, qy, qz = ox - mx[a], oy - my[a], oz - mz[a]
-										local u = (qx * px + qy * py + qz * pz) * inv
-
-										if u >= 0 and u <= 1 then
-											local rx, ry, rz = qy * e1z - qz * e1y, qz * e1x - qx * e1z, qx * e1y - qy * e1x
-											local w = (dx * rx + dy * ry + dz * rz) * inv
-
-											if w >= 0 and u + w <= 1 then
-												local dist = (e2x * rx + e2y * ry + e2z * rz) * inv
-
-												if dist > 0 and dist < best then best = dist end
-											end
-										end
-									end
+									-- without a branch, see point_tri_dist2: 1 if it goes past it and 0 if it hits
+									local is_flat = 1 - above(abs(det) - 1e-20)
+									local inv = 1 / (det * (1 - is_flat) + is_flat)
+									local qx, qy, qz = ox - mx[a], oy - my[a], oz - mz[a]
+									local u = (qx * px + qy * py + qz * pz) * inv
+									local rx, ry, rz = qy * e1z - qz * e1y, qz * e1x - qx * e1z, qx * e1y - qy * e1x
+									local w = (dx * rx + dy * ry + dz * rz) * inv
+									local dist = (e2x * rx + e2y * ry + e2z * rz) * inv
+									local is_past = above(max(is_flat, -u, u - 1, -w, u + w - 1, 1e-300 - dist))
+									best = min(best, dist * (1 - is_past) + reach * is_past)
 								end
 							end
 						end

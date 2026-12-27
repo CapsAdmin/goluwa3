@@ -25,8 +25,8 @@ local function add(name)
 				local outfit = dressing.Resolve(files.Outfits:Read(name))
 				local parts, extra = dressing.Build(outfit.build, outfit, {})
 
-				for _, part in ipairs(parts) do
-					part.material = body.GetMaterial(part.material)
+				for i, part in ipairs(parts) do
+					parts[i] = {mesh = part.mesh, material = body.GetMaterial(part.material)}
 				end
 
 				parts.skeleton = body_skeleton.New(outfit.build.body, extra)
