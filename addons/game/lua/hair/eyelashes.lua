@@ -6,12 +6,13 @@ local sqrt, min, max = math.sqrt, math.min, math.max
 local eyelashes = {}
 -- `length`s are shares of the width of the eye. `out`, `up` (away from the opening) and `sweep` (to the outer
 -- corner) are where a lash goes, `curl` how much of `up` comes only toward its tip, `from` and `to` where on the
--- lid the lashes grow, from the inner corner to the outer. `droop` is how many times further than the lid they turn as
+-- lid the lashes grow, from the inner corner to the outer, `rim` how far across its thickness. `droop` is how many times further than the lid they turn as
 -- it closes
 eyelashes.Styles = {
 	natural = {
 		material = "eyelashes",
 		upper = {
+			rim = 0.75,
 			length = 0.33,
 			droop = 2,
 			inner = 0.5,
@@ -23,6 +24,7 @@ eyelashes.Styles = {
 			to = 0.99,
 		},
 		lower = {
+			rim = 0.4,
 			length = 0.165,
 			droop = 1,
 			inner = 0.45,
@@ -38,6 +40,7 @@ eyelashes.Styles = {
 	short = {
 		material = "eyelashes_short",
 		upper = {
+			rim = 0.75,
 			length = 0.19,
 			droop = 2,
 			inner = 0.6,
@@ -49,6 +52,7 @@ eyelashes.Styles = {
 			to = 0.97,
 		},
 		lower = {
+			rim = 0.4,
 			length = 0.1,
 			droop = 1,
 			inner = 0.6,
@@ -244,8 +248,16 @@ function eyelashes.Build(visual, skeleton, style)
 		end
 
 		for layer = 1, #LAYERS do
-			add_lid(face.GetLips(paths[1].path), eye, side, up, style.upper, 0, layer)
-			add_lid(face.GetLips(paths[2].path), eye, side, {0, -1, 0}, style.lower, 1, layer)
+			add_lid(face.GetLips(paths[1].path, style.upper.rim), eye, side, up, style.upper, 0, layer)
+			add_lid(
+				face.GetLips(paths[2].path, style.lower.rim),
+				eye,
+				side,
+				{0, -1, 0},
+				style.lower,
+				1,
+				layer
+			)
 		end
 	end
 

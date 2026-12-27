@@ -155,13 +155,23 @@ local function get_lip(place)
 	return best
 end
 
-function face.GetLips(path)
+-- the edge of a lid that is seen, along a path of the hole. `share` is how far across the thickness of the lid it is, 1
+-- when left out
+function face.GetLips(path, share)
 	local lips = {}
+	share = share or 1
 
 	for _, place in ipairs(path) do
 		local lip = get_lip(place)
 
-		if lip ~= lips[#lips] then lips[#lips + 1] = lip end
+		if share < 1 then
+			lips[#lips + 1] = {
+				position = add(place.position, add(lip.position, place.position, -1), share),
+				vertices = lip.vertices,
+			}
+		elseif lip ~= lips[#lips] then
+			lips[#lips + 1] = lip
+		end
 	end
 
 	return lips
