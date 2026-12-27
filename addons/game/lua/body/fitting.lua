@@ -19,8 +19,9 @@ local BEND_REACH, LOOSE_BEND_REACH = 0.009, 0.8
 local BEND_ROUNDS = 6
 -- over how much of the cloth the weights are evened out to see where it is pressed together
 local SLOPE_REACH = 0.015
--- how close cloth may come to the skin where it was not closer already
-local GAP = 0.004
+-- how close cloth may come to the skin where it was not closer already. Enough for a jacket not to sink into a sweater on a
+-- build that is a lot larger than what they were made on
+local GAP = 0.014
 -- what lies along the skin gets this even if it was closer, or inside, as a tight sweater is and a collar
 -- that the neck of the body it was made for is cut off under
 local INSIDE, TIGHT_GAP = -0.04, 0.003
