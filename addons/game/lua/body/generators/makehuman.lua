@@ -10,12 +10,21 @@ local CUFF, COLLAR, SOCK = 0.09, -0.035, 0.14
 local NONE = "none"
 local defaults = {body = "male", muscle = 0.65, weight = 0.5, outfit = NONE}
 local ranges = {muscle = {0, 1}, weight = {0, 1}}
+-- the settings as they are listed, by the part of the body they start with
+local order = {"body", "outfit", "muscle", "weight"}
+
+local function add_slider(key)
+	defaults[key], ranges[key] = 0, {-1, 1}
+	order[#order + 1] = key
+end
 
 for _, region in ipairs(makehuman.Regions) do
-	for _, what in ipairs{"_muscle", "_weight"} do
-		defaults[region .. what] = 0
-		ranges[region .. what] = {-1, 1}
-	end
+	add_slider(region .. "_muscle")
+	add_slider(region .. "_weight")
+end
+
+for _, key in ipairs(makehuman.Sliders) do
+	add_slider(key)
 end
 
 local function get_is_suit(body)
@@ -36,7 +45,11 @@ local function build(config, finest)
 	local outfit = config.outfit ~= NONE and
 		dressing.Resolve(files.Outfits:Read(config.outfit)) or
 		nil
-	local parts, extra = dressing.Build(config, outfit, {is_suit = get_is_suit(config.body), has_head = true, finest = finest})
+	local parts, extra = dressing.Build(
+		config,
+		outfit,
+		{is_suit = get_is_suit(config.body), has_head = true, finest = finest}
+	)
 
 	for _, part in ipairs(parts) do
 		part.material = body.GetMaterial(part.material)
@@ -60,6 +73,7 @@ body.AddGenerator(
 		category = "characters",
 		defaults = defaults,
 		ranges = ranges,
+		order = order,
 		choices = {
 			body = function()
 				return shape.Bodies

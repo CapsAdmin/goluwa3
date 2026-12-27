@@ -7,6 +7,7 @@ local max, min, sqrt, exp, floor, abs = math.max, math.min, math.sqrt, math.exp,
 -- moves clothes from the body that they were made on (bodies.lua) to any build of it. Cloth remembers the vertices of the
 -- body near it, and goes where those go. All is in the meters of shape.lua
 local fitting = {}
+local atan2, TAU = math.atan2, math.pi * 2
 -- of how many vertices of the body a place on the cloth knows
 local NEAR = 16
 -- how far around it those count at least, and how much further for each meter it is away from the skin
@@ -25,14 +26,32 @@ local LID = -0.001
 -- how often the way the cloth moves is evened out over it, and how often it is pushed out of the skin, with a little of that
 -- after each. Otherwise it crumples where the skin under it goes different ways, as below the jaw
 local SHIFT_ROUNDS, PUSHES = 6, 4
--- on the other body it has more to go over, as a flat chest
+-- on the other body it has more to go over, as a flat chest, and so it has where it hangs this far out, as over a belly
+local FAR = 0.05
+local PUSH_ROUNDS = 1
+-- how often the way the cloth faces is evened out over it, to turn its normals by
+local NORMAL_ROUNDS = 8
 local OTHER_SHIFT_ROUNDS, OTHER_PUSHES, OTHER_PUSH_ROUNDS = 40, 8, 4
 local CELL = 0.05
 local HEAD = "Head1"
 local BODY_BONES = body_skeleton.Count
 -- cloth this far from the skin starts to and only follows the body evened out so often, so that it hangs over the hollows
 local LOOSE_FROM, LOOSE_TO, LOOSE_ROUNDS = 0.003, 0.01, 12
+-- what is pushed out hangs straight down from there and does not go back in under a belly: only so much for each meter further
+-- down. That is for cloth this far from the skin, down to where the trunk ends, but for what has bones of its own to hang by
+local HANG_SLOPE = 0.15
+local HANG_FROM, HANG_TO = 0.0075, 0.0115
+local HANG_BOTTOM, HANG_FULL = 0.8, 0.88
+-- it is found on a grid around the trunk: from which height to which, how high a row is, how many columns there are around the
+-- middle and how far a vertex reaches
+local HANG_LOW, HANG_HIGH, HANG_ROW, HANG_COLUMNS = 0.7, 1.38, 0.02, 48
+local HANG_MIDDLE, HANG_REACH = 0.02, 0.03
 local neighbours_of = setmetatable({}, {__mode = "k"})
+
+local function smoothstep(from, to, x)
+	local t = max(min((x - from) / (to - from), 1), 0)
+	return t * t * (3 - 2 * t)
+end
 
 -- the vertices of the faces of the body, and the neighbours of each
 local function get_neighbours(source)
@@ -296,7 +315,12 @@ function fitting.New(source, base)
 		for _, entry in ipairs(base.skins[i]) do
 			local name = names[entry[1]]
 
-			if name:find("Arm", nil, true) or name:find("Forearm", nil, true) or name:find("Hand", nil, true) or name:find("Finger", nil, true) then
+			if
+				name:find("Arm", nil, true) or
+				name:find("Forearm", nil, true) or
+				name:find("Hand", nil, true) or
+				name:find("Finger", nil, true)
+			then
 				arms[i] = arms[i] + entry[2]
 			end
 		end
@@ -554,6 +578,8 @@ function fitting.Attach(under, polygon)
 	-- how far it is from the skin, and how far it has to stay at least
 	local wanted = ffi.new("double[?]", count)
 	local gaps, first_at = ffi.new("double[?]", count), {}
+	-- how much it hangs, see get_hang
+	local hangs = ffi.new("double[?]", count)
 	local same = ffi.new("int32_t[?]", count)
 
 	for i = 0, count - 1 do
@@ -626,6 +652,21 @@ function fitting.Attach(under, polygon)
 			local normal = vertices[i].normal
 			local along = nx * normal[0] + ny * normal[1] + nz * normal[2]
 			gaps[i], wanted[i] = gap, min(gap, GAP)
+			local own_bones, arm = 0, 0
+
+			for bone, weight in pairs(own) do
+				if bone >= BODY_BONES then own_bones = own_bones + weight end
+			end
+
+			for k = 0, NEAR - 1 do
+				if near[i * NEAR + k] >= 0 then
+					arm = arm + under.arms[near[i * NEAR + k]] * shares[i * NEAR + k]
+				end
+			end
+
+			hangs[i] = smoothstep(HANG_FROM, HANG_TO, gap) * max(own_bones, smoothstep(HANG_BOTTOM, HANG_FULL, y)) * (
+					1 - arm
+				)
 
 			if along < ALONG_FROM then
 				if gap < LID then wanted[i] = -math.huge end
@@ -643,36 +684,10 @@ function fitting.Attach(under, polygon)
 		shares = shares,
 		gaps = gaps,
 		wanted = wanted,
+		hangs = hangs,
 		skin = get_skin(under, polygon, near, bends, same),
 		same = same,
 	}
-end
-
--- the normals of the triangles around each place
-local function get_cloth_normals(positions, indices, index_count, same, count)
-	local normals = ffi.new("double[?]", count * 3)
-
-	for i = 0, index_count - 1, 3 do
-		local a, b, c = same[indices[i]] * 3, same[indices[i + 1]] * 3, same[indices[i + 2]] * 3
-		local ux, uy, uz = positions[b] - positions[a],
-		positions[b + 1] - positions[a + 1],
-		positions[b + 2] - positions[a + 2]
-		local vx, vy, vz = positions[c] - positions[a],
-		positions[c + 1] - positions[a + 1],
-		positions[c + 2] - positions[a + 2]
-		local nx, ny, nz = uz * vy - uy * vz, ux * vz - uz * vx, uy * vx - ux * vy
-
-		for _, o in ipairs{a, b, c} do
-			normals[o], normals[o + 1], normals[o + 2] = normals[o] + nx, normals[o + 1] + ny, normals[o + 2] + nz
-		end
-	end
-
-	for o = 0, count * 3 - 1, 3 do
-		local length = max(sqrt(normals[o] ^ 2 + normals[o + 1] ^ 2 + normals[o + 2] ^ 2), 1e-12)
-		normals[o], normals[o + 1], normals[o + 2] = normals[o] / length, normals[o + 1] / length, normals[o + 2] / length
-	end
-
-	return normals
 end
 
 -- what turns a into b, applied to v: all are unit vectors
@@ -722,6 +737,161 @@ local function even_out_cloth(values, attached, rounds)
 	end
 end
 
+-- the normals of the triangles around each place, evened out, as some are too thin to have a good one
+local function get_cloth_normals(positions, attached)
+	local packed, same = attached.polygon.packed, attached.same
+	local count, indices, index_count = packed.vertex_count, packed.indices, packed.index_count
+	local normals = ffi.new("double[?]", count * 3)
+
+	for i = 0, index_count - 1, 3 do
+		local a, b, c = same[indices[i]] * 3, same[indices[i + 1]] * 3, same[indices[i + 2]] * 3
+		local ux, uy, uz = positions[b] - positions[a],
+		positions[b + 1] - positions[a + 1],
+		positions[b + 2] - positions[a + 2]
+		local vx, vy, vz = positions[c] - positions[a],
+		positions[c + 1] - positions[a + 1],
+		positions[c + 2] - positions[a + 2]
+		local nx, ny, nz = uz * vy - uy * vz, ux * vz - uz * vx, uy * vx - ux * vy
+
+		for _, o in ipairs{a, b, c} do
+			normals[o], normals[o + 1], normals[o + 2] = normals[o] + nx, normals[o + 1] + ny, normals[o + 2] + nz
+		end
+	end
+
+	even_out_cloth(normals, attached, NORMAL_ROUNDS)
+
+	for o = 0, count * 3 - 1, 3 do
+		local length = max(sqrt(normals[o] ^ 2 + normals[o + 1] ^ 2 + normals[o + 2] ^ 2), 1e-12)
+		normals[o], normals[o + 1], normals[o + 2] = normals[o] / length, normals[o + 1] / length, normals[o + 2] / length
+	end
+
+	return normals
+end
+
+local HANG_ROWS = floor((HANG_HIGH - HANG_LOW) / HANG_ROW) + 1
+
+-- how much further out than the skin under it cloth is that hangs, by its place on the body: shifts is how far each vertex
+-- of that has moved. Returns nil if nothing hangs, and the most of it
+local function get_hang(under, shifts)
+	local places, arms = under.places, under.arms
+	local cells = HANG_ROWS * HANG_COLUMNS
+	local sums, totals = ffi.new("double[?]", cells), ffi.new("double[?]", cells)
+
+	for _, i in ipairs(under.list) do
+		local o = i * 3
+		local x, y, z = places[o] - HANG_MIDDLE, places[o + 1], places[o + 2]
+
+		if arms[i] < 0.5 and y > HANG_LOW - HANG_REACH and y < HANG_HIGH + HANG_REACH then
+			local distance = max(sqrt(x * x + z * z), 0.03)
+			local out = (shifts[o] * x + shifts[o + 2] * z) / distance
+			local column = atan2(z, x) / TAU * HANG_COLUMNS
+			local width = TAU / HANG_COLUMNS * distance
+			local reach = floor(HANG_REACH * 2 / width) + 1
+
+			for row = max(floor((y - HANG_REACH * 2 - HANG_LOW) / HANG_ROW), 0), min(floor((y + HANG_REACH * 2 - HANG_LOW) / HANG_ROW) + 1, HANG_ROWS - 1) do
+				local dy = HANG_LOW + row * HANG_ROW - y
+
+				for c = floor(column) - reach, floor(column) + 1 + reach do
+					local along = (c - column) * width
+					local weight = exp(-(dy * dy + along * along) / (HANG_REACH * HANG_REACH)) * (1 - arms[i])
+					local cell = row * HANG_COLUMNS + c % HANG_COLUMNS
+					sums[cell], totals[cell] = sums[cell] + out * weight, totals[cell] + weight
+				end
+			end
+		end
+	end
+
+	local more, most = ffi.new("double[?]", cells), 0
+
+	for column = 0, HANG_COLUMNS - 1 do
+		local hang = -math.huge
+
+		for row = HANG_ROWS - 1, 0, -1 do
+			local cell = row * HANG_COLUMNS + column
+			hang = hang - HANG_SLOPE * HANG_ROW
+
+			if totals[cell] > 1e-6 then
+				local out = sums[cell] / totals[cell]
+				hang = max(hang, out)
+				more[cell] = hang - out
+			elseif row < HANG_ROWS - 1 then
+				-- between the legs
+				more[cell] = more[cell + HANG_COLUMNS]
+			end
+
+			most = max(most, more[cell])
+		end
+	end
+
+	if most < 0.001 then return nil, 0 end
+
+	-- evened out around the trunk
+	for _ = 1, 3 do
+		local out = ffi.new("double[?]", cells)
+
+		for row = 0, HANG_ROWS - 1 do
+			for column = 0, HANG_COLUMNS - 1 do
+				local o = row * HANG_COLUMNS
+				out[o + column] = more[o + column] * 0.5 + (
+						more[o + (
+							column + 1
+						) % HANG_COLUMNS] + more[o + (
+							column - 1
+						) % HANG_COLUMNS]
+					) * 0.25
+			end
+		end
+
+		more = out
+	end
+
+	-- how far out a place goes, and which way that is
+	return function(x, y, z)
+		x = x - HANG_MIDDLE
+		local row = max(min((y - HANG_LOW) / HANG_ROW, HANG_ROWS - 1.001), 0)
+		local column = atan2(z, x) / TAU * HANG_COLUMNS % HANG_COLUMNS
+		local r, c = floor(row), floor(column)
+		local tr, tc = row - r, column - c
+		local o, next = r * HANG_COLUMNS, (c + 1) % HANG_COLUMNS
+		c = c % HANG_COLUMNS
+		local low = more[o + c] + (more[o + next] - more[o + c]) * tc
+		o = o + HANG_COLUMNS
+		local high = more[o + c] + (more[o + next] - more[o + c]) * tc
+		local distance = max(sqrt(x * x + z * z), 1e-6)
+		return low + (high - low) * tr, x / distance, z / distance
+	end,
+	most
+end
+
+local moves = setmetatable({}, {__mode = "k"})
+
+-- the skin of a build and how far it is from that of the body the clothes were made on, once for all that is worn
+local function get_move(under, build)
+	local known = moves[build]
+
+	if known and known.under == under then return known end
+
+	local body = to_array(build.positions, under.count)
+	local moved = ffi.new("double[?]", under.count * 3)
+
+	for o = 0, under.count * 3 - 1 do
+		moved[o] = body[o] - under.places[o]
+	end
+
+	local evened = even_out(moved, under.count, under.list, under.neighbours, LOOSE_ROUNDS)
+	local hang, most = get_hang(under, evened)
+	moves[build] = {
+		under = under,
+		body = body,
+		normals = get_normals(under.source, body, under.count),
+		moved = moved,
+		evened = evened,
+		hang = hang,
+		far = min(most / FAR, 1),
+	}
+	return moves[build]
+end
+
 -- the same triangles with other vertices
 local function copy_mesh(polygon, vertices, skin)
 	local packed = polygon.packed
@@ -740,17 +910,11 @@ end
 -- the mesh as it is on a build of makehuman (makehuman.GetShape), is_other for one of the other body
 function fitting.Move(attached, build, is_other)
 	local under, polygon = attached.under, attached.polygon
-	local packed, places = polygon.packed, under.places
+	local packed = polygon.packed
 	local count, near, shares, same = packed.vertex_count, attached.near, attached.shares, attached.same
-	local body = to_array(build.positions, under.count)
-	local body_normals = get_normals(under.source, body, under.count)
-	local moved = ffi.new("double[?]", under.count * 3)
-
-	for o = 0, under.count * 3 - 1 do
-		moved[o] = body[o] - places[o]
-	end
-
-	local evened = even_out(moved, under.count, under.list, under.neighbours, LOOSE_ROUNDS)
+	local move = get_move(under, build)
+	local body, body_normals, moved, evened, hang = move.body, move.normals, move.moved, move.evened, move.hang
+	local hangs = attached.hangs
 	local positions, old = ffi.new("double[?]", count * 3), ffi.new("double[?]", count * 3)
 	local shifts = ffi.new("double[?]", count * 3)
 
@@ -771,12 +935,25 @@ function fitting.Move(attached, build, is_other)
 					end
 				end
 			end
+
+			if hang and hangs[i] > 0 then
+				local more, dx, dz = hang(old[to], old[to + 1], old[to + 2])
+				shifts[to] = shifts[to] + dx * more * hangs[i]
+				shifts[to + 2] = shifts[to + 2] + dz * more * hangs[i]
+			end
 		end
 	end
 
-	even_out_cloth(shifts, attached, is_other and OTHER_SHIFT_ROUNDS or SHIFT_ROUNDS)
+	local far = is_other and 1 or move.far
 
-	for _ = 1, is_other and OTHER_PUSHES or PUSHES do
+	local function get_rounds(near, other)
+		return floor(near + (other - near) * far + 0.5)
+	end
+
+	even_out_cloth(shifts, attached, get_rounds(SHIFT_ROUNDS, OTHER_SHIFT_ROUNDS))
+	local push_rounds = get_rounds(PUSH_ROUNDS, OTHER_PUSH_ROUNDS)
+
+	for _ = 1, get_rounds(PUSHES, OTHER_PUSHES) do
 		for i = 0, count - 1 do
 			if same[i] == i then
 				local o = i * 3
@@ -792,15 +969,15 @@ function fitting.Move(attached, build, is_other)
 			end
 		end
 
-		even_out_cloth(shifts, attached, is_other and OTHER_PUSH_ROUNDS or 1)
+		even_out_cloth(shifts, attached, push_rounds)
 	end
 
 	for o = 0, count * 3 - 1 do
 		positions[o] = old[o] + shifts[o]
 	end
 
-	local before = get_cloth_normals(old, packed.indices, packed.index_count, same, count)
-	local after = get_cloth_normals(positions, packed.indices, packed.index_count, same, count)
+	local before = get_cloth_normals(old, attached)
+	local after = get_cloth_normals(positions, attached)
 	local vertices = vertex_layout.ArrayType(count)
 	ffi.copy(vertices, packed.vertices, count * vertex_layout.Stride)
 

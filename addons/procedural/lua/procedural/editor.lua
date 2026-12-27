@@ -38,14 +38,23 @@ local DEFAULT_ENVIRONMENT = "Studio"
 local HELP = "drag to orbit, right drag to pan, wheel to zoom"
 local OUTLINE_HELP = "click to select, drag an arrow to change a number, " .. HELP
 
-local function sorted_keys(tbl)
-	local keys = {}
+-- order is a list of keys that come before the others, or nil
+local function sorted_keys(tbl, order)
+	local keys, places = {}, {}
+
+	for i, key in ipairs(order or {}) do
+		places[key] = i
+	end
 
 	for key in pairs(tbl) do
 		keys[#keys + 1] = key
 	end
 
 	table.sort(keys, function(a, b)
+		if places[a] or places[b] then
+			return (places[a] or math.huge) < (places[b] or math.huge)
+		end
+
 		if type(a) == "number" and type(b) == "number" then return a < b end
 
 		return tostring(a) < tostring(b)
@@ -95,7 +104,8 @@ local function get_label(key, value)
 end
 
 -- signed is whether a number that is not below 0 can be made so, limits is the generator: ranges has {min, max} of
--- the keys that are sliders, choices a function for each key that has a list of what it can be
+-- the keys that are sliders, choices a function for each key that has a list of what it can be, order a list of the keys that
+-- come first
 local function build_nodes(library, children, tbl, path, keys, on_change, signed, limits)
 	for _, key in ipairs(keys) do
 		local value = tbl[key]
@@ -218,7 +228,7 @@ local function build_items(library, config, on_change, signed, limits)
 	local groups = {}
 	local general = {}
 
-	for _, key in ipairs(sorted_keys(config)) do
+	for _, key in ipairs(sorted_keys(config, limits and limits.order)) do
 		if key ~= "lod" then
 			local value = config[key]
 			local prefix = key:match("^(%a+)_")

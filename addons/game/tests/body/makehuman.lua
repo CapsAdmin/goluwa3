@@ -61,6 +61,50 @@ T.Test3D("the makehuman body stands on the ground on our bones, whatever its bui
 	end
 end)
 
+T.Test("each slider changes the body both ways, but not where its fingers, toes and head are", function()
+	local makehuman = import("lua/body/makehuman.lua")
+	local bodies = import("lua/body/bodies.lua")
+	local indices = import("lua/body/skeleton.lua").GetIndices()
+	local source = bodies.GetSource()
+
+	for _, body in ipairs{"male", "female"} do
+		local base = makehuman.GetShape(source, {body = body, muscle = 0.5, weight = 0.5})
+		local fixed = {}
+
+		for i = 0, source.header.vertices - 1 do
+			local bone, weight = unpack(base.skins[i][1])
+			local is_end = bone == indices.R_Finger1 or bone == indices.L_Toe0 or bone == indices.Head1
+
+			if is_end and weight > 0.999 then fixed[#fixed + 1] = i end
+		end
+
+		T(#fixed)[">"](500)
+
+		for _, slider in ipairs(makehuman.Sliders) do
+			for side = -1, 1, 2 do
+				local made = makehuman.GetShape(source, {body = body, muscle = 0.5, weight = 0.5, [slider] = side})
+				local most, most_fixed = 0, 0
+
+				for i = 0, source.header.vertices - 1 do
+					most = math.max(most, (made.positions[i] - base.positions[i]):GetLength())
+				end
+
+				for _, i in ipairs(fixed) do
+					most_fixed = math.max(most_fixed, (made.positions[i] - base.positions[i]):GetLength())
+				end
+
+				if most < 0.003 or most_fixed > 0.004 then
+					error(
+						(
+							"%s %s %d: moves %.4f, the ends %.4f"
+						):format(body, slider, side, most, most_fixed)
+					)
+				end
+			end
+		end
+	end
+end)
+
 T.Test3D("an outfit has the same triangles on any body and is as wide as it", function()
 	local dressing = import("lua/body/dressing.lua")
 	local files = import("lua/body/garment_files.lua")

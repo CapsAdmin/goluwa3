@@ -29,6 +29,26 @@ local REGION_BONES = {
 	legs = {"upperleg", "lowerleg", "foot", "toe"},
 	torso = {"root", "spine", "pelvis", "breast", "clavicle", "shoulder"},
 }
+-- what makes a part thinner or thicker, from top to bottom. Each has two shapes in the file, for -1 and for 1
+makehuman.Sliders = {
+	"torso_neck",
+	"torso_shoulders",
+	"torso_v_shape",
+	"torso_back",
+	"torso_chest",
+	"torso_pectorals",
+	"torso_ribs",
+	"torso_waist",
+	"torso_belly",
+	"torso_tone",
+	"torso_hips",
+	"torso_buttocks",
+	"arms_upper",
+	"arms_wrists",
+	"legs_thighs",
+	"legs_knees",
+	"legs_calves",
+}
 -- how often the shares of the regions are evened out over the surface, so that a thick arm goes over into a thin trunk
 local REGION_SMOOTHING = 12
 
@@ -119,7 +139,7 @@ end
 function makehuman.Read(data)
 	local line, start = data:match("^([^\n]+)\n()")
 	local header = json.decode(line)
-	assert(header.version == 2, "unknown version of the makehuman body")
+	assert(header.version == 3, "unknown version of the makehuman body")
 	local buffer, size = deflate.Decode(data:sub(start), "zlib")
 	local bytes = buffer:ReadBytes(size)
 	local pointer = ffi.cast("const uint8_t *", bytes)
@@ -168,8 +188,11 @@ function makehuman.Read(data)
 		shapes = {},
 	}
 
-	for i = 1, #header.shapes do
-		self.shapes[i] = take("int16_t", points * 3)
+	for i, info in ipairs(header.shapes) do
+		self.shapes[i] = {
+			points = take_differences(info.points),
+			vectors = take("int16_t", info.points * 3),
+		}
 	end
 
 	assert(offset == #bytes, "the makehuman body is not as long as it says")
@@ -183,14 +206,14 @@ local function get_shares(amount)
 	return {min = low, average = 1 - low - high, max = high}
 end
 
--- how much of each shape a build has
+-- how much of each shape a build has, without those of the sliders
 local function get_amounts(shapes, body, muscle, weight)
 	local muscles = get_shares(max(min(muscle, 1), 0))
 	local weights = get_shares(max(min(weight, 1), 0))
 	local amounts = {}
 
 	for i, info in ipairs(shapes) do
-		amounts[i] = info.body == body and muscles[info.muscle] * weights[info.weight] * info.scale or 0
+		amounts[i] = info.body == body and muscles[info.muscle] * weights[info.weight] or 0
 	end
 
 	return amounts
@@ -220,17 +243,28 @@ local function get_points(source, build)
 	local arms, torso, legs = source.regions.arms, source.regions.torso, source.regions.legs
 
 	for shape_index, added in ipairs(source.shapes) do
-		local base = whole[shape_index]
-		local arms_more = parts[1][shape_index] - base
-		local torso_more = parts[2][shape_index] - base
-		local legs_more = parts[3][shape_index] - base
+		local info = header.shapes[shape_index]
+		local base, arms_more, torso_more, legs_more = whole[shape_index], 0, 0, 0
+
+		if info.slider then
+			base = max(min((build[info.slider] or 0) * info.side, 1), 0)
+		else
+			arms_more = parts[1][shape_index] - base
+			torso_more = parts[2][shape_index] - base
+			legs_more = parts[3][shape_index] - base
+		end
 
 		if base ~= 0 or arms_more ~= 0 or torso_more ~= 0 or legs_more ~= 0 then
-			for i = 0, count - 1 do
-				local amount = base + arms[i] * arms_more + torso[i] * torso_more + legs[i] * legs_more
-				values[i] = values[i] + added[i] * amount
-				values[count + i] = values[count + i] + added[count + i] * amount
-				values[count * 2 + i] = values[count * 2 + i] + added[count * 2 + i] * amount
+			local points, vectors, moved = added.points, added.vectors, info.points
+
+			for k = 0, moved - 1 do
+				local i = points[k]
+				local amount = (
+						base + arms[i] * arms_more + torso[i] * torso_more + legs[i] * legs_more
+					) * header.shape_scale
+				values[i] = values[i] + vectors[k] * amount
+				values[count + i] = values[count + i] + vectors[moved + k] * amount
+				values[count * 2 + i] = values[count * 2 + i] + vectors[moved * 2 + k] * amount
 			end
 		end
 	end
@@ -698,7 +732,7 @@ local function map_eye(faces)
 end
 
 -- source is what Read returned. build has body ("male" or "female"), muscle and weight, both from 0 to 1, and what a region has more or less of them,
--- such as arms_muscle. Returns the vertices as they are bound: positions and normals (Vec3, from 0) and skins (lists of {bone, weight}). They
+-- such as arms_muscle, and makehuman.Sliders, all from -1 to 1. Returns the vertices as they are bound: positions and normals (Vec3, from 0) and skins (lists of {bone, weight}). They
 -- are the same places on the body whatever the build is
 function makehuman.GetShape(source, build)
 	local positions, joints = get_points(source, build)
