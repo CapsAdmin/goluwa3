@@ -4,6 +4,7 @@ local body_skeleton = import("lua/body/skeleton.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local weld = import("lua/body/weld.lua")
+local weight_slopes = import("goluwa/render3d/animation/weight_slopes.lua")
 local max, min, sqrt, exp, floor, abs = math.max, math.min, math.sqrt, math.exp, math.floor, math.abs
 -- moves clothes from the body that they were made on (bodies.lua) to any build of it. Cloth remembers the vertices of the
 -- body near it, and goes where those go. All is in the meters of shape.lua
@@ -540,7 +541,7 @@ end
 
 -- how the mesh bends: like the skin under it, but for bones that the skin does not have, as those of a skirt. That is
 -- evened out over the cloth, or it tears where the skin goes from one bone to another
-local function get_skin(under, polygon, near, bends, same)
+local function get_skin(under, polygon, near, bends, same, positions)
 	local packed, skin = polygon.packed, polygon.Skin
 	local count, indices = packed.vertex_count, packed.indices
 	local body_bones, bone_shares = under.bones, under.bone_shares
@@ -664,7 +665,29 @@ local function get_skin(under, polygon, near, bends, same)
 		end
 	end
 
-	return {BoneIndices = bone_indices, BoneWeights = bone_weights, Flexes = skin.Flexes}
+	local scaled = ffi.new("double[?]", count * 3)
+
+	for i = 0, count * 3 - 1 do
+		scaled[i] = positions[i] * shape.Scale
+	end
+
+	return {
+		BoneIndices = bone_indices,
+		BoneWeights = bone_weights,
+		Flexes = skin.Flexes,
+		-- cloth folds where it is pressed together
+		WeightSlopes = weight_slopes.Get(
+			weights,
+			width,
+			bones,
+			scaled,
+			count,
+			indices,
+			packed.index_count,
+			same,
+			skin.Give
+		),
+	}
 end
 
 -- remembers for a mesh with a Skin that lies on a body (fitting.New) which vertices of it are near each of its own
@@ -823,7 +846,7 @@ function fitting.Attach(under, polygon)
 		gaps = gaps,
 		wanted = wanted,
 		hangs = hangs,
-		skin = get_skin(under, polygon, near, bends, same),
+		skin = get_skin(under, polygon, near, bends, same, positions),
 		same = same,
 	}
 end

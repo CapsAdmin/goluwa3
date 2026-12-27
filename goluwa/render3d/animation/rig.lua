@@ -51,6 +51,7 @@ function Rig.New(skeleton, parts)
 
 	for _, part in ipairs(parts) do
 		local count = part.vertex_buffer:GetVertexCount()
+		local slopes = skinning.GetSlopeBuffer(part.skin, count)
 		local skinned = {
 			vertex_buffer = part.vertex_buffer,
 			bind_vertex_buffer = part.bind_vertex_buffer,
@@ -59,6 +60,7 @@ function Rig.New(skeleton, parts)
 			destination_address = part.vertex_buffer:GetBuffer():GetDeviceAddress(),
 			previous_address = part.vertex_buffer.previous_positions:GetDeviceAddress(),
 			bones_address = skinning.GetBoneBuffer(part.skin, count):GetDeviceAddress(),
+			slopes_address = slopes and slopes:GetDeviceAddress(),
 			skin = part.skin,
 		}
 		local morph = skeleton.Flex and skinning.GetMorphData(part.skin, count)

@@ -169,6 +169,8 @@ function model_file.Serialize(model)
 					indices_type = ffi.istype(u16_array_t, skin.BoneIndices) and "uint16_t" or "uint8_t",
 					weights_offset = add(skin.BoneWeights, ffi.sizeof(skin.BoneWeights)),
 					weights_bytes = ffi.sizeof(skin.BoneWeights),
+					slopes_offset = skin.WeightSlopes and add(skin.WeightSlopes, ffi.sizeof(skin.WeightSlopes)),
+					slopes_bytes = skin.WeightSlopes and ffi.sizeof(skin.WeightSlopes),
 				}
 				skin_ids[skin] = #header.skins
 			end
@@ -338,6 +340,8 @@ function model_file.Read(data)
 				info.indices_bytes / ffi.sizeof(info.indices_type)
 			),
 			BoneWeights = copy("float", info.weights_offset, info.weights_bytes / 4),
+			WeightSlopes = info.slopes_offset and
+				copy("uint16_t", info.slopes_offset, info.slopes_bytes / 2),
 			Flexes = {},
 		}
 	end

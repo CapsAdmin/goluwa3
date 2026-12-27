@@ -215,10 +215,10 @@ function Beam.New(config)
 		self.primitive = visual:CreatePrimitiveEntity(polygon, self.Material, "beam_primitive")
 		-- where its vertices were the frame before, which is what tells the renderer how it moved: without it
 		-- temporal antialiasing smears a ribbon that is rewritten every frame
-		self.previous = ffi.new("float[?]", vertex_count * 3)
+		self.previous = ffi.new("float[?]", vertex_count * 4)
 		self.fresh = true
 		polygon.mesh.vertex_buffer.previous_positions = render.CreateBuffer{
-			byte_size = vertex_count * 12,
+			byte_size = vertex_count * 16,
 			buffer_usage = {"storage_buffer", "shader_device_address"},
 			memory_property = {"host_visible", "host_coherent"},
 			data = self.previous,
@@ -317,15 +317,15 @@ do
 			self.fresh = false
 
 			for i = 0, self.vertex_count - 1 do
-				ffi.copy(previous + i * 3, floats + i * VERTEX_FLOATS + POSITION, 12)
+				ffi.copy(previous + i * 4, floats + i * VERTEX_FLOATS + POSITION, 12)
 			end
 		end
 
-		self.polygon.mesh.vertex_buffer.previous_positions:CopyData(previous, self.vertex_count * 12)
+		self.polygon.mesh.vertex_buffer.previous_positions:CopyData(previous, self.vertex_count * 16)
 		self.polygon:UpdateVertexArray(self.vertices, self.vertex_count)
 
 		for i = 0, self.vertex_count - 1 do
-			ffi.copy(previous + i * 3, floats + i * VERTEX_FLOATS + POSITION, 12)
+			ffi.copy(previous + i * 4, floats + i * VERTEX_FLOATS + POSITION, 12)
 		end
 
 		self.primitive.visual_primitive:SetLocalAABB(aabb)
@@ -384,6 +384,7 @@ do
 				tint_b = b + (tint_end[3] - b) * t
 				tint_a = a + (tint_end[4] - a) * t
 			end
+
 			local nx, ny, nz = work[w + 3], work[w + 4], work[w + 5]
 			local alpha = end_fade > 0 and
 				tint_a * smooth_ramp(v / end_fade) * smooth_ramp((1 - v) / end_fade)

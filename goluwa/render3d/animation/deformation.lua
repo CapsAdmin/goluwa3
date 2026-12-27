@@ -317,13 +317,17 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 			struct VegetationPushers_t { float4 p[]; }; typealias VegetationPushers = Ptr<VegetationPushers_t>;
 			struct PreviousPositions_t { float p[]; }; typealias PreviousPositions = Ptr<PreviousPositions_t>;
 
-			float3 get_previous_local_position(float3 position, uint index) {
+			// pressed is how much the cloth is pressed together there by the pose, below 0 where it is stretched, in the
+			// four directions of a vertex color (material/wrinkles.lua)
+			float3 get_previous_local_position(float3 position, uint index, out float4 pressed) {
 				uint2 address = uint2(uint(vertex_animation.PreviousPositionsLow), uint(vertex_animation.PreviousPositionsHigh));
+				pressed = float4(0.0);
 
 				if (all(address == uint2(0u))) return position;
 
 				PreviousPositions previous = PreviousPositions(packUint2x32(address));
-				uint at = index * 3u;
+				uint at = index * 4u;
+				pressed = unpackSnorm4x8ToFloat(asuint(previous.p[at + 3u])) * 0.5;
 				return float3(previous.p[at], previous.p[at + 1u], previous.p[at + 2u]);
 			}
 
@@ -620,13 +624,19 @@ function deformation.BuildGlsl(world_matrix_expr, camera_position_expr, pixel_sc
 				float3 offset;
 				// how snowy the vertex is (snow_ridge_offset), for its normal to face up with the snow on it
 				float snow;
+				// how much more the cloth is pressed together than it is at rest
+				float4 pressed;
 			};
 
 			Deformation deform(float3 local_position, float3 local_normal, uint vertex_index, float4x4 previous_world, bool with_previous) {
 				float4x4 world = ]] .. world_matrix_expr .. [[;
 				Deformation deformed;
 				deformed.position = (mul(float4(local_position, 1.0), world)).xyz;
-				deformed.previous_position = with_previous ? (mul(float4(get_previous_local_position(local_position, vertex_index), 1.0), previous_world)).xyz : deformed.position;
+				deformed.previous_position = deformed.position;
+				deformed.pressed = float4(0.0);
+
+				if (with_previous) deformed.previous_position = mul(float4(get_previous_local_position(local_position, vertex_index, deformed.pressed), 1.0), previous_world).xyz;
+
 				float3 world_normal = float3(0.0, 1.0, 0.0);
 				float4 color = float4(0.0);
 				VegetationChain chain = VegetationChain(float4(0.0), float3(0.0), float3(0.0));

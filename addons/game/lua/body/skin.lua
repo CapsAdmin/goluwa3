@@ -81,10 +81,12 @@ local function get_neighbours(mesh, place_of, point_count)
 	return starts, ends, list
 end
 
--- weights for the vertices of a mesh builder, which it also makes as small as the characters are. follow(place, add, x, y, z)
--- can change which bones a place follows: place(add, x, y, z) is what the skin there does. extra has the bones on top of those of the
--- body, body is that (bodies.lua). Returns what a polygon has as its Skin
-function skin.Bind(mesh, smoothing, follow, extra, body)
+-- weights for the vertices of a piece (body_mesh.Piece), whose mesh it also makes as small as the characters are. Its
+-- follow(place, add, x, y, z) can change which bones a place follows: place(add, x, y, z) is what the skin there does. extra has
+-- the bones on top of those of the body, body is that (bodies.lua). Returns what a polygon has as its Skin, with the
+-- give of the piece (wrinkles.lua) for the slopes of the weights
+function skin.Bind(piece, smoothing, extra, body)
+	local mesh, follow = piece.mesh, piece.follow
 	local indices = body_skeleton.GetIndices(extra)
 	local bones = 0
 
@@ -193,7 +195,12 @@ function skin.Bind(mesh, smoothing, follow, extra, body)
 		mesh:SetPosition(i, x * shape.Scale, y * shape.Scale, z * shape.Scale)
 	end
 
-	return {BoneIndices = bone_indices, BoneWeights = bone_weights, Flexes = {}}
+	return {
+		BoneIndices = bone_indices,
+		BoneWeights = bone_weights,
+		Flexes = {},
+		Give = piece.give,
+	}
 end
 
 return skin

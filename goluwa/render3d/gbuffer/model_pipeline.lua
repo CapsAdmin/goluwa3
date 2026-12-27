@@ -318,7 +318,8 @@ local function build_vertex_shader(options, world_expr, prev_world_expr, main_pr
 		lines[#lines + 1] = [[
 	float3 world_position = deformed.position;
 	local_position += mul(deformed.offset, inv_world_matrix3);
-	world_normal = normalize(lerp(world_normal, float3(0.0, 1.0, 0.0), deformed.snow));]]
+	world_normal = normalize(lerp(world_normal, float3(0.0, 1.0, 0.0), deformed.snow));
+	vertex_color += deformed.pressed;]]
 
 		if options.velocity then
 			lines[#lines + 1] = "\tfloat3 prev_world_position = deformed.previous_position;"

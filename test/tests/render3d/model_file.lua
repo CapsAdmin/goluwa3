@@ -40,7 +40,14 @@ local function make_skin()
 	end
 
 	indices[13] = 700
-	return {BoneIndices = indices, BoneWeights = weights, Flexes = {}}
+	local slopes = ffi.new("uint16_t[?]", 64)
+	slopes[63] = 1234
+	return {
+		BoneIndices = indices,
+		BoneWeights = weights,
+		WeightSlopes = slopes,
+		Flexes = {},
+	}
 end
 
 local function make_skeleton()
@@ -124,6 +131,7 @@ T.Test3D("model_file round trips meshes, skin, skeleton and physics", function()
 	T(skin.BoneIndices[4])["=="](1)
 	T(skin.BoneIndices[13])["=="](700)
 	T(skin.BoneWeights[8])["=="](1)
+	T(skin.WeightSlopes[63])["=="](1234)
 	local skeleton = reader.Skeleton(header.skeleton)
 	T(skeleton.BoneCount)["=="](2)
 	T(skeleton.BoneNames[2])["=="]("child")

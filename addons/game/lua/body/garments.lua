@@ -397,7 +397,6 @@ local WEAVE = {
 	arm = 0.05,
 	leg = 0.08,
 }
-
 -- each panel starts somewhere else on the texture, by whole repeats of it. The weave does not show that, but the wrinkles
 -- are not the same on both arms and legs then, as they repeat after another distance
 local PANELS = {}
@@ -699,9 +698,8 @@ function make.lapels(piece, common)
 		lapel_fold = piece.lapel_fold,
 		lapel_edge = piece.lapel_edge,
 	}
-	-- they are stiffened and lie flat
-	wrinkles.Apply(mesh)
 	return {
+		give = wrinkles.Flatten(mesh),
 		material = common.material,
 		smoothing = piece.smoothing,
 		follow = common.follow,

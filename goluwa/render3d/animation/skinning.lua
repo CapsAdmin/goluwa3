@@ -6,10 +6,14 @@ local system = import("goluwa/system.lua")
 local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local cloth_solver = import("goluwa/render3d/cloth/solver.lua")
+local weight_slopes = import("goluwa/render3d/animation/weight_slopes.lua")
 local skinning = {}
 skinning.MAX_JOBS = 4096
 skinning.MAX_MATRIX_FLOATS = 12 * 65536
 skinning.RING = 4
+-- how much cloth is pressed together, as a share of its length, before it shows, and the most that is drawn
+skinning.PRESSED_FROM = 0.04
+skinning.PRESSED_MOST = 0.3
 local LOCAL_SIZE = 64
 local ROW = 65535
 local Job = ffi.typeof([[struct {
@@ -21,6 +25,7 @@ local Job = ffi.typeof([[struct {
 	uint32_t morph_ranges[2];
 	uint32_t morph_entries[2];
 	uint32_t morph_weights[2];
+	uint32_t slopes[2];
 	uint32_t count;
 	uint32_t group_start;
 	uint32_t first;
@@ -92,6 +97,8 @@ local skinning_pipeline = pipeline_registry.Register{
 				return block
 			end,
 			Shader = [[
+			static const float PRESSED_FROM = ]] .. skinning.PRESSED_FROM .. [[;
+			static const float PRESSED_MOST = ]] .. skinning.PRESSED_MOST .. [[;
 			struct SkinBind_t { float v[]; }; typealias SkinBind = Ptr<SkinBind_t>;
 			struct SkinDestination_t { float v[]; }; typealias SkinDestination = Ptr<SkinDestination_t>;
 			struct SkinPrevious_t { float v[]; }; typealias SkinPrevious = Ptr<SkinPrevious_t>;
@@ -110,6 +117,8 @@ local skinning_pipeline = pipeline_registry.Register{
 			};
 			struct MorphEntries_t { MorphEntry e[]; }; typealias MorphEntries = Ptr<MorphEntries_t>;
 			struct MorphWeights_t { float w[]; }; typealias MorphWeights = Ptr<MorphWeights_t>;
+			// four bones of 8 bits, how much it gives way as a half float, and three half floats for each bone (weight_slopes.lua)
+			struct WeightSlopes_t { uint w[]; }; typealias WeightSlopes = Ptr<WeightSlopes_t>;
 			struct SkinJob {
 				uint2 bind;
 				uint2 destination;
@@ -119,6 +128,7 @@ local skinning_pipeline = pipeline_registry.Register{
 				uint2 morph_ranges;
 				uint2 morph_entries;
 				uint2 morph_weights;
+				uint2 slopes;
 				uint count;
 				uint group_start;
 				uint first;
@@ -135,6 +145,16 @@ local skinning_pipeline = pipeline_registry.Register{
 					matrices.m[o + 4u], matrices.m[o + 5u], matrices.m[o + 6u], matrices.m[o + 7u],
 					matrices.m[o + 8u], matrices.m[o + 9u], matrices.m[o + 10u], matrices.m[o + 11u]
 				));
+			}
+
+			// how much shorter something of length 1 has become, or longer if below 0, as it is drawn: a little of it is only
+			// the cloth giving way, and a lot of it goes into folds that are too large to draw
+			float get_pressed(float squared) {
+				float by = 1.0 - sqrt(max(squared, 0.0));
+
+				if (by < 0.0) return by;
+
+				return PRESSED_MOST * (1.0 - exp(-max(by - PRESSED_FROM, 0.0) / PRESSED_MOST));
 			}
 
 			void main() {
@@ -189,15 +209,46 @@ local skinning_pipeline = pipeline_registry.Register{
 					}
 				}
 
+				float3 rest = position;
 				position = mul(float4(position, 1.0), m);
+				uint pressed = 0u;
+
+				if (any(job.slopes != uint2(0u))) {
+					WeightSlopes slopes = WeightSlopes(packUint2x32(job.slopes));
+					float3 across = cross(normal, tangent) * skin_bind_tangent(bind, i).w;
+					// what a step along the tangent and across it has become
+					float3 u = mul(tangent, float3x3(m));
+					float3 v = mul(across, float3x3(m));
+
+					for (uint k = 0u; k < 4u; k++) {
+						uint h = i * 16u + 4u + k * 3u;
+						float3 slope;
+
+						for (uint c = 0u; c < 3u; c++) slope[c] = unpackHalf2x16ToFloat(slopes.w[(h + c) >> 1u])[(h + c) & 1u];
+
+						if (all(slope == float3(0.0))) continue;
+
+						uint index = (slopes.w[i * 8u] >> (k * 8u)) & 0xFFu;
+						float3 to = mul(float4(rest, 1.0), skin_matrix(matrices, index)) - position;
+						u += to * dot(slope, tangent);
+						v += to * dot(slope, across);
+					}
+
+					float uu = dot(u, u);
+					float vv = dot(v, v);
+					float uv = dot(u, v);
+					float give = unpackHalf2x16ToFloat(slopes.w[i * 8u + 1u]).x;
+					pressed = packSnorm4x8(float4(get_pressed(uu), get_pressed((uu + vv) * 0.5 + uv), get_pressed(vv), get_pressed((uu + vv) * 0.5 - uv)) * 2.0 * give);
+				}
 
 				if (job.snap > 0.0) position = round(position / job.snap) * job.snap;
 
 				float3 previous = job.first != 0u ? position : skin_destination_position(destination, i);
 				SkinPrevious previous_positions = SkinPrevious(packUint2x32(job.previous));
-				previous_positions.v[i * 3u] = previous.x;
-				previous_positions.v[i * 3u + 1u] = previous.y;
-				previous_positions.v[i * 3u + 2u] = previous.z;
+				previous_positions.v[i * 4u] = previous.x;
+				previous_positions.v[i * 4u + 1u] = previous.y;
+				previous_positions.v[i * 4u + 2u] = previous.z;
+				previous_positions.v[i * 4u + 3u] = asfloat(pressed);
 				normal = normalize(mul(normal, float3x3(m)) + 1e-20);
 				tangent = normalize(mul(tangent, float3x3(m)) + 1e-20);
 
@@ -241,6 +292,22 @@ function skinning.GetBoneBuffer(skin, vertex_count)
 		label = "skin bones",
 	}
 	return skin.GpuBuffer
+end
+
+-- how fast the weights change (weight_slopes.lua), nil for a skin that does not say so. With them the shader works out how
+-- much each vertex is pressed together, which the vertex shader adds to the vertex color
+function skinning.GetSlopeBuffer(skin, vertex_count)
+	if not skin.WeightSlopes then return nil end
+
+	skin.GpuSlopes = skin.GpuSlopes or
+		render.CreateBuffer{
+			byte_size = vertex_count * weight_slopes.STRIDE,
+			buffer_usage = {"storage_buffer", "shader_device_address"},
+			memory_property = {"host_visible", "host_coherent"},
+			data = skin.WeightSlopes,
+			label = "skin weight slopes",
+		}
+	return skin.GpuSlopes
 end
 
 function skinning.PosePositions(skin, matrices, polygon, count, out)
@@ -433,6 +500,7 @@ function skinning.Dispatch(cmd)
 				ffi.cast(uint64_ptr, job.previous)[0] = skinned.previous_address
 				ffi.cast(uint64_ptr, job.bones)[0] = skinned.bones_address
 				ffi.cast(uint64_ptr, job.matrices)[0] = matrix_address
+				ffi.cast(uint64_ptr, job.slopes)[0] = skinned.slopes_address or 0
 
 				if skinned.morph_active then
 					ffi.cast(uint64_ptr, job.morph_ranges)[0] = skinned.morph.ranges_address

@@ -48,9 +48,9 @@ function body_mesh.Piece(options)
 		)
 	end
 
-	wrinkles.Apply(mesh, options.wrinkles)
 	return {
 		mesh = mesh,
+		give = wrinkles.Apply(mesh, options.wrinkles),
 		material = options.material,
 		smoothing = options.smoothing or 4,
 		follow = options.follow,
@@ -89,14 +89,16 @@ local function merge(entries)
 	for _, found in ipairs(out) do
 		local count = found.mesh:GetVertexCount() * 4
 		local indices, weights = ffi.new("uint8_t[?]", count), ffi.new("float[?]", count)
+		local give = ffi.new("float[?]", count / 4)
 
 		for _, piece in ipairs(found.skins) do
 			local first, size, skinned = piece[1] * 4, piece[2] * 4, piece[3]
 			ffi.copy(indices + first, skinned.BoneIndices, size)
 			ffi.copy(weights + first, skinned.BoneWeights, size * 4)
+			ffi.copy(give + piece[1], skinned.Give, piece[2] * 4)
 		end
 
-		found.skin = {BoneIndices = indices, BoneWeights = weights, Flexes = {}}
+		found.skin = {BoneIndices = indices, BoneWeights = weights, Flexes = {}, Give = give}
 	end
 
 	return out
@@ -113,7 +115,7 @@ function body_mesh.Finish(get_pieces, get_material, name, body, extra)
 		for _, entry in ipairs(get_pieces(info.detail)) do
 			if not entry.mesh:IsEmpty() then
 				-- the corners are further apart, so the same evening out needs fewer steps
-				entry.skin = skin.Bind(entry.mesh, math.ceil(entry.smoothing * info.detail), entry.follow, extra, body)
+				entry.skin = skin.Bind(entry, math.ceil(entry.smoothing * info.detail), extra, body)
 				entries[#entries + 1] = entry
 			end
 		end

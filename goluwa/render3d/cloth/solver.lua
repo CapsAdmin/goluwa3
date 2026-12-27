@@ -644,7 +644,11 @@ local pipeline_entry = pipeline_registry.Register{
 							tangent = rotate_between(rest_direction, direction, bind_tangent.xyz);
 						}
 
-						store_vec3(previous_positions, v, first ? position : cloth_destination_position(destination, v));
+						float3 before = first ? position : cloth_destination_position(destination, v);
+						// the fourth is how much it is pressed together, which stays 0 here
+						previous_positions.v[v * 4u] = before.x;
+						previous_positions.v[v * 4u + 1u] = before.y;
+						previous_positions.v[v * 4u + 2u] = before.z;
 						cloth_destination_set_position(destination, v, position);
 						cloth_destination_set_normal(destination, v, normal);
 						cloth_destination_set_tangent(destination, v, float4(normalize(tangent + 1e-20), bind_tangent.w));

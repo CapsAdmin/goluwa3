@@ -1012,14 +1012,15 @@ function Polygon3D:CloneDynamic(vertex_buffer)
 	if not vertex_buffer then
 		local dynamic = clone.mesh.vertex_buffer
 		local count = dynamic:GetVertexCount()
-		local positions = ffi.new("float[?]", count * 3)
+		-- the fourth of each is how much it is pressed together (skinning.lua), 8 bits for each of four directions
+		local positions = ffi.new("float[?]", count * 4)
 
 		for i = 0, count - 1 do
-			ffi.copy(positions + i * 3, dynamic.data + i * dynamic.stride, 12)
+			ffi.copy(positions + i * 4, dynamic.data + i * dynamic.stride, 12)
 		end
 
 		dynamic.previous_positions = render.CreateBuffer{
-			byte_size = count * 12,
+			byte_size = count * 16,
 			buffer_usage = {"storage_buffer", "shader_device_address"},
 			memory_property = {"host_visible", "host_coherent"},
 			data = positions,
