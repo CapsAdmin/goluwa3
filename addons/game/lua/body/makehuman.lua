@@ -55,7 +55,11 @@ makehuman.Sliders = {
 	"legs_thighs",
 	"legs_knees",
 	"legs_calves",
+	"arms_hands",
 }
+-- how much larger the hands are at 1. There are no shapes for that, they grow out of the wrist, and the joints of the fingers stay
+-- where the bones are
+local HAND_GROWTH = 0.2
 -- how often the shares of the regions are evened out over the surface, so that a thick arm goes over into a thin trunk
 local REGION_SMOOTHING = 12
 
@@ -308,13 +312,15 @@ local function rotation_between(a, b)
 	return Quat(axis.x, axis.y, axis.z, 1 + a:Dot(b)):Normalize()
 end
 
--- moves what is around one piece of a limb: from its ends to ours, longer or shorter along itself but as thick as it was
-local function move_limb(from, to, our_from, our_to, rotation)
+-- moves what is around one piece of a limb: from its ends to ours, longer or shorter along itself, and thick (1) times as thick
+-- as it was
+local function move_limb(from, to, our_from, our_to, rotation, thick)
+	thick = thick or 1
 	local along = (to - from):GetNormalized()
-	local stretch = (our_to - our_from):GetLength() / (to - from):GetLength() - 1
+	local stretch = (our_to - our_from):GetLength() / (to - from):GetLength() - thick
 	return function(point)
 		local offset = point - from
-		return rotation:VecMul(offset + along * (offset:Dot(along) * stretch)) + our_from
+		return rotation:VecMul(offset * thick + along * (offset:Dot(along) * stretch)) + our_from
 	end
 end
 
@@ -353,7 +359,7 @@ end
 
 -- for each of their bones what it does to its skin, nil if that is what the trunk does, and which of ours it is, nil for those
 -- of the head
-local function get_bones(joints, figure)
+local function get_bones(joints, figure, hands)
 	local moves, targets = {},
 	{
 		root = {Pelvis = 1},
@@ -400,10 +406,34 @@ local function get_bones(joints, figure)
 		local our_flat = (our_middle - our_wrist):GetCross(ours(F[5][1]) - ours(F[2][1]))
 		local hand = rotation_between(middle - wrist, our_middle - our_wrist)
 		hand = rotation_between(hand:VecMul(flat), our_flat) * hand
+		-- where a hand is shorter on our bones it is thinner too, or it would be a chubby one
+		local thick = 1
+
+		do
+			local length, our_length, last = 0, 0, wrist
+			local our_last = our_wrist
+
+			for joint = 1, 3 do
+				local at, our_at = theirs("finger3-" .. joint), ours(F[3][joint])
+				length, our_length = length + (at - last):GetLength(), our_length + (our_at - our_last):GetLength()
+				last, our_last = at, our_at
+			end
+
+			thick = min(our_length / length, 1)
+		end
+
+		local growth = 1 + HAND_GROWTH * max(min(hands, 1), -1)
+
+		local function grow(move)
+			return function(point)
+				return our_wrist + (move(point) - our_wrist) * growth
+			end
+		end
+
 		set(
 			{"wrist", "metacarpal1", "metacarpal2", "metacarpal3", "metacarpal4"},
 			"Hand",
-			move_limb(wrist, middle, our_wrist, our_middle, hand)
+			grow(move_limb(wrist, middle, our_wrist, our_middle, hand, thick))
 		)
 
 		-- the forearm is turned with the upper arm at the elbow and with the hand at the wrist
@@ -433,7 +463,7 @@ local function get_bones(joints, figure)
 				set(
 					{name},
 					finger.bone .. (joint == 1 and "" or joint - 1),
-					move_limb(from, to, our_from, our_to, rotation)
+					grow(move_limb(from, to, our_from, our_to, rotation, thick))
 				)
 			end
 		end
@@ -516,8 +546,8 @@ local function limit_weights(weights)
 	return list
 end
 
-local function fit(source, vertices, joints, figure)
-	local moves, targets = get_bones(joints, figure)
+local function fit(source, vertices, joints, figure, hands)
+	local moves, targets = get_bones(joints, figure, hands)
 	local trunk, head = move_trunk(joints, figure.Joints)
 	local indices = body_skeleton.GetIndices()
 	local bones = {}
@@ -929,7 +959,7 @@ end
 -- are the same places on the body whatever the build is
 function makehuman.GetShape(source, build)
 	local positions, joints = get_points(source, build)
-	local skins = fit(source, positions, joints, shape.Get(build.body))
+	local skins = fit(source, positions, joints, shape.Get(build.body), build.arms_hands or 0)
 	return {
 		body = build.body,
 		positions = positions,

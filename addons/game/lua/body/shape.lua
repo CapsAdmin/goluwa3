@@ -136,13 +136,13 @@ shape.Limb = limb
 shape.Ended = ended
 -- the names of the bodies there are
 shape.Bodies = {"male", "female"}
--- from the thumb to the little finger, as the bones are numbered, and how far they go on after the last joint
+-- from the thumb to the little finger, as the bones are numbered, and how far they go on after the last joint on each body
 local FINGERS = {
-	{bone = "Finger0", tip = 0.026},
-	{bone = "Finger1", tip = 0.023},
-	{bone = "Finger2", tip = 0.025},
-	{bone = "Finger3", tip = 0.023},
-	{bone = "Finger4", tip = 0.02},
+	{bone = "Finger0", tip = {male = 0.031, female = 0.026}},
+	{bone = "Finger1", tip = {male = 0.028, female = 0.023}},
+	{bone = "Finger2", tip = {male = 0.03, female = 0.025}},
+	{bone = "Finger3", tip = {male = 0.028, female = 0.023}},
+	{bone = "Finger4", tip = {male = 0.024, female = 0.02}},
 }
 local figures = {}
 
@@ -173,7 +173,7 @@ function shape.Get(name)
 		local bone = "R_" .. info.bone
 		fingers[i] = {
 			bone = info.bone,
-			tip = info.tip,
+			tip = info.tip[name],
 			places[bone],
 			places[bone .. "1"],
 			places[bone .. "2"],

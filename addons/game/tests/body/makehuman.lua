@@ -93,6 +93,9 @@ T.Test("each slider changes the body both ways, but not where its fingers, toes 
 					most_fixed = math.max(most_fixed, (made.positions[i] - base.positions[i]):GetLength())
 				end
 
+				-- fingers grow with the hand
+				if slider == "arms_hands" then most_fixed = 0 end
+
 				if most < 0.003 or most_fixed > 0.004 then
 					error(
 						(
