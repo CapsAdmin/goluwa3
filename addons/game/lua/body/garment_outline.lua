@@ -305,6 +305,8 @@ local function add_field(self, out, prefix, info, data, defaults)
 
 		if info.optional then options[1] = SAME end
 
+		local usual = type(default) == "string" and default or SAME
+
 		for _, name in ipairs(self.materials) do
 			options[#options + 1] = name
 		end
@@ -315,10 +317,10 @@ local function add_field(self, out, prefix, info, data, defaults)
 			info.label,
 			info.help,
 			options,
-			value or SAME,
-			origin and (before or SAME),
+			value or usual,
+			origin and (before or usual),
 			function(name)
-				set(name ~= SAME and name or nil)
+				set(name ~= usual and name or nil)
 			end
 		)
 		return
@@ -503,7 +505,23 @@ function META:GetSettings(node)
 
 		-- a jacket has an armhole or not, what is there for every garment, or all that have legs or sleeves, is made when it
 		-- is first set
-		if (part or group.key ~= "armhole") and (not group.list or needed and needed[1]) then
+		if
+			(
+				part or
+				group.key ~= "armhole"
+			)
+			and
+			(
+				not group.list or
+				needed and
+				needed[1]
+			)
+			and
+			(
+				not group.needs or
+				data[group.needs]
+			)
+		then
 			local shared = part or {}
 
 			if not part then
@@ -525,7 +543,7 @@ function META:GetSettings(node)
 				prefix .. "/" .. group.key,
 				group.fields,
 				shared,
-				garments.Apart[group.key]
+				garments.Apart[group.key] or group.key == "stitches" and garments.SewnStitches
 			)
 			item.Collapsed = not group.open or nil
 			items[#items + 1] = item
@@ -599,7 +617,12 @@ function META:GetGuides(node, side)
 			data == self.config.skin and
 			"skin"
 		)
-	local surface = node.Parts and next(node.Parts) and self.preview:GetSurface(next(node.Parts))
+	local surface
+
+	for id in pairs(node.Parts or {}) do
+		surface = surface or self.preview:GetSurface(id)
+	end
+
 	local found = guides.Get(kind, data, node.Defaults, node.Key, side, bodies.Get(self.config.body), surface)
 	local scale = shape.Scale
 
@@ -860,6 +883,11 @@ function META:piece_node(garment, piece, layer, index)
 	local parts = {[layer .. "/" .. index] = true}
 	local children, missing = {}, {}
 
+	-- what it is sewn on with are meshes of their own
+	for i = 1, 2 do
+		parts[layer .. "/" .. index .. "/stitches" .. i] = true
+	end
+
 	if piece.kind == "shell" then
 		for _, list_info in ipairs(fields.Lists) do
 			if piece[list_info.key] and piece[list_info.key][1] then
@@ -916,7 +944,10 @@ function META:garment_node(garment, layer)
 
 	for i, piece in ipairs(garment.pieces) do
 		children[i] = self:piece_node(garment, piece, layer, i)
-		parts[layer .. "/" .. i] = true
+
+		for id in pairs(children[i].Parts) do
+			parts[id] = true
+		end
 	end
 
 	local name = prettify(self.names[garment])
@@ -1157,7 +1188,7 @@ end
 
 -- the key of the row that is about a place on a piece. where is which part of the cloth it is in, if it has several
 function META:Find(id, where)
-	local layer, index = id:match("^(%d+)/(%d+)$")
+	local layer, index = id:match("^(%d+)/(%d+)")
 
 	if not layer then return self:get_key(self.config.skin) end
 

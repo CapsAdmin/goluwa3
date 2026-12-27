@@ -58,6 +58,8 @@ local PIECES = {
 		armhole = {},
 		-- where jeans are sewn together, see get_leg_seams
 		seams = {},
+		-- the threads along those, see SEWN_STITCHES
+		stitches = {},
 		-- what keeps the legs apart, and the sleeves from the trunk, see APART
 		crotch = {},
 		armpit = {},
@@ -94,6 +96,8 @@ local PIECES = {
 		tilt = 0,
 		thickness = 0.0045,
 		mirror = {},
+		-- what it is sewn on with, see SEWN_STITCHES
+		stitches = {},
 	},
 	buttons = {
 		name = false,
@@ -164,6 +168,18 @@ local PIECES = {
 	},
 }
 garments.Pieces = PIECES
+-- the threads along the edge of a patch, all but its upper one, or along the seams of jeans: how many next to each other
+-- (0 is none) and how far the first is from the edge or the seam. The others are further away from it
+local SEWN_STITCHES = {
+	material = "thread_ochre",
+	rows = 0,
+	inset = 0.004,
+	apart = 0.0055,
+	length = PIECES.stitches.length,
+	gap = PIECES.stitches.gap,
+	thickness = PIECES.stitches.thickness,
+}
+garments.SewnStitches = SEWN_STITCHES
 -- parts of a cloth melt into each other where they are close, down to here: how far that is under the crotch and the
 -- armpit of the body, how much room there is between them from there on (0 leaves them as they are), and how round the
 -- cloth is along that, or how softly a sleeve still goes over into the trunk where they are close
@@ -242,11 +258,24 @@ local function cross(a, b)
 end
 
 -- how far a place is from where the panels of jeans are sewn together, less than 0 on every other one: down both sides of
+-- how high the yoke is at a place to the side
+function garments.GetYoke(yoke, side)
+	return yoke[1] + (yoke[2] - yoke[1]) * side / 0.15
+end
+
+-- the height and side of a place on the edge of a pocket in front, or as far away from it: 0 is next to the fly, 1 at the
+-- outside
+function garments.GetPocket(pocket, share, away)
+	local angle = (3 + 71 * share) / 180 * math.pi
+	return pocket[1] - (pocket[3] + away) * math.sin(angle),
+	pocket[2] - (pocket[4] + away) * math.cos(angle)
+end
+
 -- the legs, in the middle, and the yoke behind and the edges of the pockets in front (seams of a shell)
 local function get_leg_seams(seams, body)
 	local J, crotch = body.Joints, body.Crotch
 	local thigh, shin, length = body.Thigh, body.Shin, distance(J.hip, J.knee)
-	local yoke_middle, yoke_side = seams.yoke[1], seams.yoke[2]
+	local yoke, get_yoke = seams.yoke, garments.GetYoke
 	local pocket_y, pocket_z, high, wide = seams.pocket[1], seams.pocket[2], seams.pocket[3], seams.pocket[4]
 	return function(x, y, z)
 		local side = abs(z)
@@ -258,7 +287,7 @@ local function get_leg_seams(seams, body)
 					sqrt(((y - pocket_y) / high) ^ 2 + ((side - pocket_z) / wide) ^ 2) - 1
 				) * min(high, wide)
 		else
-			across = y - yoke_middle - (yoke_side - yoke_middle) * side / 0.15
+			across = y - get_yoke(yoke, side)
 		end
 
 		-- the one in the middle ends where the legs part
@@ -544,11 +573,12 @@ local function compile_shell(piece, worn, body)
 		end
 	end
 
-	function shell.Surface(y, z)
-		local x = 0.22
+	function shell.Surface(y, z, behind)
+		local facing = behind and -1 or 1
+		local x = behind and -0.26 or 0.22
 
 		for _ = 1, 40 do
-			x = x - shell.Solid(x, y, z) * 0.7
+			x = x - shell.Solid(x, y, z) * 0.7 * facing
 		end
 
 		return x
@@ -1146,6 +1176,91 @@ function make.lapels(piece, common)
 end
 
 -- a layer of cloth on the front of the shell: from a little inside of it to its thickness, within a flat shape
+local function get_sewn(info, on, lines, lift, mirror)
+	return setmetatable(
+		{
+			material = info.material,
+			on = on,
+			lines = lines,
+			length = info.length,
+			gap = info.gap,
+			thickness = info.thickness,
+			lift = lift,
+			mirror = mirror,
+		},
+		{__index = PIECES.stitches}
+	)
+end
+
+-- the stitches of a patch as a piece of their own (strips.stitches), nil if it has none
+local function get_patch_stitches(patch)
+	local info = steps.Resolve("stitches", patch.stitches, SEWN_STITCHES)
+
+	if info.rows < 1 then return end
+
+	local height, half = patch.size[1] / 2, patch.size[2] / 2
+	local y, side, point = patch.at[1], patch.at[2], patch.point
+	local lines = {}
+
+	for row = 1, info.rows do
+		local inset = info.inset + (row - 1) * info.apart
+		local wide = half - inset
+		-- as far from the lower edge, which leans if it is pointed
+		local middle = -height - point + inset * sqrt(1 + (point / half) ^ 2)
+		local low = middle + point * wide / half
+
+		if wide > 0 and middle < height and low < height then
+			local line = {}
+
+			for i, at in ipairs{{height, -wide}, {low, -wide}, {middle, 0}, {low, wide}, {height, wide}} do
+				local z = side + at[2]
+				line[i] = {y + at[1] + (abs(z) - abs(side)) * patch.tilt, z}
+			end
+
+			lines[#lines + 1] = line
+		end
+	end
+
+	return get_sewn(
+		info,
+		patch.behind == true and "back" or "front",
+		lines,
+		patch.thickness,
+		patch.mirror == true
+	)
+end
+
+-- the same for the yoke and the pockets of a shell that has them, see get_leg_seams: those behind and those in front
+local function get_seam_stitches(shell)
+	local info = steps.Resolve("stitches", shell.stitches, SEWN_STITCHES)
+	local seams = shell.seams
+
+	if info.rows < 1 or not seams.yoke then return end
+
+	local yoke, pockets = {}, {}
+
+	for row = 1, info.rows do
+		local away = info.inset + (row - 1) * info.apart
+		local pocket = {}
+		yoke[row] = {}
+
+		-- close enough to each other to lie on the cloth
+		for i = 0, 4 do
+			local side = 0.004 + 0.131 * i / 4
+			yoke[row][i + 1] = {garments.GetYoke(seams.yoke, side) - away, side}
+		end
+
+		for i = 0, 8 do
+			pocket[i + 1] = {garments.GetPocket(seams.pocket, i / 8, away)}
+		end
+
+		pockets[row] = pocket
+	end
+
+	return get_sewn(info, "back", yoke, 0, true),
+	get_sewn(info, "front", pockets, 0, true)
+end
+
 function make.patch(piece, common)
 	local solid, thickness, tilt = common.shell.Solid, piece.thickness, piece.tilt
 	local point, facing = piece.point, piece.behind == true and -1 or 1
@@ -1398,7 +1513,7 @@ end
 -- own: its own numbers and those of the shell it is on, as a string
 -- key: all that its shape depends on. Two pieces with one key are the same
 -- material, and build(detail), which makes what body_mesh.Finish takes. The skin has none of the two, see dressing.lua
--- surface(y, z): how far forward the cloth it is or lies on is there
+-- surface(y, z, behind): how far forward the cloth it is or lies on is there, in front or behind
 -- where(x, y, z), if it is a shell: in which of its lists what is there is made
 -- The last thing returned is for GetVisible
 function garments.Plan(outfit)
@@ -1420,6 +1535,16 @@ function garments.Plan(outfit)
 		for n, piece in ipairs(garment.pieces) do
 			local kind = PIECES[piece.kind] or error("unknown piece " .. tostring(piece.kind), 0)
 			local resolved = steps.Resolve(piece.kind, piece, kind)
+			-- what sews it on is one more piece or two. The cloth does not change with them
+			local sewn = {}
+
+			if piece.kind == "patch" then
+				sewn[1] = get_patch_stitches(resolved)
+			elseif piece.kind == "shell" then
+				sewn[1], sewn[2] = get_seam_stitches(resolved)
+			end
+
+			if PIECES[piece.kind].stitches then resolved.stitches = nil end
 
 			if piece.kind == "shell" then
 				-- what is on it goes with it
@@ -1444,6 +1569,15 @@ function garments.Plan(outfit)
 
 			if shell and not hidden[piece] then
 				layer.pieces[#layer.pieces + 1] = {index = n, kind = piece.kind, data = resolved, shell = shell}
+
+				for i, stitches in ipairs(sewn) do
+					layer.pieces[#layer.pieces + 1] = {
+						index = n .. "/stitches" .. i,
+						kind = "stitches",
+						data = stitches,
+						shell = shell,
+					}
+				end
 			end
 
 			::continue::

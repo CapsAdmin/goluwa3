@@ -54,6 +54,21 @@ local PIECE_MATERIAL = field(
 	{unit = "material", optional = true}
 )
 local HEIGHT_SIDE = {names = {"height", "side"}}
+-- threads that go with an edge or a seam
+local SEWN = {
+	field(
+		"rows",
+		"Rows",
+		"of thread, they go with what they are along. 0 is none",
+		{unit = "plain", integer = true, min = 0, max = 4}
+	),
+	field("inset", "From the edge", "how far away the first row is", {min = 0}),
+	field("apart", "Between rows", "", {min = 0.05}),
+	field("length", "Stitch", "how long one is", {min = 0.1}),
+	field("gap", "Gap", "between two stitches", {min = 0}),
+	field("thickness", "Thread", "how thick it is", {min = 0.02}),
+	field("material", "Material", "of the thread", {unit = "material"}),
+}
 local CURVE = {
 	columns = {{"Forward"}, {"Height"}, {"Side"}},
 }
@@ -244,6 +259,8 @@ fields.Pieces = {
 			{
 				key = "seams",
 				name = "Seams of jeans",
+				needs = "seams",
+				open = true,
 				fields = {
 					field(
 						"yoke",
@@ -258,6 +275,13 @@ fields.Pieces = {
 						{parts = {"Pocket height", "Pocket side", "Pocket depth", "Pocket width"}}
 					),
 				},
+			},
+			{
+				key = "stitches",
+				name = "Stitches of the yoke and pockets",
+				needs = "seams",
+				open = true,
+				fields = SEWN,
 			},
 			{
 				key = "crotch",
@@ -333,7 +357,7 @@ fields.Pieces = {
 	patch = {
 		name = "Pocket",
 		icon = "component",
-		help = "A flat piece of cloth on the front.",
+		help = "A flat piece of cloth on the front or the back, and the stitches around it.",
 		new = {at = {1.1, 0.1}, size = {0.03, 0.09}, mirror = true},
 		fields = {
 			PIECE_MATERIAL,
@@ -346,6 +370,14 @@ fields.Pieces = {
 			field("point", "Pointed", "how much further down it goes in the middle", {min = 0}),
 			CELL,
 			SMOOTHING,
+		},
+		groups = {
+			{
+				key = "stitches",
+				name = "Stitches",
+				open = true,
+				fields = SEWN,
+			},
 		},
 	},
 	buttons = {
@@ -417,7 +449,7 @@ fields.Pieces = {
 	stitches = {
 		name = "Stitches",
 		icon = "minus",
-		help = "A line of thread on the cloth, the same on both sides.",
+		help = "A line of thread on the cloth, the same on both sides. A pocket and the seams of jeans have their own, which go with them.",
 		new = {material = "thread_ochre", points = {{0.94, 0.02}, {0.95, 0.12}}},
 		fields = {
 			PIECE_MATERIAL,

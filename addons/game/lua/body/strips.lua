@@ -418,13 +418,9 @@ end
 
 ON.outside, ON.inside = on_side(1), on_side(-1)
 
--- threads one after the other along a line, on both sides of the body. points are {height, side or forward}, the line is
--- bent through them
-function strips.stitches(data, shell, tile, detail)
-	local mesh = MeshBuilder.New()
-	local place = ON[data.on] or error("stitches are not on " .. tostring(data.on), 0)
-	local on_leg = data.on == "outside" or data.on == "inside"
-	local points, line = data.points, {}
+-- places close to each other on a line that is bent through points
+local function get_curve(points)
+	local line = {}
 
 	for i = 1, #points - 1 do
 		local a, b, c, d = points[i - 1] or points[i], points[i], points[i + 1], points[i + 2] or points[i + 1]
@@ -450,6 +446,59 @@ function strips.stitches(data, shell, tile, detail)
 		end
 	end
 
+	return line
+end
+
+-- the same on one that is straight from point to point
+local function get_straight(points)
+	local line = {points[1]}
+
+	for i = 1, #points - 1 do
+		local a, b = points[i], points[i + 1]
+		local COUNT = 12
+
+		for k = 1, COUNT do
+			local t = k / COUNT
+			line[#line + 1] = {a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t}
+		end
+	end
+
+	return line
+end
+
+-- a line as far to the side of another everywhere
+local function get_beside(line, distance)
+	local out = {}
+
+	for i, at in ipairs(line) do
+		local before, after = line[max(i - 1, 1)], line[min(i + 1, #line)]
+		local dy, dz = normalize(after[1] - before[1], after[2] - before[2], 0)
+		out[i] = {at[1] - dz * distance, at[2] + dy * distance}
+	end
+
+	return out
+end
+
+-- threads one after the other along a line, on both sides of the body. points are {height, side or forward}, the line is
+-- bent through them. lines, instead of points, are several of such lists that have corners, as around a pocket
+function strips.stitches(data, shell, tile, detail)
+	local mesh = MeshBuilder.New()
+	local place = ON[data.on] or error("stitches are not on " .. tostring(data.on), 0)
+	local on_leg = data.on == "outside" or data.on == "inside"
+	local lines = {}
+
+	if data.lines then
+		for i, points in ipairs(data.lines) do
+			lines[i] = get_straight(points)
+		end
+	else
+		local line = get_curve(data.points)
+
+		for row = 1, data.rows do
+			lines[row] = get_beside(line, (row - 1) * data.apart)
+		end
+	end
+
 	-- far away several of them are one
 	local step = (data.length + data.gap) / detail
 	local share = data.length / (data.length + data.gap)
@@ -460,16 +509,20 @@ function strips.stitches(data, shell, tile, detail)
 	local lift = data.lift + 0.0006
 
 	for _, side in ipairs(data.mirror and {1, -1} or {1}) do
-		for row = 0, data.rows - 1 do
+		for _, line in ipairs(lines) do
 			local places, lengths = {}, {0}
 
 			for i, at in ipairs(line) do
-				local before, after = line[max(i - 1, 1)], line[min(i + 1, #line)]
-				local dy, dz = normalize(after[1] - before[1], after[2] - before[2], 0)
-				local y, across = at[1] - dz * row * data.apart, at[2] + dy * row * data.apart
+				local y, across = at[1], at[2]
 				local p = on_leg and
 					place(shell, y, across, lift, side) or
 					place(shell, y, across * side, lift)
+
+				if not on_leg then
+					-- past the side of the body there is no cloth
+					p.is_off = abs(shell.Solid(p[1] - p[4] * lift, p[2] - p[5] * lift, p[3] - p[6] * lift)) > 0.002
+				end
+
 				places[i] = p
 
 				if i > 1 then

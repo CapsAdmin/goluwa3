@@ -462,25 +462,60 @@ end
 
 function kinds.patch(self, step)
 	local y, z, half_y, half_z = step.at[1], step.at[2], step.size[1] / 2, step.size[2] / 2
+	local behind = step.behind == true
+	local out = behind and -0.005 or 0.005
 
 	for _, side in ipairs(step.mirror == true and {1, -1} or {1}) do
 		local points = {}
 
-		for i, corner in ipairs{{-1, -1}, {-1, 1}, {1, 1}, {1, -1}} do
+		for i, corner in ipairs{{-1, -1}, {-1, 0}, {-1, 1}, {1, 1}, {1, -1}} do
 			local pz = z + corner[2] * half_z
 			local py = y + corner[1] * half_y + (abs(pz) - abs(z)) * step.tilt
-			points[i] = {self.surface(py, pz) + 0.005, py, pz * side}
+
+			if corner[2] == 0 then py = py - step.point end
+
+			points[i] = {self.surface(py, pz, behind) + out, py, pz * side}
 		end
 
 		add_line(self, points, nil, true)
 	end
 
-	local x = self.surface(y, z) + 0.005
+	local x = self.surface(y, z, behind) + out
 	add_handle(self, "at/1", {x, y, z}, Y)
 	add_handle(self, "at/2", {x, y, z}, Z)
 	-- it grows to both sides
 	add_handle(self, "size/1", {x, y - half_y, z}, {0, -1, 0}, nil, 2)
 	add_handle(self, "size/2", {x, y, z + half_z}, Z, nil, 2)
+end
+
+-- those along the sides of a leg are only in the table
+function kinds.stitches(self, step)
+	if step.on ~= "front" and step.on ~= "back" then return end
+
+	local behind = step.on == "back"
+	local out = behind and -0.004 or 0.004
+
+	for _, side in ipairs(step.mirror == true and {1, -1} or {1}) do
+		local points = {}
+
+		for i, point in ipairs(step.points) do
+			local y, z = point[1], point[2] * side
+			points[i] = {self.surface(y, z, behind) + out, y, z}
+
+			if side == 1 then
+				local at = points[i]
+
+				add_ring(self, i, function(c, s)
+					return at[1], y + s * 0.003, z + c * 0.003
+				end)
+
+				add_handle(self, "points/" .. i .. "/1", at, Y, i)
+				add_handle(self, "points/" .. i .. "/2", at, Z, i)
+			end
+		end
+
+		add_line(self, points)
+	end
 end
 
 function kinds.buttons(self, step)
@@ -591,6 +626,50 @@ function kinds.shell(self, step)
 		add_apart(self, step, "armpit", self.body.Armpit)
 	end
 
+	local yoke, pocket = step.seams.yoke, step.seams.pocket
+
+	if yoke then
+		local function get(side)
+			local y = garments.GetYoke(yoke, abs(side))
+			return {self.surface(y, side, true) - 0.005, y, side}
+		end
+
+		local points = {}
+
+		for i = -6, 6 do
+			points[#points + 1] = get(i / 6 * 0.135)
+		end
+
+		add_line(self, points)
+		add_handle(self, "seams/yoke/1", get(0), Y)
+		-- the number is for a place further out
+		add_handle(self, "seams/yoke/2", get(0.12 * self.side), Y, nil, 0.15 / 0.12)
+	end
+
+	if pocket then
+		local OUT = {0, 0, self.side}
+
+		local function get(share, side)
+			local y, z = garments.GetPocket(pocket, share, 0)
+			return {self.surface(y, z) + 0.005, y, z * side}
+		end
+
+		for side = -1, 1, 2 do
+			local points = {}
+
+			for i = 0, 8 do
+				points[i + 1] = get(i / 8, side)
+			end
+
+			add_line(self, points)
+		end
+
+		add_handle(self, "seams/pocket/1", get(0.5, self.side), Y)
+		add_handle(self, "seams/pocket/2", get(0.5, self.side), OUT)
+		add_handle(self, "seams/pocket/3", get(1, self.side), {0, -1, 0})
+		add_handle(self, "seams/pocket/4", get(0, self.side), {0, 0, -self.side})
+	end
+
 	local hole = step.armhole
 
 	if not hole.high then return end
@@ -608,8 +687,8 @@ function kinds.shell(self, step)
 end
 
 -- kind: that of the step or piece, data: its table, defaults: what that leaves out, prefix: of the keys of its numbers,
--- side: 1 or -1, on which one the handles of what is on both are, body: which one it is on (bodies.Get), surface(y, z): how
--- far forward the cloth is there
+-- side: 1 or -1, on which one the handles of what is on both are, body: which one it is on (bodies.Get), surface(y, z,
+-- behind): how far forward the cloth is there, in front or behind
 function guides.Get(kind, data, defaults, prefix, side, body, surface)
 	local self = {
 		lines = {},
