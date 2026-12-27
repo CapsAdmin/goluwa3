@@ -3,6 +3,7 @@ local files = import("lua/body/garment_files.lua")
 local garments = import("lua/body/garments.lua")
 local fitting = import("lua/body/fitting.lua")
 local heads = import("lua/body/heads.lua")
+local wardrobe = import("lua/body/wardrobe.lua")
 local levels = import("lua/body/levels.lua")
 local makehuman = import("lua/body/makehuman.lua")
 -- a build of a body with an outfit (lua/body/outfits). What takes long is only done once for an outfit, after that any build
@@ -23,6 +24,59 @@ function dressing.GetBuild(build, body)
 	build = table.copy(build or {muscle = 0.5, weight = 0.5})
 	build.body = build.body or body
 	return build
+end
+
+-- the smallest a number of a build can be, the largest is 1
+local LOWEST = {muscle = 0, weight = 0}
+
+for _, region in ipairs(makehuman.Regions) do
+	LOWEST[region .. "_muscle"], LOWEST[region .. "_weight"] = -1, -1
+end
+
+for _, key in ipairs(makehuman.Sliders) do
+	LOWEST[key] = key == "torso_lift" and 0 or -1
+end
+
+dressing.LowestBuild = LOWEST
+
+-- the changes of Change with only what there is, as they can come from another player
+function dressing.Clean(data, changes)
+	local build = {}
+
+	for key, value in pairs(type(changes.build) == "table" and changes.build or {}) do
+		if LOWEST[key] and type(value) == "number" and value == value then
+			build[key] = math.max(math.min(value, 1), LOWEST[key])
+		end
+	end
+
+	return {
+		head = heads.List[changes.head] and changes.head or nil,
+		garments = wardrobe.Clean(data.layers, changes.garments),
+		build = build,
+	}
+end
+
+-- the data of an outfit with something else in it: head is a name of heads.List and brings its skin and
+-- the build of the outfit it usually wears, garments are those that are worn instead (wardrobe.Change), build has what of the
+-- build is different. Each can be left out
+function dressing.Change(data, changes)
+	changes = dressing.Clean(data, changes)
+	data = table.copy(data)
+	data.build = dressing.GetBuild(data.build, data.body or bodies.Default)
+
+	if changes.head then
+		local info = heads.List[changes.head]
+		data.skin = {material = info.skin_material, head = changes.head}
+		data.build = dressing.GetBuild(files.Outfits:Read(info.outfit).build, info.body)
+	end
+
+	data.layers = wardrobe.Change(data.layers, changes.garments)
+
+	for key, value in pairs(changes.build) do
+		data.build[key] = value
+	end
+
+	return data
 end
 
 -- an outfit with its garments out of their files
@@ -106,7 +160,7 @@ function META:GetShift(x, y, z)
 	return fitting.GetShift(self.body.Places, self.shape, x, y, z)
 end
 
-local function make(name, outfit, options)
+local function make(name, outfit, options, wait)
 	local body = bodies.Get(name)
 	local made = {clothes = {}, plans = {}, skin_material = MATERIALS.skin}
 
@@ -122,7 +176,7 @@ local function make(name, outfit, options)
 
 	if not outfit.layers[1] then return made end
 
-	local parts, extra = garments.Build(worn, "clothes")
+	local parts, extra = garments.Build(worn, "clothes", wait)
 	made.extra = extra
 
 	for i, part in ipairs(parts) do
@@ -131,17 +185,15 @@ local function make(name, outfit, options)
 			mesh = part.mesh,
 			attached = not part.stiff and fitting.Attach(body.Places, part.mesh) or nil,
 		}
+
+		if wait then wait() end
 	end
 
 	return made
 end
 
--- build is which body it is and its muscle, weight and so on, see makehuman.GetShape. outfit comes from Resolve, and may be
--- made on the other body, or is nil for a body in its suit. options: is_suit(x, y, z) is above 0 where the suit is, has_head for one with a head whatever the outfit says,
--- finest leaves out the meshes for further away. Returns {mesh, material} for each, with the name of the material and an
--- id, and the bones it needs on top of those of the body
-function dressing.Build(build, outfit, options)
-	local body = outfit and outfit.body or build.body
+-- what is made once for an outfit
+local function get_made(body, outfit, options, wait)
 	local key = body .. "\n" .. (
 			outfit and
 			table.serialize_sorted{outfit.skin, outfit.layers} .. (
@@ -155,13 +207,29 @@ function dressing.Build(build, outfit, options)
 	local made = outfits[key]
 
 	if not made then
-		made = make(body, outfit, options)
+		made = make(body, outfit, options, wait)
 		outfits[key] = made
 		order[#order + 1] = key
 
 		if #order > REMEMBERED then outfits[table.remove(order, 1)] = nil end
 	end
 
+	return made
+end
+
+-- does what takes long of building an outfit of Resolve, so that it is quick after that. wait is called again and again and can
+-- let the game go on
+function dressing.Prepare(outfit, wait)
+	get_made(outfit.body, outfit, {}, wait)
+end
+
+-- build is which body it is and its muscle, weight and so on, see makehuman.GetShape. outfit comes from Resolve, and may be
+-- made on the other body, or is nil for a body in its suit. options: is_suit(x, y, z) is above 0 where the suit is, has_head for one with a head whatever the outfit says,
+-- finest leaves out the meshes for further away. Returns {mesh, material} for each, with the name of the material and an
+-- id, and the bones it needs on top of those of the body
+function dressing.Build(build, outfit, options)
+	local body = outfit and outfit.body or build.body
+	local made = get_made(body, outfit, options)
 	local wearer = dressing.GetWearer(build, body)
 	local meshes = makehuman.Build(made.layout, wearer.shape, made.sunk, made.joint)
 	local parts = {}

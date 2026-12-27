@@ -11,6 +11,7 @@ local ORDER = {
 	"kind",
 	"name",
 	"note",
+	"slot",
 	"off",
 	"skin",
 	"layers",

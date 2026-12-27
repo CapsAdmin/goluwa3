@@ -1,5 +1,6 @@
 return {
 	note = "a knitted sweater, its collar folded once",
+	slot = "under",
 	material = "knit_charcoal",
 	tile = 0.11,
 	weave = {

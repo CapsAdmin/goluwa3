@@ -8,7 +8,8 @@ local garment_document = {}
 local META = {}
 META.__index = META
 
--- name of the outfit, on_saved(outfit names) is called with those that look different now
+-- name of the outfit, on_saved(outfit names, files) is called with those that look different now and
+-- what was written: {{files, name}, ...}
 function garment_document.New(name, on_saved)
 	local data = files.Outfits:Read(name)
 	local self = setmetatable(
@@ -225,7 +226,7 @@ function META:notify(changed, name)
 	end
 
 	table.sort(names)
-	self.on_saved(names)
+	self.on_saved(names, changed)
 end
 
 -- returns whether it was saved, and what to tell. A file that something else wrote to in the meantime is only written

@@ -1,4 +1,3 @@
-local Quat = import("goluwa/structs/quat.lua")
 local prefab = import("goluwa/entities/prefab.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local GridNav = import("goluwa/navigation/grid_nav.lua")
@@ -205,16 +204,7 @@ local builtin = {
 		RefillDelay = 0.25,
 		Speaker = "Dr. Breen",
 		Taunts = taunts.breen,
-		Hair = {
-			Model = "models/hair/breen/swept_back.lua",
-			Bone = "ValveBiped.Bip01_Head1",
-			Rotation = Quat(-0.455, -0.455, 0.5413, 0.5413),
-		},
-		Eyelashes = "short",
-		Eyebrows = "breen",
-		Beard = "breen",
-		-- his own suit and hands are one mesh
-		Clothes = {Model = "models/body/clothes/tweed_suit.lua", Replaces = "players_sheet"},
+		DressedAs = "tweed_suit",
 		Biped = true,
 		Player = true,
 		Model = "models/player/breen.mdl",
@@ -286,15 +276,7 @@ local builtin = {
 		Biped = true,
 		Player = true,
 		Model = "models/player/mossman.mdl",
-		Wrinkles = 0.75,
-		Hair = {
-			Model = "models/hair/mossman/hair_bun.lua",
-			Bone = "ValveBiped.Bip01_Head1",
-			Rotation = Quat(-0.455, -0.455, 0.5413, 0.5413),
-		},
-		Eyelashes = "natural",
-		Eyebrows = "mossman",
-		Clothes = {Model = "models/body/clothes/sweater_jeans.lua", Replaces = "players_sheet"},
+		DressedAs = "sweater_jeans",
 		WalkSpeed = 79,
 		RunSpeed = 209,
 		Sounds = voices.mossman,
@@ -580,15 +562,8 @@ function npcs.Register(name, info)
 					} or
 					nil,
 				face_skin = info.Model and {Wrinkles = info.Wrinkles} or nil,
-				face_hair = (
-						info.Eyelashes or
-						info.Eyebrows or
-						info.Beard
-					)
-					and
-					{Eyelashes = info.Eyelashes, Eyebrows = info.Eyebrows, Beard = info.Beard} or
-					nil,
-				hidden_meshes = info.Clothes and {Material = info.Clothes.Replaces} or nil,
+				-- an outfit of lua/body/outfits, with the head it has
+				dressed_body = info.DressedAs and {Outfit = info.DressedAs} or nil,
 				character_pose = {},
 				source_pose = info.Model and
 					{
@@ -641,33 +616,6 @@ function npcs.Register(name, info)
 			},
 		},
 	}
-
-	if info.Hair then
-		entities[#entities + 1] = {
-			guid = "hair",
-			parent = "root",
-			properties = {Name = "hair"},
-			components = {
-				transform = {Attachment = info.Hair.Bone, Rotation = info.Hair.Rotation},
-				visual = {ModelPath = info.Hair.Model},
-			},
-		}
-	end
-
-	if info.Clothes then
-		entities[#entities + 1] = {
-			guid = "clothes",
-			parent = "root",
-			properties = {Name = "clothes"},
-			components = {
-				transform = {},
-				visual = {ModelPath = info.Clothes.Model},
-				animator = {},
-				bone_merge = {},
-				hanging_skirt = {},
-			},
-		}
-	end
 
 	return prefab.Register(
 		npcs.GetPrefabName(name),

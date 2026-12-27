@@ -1,5 +1,6 @@
 return {
 	note = "polished black shoes with wing tips and laces",
+	slot = "shoes",
 	material = "shoe_leather_black",
 	stiff = true,
 	pieces = {

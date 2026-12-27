@@ -1,5 +1,6 @@
 return {
 	note = "a plain shirt with short sleeves",
+	slot = "top",
 	material = "cotton_white",
 	tile = 0.11,
 	weave = {kind = "panels", width = 0.16, depth = 0.115, square = 2.2, arm = 0.045},

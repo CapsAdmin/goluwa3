@@ -23,6 +23,7 @@ local render2d = import("goluwa/render2d/render2d.lua")
 local raycast = import("goluwa/render3d/core/raycast.lua")
 local Color = import("goluwa/structs/color.lua")
 local system = import("goluwa/system.lua")
+local event = import("goluwa/event.lua")
 local theme = import("goluwa/render2d/ui/theme.lua")
 local SceneView = import("goluwa/render3d/core/scene_view.lua")
 local Environment = import("goluwa/render3d/sky/environment.lua")
@@ -493,7 +494,7 @@ end
 -- {Config, Update(), Step(seconds), IsDone(), IsWhole(), GetParts(), GetStatus()}: Config is what is edited, Update takes
 -- it over and Step does some of the work and returns whether there are other parts to show.
 -- It can have an Outline, which is then shown as a tree with the settings of what is selected instead of all of Config:
--- {GetItems(), GetSettings(node), CanDrop(drop), Drop(drop), OnChange, OnRestructure(select)}, see the garment_outline.lua
+-- {GetItems(), GetSettings(node), GetKey(name), CanDrop(drop), Drop(drop), OnChange, OnRestructure(select)}, see the garment_outline.lua
 -- of the game, and Find(part id, position, hit) gives the key of the row for a place on the model.
 -- With a Pose its skeleton can be shown and dragged: {GetBones() gives {{name, parent, x, y, z}, ...} with the first parent
 -- at 0, Grab(index), Move(x, y, z), Roll(angle), Release(), Reset()}, GetParts then gives them bent. See pose.lua of the game.
@@ -636,7 +637,7 @@ local ProceduralEditor = react.Component(function(props)
 	local tree = react.UseRef()
 	-- of the outline: a number that changes with its rows, and the key of the selected one
 	local revision, set_revision = react.UseState(0)
-	local selected, set_selected = react.UseState(nil)
+	local selected, set_selected = react.UseState(props.Selected)
 	local _, set_description = react.UseState("")
 	local history_shown, set_history_shown = react.UseState(false)
 	local state = react.UseResource(
@@ -728,6 +729,17 @@ local ProceduralEditor = react.Component(function(props)
 		{generator_name, version}
 	)
 	local outline, document = state.outline, state.document
+
+	react.UseEvent("ShowProceduralGenerator", function(library, name, key)
+		if library ~= props.Library then return end
+
+		if name ~= generator_name then
+			state.fitted = false
+			set_generator_name(name)
+		end
+
+		set_selected(key)
+	end)
 
 	local function save()
 		local _, message = document:Save()
@@ -1250,7 +1262,7 @@ local ProceduralEditor = react.Component(function(props)
 	end
 
 	return Window{
-		Title = props.Library.namespace:upper() .. " EDITOR" .. (dirty and " *" or ""),
+		Title = (props.Title or props.Library.namespace:upper() .. " EDITOR") .. (dirty and " *" or ""),
 		Size = size,
 		Padding = "none",
 		Position = (screen - size) / 2,
@@ -1274,10 +1286,22 @@ local ProceduralEditor = react.Component(function(props)
 		nil,
 	}
 end)
-return function(library, generator)
-	return react.OpenWindow(
+
+-- options: Title of the window, Show to go to the generator when the window is open with another one already, Focus is
+-- the name of what is selected in the Outline
+return function(library, generator, options)
+	options = options or {}
+	local preview = options.Focus and open_preview(library, generator)
+	local selected = preview and preview.Outline and preview.Outline:GetKey(options.Focus)
+	local window = react.OpenWindow(
 		"ProceduralEditor_" .. library.namespace,
 		ProceduralEditor,
-		{Library = library, Generator = generator}
+		{Library = library, Generator = generator, Selected = selected, Title = options.Title}
 	)
+
+	if options.Show then
+		event.Call("ShowProceduralGenerator", library, generator, selected)
+	end
+
+	return window
 end

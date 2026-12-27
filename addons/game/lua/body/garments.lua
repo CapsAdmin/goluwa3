@@ -38,6 +38,8 @@ local SPAN = 0.2
 local COLLAR, NAPE = -0.105, 0.035
 -- stiff is for what keeps its shape on any body, as a shoe does, see fitting.lua
 local GARMENT = {
+	-- what it is worn as, see wardrobe.lua
+	slot = {},
 	material = false,
 	tile = 0.11,
 	weave = {},
@@ -1797,8 +1799,8 @@ function garments.GetVisible(layers)
 end
 
 -- what an outfit is made of as it is on the body it was made on, one mesh for each material (body_mesh.Finish), and the bones it needs on top of those
--- of the body
-function garments.Build(outfit, name)
+-- of the body. wait is called between the pieces, for one that is made while the game goes on
+function garments.Build(outfit, name, wait)
 	local plan, extra, body = garments.Plan{body = outfit.body, layers = outfit.layers}
 
 	local function get_pieces(detail)
@@ -1807,6 +1809,8 @@ function garments.Build(outfit, name)
 		for i, piece in ipairs(plan) do
 			pieces[i] = piece.build(detail)
 			pieces[i].stiff = piece.stiff
+
+			if wait then wait() end
 		end
 
 		return pieces

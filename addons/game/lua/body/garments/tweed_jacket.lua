@@ -1,5 +1,6 @@
 return {
 	note = "a jacket with lapels and two buttons, the upper one closed",
+	slot = "jacket",
 	material = "tweed_brown_sewn",
 	tile = 0.11,
 	weave = {kind = "panels", arm = 0.055, width = 0.18, depth = 0.122, square = 2.4},

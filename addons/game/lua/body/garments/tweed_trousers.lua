@@ -1,5 +1,6 @@
 return {
 	note = "trousers with a pressed crease, a waistband with loops for a belt, a fly and turned up ends",
+	slot = "legs",
 	material = "tweed_brown_sewn",
 	tile = 0.11,
 	weave = {kind = "panels", leg = 0.082},

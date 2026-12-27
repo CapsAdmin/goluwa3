@@ -1,5 +1,6 @@
 return {
 	note = "loafers of brown leather with a strap",
+	slot = "shoes",
 	material = "shoe_leather_brown",
 	stiff = true,
 	pieces = {

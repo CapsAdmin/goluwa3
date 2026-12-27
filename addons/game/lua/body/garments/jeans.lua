@@ -1,5 +1,6 @@
 return {
 	note = "tight all the way down, and they end above the ankle",
+	slot = "legs",
 	material = "denim_olive",
 	tile = 0.11,
 	weave = {kind = "panels", leg = 0.075},

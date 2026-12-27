@@ -1,4 +1,5 @@
 local fields = import("lua/body/garment_fields.lua")
+local wardrobe = import("lua/body/wardrobe.lua")
 local garments = import("lua/body/garments.lua")
 local steps = import("lua/body/garment_steps.lua")
 local guides = import("lua/body/garment_guides.lua")
@@ -38,6 +39,13 @@ function META:get_key(object)
 	end
 
 	return self.ids[object]
+end
+
+-- of the row of a garment
+function META:GetKey(name)
+	for _, garment in ipairs(self.config.layers) do
+		if self.names[garment] == name then return self:get_key(garment) end
+	end
 end
 
 function META:restructure(name, select)
@@ -334,7 +342,8 @@ local function add_field(self, out, prefix, info, data, defaults)
 		unit == "stitched" or
 		unit == "body" or
 		unit == "wearer" or
-		unit == "head"
+		unit == "head" or
+		unit == "slot"
 	then
 		local options = unit == "limb" and
 			fields.Limbs or
@@ -345,7 +354,9 @@ local function add_field(self, out, prefix, info, data, defaults)
 			unit == "stitched" and
 			fields.Stitched or
 			unit == "head" and
-			heads.GetNames()
+			heads.GetNames() or
+			unit == "slot" and
+			wardrobe.Slots
 			or
 			(
 				unit == "body" or

@@ -13,6 +13,11 @@ outfit_source.Models = {
 	"models/characters/alyx/alyx.vmdl_c",
 }
 outfit_source.Model = outfit_source.Models[3]
+-- made of parts that can be changed, see the component dressed_body: the outfit and the model its head is from
+outfit_source.Dressed = {
+	{Name = "outfits/dressed/breen", Outfit = "tweed_suit", Model = "models/player/breen.mdl"},
+	{Name = "outfits/dressed/mossman", Outfit = "sweater_jeans", Model = "models/player/mossman.mdl"},
+}
 
 -- the name of the outfit of a model: outfits/source/kleiner, outfits/alyx/eli
 function outfit_source.GetName(model)
@@ -58,6 +63,34 @@ function outfit_source.GetDefinition(model)
 	}
 end
 
+-- the model input is left out, as the model comes with the head
+local function get_dressed_definition(info)
+	local definition = outfit_source.GetDefinition(info.Model)
+	definition.inputs = {}
+	definition.entities[2].components.dressed_body = {Outfit = info.Outfit}
+	-- its body has a chest where the eye point of the capsule is
+	definition.entities[3] = {
+		guid = "view",
+		parent = "model",
+		properties = {Name = "first person view"},
+		components = {transform = {Attachment = "eyes"}, first_person_view = {}},
+	}
+	return definition
+end
+
+local function register(name, model, definition)
+	-- what is worn is a source player model: it is sized with the character and the view can follow its eyes
+	definition.info = {Source = true}
+	prefab.Register(name, definition).builtin = true
+	local listed = assets.virtual_assets[assets.categories.prefabs.get_path(name)]
+
+	-- a model of gmod is drawn once that is mounted: its outfit can be worn before, but is not offered
+	if listed and not model:find("%.vmdl_c$") then
+		listed.available = outfit_source.IsAvailable
+		assets.InvalidateIndex("prefabs")
+	end
+end
+
 -- one built in outfit for each of the models. Those of gmod are always there, as its files are only mounted later,
 -- and the others once their file is, so this is asked again when outfits are listed
 function outfit_source.Register()
@@ -65,17 +98,13 @@ function outfit_source.Register()
 		local name = outfit_source.GetName(model)
 
 		if not prefab.definitions[name] and outfit_source.IsModelAvailable(model) then
-			local definition = outfit_source.GetDefinition(model)
-			-- what is worn is a source player model: it is sized with the character and the view can follow its eyes
-			definition.info = {Source = true}
-			prefab.Register(name, definition).builtin = true
-			local listed = assets.virtual_assets[assets.categories.prefabs.get_path(name)]
+			register(name, model, outfit_source.GetDefinition(model))
+		end
+	end
 
-			-- a model of gmod is drawn once that is mounted: its outfit can be worn before, but is not offered
-			if listed and not model:find("%.vmdl_c$") then
-				listed.available = outfit_source.IsAvailable
-				assets.InvalidateIndex("prefabs")
-			end
+	for _, info in ipairs(outfit_source.Dressed) do
+		if not prefab.definitions[info.Name] then
+			register(info.Name, info.Model, get_dressed_definition(info))
 		end
 	end
 end

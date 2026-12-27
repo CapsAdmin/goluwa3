@@ -1952,6 +1952,9 @@ do
 			}
 		end
 
+		-- {{Icon, Tooltip, OnClick}, ...}
+		if info.get_row_buttons then node.RowButtons = info.get_row_buttons(target) end
+
 		if node_type == "enum" and enums then
 			node.Options = {}
 

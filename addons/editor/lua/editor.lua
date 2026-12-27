@@ -53,6 +53,7 @@ local history = editor_history.history
 local COMPONENT_ORDER = {
 	"prefab",
 	"script",
+	"dressed_body",
 	"transform",
 	"model",
 	"visual",

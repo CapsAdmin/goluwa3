@@ -1,9 +1,78 @@
+local event = import("goluwa/event.lua")
 local body = import("lua/body/body.lua")
 local files = import("lua/body/garment_files.lua")
 local dressing = import("lua/body/dressing.lua")
 local bodies = import("lua/body/bodies.lua")
+local heads = import("lua/body/heads.lua")
 local makehuman = import("lua/body/makehuman.lua")
 local body_skeleton = import("lua/body/skeleton.lua")
+
+
+-- the meshes of the data of an outfit
+local function build(data)
+	local outfit = dressing.Resolve(data)
+	local parts, extra = dressing.Build(outfit.build, outfit, {})
+
+	for i, part in ipairs(parts) do
+		parts[i] = {mesh = part.mesh, material = body.GetMaterial(part.material)}
+	end
+
+	parts.skeleton = body_skeleton.New(outfit.build.body, extra)
+	return parts
+end
+
+-- an outfit that something was changed of (dressing.Change), for the component dressed_body: which garments that will be is only
+-- known then, so it is made again when any of them is changed
+local function add_dressed()
+	local data = {}
+
+	for _, kind in ipairs{files.Outfits, files.Garments} do
+		for _, name in ipairs(files.GetNames(kind)) do
+			data[#data + 1] = kind:GetPath(name)
+		end
+	end
+
+	body.AddGenerator(
+		"dressed",
+		{
+			category = "clothes",
+			-- empty is as the outfit has it
+			defaults = {outfit = "tweed_suit", head = "", garments = {}, build = {}},
+			-- one for each change of a slider
+			keep = 12,
+			choices = {
+				outfit = function()
+					return files.GetNames(files.Outfits)
+				end,
+				head = function()
+					local names = heads.GetNames()
+					names[1] = ""
+					return names
+				end,
+			},
+			data = data,
+			assets = {
+				makehuman.Path,
+				body.SkinTextures.male,
+				body.SkinTextures.female,
+				body.SkinTextures.normal,
+			},
+			fallback = "placeholder",
+			build = function(config)
+				return build(
+					dressing.Change(
+						files.Outfits:Read(config.outfit),
+						{
+							head = config.head ~= "" and config.head or nil,
+							garments = config.garments,
+							build = config.build,
+						}
+					)
+				)
+			end,
+		}
+	)
+end
 
 -- a generator for every file in lua/body/outfits: models/body/clothes/<outfit>.lua, as it is worn by the build it has
 local function add(name)
@@ -27,18 +96,10 @@ local function add(name)
 			},
 			fallback = "placeholder",
 			build = function()
-				local outfit = dressing.Resolve(files.Outfits:Read(name))
-				local parts, extra = dressing.Build(outfit.build, outfit, {})
-
-				for i, part in ipairs(parts) do
-					parts[i] = {mesh = part.mesh, material = body.GetMaterial(part.material)}
-				end
-
-				parts.skeleton = body_skeleton.New(outfit.build.body, extra)
-				return parts
+				return build(files.Outfits:Read(name))
 			end,
 			preview = function()
-				return import("lua/body/garment_editor.lua")(name, function(names)
+				return import("lua/body/garment_editor.lua")(name, function(names, written)
 					for _, changed in ipairs(names) do
 						add(changed)
 						body.RegisterModel(body.GetGeneratorPath(changed), changed, {})
@@ -46,7 +107,10 @@ local function add(name)
 						body.Refresh(changed)
 					end
 
+					add_dressed()
 					body.Refresh("makehuman")
+					body.Refresh("dressed")
+					event.Call("GarmentsSaved", written)
 				end)
 			end,
 		}
@@ -57,3 +121,5 @@ end
 for _, name in ipairs(files.GetNames(files.Outfits)) do
 	add(name)
 end
+
+add_dressed()
