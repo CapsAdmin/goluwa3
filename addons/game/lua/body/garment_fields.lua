@@ -1,6 +1,6 @@
 -- what the numbers of garments are called and mean, for the editor. The data is in meters, shown are centimeters.
 -- A field is {key, label, help} and
--- unit: "cm" if not given, "plain" for a number without one, or "bool", "text", "material", "limb", "part", "weave", "body", "wearer"
+-- unit: "cm" if not given, "plain" for a number without one, or "bool", "text", "material", "limb", "part", "weave", "body", "wearer", "head"
 -- parts: a list of numbers as one row for each with these labels, names: as one row with several boxes
 -- columns: a list of such lists, as a table. min: the smallest it can be, in what is shown
 local fields = {}
@@ -91,7 +91,12 @@ fields.Skin = {
 	help = "The body under the clothes. What is covered is left out.",
 	fields = {
 		field("material", "Material", "", {unit = "material"}),
-		field("top", "Ends at height", "the head has a neck of its own above this"),
+		field(
+			"head",
+			"Head",
+			"whose head the neck is made to fit. One of a character is not shown here",
+			{unit = "head"}
+		),
 	},
 }
 fields.Garment = {

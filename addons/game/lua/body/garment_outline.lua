@@ -4,6 +4,7 @@ local steps = import("lua/body/garment_steps.lua")
 local guides = import("lua/body/garment_guides.lua")
 local shape = import("lua/body/shape.lua")
 local bodies = import("lua/body/bodies.lua")
+local heads = import("lua/body/heads.lua")
 -- what an outfit is made of as a tree, with the settings of whatever is selected in it, for the editor. It changes the
 -- tables of the garments in place. A row of the tree is known by its table, so it stays the same one when it is moved
 local outline = {}
@@ -328,12 +329,16 @@ local function add_field(self, out, prefix, info, data, defaults)
 		unit == "part" or
 		unit == "weave" or
 		unit == "body" or
-		unit == "wearer"
+		unit == "wearer" or
+		unit == "head"
 	then
 		local options = unit == "limb" and
 			fields.Limbs or
 			unit == "part" and
 			fields.Parts or
+			unit == "head" and
+			heads.GetNames()
+			or
 			(
 				unit == "body" or
 				unit == "wearer"

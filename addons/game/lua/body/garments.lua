@@ -5,6 +5,7 @@ local lapels = import("lua/body/lapels.lua")
 local shape = import("lua/body/shape.lua")
 local steps = import("lua/body/garment_steps.lua")
 local bodies = import("lua/body/bodies.lua")
+local heads = import("lua/body/heads.lua")
 local trace_break = import("goluwa/jit/tracebreak.lua")
 local lua_program = import("goluwa/render/lua_program.lua")
 -- makes what a body wears out of data. An outfit lists garments from the inside out, a garment is a list of pieces and a
@@ -744,8 +745,8 @@ function make.buttons(piece, common)
 	}
 end
 
--- top is where it ends: a head has its own neck
-local SKIN = {material = false, top = 1.5}
+-- head is a name of heads.List, or that of the body itself
+local SKIN = {material = false, head = "own"}
 garments.Skin = SKIN
 
 -- is what is under a shell near enough to it to be pushed or hidden by it, somewhere in some boxes
@@ -902,7 +903,10 @@ function garments.Plan(outfit)
 	local pieces = {}
 
 	if outfit.skin and not hidden[outfit.skin] then
-		local own = table.serialize_sorted(steps.Resolve("skin", outfit.skin, SKIN))
+		local resolved = steps.Resolve("skin", outfit.skin, SKIN)
+		-- an error for one that there is not
+		heads.Get(resolved.head)
+		local own = table.serialize_sorted(resolved)
 		local _, keys = get_outer(layers, 1, EVERYWHERE)
 
 		for i, part in ipairs{"skin", "eyes"} do

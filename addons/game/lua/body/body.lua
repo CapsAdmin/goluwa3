@@ -80,7 +80,11 @@ add_cloth(
 	{color = {0.98, 0.95, 0.89}, ribs = 18, stitches = 30, bump = 0.004},
 	{Sheen = 0.15, SheenRoughness = 0.6}
 )
-add_cloth("denim_grey", "denim", {color = {0.3, 0.31, 0.325}, color_dark = {0.07, 0.075, 0.082}})
+add_cloth(
+	"denim_grey",
+	"denim",
+	{color = {0.3, 0.31, 0.325}, color_dark = {0.07, 0.075, 0.082}}
+)
 -- a knit so fine that it looks smooth
 add_cloth(
 	"cotton_white",
@@ -88,30 +92,24 @@ add_cloth(
 	{color = {0.66, 0.65, 0.62}, ribs = 100, stitches = 90, bump = 0.0008},
 	{Sheen = 0.1, SheenRoughness = 0.6}
 )
-body.AddMaterial(
-	"skin_breen",
-	{
-		textures = {},
-		material = {
-			ColorMultiplier = Color(0.47, 0.25, 0.17, 1),
-			RoughnessMultiplier = 0.55,
-			MetallicMultiplier = 0,
-			Subsurface = 1,
-		},
-	}
-)
-body.AddMaterial(
-	"skin_mossman",
-	{
-		textures = {},
-		material = {
-			ColorMultiplier = Color(0.5, 0.27, 0.185, 1),
-			RoughnessMultiplier = 0.55,
-			MetallicMultiplier = 0,
-			Subsurface = 1,
-		},
-	}
-)
+
+-- the bodies that heads of other models are on, tinted near the edge of those
+for name, head in pairs(import("lua/body/heads.lua").List) do
+	body.AddMaterial(
+		"skin_" .. name,
+		{
+			textures = {},
+			material = {
+				ColorMultiplier = Color(head.skin[1], head.skin[2], head.skin[3], 1),
+				RoughnessMultiplier = 0.55,
+				MetallicMultiplier = 0,
+				Subsurface = 1,
+				VertexTint = true,
+			},
+		}
+	)
+end
+
 body.AddMaterial(
 	"shoe_leather_brown",
 	{

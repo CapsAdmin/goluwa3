@@ -544,12 +544,6 @@ function kinds.shell(self, step)
 	add_handle(self, "armhole/crown", {-0.055, hole.crown, high[3]}, Y)
 end
 
-function kinds.skin(self, step)
-	if step.top < 1.7 then
-		add_level(self, "top", flat(step.top), {middle = -0.05, forward = 0.1, side = 0.1})
-	end
-end
-
 -- kind: that of the step or piece, data: its table, defaults: what that leaves out, prefix: of the keys of its numbers,
 -- side: 1 or -1, on which one the handles of what is on both are, body: which one it is on (bodies.Get), surface(y, z): how
 -- far forward the cloth is there

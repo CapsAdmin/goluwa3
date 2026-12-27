@@ -2,6 +2,7 @@ local bodies = import("lua/body/bodies.lua")
 local files = import("lua/body/garment_files.lua")
 local garments = import("lua/body/garments.lua")
 local fitting = import("lua/body/fitting.lua")
+local heads = import("lua/body/heads.lua")
 local levels = import("lua/body/levels.lua")
 local makehuman = import("lua/body/makehuman.lua")
 -- a build of a body with an outfit (lua/body/outfits). What takes long is only done once for an outfit, after that any build
@@ -49,9 +50,9 @@ local function get_shape(build, body)
 	return shape
 end
 
--- the skin under the layers of garments.Plan: its layout, and how far its vertices are pushed in. top is where it is cut
--- off for a head with a neck of its own
-local function get_skin(body, layers, top)
+-- the skin under the layers of garments.Plan: its layout, how far its vertices are pushed in, and how it is joined to a head that is
+-- not its own (a name of heads.List)
+local function get_skin(body, layers, head)
 	local is_visible, is_bare = garments.GetVisible(layers)
 	local places = body.Places
 	local hidden, sunk, at = {}, {}, places.places
@@ -64,25 +65,18 @@ local function get_skin(body, layers, top)
 		if not is_bare(x, y, z) then sunk[i] = SINK end
 	end
 
-	return makehuman.GetLayout(
-		bodies.GetSource(),
-		body.Base,
-		{
-			hidden = hidden,
-			is_kept = top and
-				function(x, y, z)
-					return top - y - (x + 0.05) * 0.46
-				end or
-				nil,
-		}
-	),
-	sunk
+	local layout, joint = makehuman.GetLayout(bodies.GetSource(), body.Base, {hidden = hidden, head = heads.Get(head)})
+	return layout, sunk, joint
 end
 
 -- for the clothes editor: a build (GetBuild), that wears what was made on a body
 function dressing.GetWearer(build, body)
 	return setmetatable(
-		{body = bodies.Get(body), wearer = bodies.Get(build.body), shape = get_shape(build, body)},
+		{
+			body = bodies.Get(body),
+			wearer = bodies.Get(build.body),
+			shape = get_shape(build, body),
+		},
 		META
 	)
 end
@@ -103,8 +97,8 @@ end
 
 -- skin is that of the outfit. Returns the meshes skin and eyes, either can be missing
 function META:BuildSkin(layers, skin)
-	local layout, sunk = get_skin(self.body, layers, skin.top or garments.Skin.top)
-	return makehuman.Build(layout, self.shape, sunk)
+	local layout, sunk, joint = get_skin(self.body, layers, skin.head)
+	return makehuman.Build(layout, self.shape, sunk, joint)
 end
 
 -- how far a place on the body that the clothes were made for has moved
@@ -124,11 +118,7 @@ local function make(name, outfit, options)
 	local worn = {body = name, layers = outfit.layers}
 	local _, _, _, layers = garments.Plan(worn)
 	made.skin_material = outfit.skin.material
-	made.layout, made.sunk = get_skin(
-		body,
-		layers,
-		not options.has_head and (outfit.skin.top or garments.Skin.top) or nil
-	)
+	made.layout, made.sunk, made.joint = get_skin(body, layers, not options.has_head and outfit.skin.head or nil)
 
 	if not outfit.layers[1] then return made end
 
@@ -152,14 +142,16 @@ end
 -- id, and the bones it needs on top of those of the body
 function dressing.Build(build, outfit, options)
 	local body = outfit and outfit.body or build.body
-	local key = body .. "\n" .. (outfit and
-		table.serialize_sorted{outfit.skin, outfit.layers} .. (
-			options.has_head and
-			"\nhead" or
-			""
+	local key = body .. "\n" .. (
+			outfit and
+			table.serialize_sorted{outfit.skin, outfit.layers} .. (
+				options.has_head and
+				"\nhead" or
+				""
+			)
+			or
+			"suit"
 		)
-		or
-		"suit")
 	local made = outfits[key]
 
 	if not made then
@@ -171,7 +163,7 @@ function dressing.Build(build, outfit, options)
 	end
 
 	local wearer = dressing.GetWearer(build, body)
-	local meshes = makehuman.Build(made.layout, wearer.shape, made.sunk)
+	local meshes = makehuman.Build(made.layout, wearer.shape, made.sunk, made.joint)
 	local parts = {}
 
 	for _, id in ipairs(ORDER) do

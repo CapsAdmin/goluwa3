@@ -17,6 +17,7 @@ local ORDER = {
 	"limb",
 	"part",
 	"material",
+	"head",
 	"tile",
 	"weave",
 	"follow",

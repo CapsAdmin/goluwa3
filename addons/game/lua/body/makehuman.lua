@@ -13,6 +13,13 @@ makehuman.Path = "models/body/makehuman.bin"
 local HEIGHT = {male = 1.83, female = 1.79}
 -- how much of the way the trunk is moved forward or back to where our joints are, all of it leans too much
 local LEAN = 0.7
+-- our head joint is this much further down in the head than theirs. With it their face is where those of breen and mossman are
+-- on the same bones
+local HEAD_LOWER = 0.022
+-- how far under the edge of a head that is not theirs (heads.lua) the neck is bent to meet it, and takes on its color
+local JOIN_REACH, TINT_REACH = 0.045, 0.06
+-- how far it goes on behind that edge, up and in, or light comes through between the two
+local TUCK_UP, TUCK_IN = 0.004, 0.002
 -- their shoulder bone lies between the collarbone and the arm, which it is shared between: up to so much goes with the arm,
 -- from nothing at the neck, or the skin there folds over when the arm goes up. How far they are from the middle
 local SHOULDER_SHARE = 0.5
@@ -311,7 +318,8 @@ local function move_limb(from, to, our_from, our_to, rotation)
 	end
 end
 
--- moves the trunk, neck and head by their height, from their joints to ours
+-- moves the trunk and the neck by their height, from their joints to ours. The second function returned is for the head,
+-- which moves as a whole: the chin is as low as the neck
 local function move_trunk(joints, J)
 	local stations = {}
 
@@ -319,7 +327,7 @@ local function move_trunk(joints, J)
 		{joints["upperleg01.R/head"], Vec3(unpack(J.hip))},
 		{joints["upperarm01.R/head"], Vec3(unpack(J.shoulder))},
 		{joints["neck01/head"], Vec3(unpack(J.neck))},
-		{joints["head/head"], Vec3(unpack(J.head))},
+		{joints["head/head"], Vec3(J.head[1], J.head[2] + HEAD_LOWER, J.head[3])},
 	} do
 		local from, to = pair[1], pair[2]
 		stations[i] = {y = from.y, offset = Vec3((to.x - from.x) * LEAN, to.y - from.y, 0)}
@@ -337,10 +345,14 @@ local function move_trunk(joints, J)
 		end
 
 		return point + stations[#stations].offset
+	end,
+	function(point)
+		return point + stations[#stations].offset
 	end
 end
 
--- for each of their bones what it does to its skin, nil if that is what the trunk does, and which of ours it is
+-- for each of their bones what it does to its skin, nil if that is what the trunk does, and which of ours it is, nil for those
+-- of the head
 local function get_bones(joints, figure)
 	local moves, targets = {},
 	{
@@ -506,7 +518,7 @@ end
 
 local function fit(source, vertices, joints, figure)
 	local moves, targets = get_bones(joints, figure)
-	local trunk = move_trunk(joints, figure.Joints)
+	local trunk, head = move_trunk(joints, figure.Joints)
 	local indices = body_skeleton.GetIndices()
 	local bones = {}
 
@@ -520,7 +532,7 @@ local function fit(source, vertices, joints, figure)
 
 		local side = name:match("^shoulder01%.(.)$")
 		bones[i - 1] = {
-			move = moves[name] or trunk,
+			move = moves[name] or targets[name] and trunk or head,
 			ours = ours,
 			arm = side and indices[side .. "_UpperArm"],
 		}
@@ -602,9 +614,9 @@ local function mix_weights(a, b, t)
 	return limit_weights(weights)
 end
 
--- cuts faces along where distance(x, y, z) is 0, returns those where it is above that and the others
+-- cuts faces along where distance(x, y, z) is 0, returns those where it is above that, the others, and the vertices on the cut
 local function split(faces, distance)
-	local cuts, distances = {}, {}
+	local cuts, distances, fresh = {}, {}, {}
 
 	local function get_distance(vertex)
 		local d = distances[vertex]
@@ -627,6 +639,7 @@ local function split(faces, distance)
 		if not cuts[a][b] then
 			local from, to = get_distance(a), get_distance(b)
 			cuts[a][b] = mix_vertices(a, b, from / (from - to))
+			fresh[#fresh + 1] = cuts[a][b]
 		end
 
 		return cuts[a][b]
@@ -654,26 +667,200 @@ local function split(faces, distance)
 		if outside[3] then below[#below + 1] = outside end
 	end
 
-	return above, below
+	return above, below, fresh
 end
 
-local function build_mesh(faces, name, build, sunk)
+-- a vertex of a layout on a build, before anything is done to it
+local function get_place(vertex, build, sunk)
+	local positions, normals = build.positions, build.normals
+	local p, n = positions[vertex.a], normals[vertex.a]
+	local sink = sunk and sunk[vertex.a]
+
+	if sink then p = p - n * sink end
+
+	if vertex.b then
+		p = p + (positions[vertex.b] - p) * vertex.t
+		n = n + (normals[vertex.b] - n) * vertex.t
+	end
+
+	return p, n
+end
+
+-- ends faces at the edge of a head (heads.Get). The vertices there have edge, which is where they go whatever the build is. Returns the
+-- faces and {vertices: those of the cut by their angle, near: which of the others follow them}
+local function join(faces, head)
+	local function get_depth(p)
+		return p.y < head.Low - TINT_REACH and 1 or head:GetPlace(p.x, p.z).position[2] - p.y
+	end
+
+	local kept, _, vertices = split(faces, function(x, y, z)
+		return get_depth{x = x, y = y, z = z}
+	end)
+
+	for _, vertex in ipairs(vertices) do
+		local p = vertex.position
+		vertex.edge, vertex.angle = head:GetPlace(p.x, p.z), head:GetAngle(p.x, p.z)
+	end
+
+	table.sort(vertices, function(a, b)
+		return a.angle < b.angle
+	end)
+
+	local near, tucked, strips = {}, {}, {}
+
+	local function tuck(vertex)
+		if not tucked[vertex] then
+			local at, out = vertex.edge.position, vertex.edge.normal
+			tucked[vertex] = {
+				a = vertex.a,
+				edge = {
+					position = {
+						at[1] - out[1] * TUCK_IN,
+						at[2] - out[2] * TUCK_IN + TUCK_UP,
+						at[3] - out[3] * TUCK_IN,
+					},
+					normal = out,
+					tint = vertex.edge.tint,
+				},
+				u = vertex.u,
+				v = vertex.v,
+			}
+		end
+
+		return tucked[vertex]
+	end
+
+	-- the two vertices of the cut that are left and right above it, and how far it is from the first to the second
+	local function follow(vertex)
+		local depth = get_depth(vertex.position)
+
+		if depth >= TINT_REACH then return false end
+
+		local angle = head:GetAngle(vertex.position.x, vertex.position.z)
+		local a, b = vertices[#vertices], vertices[1]
+
+		for i = 2, #vertices do
+			if angle >= vertices[i - 1].angle and angle < vertices[i].angle then
+				a, b = vertices[i - 1], vertices[i]
+
+				break
+			end
+		end
+
+		local way = (b.angle - a.angle) % (math.pi * 2)
+		return {
+			a = a,
+			b = b,
+			t = way > 0 and ((angle - a.angle) % (math.pi * 2)) / way or 0,
+			share = smoothstep(JOIN_REACH, 0, depth),
+			tint = smoothstep(TINT_REACH, 0, depth),
+		}
+	end
+
+	for i, face in ipairs(kept) do
+		local first, out = 1, {}
+
+		for k, vertex in ipairs(face) do
+			local other = face[k % #face + 1]
+			out[#out + 1] = vertex
+
+			if vertex.edge and other.edge then
+				local from, to = vertex.position, other.position
+				local corners = head:GetBetween(from.x, from.z, to.x, to.z)
+
+				for n, corner in ipairs(corners) do
+					local t = n / (#corners + 1)
+					out[#out + 1] = {
+						a = vertex.a,
+						edge = corner,
+						u = vertex.u + (other.u - vertex.u) * t,
+						v = vertex.v + (other.v - vertex.v) * t,
+					}
+				end
+			elseif not vertex.edge then
+				first = #out
+
+				if near[vertex] == nil then near[vertex] = follow(vertex) end
+			end
+		end
+
+		-- its triangles start at a corner that is not on the edge
+		kept[i] = {}
+
+		for k = 1, #out do
+			local vertex, other = out[(first + k - 2) % #out + 1], out[(first + k - 1) % #out + 1]
+			kept[i][k] = vertex
+
+			if vertex.edge and other.edge then
+				strips[#strips + 1] = {other, vertex, tuck(vertex), tuck(other)}
+			end
+		end
+	end
+
+	for _, strip in ipairs(strips) do
+		kept[#kept + 1] = strip
+	end
+
+	local bones, indices = {}, body_skeleton.GetIndices()
+
+	for bone, weight in pairs(head.Bones) do
+		bones[#bones + 1] = {indices[bone], weight}
+	end
+
+	return kept, {vertices = vertices, near = near, bones = bones, body = head.Body}
+end
+
+-- how far the neck of a build is from the edge of the head, at each vertex of the cut: {[vertex] = {the way, that of the normal}}
+local function get_gaps(joint, build)
+	local ours, theirs = shape.Get(build.body).Joints.head, shape.Get(joint.body).Joints.head
+	-- the head goes with the bones of who wears it
+	local shift = Vec3(unpack(ours)) - Vec3(unpack(theirs))
+	local gaps = {}
+
+	for _, vertex in ipairs(joint.vertices) do
+		local p, n = get_place(vertex, build)
+		gaps[vertex] = {
+			Vec3(unpack(vertex.edge.position)) + shift - p,
+			Vec3(unpack(vertex.edge.normal)) - n,
+		}
+	end
+
+	return gaps, shift
+end
+
+local WHITE = {1, 1, 1}
+
+-- joint is what join returned, for a mesh that a head is on
+local function build_mesh(faces, name, build, sunk, joint)
 	local builder, ids, order = MeshBuilder.New(), {}, {}
-	local positions, normals, skins = build.positions, build.normals, build.skins
+	local skins = build.skins
+	local gaps, shift
+
+	if joint then gaps, shift = get_gaps(joint, build) end
 
 	local function add(vertex)
 		if not ids[vertex] then
-			local p, n = positions[vertex.a], normals[vertex.a]
-			local sink = sunk and sunk[vertex.a]
+			local p, n = get_place(vertex, build, sunk)
+			local near = joint and joint.near[vertex]
+			local tint = WHITE
 
-			if sink then p = p - n * sink end
+			if vertex.edge then
+				p = Vec3(unpack(vertex.edge.position)) + shift
+				n = Vec3(unpack(vertex.edge.normal))
+				tint = vertex.edge.tint
+			elseif near then
+				local a, b, from, to = gaps[near.a], gaps[near.b], near.a.edge.tint, near.b.edge.tint
+				p = p + (a[1] + (b[1] - a[1]) * near.t) * near.share
+				n = n + (a[2] + (b[2] - a[2]) * near.t) * near.share
+				tint = {}
 
-			if vertex.b then
-				p = p + (positions[vertex.b] - p) * vertex.t
-				n = n + (normals[vertex.b] - n) * vertex.t
+				for i = 1, 3 do
+					tint[i] = 1 + (from[i] + (to[i] - from[i]) * near.t - 1) * near.tint
+				end
 			end
 
 			p = p * shape.Scale
+			builder:SetColor(tint[1], tint[2], tint[3])
 			ids[vertex] = builder:Vertex(p.x, p.y, p.z, n.x, n.y, n.z, vertex.u, vertex.v)
 			order[#order + 1] = vertex
 		end
@@ -693,7 +880,13 @@ local function build_mesh(faces, name, build, sunk)
 	for i, vertex in ipairs(order) do
 		local weights = skins[vertex.a]
 
-		if vertex.b then weights = mix_weights(weights, skins[vertex.b], vertex.t) end
+		if vertex.edge then
+			weights = joint.bones
+		elseif vertex.b then
+			weights = mix_weights(weights, skins[vertex.b], vertex.t)
+		elseif joint and joint.near[vertex] then
+			weights = mix_weights(weights, joint.bones, joint.near[vertex].share)
+		end
 
 		for slot, entry in ipairs(weights) do
 			bone_indices[(i - 1) * 4 + slot - 1] = entry[1]
@@ -737,16 +930,21 @@ end
 function makehuman.GetShape(source, build)
 	local positions, joints = get_points(source, build)
 	local skins = fit(source, positions, joints, shape.Get(build.body))
-	return {positions = positions, skins = skins, normals = get_normals(source, positions)}
+	return {
+		body = build.body,
+		positions = positions,
+		skins = skins,
+		normals = get_normals(source, positions),
+	}
 end
 
 -- the faces of each mesh, made once with any build (GetShape), so that the meshes of all others have the same triangles
 -- and only their vertices differ. options: is_suit(x, y, z) is above 0 where the body is covered, hidden has true for the vertices
--- that something is worn over: the faces between those are left out. is_kept(x, y, z) is below 0 for what is cut off. A
+-- that something is worn over: the faces between those are left out. head is one of heads.Get that is there instead of its own. A
 -- mesh can be missing
 function makehuman.GetLayout(source, build, options)
 	options = options or {}
-	local is_suit, is_kept, hidden = options.is_suit, options.is_kept, options.hidden
+	local is_suit, head, hidden = options.is_suit, options.head, options.hidden
 	local made, uv_count, corner = {}, source.header.uvs, 0
 
 	-- a place has more than one vertex where the uvs are apart
@@ -792,8 +990,9 @@ function makehuman.GetLayout(source, build, options)
 	end
 
 	local bare, covered = take("body"), {}
+	local joint
 
-	if is_kept then bare = split(bare, is_kept) end
+	if head then bare, joint = join(bare, head) end
 
 	if is_suit then covered, bare = split(bare, is_suit) end
 
@@ -806,22 +1005,16 @@ function makehuman.GetLayout(source, build, options)
 		eyes[#eyes + 1] = face
 	end
 
-	if is_kept and eyes[1] then
-		local p = eyes[1][1].position
-
-		if is_kept(p.x, p.y, p.z) < 0 then eyes = {} end
-	end
-
-	return {suit = covered, skin = bare, eyes = eyes}
+	return {suit = covered, skin = bare, eyes = head and {} or eyes}, joint
 end
 
--- the meshes of a layout for a build. sunk has how far some of its vertices are pushed in
-function makehuman.Build(layout, build, sunk)
+-- the meshes of a layout for a build. sunk has how far some of its vertices are pushed in, joint is the second value of GetLayout
+function makehuman.Build(layout, build, sunk, joint)
 	local meshes = {}
 
 	for name, faces in pairs(layout) do
 		if faces[1] then
-			meshes[name] = build_mesh(faces, "makehuman_" .. name, build, sunk)
+			meshes[name] = build_mesh(faces, "makehuman_" .. name, build, sunk, joint)
 		end
 	end
 
