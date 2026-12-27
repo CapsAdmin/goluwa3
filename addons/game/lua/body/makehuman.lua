@@ -6,7 +6,7 @@ local Quat = import("goluwa/structs/quat.lua")
 local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local shape = import("lua/body/shape.lua")
 local body_skeleton = import("lua/body/skeleton.lua")
-local max, min = math.max, math.min
+local max, min, abs = math.max, math.min, math.abs
 -- the body of makehuman, packed by models/body/source/makehuman.py in goluwa-assets, moved onto the bones of our bodies
 local makehuman = {}
 makehuman.Path = "models/body/makehuman.bin"
@@ -43,9 +43,12 @@ makehuman.Sliders = {
 	"torso_v_shape",
 	"torso_back",
 	"torso_chest",
+	"torso_breasts",
+	"torso_lift",
 	"torso_pectorals",
 	"torso_ribs",
 	"torso_waist",
+	"torso_width",
 	"torso_belly",
 	"torso_tone",
 	"torso_hips",
@@ -60,6 +63,19 @@ makehuman.Sliders = {
 -- how much larger the hands are at 1. There are no shapes for that, they grow out of the wrist, and the joints of the fingers stay
 -- where the bones are
 local HAND_GROWTH = 0.2
+-- torso_breasts has no shapes either: it is on the way from a chest that is stretched flat between what is around it to the one there
+-- is, and on beyond that. How far it goes at 1, and how many times the points of a flat one are put between their neighbours
+local BREAST_GROWTH, FLAT_ROUNDS = 0.8, 300
+-- nor has torso_lift, from 0 to 1, how much a bra holds the female one: the breasts of makehuman hang, the fullest at the lower
+-- ribs. They go flat instead, and there are cups on the chest: their middle as {y, z}, how far they go up, down, in and out
+-- from there, how far they are forward, and that much more at 1 of torso_breasts
+local CUP, CUP_SIZE, CUP_DEPTH, CUP_GROWTH = {1.315, 0.082}, {0.1, 0.072, 0.075, 0.066}, 0.036, 0.018
+-- nor has torso_width: how much wider the trunk is at 1, from side to side only. The others hardly change that, as the hips are where
+-- the bones have them. It starts above the knees, is all there from the hips to the waist and ends at the chest
+local TRUNK_GROWTH, TRUNK_HEIGHTS = 0.25, {0.55, 0.95, 1.2, 1.36}
+-- the tips of the female one are rounded as if by a bra, as all that is worn is made to fit the body: this far around them, in the
+-- decimeters of the file
+local TIP_NEAR, TIP_FAR, TIP_ROUNDS = 0.3, 0.9, 60
 -- how far the joints of a finger go from where the bones have them to where makehuman has them on a hand that is as long: the
 -- knuckle, and the two after it. The bones of the game start inside the palm, which would make it short and the fingers long.
 -- They still bend at the bones, so what is far from one bends less well
@@ -165,6 +181,82 @@ local function get_regions(source)
 	return regions
 end
 
+-- the points around the breasts: a list, by point what is next to it, how much of each round of even_out it takes part in to
+-- make them flat, and the same for the tips
+local function get_breasts(source)
+	local header, share, at = source.header, {}, 0
+
+	for i = 0, header.vertices - 1 do
+		local own, total = 0, 0
+
+		for _ = 1, source.counts[i] do
+			local weight = source.weights[at]
+			total = total + weight
+
+			if header.bones[source.bones[at] + 1]:find("^breast") then own = own + weight end
+
+			at = at + 1
+		end
+
+		if own > 0 then share[i] = smoothstep(0, 0.6, own / total) end
+	end
+
+	local neighbours = {}
+
+	for corner = 0, header.faces.body * 4 - 1 do
+		local a = source.faces[corner]
+		local b = source.faces[corner % 4 == 3 and corner - 3 or corner + 1]
+
+		for _ = 1, 2 do
+			if share[a] then
+				neighbours[a] = neighbours[a] or {}
+				neighbours[a][b] = true
+			end
+
+			a, b = b, a
+		end
+	end
+
+	local count, positions = source.point_count, source.positions.female
+	local list, around, tips, tip = {}, {}, {}, {}
+
+	for i in pairs(share) do
+		if neighbours[i] then
+			list[#list + 1] = i
+			local side = positions[i] > 0 and 1 or -1
+
+			if not tip[side] or positions[count * 2 + i] > positions[count * 2 + tip[side]] then
+				tip[side] = i
+			end
+		end
+	end
+
+	table.sort(list)
+
+	for _, i in ipairs(list) do
+		around[i] = {}
+
+		for k in pairs(neighbours[i]) do
+			table.insert(around[i], k)
+		end
+
+		table.sort(around[i])
+		local middle, distance = tip[positions[i] > 0 and 1 or -1], 0
+
+		for axis = 0, 2 do
+			distance = distance + (
+					(
+						positions[count * axis + i] - positions[count * axis + middle]
+					) * header.position_scale
+				) ^ 2
+		end
+
+		tips[i] = 1 - smoothstep(TIP_NEAR, TIP_FAR, math.sqrt(distance))
+	end
+
+	return {list = list, around = around, share = share, tips = tips}
+end
+
 function makehuman.Read(data)
 	local line, start = data:match("^([^\n]+)\n()")
 	local header = json.decode(line)
@@ -226,10 +318,59 @@ function makehuman.Read(data)
 
 	assert(offset == #bytes, "the makehuman body is not as long as it says")
 	self.regions = get_regions(self)
+	self.breasts = get_breasts(self)
 	return self
 end
 
 -- the shares of min, average and max for an amount from 0 to 1
+-- values of the points of the breasts, as {[point] = value}, after they went to the middle of their neighbours some times
+local function even_out_breasts(breasts, values, offset, shares, rounds)
+	local now = {}
+
+	for _, i in ipairs(breasts.list) do
+		now[i] = values[offset + i]
+	end
+
+	for _ = 1, rounds do
+		local new = {}
+
+		for _, i in ipairs(breasts.list) do
+			local around, sum = breasts.around[i], 0
+
+			for _, k in ipairs(around) do
+				sum = sum + (now[k] or values[offset + k])
+			end
+
+			new[i] = now[i] + (sum / #around - now[i]) * shares[i] * 0.5
+		end
+
+		now = new
+	end
+
+	return now
+end
+
+local function shape_breasts(source, values, amount, is_rounded)
+	local breasts, count = source.breasts, source.point_count
+
+	for axis = 0, 2 do
+		if amount ~= 0 then
+			local flat = even_out_breasts(breasts, values, count * axis, breasts.share, FLAT_ROUNDS)
+
+			for i, value in pairs(flat) do
+				local own = values[count * axis + i]
+				values[count * axis + i] = own + (own - value) * amount * BREAST_GROWTH
+			end
+		end
+
+		if is_rounded then
+			for i, value in pairs(even_out_breasts(breasts, values, count * axis, breasts.tips, TIP_ROUNDS)) do
+				values[count * axis + i] = value
+			end
+		end
+	end
+end
+
 local function get_shares(amount)
 	local low, high = max(1 - amount * 2, 0), max(amount * 2 - 1, 0)
 	return {min = low, average = 1 - low - high, max = high}
@@ -246,6 +387,10 @@ local function get_amounts(shapes, body, muscle, weight)
 	end
 
 	return amounts
+end
+
+local function get_lift(build)
+	return build.body == "female" and max(min(build.torso_lift or 0, 1), 0) or 0
 end
 
 -- the vertices and the joints by name of a person with this build, see makehuman.GetShape, standing on the ground
@@ -298,6 +443,8 @@ local function get_points(source, build)
 		end
 	end
 
+	local breasts, lift = max(min(build.torso_breasts or 0, 1), -1), get_lift(build)
+	shape_breasts(source, values, breasts + (-1 - breasts) * lift, build.body == "female")
 	local low, high = math.huge, -math.huge
 
 	for i = count, count + header.vertices - 1 do
@@ -1018,12 +1165,77 @@ local function map_eye(faces)
 	end
 end
 
+-- only what goes with the bones of the trunk and the thighs, not the arms next to it
+local function widen_trunk(positions, skins, count, amount)
+	local indices, is_trunk = body_skeleton.GetIndices(), {}
+	local heights = TRUNK_HEIGHTS
+
+	for name, index in pairs(indices) do
+		is_trunk[index] = name:find("^Spine") or
+			name == "Pelvis" or
+			name:find("_Thigh$") or
+			name:find("_Calf$")
+	end
+
+	for i = 0, count - 1 do
+		local position, share = positions[i], 0
+
+		for _, pair in ipairs(skins[i]) do
+			if is_trunk[pair[1]] then share = share + pair[2] end
+		end
+
+		share = share * smoothstep(heights[1], heights[2], position.y) * (
+				1 - smoothstep(heights[3], heights[4], position.y)
+			)
+		position.z = position.z * (1 + TRUNK_GROWTH * amount * share)
+	end
+end
+
+local function add_cups(positions, skins, count, depth)
+	local indices = body_skeleton.GetIndices()
+
+	for i = 0, count - 1 do
+		local position = positions[i]
+		local up, out = position.y - CUP[1], abs(position.z) - CUP[2]
+		up = up / (up > 0 and CUP_SIZE[1] or CUP_SIZE[2])
+		out = out / (out < 0 and CUP_SIZE[3] or CUP_SIZE[4])
+		local squared = up * up + out * out
+
+		if squared < 1 and position.x > 0 then
+			local arm = 0
+
+			for _, pair in ipairs(skins[i]) do
+				if pair[1] == indices.L_UpperArm or pair[1] == indices.R_UpperArm then
+					arm = arm + pair[2]
+				end
+			end
+
+			position.x = position.x + depth * (
+					1 - squared
+				) ^ 1.3 * (
+					1 - arm
+				) * smoothstep(0, 0.04, position.x)
+		end
+	end
+end
+
 -- source is what Read returned. build has body ("male" or "female"), muscle and weight, both from 0 to 1, and what a region has more or less of them,
 -- such as arms_muscle, and makehuman.Sliders, all from -1 to 1. Returns the vertices as they are bound: positions and normals (Vec3, from 0) and skins (lists of {bone, weight}). They
 -- are the same places on the body whatever the build is
 function makehuman.GetShape(source, build)
 	local positions, joints = get_points(source, build)
 	local skins = fit(source, positions, joints, shape.Get(build.body), build.arms_hands or 0)
+	local width, lift = max(min(build.torso_width or 0, 1), -1), get_lift(build)
+
+	if lift > 0 then
+		local depth = CUP_DEPTH + CUP_GROWTH * max(min(build.torso_breasts or 0, 1), -1)
+		add_cups(positions, skins, source.header.vertices, depth * lift)
+	end
+
+	if width ~= 0 then
+		widen_trunk(positions, skins, source.header.vertices, width)
+	end
+
 	return {
 		body = build.body,
 		positions = positions,

@@ -13,8 +13,8 @@ local ranges = {muscle = {0, 1}, weight = {0, 1}}
 -- the settings as they are listed, by the part of the body they start with
 local order = {"body", "outfit", "muscle", "weight"}
 
-local function add_slider(key)
-	defaults[key], ranges[key] = 0, {-1, 1}
+local function add_slider(key, from)
+	defaults[key], ranges[key] = 0, {from or -1, 1}
 	order[#order + 1] = key
 end
 
@@ -24,7 +24,7 @@ for _, region in ipairs(makehuman.Regions) do
 end
 
 for _, key in ipairs(makehuman.Sliders) do
-	add_slider(key)
+	add_slider(key, key == "torso_lift" and 0 or nil)
 end
 
 local function get_is_suit(body)

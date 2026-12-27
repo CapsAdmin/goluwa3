@@ -61,12 +61,36 @@ local WRINKLES = {
 			sag = 0.5,
 		},
 	},
+	-- tight, so a pose folds it little
+	tight_denim = {
+		size = 0.5,
+		depth = 0.8,
+		bend = 0.7,
+		shade = 0.8,
+		config = {
+			folds = 6,
+			long = 3.5,
+			few = 0.35,
+			sharp = 0.35,
+			fine = 0.2,
+			bent = 0.4,
+			sag = 0.5,
+		},
+	},
 	knit = {
 		size = 0.9,
 		depth = 1,
 		bend = 0.8,
 		shade = 1,
 		config = {folds = 6, long = 3, few = 0.1, sharp = 0, fine = 0, bent = 0.3, sag = 0.2},
+	},
+	-- so thick that it only bends in a few wide and round folds
+	wool = {
+		size = 1.5,
+		depth = 0.7,
+		bend = 0.35,
+		shade = 0.4,
+		config = {folds = 5, long = 2.5, few = 0.1, sharp = 0, fine = 0, bent = 0.3, sag = 0.1},
 	},
 	cotton = {
 		size = 0.65,
@@ -138,15 +162,32 @@ add_cloth(
 add_cloth(
 	"knit_wool",
 	"knit",
-	{color = {0.98, 0.95, 0.89}, ribs = 18, stitches = 30, bump = 0.004},
-	"knit",
-	{Sheen = 0.15, SheenRoughness = 0.6}
+	{color = {0.845, 0.81, 0.66}, ribs = 12, stitches = 20, bump = 0.006},
+	"wool",
+	{
+		Sheen = 0.8,
+		SheenRoughness = 0.6,
+		-- light goes into it a bit, so that its shadows are soft
+		Subsurface = 0.5,
+		SubsurfaceColor = Color(1, 0.87, 0.69, 1),
+		SeamDepth = 0.7,
+		SeamWidth = 0.12,
+		SeamShade = 0.3,
+	}
 )
 add_cloth(
 	"denim_grey",
 	"denim",
 	{color = {0.3, 0.31, 0.325}, color_dark = {0.07, 0.075, 0.082}},
 	"denim"
+)
+-- the olive brown of the ones in half-life 2, with seams where the mesh says so
+add_cloth(
+	"denim_olive",
+	"denim",
+	{color = {0.46, 0.385, 0.25}, color_dark = {0.15, 0.115, 0.065}},
+	"tight_denim",
+	{SeamDepth = 0.8, SeamWidth = 0.08, SeamShade = 0.45}
 )
 -- a knit so fine that it looks smooth
 add_cloth(
@@ -215,6 +256,17 @@ body.AddMaterial(
 		material = {
 			ColorMultiplier = Color(0.03, 0.026, 0.022, 1),
 			RoughnessMultiplier = 0.3,
+			MetallicMultiplier = 0,
+		},
+	}
+)
+body.AddMaterial(
+	"thread_ochre",
+	{
+		textures = {},
+		material = {
+			ColorMultiplier = Color(0.42, 0.24, 0.09, 1),
+			RoughnessMultiplier = 0.7,
 			MetallicMultiplier = 0,
 		},
 	}

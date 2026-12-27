@@ -10,7 +10,7 @@ return {
 		depth = 0.115,
 		square = 2.2,
 	},
-	follow = {head = {1.55, 1.615}},
+	follow = {neck = {1.52, 1.615}},
 	pieces = {
 		{
 			kind = "shell",

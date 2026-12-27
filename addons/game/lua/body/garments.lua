@@ -56,6 +56,8 @@ local PIECES = {
 		-- how close to the neck a collar presses what is under it, 0 for not at all
 		grip = 0,
 		armhole = {},
+		-- where jeans are sewn together, see get_leg_seams
+		seams = {},
 		-- what keeps the legs apart, and the sleeves from the trunk, see APART
 		crotch = {},
 		armpit = {},
@@ -81,6 +83,9 @@ local PIECES = {
 	},
 	patch = {
 		name = false,
+		-- on the back instead, and how much further down it goes in the middle
+		behind = {},
+		point = 0,
 		material = {},
 		cell = 0.0036,
 		smoothing = 4,
@@ -130,6 +135,24 @@ local PIECES = {
 		width = 0.036,
 		lap = 0.004,
 		thickness = 0.0022,
+	},
+	stitches = {
+		name = false,
+		material = {},
+		smoothing = 4,
+		-- "front", "back", "outside" or "inside" of a leg
+		on = "front",
+		points = false,
+		length = 0.0032,
+		gap = 0.0016,
+		thickness = 0.0009,
+		-- how many next to each other, and how far apart
+		rows = 1,
+		apart = 0.0055,
+		-- how far off the cloth, for those on a pocket
+		lift = 0,
+		-- off is only on the side that the points say
+		mirror = true,
 	},
 	buttonholes = {
 		name = false,
@@ -196,11 +219,98 @@ local function get_outline(rods)
 	return steps.Unroll(functions, "x, side", "local d = 1", "d = f(d, x, side)", "return d")
 end
 
+local function along(upper, lower, length, x, y, z)
+	z = abs(z)
+	local s, u, v = upper.Local(x, y, z)
+	local t = smoothstep(-0.05, 0.05, s - length)
+
+	if t > 0 then
+		local s2, u2, v2 = lower.Local(x, y, z)
+		s, u, v = s + (length + s2 - s) * t, u + (u2 - u) * t, v + (v2 - v) * t
+	end
+
+	return s, u, v
+end
+
+local function distance(a, b)
+	return sqrt((a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 + (a[3] - b[3]) ^ 2)
+end
+
+-- two lines at once: as far from 0 as the nearer one, and less than 0 between them
+local function cross(a, b)
+	return a * b / sqrt(a * a + b * b + 1e-12)
+end
+
+-- how far a place is from where the panels of jeans are sewn together, less than 0 on every other one: down both sides of
+-- the legs, in the middle, and the yoke behind and the edges of the pockets in front (seams of a shell)
+local function get_leg_seams(seams, body)
+	local J, crotch = body.Joints, body.Crotch
+	local thigh, shin, length = body.Thigh, body.Shin, distance(J.hip, J.knee)
+	local yoke_middle, yoke_side = seams.yoke[1], seams.yoke[2]
+	local pocket_y, pocket_z, high, wide = seams.pocket[1], seams.pocket[2], seams.pocket[3], seams.pocket[4]
+	return function(x, y, z)
+		local side = abs(z)
+		local _, forward = along(thigh, shin, length, x, y, side)
+		local across
+
+		if forward > 0 then
+			across = (
+					sqrt(((y - pocket_y) / high) ^ 2 + ((side - pocket_z) / wide) ^ 2) - 1
+				) * min(high, wide)
+		else
+			across = y - yoke_middle - (yoke_side - yoke_middle) * side / 0.15
+		end
+
+		-- the one in the middle ends where the legs part
+		local middle = side + max(crotch - y, 0) * 2
+		return cross(cross(forward, across), z < 0 and -middle or middle)
+	end
+end
+
+-- how the edge that a step cuts is finished, nil for one that is only cut off: a band as wide as band is on top of the rest by
+-- lift, like a cuff that is folded up, and the end is round by roll instead of flat. Returns what that adds to the distance
+-- to the cloth, and how far a place is from the upper edge of the band, more than 0 on it
+local function get_edge(list, kind, context)
+	for _, step in ipairs(list) do
+		if step.kind == kind and not step.off then
+			local band, lift, roll = step.band or 0, step.lift or 0, step.roll or 0
+
+			if band == 0 and roll == 0 then return end
+
+			local past = steps.Compile({step}, context).cut
+
+			local function get_band(x, y, side)
+				return past(x, y, side, side) + band
+			end
+
+			return function(x, y, side)
+				local on = get_band(x, y, side)
+
+				if on < -0.03 then return 0 end
+
+				local d = 0
+
+				if band > 0 then
+					d = SEWN_DEPTH * exp(-abs(on) / 0.003) - lift * smoothstep(-0.001, 0.004, on)
+				end
+
+				if roll > 0 then
+					local t = min(max(1 + (on - band) / roll, 0), 1)
+					d = d + roll * (1 - sqrt(1 - t * t * 0.95))
+				end
+
+				return d
+			end,
+			band > 0 and get_band or nil
+		end
+	end
+end
+
 -- the solid of a shell: Solid is it before its edges are cut, Cut how far a place is past them, and Field both
 local function compile_shell(piece, worn, body)
 	local context = {Body = body, Worn = worn, Outline = get_outline(piece.outline)}
 	-- what is worn under it, as it is before the shell itself is put over that
-	local shell = {piece = piece, Under = worn.trunk}
+	local shell = {piece = piece, Under = worn.trunk, Body = body}
 	local trunk = steps.Compile(piece.trunk, context)
 	local arm = steps.Compile(piece.arm, context)
 	local leg = steps.Compile(piece.leg, context)
@@ -256,6 +366,36 @@ local function compile_shell(piece, worn, body)
 	-- it is thinner than the mesh is fine, which has to have corners in the middle of it then
 	shell.IsSlit = legs_part
 	local sewn = armhole and armhole.seam == true
+	local leg_seams = piece.seams.yoke and get_leg_seams(piece.seams, body)
+	-- a collar that is sewn on: more than 0 on it, which is where it is further out than the rest of the trunk
+	local get_collar
+
+	for i, step in ipairs(piece.trunk) do
+		if step.kind == "collar" and step.seam == true and not step.off then
+			local rest = {}
+
+			for k, other in ipairs(piece.trunk) do
+				if k ~= i then rest[#rest + 1] = other end
+			end
+
+			local collar, others = steps.Compile({step}, context).shape, steps.Compile(rest, context).shape
+			local bottom = step.bottom
+
+			function get_collar(x, y, side)
+				-- it lies on the chest for a bit in front, where neither of them is further out
+				local up = y - bottom - 0.025 - (x + 0.05) * 0.12
+
+				if up < -SEWN_REACH or side > 0.14 then return -1 end
+
+				return min(others(1, x, y, side, side) - collar(1, x, y, side, side), up) * 0.7
+			end
+
+			break
+		end
+	end
+
+	local finish_hem, get_hem = get_edge(piece.steps, "hem", context)
+	local finish_cuff, get_cuff = get_edge(piece.arm, "cuff", context)
 	local steps_by_part = {trunk = trunk_shape, arm = arm_shape, leg = leg_shape, foot = foot_shape}
 
 	local function get_solid(x, y, z, arm_cut)
@@ -276,6 +416,8 @@ local function compile_shell(piece, worn, body)
 				local out = d - own + 0.2 * smoothstep(first, last - 0.03, y)
 				seam = union(side - shell.Armhole(y), out * 0.7, 0.1)
 			end
+
+			if finish_cuff then own = own + finish_cuff(x, y, side) end
 
 			if arm_cut then own = max(own, arm_cut(x, y, side, side)) end
 
@@ -310,6 +452,14 @@ local function compile_shell(piece, worn, body)
 			end
 		end
 
+		if get_collar then
+			local seam = get_collar(x, y, side)
+
+			if seam > -SEWN_REACH and seam < SEWN_REACH then
+				d = d + SEWN_DEPTH * exp(-abs(seam) / 0.005)
+			end
+		end
+
 		if leg_shape and y < 1.1 then
 			d = union(leg_shape(1, x, y, side, side), d, 0.035)
 		end
@@ -317,6 +467,10 @@ local function compile_shell(piece, worn, body)
 		if foot_shape then d = min(d, foot_shape(1, x, y, side, side)) end
 
 		if whole_shape then d = whole_shape(d, x, y, side, z) end
+
+		if finish_hem then d = d + finish_hem(x, y, side) end
+
+		if leg_seams then d = d + SEWN_DEPTH * exp(-abs(leg_seams(x, y, z)) / 0.004) end
 
 		if legs_part then d = slit(d, side, y, crotch_y, crotch_half, crotch_blend) end
 
@@ -414,6 +568,16 @@ local function compile_shell(piece, worn, body)
 		return name
 	end
 
+	if leg_seams then shell.Seam = leg_seams end
+
+	if get_collar then
+		function shell.Seam(x, y, z)
+			return get_collar(x, y, abs(z))
+		end
+
+		shell.Collar = get_collar
+	end
+
 	if armhole then
 		-- more than 0 on the sleeve. It is sewn on at the armhole, and below that where it comes out of the trunk
 		local function get_sleeve(x, y, side)
@@ -435,8 +599,15 @@ local function compile_shell(piece, worn, body)
 					return x < -0.05 and y > slit_y and -side or -1
 				end
 
-				return get_sleeve(x, y, side)
+				local sleeve = get_sleeve(x, y, side)
+
+				-- they are far from each other
+				if get_collar then return max(sleeve, get_collar(x, y, side)) end
+
+				return sleeve
 			end
+
+			shell.Sleeve = get_sleeve
 		end
 
 		local still, tuck = armhole.still or 0, armhole.tuck or 0
@@ -449,6 +620,22 @@ local function compile_shell(piece, worn, body)
 				local trunk = smoothstep(0, STILL_OVER, -get_sleeve(x, y, side))
 				return still * trunk,
 				tuck * trunk * smoothstep(first + TUCK_FROM, first + TUCK_TO, y) * smoothstep(inner + TUCK_IN, inner + TUCK_OUT, side)
+			end
+		end
+	end
+
+	-- the upper edges of the bands as well
+	for _, get_band in ipairs{get_hem or false, get_cuff or false} do
+		if get_band then
+			local others = shell.Seam
+
+			function shell.Seam(x, y, z)
+				local side = abs(z)
+				local on = get_band(x, y, side)
+
+				if get_band == get_cuff and (y < 0.95 or side < 0.15) then on = -1 end
+
+				return others and cross(others(x, y, z), on) or on
 			end
 		end
 	end
@@ -500,23 +687,6 @@ local function arc(w, d, n)
 end
 
 -- along two parts of a limb: how far down it, and across it forward and outward
-local function along(upper, lower, length, x, y, z)
-	z = abs(z)
-	local s, u, v = upper.Local(x, y, z)
-	local t = smoothstep(-0.05, 0.05, s - length)
-
-	if t > 0 then
-		local s2, u2, v2 = lower.Local(x, y, z)
-		s, u, v = s + (length + s2 - s) * t, u + (u2 - u) * t, v + (v2 - v) * t
-	end
-
-	return s, u, v
-end
-
-local function distance(a, b)
-	return sqrt((a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 + (a[3] - b[3]) ^ 2)
-end
-
 local SHOULDER_X = -0.057
 local WEAVE = {
 	kind = false,
@@ -531,7 +701,15 @@ local WEAVE = {
 -- are not the same on both arms and legs then, as they repeat after another distance
 local PANELS = {}
 
-for i, name in ipairs{"back", "sleeve", "under_sleeve", "leg_front", "leg_back"} do
+for i, name in ipairs{
+	"back",
+	"sleeve",
+	"under_sleeve",
+	"leg_front",
+	"leg_back",
+	"collar",
+	"collar_back",
+} do
 	PANELS[name] = {name, i * 2, i * 3}
 	PANELS[name .. "_left"] = {name, i * 2 + 5, i * 3 + 8}
 end
@@ -579,8 +757,12 @@ local function get_weave(weave, shell, body, tile)
 
 		local on_sleeve
 
-		if shell.Seam and y > 1.2 then
-			on_sleeve = shell.Seam(x, y, z) > 0
+		if shell.Collar and shell.Collar(x, y, side) > 0 then
+			return x > get_middle(y) and "collar" or "collar_back"
+		end
+
+		if shell.Sleeve and y > 1.2 then
+			on_sleeve = shell.Sleeve(x, y, side) > 0
 		else
 			on_sleeve = arm and
 				y > 0.9 and
@@ -603,7 +785,19 @@ local function get_weave(weave, shell, body, tile)
 			return abs(atan2(u, v)) < 2.1 and "sleeve" or "under_sleeve"
 		end
 
-		return x > (y > 1.46 and not ribs and SHOULDER_X or get_middle(y)) and "front" or "back"
+		return x > (
+				y > 1.46 and
+				(
+					not ribs or
+					shell.Collar
+				)
+				and
+				SHOULDER_X or
+				get_middle(y)
+			)
+			and
+			"front" or
+			"back"
 	end
 
 	local function lay_out(name, x, y, z)
@@ -630,12 +824,17 @@ local function get_weave(weave, shell, body, tile)
 
 		local forward = x - get_middle(y)
 
+		if name == "collar" or name == "collar_back" then
+			return weave.neck * atan2(z, max(name == "collar" and forward or -forward, 0.001)),
+			y
+		end
+
 		if name == "back" then forward = -forward end
 
 		local angle = atan2(z, max(forward, 0.001))
 		local u = around(angle)
 
-		if ribs then
+		if ribs and not shell.Collar then
 			-- they come closer to each other from the chest to the neck, and run along the top of the shoulder
 			return u + (weave.neck * angle - u) * smoothstep(armpit[2] - 0.1, neck_y - 0.015, y),
 			y
@@ -667,7 +866,12 @@ local function get_weave(weave, shell, body, tile)
 	return chart, uv
 end
 
-local FOLLOW = {padding = 0, hang = {}, head = {}}
+-- a collar is lower in front
+local function get_neck_share(low, high, x, y)
+	return smoothstep(low, high, y + (x + 0.056) * 0.4)
+end
+
+local FOLLOW = {padding = 0, hang = {}, neck = {}, span = 0}
 -- what a skirt that hangs goes with instead of the legs, and between which heights it does so more and more. The skin does
 -- that within a few centimeters of the hip, and cloth that is further out would turn over there when a leg goes back
 local HANGS = {
@@ -682,13 +886,13 @@ local HANGS = {
 local HANG_FROM, HANG_TO = 1.05, 0.86
 
 -- which bones it goes with, if not those of the skin there. padding: the shoulders go with the chest this much further
--- out than the skin under them. hang: below the hips it hangs instead of being stretched over the legs. head: between
--- these heights it goes over to the head, as the neck in it does. The function has how much of a place hangs with the right
+-- out than the skin under them. hang: below the hips it hangs instead of being stretched over the legs. neck: between
+-- these heights it goes over from the chest to the neck, which it only does like the skin without this. The function has how much of a place hangs with the right
 -- leg, if that is not from where it is
 local function get_follow(data)
 	local info = steps.Resolve("follow", data, FOLLOW)
 	local padding, hang = info.padding, info.hang == true
-	local low, high = info.head[1], info.head[2]
+	local low, high = info.neck[1], info.neck[2]
 
 	if padding == 0 and not hang and not low then return end
 
@@ -712,11 +916,11 @@ local function get_follow(data)
 	return function(place, add, x, y, z, right)
 		local side = abs(z)
 		side = side - padding * smoothstep(1.46, 1.53, y) * smoothstep(0.1, 0.15, side)
-		local head = low and smoothstep(low, high, y + (x + 0.056) * 0.4) or 0
+		local neck = low and get_neck_share(low, high, x, y) or 0
 
-		if head > 0 then add("Head1", head) end
+		if neck > 0 then add("Neck1", neck) end
 
-		add_bone, rest, hung = add, 1 - head, 0
+		add_bone, rest, hung = add, 1 - neck, 0
 		hanging = 1 - smoothstep(HANG_TO, HANG_FROM, y)
 		place(add_skin, x, y, z < 0 and -side or side)
 
@@ -944,6 +1148,7 @@ end
 -- a layer of cloth on the front of the shell: from a little inside of it to its thickness, within a flat shape
 function make.patch(piece, common)
 	local solid, thickness, tilt = common.shell.Solid, piece.thickness, piece.tilt
+	local point, facing = piece.point, piece.behind == true and -1 or 1
 	local cy, height, half = piece.at[1], piece.size[1] / 2, piece.size[2] / 2
 	local chart, uv = get_weave(common.weave, common.shell, common.body, common.tile)
 	local right = piece.at[2]
@@ -952,7 +1157,14 @@ function make.patch(piece, common)
 
 	for i, cz in ipairs{right, left} do
 		local up = height + abs(tilt) * half + 0.015
-		bounds[i] = {{0, cy - up, cz - half - 0.015}, {0.18, cy + up, cz + half + 0.015}}
+		bounds[i] = {
+			{facing == 1 and
+			0 or
+			-0.22, cy - up - point, cz - half - 0.015},
+			{facing == 1 and
+			0.18 or
+			0, cy + up, cz + half + 0.015},
+		}
 	end
 
 	return body_mesh.Piece{
@@ -961,13 +1173,14 @@ function make.patch(piece, common)
 		smoothing = piece.smoothing,
 		tile = common.tile,
 		field = function(x, y, z)
-			if x < 0 then return 1 end
+			if x * facing < 0 then return 1 end
 
 			local off = abs(z - right)
 
 			if left then off = min(off, abs(z - left)) end
 
-			local flat = max(off - half, abs(y - cy - (abs(z) - abs(right)) * tilt) - height)
+			local up = y - cy - (abs(z) - abs(right)) * tilt
+			local flat = max(off - half, up - height, -up - height - point * (1 - min(off / half, 1)))
 			local d = solid(x, y, z)
 			return max(corner(d - thickness, flat, 0.004), -d - 0.004)
 		end,
@@ -1311,6 +1524,21 @@ function garments.Plan(outfit)
 						}
 					)
 					made.hold = shell.Hold
+					local info = steps.Resolve("follow", garment.follow, FOLLOW)
+					local low, high = unpack(info.neck)
+
+					-- span: how much it is stretched over the hollows of the trunk instead of going into them, as something
+					-- thick is, from 0 to 1. fitting.lua does it
+					if low or info.span > 0 then
+						made.hold = function(x, y, z)
+							local still, tuck = 0, 0
+
+							if shell.Hold then still, tuck = shell.Hold(x, y, z) end
+
+							return still, tuck, low and get_neck_share(low, high, x, y) or -1, info.span
+						end
+					end
+
 					return made
 				end,
 			}

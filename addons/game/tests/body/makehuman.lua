@@ -96,6 +96,9 @@ T.Test("each slider changes the body both ways, but not where its fingers, toes 
 				-- fingers grow with the hand
 				if slider == "arms_hands" then most_fixed = 0 end
 
+				-- there is only one way to hold it, and nothing to hold on the male one
+				if slider == "torso_lift" and (side < 0 or body == "male") then most = 1 end
+
 				if most < 0.003 or most_fixed > 0.004 then
 					error(
 						(

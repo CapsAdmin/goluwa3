@@ -17,6 +17,8 @@ local REACH, LOOSE_REACH = 0.022, 1.2
 -- the same for which bones it goes with. Close to the skin it has to bend just like it, or the skin comes through
 local BEND_REACH, LOOSE_BEND_REACH = 0.009, 0.8
 local BEND_ROUNDS = 6
+-- and thick cloth, which is what spans hollows, or it crumples at the armpits
+local THICK_BEND_ROUNDS = 40
 -- over how much of the cloth the weights are evened out to see where it is pressed together
 local SLOPE_REACH = 0.015
 -- how close cloth may come to the skin where it was not closer already. Enough for a jacket not to sink into a sweater on a
@@ -612,6 +614,10 @@ end
 local LEFT_ARM, RIGHT_ARM = body_skeleton.GetIndices().L_UpperArm, body_skeleton.GetIndices().R_UpperArm
 local UPPER_ARMS = {[LEFT_ARM] = true, [RIGHT_ARM] = true}
 local CHEST = body_skeleton.GetIndices().Spine4
+local NECK, HEAD = body_skeleton.GetIndices().Neck1, body_skeleton.GetIndices().Head1
+local THIGHS = {body_skeleton.GetIndices().L_Thigh, body_skeleton.GetIndices().R_Thigh}
+-- from the middle of the body to the side
+local MIDDLE_FROM, MIDDLE_TO = 0.02, 0.12
 
 -- weights is the row of a vertex: a share of what goes with an upper arm goes with the other bones there instead
 local function hold_still(weights, bones, width, chest, share)
@@ -642,6 +648,20 @@ local function hold_still(weights, bones, width, chest, share)
 	end
 end
 
+-- the same for a collar: this share of it goes with the neck, whatever the skin there does. What went with the neck and the head
+-- goes with the chest otherwise
+local function hold_neck(weights, columns, width, share)
+	local neck, head, chest = columns[NECK], columns[HEAD], columns[CHEST]
+	weights[chest] = weights[chest] + weights[neck] + weights[head]
+	weights[neck], weights[head] = 0, 0
+
+	for column = 0, width - 1 do
+		weights[column] = weights[column] * (1 - share)
+	end
+
+	weights[neck] = share
+end
+
 -- how the mesh bends: like the skin under it, but for bones that the skin does not have, as those of a skirt. That is
 -- evened out over the cloth, or it tears where the skin goes from one bone to another
 local function get_skin(under, polygon, near, bends, same, positions)
@@ -650,6 +670,7 @@ local function get_skin(under, polygon, near, bends, same, positions)
 	local body_bones, bone_shares = under.bones, under.bone_shares
 	local is_used, leg_bones = ffi.new("bool[256]"), body_skeleton.GetIndices()
 	is_used[CHEST], is_used[LEFT_ARM], is_used[RIGHT_ARM] = true, true, true
+	is_used[NECK], is_used[HEAD], is_used[leg_bones.Pelvis] = true, true, true
 
 	for slot = 0, count * 4 - 1 do
 		if skin.BoneWeights[slot] > 0 and skin.BoneIndices[slot] >= BODY_BONES then
@@ -682,7 +703,7 @@ local function get_skin(under, polygon, near, bends, same, positions)
 		hanging[leg_bones[name]] = columns[leg_bones.Pelvis]
 	end
 
-	local weights = ffi.new("double[?]", count * width)
+	local weights, is_thick = ffi.new("double[?]", count * width), false
 
 	for i = 0, count - 1 do
 		if same[i] == i then
@@ -708,7 +729,7 @@ local function get_skin(under, polygon, near, bends, same, positions)
 				end
 			end
 
-			local still, tuck = skin.Hold[i * 2], skin.Hold[i * 2 + 1]
+			local still, tuck, neck = skin.Hold[i * 4], skin.Hold[i * 4 + 1], skin.Hold[i * 4 + 2]
 
 			if still > 0 then
 				hold_still(weights + row, bones, width, columns[CHEST], still)
@@ -722,11 +743,30 @@ local function get_skin(under, polygon, near, bends, same, positions)
 				local arm = row + columns[positions[i * 3 + 2] > 0 and RIGHT_ARM or LEFT_ARM]
 				weights[arm] = weights[arm] + tuck
 			end
+
+			if neck >= 0 then hold_neck(weights + row, columns, width, neck) end
+
+			-- what spans both legs goes with the hips in the middle, or one half of it is higher than the other when the
+			-- hips are not level
+			local span = skin.Hold[i * 4 + 3] * (
+					1 - smoothstep(MIDDLE_FROM, MIDDLE_TO, abs(positions[i * 3 + 2]))
+				)
+			is_thick = is_thick or skin.Hold[i * 4 + 3] > 0.5
+
+			if span > 0 then
+				for _, thigh in ipairs(THIGHS) do
+					if is_used[thigh] then
+						local from, to = row + columns[thigh], row + columns[leg_bones.Pelvis]
+						weights[to] = weights[to] + weights[from] * span
+						weights[from] = weights[from] * (1 - span)
+					end
+				end
+			end
 		end
 	end
 
 	local edges = get_edges(indices, packed.index_count, same, count, positions)
-	even_out_rows(weights, width, count, edges, BEND_ROUNDS)
+	even_out_rows(weights, width, count, edges, is_thick and THICK_BEND_ROUNDS or BEND_ROUNDS)
 	local bone_indices, bone_weights = ffi.new("uint8_t[?]", count * 4), ffi.new("float[?]", count * 4)
 	local most, most_bones = ffi.new("double[5]"), ffi.new("int32_t[5]")
 
@@ -818,6 +858,8 @@ function fitting.Attach(under, polygon)
 	local gaps = ffi.new("double[?]", count)
 	-- how much it hangs, see get_hang
 	local hangs = ffi.new("double[?]", count)
+	-- how much it spans the hollows, see get_span
+	local spans = skin.Hold and ffi.new("double[?]", count) or nil
 	local positions = ffi.new("double[?]", count * 3)
 
 	for i = 0, count - 1 do
@@ -943,6 +985,8 @@ function fitting.Attach(under, polygon)
 					1 - arm
 				)
 
+			if spans then spans[i] = skin.Hold[i * 4 + 3] * max(1 - arm * 2, 0) end
+
 			if along < ALONG_FROM then
 				if gap < LID then wanted[i] = -math.huge end
 			elseif gap > INSIDE and gap < TIGHT_GAP then
@@ -960,6 +1004,7 @@ function fitting.Attach(under, polygon)
 		gaps = gaps,
 		wanted = wanted,
 		hangs = hangs,
+		spans = spans,
 		skin = get_skin(under, polygon, near, bends, same, positions),
 		same = same,
 	}
@@ -1138,6 +1183,154 @@ local function get_hang(under, shifts)
 	most
 end
 
+-- the outline of the trunk as if something was stretched around it, by height and angle: rows from SPAN_LOW up. Around it
+-- that is a convex hull. In front it also goes straight over what is lower than SPAN_FRONT from top to bottom, as under
+-- the breasts and at the navel
+local SPAN_LOW, SPAN_ROW, SPAN_ROWS, SPAN_COLUMNS = 0.8, 0.01, 66, 96
+local SPAN_FRONT = 14
+-- cloth keeps its distance to that outline up to this, and goes over to it this softly, and over so many rounds
+local SPAN_GAP, SPAN_BLEND, SPAN_ROUNDS = 0.012, 0.006, 10
+local SPAN_FADE, SPAN_TOP = 1.36, 1.44
+
+-- the corners of the convex hull of {x, z}, around it
+local function get_hull(points)
+	table.sort(points, function(a, b)
+		if a[1] ~= b[1] then return a[1] < b[1] end
+
+		return a[2] < b[2]
+	end)
+
+	local out = {}
+
+	local function add(from, to, step)
+		local start = #out
+
+		for i = from, to, step do
+			local p = points[i]
+
+			while #out > start + 1 do
+				local a, b = out[#out - 1], out[#out]
+
+				if (b[1] - a[1]) * (p[2] - a[2]) - (b[2] - a[2]) * (p[1] - a[1]) > 0 then
+					break
+				end
+
+				out[#out] = nil
+			end
+
+			out[#out + 1] = p
+		end
+
+		out[#out] = nil
+	end
+
+	add(1, #points, 1)
+	add(#points, 1, -1)
+	return out
+end
+
+-- returns how far out it is from the middle at a place, and the way there
+local function get_span(under, body)
+	local arms, faces = under.arms, under.source.faces
+	local rows = {}
+
+	for row = 0, SPAN_ROWS - 1 do
+		rows[row] = {}
+	end
+
+	for corner = 0, under.source.header.faces.body * 4 - 1 do
+		local a = faces[corner]
+		local b = faces[corner % 4 == 3 and corner - 3 or corner + 1]
+
+		if arms[a] < 0.5 and arms[b] < 0.5 then
+			local ay, by = body[a * 3 + 1], body[b * 3 + 1]
+
+			-- each edge is there twice, once from each side
+			if ay < by then
+				local from = max(math.ceil((ay - SPAN_LOW) / SPAN_ROW), 0)
+
+				for row = from, min(floor((by - SPAN_LOW) / SPAN_ROW), SPAN_ROWS - 1) do
+					local t = (SPAN_LOW + row * SPAN_ROW - ay) / (by - ay)
+					local ax, az = body[a * 3], body[a * 3 + 2]
+					table.insert(
+						rows[row],
+						{
+							ax + (
+								body[b * 3] - ax
+							) * t - HANG_MIDDLE,
+							az + (
+								body[b * 3 + 2] - az
+							) * t,
+						}
+					)
+				end
+			end
+		end
+	end
+
+	local around = ffi.new("double[?]", SPAN_ROWS * SPAN_COLUMNS)
+
+	for row = 0, SPAN_ROWS - 1 do
+		local hull = #rows[row] > 2 and get_hull(rows[row]) or {}
+
+		for column = 0, SPAN_COLUMNS - 1 do
+			local angle = column / SPAN_COLUMNS * TAU
+			local dx, dz = math.cos(angle), math.sin(angle)
+			local out = math.huge
+
+			-- the first of its sides on the way out
+			for i, a in ipairs(hull) do
+				local b = hull[i % #hull + 1]
+				local nx, nz = b[2] - a[2], a[1] - b[1]
+				local facing = nx * dx + nz * dz
+
+				if facing > 1e-9 then out = min(out, (nx * a[1] + nz * a[2]) / facing) end
+			end
+
+			around[row * SPAN_COLUMNS + column] = out == math.huge and 0 or max(out, 0)
+		end
+	end
+
+	local spanned = ffi.new("double[?]", SPAN_ROWS * SPAN_COLUMNS)
+
+	for column = 0, SPAN_COLUMNS - 1 do
+		local front = smoothstep(0.2, 0.8, math.cos(column / SPAN_COLUMNS * TAU))
+
+		for row = 0, SPAN_ROWS - 1 do
+			local own = around[row * SPAN_COLUMNS + column]
+			local most = own
+
+			if front > 0 then
+				for low = max(row - SPAN_FRONT + 1, 0), row - 1 do
+					local from = around[low * SPAN_COLUMNS + column]
+
+					for high = row + 1, min(low + SPAN_FRONT, SPAN_ROWS - 1) do
+						local to = around[high * SPAN_COLUMNS + column]
+						most = max(most, from + (to - from) * (row - low) / (high - low))
+					end
+				end
+			end
+
+			spanned[row * SPAN_COLUMNS + column] = own + (most - own) * front
+		end
+	end
+
+	return function(x, y, z)
+		x = x - HANG_MIDDLE
+		local row = max(min((y - SPAN_LOW) / SPAN_ROW, SPAN_ROWS - 1.001), 0)
+		local column = atan2(z, x) / TAU * SPAN_COLUMNS % SPAN_COLUMNS
+		local r, c = floor(row), floor(column)
+		local tr, tc = row - r, column - c
+		local o, next = r * SPAN_COLUMNS, (c + 1) % SPAN_COLUMNS
+		c = c % SPAN_COLUMNS
+		local low = spanned[o + c] + (spanned[o + next] - spanned[o + c]) * tc
+		o = o + SPAN_COLUMNS
+		local high = spanned[o + c] + (spanned[o + next] - spanned[o + c]) * tc
+		local distance = max(sqrt(x * x + z * z), 1e-6)
+		return low + (high - low) * tr, distance, x / distance, z / distance
+	end
+end
+
 local moves = setmetatable({}, {__mode = "k"})
 
 -- the skin of a build and how far it is from that of the body the clothes were made on, once for all that is worn
@@ -1245,6 +1438,37 @@ function fitting.Move(attached, build, is_other)
 		end
 
 		even_out_cloth(shifts, attached, push_rounds)
+	end
+
+	if attached.spans then
+		local pushed, is_pushed = ffi.new("double[?]", count * 3), false
+
+		for i = 0, count - 1 do
+			local share = attached.spans[i]
+
+			if same[i] == i and share > 0 then
+				move.span = move.span or get_span(under, body)
+				local o = i * 3
+				local x, y, z = old[o] + shifts[o], old[o + 1] + shifts[o + 1], old[o + 2] + shifts[o + 2]
+				local out, distance, dx, dz = move.span(x, y, z)
+				local d = out + min(attached.gaps[i], SPAN_GAP) - distance
+				d = (
+						d + sqrt(d * d + SPAN_BLEND * SPAN_BLEND)
+					) / 2 * share * (
+						1 - smoothstep(SPAN_FADE, SPAN_TOP, y)
+					)
+				pushed[o], pushed[o + 2], is_pushed = dx * d, dz * d, true
+			end
+		end
+
+		if is_pushed then
+			-- so that ribs and hems stay as they are
+			even_out_cloth(pushed, attached, SPAN_ROUNDS)
+
+			for o = 0, count * 3 - 1 do
+				shifts[o] = shifts[o] + pushed[o]
+			end
+		end
 	end
 
 	for o = 0, count * 3 - 1 do

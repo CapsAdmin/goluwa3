@@ -1,6 +1,6 @@
 -- what the numbers of garments are called and mean, for the editor. The data is in meters, shown are centimeters.
 -- A field is {key, label, help} and
--- unit: "cm" if not given, "plain" for a number without one, or "bool", "text", "material", "limb", "around", "part", "weave", "body", "wearer", "head"
+-- unit: "cm" if not given, "plain" for a number without one, or "bool", "text", "material", "limb", "around", "part", "weave", "stitched", "body", "wearer", "head"
 -- parts: a list of numbers as one row for each with these labels, names: as one row with several boxes
 -- columns: a list of such lists, as a table. min: the smallest it can be, in what is shown
 local fields = {}
@@ -21,6 +21,13 @@ local BLEND = field(
 )
 local LIMB = field("limb", "Limb", "which part of an arm or a leg it is on", {unit = "limb"})
 local AT = field("at", "How far down", "from the start of the limb")
+local BAND = field(
+	"band",
+	"Band",
+	"how wide the band at this edge is, like a cuff that is folded up. 0 is none"
+)
+local BAND_LIFT = field("lift", "Band stands out", "how far the band is over the rest")
+local ROLL = field("roll", "Round edge", "how round the end is, 0 is cut off flat")
 local AMOUNT = field("amount", "Strength", "how far the cloth moves")
 local PRESSED = field(
 	"amount",
@@ -162,10 +169,16 @@ fields.Garment = {
 					{unit = "bool"}
 				),
 				field(
-					"head",
+					"span",
+					"Spans hollows",
+					"how much it is stretched over the hollows of the trunk instead of going into them, as thick cloth is",
+					{unit = "plain", min = 0, max = 1, default = 0}
+				),
+				field(
+					"neck",
 					"",
-					"between these heights it goes over to the head",
-					{parts = {"Follows the head from", "Follows the head to"}}
+					"a collar: between these heights it goes over from the chest to the neck",
+					{parts = {"Follows the neck from", "Follows the neck to"}}
 				),
 			},
 		},
@@ -225,6 +238,24 @@ fields.Pieces = {
 						"Sides go in with the arm",
 						"how much the sides go in below the armpit when an arm is lowered, and out when it is raised",
 						{unit = "plain", min = 0, max = 1}
+					),
+				},
+			},
+			{
+				key = "seams",
+				name = "Seams of jeans",
+				fields = {
+					field(
+						"yoke",
+						"",
+						"the seam across the back",
+						{parts = {"Yoke in the middle", "Yoke at the side"}}
+					),
+					field(
+						"pocket",
+						"",
+						"the round edge of the pockets in front",
+						{parts = {"Pocket height", "Pocket side", "Pocket depth", "Pocket width"}}
 					),
 				},
 			},
@@ -311,6 +342,8 @@ fields.Pieces = {
 			field("tilt", "Slope", "how much it rises to the side", {unit = "plain"}),
 			field("thickness", "Thickness", "", {min = 0.05}),
 			field("mirror", "On both sides", "", {unit = "bool"}),
+			field("behind", "On the back", "", {unit = "bool"}),
+			field("point", "Pointed", "how much further down it goes in the middle", {min = 0}),
 			CELL,
 			SMOOTHING,
 		},
@@ -378,6 +411,25 @@ fields.Pieces = {
 			field("width", "Width", "from the middle to the curve", {min = 0.8}),
 			field("lap", "Overlap", "how far the fold goes past the middle", {min = 0}),
 			field("thickness", "Thickness", "of the fold", {min = 0.05}),
+			SMOOTHING,
+		},
+	},
+	stitches = {
+		name = "Stitches",
+		icon = "minus",
+		help = "A line of thread on the cloth, the same on both sides.",
+		new = {material = "thread_ochre", points = {{0.94, 0.02}, {0.95, 0.12}}},
+		fields = {
+			PIECE_MATERIAL,
+			field("on", "Where", "on the front, back, outside or inside", {unit = "stitched"}),
+			field("points", "Line", "", {columns = {{"Height"}, {"Side"}}, least = 2}),
+			field("rows", "Rows", "", {unit = "plain", integer = true, min = 1, max = 4}),
+			field("apart", "Between rows", "", {min = 0.05}),
+			field("length", "Stitch", "how long one is", {min = 0.1}),
+			field("gap", "Gap", "between two stitches", {min = 0}),
+			field("thickness", "Thread", "how thick it is", {min = 0.02}),
+			field("mirror", "On both sides", "", {unit = "bool"}),
+			field("lift", "Height", "off the cloth, for those on a pocket", {min = 0}),
 			SMOOTHING,
 		},
 	},
@@ -753,6 +805,12 @@ fields.Steps = {
 			field("slope", "Slope", "how much higher it is at the nape", {unit = "plain"}),
 			field("fold", "Fold", "how far down it is folded", {min = 0}),
 			field("amount", "Thickness of the fold", "", {min = 0}),
+			field(
+				"seam",
+				"Sewn on",
+				"a seam where it comes out of the cloth, the ribs of a knit go straight up to it",
+				{unit = "bool"}
+			),
 			BLEND,
 		},
 	},
@@ -807,6 +865,9 @@ fields.Steps = {
 			field("y", "Height", ""),
 			field("slope", "Slope", "how much higher it is in front", {unit = "plain"}),
 			field("x", "Slopes from", "how far forward the slope starts"),
+			BAND,
+			BAND_LIFT,
+			ROLL,
 		},
 	},
 	top = {
@@ -837,7 +898,7 @@ fields.Steps = {
 		help = "The sleeve ends here.",
 		lists = {arm = true},
 		new = {limb = "lower_arm", at = 0.26},
-		fields = {LIMB, AT},
+		fields = {LIMB, AT, BAND, BAND_LIFT, ROLL},
 	},
 	halves = {
 		name = "Open front",
@@ -922,4 +983,5 @@ fields.Limbs = {"upper_arm", "lower_arm", "thigh", "shin"}
 fields.Around = {"trunk", "upper_arm", "lower_arm", "thigh", "shin"}
 fields.Parts = {"trunk", "neck", "arm", "leg"}
 fields.Weaves = {"panels", "ribs"}
+fields.Stitched = {"front", "back", "outside", "inside"}
 return fields

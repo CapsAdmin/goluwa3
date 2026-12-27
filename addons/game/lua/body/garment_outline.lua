@@ -329,6 +329,7 @@ local function add_field(self, out, prefix, info, data, defaults)
 		unit == "around" or
 		unit == "part" or
 		unit == "weave" or
+		unit == "stitched" or
 		unit == "body" or
 		unit == "wearer" or
 		unit == "head"
@@ -339,6 +340,8 @@ local function add_field(self, out, prefix, info, data, defaults)
 			fields.Around or
 			unit == "part" and
 			fields.Parts or
+			unit == "stitched" and
+			fields.Stitched or
 			unit == "head" and
 			heads.GetNames()
 			or
@@ -946,7 +949,7 @@ function META:garment_node(garment, layer)
 			Add = function()
 				local items = {}
 
-				for _, kind in ipairs{"patch", "buttons", "buttonholes", "band", "loops", "fly"} do
+				for _, kind in ipairs{"patch", "buttons", "buttonholes", "band", "loops", "fly", "stitches"} do
 					local info = fields.Pieces[kind]
 					items[#items + 1] = {
 						Text = info.name,

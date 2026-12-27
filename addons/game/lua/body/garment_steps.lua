@@ -254,6 +254,8 @@ add(
 		fold = 0.05,
 		amount = 0.004,
 		blend = 0.012,
+		-- it is cut as a piece of its own and sewn on where it comes out of the rest, see garments.lua
+		seam = {},
 	},
 	function(step, context)
 		local neck, gap, bottom, k = context.Body.Neck, step.gap, step.bottom, step.blend
@@ -344,11 +346,12 @@ add(
 )
 
 -- cuts
--- the lower edge, higher in front by slope from the place x on
+-- the lower edge, higher in front by slope from the place x on. band, lift and roll are how this edge and that of a sleeve
+-- are finished, see get_edge in garments.lua
 add(
 	"hem",
 	"cut",
-	{y = false, slope = 0, x = 0},
+	{y = false, slope = 0, x = 0, band = 0, lift = 0, roll = 0},
 	function(step)
 		local height, slope, from = step.y, step.slope, step.x
 		local steep = sqrt(1 + slope * slope)
@@ -393,7 +396,7 @@ add(
 add(
 	"cuff",
 	"cut",
-	{limb = false, at = false},
+	{limb = false, at = false, band = 0, lift = 0, roll = 0},
 	function(step, context)
 		local axes, at = get_limb(context, step.limb)[1].Local, step.at
 		return function(x, y, side)

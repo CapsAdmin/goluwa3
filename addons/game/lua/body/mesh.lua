@@ -232,14 +232,14 @@ local function merge(entries)
 	for _, found in ipairs(out) do
 		local count = found.mesh:GetVertexCount() * 4
 		local indices, weights = ffi.new("uint8_t[?]", count), ffi.new("float[?]", count)
-		local give, hold = ffi.new("float[?]", count / 4), ffi.new("float[?]", count / 2)
+		local give, hold = ffi.new("float[?]", count / 4), ffi.new("float[?]", count)
 
 		for _, piece in ipairs(found.skins) do
 			local first, size, skinned = piece[1] * 4, piece[2] * 4, piece[3]
 			ffi.copy(indices + first, skinned.BoneIndices, size)
 			ffi.copy(weights + first, skinned.BoneWeights, size * 4)
 			ffi.copy(give + piece[1], skinned.Give, piece[2] * 4)
-			ffi.copy(hold + piece[1] * 2, skinned.Hold, piece[2] * 8)
+			ffi.copy(hold + first, skinned.Hold, size * 4)
 		end
 
 		found.skin = {

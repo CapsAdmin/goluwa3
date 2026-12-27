@@ -362,6 +362,191 @@ function strips.fly(data, shell, tile, detail, weave)
 	return mesh
 end
 
+-- places on a shell for two numbers, height above it: a height, and how far to the side it is in front and behind, or how
+-- far forward from the line down the outside or the inside of a leg
+local ON = {
+	front = on_front,
+	back = function(shell, y, z, height)
+		local field, x = shell.Solid, -0.26
+
+		for _ = 1, 40 do
+			x = x + field(x, y, z) * 0.7
+		end
+
+		local nx, ny, nz = gradient(field, x, y, z)
+		return {x + nx * height, y + ny * height, z + nz * height, nx, ny, nz}
+	end,
+}
+
+local function on_side(outward)
+	return function(shell, y, forward, height, side)
+		local field, J = shell.Solid, shell.Body.Joints
+		local from, to = J.hip, J.knee
+
+		if y < J.knee[2] then from, to = J.knee, J.ankle end
+
+		local down = max((from[2] - y) / (from[2] - to[2]), 0)
+		local x = from[1] + (to[1] - from[1]) * down + forward
+		local z = from[3] + (to[3] - from[3]) * down
+
+		for _ = 1, 40 do
+			z = max(z - field(x, y, z * side) * 0.7, 0)
+		end
+
+		if outward < 0 then
+			-- from there through the leg
+			z = z - 0.04
+
+			for _ = 1, 40 do
+				z = max(z + field(x, y, z * side) * 0.7, 0)
+			end
+		end
+
+		local nx, ny, nz = gradient(field, x, y, z * side)
+		return {
+			x + nx * height,
+			y + ny * height,
+			z * side + nz * height,
+			nx,
+			ny,
+			nz,
+			-- there is no cloth, as under its lower end
+			is_off = abs(field(x, y, z * side)) > 0.002,
+		}
+	end
+end
+
+ON.outside, ON.inside = on_side(1), on_side(-1)
+
+-- threads one after the other along a line, on both sides of the body. points are {height, side or forward}, the line is
+-- bent through them
+function strips.stitches(data, shell, tile, detail)
+	local mesh = MeshBuilder.New()
+	local place = ON[data.on] or error("stitches are not on " .. tostring(data.on), 0)
+	local on_leg = data.on == "outside" or data.on == "inside"
+	local points, line = data.points, {}
+
+	for i = 1, #points - 1 do
+		local a, b, c, d = points[i - 1] or points[i], points[i], points[i + 1], points[i + 2] or points[i + 1]
+		local COUNT = 12
+
+		for k = i == 1 and 0 or 1, COUNT do
+			local t = k / COUNT
+			local at = {}
+
+			for n = 1, 2 do
+				at[n] = 0.5 * (
+						2 * b[n] + (
+							c[n] - a[n]
+						) * t + (
+							2 * a[n] - 5 * b[n] + 4 * c[n] - d[n]
+						) * t * t + (
+							3 * b[n] - a[n] - 3 * c[n] + d[n]
+						) * t * t * t
+					)
+			end
+
+			line[#line + 1] = at
+		end
+	end
+
+	-- far away several of them are one
+	local step = (data.length + data.gap) / detail
+	local share = data.length / (data.length + data.gap)
+	local half, high = data.thickness / 2, data.thickness * 0.45
+	local ACROSS = {{-1, -0.8}, {-0.6, 0.7}, {0.6, 0.7}, {1, -0.8}}
+	local ALONG = {{0, 0}, {0.18, 1}, {0.82, 1}, {1, 0}}
+	-- cloth that is bent or moved for a build would close over them otherwise
+	local lift = data.lift + 0.0006
+
+	for _, side in ipairs(data.mirror and {1, -1} or {1}) do
+		for row = 0, data.rows - 1 do
+			local places, lengths = {}, {0}
+
+			for i, at in ipairs(line) do
+				local before, after = line[max(i - 1, 1)], line[min(i + 1, #line)]
+				local dy, dz = normalize(after[1] - before[1], after[2] - before[2], 0)
+				local y, across = at[1] - dz * row * data.apart, at[2] + dy * row * data.apart
+				local p = on_leg and
+					place(shell, y, across, lift, side) or
+					place(shell, y, across * side, lift)
+				places[i] = p
+
+				if i > 1 then
+					local x, y, z = subtract(p, places[i - 1])
+					lengths[i] = lengths[i - 1] + sqrt(x * x + y * y + z * z)
+				end
+			end
+
+			local segment = 1
+
+			local function get(at)
+				while segment < #places - 1 and lengths[segment + 1] < at do
+					segment = segment + 1
+				end
+
+				while segment > 1 and lengths[segment] > at do
+					segment = segment - 1
+				end
+
+				local a, b = places[segment], places[segment + 1]
+				local t = (at - lengths[segment]) / max(lengths[segment + 1] - lengths[segment], 1e-9)
+				local out = {}
+
+				for n = 1, 6 do
+					out[n] = a[n] + (b[n] - a[n]) * t
+				end
+
+				return out, b[1] - a[1], b[2] - a[2], b[3] - a[3], a.is_off or b.is_off
+			end
+
+			for i = 0, floor(lengths[#lengths] / step) - 1 do
+				local grid = {}
+
+				if select(5, get((i + 0.5 * share) * step)) then goto continue end
+
+				for k, along in ipairs(ALONG) do
+					local p, dx, dy, dz = get((i + along[1] * share) * step)
+					local nx, ny, nz = normalize(p[4], p[5], p[6])
+					local sx, sy, sz = normalize(dy * nz - dz * ny, dz * nx - dx * nz, dx * ny - dy * nx)
+					grid[k] = {}
+
+					for n, corner in ipairs(ACROSS) do
+						local out, up = corner[1] * half, along[2] == 0 and -high or corner[2] * high
+						grid[k][n] = {
+							p[1] + sx * out + nx * up,
+							p[2] + sy * out + ny * up,
+							p[3] + sz * out + nz * up,
+							nx + sx * corner[1],
+							ny + sy * corner[1],
+							nz + sz * corner[1],
+							u = out,
+							v = along[1] * step,
+						}
+					end
+				end
+
+				grid.flip = false
+				local ux, uy, uz = subtract(grid[3][2], grid[2][2])
+				local vx, vy, vz = subtract(grid[2][3], grid[2][2])
+				local p = get((i + 0.5 * share) * step)
+				grid.flip = (
+						uy * vz - uz * vy
+					) * p[4] + (
+						uz * vx - ux * vz
+					) * p[5] + (
+						ux * vy - uy * vx
+					) * p[6] < 0
+				add_grid(mesh, grid, tile)
+
+				::continue::
+			end
+		end
+	end
+
+	return mesh
+end
+
 -- a bar of thread with a slit in it, level. places are {height, side}
 function strips.buttonholes(data, shell, tile, detail)
 	local mesh = MeshBuilder.New()
