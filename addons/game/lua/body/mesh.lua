@@ -184,7 +184,11 @@ function body_mesh.Piece(options)
 			local sheet = MeshBuilder.New()
 			build(sheet, layer, true)
 			thicken(sheet, options.thickness, options.is_seen)
-			turns[#turns + 1] = {mesh:Append(sheet), sheet:GetVertexCount(), layer.turn}
+			local first = mesh:Append(sheet)
+
+			if layer.turn then
+				turns[#turns + 1] = {first, sheet:GetVertexCount(), layer.turn}
+			end
 		end
 	else
 		build(mesh, options)

@@ -91,6 +91,10 @@ local BARE = {
 	{0, 248, 264, 272, 432, 0, mirror = 1558.5, down = 0},
 	-- half of the neck
 	{548, 36, 232, 280, 712, 0, mirror = 1558.5, down = 0},
+	-- the lower end of a leg
+	{246, 1606, 224, 172, 432, 296, mirror = 1558.65, down = 0, is_leg = true},
+	-- a foot around the ankle
+	{50, 1690, 256, 216, 664, 288, mirror = 797.6, down = 0, is_leg = true},
 }
 -- where nothing is on it, for the rest
 local PLAIN = {x = 992, y = 480}
@@ -1262,9 +1266,12 @@ function makehuman.GetLayout(source, build, options)
 
 	-- which of BARE a face is on, less than 0 for the left side, and 0 for none
 	local function get_part(corner)
+		-- the left leg is where the box of the right hand is
+		local is_leg = build.positions[source.faces[corner]].y < 0.5
+
 		for i, part in ipairs(BARE) do
 			for side = 1, -1, -2 do
-				local is_inside = true
+				local is_inside = is_leg == (part.is_leg == true)
 
 				for k = corner, corner + 3 do
 					local x, y = get_pixel(k)

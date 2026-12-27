@@ -215,6 +215,12 @@ fields.Pieces = {
 				{min = 0}
 			),
 			field(
+				"wall",
+				"Open, this thick",
+				"for what one can look into, as a shoe. 0 is closed",
+				{min = 0}
+			),
+			field(
 				"grip",
 				"Collar presses to",
 				"how close it presses what is under it to the neck, 0 for not at all",
@@ -462,6 +468,39 @@ fields.Pieces = {
 			field("thickness", "Thread", "how thick it is", {min = 0.02}),
 			field("mirror", "On both sides", "", {unit = "bool"}),
 			field("lift", "Height", "off the cloth, for those on a pocket", {min = 0}),
+			SMOOTHING,
+		},
+	},
+	soles = {
+		name = "Sole and heel",
+		icon = "layers",
+		help = "Under a shoe that is made on a last, along the outline of it.",
+		fields = {
+			PIECE_MATERIAL,
+			field(
+				"height",
+				"",
+				"how far up it goes",
+				{parts = {"Height at the ball", "Height at the heel"}, min = 0.3}
+			),
+			field("thickness", "Thickness", "between the ball and the heel", {min = 0.2}),
+			field("welt", "Stands out", "how far it is wider than the shoe", {min = 0}),
+			field("heel", "Heel ends at", "how far forward"),
+			SMOOTHING,
+		},
+	},
+	laces = {
+		name = "Laces",
+		icon = "minus",
+		help = "Across the top of a shoe that is made on a last, with a bow.",
+		fields = {
+			PIECE_MATERIAL,
+			field("from", "First holes", "how far forward"),
+			field("to", "Last holes", "how far forward"),
+			field("rows", "Rows", "", {unit = "plain", integer = true, min = 1, max = 8}),
+			field("apart", "Holes from the middle", "", {min = 0.2}),
+			field("thickness", "Thickness", "", {min = 0.05}),
+			field("bow", "Bow", "how long its loops are, 0 for none", {min = 0}),
 			SMOOTHING,
 		},
 	},
@@ -874,6 +913,67 @@ fields.Steps = {
 		help = "Nothing of what is before it goes below this height.",
 		lists = {foot = true},
 		fields = {field("y", "Height", ""), BLEND},
+	},
+	last = {
+		name = "Upper on a last",
+		icon = "component",
+		help = "The smooth form of a shoe, ended by the outline of the sole. What is laced or sewn on needs it.",
+		lists = {foot = true},
+		new = {
+			stations = {
+				{-0.12, 0.104, 0.05, 0.125},
+				{0.01, 0.109, 0.048, 0.122},
+				{0.1, 0.109, 0.058, 0.058},
+				{0.19, 0.105, 0.047, 0.042},
+			},
+		},
+		fields = {
+			field(
+				"stations",
+				"Along the shoe",
+				"",
+				{
+					columns = {{"Forward"}, {"Side"}, {"Half width", min = 0.5}, {"Height", min = 2.1}},
+				}
+			),
+			field("inset", "Inset", "how far inside the outline of the sole", {min = 0}),
+			field("lean", "Heel leans in", "", {unit = "plain", min = 0}),
+			field("round", "Round at the ends", "", {min = 0}),
+		},
+	},
+	panel = {
+		name = "Panel of a shoe",
+		icon = "layers",
+		help = "Leather on top of the leather, from a line on, as a wing tip.",
+		lists = {foot = true},
+		new = {line = {{0, 0.09}, {100, 0.07}}, ahead = true},
+		fields = {
+			field(
+				"line",
+				"Edge",
+				"how far around from the top down, in degrees, and how far forward it is there",
+				{columns = {{"Around", unit = "plain", min = 0, max = 180}, {"Forward"}}}
+			),
+			field("ahead", "In front of it", "or else it is behind the edge", {unit = "bool"}),
+			AMOUNT,
+			field(
+				"gap",
+				"Open in the middle",
+				"how far from the middle it ends, for laces",
+				{min = 0}
+			),
+			field("holes", "Holes every", "along the edge, 0 for none", {min = 0}),
+		},
+	},
+	opening = {
+		name = "Opening of a shoe",
+		icon = "chevron_up",
+		help = "The edge around the ankle.",
+		lists = {steps = true},
+		new = {stations = {{-0.12, 0.09}, {-0.02, 0.071}, {0.022, 0.116}, {0.05, 0.15}}},
+		fields = {
+			field("stations", "Edge", "", {columns = {{"Forward"}, {"Height"}}}),
+		},
 	},
 	toe_cap = {
 		name = "Toe cap",

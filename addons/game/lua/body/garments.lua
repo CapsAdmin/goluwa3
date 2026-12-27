@@ -53,6 +53,8 @@ local PIECES = {
 		smoothing = 4,
 		-- from how far behind its edges it holds in what is under it
 		hold = 0.012,
+		-- how thick it is where one can look into it, as in a shoe. 0 is closed there
+		wall = 0,
 		-- how close to the neck a collar presses what is under it, 0 for not at all
 		grip = 0,
 		armhole = {},
@@ -157,6 +159,32 @@ local PIECES = {
 		lift = 0,
 		-- off is only on the side that the points say
 		mirror = true,
+	},
+	-- of a shoe that is on a "last"
+	soles = {
+		name = false,
+		material = {},
+		smoothing = 4,
+		-- how far up it goes at the ball and at the heel, and how thick it is between them
+		height = {0.016, 0.025},
+		thickness = 0.013,
+		-- how far it stands out
+		welt = 0.004,
+		-- how far forward the heel goes
+		heel = -0.018,
+	},
+	laces = {
+		name = false,
+		material = {},
+		smoothing = 4,
+		-- how far forward the first and the last of the holes are, and how far they are from the middle
+		from = false,
+		to = false,
+		rows = 4,
+		apart = 0.012,
+		thickness = 0.0028,
+		-- how long a loop of the bow is, 0 for no bow
+		bow = 0.032,
 	},
 	buttonholes = {
 		name = false,
@@ -349,6 +377,7 @@ local function compile_shell(piece, worn, body)
 	local arm_cut = arm.cut
 	local armhole = piece.armhole.high and piece.armhole
 	shell.trunk, shell.arm, shell.leg = trunk.shape, arm.shape, leg.shape
+	shell.Last, shell.Outline = context.Last, context.Outline
 	local pressed = {}
 
 	for _, made in ipairs{trunk, arm, leg, foot, whole} do
@@ -599,6 +628,18 @@ local function compile_shell(piece, worn, body)
 	end
 
 	if leg_seams then shell.Seam = leg_seams end
+
+	if context.Panels then
+		function shell.Seam(x, y, z)
+			local side, found = abs(z), 1
+
+			for i = 1, #context.Panels do
+				found = cross(found, context.Panels[i].past(x, y, side))
+			end
+
+			return found
+		end
+	end
 
 	if get_collar then
 		function shell.Seam(x, y, z)
@@ -1113,6 +1154,14 @@ function make.shell(piece, common)
 		end
 	end
 
+	if piece.wall > 0 then
+		-- open, and one sees that far down
+		layers = {{field = common.field, rim = shell.Cut, uncut = shell.Whole, bounds = bounds}}
+		is_seen = function(x, y, z)
+			return shell.Cut(x, y, z) + 0.035
+		end
+	end
+
 	if shell.IsSlit then
 		bounds = {}
 
@@ -1140,7 +1189,7 @@ function make.shell(piece, common)
 		bounds = bounds,
 		layers = layers,
 		is_seen = is_seen,
-		thickness = layers and shell.Halves.Thickness,
+		thickness = shell.Halves and shell.Halves.Thickness or piece.wall,
 	}
 end
 
@@ -1259,6 +1308,30 @@ local function get_seam_stitches(shell)
 
 	return get_sewn(info, "back", yoke, 0, true),
 	get_sewn(info, "front", pockets, 0, true)
+end
+
+-- the edge that a foot goes into a shoe by
+local function get_mouth(shell)
+	for _, step in ipairs(shell.steps) do
+		if step.kind == "opening" then
+			return {kind = "mouth", stations = step.stations, smoothing = 4}
+		end
+	end
+end
+
+-- the holes along the panels of a shoe
+local function get_holes(shell)
+	local lines = {}
+
+	for _, step in ipairs(shell.foot) do
+		if step.kind == "panel" and (step.holes or 0) > 0 then
+			lines[#lines + 1] = {step.line, step.holes, step.ahead == true and 1 or -1}
+		end
+	end
+
+	if lines[1] then
+		return {kind = "holes", lines = lines, material = "lace_black", smoothing = 4}
+	end
 end
 
 function make.patch(piece, common)
@@ -1476,6 +1549,7 @@ local function get_shell_key(piece, below)
 		piece.armpit,
 		piece.hold,
 		piece.grip,
+		piece.wall,
 	}
 	local keys = {own}
 
@@ -1542,6 +1616,16 @@ function garments.Plan(outfit)
 				sewn[1] = get_patch_stitches(resolved)
 			elseif piece.kind == "shell" then
 				sewn[1], sewn[2] = get_seam_stitches(resolved)
+				local foot = get_active(resolved.foot)
+
+				for _, step in ipairs(foot) do
+					if step.kind == "last" then
+						sewn[#sewn + 1] = get_holes{foot = foot}
+						sewn[#sewn + 1] = get_mouth{steps = get_active(resolved.steps)}
+
+						break
+					end
+				end
 			end
 
 			if PIECES[piece.kind].stitches then resolved.stitches = nil end
@@ -1573,7 +1657,7 @@ function garments.Plan(outfit)
 				for i, stitches in ipairs(sewn) do
 					layer.pieces[#layer.pieces + 1] = {
 						index = n .. "/stitches" .. i,
-						kind = "stitches",
+						kind = stitches.kind or "stitches",
 						data = stitches,
 						shell = shell,
 					}

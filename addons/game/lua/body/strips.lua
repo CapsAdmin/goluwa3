@@ -1,4 +1,6 @@
 local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
+local shape = import("lua/body/shape.lua")
+local steps = import("lua/body/garment_steps.lua")
 local abs, sqrt, min, max, floor, pi = math.abs, math.sqrt, math.min, math.max, math.floor, math.pi
 local cos, sin = math.cos, math.sin
 -- what is sewn onto clothes and too thin for a distance field: a waistband with its loops, a fly and buttonholes. Each
@@ -648,6 +650,453 @@ function strips.buttonholes(data, shell, tile, detail)
 		end
 
 		add_grid(mesh, face_out(grid), tile, true)
+	end
+
+	return mesh
+end
+
+-- a place on a shoe, height above it, by how far forward it is and the angle around its middle
+local function on_shoe(shell, x, angle, height)
+	local field, base = shell.Solid, steps.SHOE_MIDDLE
+	local middle, c, s, r = shell.Last(1, x), cos(angle), sin(angle), 0.13
+
+	for _ = 1, 50 do
+		r = r - field(x, base + c * r, middle + s * r) * 0.7
+	end
+
+	local y, z = base + c * r, middle + s * r
+	local nx, ny, nz = gradient(field, x, y, z)
+	return {x + nx * height, y + ny * height, z + nz * height, nx, ny, nz}
+end
+
+-- for a place by how far it is across from the middle of the top
+local function across_shoe(shell, x, across, height)
+	return on_shoe(shell, x, math.atan2(across, shell.Last(3, x) - steps.SHOE_MIDDLE), height)
+end
+
+local function mirror(p, side)
+	return {p[1], p[2], p[3] * side, p[4], p[5], (p[6] or 0) * side, u = p.u, v = p.v}
+end
+
+-- a grid on both sides of the body
+local function add_both(mesh, grid, tile, closed)
+	for side = -1, 1, 2 do
+		local own = {}
+
+		for i, row in ipairs(grid) do
+			own[i] = {}
+
+			for j, p in ipairs(row) do
+				own[i][j] = mirror(p, side)
+			end
+		end
+
+		add_grid(mesh, face_out(own), tile, closed)
+	end
+end
+
+-- small dark discs along lines of {angle, how far forward}, each {line, how far apart, which side of it}
+function strips.holes(data, shell, tile, detail)
+	local mesh = MeshBuilder.New()
+	local RADIUS, IN = 0.0011, 0.0042
+
+	for _, info in ipairs(data.lines) do
+		local line, spacing = info[1], info[2] / min(detail, 1)
+		local read = shape.Profile(line)
+		local last, length = nil, 0
+		local COUNT = 400
+
+		for i = 0, COUNT do
+			local degrees = line[1][1] + (line[#line][1] - line[1][1]) * i / COUNT
+			local x = read(1, degrees) + IN * info[3]
+
+			for turn = -1, 1, 2 do
+				if turn == 1 or degrees > 0 then
+					local p
+
+					if turn == 1 then
+						p = on_shoe(shell, x, math.rad(degrees), 0.0002)
+
+						if last then
+							local dx, dy, dz = subtract(p, last)
+							length = length + sqrt(dx * dx + dy * dy + dz * dz)
+						end
+
+						last = p
+						info.is_next = i == 0 or length >= spacing
+
+						if info.is_next then length = 0 end
+					elseif info.was_next then
+						p = on_shoe(shell, x, -math.rad(degrees), 0.0002)
+					end
+
+					if
+						p and
+						(
+							turn == -1 or
+							info.is_next
+						)
+						and
+						shell.Cut(p[1], p[2], p[3]) < -0.004 and
+						p[2] > 0.022
+					then
+						local ax, ay, az = normalize(p[5], -p[4], 0)
+						local bx, by, bz = p[5] * az - p[6] * ay, p[6] * ax - p[4] * az, p[4] * ay - p[5] * ax
+						local grid = {{}, {}}
+
+						for k = 1, 6 do
+							local c, s = cos(k / 6 * 2 * pi) * RADIUS, sin(k / 6 * 2 * pi) * RADIUS
+							grid[1][k] = {p[1], p[2], p[3], p[4], p[5], p[6], u = 0, v = 0}
+							grid[2][k] = {
+								p[1] + ax * c + bx * s,
+								p[2] + ay * c + by * s,
+								p[3] + az * c + bz * s,
+								p[4],
+								p[5],
+								p[6],
+								u = c,
+								v = s,
+							}
+						end
+
+						add_both(mesh, grid, tile, true)
+					end
+				end
+			end
+
+			-- the other side of the first one is itself
+			info.was_next = info.is_next
+		end
+	end
+
+	return mesh
+end
+
+-- a round edge along the opening of a shoe, by how high that is {how far forward, height}
+function strips.mouth(data, shell, tile, detail)
+	local mesh = MeshBuilder.New()
+	local field, read = shell.Solid, shape.Profile(data.stations)
+	local COUNT, SIDES, HALF = get_count(64, detail), detail < 0.6 and 4 or 7, 0.0021
+	local mx, mz = -0.04, shell.Last(1, -0.04)
+	local places, grid = {}, {}
+
+	for i = 1, COUNT do
+		local angle = i / COUNT * 2 * pi
+		local c, s, r = cos(angle), sin(angle), 0.1
+
+		-- it is steep in front
+		for _ = 1, 300 do
+			local x = mx + c * r
+			r = r - field(x, read(1, x), mz + s * r) * 0.12
+		end
+
+		local x, z = mx + c * r, mz + s * r
+		places[i] = {x, read(1, x), z}
+	end
+
+	for i, p in ipairs(places) do
+		local tx, ty, tz = normalize(subtract(places[i % COUNT + 1], places[(i - 2) % COUNT + 1]))
+		local nx, ny, nz = gradient(field, p[1], p[2], p[3])
+		local ux, uy, uz = normalize(ty * nz - tz * ny, tz * nx - tx * nz, tx * ny - ty * nx)
+		grid[i] = {}
+
+		for k = 1, SIDES do
+			-- its outside goes on into the leather
+			local c, s = cos(k / SIDES * 2 * pi), sin(k / SIDES * 2 * pi)
+			local out = c * HALF - HALF * 0.65
+			grid[i][k] = {
+				p[1] + nx * out + ux * s * HALF,
+				p[2] + ny * out + uy * s * HALF,
+				p[3] + nz * out + uz * s * HALF,
+				nx * c + ux * s,
+				ny * c + uy * s,
+				nz * c + uz * s,
+				u = k * 0.002,
+				v = i * 0.004,
+			}
+		end
+	end
+
+	grid[COUNT + 1] = grid[1]
+	add_both(mesh, grid, tile, true)
+	return mesh
+end
+
+-- a sole with a heel under a shoe, along its outline
+function strips.soles(data, shell, tile, detail)
+	local mesh = MeshBuilder.New()
+	local outline = shell.Outline
+	local mx, mz = 0.035, shell.Last(1, 0.035)
+	local COUNT = get_count(72, detail)
+	local fine, lengths = {}, {[0] = 0}
+
+	-- even steps along it
+	for i = 0, 360 do
+		local c, s, r = cos(i / 180 * pi), sin(i / 180 * pi), 0.22
+
+		for _ = 1, 60 do
+			r = r - (outline(mx + c * r, mz + s * r) - data.welt) * 0.8
+		end
+
+		fine[i] = {mx + c * r, mz + s * r}
+
+		if i > 0 then
+			lengths[i] = lengths[i - 1] + sqrt((fine[i][1] - fine[i - 1][1]) ^ 2 + (fine[i][2] - fine[i - 1][2]) ^ 2)
+		end
+	end
+
+	local function get_ring(points)
+		local ring = {}
+
+		for i, at in ipairs(points) do
+			local a, b = points[(i - 2) % #points + 1], points[i % #points + 1]
+			local dx, dz = b[1] - a[1], b[2] - a[2]
+			local l = sqrt(dx * dx + dz * dz)
+			ring[i] = {at[1], at[2], dz / l, -dx / l}
+		end
+
+		return ring
+	end
+
+	local around = {}
+
+	do
+		local k = 0
+
+		for i = 1, COUNT do
+			local wanted = lengths[360] * (i - 1) / COUNT
+
+			while lengths[k + 1] < wanted do
+				k = k + 1
+			end
+
+			local t = (wanted - lengths[k]) / (lengths[k + 1] - lengths[k])
+			around[i] = {
+				fine[k][1] + (
+					fine[k + 1][1] - fine[k][1]
+				) * t,
+				fine[k][2] + (
+					fine[k + 1][2] - fine[k][2]
+				) * t,
+			}
+		end
+	end
+
+	local ball, back = data.height[1], data.height[2]
+
+	-- the tip is a bit off the ground
+	local function get_top(x)
+		return back + (
+				ball - back
+			) * smoothstep(-0.05, 0.075, x) + 0.004 * smoothstep(0.1, 0.19, x)
+	end
+
+	local function get_bottom(x)
+		return max(get_top(x) - data.thickness, 0.004 * smoothstep(0.1, 0.19, x))
+	end
+
+	-- rows are {how far out, height at a place, how much it faces up}
+	local function add_rows(ring, rows)
+		local grid = {}
+
+		for i, row in ipairs(rows) do
+			grid[i] = {}
+
+			for j, at in ipairs(ring) do
+				grid[i][j] = {
+					at[1] + at[3] * row[1],
+					row[2](at[1]),
+					at[2] + at[4] * row[1],
+					at[3],
+					row[3],
+					at[4],
+					u = j * 0.004,
+					v = i * 0.004,
+				}
+			end
+		end
+
+		add_both(mesh, grid, tile, true)
+	end
+
+	local function up(get, more)
+		return function(x)
+			return get(x) + more
+		end
+	end
+
+	local ring = get_ring(around)
+	add_rows(
+		ring,
+		{
+			{-0.0012, get_bottom, -0.4},
+			{0, up(get_bottom, 0.0012), 0},
+			{0, up(get_top, -0.0055), 0},
+			{-0.001, up(get_top, -0.0045), 0},
+			{0, up(get_top, -0.0035), 0},
+			{0, up(get_top, -0.001), 0},
+			{-0.001, get_top, 0.6},
+		}
+	)
+	add_rows(ring, {{-0.001, get_top, 5}, {-0.005, get_top, 5}, {-0.012, get_top, 5}})
+	add_rows(
+		ring,
+		{{-0.0012, get_bottom, -5}, {-0.02, get_bottom, -5}, {-0.036, get_bottom, -5}}
+	)
+	-- the heel, straight in front
+	local heel, first, last = {}, nil, nil
+
+	for i = 1, COUNT do
+		local at = around[i]
+
+		if at[1] < data.heel then
+			first = first or at
+			last = at
+			heel[#heel + 1] = {at[1], at[2]}
+		end
+	end
+
+	for i = 0, 6 do
+		heel[#heel + 1] = {data.heel, last[2] + (first[2] - last[2]) * i / 6}
+	end
+
+	heel = get_ring(heel)
+
+	local function ground(y)
+		return function()
+			return y
+		end
+	end
+
+	add_rows(
+		heel,
+		{
+			{-0.0022, ground(0), -0.4},
+			{-0.001, ground(0.0012), 0},
+			{-0.001, ground(0.0058), 0},
+			{-0.0016, ground(0.0063), 0},
+			{-0.001, ground(0.0068), 0},
+			{-0.0006, up(get_bottom, 0.001), 0},
+		}
+	)
+	add_rows(heel, {{-0.0022, ground(0), -5}, {-0.02, ground(0), -5}, {-0.034, ground(0), -5}})
+	return mesh
+end
+
+-- laces across the gap of a shoe, and a bow behind the last of them
+function strips.laces(data, shell, tile, detail)
+	local mesh = MeshBuilder.New()
+	local half, apart, bow = data.thickness / 2, data.apart, data.bow
+	local SIDES = detail < 0.6 and 3 or 6
+
+	-- path(t) is how far forward, across, and how far off the shoe
+	local function add_cord(path, count, wide)
+		count = get_count(count, detail)
+		wide = wide or 1
+		local places, grid = {}, {}
+
+		for i = 0, count do
+			places[i] = across_shoe(shell, path(i / count))
+		end
+
+		for i = 0, count do
+			local p = places[i]
+			local tx, ty, tz = normalize(subtract(places[min(i + 1, count)], places[max(i - 1, 0)]))
+			local sx, sy, sz = normalize(ty * p[6] - tz * p[5], tz * p[4] - tx * p[6], tx * p[5] - ty * p[4])
+			local nx, ny, nz = sy * tz - sz * ty, sz * tx - sx * tz, sx * ty - sy * tx
+			grid[i + 1] = {}
+
+			for k = 1, SIDES do
+				local c, s = cos(k / SIDES * 2 * pi), sin(k / SIDES * 2 * pi)
+				grid[i + 1][k] = {
+					p[1] + (
+						sx * c * wide + nx * s
+					) * half,
+					p[2] + (
+						sy * c * wide + ny * s
+					) * half,
+					p[3] + (
+						sz * c * wide + nz * s
+					) * half,
+					sx * c + nx * s,
+					sy * c + ny * s,
+					sz * c + nz * s,
+					u = k * 0.002,
+					v = i * 0.002,
+				}
+			end
+		end
+
+		add_both(mesh, grid, tile, true)
+	end
+
+	local function get_row(i)
+		return data.from + (data.to - data.from) * (i - 1) / max(data.rows - 1, 1)
+	end
+
+	for i = 1, data.rows do
+		local x = get_row(i)
+
+		-- both ends go down into their holes
+		add_cord(
+			function(t)
+				local across = (t * 2 - 1) * apart
+				return x, across, half * 1.2 - (half * 2.6) * abs(t * 2 - 1) ^ 6
+			end,
+			14,
+			1.4
+		)
+
+		if i < data.rows then
+			local after = get_row(i + 1)
+
+			for turn = -1, 1, 2 do
+				add_cord(
+					function(t)
+						return x + (after - x) * t,
+						(t * 2 - 1) * apart * turn,
+						half * 0.6 - (half * 2) * abs(t * 2 - 1) ^ 4
+					end,
+					12,
+					1.2
+				)
+			end
+		end
+	end
+
+	if bow > 0 then
+		local x = get_row(data.rows)
+
+		-- the knot
+		add_cord(
+			function(t)
+				local out = t * 2 - 1
+				return x + out * 0.002, out * 0.0045, half * (2.2 + 0.8 * (1 - out * out))
+			end,
+			6,
+			1.9
+		)
+
+		for turn = -1, 1, 2 do
+			add_cord(
+				function(t)
+					local far = sin(t * pi) ^ 0.8
+					return x + 0.004 * far + 0.0085 * sin(t * 2 * pi) * (0.4 + 0.6 * far),
+					turn * (0.002 + bow * far),
+					half * 2.4 + 0.005 * sin(min(t, 1 - t) * 2 * pi) * (1 - 0.4 * far)
+				end,
+				26
+			)
+
+			add_cord(
+				function(t)
+					return x + 0.002 + 0.03 * t + 0.004 * sin(t * 4),
+					turn * (0.003 + bow * 0.95 * t),
+					half * (2.2 - 1.1 * t) + 0.0025 * sin(t * pi)
+				end,
+				16
+			)
+		end
 	end
 
 	return mesh

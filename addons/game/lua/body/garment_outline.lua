@@ -884,7 +884,7 @@ function META:piece_node(garment, piece, layer, index)
 	local children, missing = {}, {}
 
 	-- what it is sewn on with are meshes of their own
-	for i = 1, 2 do
+	for i = 1, 4 do
 		parts[layer .. "/" .. index .. "/stitches" .. i] = true
 	end
 

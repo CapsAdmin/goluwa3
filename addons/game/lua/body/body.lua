@@ -197,7 +197,7 @@ add_cloth(
 	"cotton",
 	{Sheen = 0.1, SheenRoughness = 0.6}
 )
--- hands, forearms and neck, made by models/body/source/skins.py in goluwa-assets. The rest of the skin is plain
+-- hands, forearms, neck and ankles, made by models/body/source/skins.py in goluwa-assets. The rest of the skin is plain
 local SKIN_TEXTURES = {
 	male = "textures/body/skin_male.dds",
 	female = "textures/body/skin_female.dds",
@@ -245,6 +245,42 @@ body.AddMaterial(
 		material = {
 			ColorMultiplier = Color(0.018, 0.016, 0.015, 1),
 			RoughnessMultiplier = 0.38,
+			MetallicMultiplier = 0,
+		},
+	}
+)
+-- polished, the coat is what mirrors
+body.AddMaterial(
+	"shoe_leather_black",
+	{
+		textures = {},
+		material = {
+			ColorMultiplier = Color(0.01, 0.0095, 0.009, 1),
+			RoughnessMultiplier = 0.42,
+			MetallicMultiplier = 0,
+			Clearcoat = 1,
+			ClearcoatRoughness = 0.15,
+		},
+	}
+)
+body.AddMaterial(
+	"shoe_sole",
+	{
+		textures = {},
+		material = {
+			ColorMultiplier = Color(0.013, 0.012, 0.011, 1),
+			RoughnessMultiplier = 0.5,
+			MetallicMultiplier = 0,
+		},
+	}
+)
+body.AddMaterial(
+	"lace_black",
+	{
+		textures = {},
+		material = {
+			ColorMultiplier = Color(0.008, 0.008, 0.008, 1),
+			RoughnessMultiplier = 0.85,
 			MetallicMultiplier = 0,
 		},
 	}

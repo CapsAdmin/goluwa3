@@ -318,6 +318,80 @@ add(
 	end
 )
 
+-- the upper of a shoe around the form it is made on: stations along it of how far to the side its middle is, half its width
+-- and its height. It ends at the outline, less inset, and at the heel it leans in from there by lean. What is after it finds a place by how
+-- far forward it is and the angle around the middle, see get_around
+add(
+	"last",
+	"shape",
+	{stations = false, inset = 0.004, lean = 0.15, round = 0.024},
+	function(step, context)
+		local outline, read = context.Outline, shape.Profile(step.stations)
+		local inset, lean, round, floor = step.inset, step.lean, step.round, steps.SHOE_MIDDLE
+		context.Last = read
+		return function(d, x, y, side)
+			local wide, high = read(2, x), read(3, x) - floor
+			local across, up = (side - read(1, x)) / wide, max(y - floor, 0) / high
+			local far = sqrt(across * across + up * up + 1e-9)
+			-- by how steep it is there
+			local own = far * (far - 1) / sqrt((across / wide) ^ 2 + (up / high) ^ 2 + 1e-6)
+			own = cut(
+				own,
+				-(
+					outline(x, side) + inset + max(y - floor, 0) * lean * smoothstep(0.03, 0.1, -x)
+				),
+				round
+			)
+			return min(d, own)
+		end
+	end
+)
+
+-- how high the middle of a shoe is that the angles are around
+steps.SHOE_MIDDLE = 0.02
+
+-- a piece of leather on top of the upper, from a line on: that has {angle, how far forward} from the top down to both sides.
+-- Its edge has holes every so often (0 for none), at gap from the middle it ends as well, for what is laced
+add(
+	"panel",
+	"shape",
+	{line = false, ahead = {}, amount = 0.0012, gap = 0, holes = 0},
+	function(step, context)
+		local middle = context.Last
+
+		-- it is only for a shoe
+		if not middle then return function(d)
+			return d
+		end end
+
+		local read, floor = shape.Profile(step.line), steps.SHOE_MIDDLE
+		local facing, amount, gap = step.ahead == true and 1 or -1, step.amount, step.gap
+		local RADIUS = 0.05
+
+		local function get_past(x, y, side)
+			local angle = abs(atan2(side - middle(1, x), y - floor)) * 57.29578
+			-- by the length along the leather, about RADIUS from the middle
+			local slope = (read(1, angle + 2) - read(1, angle - 2)) / (4 / 57.29578 * RADIUS)
+			return (x - read(1, angle)) * facing / sqrt(1 + slope * slope)
+		end
+
+		context.Panels = context.Panels or {}
+		table.insert(context.Panels, {past = get_past, read = read, step = step})
+		return function(d, x, y, side)
+			if d > 0.03 or d < -0.03 then return d end
+
+			local past = get_past(x, y, side)
+
+			if gap > 0 and y > floor then
+				past = min(past, abs(side - middle(1, x)) - gap)
+			end
+
+			-- a groove in front of the edge, and it goes down to the rest further in
+			return d - amount * smoothstep(-0.0015, 0.0015, past) + amount * 0.4 * exp(-((past + 0.002) / 0.002) ^ 2)
+		end
+	end
+)
+
 -- nothing below a height
 add(
 	"floor",
@@ -371,6 +445,20 @@ add(
 		local steep = sqrt(1 + slope * slope)
 		return function(x, y)
 			return (y - height + (x + 0.05) * slope) / steep
+		end
+	end
+)
+
+-- where a foot goes into a shoe: how high the edge is by how far forward
+add(
+	"opening",
+	"cut",
+	{stations = false},
+	function(step)
+		local read = shape.Profile(step.stations)
+		return function(x, y)
+			local slope = (read(1, x + 0.002) - read(1, x - 0.002)) / 0.004
+			return (y - read(1, x)) / sqrt(1 + slope * slope)
 		end
 	end
 )
