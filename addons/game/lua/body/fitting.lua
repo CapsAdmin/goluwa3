@@ -607,6 +607,40 @@ local function even_out_rows(rows, width, count, edges, rounds)
 	end
 end
 
+-- the bones of the upper arms, and that of the chest for what goes with nothing else
+local LEFT_ARM, RIGHT_ARM = body_skeleton.GetIndices().L_UpperArm, body_skeleton.GetIndices().R_UpperArm
+local UPPER_ARMS = {[LEFT_ARM] = true, [RIGHT_ARM] = true}
+local CHEST = body_skeleton.GetIndices().Spine4
+
+-- weights is the row of a vertex: a share of what goes with an upper arm goes with the other bones there instead
+local function hold_still(weights, bones, width, chest, share)
+	local taken, rest = 0, 0
+
+	for column = 0, width - 1 do
+		local weight = weights[column]
+
+		if UPPER_ARMS[bones[column]] then
+			taken = taken + weight * share
+			weights[column] = weight * (1 - share)
+		else
+			rest = rest + weight
+		end
+	end
+
+	if taken == 0 then return end
+
+	if rest < 0.02 then
+		weights[chest] = weights[chest] + taken
+		return
+	end
+
+	for column = 0, width - 1 do
+		if not UPPER_ARMS[bones[column]] then
+			weights[column] = weights[column] * (1 + taken / rest)
+		end
+	end
+end
+
 -- how the mesh bends: like the skin under it, but for bones that the skin does not have, as those of a skirt. That is
 -- evened out over the cloth, or it tears where the skin goes from one bone to another
 local function get_skin(under, polygon, near, bends, same, positions)
@@ -614,6 +648,7 @@ local function get_skin(under, polygon, near, bends, same, positions)
 	local count, indices = packed.vertex_count, packed.indices
 	local body_bones, bone_shares = under.bones, under.bone_shares
 	local is_used, leg_bones = ffi.new("bool[256]"), body_skeleton.GetIndices()
+	is_used[CHEST], is_used[LEFT_ARM], is_used[RIGHT_ARM] = true, true, true
 
 	for slot = 0, count * 4 - 1 do
 		if skin.BoneWeights[slot] > 0 and skin.BoneIndices[slot] >= BODY_BONES then
@@ -670,6 +705,21 @@ local function get_skin(under, polygon, near, bends, same, positions)
 						weights[o] = weights[o] + bone_shares[n] * bends[k] * skin_share
 					end
 				end
+			end
+
+			local still, tuck = skin.Hold[i * 2], skin.Hold[i * 2 + 1]
+
+			if still > 0 then
+				hold_still(weights + row, bones, width, columns[CHEST], still)
+			end
+
+			if tuck > 0 then
+				for column = row, row + width - 1 do
+					weights[column] = weights[column] * (1 - tuck)
+				end
+
+				local arm = row + columns[positions[i * 3 + 2] > 0 and RIGHT_ARM or LEFT_ARM]
+				weights[arm] = weights[arm] + tuck
 			end
 		end
 	end

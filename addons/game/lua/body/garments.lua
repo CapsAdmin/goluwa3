@@ -25,6 +25,11 @@ local OPEN_MARGIN, OPEN_ABOVE = 0.14, 0.03
 local SEEN_HEM, SEEN_EDGE, SEEN_SLIT, SEEN_SEAM = 0.1, 0.07, 0.02, 0.005
 -- how much deeper a seam is, how much further out the sleeve is next to it, and how far from it that ends
 local SEWN_DEPTH, SEWN_FULL, SEWN_REACH = 0.0016, 0.0022, 0.07
+-- over how much of the cloth next to an armhole it goes from the arm to the chest
+local STILL_OVER = 0.04
+-- the sides go in with a lowered arm: between which heights that begins and is all of it, from the lower end of the
+-- armhole, and the same for how far out it is from there
+local TUCK_FROM, TUCK_TO, TUCK_IN, TUCK_OUT = -0.26, 0.02, -0.057, -0.007
 -- how deep under a garment and how far through it something is pushed back in
 local DEPTH, REACH = 0.004, 0.03
 -- cloth does not follow the edge of what is under it at once: how much closer it gets for each meter away from that
@@ -406,23 +411,42 @@ local function compile_shell(piece, worn, body)
 		return name
 	end
 
-	if armhole and armhole.seam then
-		local slit_y = halves and halves.Slit
-
+	if armhole then
 		-- more than 0 on the sleeve. It is sewn on at the armhole, and below that where it comes out of the trunk
-		function shell.Seam(x, y, z)
-			local side = abs(z)
-
-			-- the one at the back is between the two halves
-			if slit_y and side < 0.05 then
-				return x < -0.05 and y > slit_y and -side or -1
-			end
-
+		local function get_sleeve(x, y, side)
 			if y < 1.2 or side < 0.1 then return -1 end
 
 			local own = arm_shape(1, x, y, side, side)
 			local out = trunk_shape(1, x, y, side, side) - own + 0.2 * smoothstep(first, last - 0.03, y)
 			return union(side - shell.Armhole(y), out * 0.7, 0.1)
+		end
+
+		if armhole.seam then
+			local slit_y = halves and halves.Slit
+
+			function shell.Seam(x, y, z)
+				local side = abs(z)
+
+				-- the one at the back is between the two halves
+				if slit_y and side < 0.05 then
+					return x < -0.05 and y > slit_y and -side or -1
+				end
+
+				return get_sleeve(x, y, side)
+			end
+		end
+
+		local still, tuck = armhole.still or 0, armhole.tuck or 0
+
+		-- how much of what goes with the arm there goes with the chest instead, and how much then goes with the arm on
+		-- top of that, see skin.lua
+		if still > 0 or tuck > 0 then
+			function shell.Hold(x, y, z)
+				local side = abs(z)
+				local trunk = smoothstep(0, STILL_OVER, -get_sleeve(x, y, side))
+				return still * trunk,
+				tuck * trunk * smoothstep(first + TUCK_FROM, first + TUCK_TO, y) * smoothstep(inner + TUCK_IN, inner + TUCK_OUT, side)
+			end
 		end
 	end
 
@@ -1257,7 +1281,7 @@ function garments.Plan(outfit)
 				surface = shell.Surface,
 				stiff = garment.stiff == true,
 				build = function(detail)
-					return make[piece.kind](
+					local made = make[piece.kind](
 						data,
 						{
 							shell = shell,
@@ -1274,6 +1298,8 @@ function garments.Plan(outfit)
 							bounds = shell.bounds,
 						}
 					)
+					made.hold = shell.Hold
+					return made
 				end,
 			}
 		end

@@ -214,6 +214,18 @@ fields.Pieces = {
 						{parts = {"Softness at the armpit", "Softness at the shoulder"}, min = 0}
 					),
 					field("seam", "Drawn seam", "", {unit = "bool"}),
+					field(
+						"still",
+						"Stays with the chest",
+						"how little the front and back move along with an arm, 0 is like skin",
+						{unit = "plain", min = 0, max = 1}
+					),
+					field(
+						"tuck",
+						"Sides go in with the arm",
+						"how much the sides go in below the armpit when an arm is lowered, and out when it is raised",
+						{unit = "plain", min = 0, max = 1}
+					),
 				},
 			},
 			{

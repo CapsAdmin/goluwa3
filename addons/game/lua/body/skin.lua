@@ -85,7 +85,10 @@ end
 -- follow(place, add, x, y, z, turn) can change which bones a place follows: place(add, x, y, z) is what the skin there does, turn is
 -- 1 or -1 on the right and left half of what is cut in two (the turns of the piece). extra has
 -- the bones on top of those of the body, body is that (bodies.lua). Returns what a polygon has as its Skin, with the
--- give of the piece (wrinkles.lua) for the slopes of the weights
+-- give of the piece (wrinkles.lua) for the slopes of the weights. Hold has two numbers for each vertex, from
+-- hold(x, y, z) of the piece: how much of what goes with an upper arm goes with the chest instead, as the front of a jacket
+-- stays where it is when an arm is lowered and skin does not, and how much goes with that arm after that. fitting.lua does
+-- it, as it finds the weights again
 function skin.Bind(piece, smoothing, extra, body)
 	local mesh, follow = piece.mesh, piece.follow
 	local indices = body_skeleton.GetIndices(extra)
@@ -176,6 +179,7 @@ function skin.Bind(piece, smoothing, extra, body)
 
 	local bone_indices = ffi.new("uint8_t[?]", count * 4)
 	local bone_weights = ffi.new("float[?]", count * 4)
+	local hold = ffi.new("float[?]", count * 2)
 
 	for i = 0, count - 1 do
 		local o = place_of[i] * bones
@@ -202,6 +206,9 @@ function skin.Bind(piece, smoothing, extra, body)
 		end
 
 		local x, y, z = mesh:GetPosition(i)
+
+		if piece.hold then hold[i * 2], hold[i * 2 + 1] = piece.hold(x, y, z) end
+
 		mesh:SetPosition(i, x * shape.Scale, y * shape.Scale, z * shape.Scale)
 	end
 
@@ -210,6 +217,7 @@ function skin.Bind(piece, smoothing, extra, body)
 		BoneWeights = bone_weights,
 		Flexes = {},
 		Give = piece.give,
+		Hold = hold,
 	}
 end
 
