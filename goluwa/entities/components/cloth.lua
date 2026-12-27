@@ -4,6 +4,7 @@ local AABB = import("goluwa/structs/aabb.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local solver = import("goluwa/render3d/cloth/solver.lua")
 local mesh_cloth = import("goluwa/render3d/cloth/mesh_cloth.lua")
+local Followers = import("goluwa/render3d/cloth/followers.lua")
 local physics = import("goluwa/physics.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local GROUND_PROBE_MOVE = 1
@@ -36,6 +37,7 @@ function Cloth:Unbind()
 
 	self.targets = {}
 	self.instance = nil
+	self.followers = nil
 end
 
 -- primitives[part] is the visual primitive of each model part the spec names
@@ -93,12 +95,49 @@ function Cloth:OnRemove()
 	self:Unbind()
 end
 
-function Cloth:Step(dt)
-	local instance = self.instance
-	instance:Advance(dt, self.Owner.transform:GetWorldMatrix())
-	instance:Prepare()
+-- one that is worn goes with the bones of the model it is a part of. Returns false as long as there are none
+function Cloth:FindBones()
+	if not self.instance.description.capsules then return true end
+
+	local animator = self.Owner.animator
+	local rig = animator and animator:GetRig()
+
+	if not rig then return false end
+
+	if not self.followers or self.followers.rig ~= rig then
+		self.followers = Followers.New(self.instance.description, rig)
+		self.instance.reset = true
+		-- the body of who wears it does not push it, the capsules do that
+		local wearer = self.Owner
+
+		while not wearer.rigid_body and wearer:GetParent():IsValid() do
+			wearer = wearer:GetParent()
+		end
+
+		self.wearer = wearer
+	end
+
+	return true
+end
+
+function Cloth:Step()
+	if not self:FindBones() then return end
+
+	local instance, followers = self.instance, self.followers
+	-- of all frames since the last one it was seen in
+	local time = physics.GetMovedTime()
+	instance:Advance(time - (self.time or time), self.Owner.transform:GetWorldMatrix())
+	self.time = time
+	local frame = instance:Prepare()
 	local m = instance.next_matrix
 	local cx, cy, cz = self.center_x, self.center_y, self.center_z
+	local count = 0
+
+	if followers then
+		count = followers:Apply(instance, frame)
+		cx, cy, cz = followers.center_x, followers.center_y, followers.center_z
+	end
+
 	local wx = m[0] * cx + m[1] * cy + m[2] * cz + m[3]
 	local wy = m[4] * cx + m[5] * cy + m[6] * cz + m[7]
 	local wz = m[8] * cx + m[9] * cy + m[10] * cz + m[11]
@@ -106,7 +145,7 @@ function Cloth:Step(dt)
 	local bounds = self.bounds
 	bounds.min_x, bounds.min_y, bounds.min_z = wx - reach, wy - reach, wz - reach
 	bounds.max_x, bounds.max_y, bounds.max_z = wx + reach, wy + reach, wz + reach
-	instance:SetColliderCount(solver.CollectBodies(instance, 0, bounds, self.Owner))
+	instance:SetColliderCount(solver.CollectBodies(instance, count, bounds, self.wearer or self.Owner))
 	-- the ground under the cloth, for how much the wind is slowed at its height: probed again once it has moved
 	local probe = self.ground_probe
 
@@ -136,23 +175,29 @@ function Cloth:Step(dt)
 end
 
 function Cloth:OnFirstCreated()
-	event.AddListener("LateUpdate", "cloth", function(dt)
-		local camera = render3d.GetCamera():GetPosition()
-		local max_distance = Cloth.MAX_DISTANCE * render3d.GetViewScale()
+	-- after the bones are where they will be, those of clothes are merged in LateUpdate too
+	event.AddListener(
+		"LateUpdate",
+		"cloth",
+		function()
+			local camera = render3d.GetCamera():GetPosition()
+			local max_distance = Cloth.MAX_DISTANCE * render3d.GetViewScale()
 
-		for _, cloth in ipairs(Cloth.Instances) do
-			local visual = cloth.Owner.visual
+			for _, cloth in ipairs(Cloth.Instances) do
+				local visual = cloth.Owner.visual
 
-			if cloth.instance and visual and visual.Visible and visual:IsWithinCullDistance() then
-				local m = cloth.Owner.transform:GetWorldMatrix()
-				local dx, dy, dz = m.m30 - camera.x, m.m31 - camera.y, m.m32 - camera.z
+				if cloth.instance and visual and visual.Visible and visual:IsWithinCullDistance() then
+					local m = cloth.Owner.transform:GetWorldMatrix()
+					local dx, dy, dz = m.m30 - camera.x, m.m31 - camera.y, m.m32 - camera.z
 
-				if dx * dx + dy * dy + dz * dz < max_distance * max_distance then
-					cloth:Step(dt)
+					if dx * dx + dy * dy + dz * dz < max_distance * max_distance then
+						cloth:Step()
+					end
 				end
 			end
-		end
-	end)
+		end,
+		{priority = -1}
+	)
 end
 
 function Cloth:OnLastRemoved()

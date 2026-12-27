@@ -39,7 +39,7 @@ end
 
 -- spec (from a model's parts.cloth): sheets = {part, ...} whose welded vertices are particles, ropes = {{part = i, points = {{x, y, z}, ...}, radius = r}}
 -- whose vertices ride a chain of particles at the points, pins = {{x, y, z}, ...} fixed particles, stitches = {{x, y, z}, ...} particles tied
--- to the two nearest rope particles, and any of DEFAULTS. polygons[part] are the model's resting polygons
+-- to the two nearest rope particles, and any of DEFAULTS. One that is worn has pins with bones and capsules, see followers.lua. polygons[part] are the model's resting polygons
 function mesh_cloth.Build(spec, polygons)
 	local settings = setmetatable({}, {__index = mesh_cloth.DEFAULTS})
 
@@ -184,12 +184,15 @@ function mesh_cloth.Build(spec, polygons)
 		parts[rope.part] = {rope = chain}
 	end
 
+	local pins = {}
+
 	for _, pin in ipairs(spec.pins or {}) do
 		for i = 0, count - 1 do
 			local dx, dy, dz = rest[i * 3 + 1] - pin[1], rest[i * 3 + 2] - pin[2], rest[i * 3 + 3] - pin[3]
 
 			if dx * dx + dy * dy + dz * dz <= settings.pin_radius * settings.pin_radius then
 				inv_mass[i + 1] = 0
+				pins[i] = pin
 			end
 		end
 	end
@@ -230,6 +233,9 @@ function mesh_cloth.Build(spec, polygons)
 		end
 	end
 
+	-- the pin that each particle hangs from
+	local anchor = {}
+
 	do
 		local neighbours = {}
 
@@ -247,7 +253,7 @@ function mesh_cloth.Build(spec, polygons)
 			end
 		end
 
-		local geodesic, anchor, done, on_rope = {}, {}, {}, {}
+		local geodesic, done, on_rope = {}, {}, {}
 
 		-- a rope pinned at both ends pulled against tethers to either end is held straight from each pin into a v, so tethers do not run through ropes
 		for _, r in ipairs(rope_particles) do
@@ -391,6 +397,9 @@ function mesh_cloth.Build(spec, polygons)
 		turbulence = settings.turbulence,
 	}
 	description.output_parts = output_parts
+	-- what goes with bones, see followers.lua
+	description.pins, description.capsules = pins, spec.capsules
+	description.rest, description.anchors = rest, anchor
 	description.prewarm = settings.prewarm
 	description.rest_bounds = {min_x, min_y, min_z, max_x, max_y, max_z}
 	return description

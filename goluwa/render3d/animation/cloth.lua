@@ -250,8 +250,17 @@ function Cloth:Apply(rig)
 	instance:SetColliderCount(
 		solver.CollectBodies(instance, math.min(desc.capsule_count, solver.MAX_COLLIDERS), bounds, self.owner)
 	)
-	ffi.copy(target_previous, target, count * 24)
-	ffi.copy(capsules_previous, capsules, desc.capsule_count * 64)
+	-- where the last step leaves them
+	local done = instance.blend_end
+
+	for k = 0, count * 3 - 1 do
+		target_previous[k] = target_start[k] + (target[k] - target_start[k]) * done
+	end
+
+	for k = 0, desc.capsule_count * 8 - 1 do
+		capsules_previous[k] = capsules_previous[k] + (capsules[k] - capsules_previous[k]) * done
+	end
+
 	local parents, bind_rotation, inverse_bind, node_bone = self.skeleton.parents, self.bind_rotation, self.skeleton.InverseBind, desc.node_bone
 
 	for node = 0, count - 1 do

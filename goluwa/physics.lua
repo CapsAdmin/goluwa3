@@ -69,6 +69,7 @@ function physics.Initialize(config)
 		QueuedStepTime = config.FixedTimeStep,
 		FrameTime = 0,
 		DrawTime = 0,
+		MovedTime = 0,
 		DrawStartTime = 0,
 		DrawDelay = config.FixedTimeStep,
 		RayCast = physics.RayCast,
@@ -96,11 +97,18 @@ function physics.Initialize(config)
 		"Update",
 		"physics",
 		function(dt)
+			local instance = physics.instance
+			local before = instance.DrawTime
+
 			if async:Get() then
 				physics.TakeSteps()
+				-- none is taken in the first frame
+				dt = instance.QueuedGameTime and instance.DrawTime - before or dt
 			else
 				physics.UpdateFixed(dt)
 			end
+
+			instance.MovedTime = instance.MovedTime + dt
 		end,
 		{priority = 50}
 	)
@@ -718,6 +726,12 @@ end
 -- a blocking call into the physics state now would not wait for the physics thread
 function physics.IsIdle()
 	return remote.IsIdle()
+end
+
+-- goes on each frame by the time that the bodies have moved on where they are drawn, which is not that of the frame: they are drawn
+-- from steps that were queued before it. What follows them and needs their speed goes by this
+function physics.GetMovedTime()
+	return physics.instance.MovedTime
 end
 
 function physics.GetInterpolationAlpha()

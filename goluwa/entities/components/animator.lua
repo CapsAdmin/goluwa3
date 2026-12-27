@@ -2,6 +2,7 @@ local ffi = require("ffi")
 local objects = import("goluwa/objects/objects.lua")
 local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
+local physics = import("goluwa/physics.lua")
 local AABB = import("goluwa/structs/aabb.lua")
 local skinning = import("goluwa/render3d/animation/skinning.lua")
 local Rig = import("goluwa/render3d/animation/rig.lua")
@@ -730,7 +731,7 @@ function Animator:Animate(dt)
 		end
 	end
 
-	if rig.cloth then self.cloth_dt = (self.cloth_dt or 0) + dt end
+	if rig.cloth then self.cloth_moved = true end
 
 	if not (pose_changed or rig.dirty or rig.needs_skin) then
 		return self:Settle()
@@ -782,9 +783,14 @@ end
 function Animator:OnFirstCreated()
 	event.AddListener("LateUpdate", "animator_cloth", function()
 		for _, animator in ipairs(Animator.Instances) do
-			if animator.cloth_dt then
-				animator.rig:SimulateCloth(animator.cloth_dt, animator.Owner.transform:GetWorldMatrix(), animator.Owner)
-				animator.cloth_dt = nil
+			if animator.cloth_moved then
+				local time = physics.GetMovedTime()
+				animator.rig:SimulateCloth(
+					time - (animator.cloth_time or time),
+					animator.Owner.transform:GetWorldMatrix(),
+					animator.Owner
+				)
+				animator.cloth_time, animator.cloth_moved = time, nil
 				animator:Refresh()
 			end
 		end

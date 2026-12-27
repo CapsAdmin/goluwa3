@@ -226,3 +226,59 @@ T.Test3D("wind blows a hanging sheet downwind and lifts it", function(draw)
 	T(blown_z)[">"](0.15)
 	T(blown_y)[">"](still_y + 0.05)
 end)
+
+T.Test3D("cloth behind a moving owner is as calm with uneven frames as with even ones", function(draw)
+	-- how high and low the end of a chain gets while its owner goes at an even speed, which is drawn slower now and then
+	local function get_range(jitter, behind)
+		local instance = solver.NewInstance(chain_description(6, {damping = 3, pressure = 1}))
+		local moved, low, high = 0, math.huge, -math.huge
+
+		local function frame_time(i)
+			return 1 / 100 * (
+					1 + jitter * math.sin(i * 1.7)
+				) + (
+					jitter > 0 and
+					i % 40 == 0 and
+					0.2 or
+					0
+				)
+		end
+
+		local function step(from, count)
+			return run(
+				draw,
+				instance,
+				count,
+				function(i)
+					return frame_time(from + i)
+				end,
+				function(matrix, i)
+					moved = moved + frame_time(from + i) * 4
+					-- a body is not where it should be in the slow frame, and catches up in the one after it
+					matrix.m30 = moved - ((from + i) % 40 == 0 and behind or 0)
+				end
+			)
+		end
+
+		step(0, 300)
+
+		for i = 1, 60 do
+			local _, y = position(step(300 + i * 2, 2), 5)
+			low, high = math.min(low, y), math.max(high, y)
+		end
+
+		instance:Remove()
+		return low, high
+	end
+
+	local wind = atmosphere.GetWind():Copy()
+	atmosphere.SetWind(Vec3(0, 0, 0))
+	local even_low, even_high = get_range(0, 0)
+	local low, high = get_range(0.6, 0)
+	local hitch_low, hitch_high = get_range(0.6, 0.4)
+	atmosphere.SetWind(wind)
+	T(even_high - even_low)["<"](0.01)
+	T(high - low)["<"](0.05)
+	T(math.abs(high - even_high))["<"](0.05)
+	T(hitch_high - hitch_low)["<"](0.25)
+end)

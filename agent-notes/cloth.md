@@ -7,9 +7,12 @@ One GPU solver simulates all cloth: props (flags, flag strings, anything with `p
 - XPBD with small substeps: verlet integration, then per iteration collisions and distance constraints (`min`/`max` limits and a compliance; compliance 0 is rigid). Constraints are graph coloured on the CPU when a description is built, so a colour solves in parallel without atomics. Pinned particles (`inv_mass` 0) do not count as conflicts.
 - One workgroup per cloth (`LOCAL_SIZE` threads, `PER_THREAD` particles each, so at most `MAX_PARTICLES`), positions in shared memory, previous positions in registers. All cloth of a frame is one dispatch; cost is set by the largest cloth, not the count.
 - It runs inside `skinning.Dispatch`, after the rig matrices are uploaded and before skinning, so rig cloth can offset its bone matrices on the GPU. Mesh output (positions, normals, tangents, previous positions) goes into a dynamic clone of the mesh and is refit in the ray traced scene like skinned meshes (`skinning.updated`).
-- Simulation is in the owner's model space. Each frame the previous positions are moved by the owner's motion (`Instance:Prepare`), so cloth keeps its world position while its owner moves; a jump past `TELEPORT_DISTANCE` resets it.
-- Fixed substep with an accumulator; rendering interpolates between the last two substeps. Animated targets (rig cloth) and colliders are interpolated to each substep's time, otherwise the cloth jitters with frame time.
+- Simulation is in the owner's model space. Each frame the previous positions are moved by the owner's motion (`Instance:Prepare`), so cloth keeps its world position while its owner moves; a jump past `TELEPORT_DISTANCE` resets it. What the owner moves faster than `MAX_OWNER_SPEED`, and the part of a slow frame past `MAX_STEPS`, the cloth goes along with instead of feeling it: after a hitch a body catches up most of a meter in one short frame, which cracked cloth like a whip.
+- Cloth steps by `physics.GetMovedTime()`, not by the frame's `dt`: bodies are drawn from steps queued a frame earlier, so with uneven frames their movement over `dt` is not their speed.
+- Fixed substep with an accumulator; what is drawn is carried on from the last substep by its speed, so it is not behind its pins. What is pinned goes on from where the last step left it (the shader keeps that) to its target. Colliders and the targets of rig cloth are interpolated to each substep's time: whoever writes them keeps where they are at `instance.blend_end` and starts there in the next frame, otherwise the cloth jitters with frame time.
 - Buffer references are assumed 16 byte aligned: every section of a description buffer starts on 16 bytes. A misaligned `uvec2` read hung the GPU.
+
+- Bending is soft, but only down to `FOLD_LIMIT` of the rest distance across an edge. A triangle folded onto its neighbour has all edges at their length, so without the limit whole borders crumple against a body and stay that way. A rest shape must not have creases sharper than that either: spread a fold over several columns.
 
 ## Wind
 
@@ -34,7 +37,14 @@ A generator returns `parts.cloth = {sheets = {part, ...}, ropes = {{part = i, po
 - Settings default to `mesh_cloth.DEFAULTS`. Build the rest shape flat; folds come from the simulation, and a folded rest shape is what the bending constraints hold.
 - Cloth further than `Cloth.MAX_DISTANCE` (scaled by the view scale) or outside its visual's cull distance stops stepping and keeps its last shape.
 
+## Worn cloth
+
+- With `capsules` in the spec the cloth is worn: `cloth/followers.lua` moves its pins and capsules with the bones of the model it is part of (points are `{x, y, z, bones = {{name, weight}, ...}}`). The component steps in `LateUpdate` after `bone_merge`, as clothes get their bones there.
+- The wearer's own bodies (hit capsules, `TraceOwner`) are not colliders, the capsules are. They would fill up `MAX_COLLIDERS`.
+
 ## Pitfalls
+
+- A scratch scene that follows a character has to read `transform:GetWorldMatrix()`: `GetPosition()` is that of the last physics tick, and a camera on it jitters by centimeters against what is drawn.
 
 - Fast cloth leaves thin TAA disocclusion trails; they are not wrong motion vectors (the gbuffer reads the per vertex previous positions).
 - `prewarm` steps a new cloth forward once, so flags are not flat when they stream in; it costs one long dispatch.

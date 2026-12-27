@@ -20,6 +20,10 @@ solver.MAX_STEPS = 16
 solver.RING = 4
 solver.FRAME_BYTES = 8 * 1024 * 1024
 solver.TELEPORT_DISTANCE = 2
+-- in meters a second, what the owner moves faster than this the cloth goes along with
+solver.MAX_OWNER_SPEED = 12
+-- the two corners across an edge do not get closer than this share of how far apart they are at rest
+local FOLD_LIMIT = 0.85
 solver.BOX_ROUNDING = 0.02
 solver.BODY_MARGIN = 0.25
 local PARTICLE_WORDS = 10
@@ -50,7 +54,6 @@ local Job = ffi.typeof([[struct {
 	float turbulence;
 	float substep;
 	float damping;
-	float blend_start;
 	float blend_scale;
 	float alpha;
 	float pressure;
@@ -131,6 +134,8 @@ local pipeline_entry = pipeline_registry.Register{
 			#define LOCAL_SIZE ]] .. LOCAL_SIZE .. [[u
 			#define PER_THREAD ]] .. PER_THREAD .. [[
 
+			#define FOLD_LIMIT ]] .. FOLD_LIMIT .. [[
+
 			#define MAX_PARTICLES ]] .. solver.MAX_PARTICLES .. [[
 
 			#define NONE 0xFFFFFFFFu
@@ -209,7 +214,6 @@ local pipeline_entry = pipeline_registry.Register{
 				float turbulence;
 				float substep;
 				float damping;
-				float blend_start;
 				float blend_scale;
 				float alpha;
 				float pressure;
@@ -409,10 +413,13 @@ local pipeline_entry = pipeline_registry.Register{
 				float3 previous[PER_THREAD];
 				float3 acceleration[PER_THREAD];
 				float3 wind[PER_THREAD];
+				// where the last step left it, what is pinned goes on from there
+				float3 start[PER_THREAD];
 
 				for (int j = 0; j < PER_THREAD; j++) {
 					uint i = tid + uint(j) * LOCAL_SIZE;
 					previous[j] = float3(0.0);
+					start[j] = float3(0.0);
 
 					if (i >= n) continue;
 
@@ -436,6 +443,7 @@ local pipeline_entry = pipeline_registry.Register{
 						);
 					}
 
+					start[j] = x;
 					set_position(i, x);
 					shared_inv_mass[i] = particles.p[i].inv_mass;
 					wind[j] = get_wind(job, x, job.wind_time);
@@ -446,8 +454,8 @@ local pipeline_entry = pipeline_registry.Register{
 				float inverse_h2 = 1.0 / (h * h);
 
 				for (uint step = 1u; step <= job.steps; step++) {
-					float blend = min(job.blend_start + float(step) * job.blend_scale, 1.0);
-					float previous_blend = clamp(job.blend_start + float(step - 1u) * job.blend_scale, 0.0, 1.0);
+					float blend = min(float(step) * job.blend_scale, 1.0);
+					float previous_blend = min(float(step - 1u) * job.blend_scale, 1.0);
 
 					for (int j = 0; j < PER_THREAD; j++) {
 						uint i = tid + uint(j) * LOCAL_SIZE;
@@ -487,7 +495,7 @@ local pipeline_entry = pipeline_registry.Register{
 						ClothParticle particle = particles.p[i];
 
 						if (particle.inv_mass <= 0.0) {
-							float3 target = get_target(job, particle, i, blend);
+							float3 target = lerp(start[j], get_target(job, particle, i, 1.0), blend);
 							previous[j] = target;
 							set_position(i, target);
 							continue;
@@ -541,6 +549,10 @@ local pipeline_entry = pipeline_registry.Register{
 
 								float s = error / (len * (wa + wb + constraint.compliance * inverse_h2));
 
+								// what bends is soft, but only so far: a triangle that got folded onto the next one has all its edges as
+								// long as they should be, and would stay there
+								if (constraint.compliance > 0.0) s = min(s, (len - constraint.min_distance * FOLD_LIMIT) / (len * (wa + wb)));
+
 								if (wa > 0.0) set_position(constraint.a, pa + d * (s * wa));
 
 								if (wb > 0.0) set_position(constraint.b, pb - d * (s * wb));
@@ -580,7 +592,8 @@ local pipeline_entry = pipeline_registry.Register{
 					store_vec3(state, i, x);
 					store_vec3(state, n + i, previous[j]);
 					ClothParticle particle = particles.p[i];
-					rendered[j] = particle.inv_mass > 0.0 ? lerp(previous[j], x, job.alpha) : get_target(job, particle, i, 1.0);
+					// the last step ended a bit before this frame, it is drawn where it has got to since
+					rendered[j] = particle.inv_mass > 0.0 ? x + (x - previous[j]) * job.alpha : get_target(job, particle, i, 1.0);
 				}
 
 				GroupMemoryBarrierWithGroupSync();
@@ -875,8 +888,8 @@ do
 				dt = 0,
 				accumulator = 0,
 				steps = 0,
-				blend_start = 0,
 				blend_scale = 0,
+				blend_end = 0,
 				reset = true,
 				initialized = false,
 				removed = false,
@@ -916,7 +929,8 @@ do
 		local m = self.to_model
 		m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7], m[8] = c00, c01, c02, c10, c11, c12, c20, c21, c22
 		self.down[0], self.down[1], self.down[2] = -c01, -c11, -c21
-		local dt = math.min(self.dt, 0.1)
+		local passed = self.dt
+		local dt = math.min(passed, 0.1)
 		self.dt = 0
 
 		if not self.initialized then
@@ -930,7 +944,7 @@ do
 
 			self.steps = 0
 			self.accumulator = 0
-			self.blend_start, self.blend_scale = 0, 0
+			self.blend_scale, self.blend_end = 0, 0
 			return out
 		end
 
@@ -957,21 +971,40 @@ do
 		c10 * tx + c11 * ty + c12 * tz,
 		c20 * tx + c21 * ty + c22 * tz
 		ffi.copy(current, nxt, 96)
-
-		if
-			out[3] * out[3] + out[7] * out[7] + out[11] * out[11] > solver.TELEPORT_DISTANCE * solver.TELEPORT_DISTANCE
-		then
-			self.reset = true
-		end
-
 		local substep = description.substep
 		local start_time = self.accumulator
 		local accumulator = start_time + dt
 		local steps = math.min(math.floor(accumulator / substep), solver.MAX_STEPS)
 		self.accumulator = steps == solver.MAX_STEPS and 0 or accumulator - steps * substep
 		self.steps = steps
-		self.blend_start = dt > 0 and -start_time / dt or 1
-		self.blend_scale = dt > 0 and substep / dt or 0
+		-- the last step ended start_time before this frame, so that is where what the bones move is still at: the shader
+		-- knows that of what is pinned, whoever writes other targets and capsules keeps where they are at blend_end
+		self.blend_scale = steps > 0 and substep / accumulator or 0
+		local share = 1
+
+		if steps == solver.MAX_STEPS then
+			-- a slow frame, or the time that it was not seen, is not simulated whole. What is pinned still goes all the way, and
+			-- for the time that is left out the cloth goes along with its owner, or it cracks like a whip
+			self.blend_scale = 1 / steps
+			share = math.min(steps * substep / (start_time + passed), 1)
+		end
+
+		-- the same when its owner catches up after a slow frame, which can be most of a meter in one short one
+		local moved = math.sqrt(out[3] * out[3] + out[7] * out[7] + out[11] * out[11])
+		local limit = solver.MAX_OWNER_SPEED * passed
+
+		if moved * share > solver.TELEPORT_DISTANCE then self.reset = true end
+
+		if moved * share > limit then share = limit / moved end
+
+		if share < 1 then
+			for k = 0, 11 do
+				local still = (k == 0 or k == 5 or k == 10) and 1 or 0
+				out[k] = still + (out[k] - still) * share
+			end
+		end
+
+		self.blend_end = steps * self.blend_scale
 		return out
 	end
 
@@ -1094,7 +1127,7 @@ do
 		end
 	end
 
-	-- world_bounds is the region the cloth can reach this frame, owner bodies are skipped so a character does not push its own cloth
+	-- world_bounds is the region the cloth can reach this frame, owner bodies are skipped so a character does not push its own cloth, and so are those that are parts of it
 	function solver.CollectBodies(instance, start, world_bounds, owner)
 		gather_bodies()
 		local out = instance.colliders
@@ -1117,7 +1150,8 @@ do
 				y - reach < world_bounds.max_y and
 				z + reach > world_bounds.min_z and
 				z - reach < world_bounds.max_z and
-				record.body.Owner ~= owner
+				record.body.Owner ~= owner and
+				record.body.TraceOwner ~= owner
 			then
 				local o = count * COLLIDER_FLOATS
 				local axes = record.axes
@@ -1287,12 +1321,11 @@ function solver.Dispatch(cmd, updated)
 			job.mesh_count = #instance.meshes
 			job.iterations = description.iterations
 			local steps = instance.steps
-			job.blend_start = instance.blend_start
 			job.blend_scale = instance.blend_scale
 
 			if instance.prewarm then
 				steps = steps + instance.prewarm
-				job.blend_start, job.blend_scale = 0, 0
+				job.blend_scale = 0
 				instance.prewarm = nil
 			end
 
