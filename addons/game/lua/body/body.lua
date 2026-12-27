@@ -88,6 +88,14 @@ local WRINKLES = {
 		shade = 1,
 		config = {folds = 6, long = 3, few = 0.1, sharp = 0, fine = 0, bent = 0.3, sag = 0.2},
 	},
+	-- thick cotton on something loose: few folds, and it is so bright that those from a pose show a lot
+	coat = {
+		size = 0.75,
+		depth = 0.9,
+		bend = 0.7,
+		shade = 0.5,
+		config = {folds = 6, long = 4, few = 0.4, sharp = 0.3, fine = 0.15, bent = 0.3, sag = 0.4},
+	},
 	-- so thick that it only bends in a few wide and round folds
 	wool = {
 		size = 1.5,
@@ -214,6 +222,60 @@ add_cloth(
 		DiffuseTransmission = 0.25,
 	}
 )
+-- a lab coat: thick cotton that is seen from both sides, as its skirt is only one layer
+add_cloth(
+	"cotton_coat",
+	"denim",
+	{color = {0.84, 0.84, 0.835}, color_dark = {0.7, 0.7, 0.695}, bump = 0.0005},
+	"coat",
+	{
+		Sheen = 0.1,
+		SheenRoughness = 0.6,
+		DoubleSided = true,
+		SeamDepth = 0.7,
+		SeamWidth = 0.08,
+		SeamShade = 0.25,
+	}
+)
+add_cloth(
+	"cotton_light_blue",
+	"denim",
+	{color = {0.62, 0.7, 0.79}, color_dark = {0.52, 0.6, 0.7}, bump = 0.0005},
+	"cotton",
+	{
+		Sheen = 0.1,
+		SheenRoughness = 0.6,
+		SeamDepth = 0.6,
+		SeamWidth = 0.07,
+		SeamShade = 0.25,
+	}
+)
+add_cloth(
+	"wool_charcoal",
+	"denim",
+	{
+		color = {0.115, 0.108, 0.112},
+		color_dark = {0.05, 0.047, 0.05},
+		yarns = 80,
+		bump = 0.0008,
+	},
+	"tweed",
+	{
+		Sheen = 0.08,
+		SheenRoughness = 0.6,
+		SeamDepth = 0.7,
+		SeamWidth = 0.1,
+		SeamShade = 0.3,
+	}
+)
+-- the one kleiner wears in half-life 2
+add_cloth(
+	"tie_kleiner",
+	"tie",
+	{},
+	"wool",
+	{Sheen = 0.1, SheenRoughness = 0.4, DoubleSided = true}
+)
 -- hands, forearms, neck and ankles, made by models/body/source/skins.py in goluwa-assets. The rest of the skin is plain
 local SKIN_TEXTURES = {
 	male = "textures/body/skin_male.dds",
@@ -258,6 +320,14 @@ body.AddMaterial(
 	{
 		textures = {albedo = LEATHER, normal = LEATHER, roughness = LEATHER},
 		material = {MetallicMultiplier = 0, Clearcoat = 0.35, ClearcoatRoughness = 0.38},
+	}
+)
+local LEATHER_RED = {"leather", {color = {0.19, 0.05, 0.035}}}
+body.AddMaterial(
+	"shoe_leather_red",
+	{
+		textures = {albedo = LEATHER_RED, normal = LEATHER_RED, roughness = LEATHER_RED},
+		material = {MetallicMultiplier = 0, Clearcoat = 0.5, ClearcoatRoughness = 0.3},
 	}
 )
 body.AddMaterial(

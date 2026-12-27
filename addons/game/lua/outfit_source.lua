@@ -15,8 +15,21 @@ outfit_source.Models = {
 outfit_source.Model = outfit_source.Models[3]
 -- made of parts that can be changed, see the component dressed_body: the outfit and the model its head is from
 outfit_source.Dressed = {
-	{Name = "outfits/dressed/breen", Outfit = "tweed_suit", Model = "models/player/breen.mdl"},
-	{Name = "outfits/dressed/mossman", Outfit = "sweater_jeans", Model = "models/player/mossman.mdl"},
+	{
+		Name = "outfits/dressed/breen",
+		Outfit = "tweed_suit",
+		Model = "models/player/breen.mdl",
+	},
+	{
+		Name = "outfits/dressed/kleiner",
+		Outfit = "scientist",
+		Model = "models/player/kleiner.mdl",
+	},
+	{
+		Name = "outfits/dressed/mossman",
+		Outfit = "sweater_jeans",
+		Model = "models/player/mossman.mdl",
+	},
 }
 
 -- the name of the outfit of a model: outfits/source/kleiner, outfits/alyx/eli

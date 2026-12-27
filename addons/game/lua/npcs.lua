@@ -249,6 +249,7 @@ local builtin = {
 		Biped = true,
 		Player = true,
 		Model = "models/player/kleiner.mdl",
+		DressedAs = "scientist",
 		WalkSpeed = 80,
 		RunSpeed = 209,
 		Health = 80,
@@ -616,7 +617,6 @@ function npcs.Register(name, info)
 			},
 		},
 	}
-
 	return prefab.Register(
 		npcs.GetPrefabName(name),
 		{

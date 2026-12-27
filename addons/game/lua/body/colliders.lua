@@ -6,6 +6,8 @@ local max, sqrt = math.max, math.sqrt
 local PREFIX = "ValveBiped.Bip01_"
 -- the trunk is wide and flat: capsules that lie across it, one for so many meters of its height
 local SLICE = 0.055
+-- how thick that is goes by what is this near to its middle
+local MIDDLE = 0.045
 -- which part of a limb says how thick its ends are
 local END = 0.3
 local TRUNK = {
@@ -26,6 +28,12 @@ local LIMBS = {
 }
 local HEAD = {forward = 0.015, low = 0.03, high = 0.09, radius = 0.09}
 local SHOULDER_RADIUS = 0.05
+
+-- sums of the vertices at one end of a limb: how far they are off its axis, how much that is, and how many there are. Also
+-- from where to where they go from behind to the front, and how far to the side
+local function new_end()
+	return {0, 0, 0, 0, 0, low = math.huge, high = -math.huge, wide = 0}
+end
 
 -- the bones of a sum of weights, only those that count
 local function get_bones(names, sums)
@@ -52,7 +60,7 @@ local function get_bones(names, sums)
 	return list
 end
 
--- meshes are those the cloth can touch, where they are bound, body is the name of the one that wears them, extra are the bones
+-- meshes are {mesh, above} of those the cloth can touch, where they are bound, and from which height on it does, body is the name of the one that wears them, extra are the bones
 -- it has on top. The two points and radii of each capsule are in the size of the model
 function colliders.Get(meshes, body, extra)
 	local names, at = {}, {}
@@ -88,14 +96,15 @@ function colliders.Get(meshes, body, extra)
 				dx = dx,
 				dy = dy,
 				dz = dz,
-				ends = {{0, 0, 0, 0, 0}, {0, 0, 0, 0, 0}},
+				ends = {new_end(), new_end()},
 			}
 			limbs[#limbs + 1] = limb
 			by_bone[limb.bone] = limb
 		end
 	end
 
-	for _, mesh in ipairs(meshes) do
+	for _, entry in ipairs(meshes) do
+		local mesh, above = entry.mesh, entry.above
 		local vertices, skin = mesh.packed.vertices, mesh.Skin
 
 		for i = 0, mesh.packed.vertex_count - 1 do
@@ -104,6 +113,8 @@ function colliders.Get(meshes, body, extra)
 			-- the first of them counts the most
 			local name = names[skin.BoneIndices[i * 4] + 1]
 			local limb = by_bone[name]
+
+			if y < above then limb, name = nil, "" end
 
 			if limb then
 				local a = limb.a
@@ -119,12 +130,18 @@ function colliders.Get(meshes, body, extra)
 					local ox, oy, oz = lx - limb.dx * t, ly - limb.dy * t, lz - limb.dz * t
 					side[1], side[2], side[3] = side[1] + ox, side[2] + oy, side[3] + oz
 					side[4], side[5] = side[4] + sqrt(ox * ox + oy * oy + oz * oz), side[5] + 1
+					side.low, side.high, side.wide = math.min(side.low, ox), max(side.high, ox), max(side.wide, math.abs(z))
 				end
 			elseif TRUNK[name:gsub(PREFIX, "")] or name:find("^Skirt_") then
 				local own = slices[math.floor((y - bottom) / slice + 0.5)]
 
 				if own then
-					own.low, own.high, own.wide = math.min(own.low, x), max(own.high, x), max(own.wide, math.abs(z))
+					-- a coat that is open is further out at its sides
+					if math.abs(z) < MIDDLE then
+						own.low, own.high = math.min(own.low, x), max(own.high, x)
+					end
+
+					own.wide = max(own.wide, math.abs(z))
 					local sums = z < 0 and own.left or own.right
 
 					for slot = i * 4, i * 4 + 3 do
@@ -156,19 +173,24 @@ function colliders.Get(meshes, body, extra)
 	end
 
 	for _, limb in ipairs(limbs) do
-		local points = {}
+		local points, radii = {}, {}
 
 		for i, info in ipairs(limb.ends) do
 			local n = info[5]
 
 			if n > 0 then
 				local t, a = i - 1, limb.a
-				points[i] = {
-					a[1] + limb.dx * t + info[1] / n,
-					a[2] + limb.dy * t + info[2] / n,
-					a[3] + limb.dz * t + info[3] / n,
-					bones = {{limb.bone, 1}},
-				}
+				local x, y, z = info[1] / n, a[2] + limb.dy * t + info[2] / n, a[3] + limb.dz * t + info[3] / n
+				local radius = info[4] / n
+
+				-- a skirt lies on these all around, so they are as deep as the leg and reach as far to the side
+				if limb.bone:find("Thigh", 1, true) then
+					radius, x = (info.high - info.low) / 2, (info.high + info.low) / 2
+					z = max(info.wide - radius, 0) * (z < 0 and -1 or 1)
+				end
+
+				points[i] = {a[1] + limb.dx * t + x, y, z, bones = {{limb.bone, 1}}}
+				radii[i] = radius
 			end
 		end
 
@@ -177,8 +199,8 @@ function colliders.Get(meshes, body, extra)
 			out[#out + 1] = {
 				points[1],
 				points[2],
-				limb.ends[1][4] / limb.ends[1][5],
-				limb.ends[2][4] / limb.ends[2][5],
+				radii[1],
+				radii[2],
 			}
 		end
 	end

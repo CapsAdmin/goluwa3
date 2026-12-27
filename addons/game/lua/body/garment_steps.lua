@@ -549,6 +549,8 @@ add(
 		vent = 0.022,
 		lift = 0.0045,
 		thickness = 0.0035,
+		-- how far behind the edges one can see what is worn under it
+		seen = 0.14,
 	},
 	function(step)
 		local from, slope, low, high = step.y, step.slope, step.in_fold[1], step.in_fold[2]
@@ -618,6 +620,7 @@ add(
 			Bottom = bottom,
 			Slit = slit,
 			Button = button,
+			Seen = step.seen,
 			-- how far a place is past the edges of each half, and what is changed about the shape of it
 			Over = {
 				Cut = function(x, y, own)

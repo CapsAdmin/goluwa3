@@ -523,6 +523,94 @@ fields.Pieces = {
 			SMOOTHING,
 		},
 	},
+	shirt_collar = {
+		name = "Collar of a shirt",
+		icon = "layers",
+		help = "What is folded down over the band around the neck, which is the collar of the cloth itself.",
+		fields = {
+			PIECE_MATERIAL,
+			curve("fold", "Fold", "from the nape to the front", CURVE),
+			curve("edge", "Edge", "from the nape to the points in front", CURVE),
+			field("thickness", "Thickness", "", {min = 0.05}),
+			field(
+				"lift",
+				"Stands off",
+				"in front, where there can be a tie under it",
+				{min = 0}
+			),
+			SMOOTHING,
+		},
+	},
+	skirt = {
+		name = "Skirt",
+		icon = "layers",
+		help = "The lower part of a long coat, sewn to the lower edge of the cloth. It moves with who wears it. It does not here, only on a character.",
+		fields = {
+			PIECE_MATERIAL,
+			field("y", "Sewn on at height", "the lower edge of the cloth"),
+			field("length", "Length", "down from there", {min = 5}),
+			field(
+				"flare",
+				"Gets wider",
+				"how much further out it is for each meter down",
+				{unit = "plain", min = 0, max = 1}
+			),
+			field(
+				"hold",
+				"Held by the waist",
+				"how far down it still goes along with that, less and less",
+				{min = 0}
+			),
+			field(
+				"air",
+				"Feels the air",
+				"less is heavier",
+				{unit = "plain", min = 0, max = 2}
+			),
+			field("cell", "Mesh size", "smaller is finer, and more to simulate", {min = 1}),
+			SMOOTHING,
+		},
+	},
+	tie = {
+		name = "Tie",
+		icon = "layers",
+		help = "Goes around the neck, under the collar of a shirt. What hangs down moves with who wears it. It does not here, only on a character.",
+		fields = {
+			PIECE_MATERIAL,
+			field("y", "Height of the knot", ""),
+			field(
+				"knot",
+				"",
+				"the size of the knot",
+				{
+					parts = {
+						"Knot, width at the top",
+						"Knot, width at the bottom",
+						"Knot, height",
+						"Knot, depth",
+					},
+					min = 0.5,
+				}
+			),
+			curve(
+				"path",
+				"Around the neck",
+				"from the nape to the front, it ends in the knot",
+				CURVE
+			),
+			field("width", "Width around the neck", "", {min = 0.5}),
+			field("length", "Length", "of what hangs down", {min = 5}),
+			field("blade", "Width", "of what hangs down, where it is the widest", {min = 1}),
+			field(
+				"air",
+				"Feels the air",
+				"less is heavier",
+				{unit = "plain", min = 0, max = 2}
+			),
+			field("cell", "Mesh size", "smaller is finer, and more to simulate", {min = 1}),
+			SMOOTHING,
+		},
+	},
 	scarf = {
 		name = "Scarf",
 		icon = "layers",
@@ -1100,8 +1188,7 @@ fields.Steps = {
 			field(
 				"lap",
 				"Overlap",
-				"how far each half goes past the middle at the button",
-				{min = 0}
+				"how far each half goes past the middle at the button. Less than 0 is a coat that is open"
 			),
 			field(
 				"swing",
@@ -1133,6 +1220,12 @@ fields.Steps = {
 				{min = 0}
 			),
 			field("thickness", "Thickness of the cloth", "", {min = 0.05}),
+			field(
+				"seen",
+				"Seen under it",
+				"how far behind the edges what is worn under it is kept",
+				{min = 3}
+			),
 		},
 	},
 	tucked = {

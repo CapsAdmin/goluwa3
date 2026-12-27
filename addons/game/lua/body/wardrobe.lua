@@ -3,7 +3,7 @@ local files = import("lua/body/garment_files.lua")
 -- which garments go together: each is worn as one thing (slot in its file), one at a time, and that says what is over what
 local wardrobe = {}
 -- from the inside out
-wardrobe.Slots = {"under", "shoes", "legs", "top", "jacket", "neck"}
+wardrobe.Slots = {"under", "shoes", "legs", "top", "tie", "jacket", "neck"}
 -- worn instead of a garment
 wardrobe.Nothing = "nothing"
 local PLACES = {}
@@ -18,7 +18,7 @@ end
 
 -- does it lie on whatever is worn, on any body
 local function fits_all(slot)
-	return slot == "neck"
+	return slot == "neck" or slot == "tie"
 end
 
 -- the garment for each slot out of the names of some
@@ -156,6 +156,7 @@ function wardrobe.GetChoices(slot, body, default_body, worn)
 	if
 		slot == "jacket" or
 		slot == "neck" or
+		slot == "tie" or
 		slot == "under" and
 		worn.top or
 		slot == "top" and

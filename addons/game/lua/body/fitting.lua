@@ -1552,26 +1552,157 @@ function fitting.GetShift(under, build, x, y, z)
 	return dx / total, dy / total, dz / total
 end
 
--- what hangs (scarf.lua) goes along with the place it hangs from. cloth is what the piece has. Returns the mesh and the
--- pins where they are then, in the size of the model
-function fitting.MoveCloth(under, build, polygon, cloth)
+-- how many vertices of a mesh one that is sewn to it goes with
+local SEWN_TO = 3
+
+-- remembers what the upper rows of something that hangs (skirt.lua, tie.lua) are sewn to: which vertices of a mesh with a Skin are near
+-- each of them, as {vertex of the cloth, {vertex, share}, ...}
+function fitting.Sew(polygon, cloth, on)
+	local places, vertices, count = polygon.packed.vertices, on.packed.vertices, on.packed.vertex_count
+	local out = {}
+
+	for _, sheet in ipairs(cloth) do
+		for i = sheet.first, sheet.first + (sheet.columns or 0) * (sheet.pinned or 0) - 1 do
+			local p = places[i].position
+			local x, y, z = p[0], p[1], p[2]
+			local found = {}
+
+			for v = 0, count - 1 do
+				local q = vertices[v].position
+				local squared = (q[0] - x) ^ 2 + (q[1] - y) ^ 2 + (q[2] - z) ^ 2
+				local last = found[SEWN_TO]
+
+				if not last or squared < last[2] then
+					local at = min(#found + 1, SEWN_TO)
+
+					while at > 1 and found[at - 1][2] > squared do
+						found[at] = found[at - 1]
+						at = at - 1
+					end
+
+					found[at] = {v, squared}
+				end
+			end
+
+			local total = 0
+
+			for _, near in ipairs(found) do
+				near[2] = 1 / (near[2] + 1e-8)
+				total = total + near[2]
+			end
+
+			for _, near in ipairs(found) do
+				near[2] = near[2] / total
+			end
+
+			out[i] = found
+		end
+	end
+
+	return out
+end
+
+-- where one of those is: how far what it is sewn to has moved, and its bones
+local function get_sewn(near, before, after, names)
+	local dx, dy, dz, sums, bones = 0, 0, 0, {}, {}
+	local skin = after.Skin
+
+	for _, entry in ipairs(near) do
+		local v, share = entry[1], entry[2]
+		local a, b = before.packed.vertices[v].position, after.packed.vertices[v].position
+		dx, dy, dz = dx + (b[0] - a[0]) * share,
+		dy + (b[1] - a[1]) * share,
+		dz + (b[2] - a[2]) * share
+
+		for slot = v * 4, v * 4 + 3 do
+			local weight = skin.BoneWeights[slot]
+
+			if weight > 0 then
+				local name = names[skin.BoneIndices[slot] + 1]
+				sums[name] = (sums[name] or 0) + weight * share
+			end
+		end
+	end
+
+	for name, weight in pairs(sums) do
+		bones[#bones + 1] = {name, weight}
+	end
+
+	table.sort(bones, function(a, b)
+		return a[1] < b[1]
+	end)
+
+	return dx, dy, dz, bones
+end
+
+-- how much of the way a row that is held goes there in a 60th of a second, the first one
+local HELD = 0.5
+
+-- what hangs goes along with the place it hangs from. cloth is what the piece has: for each sheet its first vertex and count, and
+-- either root, pins and bones (scarf.lua), or how many columns it has, of which the upper pinned rows are sewn to another
+-- mesh, and the held rows after those are pulled to where they would be if they were too, less and less, or it would bend as
+-- on a hinge there. on is that: near (Sew), before and after (as it was made and as it is on the build), and names of the bones.
+-- Without it they go along with the body where they are sewn on, and there are no pins of them.
+-- Returns the mesh and the pins where they are then, in the size of the model
+function fitting.MoveCloth(under, build, polygon, cloth, on)
 	local packed = polygon.packed
 	local vertices = vertex_layout.ArrayType(packed.vertex_count)
 	ffi.copy(vertices, packed.vertices, packed.vertex_count * vertex_layout.Stride)
 	local pins = {}
 
+	local function move(i, dx, dy, dz)
+		local p = vertices[i].position
+		p[0], p[1], p[2] = p[0] + dx, p[1] + dy, p[2] + dz
+		return p
+	end
+
 	for _, tail in ipairs(cloth) do
+		if tail.columns then
+			for column = 0, tail.columns - 1 do
+				local dx, dy, dz, bones
+				local held = tail.held or 0
+
+				for i = tail.first + column, tail.first + tail.count - 1, tail.columns do
+					local row = (i - tail.first - column) / tail.columns
+
+					if not on then
+						if row == 0 then
+							local p = vertices[i].position
+							dx, dy, dz = fitting.GetShift(under, build, p[0] / shape.Scale, p[1] / shape.Scale, p[2] / shape.Scale)
+							dx, dy, dz = dx * shape.Scale, dy * shape.Scale, dz * shape.Scale
+						end
+
+						move(i, dx, dy, dz)
+					elseif row < tail.pinned then
+						dx, dy, dz, bones = get_sewn(on.near[i], on.before, on.after, on.names)
+						local p = move(i, dx, dy, dz)
+						pins[#pins + 1] = {p[0], p[1], p[2], bones = bones}
+					else
+						local p = move(i, dx, dy, dz)
+						local free = (row - tail.pinned + 1) / (held + 1)
+
+						if free < 1 then
+							pins[#pins + 1] = {p[0], p[1], p[2], bones = bones, pull = HELD * (1 - free) ^ 2}
+						end
+					end
+				end
+			end
+
+			goto continue
+		end
+
 		local dx, dy, dz = fitting.GetShift(under, build, unpack(tail.root))
 
 		for i = tail.first, tail.first + tail.count - 1 do
-			local p = vertices[i].position
-			p[0], p[1], p[2] = p[0] + dx * shape.Scale, p[1] + dy * shape.Scale, p[2] + dz * shape.Scale
+			move(i, dx * shape.Scale, dy * shape.Scale, dz * shape.Scale)
 		end
 
 		for _, i in ipairs(tail.pins) do
 			local p = vertices[i].position
 			pins[#pins + 1] = {p[0], p[1], p[2], bones = tail.bones}
 		end
+
+		::continue::
 	end
 
 	return copy_mesh(polygon, vertices), pins

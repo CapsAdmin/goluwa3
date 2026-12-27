@@ -154,6 +154,17 @@ function scarf.scarf(data, shell, tile, detail)
 	return mesh
 end
 
+-- how many particles its ends are
+function scarf.Count(data)
+	local area = 0
+
+	for _, tail in ipairs(data.tails) do
+		area = area + tail[2] * tail[3]
+	end
+
+	return min(area / data.cell ^ 2 * 1.15, MOST)
+end
+
 -- also returns what of it is simulated, for each end: its first vertex and how many it has, those that are pinned, the place they
 -- are at and the bones they go with
 function scarf.tails(data, shell, tile, detail)

@@ -9,6 +9,9 @@ local wrinkles = import("lua/body/wrinkles.lua")
 local heads = import("lua/body/heads.lua")
 local strips = import("lua/body/strips.lua")
 local scarf = import("lua/body/scarf.lua")
+local tie = import("lua/body/tie.lua")
+local skirt = import("lua/body/skirt.lua")
+local shirt_collar = import("lua/body/shirt_collar.lua")
 local trace_break = import("goluwa/jit/tracebreak.lua")
 local lua_program = import("goluwa/render/lua_program.lua")
 -- makes what a body wears out of data. An outfit lists garments from the inside out, a garment is a list of pieces and a
@@ -20,8 +23,8 @@ local union, cone = iso.SmoothUnion, iso.Cone
 local smoothstep = steps.Smoothstep
 -- how far behind the edge of a garment what is under it is left out
 local MARGIN = 0.03
--- the same where one can look under an open front, and from how far above the button that is
-local OPEN_MARGIN, OPEN_ABOVE = 0.14, 0.03
+-- it is more where one can look under an open front (seen of halves), from how far above the button that is
+local OPEN_ABOVE = 0.03
 -- and how far from its edges its inside can be seen: from the hem, in front, in the slit at the back and at the seam over that
 local SEEN_HEM, SEEN_EDGE, SEEN_SLIT, SEEN_SEAM = 0.1, 0.07, 0.02, 0.005
 -- how much deeper a seam is, how much further out the sleeve is next to it, and how far from it that ends
@@ -196,6 +199,49 @@ local PIECES = {
 		width = 0.022,
 		thickness = 0.0009,
 		places = false,
+	},
+	-- what is folded down over the band around the neck of a shirt, see shirt_collar.lua. Lines are from the nape to the front
+	shirt_collar = {
+		name = false,
+		material = {},
+		smoothing = 4,
+		fold = false,
+		edge = false,
+		thickness = 0.0018,
+		-- how far it stands off in front, where there can be a tie under it
+		lift = 0.004,
+	},
+	-- the lower part of a long coat, sewn to the lower edge of the shell and simulated, see skirt.lua
+	skirt = {
+		name = false,
+		material = {},
+		smoothing = 4,
+		-- where that edge is
+		y = false,
+		length = 0.5,
+		-- how much further out it is for each meter down
+		flare = 0.2,
+		-- how far down it still goes along with what it is sewn to, less and less
+		hold = 0.24,
+		cell = 0.022,
+		-- how much of the air it feels, less is heavier
+		air = 0.4,
+	},
+	-- see tie.lua
+	tie = {
+		name = false,
+		material = {},
+		smoothing = 6,
+		-- the height of the knot, and its size: width at the top, at the bottom, height and depth
+		y = false,
+		knot = {0.038, 0.026, 0.04, 0.018},
+		-- from the nape to the front, how wide it is there, and the length and the width of what hangs down
+		path = false,
+		width = 0.03,
+		length = 0.42,
+		blade = 0.085,
+		cell = 0.015,
+		air = 0.4,
 	},
 	-- around the neck, over all that is worn under it. Its ends hang down and are simulated, see scarf.lua
 	scarf = {
@@ -1094,7 +1140,7 @@ local function get_visible(outer, margin, slack)
 		local margin, open_margin, open_from = margin or MARGIN, 0, -1
 
 		if shell.Halves and margin == MARGIN then
-			open_margin, open_from = OPEN_MARGIN - MARGIN, shell.Halves.Button + OPEN_ABOVE
+			open_margin, open_from = shell.Halves.Seen - MARGIN, shell.Halves.Button + OPEN_ABOVE
 		end
 
 		hides[i] = function(x, y, z)
@@ -1365,6 +1411,25 @@ local function get_holes(shell)
 	end
 end
 
+function make.shirt_collar(piece, common)
+	local mesh = shirt_collar{
+		field = common.shell.Solid,
+		tile = common.tile,
+		detail = common.detail,
+		fold = piece.fold,
+		edge = piece.edge,
+		thickness = piece.thickness,
+		lift = piece.lift,
+	}
+	return {
+		give = wrinkles.Flatten(mesh),
+		material = common.material,
+		smoothing = piece.smoothing,
+		follow = common.follow,
+		mesh = mesh,
+	}
+end
+
 function make.patch(piece, common)
 	local solid, thickness, tilt = common.shell.Solid, piece.thickness, piece.tilt
 	local point, facing = piece.point, piece.behind == true and -1 or 1
@@ -1510,8 +1575,20 @@ function make.buttons(piece, common)
 	}
 end
 
--- what is in scarf.lua does not lie on one cloth but on all that is worn under it, which Plan gives it as shell
-for kind, build in pairs(scarf) do
+-- what does not lie on one cloth but on all that is worn under it, which Plan gives it as shell
+local ON_ALL = {scarf = true, tie = true}
+-- how many particles that is of each kind of piece that is simulated, or has a part that is
+local COUNTS = {scarf = scarf.Count, tie = tie.CountBlade, skirt = skirt.Count}
+-- how many there can be in an outfit, some less than solver.MAX_PARTICLES
+local MOST_PARTICLES = 1950
+
+for kind, build in pairs{
+	scarf = scarf.scarf,
+	tails = scarf.tails,
+	tie = tie.tie,
+	blade = tie.blade,
+	skirt = skirt.skirt,
+} do
 	make[kind] = function(piece, common)
 		local mesh, cloth = build(piece, common.shell, common.tile, common.detail)
 		return {
@@ -1676,6 +1753,7 @@ function garments.Plan(outfit)
 	local worn = {trunk = body.Trunk, neck = body.Neck, arm = body.Arm, leg = body.Leg}
 	local layers, below, extra = {}, {}
 	local hidden = outfit.hidden or {}
+	local particles, simulated = 0, {}
 
 	for i, data in ipairs(outfit.layers) do
 		local garment = steps.Resolve("garment", data, GARMENT)
@@ -1713,13 +1791,11 @@ function garments.Plan(outfit)
 
 			local on = shell
 
-			if piece.kind == "scarf" then
-				on = get_worn(worn, below, body)
+			if ON_ALL[piece.kind] then on = get_worn(worn, below, body) end
 
-				if resolved.tails[1] then
-					sewn[1] = table.shallow_copy(resolved)
-					sewn[1].kind = "tails"
-				end
+			if piece.kind == "tie" or piece.kind == "scarf" and resolved.tails[1] then
+				sewn[1] = table.shallow_copy(resolved)
+				sewn[1].kind = piece.kind == "tie" and "blade" or "tails"
 			end
 
 			if piece.kind == "shell" then
@@ -1747,6 +1823,11 @@ function garments.Plan(outfit)
 			if on and not hidden[piece] then
 				layer.pieces[#layer.pieces + 1] = {index = n, kind = piece.kind, data = resolved, shell = on}
 
+				if COUNTS[piece.kind] then
+					particles = particles + COUNTS[piece.kind](resolved, on)
+					simulated[#simulated + 1] = sewn[1] or resolved
+				end
+
 				for i, stitches in ipairs(sewn) do
 					layer.pieces[#layer.pieces + 1] = {
 						index = n .. "/stitches" .. i,
@@ -1766,6 +1847,11 @@ function garments.Plan(outfit)
 		end
 
 		::continue::
+	end
+
+	-- coarser if it is too many together
+	for _, data in ipairs(particles > MOST_PARTICLES and simulated or {}) do
+		data.cell = data.cell * sqrt(particles / MOST_PARTICLES)
 	end
 
 	local pieces = {}

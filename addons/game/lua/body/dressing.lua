@@ -7,6 +7,7 @@ local wardrobe = import("lua/body/wardrobe.lua")
 local levels = import("lua/body/levels.lua")
 local colliders = import("lua/body/colliders.lua")
 local makehuman = import("lua/body/makehuman.lua")
+local body_skeleton = import("lua/body/skeleton.lua")
 -- a build of a body with an outfit (lua/body/outfits). What takes long is only done once for an outfit, after that any build
 -- gets the same meshes with their vertices somewhere else
 local dressing = {}
@@ -14,10 +15,12 @@ local dressing = {}
 local REMEMBERED = 4
 -- how far the skin behind the edges of what is worn is pushed in, so that it does not come through when it bends
 local SINK = 0.01
+-- how far above the edge that something is sewn to it lies on that again, in the size of the model
+local SEWN_ROOM = 0.12
 local ORDER = {"suit", "skin", "eyes"}
 local MATERIALS = {suit = "suit", skin = "skin", eyes = "eye"}
 -- what hangs from it, see mesh_cloth.DEFAULTS: heavier in the air than a flag, and softer
-local CLOTH = {pressure = 2.2, damping = 3, bend = 1e-2}
+local CLOTH = {pressure = 2.2, damping = 3, bend = 1e-2, thickness = 0.006}
 local outfits, order = {}, {}
 local META = {}
 META.__index = META
@@ -158,6 +161,13 @@ function META:BuildSkin(layers, skin)
 	return makehuman.Build(layout, self.shape, sunk, joint)
 end
 
+-- what hangs, for a look at it that is not simulated. Its lower end can be far from the body, so Attach is not for that
+function META:MoveCloth(mesh, cloth)
+	local moved = fitting.MoveCloth(self.body.Places, self.shape, mesh, cloth)
+	moved.Skin = mesh.Skin
+	return moved
+end
+
 -- how far a place on the body that the clothes were made for has moved
 function META:GetShift(x, y, z)
 	return fitting.GetShift(self.body.Places, self.shape, x, y, z)
@@ -195,6 +205,23 @@ local function make(name, outfit, options, wait)
 		}
 
 		if wait then wait() end
+	end
+
+	-- what is sewn to a cloth of the same material
+	for _, piece in ipairs(made.clothes) do
+		if piece.cloth and piece.cloth[1].columns then
+			for i, other in ipairs(made.clothes) do
+				if
+					not other.cloth and
+					other.material == piece.material and
+					other.mesh:GetLODLevel() == 0
+				then
+					piece.on, piece.near = i, fitting.Sew(piece.mesh, piece.cloth, other.mesh)
+
+					break
+				end
+			end
+		end
 	end
 
 	return made
@@ -260,18 +287,42 @@ function dressing.Build(build, outfit, options)
 		end
 	end
 
-	local sheets, pins, on_top = {}, {}, {}
+	local sheets, pins, on_top, air = {}, {}, {}, {}
+	-- those of clothes as they are worn, and from what height on cloth lies on them: not on what it is the lower part of
+	local moved, above = {}, {}
+	local names = {}
+
+	for i, bone in ipairs(body_skeleton.GetModelBones(body, made.extra)) do
+		names[i] = bone[1]
+	end
+
+	for i, piece in ipairs(made.clothes) do
+		if not piece.cloth and (not options.finest or piece.mesh:GetLODLevel() == 0) then
+			moved[i] = piece.attached and wearer:Move(piece.attached) or wearer:MoveStiff(piece.mesh)
+		end
+	end
 
 	for i, piece in ipairs(made.clothes) do
 		if piece.cloth then
-			local mesh, own = fitting.MoveCloth(wearer.body.Places, wearer.shape, piece.mesh, piece.cloth)
+			local on = piece.on and
+				{
+					near = piece.near,
+					before = made.clothes[piece.on].mesh,
+					after = moved[piece.on],
+					names = names,
+				}
+			local mesh, own = fitting.MoveCloth(wearer.body.Places, wearer.shape, piece.mesh, piece.cloth, on)
+
+			if on then above[on.after] = own[1][2] + SEWN_ROOM end
+
 			parts[#parts + 1] = {id = "clothes/" .. i, mesh = mesh, material = piece.material}
 			sheets[#sheets + 1] = #parts
+			air[#parts] = piece.cloth[1].air
 			table.add(pins, own)
-		elseif not options.finest or piece.mesh:GetLODLevel() == 0 then
+		elseif moved[i] then
 			parts[#parts + 1] = {
 				id = "clothes/" .. i,
-				mesh = piece.attached and wearer:Move(piece.attached) or wearer:MoveStiff(piece.mesh),
+				mesh = moved[i],
 				material = piece.material,
 			}
 			on_top[#parts] = piece.on_top
@@ -284,7 +335,7 @@ function dressing.Build(build, outfit, options)
 
 	for i, part in ipairs(parts) do
 		if part.mesh.Skin and part.mesh:GetLODLevel() == 0 and not on_top[i] then
-			solid[#solid + 1] = part.mesh
+			solid[#solid + 1] = {mesh = part.mesh, above = above[part.mesh] or -math.huge}
 		end
 	end
 
@@ -293,10 +344,12 @@ function dressing.Build(build, outfit, options)
 	{
 		sheets = sheets,
 		pins = pins,
+		air = air,
 		capsules = colliders.Get(solid, build.body, made.extra),
 		pressure = CLOTH.pressure,
 		damping = CLOTH.damping,
 		bend = CLOTH.bend,
+		thickness = CLOTH.thickness,
 	}
 end
 

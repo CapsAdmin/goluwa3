@@ -117,6 +117,65 @@ Surface surface_at(float2 uv) {
 ]],
 	}
 )
+-- a silk tie: twill with thin stripes that go up to the right, and small sprigs in two columns between them
+textures.AddKind(
+	"tie",
+	{
+		wrap = true,
+		width = 1024,
+		height = 1024,
+		defaults = {
+			color = {0.23, 0.36, 0.465},
+			color_stripe = {0.45, 0.44, 0.38},
+			color_sprig = {0.66, 0.67, 0.67},
+			roughness = 0.5,
+			bump = 0.0006,
+			yarns = 150,
+			across = 5,
+			up = 4,
+			thin = 0.07,
+		},
+		glsl = [[
+float leaf_at(float2 p, float2 from, float2 to, float wide) {
+	float2 along = to - from;
+	float t = saturate(dot(p - from, along) / dot(along, along));
+	return length(p - from - along * t) - wide * sin(PI * lerp(0.18, 0.86, t));
+}
+
+// three leaves on a stem that leans over with the stripes. p is in shares of the texture
+float sprig_at(float2 p) {
+	float d = leaf_at(p, float2(-0.002, -0.02), float2(0.028, 0.074), 0.026);
+	d = min(d, leaf_at(p, float2(-0.006, -0.018), float2(-0.068, 0.03), 0.022));
+	d = min(d, leaf_at(p, float2(0.004, -0.022), float2(0.074, 0.0), 0.022));
+	return min(d, leaf_at(p, float2(0.0, -0.01), float2(-0.034, -0.082), 0.009));
+}
+
+float2 around(float2 p) {
+	return p - round(p);
+}
+
+Surface surface_at(float2 uv) {
+	// v goes up the tie
+	float bands = uv.x * ACROSS - uv.y * UP;
+	float yarn = frac((uv.x + uv.y) * YARNS);
+	float ridge = sqrt(saturate(1.0 - pow(abs(yarn - 0.5) * 2.0, 2.0)));
+	float fuzz = fbm(uv * 90.0, int2(90), 3);
+	float wobble = gnoise(uv * 60.0, int2(60)) * 0.012;
+	float stripe = 1.0 - smoothstep(THIN * 0.7, THIN * 1.3, abs(around(float2(bands + wobble, 0.0)).x));
+	// short ones next to them here and there
+	float2 part = around(uv - float2(0.5, 0.0));
+	float beside = 1.0 - smoothstep(THIN * 0.7, THIN * 1.3, abs(around(float2(bands - 0.3, 0.0)).x));
+	beside *= step(abs(part.x), 0.055) * step(abs(part.y), 0.07);
+	float sprig = min(sprig_at(around(uv - float2(0.25, 0.3))), sprig_at(around(uv - float2(0.75, 0.8))));
+	sprig = 1.0 - smoothstep(-0.0015, 0.0025, sprig + fuzz * 0.002);
+	float3 albedo = COLOR * lerp(0.8, 1.12, ridge) * (1.0 + 0.12 * fuzz);
+	albedo = lerp(albedo, COLOR_STRIPE, max(stripe, beside) * 0.85);
+	albedo = lerp(albedo, COLOR_SPRIG * lerp(0.85, 1.05, ridge), sprig);
+	return surface(albedo, 1.0, ridge * 0.5 + max(max(stripe, beside), sprig) * 0.5, ROUGHNESS + fuzz * 0.05, 0.0);
+}
+]],
+	}
+)
 -- folds of cloth, see material/wrinkles.lua. long is how many times longer than wide they are, sharp how narrow their
 -- crests are, few how much flat cloth there is between them, fine how much there is of smaller ones, bent how far they
 -- wander, and sag how much they lean over to one side

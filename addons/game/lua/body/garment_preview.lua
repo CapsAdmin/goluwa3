@@ -145,6 +145,8 @@ local function make(self, job)
 
 			if piece.stiff then
 				made.mesh = wearer:MoveStiff(made.mesh)
+			elseif entry.cloth and entry.cloth[1].columns then
+				made.mesh = wearer:MoveCloth(made.mesh, entry.cloth)
 			else
 				attached = wearer:Attach(made.mesh)
 				self.fitted[job.fitted] = attached
