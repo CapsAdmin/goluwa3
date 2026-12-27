@@ -260,7 +260,8 @@ end
 -- have a texture blend of 1, which falls to 0 at options.line_reach from it, so a material with a blend texture can draw
 -- the line as wide everywhere. For a field that
 -- is options.uncut with everything taken off where options.rim is above 0, the vertices next to the sharp edge between
--- the two are moved onto it, or it looks frayed. options.batch(f, places, count, values) can fill in what one of these
+-- the two are moved onto it, or it looks frayed. With options.open there are no faces where something was taken off, only
+-- what is left of the surface of options.uncut, which ends there. options.batch(f, places, count, values) can fill in what one of these
 -- functions gives at many places at once, or return false to have it called for each
 function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 	options = options or {}
@@ -414,6 +415,8 @@ function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 	end
 
 	local kept = options.keep and check(batch, options.keep, positions, count)
+	local depth = options.open and sample(batch, uncut, positions, count)
+	local deep = -cell * 0.25
 	-- a vertex is shared by the faces whose uvs are projected along the same axis
 	local shared = {}
 	local chart, layout = options.chart, options.uv
@@ -449,6 +452,15 @@ function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 		return found
 	end
 
+	-- two of its corners can be the same one
+	local function face(a, b, c, d, flip)
+		if flip then b, d = d, b end
+
+		if a ~= b and b ~= c and a ~= c then mesh:Triangle(a, b, c) end
+
+		if a ~= c and c ~= d and a ~= d then mesh:Triangle(a, c, d) end
+	end
+
 	local function quad(a, b, c, d, flip)
 		if a == 0 or b == 0 or c == 0 or d == 0 then return end
 
@@ -459,6 +471,21 @@ function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 
 		if kept and kept[a] + kept[b] + kept[c] + kept[d] < 4 then return end
 
+		if depth and min(depth[a], depth[b], depth[c], depth[d]) < deep then
+			-- where the edge goes through it from corner to corner, half of it is still on the surface
+			if depth[a] < deep then
+				a = b
+			elseif depth[b] < deep then
+				b = c
+			elseif depth[c] < deep then
+				c = d
+			else
+				d = a
+			end
+
+			if min(depth[a], depth[b], depth[c], depth[d]) < deep then return end
+		end
+
 		if chart then
 			local axis = chart(
 				(positions[a * 3 - 2] + positions[c * 3 - 2]) * 0.5,
@@ -466,9 +493,7 @@ function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 				(positions[a * 3] + positions[c * 3]) * 0.5
 			)
 			a, b, c, d = vertex(a, axis), vertex(b, axis), vertex(c, axis), vertex(d, axis)
-
-			if flip then mesh:Quad(a, d, c, b) else mesh:Quad(a, b, c, d) end
-
+			face(a, b, c, d, flip)
 			return
 		end
 
@@ -477,8 +502,7 @@ function iso_surface.Build(mesh, field, bounds_min, bounds_max, cell, options)
 		local nz = abs(normals[a * 3] + normals[b * 3] + normals[c * 3] + normals[d * 3])
 		local axis = ny >= nx and ny >= nz and 2 or nx >= nz and 1 or 3
 		a, b, c, d = vertex(a, axis), vertex(b, axis), vertex(c, axis), vertex(d, axis)
-
-		if flip then mesh:Quad(a, d, c, b) else mesh:Quad(a, b, c, d) end
+		face(a, b, c, d, flip)
 	end
 
 	for z = 1, nz - 2 do

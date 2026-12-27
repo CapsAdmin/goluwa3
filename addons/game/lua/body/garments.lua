@@ -7,17 +7,24 @@ local steps = import("lua/body/garment_steps.lua")
 local bodies = import("lua/body/bodies.lua")
 local wrinkles = import("lua/body/wrinkles.lua")
 local heads = import("lua/body/heads.lua")
+local strips = import("lua/body/strips.lua")
 local trace_break = import("goluwa/jit/tracebreak.lua")
 local lua_program = import("goluwa/render/lua_program.lua")
 -- makes what a body wears out of data. An outfit lists garments from the inside out, a garment is a list of pieces and a
 -- piece a list of steps (garment_steps.lua). Each garment is described whole and fitted over what is under it, then what
 -- can not be seen is left out and the rest becomes one mesh per material
 local garments = {}
-local abs, sqrt, min, max, atan2, floor = math.abs, math.sqrt, math.min, math.max, math.atan2, math.floor
+local abs, sqrt, min, max, atan2, floor, exp = math.abs, math.sqrt, math.min, math.max, math.atan2, math.floor, math.exp
 local union, cone = iso.SmoothUnion, iso.Cone
 local smoothstep = steps.Smoothstep
 -- how far behind the edge of a garment what is under it is left out
 local MARGIN = 0.03
+-- the same where one can look under an open front, and from how far above the button that is
+local OPEN_MARGIN, OPEN_ABOVE = 0.14, 0.03
+-- and how far from its edges its inside can be seen: from the hem, in front, in the slit at the back and at the seam over that
+local SEEN_HEM, SEEN_EDGE, SEEN_SLIT, SEEN_SEAM = 0.1, 0.07, 0.02, 0.005
+-- how much deeper a seam is, how much further out the sleeve is next to it, and how far from it that ends
+local SEWN_DEPTH, SEWN_FULL, SEWN_REACH = 0.0016, 0.0022, 0.07
 -- how deep under a garment and how far through it something is pushed back in
 local DEPTH, REACH = 0.004, 0.03
 -- cloth does not follow the edge of what is under it at once: how much closer it gets for each meter away from that
@@ -82,6 +89,47 @@ local PIECES = {
 		cell = 0.0016,
 		smoothing = 0,
 		radius = 0.0105,
+		-- how far off the cloth, for one on a band
+		lift = 0,
+		places = false,
+	},
+	-- see strips.lua
+	band = {
+		name = false,
+		material = {},
+		smoothing = 4,
+		y = false,
+		height = 0.04,
+		thickness = 0.0025,
+		lap = 0.022,
+	},
+	loops = {
+		name = false,
+		material = {},
+		smoothing = 4,
+		y = false,
+		height = 0.052,
+		width = 0.011,
+		thickness = 0.0018,
+		lift = 0.0045,
+		places = false,
+	},
+	fly = {
+		name = false,
+		material = {},
+		smoothing = 4,
+		top = false,
+		bottom = false,
+		width = 0.036,
+		lap = 0.004,
+		thickness = 0.0022,
+	},
+	buttonholes = {
+		name = false,
+		material = {},
+		smoothing = 2,
+		width = 0.022,
+		thickness = 0.0009,
 		places = false,
 	},
 }
@@ -176,11 +224,11 @@ local function compile_shell(piece, worn, body)
 	shell.Middle = shell.Middle or function(y)
 		return -0.045 * smoothstep(0.9, 1.5, y)
 	end
-	local first, inner, last, outer, crown, blend_low, blend_high
+	local first, inner, last, outer, crown, round, blend_low, blend_high
 
 	if armhole then
 		first, inner, last, outer = armhole.low[1], armhole.low[2], armhole.high[1], armhole.high[2]
-		crown = armhole.crown
+		crown, round = armhole.crown, armhole.round or 0.008
 		blend_low, blend_high = armhole.blend[1], armhole.blend[2]
 
 		function shell.Armhole(y)
@@ -189,7 +237,7 @@ local function compile_shell(piece, worn, body)
 	end
 
 	local trunk_shape, arm_shape, leg_shape, foot_shape = trunk.shape, arm.shape, leg.shape, foot.shape
-	local whole_shape, detail = whole.shape, whole.detail
+	local whole_shape, halves = whole.shape, whole.halves
 	local crotch = steps.Resolve("crotch", piece.crotch, APART.crotch)
 	local armpit = steps.Resolve("armpit", piece.armpit, APART.armpit)
 	local crotch_y, crotch_half, crotch_blend = body.Crotch - crotch.drop, crotch.gap / 2, crotch.blend
@@ -199,6 +247,7 @@ local function compile_shell(piece, worn, body)
 	local arms_part = arm_shape ~= nil and trunk_shape ~= nil and armpit_half > 0
 	-- it is thinner than the mesh is fine, which has to have corners in the middle of it then
 	shell.IsSlit = legs_part
+	local sewn = armhole and armhole.seam == true
 	local steps_by_part = {trunk = trunk_shape, arm = arm_shape, leg = leg_shape, foot = foot_shape}
 
 	local function get_solid(x, y, z, arm_cut)
@@ -212,6 +261,13 @@ local function compile_shell(piece, worn, body)
 			if d > 0.3 and side < 0.3 then return d - 0.08 end
 
 			local own, softness = arm_shape(1, x, y, side, side), 0.03
+			local seam = 1
+
+			-- see shell.Seam
+			if sewn and y > 1.2 and side > 0.1 then
+				local out = d - own + 0.2 * smoothstep(first, last - 0.03, y)
+				seam = union(side - shell.Armhole(y), out * 0.7, 0.1)
+			end
 
 			if arm_cut then own = max(own, arm_cut(x, y, side, side)) end
 
@@ -220,7 +276,7 @@ local function compile_shell(piece, worn, body)
 				d = corner(d, side - shell.Armhole(y) - 0.1 * (1 - up), 0.003)
 				-- the sleeve falls in a straight line from the corner of the shoulder
 				local ahead = x + 0.055
-				own = corner(own, (side - outer) * 0.77 + (y - crown) * 0.64 + ahead * ahead * 1.9, 0.008)
+				own = corner(own, (side - outer) * 0.77 + (y - crown) * 0.64 + ahead * ahead * 1.9, round)
 				-- in one line with the shoulder at the top, and gathered at the armpit
 				softness = blend_low + (blend_high - blend_low) * smoothstep(first, last - 0.035, y)
 			end
@@ -237,6 +293,13 @@ local function compile_shell(piece, worn, body)
 			end
 
 			d = union(d, own, softness)
+
+			-- the sleeve is fuller next to where it is sewn on, and both go down to there
+			if seam < SEWN_REACH and seam > -SEWN_REACH then
+				d = d + SEWN_DEPTH * exp(-abs(seam) / 0.006)
+
+				if seam > 0 then d = d - SEWN_FULL * seam / 0.012 * exp(1 - seam / 0.012) end
+			end
 		end
 
 		if leg_shape and y < 1.1 then
@@ -256,19 +319,13 @@ local function compile_shell(piece, worn, body)
 		return get_solid(x, y, z, arm_cut)
 	end
 
-	local function add_detail(d, x, y, z)
-		if detail then return detail(d, x, y, abs(z), z) end
-
-		return d
-	end
-
 	-- with sleeves that go on
 	function shell.Whole(x, y, z)
-		return add_detail(get_solid(x, y, z), x, y, z)
+		return get_solid(x, y, z)
 	end
 
 	function shell.Field(x, y, z)
-		return max(add_detail(shell.Solid(x, y, z), x, y, z), cut(x, y, abs(z), z))
+		return max(shell.Solid(x, y, z), cut(x, y, abs(z), z))
 	end
 
 	function shell.Cut(x, y, z)
@@ -284,6 +341,45 @@ local function compile_shell(piece, worn, body)
 		end
 
 		return d
+	end
+
+	if halves then
+		local common, solid = shell.Cut, shell.Whole
+
+		local function get_layer(half, turn)
+			local own_cut, change = half.Cut, half.Change
+
+			local function past(x, y, z)
+				return max(common(x, y, z), own_cut(x, y, z * turn))
+			end
+
+			local function uncut(x, y, z)
+				return change(solid(x, y, z), x, y, z * turn)
+			end
+
+			return {
+				turn = turn,
+				rim = past,
+				uncut = uncut,
+				field = function(x, y, z)
+					return max(uncut(x, y, z), past(x, y, z))
+				end,
+			}
+		end
+
+		-- the left one is on top
+		local over, under = get_layer(halves.Over, -1), get_layer(halves.Under, 1)
+		local cut_over, cut_under = over.rim, under.rim
+		local field_over, field_under = over.field, under.field
+		shell.Halves, shell.Layers = halves, {over, under}
+
+		function shell.Cut(x, y, z)
+			return min(cut_over(x, y, z), cut_under(x, y, z))
+		end
+
+		function shell.Field(x, y, z)
+			return min(field_over(x, y, z), field_under(x, y, z))
+		end
 	end
 
 	function shell.Surface(y, z)
@@ -311,9 +407,16 @@ local function compile_shell(piece, worn, body)
 	end
 
 	if armhole and armhole.seam then
+		local slit_y = halves and halves.Slit
+
 		-- more than 0 on the sleeve. It is sewn on at the armhole, and below that where it comes out of the trunk
 		function shell.Seam(x, y, z)
 			local side = abs(z)
+
+			-- the one at the back is between the two halves
+			if slit_y and side < 0.05 then
+				return x < -0.05 and y > slit_y and -side or -1
+			end
 
 			if y < 1.2 or side < 0.1 then return -1 end
 
@@ -479,7 +582,18 @@ local function get_weave(weave, shell, body, tile)
 	local function lay_out(name, x, y, z)
 		if name == "leg_front" or name == "leg_back" then
 			local s, u, v = along(thigh, shin, thigh_length, x, y, z)
-			return weave.leg * atan2(v, name == "leg_front" and u or -u), -s
+			local across, down = weave.leg * atan2(v, name == "leg_front" and u or -u), -s
+			-- up there it goes around the hips, from the seam in the middle
+			local up = smoothstep(body.Crotch - 0.03, body.Crotch + 0.07, y)
+
+			if up > 0 then
+				local forward = x - get_middle(y)
+				local angle = atan2(abs(z), name == "leg_front" and forward or -forward)
+				across = across + (around(angle) - J.hip[3] - across) * up
+				down = down + (y - J.hip[2] - down) * up
+			end
+
+			return across, down
 		end
 
 		if name == "sleeve" or name == "under_sleeve" then
@@ -527,11 +641,23 @@ local function get_weave(weave, shell, body, tile)
 end
 
 local FOLLOW = {padding = 0, hang = {}, head = {}}
-local THIGHS = {L_Thigh = "L", R_Thigh = "R"}
+-- what a skirt that hangs goes with instead of the legs, and between which heights it does so more and more. The skin does
+-- that within a few centimeters of the hip, and cloth that is further out would turn over there when a leg goes back
+local HANGS = {
+	Pelvis = true,
+	Spine = true,
+	Spine1 = true,
+	L_Thigh = true,
+	R_Thigh = true,
+	L_Calf = true,
+	R_Calf = true,
+}
+local HANG_FROM, HANG_TO = 1.05, 0.86
 
 -- which bones it goes with, if not those of the skin there. padding: the shoulders go with the chest this much further
 -- out than the skin under them. hang: below the hips it hangs instead of being stretched over the legs. head: between
--- these heights it goes over to the head, as the neck in it does
+-- these heights it goes over to the head, as the neck in it does. The function has how much of a place hangs with the right
+-- leg, if that is not from where it is
 local function get_follow(data)
 	local info = steps.Resolve("follow", data, FOLLOW)
 	local padding, hang = info.padding, info.hang == true
@@ -540,29 +666,57 @@ local function get_follow(data)
 	if padding == 0 and not hang and not low then return end
 
 	-- those of the place it is at, as this is made once and not for every place
-	local add_bone, rest, front = nil, 1, 0
+	local add_bone, rest, hanging, hung = nil, 1, 0, 0
 
 	local function add_skin(name, weight)
 		weight = weight * rest
-		local leg = hang and THIGHS[name]
 
-		if leg then
-			add_bone("Skirt_Front_" .. leg, weight * front)
-			add_bone("Skirt_Back_" .. leg, weight * (1 - front))
-		else
-			add_bone(name, weight)
+		if hang and HANGS[name] then
+			hung = hung + weight * hanging
+			weight = weight * (1 - hanging)
+
+			-- the rest of it stays with the hips
+			if name:find("^[LR]_") then name = "Pelvis" end
 		end
+
+		add_bone(name, weight)
 	end
 
-	return function(place, add, x, y, z)
+	return function(place, add, x, y, z, right)
 		local side = abs(z)
 		side = side - padding * smoothstep(1.46, 1.53, y) * smoothstep(0.1, 0.15, side)
 		local head = low and smoothstep(low, high, y + (x + 0.056) * 0.4) or 0
 
 		if head > 0 then add("Head1", head) end
 
-		add_bone, rest, front = add, 1 - head, smoothstep(-0.05, 0.05, x)
+		add_bone, rest, hung = add, 1 - head, 0
+		hanging = 1 - smoothstep(HANG_TO, HANG_FROM, y)
 		place(add_skin, x, y, z < 0 and -side or side)
+
+		if hung > 0 then
+			local front = smoothstep(-0.05, 0.05, x)
+			right = right or smoothstep(-0.06, 0.06, z)
+			add("Skirt_Front_R", hung * front * right)
+			add("Skirt_Back_R", hung * (1 - front) * right)
+			add("Skirt_Front_L", hung * front * (1 - right))
+			add("Skirt_Back_L", hung * (1 - front) * (1 - right))
+		end
+	end
+end
+
+-- over how much of its height a half that is cut open goes over to its own leg
+local APART_OVER = 0.04
+
+-- the same for the parts of a shell that is cut in two: each half hangs with its own leg from where it is open
+local function get_half_follow(follow, halves)
+	if not follow then return end
+
+	return function(place, add, x, y, z, turn)
+		local from = x > 0 and halves.Button or halves.Slit
+		local apart = 1 - smoothstep(from - APART_OVER, from, y)
+		local right = smoothstep(-0.06, 0.06, z)
+		turn = turn or (z < 0 and -1 or 1)
+		return follow(place, add, x, y, z, right + ((turn > 0 and 1 or 0) - right) * apart)
 	end
 end
 
@@ -610,16 +764,24 @@ end
 -- keep(x, y, z) is whether a place on the surface can be seen, skip(x, y, z, reach, d) whether nothing around it can,
 -- where d is how far the surface is
 local function get_visible(outer, margin, slack)
-	margin, slack = margin or MARGIN, slack or 0.002
+	slack = slack or 0.002
 	local hides, hides_all = {}, {}
 
 	for i, shell in ipairs(outer) do
 		local cut, solid = shell.Cut, shell.Solid
+		local margin, open_margin, open_from = margin or MARGIN, 0, -1
+
+		if shell.Halves and margin == MARGIN then
+			open_margin, open_from = OPEN_MARGIN - MARGIN, shell.Halves.Button + OPEN_ABOVE
+		end
+
 		hides[i] = function(x, y, z)
-			return cut(x, y, z) < -margin and solid(x, y, z) < slack
+			local behind = margin + open_margin * (1 - smoothstep(open_from, open_from + 0.02, y))
+			return cut(x, y, z) < -behind and solid(x, y, z) < slack
 		end
 		hides_all[i] = function(x, y, z, reach, d)
-			return cut(x, y, z) < -margin - reach and solid(x, y, z) < d + 0.01
+			local behind = margin + open_margin * (1 - smoothstep(open_from, open_from + 0.02, y - reach))
+			return cut(x, y, z) < -behind - reach and solid(x, y, z) < d + 0.01
 		end
 	end
 
@@ -657,6 +819,38 @@ function make.shell(piece, common)
 	local shell = common.shell
 	local chart, uv = get_weave(common.weave, shell, common.body, common.tile)
 	local cell, bounds = piece.cell / common.detail, common.bounds
+	local layers, is_seen
+
+	if shell.Halves then
+		local box, rim = common.bounds[1], shell.Cut
+		local hem, slit = shell.Halves.Bottom + SEEN_HEM, shell.Halves.Slit
+		layers = {}
+
+		for i, layer in ipairs(shell.Layers) do
+			local low, high = {unpack(box[1])}, {unpack(box[2])}
+
+			if layer.turn == 1 then low[3] = -0.06 else high[3] = 0.06 end
+
+			layers[i] = {
+				field = tuck(layer.field, common.outer, common.body),
+				rim = layer.rim,
+				uncut = layer.uncut,
+				bounds = {{low, high}},
+			}
+		end
+
+		-- only near the edges, by how far it is to where it is not seen anymore. At the seam at the back it is only that
+		-- down to where the slit begins
+		is_seen = function(x, y, z)
+			local reach = SEEN_EDGE
+
+			if x < -0.05 and abs(z) < 0.1 then
+				reach = y < slit and SEEN_SLIT or SEEN_SEAM
+			end
+
+			return max(hem - y, rim(x, y, z) + reach)
+		end
+	end
 
 	if shell.IsSlit then
 		bounds = {}
@@ -683,6 +877,9 @@ function make.shell(piece, common)
 		uv = uv,
 		follow = common.follow,
 		bounds = bounds,
+		layers = layers,
+		is_seen = is_seen,
+		thickness = layers and shell.Halves.Thickness,
 	}
 end
 
@@ -697,6 +894,7 @@ function make.lapels(piece, common)
 		collar_edge = piece.collar_edge,
 		lapel_fold = piece.lapel_fold,
 		lapel_edge = piece.lapel_edge,
+		lift_left = common.shell.Halves and common.shell.Halves.Lift,
 	}
 	return {
 		give = wrinkles.Flatten(mesh),
@@ -744,6 +942,65 @@ function make.patch(piece, common)
 	}
 end
 
+-- leaves out what is hidden by the shells over it, and pushes the rest in where they cover it
+local function cover(mesh, outer, keep)
+	local vertices, indices, count = mesh.vertices, mesh.indices, mesh:GetVertexCount()
+	local kept = {}
+
+	for i = 0, count - 1 do
+		local p = vertices[i].position
+		local x, y, z = p[0], p[1], p[2]
+		kept[i] = keep(x, y, z)
+
+		for _, shell in ipairs(outer) do
+			local thickness = shell.Halves and shell.Halves.Thickness or 0
+
+			if kept[i] and shell.Cut(x, y, z) < -shell.piece.hold then
+				local over = shell.Solid(x, y, z) + DEPTH + thickness
+
+				-- to the middle of the body, as it lies on that
+				if over > 0 and over < REACH then
+					local middle = shell.Middle(y)
+					local length = max(sqrt((x - middle) ^ 2 + z * z), 1e-3)
+					x, z = x - (x - middle) / length * over, z - z / length * over
+				end
+			end
+		end
+
+		p[0], p[2] = x, z
+	end
+
+	local index_count = 0
+
+	for first = 0, mesh:GetIndexCount() - 1, 3 do
+		local a, b, c = indices[first], indices[first + 1], indices[first + 2]
+
+		if kept[a] or kept[b] or kept[c] then
+			indices[index_count], indices[index_count + 1], indices[index_count + 2] = a, b, c
+			index_count = index_count + 3
+		end
+	end
+
+	mesh.index_count = index_count
+end
+
+for kind, build in pairs(strips) do
+	make[kind] = function(piece, common)
+		local _, weave = get_weave(common.weave, common.shell, common.body, common.tile)
+		local mesh = build(piece, common.shell, common.tile, common.detail, weave)
+
+		if common.keep then cover(mesh, common.outer, common.keep) end
+
+		return {
+			give = wrinkles.Flatten(mesh),
+			material = common.material,
+			smoothing = piece.smoothing,
+			follow = common.follow,
+			mesh = mesh,
+		}
+	end
+end
+
 -- discs on the front of the shell, with a rim. places are {height, z}
 function make.buttons(piece, common)
 	local field, radius = common.shell.Field, piece.radius
@@ -756,6 +1013,7 @@ function make.buttons(piece, common)
 			x = x - field(x, place[1], place[2]) * 0.7
 		end
 
+		x = x + piece.lift
 		places[i] = {place[1], place[2], x + 0.0015}
 		bounds[i] = {
 			{x - 0.03, place[1] - radius - 0.0095, place[2] - radius - 0.0055},
@@ -978,14 +1236,16 @@ function garments.Plan(outfit)
 			local shell, data = piece.shell, piece.data
 			local material = type(data.material) == "string" and data.material or garment.material
 			local own = table.serialize_sorted(data)
-			local field, keep, skip
+			local field, keep, skip, outer
 			local keys = ""
 
 			if piece.kind == "shell" then
-				local outer
 				outer, keys = get_outer(layers, i + 1, shell.bounds)
 				field = tuck(shell.Field, outer, body)
 				keep, skip = get_visible(outer)
+			elseif strips[piece.kind] then
+				outer, keys = get_outer(layers, i + 1, shell.bounds)
+				keep = get_visible(outer)
 			end
 
 			pieces[#pieces + 1] = {
@@ -1005,9 +1265,10 @@ function garments.Plan(outfit)
 							material = material,
 							tile = garment.tile,
 							weave = garment.weave,
-							follow = follow,
+							follow = shell.Halves and get_half_follow(follow, shell.Halves) or follow,
 							detail = detail,
 							field = field,
+							outer = outer,
 							keep = keep,
 							skip = skip,
 							bounds = shell.bounds,

@@ -26,7 +26,6 @@ body.AddMaterial(
 		},
 	}
 )
-
 -- the meters that a texture of cloth is on a garment (tile)
 local TILE = 0.11
 -- how a cloth folds: size is how many meters its wrinkle map covers, depth how steep they are, bend how much it folds more
@@ -37,14 +36,30 @@ local WRINKLES = {
 		depth = 1.2,
 		bend = 1.4,
 		shade = 1,
-		config = {folds = 6, long = 3, few = 0.25, sharp = 0.15, fine = 0.1, bent = 0.35, sag = 0.4},
+		config = {
+			folds = 6,
+			long = 3,
+			few = 0.25,
+			sharp = 0.15,
+			fine = 0.1,
+			bent = 0.35,
+			sag = 0.4,
+		},
 	},
 	denim = {
 		size = 0.5,
 		depth = 1.3,
 		bend = 2.5,
 		shade = 1.5,
-		config = {folds = 6, long = 3.5, few = 0.35, sharp = 0.5, fine = 0.35, bent = 0.45, sag = 0.5},
+		config = {
+			folds = 6,
+			long = 3.5,
+			few = 0.35,
+			sharp = 0.5,
+			fine = 0.35,
+			bent = 0.45,
+			sag = 0.5,
+		},
 	},
 	knit = {
 		size = 0.9,
@@ -100,26 +115,18 @@ add_cloth(
 	{Sheen = WOOL.Sheen, SheenRoughness = WOOL.SheenRoughness}
 )
 -- with seams where the mesh says so
-body.AddMaterial(
+add_cloth(
 	"tweed_brown_sewn",
-	add_wrinkles(
-		{
-			textures = {
-				albedo = TWEED,
-				normal = TWEED,
-				roughness = TWEED,
-				albedo2 = {"seam", {}},
-				normal2 = {"seam", {}},
-				blend = {"seam", {}},
-			},
-			material = {
-				MetallicMultiplier = 0,
-				Sheen = WOOL.Sheen,
-				SheenRoughness = WOOL.SheenRoughness,
-			},
-		},
-		"tweed"
-	)
+	TWEED[1],
+	TWEED[2],
+	"tweed",
+	{
+		Sheen = WOOL.Sheen,
+		SheenRoughness = WOOL.SheenRoughness,
+		SeamDepth = 0.7,
+		SeamWidth = 0.1,
+		SeamShade = 0.3,
+	}
 )
 add_cloth(
 	"knit_charcoal",
@@ -196,6 +203,17 @@ body.AddMaterial(
 		material = {
 			ColorMultiplier = Color(0.03, 0.026, 0.022, 1),
 			RoughnessMultiplier = 0.3,
+			MetallicMultiplier = 0,
+		},
+	}
+)
+body.AddMaterial(
+	"thread_brown",
+	{
+		textures = {},
+		material = {
+			ColorMultiplier = Color(0.045, 0.034, 0.024, 1),
+			RoughnessMultiplier = 0.7,
 			MetallicMultiplier = 0,
 		},
 	}

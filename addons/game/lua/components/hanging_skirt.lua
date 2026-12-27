@@ -5,6 +5,9 @@ local Matrix44 = import("goluwa/structs/matrix44.lua")
 local META = objects.CreateTemplate("hanging_skirt")
 -- how much of the way they go along with a thigh that moves away from them
 META:GetSet("Cling", 0.12)
+-- cloth bends where it is itself and not in the hip: how far in front of or behind that and over it, in lengths of the
+-- thigh, and how much further over it for a thigh that is level, which needs more room
+local PIVOT_OUT, PIVOT_UP, PIVOT_LEVEL = 0.19, 0.1, 0.14
 local sin, cos, atan2, asin, max, min = math.sin, math.cos, math.atan2, math.asin, math.max, math.min
 local pelvis, thigh, calf = Matrix44(), Matrix44(), Matrix44()
 local turned, placed = Matrix44(), Matrix44()
@@ -38,21 +41,23 @@ function META:FindBones(rig)
 			front = "Skirt_Front_" .. side,
 			back = "Skirt_Back_" .. side,
 			bind = bind,
+			length = math.sqrt(x * x + y * y + z * z),
 			forward = atan2(x, -y),
 			out = asin(z / math.sqrt(x * x + y * y + z * z)),
 		}
 	end
 end
 
--- the skirt turned forward and to the side around the hip, in the space the model is bound in, then with the hips
-local function place(rig, name, bind, to_model, forward, out)
+-- the skirt turned forward and to the side around a place that is ahead and up from the hip, in the space the model is bound
+-- in, then with the hips
+local function place(rig, name, bind, to_model, forward, out, ahead, up)
 	local cf, sf, co, so = cos(forward), sin(forward), cos(out), sin(out)
 	local m = turned
 	-- around x, then around z: down goes to the side, then forward
 	m.m00, m.m01, m.m02 = cf, sf, 0
 	m.m10, m.m11, m.m12 = -sf * co, cf * co, -so
 	m.m20, m.m21, m.m22 = -sf * so, cf * so, co
-	local x, y, z = bind.m30, bind.m31, bind.m32
+	local x, y, z = bind.m30 + ahead, bind.m31 + up, bind.m32
 	m.m30 = x - (x * m.m00 + y * m.m10 + z * m.m20)
 	m.m31 = y - (x * m.m01 + y * m.m11 + z * m.m21)
 	m.m32 = z - (x * m.m02 + y * m.m12 + z * m.m22)
@@ -83,9 +88,21 @@ function META:OnBonesMerged(rig, source_rig)
 		if forward < -2.2 then forward = forward + math.pi * 2 end
 
 		local out = asin(max(min(z / length, 1), -1)) - leg.out
-		local cling = self.Cling
-		place(rig, leg.front, leg.bind, to_model, max(forward, forward * cling), out)
-		place(rig, leg.back, leg.bind, to_model, min(forward, forward * cling), out * 0.6)
+		local cling, ahead = self.Cling, leg.length * PIVOT_OUT
+		local up = leg.length * (
+				PIVOT_UP + PIVOT_LEVEL * sin(max(min(forward, math.pi / 2), 0)) ^ 2
+			)
+		place(rig, leg.front, leg.bind, to_model, max(forward, forward * cling), out, ahead, up)
+		place(
+			rig,
+			leg.back,
+			leg.bind,
+			to_model,
+			min(forward, forward * cling),
+			out * 0.6,
+			-ahead,
+			up
+		)
 	end
 end
 

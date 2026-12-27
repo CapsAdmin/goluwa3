@@ -543,7 +543,9 @@ end
 
 -- the edges between the places of a mesh, once for each triangle, with how long they are on average
 local function get_edges(indices, index_count, same, count, positions)
-	local from, to, totals = ffi.new("int32_t[?]", index_count), ffi.new("int32_t[?]", index_count), ffi.new("double[?]", count)
+	local from, to, totals = ffi.new("int32_t[?]", index_count),
+	ffi.new("int32_t[?]", index_count),
+	ffi.new("double[?]", count)
 	local squares = 0
 
 	for corner = 0, index_count - 1, 3 do
@@ -552,12 +554,20 @@ local function get_edges(indices, index_count, same, count, positions)
 			from[corner + k], to[corner + k] = a, b
 			totals[a], totals[b] = totals[a] + 1, totals[b] + 1
 			a, b = a * 3, b * 3
-			local x, y, z = positions[a] - positions[b], positions[a + 1] - positions[b + 1], positions[a + 2] - positions[b + 2]
+			local x, y, z = positions[a] - positions[b],
+			positions[a + 1] - positions[b + 1],
+			positions[a + 2] - positions[b + 2]
 			squares = squares + x * x + y * y + z * z
 		end
 	end
 
-	return {from = from, to = to, totals = totals, count = index_count, length = sqrt(squares / max(index_count, 1))}
+	return {
+		from = from,
+		to = to,
+		totals = totals,
+		count = index_count,
+		length = sqrt(squares / max(index_count, 1)),
+	}
 end
 
 local function add_neighbours(sums, values, edges)
@@ -603,11 +613,11 @@ local function get_skin(under, polygon, near, bends, same, positions)
 	local packed, skin = polygon.packed, polygon.Skin
 	local count, indices = packed.vertex_count, packed.indices
 	local body_bones, bone_shares = under.bones, under.bone_shares
-	local is_used = ffi.new("bool[256]")
+	local is_used, leg_bones = ffi.new("bool[256]"), body_skeleton.GetIndices()
 
 	for slot = 0, count * 4 - 1 do
 		if skin.BoneWeights[slot] > 0 and skin.BoneIndices[slot] >= BODY_BONES then
-			is_used[skin.BoneIndices[slot]] = true
+			is_used[skin.BoneIndices[slot]], is_used[leg_bones.Pelvis] = true, true
 		end
 	end
 
@@ -629,6 +639,13 @@ local function get_skin(under, polygon, near, bends, same, positions)
 		end
 	end
 
+	-- what hangs does that by bones of its own, and the rest of it stays with the hips instead of the legs
+	local hanging = ffi.new("int32_t[256]", columns)
+
+	for _, name in ipairs{"L_Thigh", "R_Thigh", "L_Calf", "R_Calf"} do
+		hanging[leg_bones[name]] = columns[leg_bones.Pelvis]
+	end
+
 	local weights = ffi.new("double[?]", count * width)
 
 	for i = 0, count - 1 do
@@ -644,10 +661,12 @@ local function get_skin(under, polygon, near, bends, same, positions)
 				end
 			end
 
+			local from = skin_share < 1 and hanging or columns
+
 			for k = i * NEAR, i * NEAR + NEAR - 1 do
 				if near[k] >= 0 then
 					for n = near[k] * 4, near[k] * 4 + 3 do
-						local o = row + columns[body_bones[n]]
+						local o = row + from[body_bones[n]]
 						weights[o] = weights[o] + bone_shares[n] * bends[k] * skin_share
 					end
 				end
@@ -657,7 +676,6 @@ local function get_skin(under, polygon, near, bends, same, positions)
 
 	local edges = get_edges(indices, packed.index_count, same, count, positions)
 	even_out_rows(weights, width, count, edges, BEND_ROUNDS)
-
 	local bone_indices, bone_weights = ffi.new("uint8_t[?]", count * 4), ffi.new("float[?]", count * 4)
 	local most, most_bones = ffi.new("double[5]"), ffi.new("int32_t[5]")
 
@@ -703,7 +721,13 @@ local function get_skin(under, polygon, near, bends, same, positions)
 	end
 
 	-- where the skin has them from one of its vertices to the next is too uneven to see how they change
-	even_out_rows(weights, width, count, edges, floor((SLOPE_REACH / (0.5 * edges.length)) ^ 2 + 0.5))
+	even_out_rows(
+		weights,
+		width,
+		count,
+		edges,
+		floor((SLOPE_REACH / (0.5 * edges.length)) ^ 2 + 0.5)
+	)
 	local scaled = ffi.new("double[?]", count * 3)
 
 	for i = 0, count * 3 - 1 do

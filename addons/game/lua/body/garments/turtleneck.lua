@@ -36,12 +36,31 @@ return {
 					slope = 0.46,
 					top = 1.6224,
 				},
+				{
+					kind = "tucked",
+					name = "Tucked into the trousers",
+					y = 1.026,
+					reach = 0.022,
+					amount = 0.007,
+				},
 			},
 			arm = {
 				{kind = "over", part = "arm", gap = 0.0065},
 				{kind = "cuff", limb = "lower_arm", at = 0.281},
 			},
-			steps = {{kind = "top", y = 1.6197, slope = 0.46}, {kind = "hem", y = 0.7949}},
+			steps = {
+				{
+					kind = "wrinkles",
+					name = "Gathered over the trousers",
+					limb = "trunk",
+					at = 1.05,
+					reach = 0.09,
+					amount = 0.08,
+					turn = 90,
+				},
+				{kind = "top", y = 1.6197, slope = 0.46},
+				{kind = "hem", y = 0.7949},
+			},
 		},
 	},
 }

@@ -946,7 +946,7 @@ function META:garment_node(garment, layer)
 			Add = function()
 				local items = {}
 
-				for _, kind in ipairs{"patch", "buttons"} do
+				for _, kind in ipairs{"patch", "buttons", "buttonholes", "band", "loops", "fly"} do
 					local info = fields.Pieces[kind]
 					items[#items + 1] = {
 						Text = info.name,

@@ -254,9 +254,20 @@ function kinds.cuff(self, step)
 end
 
 function kinds.pull(self, step)
+	local at = {self.surface(step.y, 0), step.y, 0}
+
+	add_ring(self, nil, function(c, s)
+		local y, z = step.y + s * step.reach, c * step.reach
+		return self.surface(y, z), y, z
+	end)
+
+	add_handle(self, "y", at, Y)
+	add_handle(self, "reach", {self.surface(step.y + step.reach, 0), step.y + step.reach, 0}, Y)
+end
+
+function kinds.tucked(self, step)
 	add_level(self, "y", flat(step.y))
-	add_level(self, "height", flat(step.y + step.height))
-	add_level(self, nil, flat(step.y - step.height))
+	add_level(self, "reach", flat(step.y + step.reach))
 end
 
 -- a ring so far from the neck, leaning as it does
@@ -417,50 +428,36 @@ local function add_front_line(self, from, to, get_side)
 	add_line(self, points)
 end
 
-function kinds.overlap(self, step)
-	add_front_line(self, step.top - 0.4, step.top, function()
-		return step.z
-	end)
+function kinds.halves(self, step)
+	local edge = steps.Kinds.halves.build(step).Edge
 
-	add_handle(self, "top", {self.surface(step.top, step.z), step.top, step.z}, Y)
-	add_handle(self, "z", {self.surface(step.top - 0.2, step.z), step.top - 0.2, step.z}, Z)
-end
-
-function kinds.slit(self, step)
-	add_line(self, {{-0.17, step.top - 0.25, 0}, {-0.17, step.top, 0}})
-	add_handle(self, "top", {-0.17, step.top, 0}, Y)
-end
-
-function kinds.opening(self, step)
+	-- the left one goes the other way, and is on top
 	for _, side in ipairs{1, -1} do
 		add_front_line(
 			self,
-			step.y,
-			step.y + 0.2,
+			step.bottom + step.round,
+			step.y + 0.25,
 			function(y)
-				return (y - step.y) * step.slope * side
+				return edge(y) * side
 			end
 		)
 	end
 
-	add_handle(self, "y", {self.surface(step.y, 0), step.y, 0}, Y)
-end
-
-function kinds.parting(self, step)
-	for _, side in ipairs{1, -1} do
-		add_front_line(
-			self,
-			step.y,
-			step.y - 0.15,
-			function(y)
-				return step.z + (step.y - y) * step.slope * side
-			end
-		)
+	local function add_height(key, y)
+		add_handle(self, key, {self.surface(y, 0), y, 0}, Y)
 	end
 
-	local at = {self.surface(step.y, step.z), step.y, step.z}
-	add_handle(self, "y", at, Y)
-	add_handle(self, "z", at, Z)
+	add_height("y", step.y)
+	add_height("button", step.button)
+	add_handle(
+		self,
+		"lap",
+		{self.surface(step.button, step.lap), step.button, step.lap},
+		Z
+	)
+	add_level(self, "bottom", flat(step.bottom))
+	add_line(self, {{-0.17, step.bottom, 0}, {-0.17, step.slit, 0}})
+	add_handle(self, "slit", {-0.17, step.slit, 0}, Y)
 end
 
 function kinds.patch(self, step)
@@ -498,6 +495,57 @@ function kinds.buttons(self, step)
 		add_handle(self, "places/" .. i .. "/1", {x, y, z}, Y, i)
 		add_handle(self, "places/" .. i .. "/2", {x, y, z}, Z, i)
 	end
+end
+
+function kinds.buttonholes(self, step)
+	for i, place in ipairs(step.places) do
+		local y, z = place[1], place[2]
+		local x = self.surface(y, z) + 0.004
+		add_line(self, {{x, y, z - step.width / 2}, {x, y, z + step.width / 2}}, i)
+		add_handle(self, "places/" .. i .. "/1", {x, y, z}, Y, i)
+		add_handle(self, "places/" .. i .. "/2", {x, y, z}, Z, i)
+	end
+end
+
+function kinds.band(self, step)
+	add_level(self, "y", flat(step.y))
+	add_level(self, nil, flat(step.y - step.height / 2))
+	-- it grows up and down
+	local y = step.y + step.height / 2
+	add_level(self, nil, flat(y))
+	add_handle(self, "height", {TRUNK.middle, y, TRUNK.side * self.side}, Y, nil, 2)
+end
+
+function kinds.loops(self, step)
+	add_level(self, "y", flat(step.y))
+
+	for _, place in ipairs(step.places) do
+		local angle = place[1] / 180 * pi
+		local x, z = TRUNK.middle + cos(angle) * TRUNK.forward, sin(angle) * TRUNK.side * self.side
+		add_line(self, {{x, step.y - step.height / 2, z}, {x, step.y + step.height / 2, z}})
+	end
+end
+
+function kinds.fly(self, step)
+	local z = -step.width
+
+	add_front_line(self, step.bottom, step.top, function()
+		return step.lap
+	end)
+
+	add_front_line(
+		self,
+		step.bottom,
+		step.top,
+		function(y)
+			local down = 1 - (y - step.bottom) / (step.top - step.bottom)
+			return z * sqrt(max(1 - down * down, 0))
+		end
+	)
+
+	add_handle(self, "top", {self.surface(step.top, 0), step.top, 0}, Y)
+	add_handle(self, "bottom", {self.surface(step.bottom, 0), step.bottom, 0}, Y)
+	add_handle(self, "width", {self.surface(step.top, z), step.top, z}, {0, 0, -1})
 end
 
 function kinds.lapels(self, step)

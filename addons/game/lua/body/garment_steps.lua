@@ -1,7 +1,7 @@
 local iso = import("goluwa/render3d/model/iso_surface.lua")
 local shape = import("lua/body/shape.lua")
 local lua_program = import("goluwa/render/lua_program.lua")
-local abs, sqrt, min, max, exp = math.abs, math.sqrt, math.min, math.max, math.exp
+local abs, sqrt, min, max, exp, atan2 = math.abs, math.sqrt, math.min, math.max, math.exp, math.atan2
 local union, cut, cone, ellipsoid = iso.SmoothUnion, iso.SmoothCut, iso.Cone, iso.Ellipsoid
 -- what the steps of a garment can be. Data names a kind and has its numbers, the kind is what they do. All is in the
 -- meters of shape.lua, and both sides are the same: side is how far a place is from the middle, z tells left from right
@@ -12,8 +12,8 @@ steps.Kinds = kinds
 -- info: stage, defaults (every key a step may have, false for one that has to be given) and
 -- build(step, context), which returns what the step does by its stage:
 -- "shape": (d, x, y, side, z) returns the distance with the step added. What lies on the cloth lies on this
--- "detail": the same, but what lies on the cloth does not notice
 -- "cut": (x, y, side, z) returns how far a place is past the edge that it cuts, less than 0 where there is cloth
+-- "halves": what cuts it into two halves, the last one counts
 -- "wrinkle": (x, y, side, nx, ny, nz, add) calls add for how much the cloth is pressed together, see wrinkles.lua. The
 -- shape does not change
 -- a step with off = true is left out, a name is what it is called in the editor, and a note says something to whoever edits it
@@ -202,18 +202,30 @@ add(
 	end
 )
 
--- the cloth hangs from the chest and is drawn together at a button
+-- a button draws the cloth in: dent is how far, and folds of amount run from it to the sides, more down to the hips than
+-- up to the chest
 add(
 	"pull",
 	"shape",
-	{y = 1.265, height = 0.05, amount = 0.0016},
+	{y = 1.135, reach = 0.16, amount = 0.004, dent = 0.005},
 	function(step)
-		local at, height, amount = step.y, step.height, step.amount
+		local at, reach, amount, dent = step.y, step.reach, step.amount, step.dent
 		return function(d, x, y, side, z)
 			if x <= 0 then return d end
 
-			local pull = exp(-((y - at) / height) ^ 2) * smoothstep(0, 0.05, x)
-			return d + amount * pull * iso.Noise(z * 14, y * 55 + side * 60, 3.3)
+			local up = y - at
+			local r = sqrt(up * up + side * side)
+
+			if r > reach * 1.8 then return d end
+
+			local angle = atan2(up, side + 0.002)
+			local near = exp(-(r / reach) ^ 2) * smoothstep(0, 0.04, x)
+			local fan = smoothstep(0.012, 0.05, r) * (
+					1 - smoothstep(0.35, 1.1, angle)
+				) * smoothstep(-1.5, -1.1, angle)
+			-- not the same on both sides
+			local fold = iso.Noise(angle * 3.4 + (z < 0 and 7.3 or 0), r * 6, 3.3)
+			return d + dent * exp(-(r / (reach * 0.45)) ^ 2) + amount * near * fan * fold
 		end
 	end
 )
@@ -252,6 +264,25 @@ add(
 			local top = height - (x + 0.05) * slope
 			local r = gap + amount * smoothstep(top - fold, top - fold + 0.007, y) - 0.003 * smoothstep(top - 0.006, top, y)
 			return union(d, max(neck(x, y, side) - r, bottom - y), k)
+		end
+	end
+)
+
+-- what is tucked into something puffs out over the edge of it, and gathers there: y is the height of that
+add(
+	"tucked",
+	"shape",
+	{y = 1.025, reach = 0.04, amount = 0.006},
+	function(step)
+		local at, reach, amount = step.y, step.reach, step.amount
+		return function(d, x, y, side, z)
+			if y <= at or y > at + reach * 5 then return d end
+
+			local up = (y - at) / reach
+			-- it comes out of there at once and is gone little by little
+			local near = up * exp(1 - up) * (1 - smoothstep(2, 5, up))
+			local fold = iso.Noise(atan2(z, x + 0.01) * 7, y * 9, 5.1)
+			return d - amount * near * (1 + 0.6 * fold)
 		end
 	end
 )
@@ -308,39 +339,6 @@ add(
 		local at = step.at
 		return function(d, x, y, side)
 			return d + step.amount * exp(-((x - at[1] + (side - at[2]) ^ 2 * step.curve) / step.width) ^ 2) * smoothstep(0.02, 0.03, y)
-		end
-	end
-)
-
--- details
--- one side lies over the other in front, up to a height
-add(
-	"overlap",
-	"detail",
-	{z = 0.011, top = 1.318, amount = 0.004},
-	function(step)
-		return function(d, x, y, side, z)
-			if x <= 0.02 or y >= step.top then return d end
-
-			return d - step.amount * (
-					1 - smoothstep(step.z - 0.002, step.z + 0.002, z)
-				) * smoothstep(-0.12, -0.02, z)
-		end
-	end
-)
-
--- a slit at the back, up to a height
-add(
-	"slit",
-	"detail",
-	{top = 1.05, amount = 0.005},
-	function(step)
-		return function(d, x, y, side, z)
-			if x >= -0.05 then return d end
-
-			return d + step.amount * exp(-(z / 0.004) ^ 2) * (
-					1 - smoothstep(step.top - 0.03, step.top, y)
-				)
 		end
 	end
 )
@@ -404,39 +402,125 @@ add(
 	end
 )
 
--- a jacket is open above y, wider by slope. in_fold = {low, high} is how much further its edge is under the lapels
+-- the front is open: the cloth is two halves, each cut out of the whole, and the left one lies over the right by lift.
+-- Both go past the middle by lap, down from y to a button, and are thickness thick.
+-- They part above y by slope, where in_fold = {low, high} is how much further the edge is under the lapels, and below the
+-- button by swing = {slope, curve} down to a corner that is round. Below there they also hang away from the body. Behind they
+-- are sewn together down to slit, and part from there on until each is vent from the middle at the bottom
 add(
-	"opening",
-	"cut",
-	{y = 1.298, slope = 0.32, in_fold = {0.005, 0.007}},
+	"halves",
+	"halves",
+	{
+		y = 1.155,
+		slope = 0.23,
+		in_fold = {0.005, 0.007},
+		button = 1.135,
+		lap = 0.015,
+		swing = {0.35, 0.1},
+		bottom = 0.835,
+		round = 0.07,
+		away = 0.01,
+		slit = 1.05,
+		vent = 0.022,
+		lift = 0.0045,
+		thickness = 0.0035,
+	},
 	function(step)
 		local from, slope, low, high = step.y, step.slope, step.in_fold[1], step.in_fold[2]
-		return function(x, y, side)
-			if x <= -0.05 then return -1 end
+		local button, lap, swing, curve = step.button, step.lap, step.swing[1], step.swing[2]
+		local bottom, round, away = step.bottom, step.round, step.away
+		local slit, vent, lift = step.slit, step.vent, step.lift
 
-			if y <= from then return -sqrt((from - y) ^ 2 + side * side) end
+		-- how far to its own side the edge of a half is at a height, less than 0 is past the middle
+		local function get_edge(y)
+			if y > from then
+				return (
+						y - from
+					) * slope - lap + low * smoothstep(from, from + 0.02, y) + high * smoothstep(1.47, 1.53, y)
+			end
 
-			local back = low * smoothstep(from, from + 0.02, y) + high * smoothstep(1.47, 1.53, y)
-			return ((y - from) * slope + back - side) / 1.03
+			local down = max(button - y, 0)
+			-- it starts little by little
+			down = down * down / (down + 0.012)
+			return down * swing + down * down * curve - lap
 		end
-	end
-)
 
--- and its sides part below y
-add(
-	"parting",
-	"cut",
-	{y = 0.96, z = 0.011, slope = 0.13},
-	function(step)
-		return function(x, y, side, z)
-			if x <= 0.02 then return -1 end
-
-			z = z - step.z
-
-			if y >= step.y then return -sqrt((y - step.y) ^ 2 + z * z) end
-
-			return ((step.y - y) * step.slope - abs(z)) / 1.02
+		-- how much higher the half that is on top lies
+		local function get_lift(y, own)
+			return lift * (1 - smoothstep(0.03, 0.12, own)) * (1 - smoothstep(from, from + 0.12, y))
 		end
+
+		-- own is how far a place is to the side of the half
+		local function hang(d, x, y, own)
+			if x <= 0 or y > button then return d end
+
+			return d - away * smoothstep(0, button - bottom, button - y) * (
+					1 - smoothstep(0.02, 0.14, own - get_edge(y))
+				)
+		end
+
+		local function cut_corner(across, down, round)
+			if across > -round and down > -round then
+				return sqrt((across + round) ^ 2 + (down + round) ^ 2) - round
+			end
+
+			return max(across, down)
+		end
+
+		local function cut_front(x, y, own)
+			return cut_corner((get_edge(y) - own) / 1.05, bottom - y, round)
+		end
+
+		-- where they are sewn together one lies under the other by sewn
+		local function cut_back(y, own, sewn)
+			local down = max(slit - y, 0) / (slit - bottom)
+			-- it opens at once and then hangs nearly straight
+			local across = vent * down * (
+					1.6 - 0.6 * down
+				) - sewn * smoothstep(slit - 0.004, slit + 0.004, y)
+			return cut_corner(across - own, bottom - y, 0.014)
+		end
+
+		-- both go down to where they are sewn together
+		local function sink(y, own)
+			return 0.0016 * smoothstep(slit - 0.03, slit + 0.02, y) * exp(-max(own, 0) / 0.007)
+		end
+
+		return {
+			Edge = get_edge,
+			Lift = get_lift,
+			Thickness = step.thickness,
+			Bottom = bottom,
+			Slit = slit,
+			Button = button,
+			-- how far a place is past the edges of each half, and what is changed about the shape of it
+			Over = {
+				Cut = function(x, y, own)
+					if x <= -0.05 then return cut_back(y, own, 0) end
+
+					return cut_front(x, y, own)
+				end,
+				Change = function(d, x, y, own)
+					if x <= 0 then return d + sink(y, own) end
+
+					return hang(d, x, y, own) - get_lift(y, own)
+				end,
+			},
+			Under = {
+				Cut = function(x, y, own)
+					if x <= -0.05 then return cut_back(y, own, 0.008) end
+
+					return cut_front(x, y, own)
+				end,
+				Change = function(d, x, y, own)
+					if x > 0 then return hang(d, x, y, own) end
+
+					return d + sink(y, own) + 0.0006 * smoothstep(slit - 0.02, slit, y) * (
+							1 - smoothstep(0, 0.02, own)
+						)
+				end,
+			},
+		}
 	end
 )
 
@@ -496,7 +580,11 @@ add(
 
 			if t <= 0 or near <= 0 then return end
 
-			near = near * t * t * (1 - abs(ahead) * (1 - smoothstep(-0.7, 0.7, ahead > 0 and nx or -nx)))
+			near = near * t * t * (
+					1 - abs(ahead) * (
+						1 - smoothstep(-0.7, 0.7, ahead > 0 and nx or -nx)
+					)
+				)
 			-- down the limb on the cloth
 			local lean = dx * nx + dy * ny + dz * nz
 			local ax, ay, az = dx - nx * lean, dy - ny * lean, dz - nz * lean
@@ -592,9 +680,9 @@ function steps.CombineWrinkles(functions)
 	return steps.Unroll(functions, arguments, "", "f(" .. arguments .. ")", "")
 end
 
--- a list of steps as {shape, detail, cut, wrinkle}, each a function or nil
+-- a list of steps as {shape, cut, halves, wrinkle}, each a function or nil, but for halves, which is what the step returns
 function steps.Compile(list, context)
-	local by_stage = {shape = {}, detail = {}, cut = {}, wrinkle = {}}
+	local by_stage = {shape = {}, cut = {}, halves = {}, wrinkle = {}}
 
 	for _, step in ipairs(list or {}) do
 		local info = kinds[step.kind] or error("unknown step " .. tostring(step.kind), 0)
@@ -604,13 +692,9 @@ function steps.Compile(list, context)
 		)
 	end
 
-	local function change(functions)
-		return steps.Unroll(functions, "d, x, y, side, z", "", "d = f(d, x, y, side, z)", "return d")
-	end
-
 	return {
-		shape = change(by_stage.shape),
-		detail = change(by_stage.detail),
+		shape = steps.Unroll(by_stage.shape, "d, x, y, side, z", "", "d = f(d, x, y, side, z)", "return d"),
+		halves = by_stage.halves[#by_stage.halves],
 		cut = steps.Unroll(
 			by_stage.cut,
 			"x, y, side, z",

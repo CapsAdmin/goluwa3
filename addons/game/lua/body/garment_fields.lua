@@ -202,6 +202,12 @@ fields.Pieces = {
 					field("high", "At the shoulder", "height and side", HEIGHT_SIDE),
 					field("crown", "Top of the sleeve", "height"),
 					field(
+						"round",
+						"Round at the top",
+						"how softly the sleeve turns down from the shoulder",
+						{min = 0.4}
+					),
+					field(
 						"blend",
 						"",
 						"",
@@ -303,8 +309,75 @@ fields.Pieces = {
 		fields = {
 			PIECE_MATERIAL,
 			field("radius", "Radius", "", {min = 0.2}),
+			field("lift", "Height", "off the cloth, for one on a waistband", {min = 0}),
 			field("places", "Buttons", "", {columns = {{"Height"}, {"Side"}}, least = 1}),
 			CELL,
+		},
+	},
+	band = {
+		name = "Waistband",
+		icon = "minus",
+		help = "A strip of cloth around the trunk. Its left end lies over the right one in front.",
+		new = {y = 1.006},
+		fields = {
+			PIECE_MATERIAL,
+			field("y", "Height", "of its middle"),
+			field("height", "Width", "", {min = 0.5}),
+			field("lap", "Overlap", "how far the end goes past the middle", {min = 0}),
+			field("thickness", "Thickness", "", {min = 0.05}),
+			SMOOTHING,
+		},
+	},
+	loops = {
+		name = "Belt loops",
+		icon = "component",
+		help = "Straps on a waistband that a belt goes through, the same on both sides.",
+		new = {y = 1.004, places = {{26}, {90}, {135}, {180}}},
+		fields = {
+			PIECE_MATERIAL,
+			field("y", "Height", "of their middle"),
+			field("height", "Length", "", {min = 1.5}),
+			field("width", "Width", "", {min = 0.2}),
+			field("thickness", "Thickness", "", {min = 0.05}),
+			field("lift", "Stands off", "how much room there is for the band under it", {min = 0}),
+			field(
+				"places",
+				"Loops",
+				"in degrees around the trunk, 0 is in front and 180 behind",
+				{
+					columns = {{"Around", unit = "plain", min = 0, max = 180}},
+					least = 1,
+				}
+			),
+			SMOOTHING,
+		},
+	},
+	fly = {
+		name = "Fly",
+		icon = "component",
+		help = "The fold in front of trousers, sewn on along a curve.",
+		new = {top = 0.99, bottom = 0.885},
+		fields = {
+			PIECE_MATERIAL,
+			field("top", "Starts at height", ""),
+			field("bottom", "Ends at height", ""),
+			field("width", "Width", "from the middle to the curve", {min = 0.8}),
+			field("lap", "Overlap", "how far the fold goes past the middle", {min = 0}),
+			field("thickness", "Thickness", "of the fold", {min = 0.05}),
+			SMOOTHING,
+		},
+	},
+	buttonholes = {
+		name = "Buttonholes",
+		icon = "minus",
+		help = "Slits with thread around them, on the front.",
+		new = {material = "thread_brown", places = {{1.135, -0.012}}},
+		fields = {
+			PIECE_MATERIAL,
+			field("width", "Length", "", {min = 0.5}),
+			field("thickness", "Thread", "how thick it is", {min = 0.03}),
+			field("places", "Buttonholes", "", {columns = {{"Height"}, {"Side"}}, least = 1}),
+			SMOOTHING,
 		},
 	},
 }
@@ -629,12 +702,13 @@ fields.Steps = {
 	pull = {
 		name = "Pull of a button",
 		icon = "wave",
-		help = "Small folds where a button draws the cloth together.",
+		help = "A button draws the cloth in, and folds run from it to the sides and down to the hips.",
 		lists = {trunk = true, steps = true},
 		fields = {
 			field("y", "Height", ""),
-			field("height", "Reach", "how far up and down from there", {min = 0.5}),
+			field("reach", "Reach", "how far from there", {min = 0.5}),
 			AMOUNT,
+			field("dent", "Drawn in by", "how far the cloth is pulled in at the button"),
 		},
 	},
 	noise = {
@@ -709,24 +783,6 @@ fields.Steps = {
 			AMOUNT,
 		},
 	},
-	overlap = {
-		name = "Overlap in front",
-		icon = "layers",
-		help = "One side lies over the other.",
-		lists = WHOLE,
-		fields = {
-			field("z", "Edge", "how far to the side"),
-			field("top", "Up to height", ""),
-			AMOUNT,
-		},
-	},
-	slit = {
-		name = "Slit at the back",
-		icon = "minus",
-		help = "",
-		lists = WHOLE,
-		fields = {field("top", "Up to height", ""), AMOUNT},
-	},
 	hem = {
 		name = "Lower edge",
 		icon = "chevron_down",
@@ -769,31 +825,68 @@ fields.Steps = {
 		new = {limb = "lower_arm", at = 0.26},
 		fields = {LIMB, AT},
 	},
-	opening = {
-		name = "Open above",
-		icon = "chevron_down",
-		help = "The front is open above a height, wider and wider.",
+	halves = {
+		name = "Open front",
+		icon = "layers",
+		help = "The cloth is cut in two halves. The left one lies over the right, held by one button: above it they part to a V, below it they swing apart.",
 		lists = WHOLE,
 		fields = {
-			field("y", "From height", ""),
-			field("slope", "How wide", "", {unit = "plain", min = 0}),
+			field("y", "V starts at height", "where the two edges begin to part above the button"),
+			field("slope", "How wide the V is", "", {unit = "plain", min = 0}),
 			field(
 				"in_fold",
 				"",
 				"how much further the edge is under the lapels",
 				{parts = {"Behind the lapels, low", "Behind the lapels, high"}}
 			),
+			field("button", "Button at height", "the edges part again below it"),
+			field(
+				"lap",
+				"Overlap",
+				"how far each half goes past the middle at the button",
+				{min = 0}
+			),
+			field(
+				"swing",
+				"",
+				"how fast they part below the button",
+				{
+					parts = {"Swings open, straight", "Swings open, curved"},
+					unit = "plain",
+				}
+			),
+			field("bottom", "Ends at height", "the same as the lower edge"),
+			field("round", "Round corner", "how round the corner at the bottom is", {min = 0.1}),
+			field(
+				"away",
+				"Stands off",
+				"how far the front edges hang away from the body at the bottom"
+			),
+			field("slit", "Slit at the back", "from the bottom up to this height"),
+			field(
+				"vent",
+				"Slit opens by",
+				"how far each side is from the middle at the bottom",
+				{min = 0}
+			),
+			field(
+				"lift",
+				"Height of the upper half",
+				"how far it lies over the other one",
+				{min = 0}
+			),
+			field("thickness", "Thickness of the cloth", "", {min = 0.05}),
 		},
 	},
-	parting = {
-		name = "Parted below",
+	tucked = {
+		name = "Tucked in",
 		icon = "chevron_up",
-		help = "The two sides in front part below a height.",
-		lists = WHOLE,
+		help = "Puffs out over the edge of what it is tucked into.",
+		lists = {trunk = true, steps = true},
 		fields = {
-			field("y", "From height", ""),
-			field("z", "Side", "how far to the side it starts"),
-			field("slope", "How wide", "", {unit = "plain", min = 0}),
+			field("y", "Edge at height", "where that ends"),
+			field("reach", "Reach", "how far up it is the widest", {min = 0.5}),
+			AMOUNT,
 		},
 	},
 	neck = {

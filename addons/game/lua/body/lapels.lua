@@ -197,6 +197,8 @@ local function sweep(mesh, rows, inner, closed_back)
 
 			for k = 1, points do
 				local p = sections[i][k]
+				-- the left half of a jacket lies over the right one
+				local higher = mirror == -1 and rows.lift and rows.lift(p[2], p[3]) or 0
 				local ux, uy, uz = difference(sections[max(i - 1, 1)][k], sections[min(i + 1, count)][k])
 				local vx, vy, vz = difference(sections[i][max(k - 1, 1)], sections[i][min(k + 1, points)])
 
@@ -216,7 +218,7 @@ local function sweep(mesh, rows, inner, closed_back)
 				before = shift(i, k)
 				local strip = along_strip + before
 				index[i][k] = mesh:Vertex(
-					p[1],
+					p[1] + higher,
 					p[2],
 					p[3] * mirror,
 					nx,
@@ -252,7 +254,8 @@ local function sweep(mesh, rows, inner, closed_back)
 
 			for k = first, points do
 				local p = sections[i][k]
-				rim[k] = mesh:Vertex(p[1], p[2], p[3] * mirror, nx, ny, nz * mirror, k * 0.002 / rows.tile, 0)
+				local higher = mirror == -1 and rows.lift and rows.lift(p[2], p[3]) or 0
+				rim[k] = mesh:Vertex(p[1] + higher, p[2], p[3] * mirror, nx, ny, nz * mirror, k * 0.002 / rows.tile, 0)
 			end
 
 			while over + 1 < under - 1 do
@@ -270,7 +273,7 @@ end
 -- lines of {x, y, z} from the nape to the front the fold and the edge of the collar, and as {y, z} from the button up
 -- the fold and the edge of the lapel. The top end of the lapel is where the collar ends. They are sewn together from
 -- the fold up to a part of the way to the edge, and cut away from each other from there: the collar straight to the
--- last point of its edge, the lapel down by drop. notch = {part, drop}
+-- last point of its edge, the lapel down by drop. notch = {part, drop}. lift_left(y, own) is how much higher the left lapel lies
 return function(options)
 	local mesh = MeshBuilder.New()
 	local field, detail = options.field, options.detail
@@ -316,14 +319,18 @@ return function(options)
 		y, z = y - cut * 0.95, z - cut * 0.3
 		local x = on_front(field, y, z)
 		local across = sqrt((ey - fy) ^ 2 + (ez - fz) ^ 2)
-		local height = OVER + THICKNESS / 2 + 0.004 * exp(-(w * across / 0.013) ^ 2) + lift * smoothstep(0.1, 1, w) * smoothstep(0.01, 0.07, across)
-		-- flat at the notch
-		height = height - lift * smoothstep(0.1, 1, w) * smoothstep(0.01, 0.07, across) * 0.6 * smoothstep(0.6, 0.95, t)
+		-- its edge stands off, but not at the button and less at the notch
+		local off = smoothstep(0.1, 1, w) * smoothstep(0.01, 0.07, across) * smoothstep(0.17, 0.5, t)
+		-- the roll is only at the fold, also where it is narrow
+		local roll = 0.004 * exp(-(w * max(across, 0.035) / 0.013) ^ 2)
+		local height = OVER + THICKNESS / 2 + roll + lift * off * (1 - 0.6 * smoothstep(0.6, 0.95, t))
+		-- it comes out of the cloth above the button, so slowly that it is not steep there
+		height = height - 0.0095 * (1 - smoothstep(0, 0.4, t))
 		return over(x, y, z, height)
 	end
 
 	do
-		local rows, inner = {out = {}, tile = options.tile, lengthwise = true}, {}
+		local rows, inner = {out = {}, tile = options.tile, lift = options.lift_left, lengthwise = true}, {}
 		local count = max(floor(44 * detail + 0.5), 8)
 
 		for i = 1, count do

@@ -34,32 +34,6 @@ Surface surface_at(float2 uv) {
 ]],
 	}
 )
--- where two pieces of cloth are sewn together: a dark line where the texture blend of the mesh is close to 1, see the
--- line of iso_surface. Wider with a lower edge
-textures.AddKind(
-	"seam",
-	{
-		wrap = true,
-		width = 256,
-		height = 256,
-		defaults = {
-			color = {0.03, 0.027, 0.02},
-			roughness = 0.95,
-			bump = 0.002,
-			edge = 0.935,
-			soft = 0.04,
-		},
-		glsl = [[
-Surface surface_at(float2 uv) {
-	return surface(COLOR, 1.0, 0.5, ROUGHNESS, 0.0);
-}
-
-float2 blend_at(float2 uv) {
-	return float2(SOFT, EDGE + 0.012 * gnoise(uv * 24.0, int2(24)));
-}
-]],
-	}
-)
 -- cotton in a fine diagonal weave, worn lighter in places
 textures.AddKind(
 	"denim",

@@ -1,5 +1,5 @@
 return {
-	note = "trousers with a pressed crease",
+	note = "trousers with a pressed crease, a waistband with loops for a belt and a fly",
 	material = "tweed_brown_sewn",
 	tile = 0.11,
 	weave = {kind = "panels", leg = 0.082},
@@ -9,7 +9,24 @@ return {
 			name = "trousers",
 			cell = 0.0085,
 			smoothing = 6,
-			trunk = {{kind = "over", part = "trunk", gap = 0.006, above = 0.78}},
+			trunk = {
+				{kind = "over", part = "trunk", gap = 0.006, above = 0.78},
+				{
+					kind = "ball",
+					name = "Between the legs",
+					note = "the cloth goes straight across there, in front and behind",
+					at = {0.066, 0.94, 0},
+					size = {0.066, 0.075, 0.09},
+					blend = 0.05,
+				},
+				{
+					kind = "ball",
+					name = "Between the legs, behind",
+					at = {-0.03, 0.92, 0},
+					size = {0.05, 0.065, 0.07},
+					blend = 0.05,
+				},
+			},
 			leg = {
 				{kind = "over", part = "leg", gap = 0.007},
 				{
@@ -76,8 +93,36 @@ return {
 					amount = 0.07,
 				},
 				{kind = "hem", y = 0.036, slope = 0.6, x = -0.03},
-				{kind = "top", y = 1.02},
+				{kind = "top", y = 1.024},
 			},
+		},
+		{
+			kind = "band",
+			name = "waistband",
+			y = 1.006,
+			height = 0.04,
+			lap = 0.024,
+		},
+		{
+			kind = "loops",
+			name = "belt loops",
+			y = 1.004,
+			places = {{26}, {88}, {135}, {180}},
+		},
+		{kind = "fly", name = "fly", top = 0.99, bottom = 0.885},
+		{
+			kind = "buttonholes",
+			name = "buttonhole",
+			material = "thread_brown",
+			places = {{1.006, 0.006}},
+		},
+		{
+			kind = "buttons",
+			name = "button",
+			material = "button_horn",
+			radius = 0.0085,
+			lift = 0.0045,
+			places = {{1.006, 0.009}},
 		},
 	},
 }
