@@ -2,6 +2,7 @@
 -- they work with nobody else on the stage
 local Vec3 = import("goluwa/structs/vec3.lua")
 local cutscenes = {}
+local EMP_TOOL = "models/alyx_emptool_prop.mdl"
 local CHAIR = "models/props_combine/breenchair.mdl"
 cutscenes.breen = {
 	-- standing, with the hands doing the talking
@@ -47,9 +48,77 @@ cutscenes.breen = {
 		Marks = {mark_breen_plead_2 = Vec3(3.5, 0, 1)},
 	},
 }
+cutscenes.mossman = {
+	-- shows gordon around the lab, walking ahead of him in some
+	{
+		Scene = "eli_lab/mosstour01",
+		To = 8.4,
+		Marks = {mark_mo_walk_to_lab2 = Vec3(-1.5, 0, -1.5)},
+	},
+	{Scene = "eli_lab/mosstour03", Marks = {mark_mo_walk_to_lab3 = Vec3(2, 0, -1)}},
+	{Scene = "eli_lab/mosstour04", To = 11.7},
+	{Scene = "eli_lab/mosstour05"},
+	{Scene = "k_lab/teleport03"},
+	-- talks with eli, argues with alyx
+	{
+		Scene = "eli_lab/labtalk01",
+		From = 46.8,
+		To = 57,
+		Marks = {mark_mo_out_lab1 = Vec3(-1.5, 0, -1)},
+	},
+	{
+		Scene = "eli_lab/labtalk04",
+		From = 16.5,
+		To = 32,
+		Marks = {mark_mo_alyxfight3 = Vec3(1, 0, -1.5)},
+	},
+	-- is caught at nova prospekt
+	{
+		Scene = "novaprospekt/np_teleport02",
+		From = 2,
+		To = 18.4,
+		Marks = {mark_mossman_sec_window_1 = Vec3(2, 0, 0)},
+	},
+	{Scene = "novaprospekt/np_teleport03", From = 0.9, To = 30.5},
+	{Scene = "novaprospekt/np_teleport04", From = 12.4, To = 30},
+	{Scene = "novaprospekt/np_teleport07", To = 6},
+	-- pleads with breen on the screen
+	{Scene = "novaprospekt/np_conference01b", From = 40.5, To = 53},
+	-- the citadel
+	{
+		Scene = "citadel/breenoffice01",
+		From = 12,
+		To = 31,
+		Marks = {mark_moss_1a = Vec3(1.5, 0, -0.5), mark_moss_1c = Vec3(0, 0, -1)},
+	},
+	{
+		Scene = "citadel/breenoffice03",
+		To = 7.4,
+		Marks = {mark_moss_3 = Vec3(1, 0, -1)},
+	},
+	{
+		Scene = "citadel/breenoffice03b",
+		From = 4.2,
+		To = 17.5,
+		Marks = {mark_moss_3 = Vec3(1, 0, -1)},
+	},
+	-- turns on him with alyx's tool
+	{Scene = "citadel/breenoffice04", From = 6.9, To = 19, Held = EMP_TOOL},
+	{
+		Scene = "citadel/breenoffice04",
+		From = 26.3,
+		To = 39.24,
+		Held = EMP_TOOL,
+		Marks = {mark_moss_9 = Vec3(2.5, 0, 0)},
+	},
+	-- helps eli out of the pod
+	{Scene = "citadel/breenoffice05", From = 3.1, To = 24.75},
+}
 
-for _, scene in ipairs(cutscenes.breen) do
-	scene.Actor = "breen"
+for actor, scenes in pairs(cutscenes) do
+	for _, scene in ipairs(scenes) do
+		scene.Actor = actor
+	end
 end
 
 return cutscenes

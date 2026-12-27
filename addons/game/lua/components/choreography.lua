@@ -32,7 +32,7 @@ local TURNS = {
 local META = objects.CreateTemplate("choreography")
 -- {Scene = path under scenes/ without the extension, Name, Actor, From and To = the part of it that is played, in seconds,
 -- Idle = the sequence under it, Seat = {Model, Offset, Yaw} is there while it plays and has it start from its place. With
--- Roll it is pushed that far from RollFrom to RollTo,
+-- Roll it is pushed that far from RollFrom to RollTo, Held = a model in its right hand while it plays,
 -- Marks = {name of a mark = Vec3 from its place, x to its right and z behind it}}
 META:GetSet("Scenes", NO_SCENES)
 META:GetSet("Idle", "")
@@ -142,6 +142,9 @@ do
 			user:IsValid() and
 			gaze.GetEyePosition(user):Copy() or
 			nil
+
+		if definition.Held then self:Hold(definition.Held) end
+
 		local seat = definition.Seat
 
 		if seat then
@@ -157,6 +160,17 @@ do
 				visual = {ModelPath = seat.Model},
 			}
 		end
+	end
+
+	local HAND = "ValveBiped.Anim_Attachment_RH"
+
+	function META:Hold(path)
+		self.held = Entity.New{
+			Name = "held",
+			Parent = self.Owner,
+			transform = {Attachment = HAND},
+			visual = {ModelPath = path},
+		}
 	end
 
 	-- a seat on wheels is pushed back by who gets up from it
@@ -188,6 +202,10 @@ function META:End()
 	if self.seat and self.seat:IsValid() then self.seat:Remove() end
 
 	self.seat = nil
+
+	if self.held and self.held:IsValid() then self.held:Remove() end
+
+	self.held = nil
 
 	if not self.scene then return end
 

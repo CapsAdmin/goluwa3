@@ -458,16 +458,26 @@ local builtin = {
 		Sounds = voices.lamarr,
 	},
 }
--- acts out scenes of half-life 2, the next one each time he is used
-builtin.breen_cutscenes = table.copy(builtin.breen)
-builtin.breen_cutscenes.Taunts = nil
-builtin.breen_cutscenes.Scenes = cutscenes.breen
-builtin.breen_cutscenes.SceneIdle = "B_idle01"
-builtin.breen_cutscenes.SceneDonors = {
-	"models/breen_anims",
-	"models/breen_postures",
-	"models/breen_gestures",
-}
+
+-- act out scenes of half-life 2, the next one each time they are used, and do nothing else
+local function add_actor(name, idle, speaker)
+	local info = table.copy(builtin[name])
+	info.Dummy = true
+	info.FearCap = 0
+	info.Taunts = nil
+	info.Speaker = speaker
+	info.Scenes = cutscenes[name]
+	info.SceneIdle = idle
+	info.SceneDonors = {
+		"models/" .. name .. "_anims",
+		"models/" .. name .. "_postures",
+		"models/" .. name .. "_gestures",
+	}
+	builtin[name .. "_cutscenes"] = info
+end
+
+add_actor("breen", "B_idle01", "Dr. Breen")
+add_actor("mossman", "idle_subtle", "Dr. Mossman")
 
 local function input(name, type, default, property)
 	return {
