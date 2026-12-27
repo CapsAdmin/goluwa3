@@ -60,6 +60,10 @@ makehuman.Sliders = {
 -- how much larger the hands are at 1. There are no shapes for that, they grow out of the wrist, and the joints of the fingers stay
 -- where the bones are
 local HAND_GROWTH = 0.2
+-- how far the joints of a finger go from where the bones have them to where makehuman has them on a hand that is as long: the
+-- knuckle, and the two after it. The bones of the game start inside the palm, which would make it short and the fingers long.
+-- They still bend at the bones, so what is far from one bends less well
+local KNUCKLE_SHARE, JOINT_SHARE = 1, 0.5
 -- what there is of the skin on its texture (body.SkinTextures), out of the one that the uvs of makehuman are for: x, y, width and
 -- height there and x and y on ours, in pixels from the top left, the same as in models/body/source/skins.py of goluwa-assets.
 -- They are of the right side. mirror and down say where the left one has it: at mirror - x and y + down
@@ -371,6 +375,37 @@ local function move_trunk(joints, J)
 	end
 end
 
+-- where the joints of a finger are on our hand, and its tip: along the line through its bones. All are lists from the wrist to the tip
+local function place_finger(theirs, ours)
+	local function measure(points)
+		local distances = {0}
+
+		for i = 2, #points do
+			distances[i] = distances[i - 1] + (points[i] - points[i - 1]):GetLength()
+		end
+
+		return distances
+	end
+
+	local from, to = measure(theirs), measure(ours)
+	local scale = to[5] / from[5]
+	local placed = {}
+
+	for i = 2, 4 do
+		local at = to[i] + (from[i] * scale - to[i]) * (i == 2 and KNUCKLE_SHARE or JOINT_SHARE)
+		local k = 1
+
+		while k < 4 and at > to[k + 1] do
+			k = k + 1
+		end
+
+		placed[i - 1] = ours[k] + (ours[k + 1] - ours[k]) * ((at - to[k]) / (to[k + 1] - to[k]))
+	end
+
+	placed[4] = ours[5]
+	return placed
+end
+
 -- for each of their bones what it does to its skin, nil if that is what the trunk does, and which of ours it is, nil for those
 -- of the head
 local function get_bones(joints, figure, hands)
@@ -415,9 +450,26 @@ local function get_bones(joints, figure, hands)
 			move_limb(shoulder, elbow, our_shoulder, our_elbow, upper)
 		)
 		-- the hand points to the middle finger, and lies flat across the first and the last
-		local middle, our_middle = theirs("finger3-1"), ours(F[3][1])
+		local fingers = {}
+
+		for i, finger in ipairs(F) do
+			local a, b, c = ours(finger[1]), ours(finger[2]), ours(finger[3])
+			local name = "finger" .. i .. "-"
+			fingers[i] = place_finger(
+				{
+					wrist,
+					theirs(name .. 1),
+					theirs(name .. 2),
+					theirs(name .. 3),
+					joints[name .. 3 .. suffix .. "/tail"],
+				},
+				{our_wrist, a, b, c, c + (c - b):GetNormalized() * finger.tip}
+			)
+		end
+
+		local middle, our_middle = theirs("finger3-1"), fingers[3][1]
 		local flat = (middle - wrist):GetCross(theirs("finger5-1") - theirs("finger2-1"))
-		local our_flat = (our_middle - our_wrist):GetCross(ours(F[5][1]) - ours(F[2][1]))
+		local our_flat = (our_middle - our_wrist):GetCross(fingers[5][1] - fingers[2][1])
 		local hand = rotation_between(middle - wrist, our_middle - our_wrist)
 		hand = rotation_between(hand:VecMul(flat), our_flat) * hand
 		-- where a hand is shorter on our bones it is thinner too, or it would be a chubby one
@@ -428,7 +480,7 @@ local function get_bones(joints, figure, hands)
 			local our_last = our_wrist
 
 			for joint = 1, 3 do
-				local at, our_at = theirs("finger3-" .. joint), ours(F[3][joint])
+				local at, our_at = theirs("finger3-" .. joint), fingers[3][joint]
 				length, our_length = length + (at - last):GetLength(), our_length + (our_at - our_last):GetLength()
 				last, our_last = at, our_at
 			end
@@ -462,9 +514,7 @@ local function get_bones(joints, figure, hands)
 		end
 
 		for i, finger in ipairs(F) do
-			local rotation = hand
-			local a, b, c = ours(finger[1]), ours(finger[2]), ours(finger[3])
-			local ends = {a, b, c, c + (c - b):GetNormalized() * finger.tip}
+			local rotation, ends = hand, fingers[i]
 
 			for joint = 1, 3 do
 				local name = "finger" .. i .. "-" .. joint
