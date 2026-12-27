@@ -477,7 +477,7 @@ local pipeline_entry = pipeline_registry.Register{
 							float area = length(normal);
 							normal = area > 0.0 ? normal / area : float3(0.0);
 							float along = dot(relative, normal);
-							force = speed * (normal * (along * job.pressure) + (relative - normal * along) * job.skin);
+							force = speed * particle.drag * (normal * (along * job.pressure) + (relative - normal * along) * job.skin);
 						} else {
 							force = relative * (speed * job.pressure * particle.drag);
 						}
@@ -719,7 +719,7 @@ do
 	end
 
 	-- desc: particles = n, rest = {x, y, z, ...}, inv_mass, attraction, gravity, bone, drag (n each, all but inv_mass optional; drag scales the
-	-- pressure of particles without triangles),
+	-- pressure and the skin),
 	-- constraints = {a, b, min, max, compliance, ...}, triangles = {a, b, c, ...} (optional, makes surface normals),
 	-- outputs = {{particle, before, after, sign, ...}, ...} one list per output mesh (sheet vertices have before = -1),
 	-- substep, iterations, damping, pressure, skin, thickness, friction, turbulence, toward_target

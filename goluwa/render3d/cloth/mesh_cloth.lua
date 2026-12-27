@@ -39,7 +39,7 @@ end
 
 -- spec (from a model's parts.cloth): sheets = {part, ...} whose welded vertices are particles, ropes = {{part = i, points = {{x, y, z}, ...}, radius = r}}
 -- whose vertices ride a chain of particles at the points, pins = {{x, y, z}, ...} fixed particles, stitches = {{x, y, z}, ...} particles tied
--- to the two nearest rope particles, and any of DEFAULTS. One that is worn has pins with bones and capsules, see followers.lua. polygons[part] are the model's resting polygons
+-- to the two nearest rope particles, air[part] = how much of the wind and the drag a sheet feels (1), and any of DEFAULTS. One that is worn has pins with bones and capsules, see followers.lua. polygons[part] are the model's resting polygons
 function mesh_cloth.Build(spec, polygons)
 	local settings = setmetatable({}, {__index = mesh_cloth.DEFAULTS})
 
@@ -55,13 +55,14 @@ function mesh_cloth.Build(spec, polygons)
 	local outputs = {}
 	local parts = {}
 	local rope_particles = {}
-	local mass, drag = {}, {}
+	local mass, drag, attraction = {}, {}, {}
 
 	local function add_particle(x, y, z)
 		rest[count * 3 + 1], rest[count * 3 + 2], rest[count * 3 + 3] = x, y, z
 		inv_mass[count + 1] = 1
 		mass[count + 1] = 0
 		drag[count + 1] = 1
+		attraction[count + 1] = 0
 		count = count + 1
 		return count - 1
 	end
@@ -72,6 +73,7 @@ function mesh_cloth.Build(spec, polygons)
 		local geometry = assert(model_file.GetGeometry(polygons[part]))
 		local vertices = geometry.vertices
 		local map = {}
+		local air = spec.air and spec.air[part] or 1
 
 		for v = 0, geometry.vertex_count - 1 do
 			local p = vertices[v].position
@@ -81,6 +83,7 @@ function mesh_cloth.Build(spec, polygons)
 			if not particle then
 				particle = add_particle(p[0], p[1], p[2])
 				welded[key] = particle
+				drag[particle + 1] = air
 			end
 
 			map[v] = particle
@@ -191,7 +194,13 @@ function mesh_cloth.Build(spec, polygons)
 			local dx, dy, dz = rest[i * 3 + 1] - pin[1], rest[i * 3 + 2] - pin[2], rest[i * 3 + 3] - pin[3]
 
 			if dx * dx + dy * dy + dz * dz <= settings.pin_radius * settings.pin_radius then
-				inv_mass[i + 1] = 0
+				-- one with a pull is free, but drawn there: by that much of the way in a 60th of a second
+				if pin.pull then
+					attraction[i + 1] = pin.pull
+				else
+					inv_mass[i + 1] = 0
+				end
+
 				pins[i] = pin
 			end
 		end
@@ -384,6 +393,7 @@ function mesh_cloth.Build(spec, polygons)
 		rest = rest,
 		inv_mass = inv_mass,
 		drag = drag,
+		attraction = attraction,
 		constraints = constraints,
 		triangles = triangles,
 		outputs = outputs,
