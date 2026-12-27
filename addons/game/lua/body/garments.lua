@@ -42,6 +42,9 @@ local PIECES = {
 		-- how close to the neck a collar presses what is under it, 0 for not at all
 		grip = 0,
 		armhole = {},
+		-- what keeps the legs apart, and the sleeves from the trunk, see APART
+		crotch = {},
+		armpit = {},
 		outline = {},
 		trunk = {},
 		arm = {},
@@ -81,9 +84,27 @@ local PIECES = {
 	},
 }
 garments.Pieces = PIECES
+-- parts of a cloth melt into each other where they are close, down to here: how far that is under the crotch and the
+-- armpit of the body, how much room there is between them from there on (0 leaves them as they are), and how round the
+-- cloth is along that, or how softly a sleeve still goes over into the trunk where they are close
+local APART = {
+	crotch = {drop = 0.02, gap = 0.008, blend = 0.012},
+	armpit = {drop = 0.03, gap = 0.01, blend = 0.01},
+}
+garments.Apart = APART
+-- how round a sleeve and the trunk are where they are cut apart, and from how far above that on they get to how softly they
+-- join there
+local ROUND, FADE = 0.008, 0.05
 
 local function corner(a, b, k)
 	return -union(-a, -b, k)
+end
+
+-- a slit in a solid below a height. away is how far a place is from the middle of it, half how wide it is to each side
+local function slit(d, away, y, top, half, k)
+	if y > top then away = sqrt(away * away + (y - top) * (y - top)) end
+
+	return corner(d, half - away, k)
 end
 
 -- several layers ask about the same place in a row
@@ -160,6 +181,15 @@ local function compile_shell(piece, worn, body)
 
 	local trunk_shape, arm_shape, leg_shape, foot_shape = trunk.shape, arm.shape, leg.shape, foot.shape
 	local whole_shape, detail = whole.shape, whole.detail
+	local crotch = steps.Resolve("crotch", piece.crotch, APART.crotch)
+	local armpit = steps.Resolve("armpit", piece.armpit, APART.armpit)
+	local crotch_y, crotch_half, crotch_blend = body.Crotch - crotch.drop, crotch.gap / 2, crotch.blend
+	local armpit_y, armpit_half, armpit_blend = body.Armpit[2] - armpit.drop, armpit.gap / 2, armpit.blend
+	local body_arm, body_trunk = body.Arm, body.Trunk
+	local legs_part = leg_shape ~= nil and crotch_half > 0
+	local arms_part = arm_shape ~= nil and trunk_shape ~= nil and armpit_half > 0
+	-- it is thinner than the mesh is fine, which has to have corners in the middle of it then
+	shell.IsSlit = legs_part
 	local steps_by_part = {trunk = trunk_shape, arm = arm_shape, leg = leg_shape, foot = foot_shape}
 
 	local function get_solid(x, y, z, arm_cut)
@@ -172,7 +202,7 @@ local function compile_shell(piece, worn, body)
 		if arm_shape and y > 0.95 then
 			if d > 0.3 and side < 0.3 then return d - 0.08 end
 
-			local own = arm_shape(1, x, y, side, side)
+			local own, softness = arm_shape(1, x, y, side, side), 0.03
 
 			if arm_cut then own = max(own, arm_cut(x, y, side, side)) end
 
@@ -183,14 +213,21 @@ local function compile_shell(piece, worn, body)
 				local ahead = x + 0.055
 				own = corner(own, (side - outer) * 0.77 + (y - crown) * 0.64 + ahead * ahead * 1.9, 0.008)
 				-- in one line with the shoulder at the top, and gathered at the armpit
-				d = union(
-					d,
-					own,
-					blend_low + (blend_high - blend_low) * smoothstep(first, last - 0.035, y)
-				)
-			else
-				d = union(d, own, 0.03)
+				softness = blend_low + (blend_high - blend_low) * smoothstep(first, last - 0.035, y)
 			end
+
+			if arms_part and y < armpit_y + FADE then
+				-- along where it is as far to the arm as to the trunk. They join less softly there, where that would
+				-- only fill the room between them again
+				local away = abs(body_arm(x, y, side) - body_trunk(x, y, side)) / 2
+				d = slit(d, away, y, armpit_y, armpit_half, ROUND)
+				own = slit(own, away, y, armpit_y, armpit_half, ROUND)
+				softness = armpit_blend + (
+						softness - armpit_blend
+					) * smoothstep(armpit_y, armpit_y + FADE, y)
+			end
+
+			d = union(d, own, softness)
 		end
 
 		if leg_shape and y < 1.1 then
@@ -200,6 +237,8 @@ local function compile_shell(piece, worn, body)
 		if foot_shape then d = min(d, foot_shape(1, x, y, side, side)) end
 
 		if whole_shape then d = whole_shape(d, x, y, side, z) end
+
+		if legs_part then d = slit(d, side, y, crotch_y, crotch_half, crotch_blend) end
 
 		return d
 	end
@@ -362,7 +401,6 @@ local function get_weave(weave, shell, body)
 	local J = body.Joints
 	local upper_arm, lower_arm, arm_length = body.UpperArm, body.LowerArm, distance(J.shoulder, J.elbow)
 	local thigh, shin, thigh_length = body.Thigh, body.Shin, distance(J.hip, J.knee)
-
 	local neck, neck_y, armpit = body.NeckMiddle, J.neck[2], body.Armpit
 
 	local function get_middle(y)
@@ -433,7 +471,8 @@ local function get_weave(weave, shell, body)
 
 		if ribs then
 			-- they come closer to each other from the chest to the neck, and run along the top of the shoulder
-			return u + (weave.neck * angle - u) * smoothstep(armpit[2] - 0.1, neck_y - 0.015, y), y
+			return u + (weave.neck * angle - u) * smoothstep(armpit[2] - 0.1, neck_y - 0.015, y),
+			y
 		end
 
 		local v = y
@@ -580,9 +619,20 @@ local make = {}
 function make.shell(piece, common)
 	local shell = common.shell
 	local chart, uv = get_weave(common.weave, shell, common.body)
+	local cell, bounds = piece.cell / common.detail, common.bounds
+
+	if shell.IsSlit then
+		bounds = {}
+
+		for i, box in ipairs(common.bounds) do
+			local low, high = box[1], box[2]
+			bounds[i] = {{low[1], low[2], -math.ceil(-low[3] / cell) * cell}, high}
+		end
+	end
+
 	return body_mesh.Piece{
 		material = common.material,
-		cell = piece.cell / common.detail,
+		cell = cell,
 		smoothing = piece.smoothing,
 		tile = common.tile,
 		field = common.field,
@@ -594,7 +644,7 @@ function make.shell(piece, common)
 		chart = chart,
 		uv = uv,
 		follow = common.follow,
-		bounds = common.bounds,
+		bounds = bounds,
 	}
 end
 
@@ -749,6 +799,8 @@ local function get_shell_key(piece, below)
 		piece.steps,
 		piece.outline,
 		piece.armhole,
+		piece.crotch,
+		piece.armpit,
 		piece.hold,
 		piece.grip,
 	}

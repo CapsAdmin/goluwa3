@@ -18,6 +18,7 @@ return {
 				low = {1.42, 0.166},
 				seam = true,
 			},
+			armpit = {blend = 0.03},
 			trunk = {
 				{
 					kind = "profile",

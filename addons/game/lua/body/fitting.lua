@@ -298,7 +298,7 @@ end
 
 -- the vertices of a build of makehuman (makehuman.GetShape) that clothes are made on, for what lies on it to know its place
 function fitting.New(source, base)
-	local names, arms = {}, {}
+	local names, arms, legs = {}, {}, {}
 
 	for name, index in pairs(body_skeleton.GetIndices()) do
 		names[index] = name
@@ -308,9 +308,9 @@ function fitting.New(source, base)
 	local list, neighbours = get_neighbours(source)
 	local places = to_array(base.positions, count)
 
-	-- how much of a vertex goes with an arm or a hand
+	-- how much of a vertex goes with an arm or a hand, and with a leg, less than 0 for the left one
 	for _, i in ipairs(list) do
-		arms[i] = 0
+		arms[i], legs[i] = 0, 0
 
 		for _, entry in ipairs(base.skins[i]) do
 			local name = names[entry[1]]
@@ -323,6 +323,12 @@ function fitting.New(source, base)
 			then
 				arms[i] = arms[i] + entry[2]
 			end
+
+			if name == "R_Thigh" or name == "R_Calf" then
+				legs[i] = legs[i] + entry[2]
+			elseif name == "L_Thigh" or name == "L_Calf" then
+				legs[i] = legs[i] - entry[2]
+			end
 		end
 	end
 
@@ -333,6 +339,7 @@ function fitting.New(source, base)
 		neighbours = neighbours,
 		places = places,
 		arms = arms,
+		legs = legs,
 		inside = find_inside(source, base, list, neighbours, places, count, names),
 		normals = get_normals(source, places, count),
 		skins = base.skins,
@@ -373,6 +380,21 @@ end
 -- what is this far away counts as much as what is of the other part of the body, or of the other side
 local APART = 0.06
 
+-- how much further away, squared, a vertex counts as that is of the other side. The legs touch, and reach over the middle a bit
+-- where they do, so below the crotch it matters which leg it is of
+local function get_other_side(under, vertex, y, z)
+	local pz, below = under.places[vertex * 3 + 2], smoothstep(0, 0.03, under.crotch - y)
+	local apart = z * pz < 0 and min(abs(z), abs(pz), APART) * (1 - below) or 0
+
+	if below > 0 then
+		local leg = under.legs[vertex]
+
+		if leg * z < 0 then apart = max(apart, APART * below * abs(leg)) end
+	end
+
+	return apart * apart * 9
+end
+
 -- calls add(name of a bone, how much) for what the skin near a place goes with. arm is how much of that is the arm and not the trunk or a leg
 function fitting.AddWeights(under, names, arm, add, x, y, z)
 	local grid, places, arms, skins = get_grid(under), under.places, under.arms, under.skins
@@ -389,11 +411,7 @@ function fitting.AddWeights(under, names, arm, add, x, y, z)
 						local px, py, pz = places[i * 3], places[i * 3 + 1], places[i * 3 + 2]
 						local other = abs(arm - arms[i]) * APART
 						local squared = (x - px) ^ 2 + (y - py) ^ 2 + (z - pz) ^ 2 + other * other
-
-						if pz * z < 0 then
-							squared = squared + min(abs(z), abs(pz), APART) ^ 2 * 9
-						end
-
+						squared = squared + get_other_side(under, i, y, z)
 						closest = min(closest, squared)
 						found[#found + 1], squares[#squares + 1] = i, squared
 					end
@@ -620,7 +638,13 @@ function fitting.Attach(under, polygon)
 
 								local o = vertex * 3
 								local squared = (x - places[o]) ^ 2 + (y - places[o + 1]) ^ 2 + (z - places[o + 2]) ^ 2
-								found[#found + 1] = {vertex, squared * (1 + 8 * (1 - alike) ^ 2), alike}
+								squared = squared * (1 + 8 * (1 - alike) ^ 2)
+
+								if y < under.crotch then
+									squared = squared + get_other_side(under, vertex, y, z)
+								end
+
+								found[#found + 1] = {vertex, squared, alike}
 							end
 						end
 					end

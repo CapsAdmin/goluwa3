@@ -1,4 +1,6 @@
 local shape = import("lua/body/shape.lua")
+local garments = import("lua/body/garments.lua")
+local steps = import("lua/body/garment_steps.lua")
 -- where the numbers of a step are on the body, for the editor to draw them there and to let them be dragged. Everything
 -- is in the meters of shape.lua
 local guides = {}
@@ -508,7 +510,24 @@ function kinds.lapels(self, step)
 	end
 end
 
+-- how far down two parts are one piece, as a line from front to back in the middle between them
+local function add_apart(self, step, key, spot)
+	local info = steps.Resolve(key, step[key], garments.Apart[key])
+
+	if info.gap <= 0 then return end
+
+	local x, y, z = spot[1], spot[2] - info.drop, spot[3] * self.side
+	add_line(self, {{x - 0.13, y, z}, {x + 0.13, y, z}})
+	add_handle(self, key .. "/drop", {x + 0.13, y, z}, {0, -1, 0})
+end
+
 function kinds.shell(self, step)
+	if step.leg[1] then add_apart(self, step, "crotch", {0, self.body.Crotch, 0}) end
+
+	if step.arm[1] and step.trunk[1] then
+		add_apart(self, step, "armpit", self.body.Armpit)
+	end
+
 	local hole = step.armhole
 
 	if not hole.high then return end
@@ -532,7 +551,7 @@ function kinds.skin(self, step)
 end
 
 -- kind: that of the step or piece, data: its table, defaults: what that leaves out, prefix: of the keys of its numbers,
--- side: 1 or -1, on which one the handles of what is on both are, body: which one it is on (shape.Get), surface(y, z): how
+-- side: 1 or -1, on which one the handles of what is on both are, body: which one it is on (bodies.Get), surface(y, z): how
 -- far forward the cloth is there
 function guides.Get(kind, data, defaults, prefix, side, body, surface)
 	local self = {

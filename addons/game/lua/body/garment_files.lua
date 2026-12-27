@@ -26,6 +26,8 @@ local ORDER = {
 	"hold",
 	"grip",
 	"armhole",
+	"crotch",
+	"armpit",
 	"outline",
 	"trunk",
 	"arm",

@@ -199,6 +199,49 @@ fields.Pieces = {
 					field("seam", "Drawn seam", "", {unit = "bool"}),
 				},
 			},
+			{
+				key = "crotch",
+				name = "Between the legs",
+				list = "leg",
+				fields = {
+					field(
+						"drop",
+						"Legs part below",
+						"how far under the crotch of the body the two legs are still one piece. The smaller it is, the further up they part"
+					),
+					field(
+						"gap",
+						"Space between them",
+						"below that. With 0 the legs melt together wherever they are close",
+						{min = 0}
+					),
+					field("blend", "Roundness", "how round the cloth is along that", {min = 0.1}),
+				},
+			},
+			{
+				key = "armpit",
+				name = "Under the arms",
+				list = "arm",
+				fields = {
+					field(
+						"drop",
+						"Sleeves part below",
+						"how far under the armpit of the body the sleeves and the trunk are still one piece. The smaller it is, the less cloth is pulled up with an arm"
+					),
+					field(
+						"gap",
+						"Space between them",
+						"below that. With 0 the sleeves melt into the trunk wherever they are close",
+						{min = 0}
+					),
+					field(
+						"blend",
+						"Softness",
+						"how softly the sleeves go over into the trunk there. A loose garment can have more, on a tight one it fills the room under the arm",
+						{min = 0.1}
+					),
+				},
+			},
 		},
 	},
 	lapels = {

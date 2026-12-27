@@ -9,6 +9,7 @@ return {
 			name = "shirt",
 			cell = 0.0065,
 			smoothing = 6,
+			armpit = {blend = 0.03},
 			trunk = {
 				{kind = "over", part = "trunk", gap = 0.005, neck = 0.035},
 				{

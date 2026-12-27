@@ -253,7 +253,11 @@ local function make_field(faces, cuts)
 		end
 
 		local far = cut.rings[#cut.rings][1] * 1.1
-		local tip = add(middle[1] + cut.out[1] * far, middle[2] + cut.out[2] * far, middle[3] + cut.out[3] * far)
+		local tip = add(
+			middle[1] + cut.out[1] * far,
+			middle[2] + cut.out[2] * far,
+			middle[3] + cut.out[3] * far
+		)
 
 		for _, edge in ipairs(own) do
 			add_triangle(last[edge[2]], last[edge[1]], tip)
@@ -415,7 +419,6 @@ local function make_parts(self, source, base)
 		end
 
 		faces = below
-
 		trunk_cuts[#trunk_cuts + 1] = {vertices = fresh, out = out, rings = {{0.012, 0.8}, {0.02, 0.4}}}
 		local ankle, ankle_out = plane({0, J.ankle[2] + 0.01, 0}, 0, -1, 0)
 		local _, inner, ends = cut(leg, ankle)
@@ -469,6 +472,7 @@ function bodies.Get(name)
 		self[part] = distance
 	end
 
+	self.Places.crotch = self.Crotch
 	local names = {}
 
 	for bone, index in pairs(body_skeleton.GetIndices()) do

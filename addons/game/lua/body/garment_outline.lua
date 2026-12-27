@@ -3,6 +3,7 @@ local garments = import("lua/body/garments.lua")
 local steps = import("lua/body/garment_steps.lua")
 local guides = import("lua/body/garment_guides.lua")
 local shape = import("lua/body/shape.lua")
+local bodies = import("lua/body/bodies.lua")
 -- what an outfit is made of as a tree, with the settings of whatever is selected in it, for the editor. It changes the
 -- tables of the garments in place. A row of the tree is known by its table, so it stays the same one when it is moved
 local outline = {}
@@ -322,7 +323,13 @@ local function add_field(self, out, prefix, info, data, defaults)
 		return
 	end
 
-	if unit == "limb" or unit == "part" or unit == "weave" or unit == "body" or unit == "wearer" then
+	if
+		unit == "limb" or
+		unit == "part" or
+		unit == "weave" or
+		unit == "body" or
+		unit == "wearer"
+	then
 		local options = unit == "limb" and
 			fields.Limbs or
 			unit == "part" and
@@ -330,7 +337,8 @@ local function add_field(self, out, prefix, info, data, defaults)
 			(
 				unit == "body" or
 				unit == "wearer"
-			) and
+			)
+			and
 			shape.Bodies or
 			fields.Weaves
 
@@ -480,9 +488,11 @@ function META:GetSettings(node)
 
 	for _, group in ipairs(info.groups or {}) do
 		local part = data[group.key]
+		local needed = group.list and data[group.list]
 
-		-- a jacket has an armhole or not, what is there for every garment is made when it is first set
-		if part or group.key ~= "armhole" then
+		-- a jacket has an armhole or not, what is there for every garment, or all that have legs or sleeves, is made when it
+		-- is first set
+		if (part or group.key ~= "armhole") and (not group.list or needed and needed[1]) then
 			local shared = part or {}
 
 			if not part then
@@ -498,7 +508,14 @@ function META:GetSettings(node)
 				)
 			end
 
-			local item = add_fields(self, group.name, prefix .. "/" .. group.key, group.fields, shared)
+			local item = add_fields(
+				self,
+				group.name,
+				prefix .. "/" .. group.key,
+				group.fields,
+				shared,
+				garments.Apart[group.key]
+			)
 			item.Collapsed = not group.open or nil
 			items[#items + 1] = item
 		end
@@ -572,7 +589,7 @@ function META:GetGuides(node, side)
 			"skin"
 		)
 	local surface = node.Parts and next(node.Parts) and self.preview:GetSurface(next(node.Parts))
-	local found = guides.Get(kind, data, node.Defaults, node.Key, side, shape.Get(self.config.body), surface)
+	local found = guides.Get(kind, data, node.Defaults, node.Key, side, bodies.Get(self.config.body), surface)
 	local scale = shape.Scale
 
 	-- as the model is bent, before the lines, which may have the same points
@@ -1035,9 +1052,7 @@ function META:GetItems()
 		children[#children + 1] = self:garment_node(config.layers[i], i)
 	end
 
-	if config.skin then
-		children[#children + 1] = self:skin_node(config.skin)
-	end
+	if config.skin then children[#children + 1] = self:skin_node(config.skin) end
 
 	return {
 		{
