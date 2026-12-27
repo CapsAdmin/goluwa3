@@ -351,11 +351,20 @@ add(
 steps.SHOE_MIDDLE = 0.02
 
 -- a piece of leather on top of the upper, from a line on: that has {angle, how far forward} from the top down to both sides.
--- Its edge has holes every so often (0 for none), at gap from the middle it ends as well, for what is laced
+-- Its edge has holes every so often (0 for none), at gap from the middle it ends as well, for what is laced.
+-- With a width it is a strap that ends so far behind the line, slot is how long the hole across its middle is
 add(
 	"panel",
 	"shape",
-	{line = false, ahead = {}, amount = 0.0012, gap = 0, holes = 0},
+	{
+		line = false,
+		ahead = {},
+		amount = 0.0012,
+		width = 0,
+		gap = 0,
+		holes = 0,
+		slot = 0,
+	},
 	function(step, context)
 		local middle = context.Last
 
@@ -366,6 +375,7 @@ add(
 
 		local read, floor = shape.Profile(step.line), steps.SHOE_MIDDLE
 		local facing, amount, gap = step.ahead == true and 1 or -1, step.amount, step.gap
+		local width = step.width
 		local RADIUS = 0.05
 
 		local function get_past(x, y, side)
@@ -376,18 +386,42 @@ add(
 		end
 
 		context.Panels = context.Panels or {}
-		table.insert(context.Panels, {past = get_past, read = read, step = step})
-		return function(d, x, y, side)
-			if d > 0.03 or d < -0.03 then return d end
+		table.insert(context.Panels, get_past)
 
+		if width > 0 then
+			table.insert(context.Panels, function(x, y, side)
+				return get_past(x, y, side) - width
+			end)
+		end
+
+		-- what is under a strap does not show on it
+		local under = context.Relief or function()
+			return 0
+		end
+
+		local function get_relief(x, y, side)
 			local past = get_past(x, y, side)
+
+			if width > 0 then past = min(past, width - past) end
 
 			if gap > 0 and y > floor then
 				past = min(past, abs(side - middle(1, x)) - gap)
 			end
 
+			local inside = smoothstep(-0.0015, 0.0015, past)
+			local before = under(x, y, side)
+
+			if width > 0 then before = before * (1 - inside) end
+
 			-- a groove in front of the edge, and it goes down to the rest further in
-			return d - amount * smoothstep(-0.0015, 0.0015, past) + amount * 0.4 * exp(-((past + 0.002) / 0.002) ^ 2)
+			return before + amount * inside - amount * 0.4 * exp(-((past + 0.002) / 0.002) ^ 2)
+		end
+
+		context.Relief = get_relief
+		return function(d, x, y, side)
+			if d > 0.03 or d < -0.03 then return d end
+
+			return d - get_relief(x, y, side) + under(x, y, side)
 		end
 	end
 )

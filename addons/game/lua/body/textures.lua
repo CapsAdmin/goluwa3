@@ -62,6 +62,32 @@ Surface surface_at(float2 uv) {
 ]],
 	}
 )
+-- leather with a grain: round pebbles with creases between them, darker in there
+textures.AddKind(
+	"leather",
+	{
+		wrap = true,
+		width = 1024,
+		height = 1024,
+		defaults = {
+			color = {0.4, 0.185, 0.07},
+			roughness = 0.42,
+			bump = 0.0005,
+			grain = 100,
+		},
+		glsl = [[
+Surface surface_at(float2 uv) {
+	float2 bent = uv + 0.004 * float2(gnoise(uv * 23.0, int2(23)), gnoise(uv * 23.0 + 4.7, int2(23)));
+	float coarse = abs(gnoise(bent * GRAIN, int2(int(GRAIN))));
+	float fine = abs(gnoise(bent * GRAIN * 2.0 + 3.1, int2(int(GRAIN) * 2)));
+	float pebble = smoothstep(0.0, 0.22, coarse) * 0.65 + smoothstep(0.0, 0.25, fine) * 0.35;
+	float worn = fbm(uv * 5.0, int2(5), 3);
+	float3 albedo = COLOR * lerp(0.72, 1.04, pebble) * (1.0 + 0.22 * worn);
+	return surface(albedo, 1.0, pebble, ROUGHNESS + 0.12 * (1.0 - pebble), 0.0);
+}
+]],
+	}
+)
 -- knitted ribs along v
 textures.AddKind(
 	"knit",

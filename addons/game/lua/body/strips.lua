@@ -533,6 +533,12 @@ function strips.stitches(data, shell, tile, detail)
 				end
 			end
 
+			-- it ends where the cloth does
+			for i = 1, #places do
+				local p = places[i]
+				p.is_off = p.is_off or shell.Cut(p[1], p[2], p[3]) > -0.002
+			end
+
 			local segment = 1
 
 			local function get(at)
@@ -704,7 +710,28 @@ function strips.holes(data, shell, tile, detail)
 		local line, spacing = info[1], info[2] / min(detail, 1)
 		local read = shape.Profile(line)
 		local last, length = nil, 0
-		local COUNT = 400
+		local COUNT = info[2] > 0 and 400 or -1
+
+		-- the one across a strap
+		if info[5] > 0 then
+			local STEPS, grid = 16, {}
+
+			for i = 0, STEPS do
+				local t = i / STEPS * 2 - 1
+				local x = read(1, 0) + info[4] / 2 * info[3]
+				local angle = math.atan2(t * info[5] / 2, shell.Last(3, x) - steps.SHOE_MIDDLE)
+				x = read(1, math.deg(abs(angle))) + info[4] / 2 * info[3]
+				grid[i + 1] = {}
+
+				for k = -1, 1 do
+					local p = on_shoe(shell, x + k * 0.0016 * sqrt(max(1 - t * t, 0.02)), angle, 0.0003)
+					p.u, p.v = k * 0.002, t * 0.02
+					grid[i + 1][k + 2] = p
+				end
+			end
+
+			add_both(mesh, grid, tile)
+		end
 
 		for i = 0, COUNT do
 			local degrees = line[1][1] + (line[#line][1] - line[1][1]) * i / COUNT

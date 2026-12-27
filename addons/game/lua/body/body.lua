@@ -227,15 +227,12 @@ for name, head in pairs(import("lua/body/heads.lua").List) do
 	)
 end
 
+local LEATHER = {"leather", {}}
 body.AddMaterial(
 	"shoe_leather_brown",
 	{
-		textures = {},
-		material = {
-			ColorMultiplier = Color(0.075, 0.024, 0.014, 1),
-			RoughnessMultiplier = 0.42,
-			MetallicMultiplier = 0,
-		},
+		textures = {albedo = LEATHER, normal = LEATHER, roughness = LEATHER},
+		material = {MetallicMultiplier = 0, Clearcoat = 0.35, ClearcoatRoughness = 0.38},
 	}
 )
 body.AddMaterial(

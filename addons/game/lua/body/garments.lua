@@ -634,7 +634,7 @@ local function compile_shell(piece, worn, body)
 			local side, found = abs(z), 1
 
 			for i = 1, #context.Panels do
-				found = cross(found, context.Panels[i].past(x, y, side))
+				found = cross(found, context.Panels[i](x, y, side))
 			end
 
 			return found
@@ -1324,8 +1324,19 @@ local function get_holes(shell)
 	local lines = {}
 
 	for _, step in ipairs(shell.foot) do
-		if step.kind == "panel" and (step.holes or 0) > 0 then
-			lines[#lines + 1] = {step.line, step.holes, step.ahead == true and 1 or -1}
+		if step.kind == "panel" and ((step.holes or 0) > 0 or (step.slot or 0) > 0) then
+			lines[#lines + 1] = {
+				step.line,
+				step.holes or
+				0,
+				step.ahead == true and
+				1 or
+				-1,
+				step.width or
+				0,
+				step.slot or
+				0,
+			}
 		end
 	end
 
