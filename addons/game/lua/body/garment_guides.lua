@@ -234,6 +234,21 @@ function kinds.folds(self, step)
 	add_limb_ring(self, step.limb, step.at + step.reach, nil, "reach")
 end
 
+function kinds.wrinkles(self, step)
+	if step.limb ~= "trunk" then return kinds.folds(self, step) end
+
+	add_level(self, "at", flat(step.at))
+	add_level(self, "reach", flat(step.at + step.reach))
+	add_level(self, nil, flat(step.at - step.reach))
+end
+
+function kinds.drawn(self, step)
+	local at, reach = {step.at[1], step.at[2], step.at[3] * self.side}, step.reach
+	add_ball(self, at, reach, reach, reach)
+	add_spot(self, "at", at)
+	add_handle(self, "reach", {at[1], at[2] + reach, at[3]}, Y)
+end
+
 function kinds.cuff(self, step)
 	add_limb_ring(self, step.limb, step.at, nil, "at")
 end

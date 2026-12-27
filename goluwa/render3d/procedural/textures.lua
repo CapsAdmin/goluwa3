@@ -41,7 +41,7 @@ float3 hash3(int3 c) { return float3(pcg4d(uint4(uint3(c), SEED)).xyz >> 8u) * (
 
 float rand(int s, int n) { return pcg_unorm(pcg4d(uint4(uint(s), uint(n), SEED, 40503u)).x); }
 
-int2 wrap(int2 c, int2 period) { return ((c % period) + period) % period; }
+int2 wrap(int2 c, int2 period) { return c - period * int2(floor(float2(c) / float2(period))); }
 
 float2 grad2(int2 c) {
 	float a = hash1(c) * TAU;
@@ -278,6 +278,37 @@ float4 shade(float2 uv, float3 dir) {
 	blend = [[
 float4 shade(float2 uv, float3 dir) {
 	return float4(blend_at(uv), 0.0, 1.0);
+}
+]],
+	-- folds of cloth for a wrinkle map (material/wrinkles.lua), in kinds that have float fold_at(uv, way): how high they
+	-- are from 0 to 1 across one of four ways, in a channel each (along u, between u and v, along v, between v and -u), and
+	-- FOLDS, how many there are in a texture. This is how steep they are that way, where 1 is a sine
+	wrinkle_slope = [[
+float4 shade(float2 uv, float3 dir) {
+	static const float2 WAYS[4] = {float2(1.0, 0.0), float2(0.70710678, 0.70710678), float2(0.0, 1.0), float2(-0.70710678, 0.70710678)};
+	float e = 0.5 / SIZE.x;
+	float4 steep;
+
+	for (int way = 0; way < 4; way++) {
+		steep[way] = (fold_at(uv + WAYS[way] * e, way) - fold_at(uv - WAYS[way] * e, way)) / (2.0 * e * PI * FOLDS);
+	}
+
+	return clamp(steep * 0.25 + 0.5, 0.0, 1.0);
+}
+]],
+	-- how much lower it is there than around it, so flat cloth has none
+	wrinkle_hollow = [[
+float4 shade(float2 uv, float3 dir) {
+	static const float2 WAYS[4] = {float2(1.0, 0.0), float2(0.70710678, 0.70710678), float2(0.0, 1.0), float2(-0.70710678, 0.70710678)};
+	float4 hollow;
+
+	for (int way = 0; way < 4; way++) {
+		float2 r = WAYS[way] * 0.2 / FOLDS;
+		float around = fold_at(uv + r, way) + fold_at(uv - r, way) + fold_at(uv + r * 2.0, way) + fold_at(uv - r * 2.0, way);
+		hollow[way] = around * 0.25 - fold_at(uv, way);
+	}
+
+	return clamp(hollow * 2.0, 0.0, 1.0);
 }
 ]],
 	transmission = [[
@@ -536,6 +567,8 @@ do
 		height = {format = "bc4", kind = "linear"},
 		emissive = {format = "bc7", kind = "srgb"},
 		metallic = {format = "bc5", kind = "linear"},
+		wrinkle_slope = {format = "bc7", kind = "linear"},
+		wrinkle_hollow = {format = "bc7", kind = "linear"},
 	}
 
 	local function write_entry(directory, stem, path, data)

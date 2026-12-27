@@ -27,15 +27,54 @@ body.AddMaterial(
 	}
 )
 
-local function add_cloth(name, kind, config, material)
+-- the meters that a texture of cloth is on a garment (tile)
+local TILE = 0.11
+-- how a cloth folds: size is how many meters its wrinkle map covers, depth how steep they are and the rest goes to the
+-- texture kind
+local WRINKLES = {
+	tweed = {
+		size = 0.7,
+		depth = 1.2,
+		config = {folds = 6, long = 3, few = 0.25, sharp = 0.15, fine = 0.1, bent = 0.35, sag = 0.4},
+	},
+	denim = {
+		size = 0.5,
+		depth = 1.3,
+		config = {folds = 6, long = 3.5, few = 0.35, sharp = 0.5, fine = 0.35, bent = 0.45, sag = 0.5},
+	},
+	knit = {
+		size = 0.9,
+		depth = 1,
+		config = {folds = 6, long = 3, few = 0.1, sharp = 0, fine = 0, bent = 0.3, sag = 0.2},
+	},
+	cotton = {
+		size = 0.65,
+		depth = 1,
+		config = {folds = 6, long = 4, few = 0.4, sharp = 0.35, fine = 0.2, bent = 0.3, sag = 0.4},
+	},
+}
+
+local function add_wrinkles(definition, name)
+	local wrinkles = WRINKLES[name]
+	definition.textures.wrinkle_slope = {"wrinkles", wrinkles.config}
+	definition.textures.wrinkle_hollow = {"wrinkles", wrinkles.config}
+	definition.material.WrinkleTiling = TILE / wrinkles.size
+	definition.material.WrinkleDepth = wrinkles.depth
+	return definition
+end
+
+local function add_cloth(name, kind, config, wrinkles, material)
 	material = material or {}
 	material.MetallicMultiplier = 0
 	body.AddMaterial(
 		name,
-		{
-			textures = {albedo = {kind, config}, normal = {kind, config}, roughness = {kind, config}},
-			material = material,
-		}
+		add_wrinkles(
+			{
+				textures = {albedo = {kind, config}, normal = {kind, config}, roughness = {kind, config}},
+				material = material,
+			},
+			wrinkles
+		)
 	)
 end
 
@@ -47,49 +86,57 @@ add_cloth(
 	"tweed_brown",
 	TWEED[1],
 	TWEED[2],
+	"tweed",
 	{Sheen = WOOL.Sheen, SheenRoughness = WOOL.SheenRoughness}
 )
 -- with seams where the mesh says so
 body.AddMaterial(
 	"tweed_brown_sewn",
-	{
-		textures = {
-			albedo = TWEED,
-			normal = TWEED,
-			roughness = TWEED,
-			albedo2 = {"seam", {}},
-			normal2 = {"seam", {}},
-			blend = {"seam", {}},
+	add_wrinkles(
+		{
+			textures = {
+				albedo = TWEED,
+				normal = TWEED,
+				roughness = TWEED,
+				albedo2 = {"seam", {}},
+				normal2 = {"seam", {}},
+				blend = {"seam", {}},
+			},
+			material = {
+				MetallicMultiplier = 0,
+				Sheen = WOOL.Sheen,
+				SheenRoughness = WOOL.SheenRoughness,
+			},
 		},
-		material = {
-			MetallicMultiplier = 0,
-			Sheen = WOOL.Sheen,
-			SheenRoughness = WOOL.SheenRoughness,
-		},
-	}
+		"tweed"
+	)
 )
 add_cloth(
 	"knit_charcoal",
 	"knit",
 	{color = {0.17, 0.17, 0.175}},
+	"knit",
 	{Sheen = 0.22, SheenRoughness = 0.6}
 )
 add_cloth(
 	"knit_wool",
 	"knit",
 	{color = {0.98, 0.95, 0.89}, ribs = 18, stitches = 30, bump = 0.004},
+	"knit",
 	{Sheen = 0.15, SheenRoughness = 0.6}
 )
 add_cloth(
 	"denim_grey",
 	"denim",
-	{color = {0.3, 0.31, 0.325}, color_dark = {0.07, 0.075, 0.082}}
+	{color = {0.3, 0.31, 0.325}, color_dark = {0.07, 0.075, 0.082}},
+	"denim"
 )
 -- a knit so fine that it looks smooth
 add_cloth(
 	"cotton_white",
 	"knit",
 	{color = {0.66, 0.65, 0.62}, ribs = 100, stitches = 90, bump = 0.0008},
+	"cotton",
 	{Sheen = 0.1, SheenRoughness = 0.6}
 )
 

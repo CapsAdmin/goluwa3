@@ -67,6 +67,21 @@ return {
 				},
 				{kind = "folds", limb = "upper_arm", at = 0.04, amount = 0.0025, reach = 0.06},
 				{
+					kind = "wrinkles",
+					name = "Pushed up",
+					limb = "upper_arm",
+					at = 0.24,
+					reach = 0.13,
+					amount = 0.06,
+				},
+				{
+					kind = "drawn",
+					name = "From the armpit",
+					at = {-0.03, 1.36, 0.17},
+					reach = 0.14,
+					amount = 0.045,
+				},
+				{
 					kind = "limb",
 					name = "Rolled up end",
 					limb = "lower_arm",
@@ -82,6 +97,14 @@ return {
 			},
 			steps = {
 				{kind = "noise", amount = 0.0018, offset = 2, scale = {10, 7, 10}},
+				{
+					kind = "wrinkles",
+					name = "On the hips",
+					limb = "trunk",
+					at = 1.06,
+					reach = 0.13,
+					amount = 0.04,
+				},
 				{kind = "top", y = 1.5895, slope = 0.46},
 				{kind = "hem", y = 0.985},
 			},

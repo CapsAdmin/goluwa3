@@ -61,6 +61,7 @@ local PBR_FACTOR_FIELDS = {
 	{type = "float", name = "NormalMapMultiplier", getter = "GetNormalMapMultiplier"},
 }
 local FEATURE_BLOCK_FIELDS = {}
+local FEATURE_TEXTURE_FIELDS = {}
 
 for _, feature in ipairs(surface_features.list) do
 	for _, param in ipairs(feature.params or {}) do
@@ -76,6 +77,8 @@ for _, feature in ipairs(surface_features.list) do
 		elseif feature.block == "own" then
 			FEATURE_BLOCK_FIELDS[feature] = FEATURE_BLOCK_FIELDS[feature] or {}
 			table.insert(FEATURE_BLOCK_FIELDS[feature], field)
+		elseif field.type == "texture" then
+			table.insert(FEATURE_TEXTURE_FIELDS, field)
 		else
 			assert(
 				field.type == "float",
@@ -154,6 +157,12 @@ local PBR_AUX_FIELDS = {
 		getter = "GetSurfaceProgramTexture7",
 	},
 }
+
+-- a block of its own for each feature would be more uniform buffers than a pipeline may have, which is 15 on some gpus
+for _, field in ipairs(FEATURE_TEXTURE_FIELDS) do
+	table.insert(PBR_AUX_FIELDS, field)
+end
+
 local PROBE_MATERIAL_FIELDS = {
 	{type = "flags", name = "Flags", getter = "GetFillFlags"},
 	{type = "texture", name = "AlbedoTexture", getter = "GetAlbedoTexture"},
@@ -1040,8 +1049,10 @@ do
 	for _, feature in ipairs(surface_features.list) do
 		if feature.block == nil then
 			for _, param in ipairs(feature.params or {}) do
-				FEATURE_GETTERS[#FEATURE_GETTERS + 1] = "Get" .. param.name
-				FEATURE_DEFAULTS[#FEATURE_DEFAULTS + 1] = param.default
+				if param.kind ~= "texture" then
+					FEATURE_GETTERS[#FEATURE_GETTERS + 1] = "Get" .. param.name
+					FEATURE_DEFAULTS[#FEATURE_DEFAULTS + 1] = param.default
+				end
 			end
 		end
 	end
@@ -1099,6 +1110,12 @@ do
 				material:GetMetallicTextureAlphaIsEmissive() or
 				material:GetSurfaceProgram() ~= 0
 			)
+
+			for i = 1, #FEATURE_TEXTURE_FIELDS do
+				if material[FEATURE_TEXTURE_FIELDS[i].getter](material) ~= nil then
+					material.aux_key_is_default = false
+				end
+			end
 		end
 
 		if material.aux_key_is_default then return NO_PBR_AUX_KEY end

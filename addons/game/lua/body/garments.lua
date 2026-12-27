@@ -5,6 +5,7 @@ local lapels = import("lua/body/lapels.lua")
 local shape = import("lua/body/shape.lua")
 local steps = import("lua/body/garment_steps.lua")
 local bodies = import("lua/body/bodies.lua")
+local wrinkles = import("lua/body/wrinkles.lua")
 local heads = import("lua/body/heads.lua")
 local trace_break = import("goluwa/jit/tracebreak.lua")
 local lua_program = import("goluwa/render/lua_program.lua")
@@ -153,6 +154,13 @@ local function compile_shell(piece, worn, body)
 	local arm_cut = arm.cut
 	local armhole = piece.armhole.high and piece.armhole
 	shell.trunk, shell.arm, shell.leg = trunk.shape, arm.shape, leg.shape
+	local pressed = {}
+
+	for _, made in ipairs{trunk, arm, leg, foot, whole} do
+		pressed[#pressed + 1] = made.wrinkle
+	end
+
+	shell.Wrinkles = steps.CombineWrinkles(pressed)
 
 	for _, step in ipairs(piece.trunk) do
 		if step.kind == "profile" then
@@ -390,9 +398,26 @@ local WEAVE = {
 	leg = 0.08,
 }
 
+-- each panel starts somewhere else on the texture, by whole repeats of it. The weave does not show that, but the wrinkles
+-- are not the same on both arms and legs then, as they repeat after another distance
+local PANELS = {}
+
+for i, name in ipairs{"back", "sleeve", "under_sleeve", "leg_front", "leg_back"} do
+	PANELS[name] = {name, i * 2, i * 3}
+	PANELS[name .. "_left"] = {name, i * 2 + 5, i * 3 + 8}
+end
+
+PANELS.front = {"front", 0, 0}
+local LEFT = {
+	sleeve = "sleeve_left",
+	under_sleeve = "under_sleeve_left",
+	leg_front = "leg_front_left",
+	leg_back = "leg_back_left",
+}
+
 -- the cloth is cut in panels, and the weave runs along each: a front and a back, two along a sleeve and a leg. The ribs
 -- of a knitted one go straight up the chest and around the neck
-local function get_weave(weave, shell, body)
+local function get_weave(weave, shell, body, tile)
 	if not weave.kind then return end
 
 	weave = steps.Resolve("weave", weave, WEAVE)
@@ -415,7 +440,7 @@ local function get_weave(weave, shell, body)
 		return middle
 	end
 
-	local function chart(x, y, z)
+	local function get_panel(x, y, z)
 		local side = abs(z)
 
 		if shell.leg then
@@ -452,7 +477,7 @@ local function get_weave(weave, shell, body)
 		return x > (y > 1.46 and not ribs and SHOULDER_X or get_middle(y)) and "front" or "back"
 	end
 
-	local function uv(name, x, y, z)
+	local function lay_out(name, x, y, z)
 		if name == "leg_front" or name == "leg_back" then
 			local s, u, v = along(thigh, shin, thigh_length, x, y, z)
 			return weave.leg * atan2(v, name == "leg_front" and u or -u), -s
@@ -486,6 +511,17 @@ local function get_weave(weave, shell, body)
 
 		-- up there it is flat to the side
 		return u + (z * 1.05 - u) * smoothstep(1.2, 1.46, y), v
+	end
+
+	local function chart(x, y, z)
+		local name = get_panel(x, y, z)
+		return z < 0 and LEFT[name] or name
+	end
+
+	local function uv(name, x, y, z)
+		local panel = PANELS[name]
+		local u, v = lay_out(panel[1], x, y, z)
+		return u + panel[2] * tile, v + panel[3] * tile
 	end
 
 	return chart, uv
@@ -620,7 +656,7 @@ local make = {}
 
 function make.shell(piece, common)
 	local shell = common.shell
-	local chart, uv = get_weave(common.weave, shell, common.body)
+	local chart, uv = get_weave(common.weave, shell, common.body, common.tile)
 	local cell, bounds = piece.cell / common.detail, common.bounds
 
 	if shell.IsSlit then
@@ -641,6 +677,7 @@ function make.shell(piece, common)
 		keep = common.keep,
 		skip = common.skip,
 		seam = shell.Seam,
+		wrinkles = shell.Wrinkles,
 		rim = shell.Cut,
 		uncut = shell.Whole,
 		chart = chart,
@@ -651,21 +688,24 @@ function make.shell(piece, common)
 end
 
 function make.lapels(piece, common)
+	local mesh = lapels{
+		field = common.shell.Solid,
+		tile = common.tile,
+		detail = common.detail,
+		lift = piece.lift,
+		notch = piece.notch,
+		collar_fold = piece.collar_fold,
+		collar_edge = piece.collar_edge,
+		lapel_fold = piece.lapel_fold,
+		lapel_edge = piece.lapel_edge,
+	}
+	-- they are stiffened and lie flat
+	wrinkles.Apply(mesh)
 	return {
 		material = common.material,
 		smoothing = piece.smoothing,
 		follow = common.follow,
-		mesh = lapels{
-			field = common.shell.Solid,
-			tile = common.tile,
-			detail = common.detail,
-			lift = piece.lift,
-			notch = piece.notch,
-			collar_fold = piece.collar_fold,
-			collar_edge = piece.collar_edge,
-			lapel_fold = piece.lapel_fold,
-			lapel_edge = piece.lapel_edge,
-		},
+		mesh = mesh,
 	}
 end
 
@@ -673,7 +713,7 @@ end
 function make.patch(piece, common)
 	local solid, thickness, tilt = common.shell.Solid, piece.thickness, piece.tilt
 	local cy, height, half = piece.at[1], piece.size[1] / 2, piece.size[2] / 2
-	local chart, uv = get_weave(common.weave, common.shell, common.body)
+	local chart, uv = get_weave(common.weave, common.shell, common.body, common.tile)
 	local right = piece.at[2]
 	local left = piece.mirror == true and -right or nil
 	local bounds = {}
@@ -791,14 +831,25 @@ local function get_outer(layers, from, boxes)
 	return outer, table.concat(keys, "\n")
 end
 
+-- without wrinkles, which do not change where the cloth is
+local function get_solid_steps(list)
+	local out = {}
+
+	for _, step in ipairs(list) do
+		if steps.Kinds[step.kind].stage ~= "wrinkle" then out[#out + 1] = step end
+	end
+
+	return out
+end
+
 -- what the solid of a shell is made of, with what it lies on
 local function get_shell_key(piece, below)
 	local own = table.serialize_sorted{
-		piece.trunk,
-		piece.arm,
-		piece.leg,
-		piece.foot,
-		piece.steps,
+		get_solid_steps(piece.trunk),
+		get_solid_steps(piece.arm),
+		get_solid_steps(piece.leg),
+		get_solid_steps(piece.foot),
+		get_solid_steps(piece.steps),
 		piece.outline,
 		piece.armhole,
 		piece.crotch,

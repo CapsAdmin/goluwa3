@@ -140,7 +140,7 @@ local function make(self, job)
 		if not entry.mesh:IsEmpty() then
 			local smoothing = math.ceil(entry.smoothing * job.level)
 			local bound = skin.Bind(entry.mesh, smoothing, entry.follow, self.extra, self.body)
-			made.mesh = entry.mesh:Build{static = true, name = self.name}
+			made.mesh = entry.mesh:Build{static = true, name = self.name, tangents_by_area = true}
 			made.mesh.Skin = bound
 
 			if piece.stiff then

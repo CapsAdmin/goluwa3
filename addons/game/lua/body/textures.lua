@@ -117,6 +117,61 @@ Surface surface_at(float2 uv) {
 ]],
 	}
 )
+-- folds of cloth, see material/wrinkles.lua. long is how many times longer than wide they are, sharp how narrow their
+-- crests are, few how much flat cloth there is between them, fine how much there is of smaller ones, bent how far they
+-- wander, and sag how much they lean over to one side
+textures.AddKind(
+	"wrinkles",
+	{
+		wrap = true,
+		width = 1024,
+		height = 1024,
+		defaults = {
+			roughness = 1.0,
+			bump = 0.0,
+			folds = 8.0,
+			long = 4.0,
+			sharp = 0.5,
+			few = 0.3,
+			fine = 0.25,
+			bent = 0.5,
+			sag = 0.3,
+		},
+		glsl = [[
+Surface surface_at(float2 uv) {
+	return surface(float3(1.0), 1.0, 0.5, ROUGHNESS, 0.0);
+}
+
+// from 0 to 1. along is across the folds and down them, in turns of the texture
+float folds_of(float2 along, float2 uv, float count, float few, int salt) {
+	int across = max(int(round(count * 2.0)), 1);
+	int down = max(int(round(count * 2.0 / LONG)), 1);
+	float wander = gnoise(uv * 3.0 + float(salt) * 3.71, int2(3)) * 1.1 + gnoise(uv * 7.0 + float(salt) * 5.13, int2(7)) * 0.5;
+	float2 p = float2(along.x * float(across) + wander * BENT * 2.0, along.y * float(down) + float(salt) * 0.37);
+	float n = gnoise(p, int2(across, down)) * 1.45;
+	n = gnoise(float2(p.x + n * SAG, p.y), int2(across, down)) * 1.45;
+	float up = saturate(n * 0.5 + 0.5);
+	// what is low is flat, and the crest comes to an edge the more it is sharp
+	float ridge = smoothstep(few * 0.75, 1.0, up);
+	return lerp(ridge, 1.0 - sqrt((1.0 - ridge) * (1.0 - ridge) + 0.01), SHARP);
+}
+
+float fold_at(float2 uv, int way) {
+	float2 along = float2(uv.x, uv.y);
+	float share = (way & 1) != 0 ? 0.70710678 : 1.0;
+
+	if (way == 1) along = float2(uv.x + uv.y, uv.y - uv.x);
+	if (way == 2) along = float2(uv.y, -uv.x);
+	if (way == 3) along = float2(uv.y - uv.x, -uv.x - uv.y);
+
+	float large = folds_of(along, uv, FOLDS * share, FEW, way);
+	float small = folds_of(along, uv, FOLDS * share * 2.3, 0.3, way + 11);
+	// the small ones are between the large ones
+	return large * (1.0 - FINE * 0.4) + small * FINE * 0.4 * (1.0 - large);
+}
+]],
+	}
+)
 -- an eye from the front, over all of the ball
 textures.AddKind(
 	"eye",

@@ -1,6 +1,6 @@
 -- what the numbers of garments are called and mean, for the editor. The data is in meters, shown are centimeters.
 -- A field is {key, label, help} and
--- unit: "cm" if not given, "plain" for a number without one, or "bool", "text", "material", "limb", "part", "weave", "body", "wearer", "head"
+-- unit: "cm" if not given, "plain" for a number without one, or "bool", "text", "material", "limb", "around", "part", "weave", "body", "wearer", "head"
 -- parts: a list of numbers as one row for each with these labels, names: as one row with several boxes
 -- columns: a list of such lists, as a table. min: the smallest it can be, in what is shown
 local fields = {}
@@ -22,6 +22,12 @@ local BLEND = field(
 local LIMB = field("limb", "Limb", "which part of an arm or a leg it is on", {unit = "limb"})
 local AT = field("at", "How far down", "from the start of the limb")
 local AMOUNT = field("amount", "Strength", "how far the cloth moves")
+local PRESSED = field(
+	"amount",
+	"Strength",
+	"how much longer the cloth is than what it covers, 0.1 is a tenth. More makes deeper folds",
+	{unit = "plain", min = 0, max = 1}
+)
 local CELL = field(
 	"cell",
 	"Mesh size",
@@ -573,6 +579,53 @@ fields.Steps = {
 			field("sides", "At the sides", "", {unit = "bool"}),
 		},
 	},
+	wrinkles = {
+		name = "Wrinkles",
+		icon = "wave",
+		help = "Fine folds around a limb or the trunk, drawn by the material. The shape does not change.",
+		lists = {trunk = true, arm = true, leg = true, steps = true},
+		new = {
+			trunk = {limb = "trunk", at = 1.08, reach = 0.12},
+			arm = {limb = "upper_arm", at = 0.27},
+			leg = {limb = "shin"},
+			steps = {limb = "shin"},
+		},
+		fields = {
+			field(
+				"limb",
+				"Around",
+				"which part of an arm or a leg they are on, or the trunk",
+				{unit = "around"}
+			),
+			field("at", "Where", "how far down the limb, or how high up the trunk"),
+			field("reach", "Reach", "how far up and down from there", {min = 0.5}),
+			PRESSED,
+			field(
+				"turn",
+				"Direction",
+				"in degrees. 0 goes around, 90 along, in between it winds",
+				{unit = "plain", min = -90, max = 90}
+			),
+			field(
+				"ahead",
+				"More in front",
+				"1 is only in front, -1 only behind",
+				{unit = "plain", min = -1, max = 1}
+			),
+		},
+	},
+	drawn = {
+		name = "Wrinkles to a place",
+		icon = "wave",
+		help = "Fine folds that run towards something that holds the cloth: a button, the crotch, an armpit. The shape does not change.",
+		lists = {trunk = true, arm = true, leg = true, steps = true},
+		new = {at = {0.08, 1.2, 0}},
+		fields = {
+			field("at", "Place", "forward, height and side", SPOT),
+			field("reach", "Reach", "", {min = 0.5}),
+			PRESSED,
+		},
+	},
 	pull = {
 		name = "Pull of a button",
 		icon = "wave",
@@ -759,6 +812,7 @@ fields.Steps = {
 	},
 }
 fields.Limbs = {"upper_arm", "lower_arm", "thigh", "shin"}
+fields.Around = {"trunk", "upper_arm", "lower_arm", "thigh", "shin"}
 fields.Parts = {"trunk", "neck", "arm", "leg"}
 fields.Weaves = {"panels", "ribs"}
 return fields

@@ -18,6 +18,7 @@ surface_features.default_list = {
 	import("goluwa/render3d/material/features/derived_roughness.lua"),
 	import("goluwa/render3d/material/features/micro_detail.lua"),
 	import("goluwa/render3d/material/features/skin_detail.lua"),
+	import("goluwa/render3d/material/features/wrinkles.lua"),
 	import("goluwa/render3d/material/features/displacement.lua"),
 	import("goluwa/render3d/material/features/refraction.lua"),
 	import("goluwa/render3d/material/features/weather_response.lua"),

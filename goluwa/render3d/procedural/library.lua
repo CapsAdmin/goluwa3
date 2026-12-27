@@ -20,6 +20,8 @@ local TEXTURE_KEYS = {
 	normal2 = "Normal2Texture",
 	blend = "BlendTexture",
 	height = "HeightTexture",
+	wrinkle_slope = "WrinkleSlopeTexture",
+	wrinkle_hollow = "WrinkleHollowTexture",
 }
 local MODEL_CACHE = "storage/cache/procedural_models/"
 local BASE_SOURCES = {

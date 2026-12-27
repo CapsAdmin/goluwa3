@@ -3,6 +3,7 @@ local iso = import("goluwa/render3d/model/iso_surface.lua")
 local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local body_skeleton = import("lua/body/skeleton.lua")
 local skin = import("lua/body/skin.lua")
+local wrinkles = import("lua/body/wrinkles.lua")
 local lua_compute = import("goluwa/render/lua_compute.lua")
 -- meshes the pieces of what a body wears, and binds them to the bones
 local body_mesh = {}
@@ -16,8 +17,8 @@ end
 
 -- options: material, cell (how fine it is), field (the distance), bounds (boxes), smoothing (of the weights), tile (meters of
 -- a texture), chart and uv (how the texture lies, see iso_surface), follow (see skin.Bind), seam (how far a place is from a
--- line the corners should lie on), keep and skip (what can be seen, a piece can end up empty), rim and uncut (see
--- iso_surface)
+-- line the corners should lie on), wrinkles (what presses the cloth together, see wrinkles.lua), keep and skip (what can
+-- be seen, a piece can end up empty), rim and uncut (see iso_surface)
 function body_mesh.Piece(options)
 	local mesh = MeshBuilder.New()
 	-- without a gpu it is worked out here, which takes longer
@@ -47,6 +48,7 @@ function body_mesh.Piece(options)
 		)
 	end
 
+	wrinkles.Apply(mesh, options.wrinkles)
 	return {
 		mesh = mesh,
 		material = options.material,
@@ -122,6 +124,7 @@ function body_mesh.Finish(get_pieces, get_material, name, body, extra)
 				name = name,
 				lod_level = level - 1,
 				lod_distance = info.distance,
+				tangents_by_area = true,
 			}
 			polygon.Skin = entry.skin
 			parts[#parts + 1] = {mesh = polygon, material = get_material(entry.material), stiff = entry.stiff}

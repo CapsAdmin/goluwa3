@@ -1302,7 +1302,7 @@ function MeshBuilder:Build(options)
 		end
 	end
 
-	vertex_math.BuildTangents(vertices, vertex_count, indices, index_count)
+	vertex_math.BuildTangents(vertices, vertex_count, indices, index_count, options.tangents_by_area)
 
 	if not options.static and self.chain_vertices < vertex_count then
 		vegetation_pivots.ComputeArray(vertices, vertex_count, indices, index_count, true)

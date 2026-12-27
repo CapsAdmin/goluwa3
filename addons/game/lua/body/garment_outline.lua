@@ -326,6 +326,7 @@ local function add_field(self, out, prefix, info, data, defaults)
 
 	if
 		unit == "limb" or
+		unit == "around" or
 		unit == "part" or
 		unit == "weave" or
 		unit == "body" or
@@ -334,6 +335,8 @@ local function add_field(self, out, prefix, info, data, defaults)
 	then
 		local options = unit == "limb" and
 			fields.Limbs or
+			unit == "around" and
+			fields.Around or
 			unit == "part" and
 			fields.Parts or
 			unit == "head" and

@@ -14,6 +14,8 @@ steps.Kinds = kinds
 -- "shape": (d, x, y, side, z) returns the distance with the step added. What lies on the cloth lies on this
 -- "detail": the same, but what lies on the cloth does not notice
 -- "cut": (x, y, side, z) returns how far a place is past the edge that it cuts, less than 0 where there is cloth
+-- "wrinkle": (x, y, side, nx, ny, nz, add) calls add for how much the cloth is pressed together, see wrinkles.lua. The
+-- shape does not change
 -- a step with off = true is left out, a name is what it is called in the editor, and a note says something to whoever edits it
 -- context has Body (bodies.lua), Worn (the parts of what is under the garment) and Outline (of the piece)
 local function add(kind, stage, defaults, build)
@@ -458,6 +460,86 @@ add(
 	end
 )
 
+-- wrinkles
+-- how far around a limb its own cloth is at most, and from where on it is less and less of that
+local WIDE, NARROW = 0.17, 0.11
+
+-- in rings around a limb, or the trunk, where at is a height. turn is how many degrees they are turned from that, 90 runs
+-- along it. ahead is how much more there are of them in front than behind, from -1 to 1
+add(
+	"wrinkles",
+	"wrinkle",
+	{limb = false, at = 0, reach = 0.1, amount = 0.08, turn = 0, ahead = 0},
+	function(step, context)
+		local at, reach, amount, ahead = step.at, step.reach, step.amount, step.ahead
+		local along, around = math.cos(math.rad(step.turn)), math.sin(math.rad(step.turn))
+		local axes, dx, dy, dz = nil, 0, 1, 0
+
+		if step.limb ~= "trunk" then
+			axes = get_limb(context, step.limb)[1]
+			local x, y, z = axes.World(0, 0, 0)
+			dx, dy, dz = axes.World(1, 0, 0)
+			dx, dy, dz = dx - x, dy - y, dz - z
+			axes = axes.Local
+		end
+
+		return function(x, y, side, nx, ny, nz, add)
+			local s, near = y, 1
+
+			if axes then
+				local u, v
+				s, u, v = axes(x, y, side)
+				near = 1 - smoothstep(NARROW, WIDE, sqrt(u * u + v * v))
+			end
+
+			local t = 1 - ((s - at) / reach) ^ 2
+
+			if t <= 0 or near <= 0 then return end
+
+			near = near * t * t * (1 - abs(ahead) * (1 - smoothstep(-0.7, 0.7, ahead > 0 and nx or -nx)))
+			-- down the limb on the cloth
+			local lean = dx * nx + dy * ny + dz * nz
+			local ax, ay, az = dx - nx * lean, dy - ny * lean, dz - nz * lean
+			local length = sqrt(ax * ax + ay * ay + az * az)
+
+			if length < 0.05 then return end
+
+			ax, ay, az = ax / length, ay / length, az / length
+			add(
+				amount * near,
+				ax * along + (ny * az - nz * ay) * around,
+				ay * along + (nz * ax - nx * az) * around,
+				az * along + (nx * ay - ny * ax) * around
+			)
+		end
+	end
+)
+
+-- towards a place that holds the cloth, as a button, the crotch or an armpit
+add(
+	"drawn",
+	"wrinkle",
+	{at = false, reach = 0.12, amount = 0.08},
+	function(step)
+		local at, reach, amount = step.at, step.reach, step.amount
+		return function(x, y, side, nx, ny, nz, add)
+			x, y, side = x - at[1], y - at[2], side - at[3]
+			local r = sqrt(x * x + y * y + side * side) / reach
+
+			if r >= 1 then return end
+
+			-- around the place on the cloth
+			local ax, ay, az = ny * side - nz * y, nz * x - nx * side, nx * y - ny * x
+			local length = sqrt(ax * ax + ay * ay + az * az)
+
+			if length < 1e-4 then return end
+
+			local near = 1 - r * r
+			add(amount * near * near, ax / length, ay / length, az / length)
+		end
+	end
+)
+
 -- one function that runs several in a row, nil for none. It is written out instead of a loop over them: the compiler
 -- gives up on a short loop inside of a long one, and on all that is called from there. line is what is done with each,
 -- where f is the function, first what comes before and last what comes after
@@ -504,9 +586,15 @@ function steps.Resolve(name, data, defaults)
 	return out
 end
 
--- a list of steps as {shape, detail, cut}, each a function or nil
+-- several of what a step for wrinkles does as one
+function steps.CombineWrinkles(functions)
+	local arguments = "x, y, side, nx, ny, nz, add"
+	return steps.Unroll(functions, arguments, "", "f(" .. arguments .. ")", "")
+end
+
+-- a list of steps as {shape, detail, cut, wrinkle}, each a function or nil
 function steps.Compile(list, context)
-	local by_stage = {shape = {}, detail = {}, cut = {}}
+	local by_stage = {shape = {}, detail = {}, cut = {}, wrinkle = {}}
 
 	for _, step in ipairs(list or {}) do
 		local info = kinds[step.kind] or error("unknown step " .. tostring(step.kind), 0)
@@ -530,6 +618,7 @@ function steps.Compile(list, context)
 			"d = max(d, f(x, y, side, z))",
 			"return d"
 		),
+		wrinkle = steps.CombineWrinkles(by_stage.wrinkle),
 	}
 end
 

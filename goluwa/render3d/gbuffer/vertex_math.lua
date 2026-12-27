@@ -31,7 +31,10 @@ do
 	end
 end
 
-function vertex_math.BuildTangents(vertices, vertex_count, indices, index_count)
+-- by_area: a triangle counts as much as it covers of the texture. Without it one that covers almost nothing counts the
+-- most, and may turn the texture around at the corners it shares with others, like the lip of a hem does
+function vertex_math.BuildTangents(vertices, vertex_count, indices, index_count, by_area)
+	local areas = by_area and double_array_t(vertex_count)
 	local tan1 = double_array_t(vertex_count * 3)
 	local tan2 = double_array_t(vertex_count * 3)
 	local touched = uint8_array_t(vertex_count)
@@ -47,7 +50,7 @@ function vertex_math.BuildTangents(vertices, vertex_count, indices, index_count)
 		local denom = s1 * t2 - s2 * t1
 
 		if abs(denom) > TANGENT_EPSILON then
-			local r = 1 / denom
+			local r = by_area and (denom < 0 and -1 or 1) or 1 / denom
 			local sx, sy, sz = (t2 * x1 - t1 * x2) * r, (t2 * y1 - t1 * y2) * r, (t2 * z1 - t1 * z2) * r
 			local tx, ty, tz = (s1 * x2 - s2 * x1) * r, (s1 * y2 - s2 * y1) * r, (s1 * z2 - s2 * z1) * r
 
@@ -57,6 +60,8 @@ function vertex_math.BuildTangents(vertices, vertex_count, indices, index_count)
 				tan1[o], tan1[o + 1], tan1[o + 2] = tan1[o] + sx, tan1[o + 1] + sy, tan1[o + 2] + sz
 				tan2[o], tan2[o + 1], tan2[o + 2] = tan2[o] + tx, tan2[o + 1] + ty, tan2[o + 2] + tz
 				touched[index] = 1
+
+				if by_area then areas[index] = areas[index] + abs(denom) end
 			end
 		end
 	end
@@ -79,6 +84,12 @@ function vertex_math.BuildTangents(vertices, vertex_count, indices, index_count)
 		if has_tangent then
 			tx, ty, tz = tan1[o], tan1[o + 1], tan1[o + 2]
 			bx, by, bz = tan2[o], tan2[o + 1], tan2[o + 2]
+
+			if by_area then
+				local r = 1 / areas[i]
+				tx, ty, tz, bx, by, bz = tx * r, ty * r, tz * r, bx * r, by * r, bz * r
+			end
+
 			local dot = nx * tx + ny * ty + nz * tz
 			tx, ty, tz = tx - nx * dot, ty - ny * dot, tz - nz * dot
 		end
