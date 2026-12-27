@@ -33,6 +33,37 @@ function wrinkles.GetGLSL()
 			s.albedo *= 1.0 - hollow * 0.7;
 			s.specular *= 1.0 - hollow;
 		}
+
+		// the cloth on both sides of a seam is a little round and goes down into it. blend is 1 at the seam
+		void apply_seams(inout Surface s, float2 uv, float blend) {
+			if (factor_model.SeamDepth <= 0.0 || aux_model.WrinkleHollowTexture == -1) return;
+
+			// all of these before it is only done for some of the pixels
+			float3 across = ddx(s.world_pos), down = ddy(s.world_pos);
+			float2 rise = float2(ddx(blend), ddy(blend));
+			float2 at = uv * 1.7, dx = ddx(at), dy = ddy(at);
+			float width = factor_model.SeamWidth;
+			float away = 1.0 - blend;
+			float pixel = abs(rise.x) + abs(rise.y);
+			// which way the blend rises over the surface, as in "surface gradient based bump mapping" by Mikkelsen
+			float3 to_seam = cross(down, s.geometric_N) * rise.x + cross(s.geometric_N, across) * rise.y;
+			to_seam *= sign(dot(across, cross(down, s.geometric_N)));
+			float length_squared = dot(to_seam, to_seam);
+
+			if (away > width * 6.0 || length_squared <= 0.0) return;
+
+			to_seam /= sqrt(length_squared);
+			// the thread holds it more in some places
+			float held = 0.75 + 0.5 * dot(TEXTURE(aux_model.WrinkleHollowTexture).SampleGrad(at, dx, dy), float4(0.25));
+			// far away it is less than a pixel
+			float seen = saturate(width * 2.0 / max(pixel, 1e-6));
+			// at the line itself both sides meet
+			float slope = exp(-away / width) * saturate(away / max(pixel, 1e-6) + 0.25);
+			s.N = normalize(s.N + to_seam * slope * held * seen * factor_model.SeamDepth);
+			float hollow = exp(-away / (width * 0.45)) * held * seen * factor_model.SeamShade;
+			s.albedo *= 1.0 - saturate(hollow);
+			s.specular *= 1.0 - saturate(hollow);
+		}
 		#endif
 	]]
 end

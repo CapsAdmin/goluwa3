@@ -13,5 +13,10 @@ return {
 		{name = "WrinkleBend", default = 1.0, requires = "WrinkleSlopeTexture"},
 		-- how dark it is between them
 		{name = "WrinkleShade", default = 1.0, requires = "WrinkleSlopeTexture"},
+		-- where it is sewn, which is where the texture blend of its vertices is 1 and falls to 0 further away: how steep the
+		-- cloth goes down to there, how much of the blend that takes, and how dark it is in there
+		{name = "SeamDepth", default = 0.0, requires = "WrinkleSlopeTexture"},
+		{name = "SeamWidth", default = 0.1, requires = "WrinkleSlopeTexture"},
+		{name = "SeamShade", default = 0.3, requires = "WrinkleSlopeTexture"},
 	},
 }

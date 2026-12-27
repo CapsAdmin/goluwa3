@@ -906,6 +906,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 			#endif
 			#if SURFACE_PARAMS_WRINKLES
 			apply_wrinkles(surface, displacement.uv, tbn, in_vertex_color);
+			apply_seams(surface, displacement.uv, in_texture_blend);
 			#endif
 			#if SURFACE_PARAMS_GRIME
 			float grime_ground = in_instance_weathering.y;
