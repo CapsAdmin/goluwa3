@@ -45,6 +45,24 @@ local CARD_SOURCES = {
 	"goluwa/render/cutout_pixels.lua",
 	"goluwa/render/texture_compress.lua",
 }
+-- deletes all but the newest models of a generator
+local function prune(directory, keep)
+	local files = {}
+
+	for _, name in ipairs(fs.get_files(directory) or {}) do
+		local attributes = fs.get_attributes(directory .. name)
+		files[#files + 1] = {path = directory .. name, time = attributes and attributes.last_modified or 0}
+	end
+
+	table.sort(files, function(a, b)
+		return a.time > b.time
+	end)
+
+	for i = keep + 1, #files do
+		fs.remove_file(files[i].path)
+	end
+end
+
 local PART_KEYS = {mesh = true, material = true, planar_card = true}
 local libraries = {}
 local building = {}
@@ -129,6 +147,7 @@ function library.New(namespace)
 	}
 	libraries[namespace] = self
 
+	-- keep of a generator is how many of its models stay in the cache, all without it
 	function self.AddGenerator(name, generator)
 		assert(
 			generator.category and generator.defaults and generator.build,
@@ -414,6 +433,10 @@ function library.New(namespace)
 		end
 	end
 
+	local function get_cache_path(name, key)
+		return MODEL_CACHE .. namespace .. "/" .. name .. "/" .. crypto.SHA1Hex(key) .. model_file.Extension
+	end
+
 	function self.Build(name, config)
 		local resolved, generator = self.Resolve(name, config)
 		local is_missing = get_missing_assets(name)[1] ~= nil
@@ -429,7 +452,7 @@ function library.New(namespace)
 
 		if parts then return parts end
 
-		local path = MODEL_CACHE .. namespace .. "/" .. name .. "/" .. crypto.SHA1Hex(key) .. model_file.Extension
+		local path = get_cache_path(name, key)
 		local data = fs.read_file(path)
 		local extra
 
@@ -458,11 +481,29 @@ function library.New(namespace)
 
 			if not is_written then
 				logf("[procedural] %s is not cached and will be made again: %s\n", id, reason)
+			elseif generator.keep then
+				prune(path:match("^(.*/)"), generator.keep)
 			end
 		end
 
 		self.cache[memory_key] = parts
 		return parts
+	end
+
+	-- whether a model is there already, so that Build does not have to make it
+	function self.IsCached(name, config)
+		local resolved, generator = self.Resolve(name, config)
+
+		if get_missing_assets(name)[1] then return self.IsCached(generator.fallback) end
+
+		local key = table.serialize_sorted(resolved)
+
+		if self.cache[name .. "\n" .. key] then return true end
+
+		local data = fs.read_file(get_cache_path(name, key))
+		return data ~= nil and
+			model_file.IsCompatible(data) and
+			is_current(model_file.Read(data).extra, key)
 	end
 
 	-- to call when the data of a generator was changed: its models are made again the next time they are loaded
