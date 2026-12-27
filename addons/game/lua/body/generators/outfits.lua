@@ -7,16 +7,16 @@ local heads = import("lua/body/heads.lua")
 local makehuman = import("lua/body/makehuman.lua")
 local body_skeleton = import("lua/body/skeleton.lua")
 
-
 -- the meshes of the data of an outfit
 local function build(data)
 	local outfit = dressing.Resolve(data)
-	local parts, extra = dressing.Build(outfit.build, outfit, {})
+	local parts, extra, cloth = dressing.Build(outfit.build, outfit, {})
 
 	for i, part in ipairs(parts) do
 		parts[i] = {mesh = part.mesh, material = body.GetMaterial(part.material)}
 	end
 
+	parts.cloth = cloth
 	parts.skeleton = body_skeleton.New(outfit.build.body, extra)
 	return parts
 end

@@ -1371,6 +1371,7 @@ local function copy_mesh(polygon, vertices, skin)
 	out:SetName(polygon:GetName())
 	out:SetLODLevel(polygon:GetLODLevel())
 	out:SetLODDistance(polygon:GetLODDistance())
+	out:SetLODKeep(polygon:GetLODKeep())
 	out.Skin = skin
 	return out
 end
@@ -1549,6 +1550,31 @@ function fitting.GetShift(under, build, x, y, z)
 	end
 
 	return dx / total, dy / total, dz / total
+end
+
+-- what hangs (scarf.lua) goes along with the place it hangs from. cloth is what the piece has. Returns the mesh and the
+-- pins where they are then, in the size of the model
+function fitting.MoveCloth(under, build, polygon, cloth)
+	local packed = polygon.packed
+	local vertices = vertex_layout.ArrayType(packed.vertex_count)
+	ffi.copy(vertices, packed.vertices, packed.vertex_count * vertex_layout.Stride)
+	local pins = {}
+
+	for _, tail in ipairs(cloth) do
+		local dx, dy, dz = fitting.GetShift(under, build, unpack(tail.root))
+
+		for i = tail.first, tail.first + tail.count - 1 do
+			local p = vertices[i].position
+			p[0], p[1], p[2] = p[0] + dx * shape.Scale, p[1] + dy * shape.Scale, p[2] + dz * shape.Scale
+		end
+
+		for _, i in ipairs(tail.pins) do
+			local p = vertices[i].position
+			pins[#pins + 1] = {p[0], p[1], p[2], bones = tail.bones}
+		end
+	end
+
+	return copy_mesh(polygon, vertices), pins
 end
 
 return fitting

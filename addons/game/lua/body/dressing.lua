@@ -5,6 +5,7 @@ local fitting = import("lua/body/fitting.lua")
 local heads = import("lua/body/heads.lua")
 local wardrobe = import("lua/body/wardrobe.lua")
 local levels = import("lua/body/levels.lua")
+local colliders = import("lua/body/colliders.lua")
 local makehuman = import("lua/body/makehuman.lua")
 -- a build of a body with an outfit (lua/body/outfits). What takes long is only done once for an outfit, after that any build
 -- gets the same meshes with their vertices somewhere else
@@ -15,6 +16,8 @@ local REMEMBERED = 4
 local SINK = 0.01
 local ORDER = {"suit", "skin", "eyes"}
 local MATERIALS = {suit = "suit", skin = "skin", eyes = "eye"}
+-- what hangs from it, see mesh_cloth.DEFAULTS: heavier in the air than a flag, and softer
+local CLOTH = {pressure = 2.2, damping = 3, bend = 1e-2}
 local outfits, order = {}, {}
 local META = {}
 META.__index = META
@@ -183,7 +186,12 @@ local function make(name, outfit, options, wait)
 		made.clothes[i] = {
 			material = part.material,
 			mesh = part.mesh,
-			attached = not part.stiff and fitting.Attach(body.Places, part.mesh) or nil,
+			cloth = part.cloth,
+			on_top = part.on_top,
+			attached = not part.stiff and
+				not part.cloth and
+				fitting.Attach(body.Places, part.mesh) or
+				nil,
 		}
 
 		if wait then wait() end
@@ -226,7 +234,7 @@ end
 -- build is which body it is and its muscle, weight and so on, see makehuman.GetShape. outfit comes from Resolve, and may be
 -- made on the other body, or is nil for a body in its suit. options: is_suit(x, y, z) is above 0 where the suit is, has_head for one with a head whatever the outfit says,
 -- finest leaves out the meshes for further away. Returns {mesh, material} for each, with the name of the material and an
--- id, and the bones it needs on top of those of the body
+-- id, the bones it needs on top of those of the body, and what of it is simulated (mesh_cloth.lua), if anything is
 function dressing.Build(build, outfit, options)
 	local body = outfit and outfit.body or build.body
 	local made = get_made(body, outfit, options)
@@ -252,17 +260,44 @@ function dressing.Build(build, outfit, options)
 		end
 	end
 
+	local sheets, pins, on_top = {}, {}, {}
+
 	for i, piece in ipairs(made.clothes) do
-		if not options.finest or piece.mesh:GetLODLevel() == 0 then
+		if piece.cloth then
+			local mesh, own = fitting.MoveCloth(wearer.body.Places, wearer.shape, piece.mesh, piece.cloth)
+			parts[#parts + 1] = {id = "clothes/" .. i, mesh = mesh, material = piece.material}
+			sheets[#sheets + 1] = #parts
+			table.add(pins, own)
+		elseif not options.finest or piece.mesh:GetLODLevel() == 0 then
 			parts[#parts + 1] = {
 				id = "clothes/" .. i,
 				mesh = piece.attached and wearer:Move(piece.attached) or wearer:MoveStiff(piece.mesh),
 				material = piece.material,
 			}
+			on_top[#parts] = piece.on_top
 		end
 	end
 
-	return parts, made.extra
+	if not sheets[1] then return parts, made.extra end
+
+	local solid = {}
+
+	for i, part in ipairs(parts) do
+		if part.mesh.Skin and part.mesh:GetLODLevel() == 0 and not on_top[i] then
+			solid[#solid + 1] = part.mesh
+		end
+	end
+
+	return parts,
+	made.extra,
+	{
+		sheets = sheets,
+		pins = pins,
+		capsules = colliders.Get(solid, build.body, made.extra),
+		pressure = CLOTH.pressure,
+		damping = CLOTH.damping,
+		bend = CLOTH.bend,
+	}
 end
 
 return dressing

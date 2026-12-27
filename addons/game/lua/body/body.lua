@@ -201,6 +201,19 @@ add_cloth(
 	"cotton",
 	{Sheen = 0.1, SheenRoughness = 0.6}
 )
+-- one layer, seen from both sides, with light coming through it
+add_cloth(
+	"scarf_red",
+	"knit",
+	{color = {0.42, 0.035, 0.03}, ribs = 60, stitches = 60, bump = 0.0015},
+	"cotton",
+	{
+		Sheen = 0.25,
+		SheenRoughness = 0.5,
+		DoubleSided = true,
+		DiffuseTransmission = 0.25,
+	}
+)
 -- hands, forearms, neck and ankles, made by models/body/source/skins.py in goluwa-assets. The rest of the skin is plain
 local SKIN_TEXTURES = {
 	male = "textures/body/skin_male.dds",

@@ -8,6 +8,7 @@ local bodies = import("lua/body/bodies.lua")
 local wrinkles = import("lua/body/wrinkles.lua")
 local heads = import("lua/body/heads.lua")
 local strips = import("lua/body/strips.lua")
+local scarf = import("lua/body/scarf.lua")
 local trace_break = import("goluwa/jit/tracebreak.lua")
 local lua_program = import("goluwa/render/lua_program.lua")
 -- makes what a body wears out of data. An outfit lists garments from the inside out, a garment is a list of pieces and a
@@ -195,6 +196,23 @@ local PIECES = {
 		width = 0.022,
 		thickness = 0.0009,
 		places = false,
+	},
+	-- around the neck, over all that is worn under it. Its ends hang down and are simulated, see scarf.lua
+	scarf = {
+		name = false,
+		material = {},
+		smoothing = 6,
+		-- how many times it goes around, and how thick it is there
+		turns = 2,
+		thickness = 0.03,
+		-- how far off the neck it is, and how much more in front
+		room = 0.004,
+		slack = 0.02,
+		-- the depth of its folds, as a share of the thickness
+		folds = 0.2,
+		cell = 0.024,
+		-- {degrees around the neck, length, width}, 0 is in front and more is to the right
+		tails = {},
 	},
 }
 garments.Pieces = PIECES
@@ -1492,6 +1510,58 @@ function make.buttons(piece, common)
 	}
 end
 
+-- what is in scarf.lua does not lie on one cloth but on all that is worn under it, which Plan gives it as shell
+for kind, build in pairs(scarf) do
+	make[kind] = function(piece, common)
+		local mesh, cloth = build(piece, common.shell, common.tile, common.detail)
+		return {
+			give = wrinkles.Flatten(mesh),
+			material = common.material,
+			smoothing = piece.smoothing,
+			follow = common.follow,
+			mesh = mesh,
+			-- what hangs does not lie on it
+			on_top = true,
+			cloth = cloth,
+		}
+	end
+end
+
+local EVERYWHERE = {{{-10, -10, -10}, {10, 10, 10}}}
+
+-- the surface of what is worn so far, with the parts of a shell that pieces on it need
+local function get_worn(worn, below, body)
+	local trunk, arm, leg, neck = worn.trunk, worn.arm, worn.leg, worn.neck
+	local keys = {}
+
+	for i, shell in ipairs(below) do
+		keys[i] = shell.key
+	end
+
+	local function solid(x, y, z)
+		local side = abs(z)
+		return min(trunk(x, y, side), arm(x, y, side), leg(x, y, side), neck(x, y, side))
+	end
+
+	return {
+		Solid = solid,
+		Surface = function(y, z, behind)
+			local facing = behind and -1 or 1
+			local x = 0.26 * facing
+
+			for _ = 1, 40 do
+				x = x - solid(x, y, z) * 0.7 * facing
+			end
+
+			return x
+		end,
+		Body = body,
+		key = table.concat(keys, "\n"),
+		own = "",
+		bounds = EVERYWHERE,
+	}
+end
+
 -- head is a name of heads.List, or that of the body itself
 local SKIN = {material = false, head = "own"}
 garments.Skin = SKIN
@@ -1518,8 +1588,6 @@ local function is_near(shell, boxes)
 
 	return false
 end
-
-local EVERYWHERE = {{{-10, -10, -10}, {10, 10, 10}}}
 
 -- the shells over boxes, from the outside in, and what they are made of
 local function get_outer(layers, from, boxes)
@@ -1643,6 +1711,17 @@ function garments.Plan(outfit)
 
 			if PIECES[piece.kind].stitches then resolved.stitches = nil end
 
+			local on = shell
+
+			if piece.kind == "scarf" then
+				on = get_worn(worn, below, body)
+
+				if resolved.tails[1] then
+					sewn[1] = table.shallow_copy(resolved)
+					sewn[1].kind = "tails"
+				end
+			end
+
 			if piece.kind == "shell" then
 				-- what is on it goes with it
 				if hidden[piece] then
@@ -1660,19 +1739,20 @@ function garments.Plan(outfit)
 				shell.own = table.serialize_sorted(resolved)
 				shell.bounds = get_bounds(resolved)
 				layer.shells[#layer.shells + 1] = shell
+				on = shell
 			end
 
-			if shell == nil then error("a garment starts with a shell", 0) end
+			if on == nil then error("a garment starts with a shell", 0) end
 
-			if shell and not hidden[piece] then
-				layer.pieces[#layer.pieces + 1] = {index = n, kind = piece.kind, data = resolved, shell = shell}
+			if on and not hidden[piece] then
+				layer.pieces[#layer.pieces + 1] = {index = n, kind = piece.kind, data = resolved, shell = on}
 
 				for i, stitches in ipairs(sewn) do
 					layer.pieces[#layer.pieces + 1] = {
 						index = n .. "/stitches" .. i,
 						kind = stitches.kind or "stitches",
 						data = stitches,
-						shell = shell,
+						shell = on,
 					}
 				end
 			end

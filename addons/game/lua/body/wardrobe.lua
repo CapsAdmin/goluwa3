@@ -3,7 +3,7 @@ local files = import("lua/body/garment_files.lua")
 -- which garments go together: each is worn as one thing (slot in its file), one at a time, and that says what is over what
 local wardrobe = {}
 -- from the inside out
-wardrobe.Slots = {"under", "shoes", "legs", "top", "jacket"}
+wardrobe.Slots = {"under", "shoes", "legs", "top", "jacket", "neck"}
 -- worn instead of a garment
 wardrobe.Nothing = "nothing"
 local PLACES = {}
@@ -14,6 +14,11 @@ end
 
 function wardrobe.GetSlot(garment)
 	return files.Garments:Read(garment).slot or "top"
+end
+
+-- does it lie on whatever is worn, on any body
+local function fits_all(slot)
+	return slot == "neck"
 end
 
 -- the garment for each slot out of the names of some
@@ -103,16 +108,24 @@ function wardrobe.GetOutfits()
 	return names
 end
 
--- an outfit that has a garment and is cut on a body, first if it does
+-- an outfit that has a garment and is cut on a body, or on any if that does not matter for the garment, first if it does
 function wardrobe.FindWearer(garment, body, default_body, first)
 	local names = wardrobe.GetOutfits()
+	local any = fits_all(wardrobe.GetSlot(garment))
 	table.insert(names, 1, first)
 
 	for _, name in ipairs(names) do
 		local data = files.Outfits:Read(name)
 
 		if
-			(data.body or default_body) == body and
+			(
+				any or
+				(
+					data.body or
+					default_body
+				) == body
+			)
+			and
 			table.has_value(data.layers, garment)
 		then
 			return name
@@ -128,7 +141,7 @@ function wardrobe.GetChoices(slot, body, default_body, worn)
 	for _, outfit in ipairs(wardrobe.GetOutfits()) do
 		local data = files.Outfits:Read(outfit)
 
-		if (data.body or default_body) == body then
+		if fits_all(slot) or (data.body or default_body) == body then
 			for _, garment in ipairs(data.layers) do
 				if not seen[garment] and wardrobe.GetSlot(garment) == slot then
 					seen[garment] = true
@@ -140,7 +153,14 @@ function wardrobe.GetChoices(slot, body, default_body, worn)
 
 	table.sort(names)
 
-	if slot == "jacket" or slot == "under" and worn.top or slot == "top" and worn.under then
+	if
+		slot == "jacket" or
+		slot == "neck" or
+		slot == "under" and
+		worn.top or
+		slot == "top" and
+		worn.under
+	then
 		table.insert(names, 1, wardrobe.Nothing)
 	end
 

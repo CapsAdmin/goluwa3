@@ -132,7 +132,7 @@ fields.Garment = {
 		field(
 			"slot",
 			"Worn as",
-			"one of each can be worn at a time, from under to jacket",
+			"one of each can be worn at a time, from under to neck",
 			{unit = "slot", default = "top"}
 		),
 		field("material", "Material", "", {unit = "material"}),
@@ -520,6 +520,48 @@ fields.Pieces = {
 			field("width", "Length", "", {min = 0.5}),
 			field("thickness", "Thread", "how thick it is", {min = 0.03}),
 			field("places", "Buttonholes", "", {columns = {{"Height"}, {"Side"}}, least = 1}),
+			SMOOTHING,
+		},
+	},
+	scarf = {
+		name = "Scarf",
+		icon = "layers",
+		help = "Goes around the neck, over all that is worn under it. Its ends hang down and move with who wears it. They do not here, only on a character.",
+		fields = {
+			PIECE_MATERIAL,
+			field(
+				"turns",
+				"Turns",
+				"how many times it goes around",
+				{unit = "plain", integer = true, min = 1, max = 4}
+			),
+			field("thickness", "Thickness", "of the cloth around the neck", {min = 1}),
+			field("room", "Off the neck", "how far away it is"),
+			field("slack", "Loose in front", "how much further away it is there", {min = 0}),
+			field(
+				"folds",
+				"Folds",
+				"how deep they are, as a share of the thickness",
+				{unit = "plain", min = 0, max = 0.5}
+			),
+			field(
+				"tails",
+				"Ends",
+				"in degrees around the neck, 0 is in front and 180 behind",
+				{
+					columns = {
+						{"Around", unit = "plain", min = -180, max = 180},
+						{"Length", min = 10},
+						{"Width", min = 3},
+					},
+				}
+			),
+			field(
+				"cell",
+				"Mesh size",
+				"of the ends. Smaller is finer, and more to simulate",
+				{min = 1}
+			),
 			SMOOTHING,
 		},
 	},

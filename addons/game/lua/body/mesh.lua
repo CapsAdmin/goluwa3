@@ -5,6 +5,7 @@ local body_skeleton = import("lua/body/skeleton.lua")
 local skin = import("lua/body/skin.lua")
 local wrinkles = import("lua/body/wrinkles.lua")
 local weld = import("lua/body/weld.lua")
+local shape = import("lua/body/shape.lua")
 local lua_compute = import("goluwa/render/lua_compute.lua")
 local max, min, sqrt = math.max, math.min, math.sqrt
 -- meshes the pieces of what a body wears, and binds them to the bones
@@ -211,18 +212,27 @@ local LEVELS = {
 	{detail = 0.3, distance = 13},
 }
 
--- puts the pieces of one material into one mesh, {mesh, skin, material}
+-- puts the pieces of one material into one mesh, {mesh, skin, material}. What is on top of the rest is one of its own
 local function merge(entries)
 	local out, by_material = {}, {}
 
 	for _, entry in ipairs(entries) do
-		local key = entry.material .. (entry.stiff and " stiff" or "")
+		local key = entry.material .. (
+				entry.stiff and
+				" stiff" or
+				""
+			) .. (
+				entry.on_top and
+				" on top" or
+				""
+			)
 		local found = by_material[key]
 
 		if not found then
 			found = {
 				material = entry.material,
 				stiff = entry.stiff,
+				on_top = entry.on_top,
 				mesh = MeshBuilder.New(),
 				skins = {},
 			}
@@ -259,7 +269,8 @@ local function merge(entries)
 end
 
 -- get_pieces(detail) makes the pieces of a level, body is the one (bodies.lua) that wears it, extra has bones on top of
--- those of the body. Returns one mesh for each material
+-- those of the body. Returns one mesh for each material, and for what hangs and is simulated one of its own, which has cloth
+-- (scarf.lua) and is the same from everywhere
 function body_mesh.Finish(get_pieces, get_material, name, body, extra)
 	local parts = {skeleton = body_skeleton.New(body.Name, extra)}
 
@@ -267,7 +278,22 @@ function body_mesh.Finish(get_pieces, get_material, name, body, extra)
 		local entries = {}
 
 		for _, entry in ipairs(get_pieces(info.detail)) do
-			if not entry.mesh:IsEmpty() then
+			if entry.cloth then
+				if level == 1 then
+					local mesh = entry.mesh
+
+					for i = 0, mesh:GetVertexCount() - 1 do
+						local x, y, z = mesh:GetPosition(i)
+						mesh:SetPosition(i, x * shape.Scale, y * shape.Scale, z * shape.Scale)
+					end
+
+					parts[#parts + 1] = {
+						mesh = mesh:Build{static = true, name = name, lod_keep = true, tangents_by_area = true},
+						material = get_material(entry.material),
+						cloth = entry.cloth,
+					}
+				end
+			elseif not entry.mesh:IsEmpty() then
 				-- the corners are further apart, so the same evening out needs fewer steps
 				entry.skin = skin.Bind(entry, math.ceil(entry.smoothing * info.detail), extra, body)
 				entries[#entries + 1] = entry
@@ -283,7 +309,12 @@ function body_mesh.Finish(get_pieces, get_material, name, body, extra)
 				tangents_by_area = true,
 			}
 			polygon.Skin = entry.skin
-			parts[#parts + 1] = {mesh = polygon, material = get_material(entry.material), stiff = entry.stiff}
+			parts[#parts + 1] = {
+				mesh = polygon,
+				material = get_material(entry.material),
+				stiff = entry.stiff,
+				on_top = entry.on_top,
+			}
 		end
 	end
 

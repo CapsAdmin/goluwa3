@@ -45,12 +45,18 @@ local ORDER = {
 	"radius",
 	"inner",
 	"outer",
+	"turns",
+	"thickness",
+	"room",
+	"slack",
+	"folds",
 	"width",
 	"depth",
 	"size",
 	"gap",
 	"blend",
 	"stations",
+	"tails",
 }
 garment_files.Garments = data_files.New("lua/body/garments/", ORDER)
 garment_files.Outfits = data_files.New("lua/body/outfits/", ORDER)
