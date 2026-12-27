@@ -663,7 +663,6 @@ local HAIR_WORDS = {"hair"}
 local HAIR_SPECULAR = 0.3
 local HAIR_ROUGHNESS = 0.9
 local SKIN_CLASSES = {flesh = true, player = true, bloodyflesh = true, zombieflesh = true}
-local SKIN_SUBSURFACE = 1
 local SKIN_ROUGHNESS_FLOOR = 0.7
 local SKIN_SPECULAR = 0.6
 local EYE_ROUGHNESS = 0.08
@@ -1679,7 +1678,10 @@ do
 				and
 				not has_word(self.vmt_path or "", NOT_SKIN_WORDS)
 			then
-				self:SetSubsurface(SKIN_SUBSURFACE)
+				for name, value in pairs(families.SKIN) do
+					self["Set" .. name](self, value)
+				end
+
 				self:SetSubsurfaceSkinTone(1)
 
 				if FEATURES.skin_roughness_floor and ctx.family ~= "metal" then

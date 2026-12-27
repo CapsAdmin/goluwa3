@@ -1,3 +1,4 @@
+local Color = import("goluwa/structs/color.lua")
 local families = {}
 families.KEYWORDS = {
 	{"concrete", {"concrete", "cement"}},
@@ -81,6 +82,13 @@ families.PBR = {
 families.IGNORED_WORDS = {"rocket", "projectile", "eurostile", "piped"}
 families.MAX_ALBEDO = 0.9
 families.DEFAULT_ALBEDO_GAIN = 2
+-- how light goes through the skin of characters. They are about three quarters of the size of people, and scattering as
+-- wide as in real skin washes out the shadows on a face and makes it look like wax
+families.SKIN = {
+	Subsurface = 1,
+	SubsurfaceRadius = 0.4,
+	SubsurfaceColor = Color(1, 0.55, 0.4, 1),
+}
 
 function families.Find(name)
 	for _, word in ipairs(families.IGNORED_WORDS) do

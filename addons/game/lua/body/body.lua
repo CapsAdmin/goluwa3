@@ -1,4 +1,6 @@
 local Color = import("goluwa/structs/color.lua")
+local skin_tones = import("lua/skin_tones.lua")
+local families = import("goluwa/render3d/material/families.lua")
 -- bodies made in code on the skeleton of the Source player models
 local body = import("goluwa/render3d/procedural/library.lua").New("body")
 import.loaded["lua/body/body.lua"] = body
@@ -11,7 +13,9 @@ body.AddMaterial(
 			ColorMultiplier = Color(0.62, 0.4, 0.3, 1),
 			RoughnessMultiplier = 0.5,
 			MetallicMultiplier = 0,
-			Subsurface = 1,
+			Subsurface = families.SKIN.Subsurface,
+			SubsurfaceRadius = families.SKIN.SubsurfaceRadius,
+			SubsurfaceColor = families.SKIN.SubsurfaceColor,
 		},
 	}
 )
@@ -207,6 +211,7 @@ body.SkinTextures = SKIN_TEXTURES
 
 -- the bodies that heads of other models are on, tinted near the edge of those
 for name, head in pairs(import("lua/body/heads.lua").List) do
+	local tone = skin_tones.Get(head.face)
 	body.AddMaterial(
 		"skin_" .. name,
 		{
@@ -217,10 +222,17 @@ for name, head in pairs(import("lua/body/heads.lua").List) do
 			},
 			material = {
 				-- the hands on the texture are a gray of 0.5
-				ColorMultiplier = Color(head.skin[1] * 2, head.skin[2] * 2, head.skin[3] * 2, 1),
+				ColorMultiplier = Color(
+					head.skin[1] * 2 * tone[1],
+					head.skin[2] * 2 * tone[2],
+					head.skin[3] * 2 * tone[3],
+					1
+				),
 				RoughnessMultiplier = 0.55,
 				MetallicMultiplier = 0,
-				Subsurface = 1,
+				Subsurface = families.SKIN.Subsurface,
+				SubsurfaceRadius = families.SKIN.SubsurfaceRadius,
+				SubsurfaceColor = families.SKIN.SubsurfaceColor,
 				VertexTint = true,
 			},
 		}

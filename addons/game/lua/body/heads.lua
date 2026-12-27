@@ -1,13 +1,15 @@
 -- the heads of other models that a body can have instead of its own. They end in an open edge under the jaw, which the skin of
 -- the neck is sewn onto. They come with the model that the clothes are worn on, here is only what the neck has to know
 local heads = {}
--- body: whose bones it is made for, bones: how the edge is shared between them, skin: the color of the body it belongs to, edge: the
+-- body: whose bones it is made for, bones: how the edge is shared between them, skin: the color of the body it belongs to,
+-- face: the material of the head, whose tone the body gets too (lua/skin_tones.lua), edge: the
 -- vertices around it as the model is bound, from the front over the right side, as {x, y, z, the normal, the color of the face there}
 heads.List = {
 	breen = {
 		body = "male",
 		bones = {Neck1 = 0.5, Head1 = 0.5},
 		skin = {0.47, 0.25, 0.17},
+		face = "materials/models/breen/breen_face.vmt",
 		edge = {
 			{0.0400, 1.5670, 0.0024, 1.00, 0.03, -0.02, 0.68, 0.37, 0.25},
 			{0.0327, 1.5686, 0.0198, 0.90, -0.31, 0.30, 0.60, 0.30, 0.21},
@@ -43,6 +45,7 @@ heads.List = {
 		body = "female",
 		bones = {Neck1 = 0.7, Head1 = 0.3},
 		skin = {0.5, 0.27, 0.185},
+		face = "materials/models/mossman/mossman_face.vmt",
 		edge = {
 			{0.0472, 1.5310, 0.0026, 1.00, 0.06, 0.00, 0.59, 0.28, 0.19},
 			{0.0414, 1.5319, 0.0119, 0.78, -0.18, 0.60, 0.61, 0.31, 0.21},
