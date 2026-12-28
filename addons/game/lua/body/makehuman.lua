@@ -1,14 +1,19 @@
 local ffi = require("ffi")
-local json = import("goluwa/codecs/json.lua")
-local deflate = import("goluwa/codecs/deflate.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
+local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
+local vertex_math = import("goluwa/render3d/gbuffer/vertex_math.lua")
+local eye = import("goluwa/render3d/material/eye.lua")
 local shape = import("lua/body/shape.lua")
 local body_skeleton = import("lua/body/skeleton.lua")
+local packed_file = import("lua/body/packed_file.lua")
+local body_face = import("lua/body/face.lua")
 local max, min, abs = math.max, math.min, math.abs
 -- the body of makehuman, packed by models/body/source/makehuman.py in goluwa-assets, moved onto the bones of our bodies
 local makehuman = {}
+-- in place of an index of BARE
+local OF_HEAD = 7
 makehuman.Path = "models/body/makehuman.bin"
 local HEIGHT = {male = 1.83, female = 1.79}
 -- how much of the way the trunk is moved forward or back to where our joints are, all of it leans too much
@@ -98,6 +103,20 @@ local BARE = {
 }
 -- where nothing is on it, for the rest
 local PLAIN = {x = 992, y = 480}
+-- the head has a texture of its own, a square with sides this long in the pixels of theirs. Each part of it is
+-- {x and y there, width, height, x and y on ours}: the outside, what is in the mouth and what is behind the lids of each eye
+local HEAD_SIZE = 1372
+local HEAD = {
+	{1313, 373, 722, 1370, 1, 1},
+	{1552, 1769, 340, 255, 745, 1},
+	{176, 752, 134, 175, 745, 280},
+	{24, 752, 133, 175, 745, 480},
+}
+-- what is lower than this on the same part of theirs belongs to the body
+local HEAD_LOWEST = 1.4
+-- the radius of an iris in radii of the eyeball
+makehuman.IrisSize = 0.36
+local EYE_RINGS, EYE_SEGMENTS, EYE_ANGLE = 24, 32, math.rad(100)
 -- how often the shares of the regions are evened out over the surface, so that a thick arm goes over into a thin trunk
 local REGION_SMOOTHING = 12
 
@@ -261,32 +280,10 @@ local function get_breasts(source)
 	return {list = list, around = around, share = share, tips = tips}
 end
 
-function makehuman.Read(data)
-	local line, start = data:match("^([^\n]+)\n()")
-	local header = json.decode(line)
-	assert(header.version == 3, "unknown version of the makehuman body")
-	local buffer, size = deflate.Decode(data:sub(start), "zlib")
-	local bytes = buffer:ReadBytes(size)
-	local pointer = ffi.cast("const uint8_t *", bytes)
-	local offset = 0
-
-	local function take(type_name, count)
-		local array = ffi.new(type_name .. "[?]", count)
-		ffi.copy(array, pointer + offset, ffi.sizeof(array))
-		offset = offset + ffi.sizeof(array)
-		return array
-	end
-
-	local function take_differences(count)
-		local array = take("uint16_t", count)
-
-		for i = 1, count - 1 do
-			array[i] = array[i] + array[i - 1]
-		end
-
-		return array
-	end
-
+-- face is the file at body_face.Path, which can be left out: the face does not move then, and has no teeth
+function makehuman.Read(data, face)
+	local file = packed_file.Open(data, 3)
+	local header = file.Header
 	local face_count = 0
 
 	for _, count in pairs(header.faces) do
@@ -297,32 +294,30 @@ function makehuman.Read(data)
 	local positions = {}
 
 	for _, body in ipairs(header.bodies) do
-		positions[body] = take("int16_t", points * 3)
+		positions[body] = file:Take("int16_t", points * 3)
 	end
 
 	local self = {
 		header = header,
 		point_count = points,
 		positions = positions,
-		uvs = take("uint16_t", header.uvs * 2),
-		faces = take_differences(face_count * 4),
-		face_uvs = take_differences(face_count * 4),
-		counts = take("uint8_t", header.vertices),
-		bones = take("uint8_t", header.influences),
-		weights = take("uint8_t", header.influences),
+		uvs = file:Take("uint16_t", header.uvs * 2),
+		faces = file:TakeDifferences(face_count * 4),
+		face_uvs = file:TakeDifferences(face_count * 4),
+		counts = file:Take("uint8_t", header.vertices),
+		bones = file:Take("uint8_t", header.influences),
+		weights = file:Take("uint8_t", header.influences),
 		shapes = {},
 	}
 
 	for i, info in ipairs(header.shapes) do
-		self.shapes[i] = {
-			points = take_differences(info.points),
-			vectors = take("int16_t", info.points * 3),
-		}
+		self.shapes[i] = file:TakeShape(info.points)
 	end
 
-	assert(offset == #bytes, "the makehuman body is not as long as it says")
+	file:Close()
 	self.regions = get_regions(self)
 	self.breasts = get_breasts(self)
+	self.face = face and body_face.Read(face, header)
 	return self
 end
 
@@ -397,7 +392,8 @@ local function get_lift(build)
 	return build.body == "female" and max(min(build.torso_lift or 0, 1), 0) or 0
 end
 
--- the vertices and the joints by name of a person with this build, see makehuman.GetShape, standing on the ground
+-- the vertices and the joints by name of a person with this build, see makehuman.GetShape, standing on the ground, and
+-- {how much there is of each shape on the head, the height that is the ground in the file, the scale}
 local function get_points(source, build)
 	local header, count = source.header, source.point_count
 	local values, positions = ffi.new("double[?]", count * 3), source.positions[build.body]
@@ -418,6 +414,7 @@ local function get_points(source, build)
 		)
 	end
 
+	local amounts = {}
 	local arms, torso, legs = source.regions.arms, source.regions.torso, source.regions.legs
 
 	for shape_index, added in ipairs(source.shapes) do
@@ -431,6 +428,8 @@ local function get_points(source, build)
 			torso_more = parts[2][shape_index] - base
 			legs_more = parts[3][shape_index] - base
 		end
+
+		amounts[shape_index] = base
 
 		if base ~= 0 or arms_more ~= 0 or torso_more ~= 0 or legs_more ~= 0 then
 			local points, vectors, moved = added.points, added.vectors, info.points
@@ -456,6 +455,11 @@ local function get_points(source, build)
 	end
 
 	local scale = HEIGHT[build.body] / (high - low)
+	local weights = get_shares(max(min(build.weight, 1), 0))
+
+	-- after the size is known, or the body would get smaller below a higher head
+	if source.face then body_face.AddShape(source.face, build, weights, values) end
+
 	local vertices, joints = {}, {}
 
 	for i = 0, count - 1 do
@@ -472,7 +476,9 @@ local function get_points(source, build)
 		end
 	end
 
-	return vertices, joints
+	return vertices,
+	joints,
+	{amounts = amounts, low = low, scale = scale, build = build, weights = weights}
 end
 
 local function rotation_between(a, b)
@@ -761,6 +767,7 @@ local function limit_weights(weights)
 	return list
 end
 
+-- returns the skins, and what moves the head
 local function fit(source, vertices, joints, figure, hands)
 	local moves, targets = get_bones(joints, figure, hands)
 	local trunk, head = move_trunk(joints, figure.Joints)
@@ -808,7 +815,7 @@ local function fit(source, vertices, joints, figure, hands)
 		vertices[i], skins[i] = position / total, limit_weights(weights)
 	end
 
-	return skins
+	return skins, head
 end
 
 local function get_normals(source, positions)
@@ -1076,7 +1083,7 @@ end
 local WHITE = {1, 1, 1}
 
 -- joint is what join returned, for a mesh that a head is on
-local function build_mesh(faces, name, build, sunk, joint)
+local function build_mesh(faces, name, build, sunk, joint, eye_bone)
 	local builder, ids, order = MeshBuilder.New(), {}, {}
 	local skins = build.skins
 	local gaps, shift
@@ -1133,6 +1140,14 @@ local function build_mesh(faces, name, build, sunk, joint)
 			weights = mix_weights(weights, joint.bones, joint.near[vertex].share)
 		end
 
+		if eye_bone then
+			for index, eye in ipairs(build.eyes) do
+				if vertex.a >= eye.first and vertex.a <= eye.last then
+					weights = {{eye_bone + index - 1, 1}}
+				end
+			end
+		end
+
 		for slot, entry in ipairs(weights) do
 			bone_indices[(i - 1) * 4 + slot - 1] = entry[1]
 			bone_weights[(i - 1) * 4 + slot - 1] = entry[2]
@@ -1140,6 +1155,62 @@ local function build_mesh(faces, name, build, sunk, joint)
 	end
 
 	local polygon = builder:Build{static = true, name = name}
+	polygon.Skin = {
+		BoneIndices = bone_indices,
+		BoneWeights = bone_weights,
+		-- the head of another model has its own
+		Flexes = build.flexes and
+			not joint and
+			body_face.GetFlexes(build, order, shape.Scale) or
+			{},
+	}
+	return polygon
+end
+
+-- the balls that the eye shader (render3d/material/eye.lua) draws all of
+local function build_eyes(build, eye_bone)
+	local count = (EYE_RINGS + 1) * (EYE_SEGMENTS + 1)
+	local index_count = EYE_RINGS * EYE_SEGMENTS * 6
+	local vertices = vertex_math.VertexType(count * #build.eyes)
+	local indices = ffi.new("uint16_t[?]", index_count * #build.eyes)
+	local bone_indices = ffi.new("uint8_t[?]", count * #build.eyes * 4)
+	local bone_weights = ffi.new("float[?]", count * #build.eyes * 4)
+
+	for index, info in ipairs(build.eyes) do
+		local p, first = info.position * shape.Scale, (index - 1) * count
+		local size = makehuman.IrisSize
+		local ball, _, triangles = eye.BuildSphere(
+			vertex_math,
+			{origin = {p.x, p.y, p.z}, forward = {1, 0, 0}, up = {0, 1, 0}},
+			-- the cornea stands as far out as theirs
+			info.reach / (1 + eye.GetCornea(0, size)) * shape.Scale,
+			EYE_RINGS,
+			EYE_SEGMENTS,
+			EYE_ANGLE,
+			1,
+			0.5,
+			size
+		)
+		ffi.copy(vertices + first, ball, ffi.sizeof(ball))
+
+		for i = 0, index_count - 1 do
+			indices[(index - 1) * index_count + i] = triangles[i] + first
+		end
+
+		for i = first, first + count - 1 do
+			if eye_bone then
+				bone_indices[i * 4], bone_weights[i * 4] = eye_bone + index - 1, 1
+			else
+				for slot, entry in ipairs(build.skins[info.first]) do
+					bone_indices[i * 4 + slot - 1], bone_weights[i * 4 + slot - 1] = entry[1], entry[2]
+				end
+			end
+		end
+	end
+
+	local polygon = Polygon3D.New()
+	polygon:UploadVertexArray(vertices, count * #build.eyes, indices, index_count * #build.eyes, true)
+	polygon:SetName("makehuman_eyes")
 	polygon.Skin = {BoneIndices = bone_indices, BoneWeights = bone_weights, Flexes = {}}
 	return polygon
 end
@@ -1225,10 +1296,10 @@ end
 
 -- source is what Read returned. build has body ("male" or "female"), muscle and weight, both from 0 to 1, and what a region has more or less of them,
 -- such as arms_muscle, and makehuman.Sliders, all from -1 to 1. Returns the vertices as they are bound: positions and normals (Vec3, from 0) and skins (lists of {bone, weight}). They
--- are the same places on the body whatever the build is
+-- are the same places on the body whatever the build is. With a face it has eyes and flexes too, see face.AddTo
 function makehuman.GetShape(source, build)
-	local positions, joints = get_points(source, build)
-	local skins = fit(source, positions, joints, shape.Get(build.body), build.arms_hands or 0)
+	local positions, joints, placement = get_points(source, build)
+	local skins, head = fit(source, positions, joints, shape.Get(build.body), build.arms_hands or 0)
 	local width, lift = max(min(build.torso_width or 0, 1), -1), get_lift(build)
 
 	if lift > 0 then
@@ -1240,12 +1311,19 @@ function makehuman.GetShape(source, build)
 		widen_trunk(positions, skins, source.header.vertices, width)
 	end
 
-	return {
+	local made = {
 		body = build.body,
 		positions = positions,
 		skins = skins,
 		normals = get_normals(source, positions),
 	}
+
+	if source.face then
+		placement.head = head
+		body_face.AddTo(made, source.face, source, placement, body_skeleton.GetIndices().Head1)
+	end
+
+	return made
 end
 
 -- the faces of each mesh, made once with any build (GetShape), so that the meshes of all others have the same triangles
@@ -1289,15 +1367,32 @@ function makehuman.GetLayout(source, build, options)
 		return 0
 	end
 
+	-- the one of HEAD that a face is on
+	local function get_head_part(corner)
+		if build.positions[source.faces[corner]].y < HEAD_LOWEST then return end
+
+		for _, part in ipairs(HEAD) do
+			local is_inside = true
+
+			for k = corner, corner + 3 do
+				local x, y = get_pixel(k)
+				x, y = x - part[1], y - part[2]
+				is_inside = is_inside and x > -1 and y > -1 and x < part[3] + 1 and y < part[4] + 1
+			end
+
+			if is_inside then return part end
+		end
+	end
+
 	-- a place has more than one vertex where the uvs are apart
-	local function get_vertex(corner, index)
+	local function get_vertex(corner, index, head_part)
 		local i, uv = source.faces[corner], source.face_uvs[corner]
 		local key = (i * 65536 + uv) * 16 + index + 8
 
 		if not made[key] then
 			local x, y = PLAIN.x, PLAIN.y
 
-			if index ~= 0 then
+			if index ~= 0 and not head_part then
 				local part = BARE[math.abs(index)]
 				x, y = get_pixel(corner)
 
@@ -1312,13 +1407,19 @@ function makehuman.GetLayout(source, build, options)
 				u = x / SKIN_WIDTH,
 				v = 1 - y / SKIN_HEIGHT,
 			}
+
+			if head_part then
+				x, y = get_pixel(corner)
+				made[key].u = (x - head_part[1] + head_part[5]) / HEAD_SIZE
+				made[key].v = 1 - (y - head_part[2] + head_part[6]) / HEAD_SIZE
+			end
 		end
 
 		return made[key]
 	end
 
 	local function take(group)
-		local faces = {}
+		local faces, head_faces = {}, {}
 
 		for _ = 1, source.header.faces[group] do
 			local is_seen = not hidden
@@ -1328,27 +1429,37 @@ function makehuman.GetLayout(source, build, options)
 			end
 
 			if is_seen then
-				local part = group == "body" and get_part(corner) or 0
-				faces[#faces + 1] = {
-					get_vertex(corner, part),
-					get_vertex(corner + 1, part),
-					get_vertex(corner + 2, part),
-					get_vertex(corner + 3, part),
-				}
+				local head_part = group == "body" and not head and get_head_part(corner)
+				local part = head_part and OF_HEAD or group == "body" and get_part(corner) or 0
+				table.insert(
+					head_part and head_faces or faces,
+					{
+						get_vertex(corner, part, head_part),
+						get_vertex(corner + 1, part, head_part),
+						get_vertex(corner + 2, part, head_part),
+						get_vertex(corner + 3, part, head_part),
+					}
+				)
 			end
 
 			corner = corner + 4
 		end
 
-		return faces
+		return faces, head_faces
 	end
 
-	local bare, covered = take("body"), {}
+	local bare, own_head = take("body")
+	local covered = {}
 	local joint
 
 	if head then bare, joint = join(bare, head) end
 
-	if is_suit then covered, bare = split(bare, is_suit) end
+	if is_suit then
+		local covered_head
+		covered, bare = split(bare, is_suit)
+		covered_head, own_head = split(own_head, is_suit)
+		table.add(covered, covered_head)
+	end
 
 	local eyes = take("helper-l-eye")
 	local other = take("helper-r-eye")
@@ -1359,16 +1470,25 @@ function makehuman.GetLayout(source, build, options)
 		eyes[#eyes + 1] = face
 	end
 
-	return {suit = covered, skin = bare, eyes = head and {} or eyes}, joint
+	local layout = {suit = covered, skin = bare, head = own_head, eyes = head and {} or eyes}
+
+	if source.face and not head then
+		table.merge(layout, body_face.GetLayout(source.face, build.positions))
+	end
+
+	return layout, joint
 end
 
--- the meshes of a layout for a build. sunk has how far some of its vertices are pushed in, joint is the second value of GetLayout
-function makehuman.Build(layout, build, sunk, joint)
+-- the meshes of a layout for a build. sunk has how far some of its vertices are pushed in, joint is the second value of GetLayout,
+-- eye_bone is the index of the bone of the first eye, the head has them without it
+function makehuman.Build(layout, build, sunk, joint, eye_bone)
 	local meshes = {}
 
 	for name, faces in pairs(layout) do
-		if faces[1] then
-			meshes[name] = build_mesh(faces, "makehuman_" .. name, build, sunk, joint)
+		if name == "eyes" and faces[1] and build.eyes then
+			meshes[name] = build_eyes(build, eye_bone)
+		elseif faces[1] then
+			meshes[name] = build_mesh(faces, "makehuman_" .. name, build, sunk, joint, eye_bone)
 		end
 	end
 

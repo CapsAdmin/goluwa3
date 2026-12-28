@@ -2,10 +2,12 @@
 -- skin and the flexes of a mesh that is held by it
 local ffi = require("ffi")
 local model_file = import("goluwa/render3d/model/file.lua")
-local sqrt, min, max = math.sqrt, math.min, math.max
+local sqrt, min, max, abs = math.sqrt, math.min, math.max, math.abs
 local face = {}
 local WELD = 1e5
 local LID_THICKNESS = 0.0025
+-- vertices this near to each other are in the same place
+local SAME = 2e-5
 -- the edges of the eyelids are looked for this near to the middle of an eye
 local REACH = 0.03
 
@@ -85,11 +87,19 @@ local function get_rings(geometry, eyes)
 		place_of[geometry.indices[i + 1]],
 		place_of[geometry.indices[i + 2]]
 
-		for k = 0, x and y and z and 2 or -1 do
-			local a = k == 0 and x or k == 1 and y or z
-			local b = k == 0 and y or k == 1 and z or x
+		-- also those that are only partly near, or where the search ends would look like the edge of a hole
+		for k = 0, 2 do
+			local a, b
 
-			if a ~= b then
+			if k == 0 then
+				a, b = x, y
+			elseif k == 1 then
+				a, b = y, z
+			else
+				a, b = z, x
+			end
+
+			if a and b and a ~= b then
 				local key = min(a.id, b.id) * 1048576 + max(a.id, b.id)
 				local edge = edges[key]
 
@@ -141,6 +151,8 @@ end
 -- the hole is the edge of the lid that lies against the eyeball. The one that is seen is a row further out, across
 -- the thickness of the lid
 local function get_lip(place)
+	if place.lip then return place.lip end
+
 	local best, best_distance = place, LID_THICKNESS
 
 	for _, other in ipairs(place.near) do
@@ -219,9 +231,53 @@ local function find_lids(polygons, eye)
 	return best, best_polygon
 end
 
+-- the lids of a skeleton that knows where they are, in the mesh that has them. The mesh goes on into the eye there, so it has
+-- no hole. The ring is where they touch the eyeball, and each place of it has its `lip` out on the edge
+local function get_known_lids(polygons, lids)
+	local wanted = {}
+
+	for _, list in ipairs{lids.inner, lids.edge} do
+		for _, p in ipairs(list) do
+			wanted[#wanted + 1] = p
+		end
+	end
+
+	for _, polygon in ipairs(polygons) do
+		local geometry, places = polygon.geometry, {}
+		local count = 0
+
+		for i = 0, geometry.vertex_count - 1 do
+			local q = geometry.vertices[i].position
+
+			for k, p in ipairs(wanted) do
+				if max(abs(q[0] - p[1]), abs(q[1] - p[2]), abs(q[2] - p[3])) < SAME then
+					if not places[k] then
+						places[k] = {position = {q[0], q[1], q[2]}, vertices = {}}
+						count = count + 1
+					end
+
+					table.insert(places[k].vertices, i)
+				end
+			end
+		end
+
+		if count == #wanted then
+			local ring = {}
+
+			for i = 1, #lids.inner do
+				ring[i] = places[i]
+				ring[i].lip = places[#lids.inner + i]
+			end
+
+			return ring, polygon
+		end
+	end
+end
+
 -- Returns {skin, geometry, slot, eyes}, slot being the material slot of the face, or nil when the model has no eyelids
 -- that expressions move. An eye has its `position`, the `ring` of the edge of its lids and which way is `side` (to the
 -- outer corner), `up` and `out`
+-- `is_closed` when the mesh goes on behind the lids. In Eyes of the skeleton `lids` can have where they are, see get_known_lids
 local function find(polygons, skeleton)
 	if not skeleton.Eyes or not skeleton.Flex then return end
 
@@ -247,7 +303,7 @@ local function find(polygons, skeleton)
 			end
 
 			faces[#faces + 1] = {
-				rings = get_rings(geometry, positions),
+				rings = not skeleton.Eyes[1].lids and get_rings(geometry, positions) or {},
 				moving = moving,
 				skin = polygon.Skin,
 				geometry = geometry,
@@ -259,7 +315,15 @@ local function find(polygons, skeleton)
 	local found = {eyes = {}}
 
 	for i, position in ipairs(positions) do
-		local ring, owner = find_lids(faces, position)
+		local lids = skeleton.Eyes[i].lids
+		local ring, owner
+
+		if lids then
+			ring, owner = get_known_lids(faces, lids)
+			found.is_closed = true
+		else
+			ring, owner = find_lids(faces, position)
+		end
 
 		if ring and (not found.skin or found.skin == owner.skin) then
 			found.skin = owner.skin
@@ -290,6 +354,11 @@ end
 
 local found_faces = table.weak("k")
 local face_meshes = table.weak("k")
+
+-- the same for the meshes of a model that is still being made
+function face.FindIn(polygons, skeleton)
+	return find(polygons, skeleton)
+end
 
 -- the face of a visual with this skeleton, found once for all that have the same model
 function face.Find(visual, skeleton)

@@ -1863,7 +1863,7 @@ function garments.Plan(outfit)
 		local own = table.serialize_sorted(resolved)
 		local _, keys = get_outer(layers, 1, EVERYWHERE)
 
-		for i, part in ipairs{"skin", "eyes"} do
+		for i, part in ipairs{"skin", "head", "eyes"} do
 			pieces[i] = {
 				id = "skin/" .. part,
 				own = own,

@@ -3,8 +3,10 @@ local body = import("lua/body/body.lua")
 local files = import("lua/body/garment_files.lua")
 local dressing = import("lua/body/dressing.lua")
 local bodies = import("lua/body/bodies.lua")
+local head_skin = import("lua/body/head_skin.lua")
 local heads = import("lua/body/heads.lua")
 local makehuman = import("lua/body/makehuman.lua")
+local face = import("lua/body/face.lua")
 local body_skeleton = import("lua/body/skeleton.lua")
 
 -- the meshes of the data of an outfit
@@ -19,6 +21,19 @@ local function build(data)
 	parts.cloth = cloth
 	parts.skeleton = body_skeleton.New(outfit.build.body, extra)
 	return parts
+end
+
+-- what bodies of these sexes are made from
+local function get_assets(...)
+	local paths = {makehuman.Path, face.Path}
+
+	for _, name in ipairs{...} do
+		for _, path in ipairs(head_skin.GetAssets(name)) do
+			table.insert(paths, path)
+		end
+	end
+
+	return paths
 end
 
 -- an outfit that something was changed of (dressing.Change), for the component dressed_body: which garments that will be is only
@@ -38,25 +53,20 @@ local function add_dressed()
 			category = "clothes",
 			-- empty is as the outfit has it
 			defaults = {outfit = "tweed_suit", head = "", garments = {}, build = {}},
-			-- one for each change of a slider
-			keep = 12,
+			-- one for each change of a slider, and those of people.Crowd
+			keep = 28,
 			choices = {
 				outfit = function()
 					return files.GetNames(files.Outfits)
 				end,
 				head = function()
 					local names = heads.GetNames()
-					names[1] = ""
+					table.insert(names, 1, "")
 					return names
 				end,
 			},
 			data = data,
-			assets = {
-				makehuman.Path,
-				body.SkinTextures.male,
-				body.SkinTextures.female,
-				body.SkinTextures.normal,
-			},
+			assets = get_assets("male", "female"),
 			fallback = "placeholder",
 			build = function(config)
 				return build(
@@ -89,11 +99,7 @@ local function add(name)
 			category = "clothes",
 			defaults = {},
 			data = sources,
-			assets = {
-				makehuman.Path,
-				body.SkinTextures[data.body or bodies.Default],
-				body.SkinTextures.normal,
-			},
+			assets = get_assets(data.body or bodies.Default),
 			fallback = "placeholder",
 			build = function()
 				return build(files.Outfits:Read(name))

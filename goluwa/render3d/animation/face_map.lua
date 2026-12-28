@@ -38,16 +38,19 @@ local SLOTS = {
 	chin = {23, 23},
 }
 local FIRST_SLOT, LAST_SLOT = 8, 23
+-- the flexes that show where the mouth and the brows are: those of Source models and those of makehuman
+local MOUTH = {AU18 = true, mouthPucker = true}
+local BROWS = {AU1 = true, browInnerUp = true}
 local maps = table.weak("k")
 
--- the middle of what a unit moves
-local function get_unit_height(found, names, unit)
+-- the middle of what the flexes with one of these names move, whichever side they are of
+local function get_height(found, names, wanted)
 	local sum, total = 0, 0
 
 	for _, flex in ipairs(found.skin.Flexes) do
 		local name = names[flex.Desc + 1] or ""
 
-		if name:find("^AU" .. unit .. "[RL]?$") then
+		if wanted[name] or wanted[name:match("^(.*)[RL]$")] then
 			for k = 0, flex.Count - 1 do
 				local d = flex.Deltas + k * 6
 				local weight = math.sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2])
@@ -206,7 +209,7 @@ local function build(visual, skeleton, found, material)
 		return height and (height - middle[2]) / size or default
 	end
 
-	local mouth = to_face(get_unit_height(found, names, 18), -1.03)
+	local mouth = to_face(get_height(found, names, MOUTH), -1.03)
 	local nose, front = -0.55, -math.huge
 
 	for i = 0, found.geometry.vertex_count - 1 do
@@ -257,7 +260,7 @@ local function build(visual, skeleton, found, material)
 			},
 		},
 		size = size,
-		brow = to_face(get_unit_height(found, names, 1), 0.35),
+		brow = to_face(get_height(found, names, BROWS), 0.35),
 		nose = nose,
 		mouth = mouth,
 		pulls = pulls,

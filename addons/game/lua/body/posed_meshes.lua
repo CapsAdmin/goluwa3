@@ -19,7 +19,11 @@ function META:GetRig(extra)
 		self.rig_extra = extra
 		self.rig = Rig.New(body_skeleton.New(self.Pose.Body, extra), {})
 		self.rig_version = nil
-		self.skirt = extra and setmetatable({Cling = 0.12}, {__index = hanging_skirt})
+		-- the bones of an eye have a position
+		self.skirt = extra and
+			extra[1] and
+			not extra[1].position and
+			setmetatable({Cling = 0.12}, {__index = hanging_skirt})
 	end
 
 	if self.rig_version ~= self.Pose.Version then

@@ -1,6 +1,7 @@
 local Random = import("goluwa/math/random.lua")
 local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local hair = import("lua/hair/hair.lua")
+local skull = import("lua/hair/skull.lua")
 local sin, cos, rad, exp, floor, sqrt, abs = math.sin, math.cos, math.rad, math.exp, math.floor, math.sqrt, math.abs
 -- Breen's skull without the ears, in millimeters from CENTER. A row per 10 degrees of `side` from -80 (his left
 -- ear) to 80, a column per 10 degrees of `around` from -20 (the brow is 0, the top 90, the back 180) to 230
@@ -534,6 +535,10 @@ local function get_skull_radius(side, around)
 			) * fr
 		) / 1000
 end
+
+hair.Skulls.swept_back = skull.New(CENTER, {0.0021, 0.0424, -0.0747}, function(x, y, z)
+	return get_skull_radius(get_angles(x, y, z))
+end)
 
 local function get_hairline(side)
 	return 28 - 4 * bump(side, -4, 9) + 8 * bump(abs(side), 36, 12) - 26 * smoothstep(52, 74, abs(side))

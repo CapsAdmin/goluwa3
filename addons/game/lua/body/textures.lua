@@ -231,31 +231,49 @@ float fold_at(float2 uv, int way) {
 ]],
 	}
 )
--- an eye from the front, over all of the ball
+-- the white of an eye from the front, over all of the ball. The eye shader (render3d/material/eye.lua) adds the veins
 textures.AddKind(
-	"eye",
+	"eye_white",
 	{
 		wrap = false,
-		width = 512,
-		height = 512,
+		width = 128,
+		height = 128,
 		defaults = {
-			color = {0.68, 0.63, 0.58},
-			color_iris = {0.13, 0.075, 0.035},
+			color = {0.7, 0.64, 0.59},
+			color_side = {0.62, 0.4, 0.34},
 			roughness = 0.12,
 			bump = 0.0,
-			iris = 0.47,
-			pupil = 0.19,
 		},
 		glsl = [[
 Surface surface_at(float2 uv) {
-	float2 p = uv * 2.0 - 1.0;
+	float r = length(uv * 2.0 - 1.0);
+	return surface(lerp(COLOR, COLOR_SIDE, smoothstep(0.6, 1.0, r) * 0.6), 1.0, 0.5, ROUGHNESS, 0.0);
+}
+]],
+	}
+)
+-- an iris laid out as those of Source are, with a radius of 0.375 and a pupil of 0.36 of that. The shader makes the fibers, the
+-- pupil and the ring at the edge
+textures.AddKind(
+	"eye_iris",
+	{
+		wrap = false,
+		width = 256,
+		height = 256,
+		defaults = {
+			color = {0.2, 0.12, 0.065},
+			color_inner = {0.32, 0.2, 0.105},
+			roughness = 0.12,
+			bump = 0.0,
+		},
+		glsl = [[
+Surface surface_at(float2 uv) {
+	float2 p = (uv - 0.5) / 0.375;
 	float r = length(p);
 	float angle = atan2(p.y, p.x) / TAU + 0.5;
-	float fibers = gnoise(float2(angle * 64.0, r * 9.0), int2(64));
-	float3 iris = COLOR_IRIS * (0.9 + 0.9 * fibers) * lerp(1.5, 0.35, smoothstep(PUPIL, IRIS, r));
-	iris *= smoothstep(PUPIL - 0.02, PUPIL + 0.02, r);
-	float3 white = COLOR * lerp(1.0, 0.7, smoothstep(IRIS, 1.0, r));
-	return surface(lerp(iris, white, smoothstep(IRIS - 0.03, IRIS + 0.03, r)), 1.0, 0.5, ROUGHNESS, 0.0);
+	float patches = gnoise(float2(angle * 12.0, r * 3.0), int2(12));
+	float3 color = lerp(COLOR_INNER, COLOR, smoothstep(0.4, 0.75, r + patches * 0.15));
+	return surface(color * (1.0 + 0.35 * patches), 1.0, 0.5, ROUGHNESS, 0.0);
 }
 ]],
 	}

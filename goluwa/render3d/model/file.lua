@@ -8,6 +8,7 @@ local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local triangle_mesh = import("goluwa/physics/triangle_mesh.lua")
 local Skeleton = import("goluwa/render3d/animation/skeleton.lua")
 local AABB = import("goluwa/structs/aabb.lua")
+local flex_rules = import("goluwa/render3d/animation/flex_rules.lua")
 local cluster_lod = import("goluwa/render3d/model/cluster_lod/cluster_lod.lua")
 local model_file = {}
 model_file.Extension = ".mesh"
@@ -92,7 +93,10 @@ function model_file.GetDropped(loaded)
 			dropped[#dropped + 1] = "pose parameters"
 		end
 
-		if skeleton.Flex then dropped[#dropped + 1] = "flexes" end
+		-- only what is computed by rules can be written
+		if skeleton.Flex and not skeleton.Flex.rules then
+			dropped[#dropped + 1] = "flexes"
+		end
 	end
 
 	if loaded.physics and loaded.physics.ragdoll then
@@ -120,6 +124,28 @@ function model_file.Serialize(model)
 	end
 
 	local skin_ids = {}
+	local has_flex = model.skeleton and model.skeleton.Flex and model.skeleton.Flex.rules
+
+	-- the shapes of a face. They are only of use with the rules of the skeleton
+	local function add_flexes(flexes)
+		if not has_flex or not flexes or not flexes[1] then return end
+
+		local out = {}
+
+		for i, flex in ipairs(flexes) do
+			out[i] = {
+				desc = flex.Desc,
+				pair = flex.Pair,
+				targets = {flex.Targets[1], flex.Targets[2], flex.Targets[3], flex.Targets[4]},
+				count = flex.Count,
+				indices_offset = add(flex.Indices, flex.Count * 4),
+				deltas_offset = add(flex.Deltas, flex.Count * 24),
+				sides_offset = add(flex.Sides, flex.Count),
+			}
+		end
+
+		return out
+	end
 
 	for i, entry in ipairs(model.meshes) do
 		local polygon = entry.polygon
@@ -140,6 +166,7 @@ function model_file.Serialize(model)
 			lod_distance = polygon.LODDistance,
 			lod_billboard = polygon.LODBillboard,
 			lod_keep = polygon.LODKeep,
+			keep_detail = polygon.KeepDetail or nil,
 		}
 
 		if geometry.index_count > 0 then
@@ -171,6 +198,7 @@ function model_file.Serialize(model)
 					weights_bytes = ffi.sizeof(skin.BoneWeights),
 					slopes_offset = skin.WeightSlopes and add(skin.WeightSlopes, ffi.sizeof(skin.WeightSlopes)),
 					slopes_bytes = skin.WeightSlopes and ffi.sizeof(skin.WeightSlopes),
+					flexes = add_flexes(skin.Flexes),
 				}
 				skin_ids[skin] = #header.skins
 			end
@@ -197,7 +225,20 @@ function model_file.Serialize(model)
 			parents = parents,
 			bind_offset = add(skeleton.BindLocal, skeleton.BoneCount * Skeleton.PoseSize * 4),
 			inverse_bind_offset = add(skeleton.InverseBind, skeleton.BoneCount * Skeleton.MatrixSize * 4),
+			eyes = skeleton.Eyes,
 		}
+
+		if has_flex then
+			local flex = skeleton.Flex
+			header.skeleton.flex = {
+				ControllerNames = flex.ControllerNames,
+				ControllerMin = flex.ControllerMin,
+				ControllerMax = flex.ControllerMax,
+				DescNames = flex.DescNames,
+				DescCount = flex.DescCount,
+				rules = flex.rules,
+			}
+		end
 	end
 
 	local physics = model.physics
@@ -315,6 +356,7 @@ function model_file.Read(data)
 		polygon:SetLODDistance(info.lod_distance)
 		polygon:SetLODBillboard(info.lod_billboard)
 		polygon:SetLODKeep(info.lod_keep)
+		polygon:SetKeepDetail(info.keep_detail or false)
 
 		if info.name then polygon:SetName(info.name) end
 
@@ -333,6 +375,20 @@ function model_file.Read(data)
 	end
 
 	function reader.Skin(info)
+		local flexes = {}
+
+		for i, flex in ipairs(info.flexes or {}) do
+			flexes[i] = {
+				Desc = flex.desc,
+				Pair = flex.pair,
+				Targets = flex.targets,
+				Count = flex.count,
+				Indices = copy("uint32_t", flex.indices_offset, flex.count),
+				Deltas = copy("float", flex.deltas_offset, flex.count * 6),
+				Sides = copy("uint8_t", flex.sides_offset, flex.count),
+			}
+		end
+
 		return {
 			BoneIndices = copy(
 				info.indices_type,
@@ -342,18 +398,26 @@ function model_file.Read(data)
 			BoneWeights = copy("float", info.weights_offset, info.weights_bytes / 4),
 			WeightSlopes = info.slopes_offset and
 				copy("uint16_t", info.slopes_offset, info.slopes_bytes / 2),
-			Flexes = {},
+			Flexes = flexes,
 		}
 	end
 
 	function reader.Skeleton(info)
 		local count = #info.bone_names
-		return Skeleton.New{
+		local skeleton = Skeleton.New{
 			BoneNames = info.bone_names,
 			Parents = info.parents,
 			BindLocal = copy("float", info.bind_offset, count * Skeleton.PoseSize),
 			InverseBind = copy("float", info.inverse_bind_offset, count * Skeleton.MatrixSize),
 		}
+		skeleton.Eyes = info.eyes
+
+		if info.flex then
+			skeleton.Flex = info.flex
+			skeleton.Flex.Compute = flex_rules.Run
+		end
+
+		return skeleton
 	end
 
 	function reader.Physics(info)

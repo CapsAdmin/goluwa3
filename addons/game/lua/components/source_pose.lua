@@ -418,7 +418,8 @@ function META:AddDonorClips(skeleton)
 
 	skeleton.donor_checked = true
 	local path = self.Owner.model:GetModelPath():lower()
-	local female = false
+	local dressed = self.Owner.dressed_body
+	local female = dressed and dressed:IsFemale() or false
 
 	for _, mark in ipairs(FEMALE_MARKS) do
 		if path:find(mark, 1, true) then

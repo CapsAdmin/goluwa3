@@ -33,6 +33,8 @@ Polygon3D:GetSet("LODLevel", 0)
 Polygon3D:GetSet("LODDistance", 0)
 Polygon3D:GetSet("LODBillboard", false)
 Polygon3D:GetSet("LODKeep", false)
+-- it is drawn as it is and never simplified (cluster_lod), for one that has meshes for further away of its own
+Polygon3D:GetSet("KeepDetail", false)
 Polygon3D:GetSet("GridCells", nil)
 Polygon3D:GetSet(
 	"AABB",
@@ -586,6 +588,7 @@ function Polygon3D:ClipToWorldAABB(world_matrix, aabb, keep_inside)
 	copy:SetLODDistance(self.LODDistance)
 	copy:SetLODBillboard(self.LODBillboard)
 	copy:SetLODKeep(self.LODKeep)
+	copy:SetKeepDetail(self.KeepDetail)
 	copy:Upload()
 	return copy
 end
@@ -809,6 +812,7 @@ do
 		copy:SetLODDistance(self.LODDistance)
 		copy:SetLODBillboard(self.LODBillboard)
 		copy:SetLODKeep(self.LODKeep)
+		copy:SetKeepDetail(self.KeepDetail)
 		copy:Upload()
 		return copy
 	end
@@ -1002,6 +1006,7 @@ function Polygon3D:CloneDynamic(vertex_buffer)
 	clone:SetLODDistance(self.LODDistance)
 	clone:SetLODBillboard(self.LODBillboard)
 	clone:SetLODKeep(self.LODKeep)
+	clone:SetKeepDetail(self.KeepDetail)
 	clone.indices = self.indices
 	clone.indices_base = self.indices_base
 	clone.Skin = self.Skin

@@ -1,6 +1,9 @@
 local body = import("lua/body/body.lua")
 local body_skeleton = import("lua/body/skeleton.lua")
 local makehuman = import("lua/body/makehuman.lua")
+local face = import("lua/body/face.lua")
+local face_shapes = import("lua/body/face_shapes.lua")
+local head_skin = import("lua/body/head_skin.lua")
 local dressing = import("lua/body/dressing.lua")
 local files = import("lua/body/garment_files.lua")
 local shape = import("lua/body/shape.lua")
@@ -8,10 +11,16 @@ local shape = import("lua/body/shape.lua")
 local CUFF, COLLAR, SOCK = 0.09, -0.035, 0.14
 -- in the suit instead of an outfit
 local NONE = "none"
-local defaults = {body = "male", muscle = 0.65, weight = 0.5, outfit = NONE}
+local defaults = {
+	body = "male",
+	muscle = 0.65,
+	weight = 0.5,
+	outfit = NONE,
+	beard = dressing.None,
+}
 local ranges = {muscle = {0, 1}, weight = {0, 1}}
 -- the settings as they are listed, by the part of the body they start with
-local order = {"body", "outfit", "muscle", "weight"}
+local order = {"body", "outfit", "muscle", "weight", "beard"}
 
 local function add_slider(key, from)
 	defaults[key], ranges[key] = 0, {from or -1, 1}
@@ -25,6 +34,13 @@ end
 
 for _, key in ipairs(makehuman.Sliders) do
 	add_slider(key, key == "torso_lift" and 0 or nil)
+end
+
+defaults[face_shapes.Seed], ranges[face_shapes.Seed] = 0, {0, face_shapes.MostSeed}
+order[#order + 1] = face_shapes.Seed
+
+for _, info in ipairs(face_shapes.Sliders) do
+	add_slider(info.key, info.lowest)
 end
 
 local function get_is_suit(body)
@@ -58,6 +74,14 @@ local function build(config, finest)
 	return parts, extra
 end
 
+local assets = {makehuman.Path, face.Path}
+
+for _, name in ipairs(shape.Bodies) do
+	for _, path in ipairs(head_skin.GetAssets(name)) do
+		table.insert(assets, path)
+	end
+end
+
 -- all that an outfit can be made of
 local data = {}
 
@@ -78,6 +102,9 @@ body.AddGenerator(
 			body = function()
 				return shape.Bodies
 			end,
+			beard = function()
+				return dressing.BuildChoices.beard
+			end,
 			outfit = function()
 				local names = files.GetNames(files.Outfits)
 				table.insert(names, 1, NONE)
@@ -85,7 +112,7 @@ body.AddGenerator(
 			end,
 		},
 		data = data,
-		assets = {makehuman.Path},
+		assets = assets,
 		fallback = "placeholder",
 		build = function(config)
 			local parts, extra = build(config)

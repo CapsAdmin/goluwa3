@@ -2,6 +2,7 @@
 -- the color comes from an iris and a sclera texture, everything finer than their few texels (fibers, veins, the pupil,
 -- the limbus) is made here. The wet surface over it all is the material's clearcoat, lit with the normal of the mesh,
 -- which bulges at the cornea, while what is below it has its own normal
+local ffi = require("ffi")
 local eye = {}
 -- how strongly the cornea is curved compared to the eyeball, and how far it stands out, in shares of the radius
 local CORNEA_CURVATURE = 0.55
@@ -22,6 +23,86 @@ function eye.GetCornea(theta, iris_size)
 	local x = theta / (limbus * 1.1)
 	return CORNEA_LIFT * math.max(1 - x * x, 0),
 	theta * (1 + CORNEA_CURVATURE * (1 - smoothstep(0.85, 1.3, theta / limbus)))
+end
+
+-- the mesh of an eyeball around info.origin that looks along info.forward, size being its radius: vertices, their count, indices and
+-- their count. With an iris_size it is the one the shader draws all of: bulged where the cornea is and with the side axis of the
+-- eye as its tangent
+function eye.BuildSphere(
+	vertex_math,
+	info,
+	size,
+	rings,
+	segments,
+	max_angle,
+	radius_scale,
+	uv_scale,
+	iris_size
+)
+	local ox, oy, oz = info.origin[1], info.origin[2], info.origin[3]
+	local fx, fy, fz = info.forward[1], info.forward[2], info.forward[3]
+	local ux, uy, uz = info.up[1], info.up[2], info.up[3]
+	local rx, ry, rz = uy * fz - uz * fy, uz * fx - ux * fz, ux * fy - uy * fx
+	local count = (rings + 1) * (segments + 1)
+	local packed = vertex_math.VertexType(count)
+	local radius = size * radius_scale
+
+	for i = 0, rings do
+		local theta = max_angle * (iris_size and (i / rings) ^ 1.3 or i / rings)
+		local st, ct = math.sin(theta), math.cos(theta)
+		local radius, normal_s, normal_c = radius, st, ct
+
+		if iris_size then
+			local lift, angle = eye.GetCornea(theta, iris_size)
+			radius = radius * (1 + lift)
+			normal_s, normal_c = math.sin(angle), math.cos(angle)
+		end
+
+		for j = 0, segments do
+			local phi = math.pi * 2 * j / segments
+			local cp, sp = math.cos(phi) * st, math.sin(phi) * st
+			local nx = ct * fx + cp * rx + sp * ux
+			local ny = ct * fy + cp * ry + sp * uy
+			local nz = ct * fz + cp * rz + sp * uz
+			local v = packed[i * (segments + 1) + j]
+			v.position[0], v.position[1], v.position[2] = ox + nx * radius, oy + ny * radius, oz + nz * radius
+			v.uv[0], v.uv[1] = 0.5 + cp * uv_scale, 0.5 - sp * uv_scale
+
+			if iris_size then
+				local c, s = math.cos(phi) * normal_s, math.sin(phi) * normal_s
+				nx = normal_c * fx + c * rx + s * ux
+				ny = normal_c * fy + c * ry + s * uy
+				nz = normal_c * fz + c * rz + s * uz
+			end
+
+			v.normal[0], v.normal[1], v.normal[2] = nx, ny, nz
+		end
+	end
+
+	local index_count = rings * segments * 6
+	local indices = ffi.new("uint16_t[?]", index_count)
+	local n = 0
+
+	for i = 0, rings - 1 do
+		for j = 0, segments - 1 do
+			local a = i * (segments + 1) + j
+			local b = a + segments + 1
+			indices[n], indices[n + 1], indices[n + 2] = a, a + 1, b
+			indices[n + 3], indices[n + 4], indices[n + 5] = a + 1, b + 1, b
+			n = n + 6
+		end
+	end
+
+	vertex_math.BuildTangents(packed, count, indices, index_count)
+
+	if iris_size then
+		for i = 0, count - 1 do
+			local tangent = packed[i].tangent
+			tangent[0], tangent[1], tangent[2], tangent[3] = rx, ry, rz, 1
+		end
+	end
+
+	return packed, count, indices, index_count
 end
 
 local SOURCE = [[

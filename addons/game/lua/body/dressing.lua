@@ -3,10 +3,17 @@ local files = import("lua/body/garment_files.lua")
 local garments = import("lua/body/garments.lua")
 local fitting = import("lua/body/fitting.lua")
 local heads = import("lua/body/heads.lua")
+local face = import("lua/body/face.lua")
+local engine_face = import("goluwa/render3d/animation/face.lua")
+local body_shape = import("lua/body/shape.lua")
 local wardrobe = import("lua/body/wardrobe.lua")
 local levels = import("lua/body/levels.lua")
 local colliders = import("lua/body/colliders.lua")
 local makehuman = import("lua/body/makehuman.lua")
+local face_shapes = import("lua/body/face_shapes.lua")
+local head_skin = import("lua/body/head_skin.lua")
+local hair_colors = import("lua/hair/colors.lua")
+local hair_styles = import("lua/hair/styles.lua")
 local body_skeleton = import("lua/body/skeleton.lua")
 -- a build of a body with an outfit (lua/body/outfits). What takes long is only done once for an outfit, after that any build
 -- gets the same meshes with their vertices somewhere else
@@ -17,8 +24,13 @@ local REMEMBERED = 4
 local SINK = 0.01
 -- how far above the edge that something is sewn to it lies on that again, in the size of the model
 local SEWN_ROOM = 0.12
-local ORDER = {"suit", "skin", "eyes"}
-local MATERIALS = {suit = "suit", skin = "skin", eyes = "eye"}
+local ORDER = {"suit", "skin", "head", "eyes", "teeth", "tongue"}
+local MATERIALS = {suit = "suit", skin = "skin", eyes = "eye", teeth = "teeth", tongue = "tongue"}
+-- the hair on the face of a body with a head of its own. A beard is a setting of the build
+local FACE_HAIR = {
+	male = {eyelashes = "short", eyebrows = "man"},
+	female = {eyelashes = "woman", eyebrows = "woman"},
+}
 -- what hangs from it, see mesh_cloth.DEFAULTS: heavier in the air than a flag, and softer
 local CLOTH = {pressure = 2.2, damping = 3, bend = 1e-2, thickness = 0.006}
 local outfits, order = {}, {}
@@ -32,7 +44,7 @@ function dressing.GetBuild(build, body)
 	return build
 end
 
--- the smallest a number of a build can be, the largest is 1
+-- the smallest a number of a build can be, the largest is 1 but for face_shapes.Seed
 local LOWEST = {muscle = 0, weight = 0}
 
 for _, region in ipairs(makehuman.Regions) do
@@ -43,7 +55,25 @@ for _, key in ipairs(makehuman.Sliders) do
 	LOWEST[key] = key == "torso_lift" and 0 or -1
 end
 
+for _, info in ipairs(face_shapes.Sliders) do
+	LOWEST[info.key] = info.lowest
+end
+
+LOWEST[face_shapes.Seed] = 0
 dressing.LowestBuild = LOWEST
+-- the settings of a build that are one of some names. The first of hair and beard is none, and without the setting
+-- there is the hair of DEFAULT_HAIR
+dressing.None = "none"
+dressing.BuildChoices = {
+	body = body_shape.Bodies,
+	hair = {dressing.None},
+	beard = {dressing.None, "moustache", "goatee", "short", "full"},
+}
+local DEFAULT_HAIR = {male = "short", female = "bun"}
+
+for _, style in ipairs(hair_styles) do
+	table.insert(dressing.BuildChoices.hair, style.name)
+end
 
 -- the changes of Change with only what there is, as they can come from another player
 function dressing.Clean(data, changes)
@@ -51,27 +81,31 @@ function dressing.Clean(data, changes)
 
 	for key, value in pairs(type(changes.build) == "table" and changes.build or {}) do
 		if LOWEST[key] and type(value) == "number" and value == value then
-			build[key] = math.max(math.min(value, 1), LOWEST[key])
+			build[key] = math.max(math.min(value, key == face_shapes.Seed and face_shapes.MostSeed or 1), LOWEST[key])
+		elseif dressing.BuildChoices[key] and table.has_value(dressing.BuildChoices[key], value) then
+			build[key] = value
 		end
 	end
 
 	return {
-		head = heads.List[changes.head] and changes.head or nil,
+		head = (heads.List[changes.head] or changes.head == heads.Own) and changes.head or nil,
 		garments = wardrobe.Clean(data.layers, changes.garments),
 		build = build,
 	}
 end
 
 -- the data of an outfit with something else in it: head is a name of heads.List and brings its skin and
--- the build of the outfit it usually wears, garments are those that are worn instead (wardrobe.Change), build has what of the
+-- the build of the outfit it usually wears, or heads.Own for that of the body, garments are those that are worn instead (wardrobe.Change), build has what of the
 -- build is different. Each can be left out
 function dressing.Change(data, changes)
 	changes = dressing.Clean(data, changes)
 	data = table.copy(data)
 	data.build = dressing.GetBuild(data.build, data.body or bodies.Default)
+	local info = heads.List[changes.head]
 
-	if changes.head then
-		local info = heads.List[changes.head]
+	if changes.head == heads.Own then
+		data.skin = {material = MATERIALS.skin}
+	elseif info then
 		data.skin = {material = info.skin_material, head = changes.head}
 		data.build = dressing.GetBuild(files.Outfits:Read(info.outfit).build, info.body)
 	end
@@ -99,6 +133,39 @@ function dressing.Resolve(data)
 		build = dressing.GetBuild(data.build, body),
 		skin = data.skin,
 		layers = layers,
+	}
+end
+
+-- what there is of one of BuildChoices when a build does not say it
+function dressing.GetDefault(build, key)
+	return key == "hair" and DEFAULT_HAIR[build.body] or dressing.None
+end
+
+-- the hair of a build with a head of its own (lua/hair/generators/fitted.lua), as the path of a model, its config and how it is turned on
+-- heads.Bone. nil for none
+function dressing.GetHair(build)
+	local style = build.hair or dressing.GetDefault(build, "hair")
+
+	if style == dressing.None then return end
+
+	local head = {
+		body = build.body,
+		muscle = build.muscle,
+		weight = build.weight,
+		torso_neck = build.torso_neck,
+		[face_shapes.Seed] = build[face_shapes.Seed],
+	}
+
+	for _, info in ipairs(face_shapes.Sliders) do
+		if not info.is_skin or info.part == "hair" then
+			head[info.key] = build[info.key]
+		end
+	end
+
+	return {
+		model = "models/hair/generators/fitted.lua",
+		config = {style = style, build = head},
+		rotation = heads.GetUpright(body_skeleton.GetModelBones(build.body)),
 	}
 end
 
@@ -171,6 +238,38 @@ end
 -- how far a place on the body that the clothes were made for has moved
 function META:GetShift(x, y, z)
 	return fitting.GetShift(self.body.Places, self.shape, x, y, z)
+end
+
+-- extra, and the eyes and flexes of a face that is its own, if it has one
+local function add_face(extra, shape)
+	local out = {unpack(extra or {})}
+
+	for i, eye in ipairs(shape.eyes) do
+		local p, scale = eye.position, body_shape.Scale
+		local edges = {}
+
+		for _, name in ipairs{"inner", "edge"} do
+			edges[name] = {}
+
+			for k, vertex in ipairs(eye.lids[name].points) do
+				local at = shape.positions[vertex]
+				edges[name][k] = {at.x * scale, at.y * scale, at.z * scale}
+			end
+		end
+
+		out[#out + 1] = {
+			"eye_" .. i,
+			heads.Bone,
+			position = {p.x * scale, p.y * scale, p.z * scale},
+			radius = eye.radius * scale,
+			-- the left one is the first
+			lids = face.AddLids({}, i == 1 and "L" or "R"),
+			edges = edges,
+		}
+	end
+
+	out.flex = face.GetFlex()
+	return out
 end
 
 local function make(name, outfit, options, wait)
@@ -262,18 +361,109 @@ end
 -- made on the other body, or is nil for a body in its suit. options: is_suit(x, y, z) is above 0 where the suit is, has_head for one with a head whatever the outfit says,
 -- finest leaves out the meshes for further away. Returns {mesh, material} for each, with the name of the material and an
 -- id, the bones it needs on top of those of the body, and what of it is simulated (mesh_cloth.lua), if anything is
+-- that of a head for one of the skin of a body: the same without the texture, as the head has another
+function dressing.GetHeadMaterial(skin_material, build)
+	if skin_material == MATERIALS.skin then
+		return head_skin.GetHeadMaterial(build)
+	end
+
+	return (skin_material:gsub("^skin", "face"))
+end
+
+-- the one of an outfit, or that of a build when it is not from the head of another model
+function dressing.GetSkinMaterial(skin_material, build)
+	return skin_material == MATERIALS.skin and
+		head_skin.GetBodyMaterial(build) or
+		skin_material
+end
+
+-- the head as it is without a build, which the styles of the brows are made for, as face.Find returns it
+local function get_reference(made, name, body)
+	made.references = made.references or {}
+
+	if not made.references[name] then
+		local base = bodies.Get(name).Base
+		local head = makehuman.Build({head = made.layout.head}, base).head
+		made.references[name] = engine_face.FindIn({head}, body_skeleton.New(body, add_face(nil, base)))
+	end
+
+	return made.references[name]
+end
+
+local head_layouts = {}
+
+-- the head of a build of makehuman as it is bound, in the size of the model: its mesh, the place between its eyes, and that of
+-- the bone it is on
+function dressing.GetHead(build)
+	local body = build.body
+	local base = bodies.Get(body).Base
+
+	if not head_layouts[body] then
+		head_layouts[body] = {head = makehuman.GetLayout(bodies.GetSource(), base, {}).head}
+	end
+
+	local shape = get_shape(dressing.GetBuild(build), body)
+	local a, b, scale = shape.eyes[1].position, shape.eyes[2].position, body_shape.Scale / 2
+	return {
+		mesh = makehuman.Build(head_layouts[body], shape).head,
+		eyes = {(a.x + b.x) * scale, (a.y + b.y) * scale, (a.z + b.z) * scale},
+		origin = heads.GetBone(body_skeleton.GetModelBones(body)).position,
+	}
+end
+
+-- the lashes, the brows and the beard of a head
+local function get_face_hair(head, shape, body, extra, reference, build)
+	local found = engine_face.FindIn({head}, body_skeleton.New(body, extra))
+	local parts = {}
+
+	if not found then return parts end
+
+	for _, kind in ipairs{"eyelashes", "eyebrows", "beard"} do
+		local style = FACE_HAIR[shape.body][kind] or build[kind]
+
+		if style and style ~= dressing.None then
+			local maker = import("lua/hair/" .. kind .. ".lua")
+			local material = maker.Styles[style].material
+			parts[#parts + 1] = {
+				id = kind,
+				mesh = maker.BuildOn(found, style, reference),
+				material = kind == "eyelashes" and material or hair_colors.GetMaterial(material, build),
+			}
+		end
+	end
+
+	return parts
+end
+
 function dressing.Build(build, outfit, options)
 	local body = outfit and outfit.body or build.body
 	local made = get_made(body, outfit, options)
+
+	-- that of another model has a neck that goes with it
+	if made.joint then build = face_shapes.Remove(build) end
+
 	local wearer = dressing.GetWearer(build, body)
-	local meshes = makehuman.Build(made.layout, wearer.shape, made.sunk, made.joint)
+	local extra, eye_bone = made.extra, nil
+
+	if wearer.shape.eyes and not made.joint then
+		eye_bone = body_skeleton.Count + #(extra or {})
+		extra = add_face(extra, wearer.shape)
+	end
+
+	local meshes = makehuman.Build(made.layout, wearer.shape, made.sunk, made.joint, eye_bone)
 	local parts = {}
 
 	for _, id in ipairs(ORDER) do
 		local mesh = meshes[id]
 
 		if mesh then
-			local material = id == "skin" and made.skin_material or MATERIALS[id]
+			local material = MATERIALS[id]
+
+			if id == "skin" then
+				material = dressing.GetSkinMaterial(made.skin_material, build)
+			elseif id == "head" then
+				material = dressing.GetHeadMaterial(made.skin_material, build)
+			end
 
 			if options.finest then
 				parts[#parts + 1] = {id = id, mesh = mesh, material = material}
@@ -288,11 +478,21 @@ function dressing.Build(build, outfit, options)
 	end
 
 	local sheets, pins, on_top, air = {}, {}, {}, {}
+
+	if eye_bone and meshes.head then
+		for _, part in ipairs(
+			get_face_hair(meshes.head, wearer.shape, body, extra, get_reference(made, build.body, body), build)
+		) do
+			parts[#parts + 1] = part
+			on_top[#parts] = true
+		end
+	end
+
 	-- those of clothes as they are worn, and from what height on cloth lies on them: not on what it is the lower part of
 	local moved, above = {}, {}
 	local names = {}
 
-	for i, bone in ipairs(body_skeleton.GetModelBones(body, made.extra)) do
+	for i, bone in ipairs(body_skeleton.GetModelBones(body, extra)) do
 		names[i] = bone[1]
 	end
 
@@ -329,7 +529,7 @@ function dressing.Build(build, outfit, options)
 		end
 	end
 
-	if not sheets[1] then return parts, made.extra end
+	if not sheets[1] then return parts, extra end
 
 	local solid = {}
 
@@ -340,12 +540,12 @@ function dressing.Build(build, outfit, options)
 	end
 
 	return parts,
-	made.extra,
+	extra,
 	{
 		sheets = sheets,
 		pins = pins,
 		air = air,
-		capsules = colliders.Get(solid, build.body, made.extra),
+		capsules = colliders.Get(solid, build.body, extra),
 		pressure = CLOTH.pressure,
 		damping = CLOTH.damping,
 		bend = CLOTH.bend,

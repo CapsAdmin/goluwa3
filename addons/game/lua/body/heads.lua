@@ -134,12 +134,13 @@ heads.List = {
 local META = {}
 META.__index = META
 local TURN = math.pi * 2
-local OWN = "own"
+-- the name of that of the body itself
+heads.Own = "own"
 local made = {}
 
 -- nil for that of the body itself
 function heads.Get(name)
-	if not name or name == OWN then return end
+	if not name or name == heads.Own then return end
 
 	if made[name] then return made[name] end
 
@@ -209,6 +210,26 @@ function heads.GetGlasses(name, parent)
 	}
 end
 
+-- the head bone out of body_skeleton.GetModelBones: where it is and its rotation
+function heads.GetBone(bones)
+	for _, bone in ipairs(bones) do
+		if bone[1] == heads.Bone then
+			return {
+				position = {bone[3], bone[4], bone[5]},
+				rotation = Quat(bone[6], bone[7], bone[8], bone[9]),
+			}
+		end
+	end
+
+	error("no head bone")
+end
+
+-- how what is made to face -z with y up sits on the head bone of one of our bodies, whose model faces x
+function heads.GetUpright(bones)
+	local half = math.sqrt(0.5)
+	return heads.GetBone(bones).rotation:GetConjugated() * Quat(0, -half, 0, half)
+end
+
 -- what an outfit can have, the first is that of the body itself
 function heads.GetNames()
 	local names = {}
@@ -218,7 +239,7 @@ function heads.GetNames()
 	end
 
 	table.sort(names)
-	table.insert(names, 1, OWN)
+	table.insert(names, 1, heads.Own)
 	return names
 end
 

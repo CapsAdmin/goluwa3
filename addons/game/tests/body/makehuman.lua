@@ -127,7 +127,10 @@ T.Test3D("an outfit has the same triangles on any body and is as wide as it", fu
 		triangles[i], widths[i] = 0, 0
 
 		for _, part in ipairs(parts) do
-			triangles[i] = triangles[i] + part.mesh.packed.index_count / 3
+			-- men have other lashes and brows than women
+			if part.id ~= "eyelashes" and part.id ~= "eyebrows" then
+				triangles[i] = triangles[i] + part.mesh.packed.index_count / 3
+			end
 
 			if part.material == "cotton_white" then
 				for vertex = 0, part.mesh.packed.vertex_count - 1 do
@@ -168,5 +171,52 @@ T.Test("a body can wear nothing", function()
 	local dressing = import("lua/body/dressing.lua")
 	local files = import("lua/body/garment_files.lua")
 	local outfit = dressing.Resolve(files.Outfits:Read("body"))
-	T(#dressing.Build(outfit.build, outfit, {finest = true}))["=="](2)
+	-- the skin, the head, the eyes, the teeth, the tongue, the lashes and the brows
+	T(#dressing.Build(outfit.build, outfit, {finest = true}))["=="](7)
+end)
+
+T.Test("every slider of the face is in the file and a seed always makes the same face", function()
+	local source = import("lua/body/bodies.lua").GetSource()
+	local face_shapes = import("lua/body/face_shapes.lua")
+	local makehuman = import("lua/body/makehuman.lua")
+	local found = {}
+
+	for _, info in ipairs(source.face.header.faces) do
+		found[info.slider .. info.side] = true
+	end
+
+	for _, info in ipairs(face_shapes.Sliders) do
+		if
+			not info.is_skin and
+			(
+				not found[info.key .. "1"] or
+				found[info.key .. "-1"] ~= (
+					info.lowest < 0 or
+					nil
+				)
+			)
+		then
+			error("the file has something else for " .. info.key)
+		end
+	end
+
+	local function get_points(seed)
+		return makehuman.GetShape(source, {body = "male", muscle = 0.5, weight = 0.5, face_seed = seed}).positions
+	end
+
+	local plain, a, b, other = get_points(0), get_points(3), get_points(3), get_points(4)
+	local differs = 0
+
+	for i = 0, source.header.vertices - 1 do
+		if a[i] ~= b[i] then error("the same seed made another face") end
+
+		if (a[i] - other[i]):GetLength() > 0.001 then differs = differs + 1 end
+
+		-- the body below stays as it is
+		if plain[i].y < 1.3 and (a[i] - plain[i]):GetLength() > 0.0001 then
+			error("the face moved the body")
+		end
+	end
+
+	T(differs)[">"](500)
 end)

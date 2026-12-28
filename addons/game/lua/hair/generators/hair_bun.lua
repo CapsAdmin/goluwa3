@@ -2,6 +2,7 @@ local Color = import("goluwa/structs/color.lua")
 local Random = import("goluwa/math/random.lua")
 local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local hair = import("lua/hair/hair.lua")
+local skull = import("lua/hair/skull.lua")
 local sin, cos, rad, exp, floor, sqrt, abs, pi = math.sin, math.cos, math.rad, math.exp, math.floor, math.sqrt, math.abs, math.pi
 local min, max = math.min, math.max
 -- Mossman's head with the hair modelled on it and without the ears and the clip, in millimeters from CENTER. A row
@@ -127,6 +128,10 @@ local function get_head_radius(d)
 	local a, b = r * COLUMNS + 1, (r + 1) * COLUMNS + 1
 	return lerp(lerp(radii[a + c], radii[a + c1], fc), lerp(radii[b + c], radii[b + c1], fc), fr)
 end
+
+hair.Skulls.hair_bun = skull.New(CENTER, {0.0016, 0.0424, -0.0789}, function(x, y, z)
+	return get_head_radius{x, y, z}
+end)
 
 -- moves a point onto the head, `height` above it. With `free` only when it is below that
 local function rest(p, height, free)
@@ -777,6 +782,8 @@ hair.AddGenerator(
 			thickness = 0.0028,
 			ornaments = true,
 			wisps = true,
+			-- how many triangles a lock has along and across it
+			detail = 1,
 			material = "chestnut",
 		},
 		build = function(config)
@@ -816,13 +823,13 @@ hair.AddGenerator(
 			end
 
 			local function add_lock(path, width, thickness, options)
-				local steps = options.steps or 20
+				local steps = max(math.floor((options.steps or 20) * config.detail), 4)
 				local rows = get_frames(path, steps)
 				local shape = options.shape or pulled
 				local dome = options.dome or 0.55
 				local tint = get_tint(options.streak)
 				local v0, v1 = options.v0 or 0, options.v1 or 1
-				local across = options.across or 4
+				local across = options.across or config.detail < 0.75 and 2 or 4
 
 				for _, card in ipairs(options.cards or LOCK) do
 					local cell = card.cell + strands:Int(0, card.cells - 1)

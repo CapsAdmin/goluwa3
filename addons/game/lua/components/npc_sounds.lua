@@ -2,6 +2,7 @@ local objects = import("goluwa/objects/objects.lua")
 local new_event = import("goluwa/network/replicated_event.lua")
 local system = import("goluwa/system.lua")
 local sounds = import("lua/sounds.lua")
+local voices = import("lua/npc_voices.lua")
 local META = objects.CreateTemplate("npc_sounds")
 local NO_SOUNDS = {}
 META:GetSet("Sounds", NO_SOUNDS)
@@ -40,6 +41,11 @@ function META:Say(role, position)
 	elseif AUDIO and CLIENT then
 		self:Play(role, position)
 	end
+end
+
+-- one of lua/body/people.lua
+function META:OnPersonDressed(person)
+	self.Sounds = person.build.body == "female" and voices.citizen_female or voices.citizen
 end
 
 function META:OnTakeDamage()

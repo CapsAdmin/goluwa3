@@ -36,6 +36,34 @@ eyelashes.Styles = {
 			to = 0.97,
 		},
 	},
+	-- as natural, on the larger eyes of makehuman
+	woman = {
+		material = "eyelashes",
+		upper = {
+			rim = 0.75,
+			length = 0.25,
+			droop = 2,
+			inner = 0.5,
+			out = 0.8,
+			up = 0.5,
+			curl = 1.8,
+			sweep = 0.5,
+			from = 0.08,
+			to = 0.99,
+		},
+		lower = {
+			rim = 0.4,
+			length = 0.11,
+			droop = 1,
+			inner = 0.45,
+			out = 0.75,
+			up = 0.6,
+			curl = 1.3,
+			sweep = 0.4,
+			from = 0.24,
+			to = 0.97,
+		},
+	},
 	-- short, straight and sparse, for a man
 	short = {
 		material = "eyelashes_short",
@@ -71,26 +99,26 @@ local LAYERS = {
 	{length = 1, up = 1, out = 1, sweep = 1},
 	{length = 0.86, up = 0.45, out = 1.1, sweep = 0.6},
 }
+-- by name, also for the models that have them in them
+eyelashes.Materials = {}
 
 local function add_material(name, config)
-	hair.AddMaterial(
-		name,
-		{
-			textures = {
-				albedo = {"eyelashes", config},
-				normal = {"eyelashes", config},
-				roughness = {"eyelashes", config},
-			},
-			material = {
-				MetallicMultiplier = 0,
-				SpecularMultiplier = 0.5,
-				AlphaTest = true,
-				AlphaCoverage = true,
-				DoubleSided = true,
-				BentNormals = true,
-			},
-		}
-	)
+	eyelashes.Materials[name] = {
+		textures = {
+			albedo = {"eyelashes", config},
+			normal = {"eyelashes", config},
+			roughness = {"eyelashes", config},
+		},
+		material = {
+			MetallicMultiplier = 0,
+			SpecularMultiplier = 0.5,
+			AlphaTest = true,
+			AlphaCoverage = true,
+			DoubleSided = true,
+			BentNormals = true,
+		},
+	}
+	hair.AddMaterial(name, eyelashes.Materials[name])
 end
 
 add_material("eyelashes", {thickness = 1.45})
@@ -124,13 +152,8 @@ local function turn(v, a, b)
 	}
 end
 
--- returns a mesh for the model of a visual with the skin and the flexes of the edge of the lids it
--- grows from, or nil when the model has no lids to grow them from
-function eyelashes.Build(visual, skeleton, style)
-	local found = face.Find(visual, skeleton)
-
-	if not found then return end
-
+-- returns a mesh for a face (face.Find) with the skin and the flexes of the edge of the lids it grows from
+function eyelashes.BuildOn(found, style)
 	style = eyelashes.Styles[style]
 	local mesh = MeshBuilder.New()
 	local grown, normals = {}, {}
@@ -261,8 +284,17 @@ function eyelashes.Build(visual, skeleton, style)
 		end
 	end
 
-	return face.BuildPolygon("eyelashes", mesh, found.skin, grown),
-	hair.GetMaterial(style.material)
+	return face.BuildPolygon("eyelashes", mesh, found.skin, grown)
+end
+
+-- the same for the model of a visual, and the material
+function eyelashes.Build(visual, skeleton, style)
+	local found = face.Find(visual, skeleton)
+
+	if not found then return end
+
+	return eyelashes.BuildOn(found, style),
+	hair.GetMaterial(eyelashes.Styles[style].material)
 end
 
 return eyelashes

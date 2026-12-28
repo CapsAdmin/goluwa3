@@ -12,6 +12,7 @@ local units = import("goluwa/static_world/units.lua")
 local convex_hull = import("goluwa/physics/convex_hull.lua")
 local render = import("goluwa/render/render.lua")
 local vertex_math = import("goluwa/render3d/gbuffer/vertex_math.lua")
+local flex_rules = import("goluwa/render3d/animation/flex_rules.lua")
 local mdl_codec = import("lua/codecs/mdl.lua")
 local blob = import("goluwa/codecs/internal/blob.lua")
 local R = vfs.GetAbsolutePath
@@ -79,140 +80,6 @@ local function read_file(path, ...)
 	local data = file:ReadBytes(file:GetSize())
 	file:Close()
 	return data
-end
-
-local function remap_clamped(value, from_min, from_max, to_min, to_max)
-	if from_min == from_max then return value >= from_max and to_max or to_min end
-
-	return to_min + (
-			to_max - to_min
-		) * math.clamp((value - from_min) / (from_max - from_min), 0, 1)
-end
-
-local run_flex_rules
-
-do
-	local stack = {}
-
-	function run_flex_rules(flex, src, dest)
-		local min, max = flex.ControllerMin, flex.ControllerMax
-
-		for i = 0, flex.DescCount - 1 do
-			dest[i] = 0
-		end
-
-		for _, rule in ipairs(flex.rules) do
-			local k = 0
-			local ops = rule.ops
-
-			for j = 1, #ops, 2 do
-				local op, arg = ops[j], ops[j + 1]
-
-				if op == 1 then
-					k = k + 1
-					stack[k] = arg
-				elseif op == 2 then
-					k = k + 1
-					stack[k] = src[arg]
-				elseif op == 3 then
-					k = k + 1
-					stack[k] = dest[arg]
-				elseif op == 4 then
-					stack[k - 1] = stack[k - 1] + stack[k]
-					k = k - 1
-				elseif op == 5 then
-					stack[k - 1] = stack[k - 1] - stack[k]
-					k = k - 1
-				elseif op == 6 then
-					stack[k - 1] = stack[k - 1] * stack[k]
-					k = k - 1
-				elseif op == 7 then
-					stack[k - 1] = stack[k] > 0.0001 and stack[k - 1] / stack[k] or 0
-					k = k - 1
-				elseif op == 8 then
-					stack[k] = -stack[k]
-				elseif op == 13 then
-					stack[k - 1] = math.max(stack[k - 1], stack[k])
-					k = k - 1
-				elseif op == 14 then
-					stack[k - 1] = math.min(stack[k - 1], stack[k])
-					k = k - 1
-				elseif op == 15 then
-					k = k + 1
-					stack[k] = remap_clamped(src[arg], -1, 0, 1, 0)
-				elseif op == 16 then
-					k = k + 1
-					stack[k] = remap_clamped(src[arg], 0, 1, 0, 1)
-				elseif op == 17 then
-					local value = src[stack[k]]
-					local a, b, c, d = stack[k - 4], stack[k - 3], stack[k - 2], stack[k - 1]
-
-					if value <= a or value >= d then
-						value = 0
-					elseif value < b then
-						value = remap_clamped(value, a, b, 0, 1)
-					elseif value > c then
-						value = remap_clamped(value, c, d, 1, 0)
-					else
-						value = 1
-					end
-
-					stack[k - 4] = value * src[arg]
-					k = k - 4
-				elseif op == 18 then
-					local first = k - arg + 1
-
-					for i = first + 1, k do
-						stack[first] = stack[first] * stack[i]
-					end
-
-					k = first
-				elseif op == 19 then
-					local first = k - arg + 1
-					local dominance = stack[first]
-
-					for i = first + 1, k do
-						dominance = dominance * stack[i]
-					end
-
-					stack[first - 1] = stack[first - 1] * (1 - dominance)
-					k = k - arg
-				elseif op == 20 or op == 21 then
-					local close_v = remap_clamped(src[arg], min[arg + 1], max[arg + 1], 0, 1)
-					local close_lid_controller = stack[k]
-					local close = remap_clamped(
-						src[close_lid_controller],
-						min[close_lid_controller + 1],
-						max[close_lid_controller + 1],
-						0,
-						1
-					)
-					local up_down_controller = stack[k - 2]
-					local up_down = 0
-
-					if up_down_controller >= 0 then
-						up_down = remap_clamped(
-							src[up_down_controller],
-							min[up_down_controller + 1],
-							max[up_down_controller + 1],
-							-1,
-							1
-						)
-					end
-
-					if op == 20 then
-						stack[k - 2] = up_down > 0 and (1 - up_down) * (1 - close_v) * close or (1 - close_v) * close
-					else
-						stack[k - 2] = up_down < 0 and (1 + up_down) * close_v * close or close_v * close
-					end
-
-					k = k - 2
-				end
-			end
-
-			dest[rule.flex] = stack[1]
-		end
-	end
 end
 
 local load_skeleton
@@ -1436,75 +1303,6 @@ local job_source = [=[
 		-- how much of the width of an iris texture its iris takes
 		local EYE_IRIS_TEXTURE_SHARE = 0.82
 
-		-- with an iris_size it is the eyeball the eye shader (material/eye.lua) draws all of: bulged where the cornea is and
-		-- with the side axis of the eye as its tangent
-		local function build_eye_sphere(eye, rings, segments, max_angle, radius_scale, uv_scale, iris_size)
-			local ox, oy, oz = eye.origin[1], eye.origin[2], eye.origin[3]
-			local fx, fy, fz = eye.forward[1], eye.forward[2], eye.forward[3]
-			local ux, uy, uz = eye.up[1], eye.up[2], eye.up[3]
-			local rx, ry, rz = uy * fz - uz * fy, uz * fx - ux * fz, ux * fy - uy * fx
-			local count = (rings + 1) * (segments + 1)
-			local packed = vertex_math.VertexType(count)
-			local radius = eye.radius * mdl.EYE_RADIUS_SCALE * radius_scale
-
-			for i = 0, rings do
-				local theta = max_angle * (iris_size and (i / rings) ^ 1.3 or i / rings)
-				local st, ct = math.sin(theta), math.cos(theta)
-				local radius, normal_s, normal_c = radius, st, ct
-
-				if iris_size then
-					local lift, angle = eye_material.GetCornea(theta, iris_size)
-					radius = radius * (1 + lift)
-					normal_s, normal_c = math.sin(angle), math.cos(angle)
-				end
-
-				for j = 0, segments do
-					local phi = math.pi * 2 * j / segments
-					local cp, sp = math.cos(phi) * st, math.sin(phi) * st
-					local nx = ct * fx + cp * rx + sp * ux
-					local ny = ct * fy + cp * ry + sp * uy
-					local nz = ct * fz + cp * rz + sp * uz
-					local v = packed[i * (segments + 1) + j]
-					v.position[0], v.position[1], v.position[2] = ox + nx * radius, oy + ny * radius, oz + nz * radius
-					v.uv[0], v.uv[1] = 0.5 + cp * uv_scale, 0.5 - sp * uv_scale
-
-					if iris_size then
-						local c, s = math.cos(phi) * normal_s, math.sin(phi) * normal_s
-						nx = normal_c * fx + c * rx + s * ux
-						ny = normal_c * fy + c * ry + s * uy
-						nz = normal_c * fz + c * rz + s * uz
-					end
-
-					v.normal[0], v.normal[1], v.normal[2] = nx, ny, nz
-				end
-			end
-
-			local index_count = rings * segments * 6
-			local indices = ffi.new("uint16_t[?]", index_count)
-			local n = 0
-
-			for i = 0, rings - 1 do
-				for j = 0, segments - 1 do
-					local a = i * (segments + 1) + j
-					local b = a + segments + 1
-					indices[n], indices[n + 1], indices[n + 2] = a, a + 1, b
-					indices[n + 3], indices[n + 4], indices[n + 5] = a + 1, b + 1, b
-					n = n + 6
-				end
-			end
-
-			vertex_math.BuildTangents(packed, count, indices, index_count)
-
-			if iris_size then
-				for i = 0, count - 1 do
-					local tangent = packed[i].tangent
-					tangent[0], tangent[1], tangent[2], tangent[3] = rx, ry, rz, 1
-				end
-			end
-
-			return packed, count, indices, index_count
-		end
-
 		for body_part_i, body_part in ipairs(vtx_meta.body_parts) do
 			for model_i, model in ipairs(body_part.models) do
 				local model_info = mdl_meta.bodypart_models[body_part_i][model_i]
@@ -1616,8 +1414,10 @@ local job_source = [=[
 								local iris_size = EYE_IRIS_TEXTURE_SHARE * math.sin(iris_angle)
 
 								for _, iris in ipairs{false, true} do
-									local packed, count, indices, indices_count = build_eye_sphere(
+									local packed, count, indices, indices_count = eye_material.BuildSphere(
+										vertex_math,
 										eye,
+										eye.radius * mdl.EYE_RADIUS_SCALE,
 										iris and rings / 2 or rings,
 										segments,
 										iris and iris_angle or EYE_SCLERA_ANGLE,
@@ -1973,7 +1773,7 @@ function mdl_decoder.Finish(
 	end
 
 	if skeleton then
-		if mdl.flex then mdl.flex.Compute = run_flex_rules end
+		if mdl.flex then mdl.flex.Compute = flex_rules.Run end
 
 		skeleton.Flex = mdl.flex
 		skeleton_callback(skeleton)

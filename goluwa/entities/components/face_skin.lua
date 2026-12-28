@@ -47,6 +47,7 @@ function FaceSkin:UpdateMaterial()
 
 	if current ~= self.material then
 		self.source, self.source_version = current, nil
+		self.params_dirty = true
 	elseif self.source_version == self.source.property_version then
 		return true
 	end
@@ -102,7 +103,7 @@ function FaceSkin:Update()
 		self.params_dirty = false
 		local map, floats = self.map, self.floats
 		floats[0], floats[1], floats[2], floats[3] = map.brow, map.nose, map.mouth, map.size
-		floats[4], floats[5], floats[6], floats[7] = self.Wrinkles, self.Pores, self.Shine, self.seed
+		floats[4], floats[5], floats[6], floats[7] = self.Wrinkles * (self.source.skin_wrinkles or 1), self.Pores, self.Shine, self.seed
 	end
 
 	local animator = self.Owner.animator

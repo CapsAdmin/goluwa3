@@ -36,8 +36,13 @@ hair.AddMaterial(
 		},
 	}
 )
+-- the heads the haircuts are made around, by generator, see skull.lua
+hair.Skulls = {}
+import("lua/hair/colors.lua").AddKind(hair)
 import("lua/hair/generators/swept_back.lua")
 import("lua/hair/generators/hair_bun.lua")
 import("lua/hair/generators/layered_cut.lua")
+import("lua/hair/generators/crop.lua")
+import("lua/hair/generators/fitted.lua")
 hair.RegisterAll()
 return hair

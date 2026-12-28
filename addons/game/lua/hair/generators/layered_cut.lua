@@ -2,6 +2,7 @@ local Color = import("goluwa/structs/color.lua")
 local Random = import("goluwa/math/random.lua")
 local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local hair = import("lua/hair/hair.lua")
+local skull = import("lua/hair/skull.lua")
 local sin, cos, rad, deg, atan2, floor, sqrt, abs = math.sin, math.cos, math.rad, math.deg, math.atan2, math.floor, math.sqrt, math.abs
 local min, max = math.min, math.max
 -- Kleiner's head with its ears, in millimeters from CENTER. A row per 5 degrees of pitch from -60 to 90 (up), a column
@@ -98,6 +99,10 @@ local function get_radius(d)
 		fr
 	)
 end
+
+hair.Skulls.layered_cut = skull.New({CENTER[1] / 1000, CENTER[2] / 1000, CENTER[3] / 1000}, {-0.0019, 0.0565, -0.0695}, function(x, y, z)
+	return get_radius{x, y, z} / 1000
+end)
 
 local function place(d, height)
 	return add(CENTER, d, get_radius(d) + height)
@@ -695,17 +700,19 @@ hair.AddGenerator(
 			-- how many of the locks are white streaks
 			streaks = 0.08,
 			wisps = true,
+			-- how many triangles a lock has along and across it
+			detail = 1,
 			material = "salt_and_pepper",
 		},
 		build = function(config)
 			local rng = Random.New(config.seed)
 			local mesh = MeshBuilder.New()
 			local strands = rng:Fork("strands")
-			local ACROSS = 4
+			local ACROSS = config.detail < 0.75 and 2 or 4
 
 			local function add_lock(points, width, thickness, options)
 				options = options or {}
-				local steps = options.steps or 32
+				local steps = max(floor((options.steps or 32) * config.detail), 4)
 				local rows = {}
 				local path = get_path(points)
 

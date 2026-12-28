@@ -19,6 +19,7 @@ local eyes = RENDER_3D and import("goluwa/entities/components/eyes.lua")
 local BoxShape = import("goluwa/physics/shapes/box.lua")
 local npc_motor = import("lua/npc_motor.lua")
 local heads = import("lua/body/heads.lua")
+local people = import("lua/body/people.lua")
 local npcs = {}
 -- a person only looks with the eyes at what the head already faces, or they would be stuck in the corners
 local HUMAN_VIEW_ANGLE = math.rad(35)
@@ -28,6 +29,17 @@ local builtin = {
 		Biped = true,
 		Player = true,
 		Model = "models/player/group01/male_01.mdl",
+		WalkSpeed = 80,
+		RunSpeed = 210,
+		Sounds = voices.citizen,
+	},
+	-- somebody of lua/body/people.lua, another one each time
+	person = {
+		Biped = true,
+		Player = true,
+		-- that of whom it is
+		Model = "",
+		IsPerson = true,
 		WalkSpeed = 80,
 		RunSpeed = 210,
 		Sounds = voices.citizen,
@@ -565,7 +577,7 @@ function npcs.Register(name, info)
 					nil,
 				face_skin = info.Model and {Wrinkles = info.Wrinkles} or nil,
 				-- an outfit of lua/body/outfits, with the head it has
-				dressed_body = info.DressedAs and {Outfit = info.DressedAs} or nil,
+				dressed_body = info.DressedAs and {Outfit = info.DressedAs} or info.IsPerson and {} or nil,
 				character_pose = {},
 				source_pose = info.Model and
 					{
@@ -743,6 +755,10 @@ function npcs.Spawn(name, position, yaw, options)
 	}
 
 	if entity.ai_controller:HasAuthority() then
+		if npcs.Definitions[name].IsPerson then
+			entity.dressed_body:SetPerson(options and options.Person or people.GetNext())
+		end
+
 		if options and options.Scale then
 			entity.transform:SetScale(Vec3(options.Scale, options.Scale, options.Scale))
 			entity.character_movement:SetScale(options.Scale)

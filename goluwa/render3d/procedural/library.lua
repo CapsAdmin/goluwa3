@@ -45,6 +45,7 @@ local CARD_SOURCES = {
 	"goluwa/render/cutout_pixels.lua",
 	"goluwa/render/texture_compress.lua",
 }
+
 -- deletes all but the newest models of a generator
 local function prune(directory, keep)
 	local files = {}
@@ -322,9 +323,7 @@ function library.New(namespace)
 	end
 
 	local function read_material(material)
-		if type(material) == "table" then
-			return self.MakeMaterial(material.kind, material.data)
-		end
+		if type(material) == "table" then return self.GetMaterial(material) end
 
 		local base, percent = material:match("^(.*)_age(%d+)$")
 
@@ -600,6 +599,9 @@ function library.New(namespace)
 
 					material = Material.New(config)
 					material:SetName(namespace .. "/" .. name)
+
+					if definition.finish then definition.finish(material) end
+
 					return material
 				end,
 			}
@@ -627,6 +629,7 @@ function library.New(namespace)
 			textures = {},
 			material = definition.material,
 			back = definition.back,
+			finish = definition.finish,
 			source = definition.source,
 		}
 
@@ -647,7 +650,10 @@ function library.New(namespace)
 		return variant
 	end
 
+	-- name can be {kind = kind, data = data} for one of MakeMaterial
 	function self.GetMaterial(name, age)
+		if type(name) == "table" then return self.MakeMaterial(name.kind, name.data) end
+
 		assert(self.materials[name], ("unknown %s material %s"):format(namespace, tostring(name)))
 
 		if age and age > 0 then name = self.GetAgedMaterialName(name, age) end

@@ -8,17 +8,22 @@ local heads = import("lua/body/heads.lua")
 local bodies = import("lua/body/bodies.lua")
 local files = import("lua/body/garment_files.lua")
 local dressing = import("lua/body/dressing.lua")
+local face_shapes = import("lua/body/face_shapes.lua")
 local wardrobe = import("lua/body/wardrobe.lua")
 local makehuman = import("lua/body/makehuman.lua")
+local people = import("lua/body/people.lua")
+local hanging_skirt = import("lua/components/hanging_skirt.lua")
 -- how long nothing has to change until the body is made again, or a slider that is dragged would make many
 local SETTLE = 0.3
 -- how many frames a body that has loaded may take to get its bones
 local BIND_FRAMES = 10
 -- a character made of parts: the head of one that has its own model (lua/body/heads.lua), with its hair, on a body of ours that
 -- wears garments. The model of its entity is the character the head is from, which has its other meshes taken out, and the body
--- is a model of its own that goes along with the bones of that. So is the hair. Both are made here and are not saved.
+-- is a model of its own that goes along with the bones of that. So is the hair. Both are made here and are not saved. With a head of
+-- its own (heads.Own) the model of its entity is the whole body, and only the hair is another.
 -- What is changed is worn once it has loaded, until then it looks as before
 local META = objects.CreateTemplate("dressed_body")
+META.Network = {Person = {"number", 0.5, "reliable"}}
 META:StartStorable()
 -- what it starts from (lua/body/outfits), the others say what is different. All are edited as the rows GetDynamicProperties gives
 META:GetSet("Outfit", "", {callback = "OnPartsChanged", Hidden = true})
@@ -28,6 +33,8 @@ META:GetSet("Head", "", {callback = "OnPartsChanged", Hidden = true})
 META:GetSet("Garments", nil, {type = "table", callback = "OnPartsChanged", Hidden = true})
 -- what of the build is different, see makehuman.GetShape
 META:GetSet("Build", nil, {type = "table", callback = "Rebuild", Hidden = true})
+-- a number of lua/body/people.lua whose settings those above are changes of, 0 for nobody
+META:GetSet("Person", 0, {callback = "OnPersonChanged", Hidden = true})
 META:EndStorable()
 
 function META:Initialize()
@@ -36,12 +43,16 @@ function META:Initialize()
 	self.left = {}
 	self:Rebuild()
 	self:AddGlobalEvent("Update")
+	self:AddGlobalEvent("LateUpdate")
 	self:AddGlobalEvent("GarmentsSaved")
 end
 
 -- what it is to look like: the outfit with and without what is different, and the model of the body
 local function get_look(self)
-	local outfit = self.Outfit
+	local person = self.Person > 0 and
+		people.Get(math.min(math.floor(self.Person), people.Most)) or
+		{}
+	local outfit = self.Outfit ~= "" and self.Outfit or person.outfit or ""
 	local data = data_files.IsName(outfit) and files.Outfits:TryRead(outfit)
 
 	-- it can be one of another player that is not here
@@ -53,10 +64,17 @@ local function get_look(self)
 		data = files.Outfits:Read(outfit)
 	end
 
-	local clean = dressing.Clean(data, {head = self.Head, garments = self.Garments, build = self.Build})
+	local clean = dressing.Clean(
+		data,
+		{
+			head = self.Head ~= "" and self.Head or person.head,
+			garments = table.merge(table.copy(person.garments or {}), self.Garments or {}),
+			build = table.merge(table.copy(person.build or {}), self.Build or {}),
+		}
+	)
 	local head, garments, build = clean.head, clean.garments, clean.build
 	-- the build that the sliders start from
-	local plain = dressing.Change(data, {head = head})
+	local plain = dressing.Change(data, {head = head, garments = person.garments, build = person.build})
 	local changed = dressing.Change(data, {head = head, garments = garments, build = build})
 	local look = {
 		outfit = outfit,
@@ -65,9 +83,12 @@ local function get_look(self)
 		head = changed.skin.head,
 		plain_build = plain.build,
 		build = changed.build,
-		plain_worn = wardrobe.GetWorn(data.layers),
+		plain_worn = wardrobe.GetWorn(plain.layers),
 		worn = wardrobe.GetWorn(changed.layers),
 	}
+	-- the haircut is a model of its own, so the body stays the same with another
+	build = table.copy(build)
+	build.hair = nil
 
 	-- an outfit as it is has a model of its own, which is made only once
 	if head or next(garments) or next(build) then
@@ -78,7 +99,22 @@ local function get_look(self)
 	end
 
 	look.generator = look.config and "dressed" or outfit
-	look.key = look.path .. table.serialize_sorted(look.config or {})
+	local model_key = look.path .. table.serialize_sorted(look.config or {})
+
+	-- the same table is the same model
+	if self.worn and self.worn.model_key == model_key then
+		look.config = self.worn.config
+	end
+
+	look.model_key = model_key
+	local info = heads.List[look.head]
+	-- the model that the entity has, and the hair on it: model, config and rotation
+	look.model = info and {path = info.model} or {path = look.path, config = look.config}
+	look.is_whole = not info
+	look.hair = info and info.hair or not info and dressing.GetHair(changed.build) or nil
+	local hair_key = table.serialize_sorted(look.hair and {look.hair.model, look.hair.config or {}} or {})
+	look.head_key = (info and look.head or model_key) .. hair_key
+	look.key = model_key .. hair_key
 	return look
 end
 
@@ -86,8 +122,48 @@ local function remove(entity)
 	if entity and entity:IsValid() then entity:Remove() end
 end
 
+-- only one at a time, they share what they are made with
+local is_preparing = false
+
+-- cuts the clothes of a look while the game goes on, since it takes seconds, and calls done. What is left when the model is
+-- loaded is quick
+local function prepare_clothes(look, done)
+	if
+		not bodies.IsAvailable() or
+		import("lua/body/body.lua").IsCached(look.generator, look.config)
+	then
+		return done()
+	end
+
+	local held = false
+
+	local function finish()
+		if held then is_preparing = false end
+
+		held = false
+		done()
+	end
+
+	tasks.CreateTask(
+		function()
+			while is_preparing do
+				tasks.Wait()
+			end
+
+			is_preparing, held = true, true
+			dressing.Prepare(dressing.Resolve(look.data), tasks.Wait)
+		end,
+		finish,
+		true,
+		-- loading the model tells what is wrong
+		finish
+	)
+end
+
 -- not shown yet
 function META:MakeBody(look)
+	if look.is_whole then return end
+
 	return Entity.New{
 		Name = "clothes",
 		Parent = self.Owner,
@@ -101,32 +177,32 @@ function META:MakeBody(look)
 end
 
 function META:PutOnHead(look)
-	local info = heads.List[look.head]
-	self.head = info
+	self.head = heads.List[look.head]
+	self.model = look.model
 	remove(self.hair)
 	self.hair = nil
-
-	if not info then return end
-
 	self:KeepModel()
 
-	if RENDER_3D and info.hair then
+	if RENDER_3D and look.hair then
 		self.hair = Entity.New{
 			Name = "hair",
 			Parent = self.Owner,
 			Transient = true,
-			transform = {Attachment = heads.Bone, Rotation = info.hair.rotation},
-			visual = {Visible = false, ModelPath = info.hair.model},
+			transform = {Attachment = heads.Bone, Rotation = look.hair.rotation},
+			visual = {Visible = false, ModelConfig = look.hair.config, ModelPath = look.hair.model},
 		}
 	end
 end
 
 -- the model is that of the head, also when it is set to another one after this, as an outfit that is loaded does
 function META:KeepModel()
-	local model = self.Owner.model
+	local model, wanted = self.Owner.model, self.model
 
-	if self.head and model and model.ModelPath ~= self.head.model then
-		model:SetModelPath(self.head.model)
+	if not (wanted and model) then return end
+
+	if model.ModelPath ~= wanted.path or model.ModelOptions ~= wanted.config then
+		model.ModelPath, model.ModelOptions = wanted.path, wanted.config
+		model:Rebuild()
 	end
 end
 
@@ -190,60 +266,42 @@ function META:Rebuild()
 	end
 
 	self.worn = look
+
+	if RENDER_3D and look.is_whole then
+		-- there is nothing to see until it is made
+		prepare_clothes(look, function()
+			if self:IsValid() and self.worn == look and not self.model then
+				self:PutOnHead(look)
+			end
+		end)
+
+		return
+	end
+
 	self:PutOnHead(look)
 
 	if RENDER_3D then self.body = self:MakeBody(look) end
+end
+
+function META:OnPersonChanged()
+	if self.Person > 0 then
+		self.Owner:CallLocalEvent("OnPersonDressed", people.Get(math.min(math.floor(self.Person), people.Most)))
+	end
+
+	self:OnPartsChanged()
 end
 
 function META:RemoveParts()
 	self:StopWaiting()
 	remove(self.body)
 	remove(self.hair)
-	self.body, self.hair, self.head, self.worn, self.due = nil, nil, nil, nil, nil
+	self.body, self.hair, self.head, self.worn, self.due, self.model = nil, nil, nil, nil, nil, nil
 end
 
 function META:StopWaiting()
 	if self.waiting then remove(self.waiting.body) end
 
 	self.waiting = nil
-end
-
--- only one at a time, they share what they are made with
-local is_preparing = false
-
--- cuts the clothes of a look while the game goes on, since it takes seconds, and calls done. What is left when the model is
--- loaded is quick
-local function prepare_clothes(look, done)
-	if
-		not bodies.IsAvailable() or
-		import("lua/body/body.lua").IsCached(look.generator, look.config)
-	then
-		return done()
-	end
-
-	local held = false
-
-	local function finish()
-		if held then is_preparing = false end
-
-		held = false
-		done()
-	end
-
-	tasks.CreateTask(
-		function()
-			while is_preparing do
-				tasks.Wait()
-			end
-
-			is_preparing, held = true, true
-			dressing.Prepare(dressing.Resolve(look.data), tasks.Wait)
-		end,
-		finish,
-		true,
-		-- loading the model tells what is wrong
-		finish
-	)
 end
 
 -- loads what is to be worn next without showing it
@@ -254,27 +312,31 @@ function META:Prepare(look)
 
 	local waiting = {look = look, loading = 0, frames = 0}
 	self.waiting = waiting
-
-	prepare_clothes(look, function()
-		if self:IsValid() and self.waiting == waiting then
-			waiting.body = self:MakeBody(look)
-		end
-	end)
-
-	local info = look.head ~= self.worn.head and heads.List[look.head]
-
-	if not info then return end
-
 	local model_loader = import("goluwa/render3d/model/loader.lua")
 
 	local function loaded()
 		waiting.loading = waiting.loading - 1
 	end
 
-	for _, path in ipairs{info.model, info.hair and info.hair.model} do
+	local function load(path, config)
 		waiting.loading = waiting.loading + 1
-		model_loader.LoadModel(path, loaded, nil, loaded)
+		model_loader.LoadModel(path, loaded, nil, loaded, config)
 	end
+
+	prepare_clothes(look, function()
+		if self:IsValid() and self.waiting == waiting then
+			waiting.is_cut = true
+			waiting.body = self:MakeBody(look)
+
+			if look.is_whole then load(look.path, look.config) end
+		end
+	end)
+
+	if look.head_key == self.worn.head_key then return end
+
+	if not look.is_whole then load(look.model.path) end
+
+	if look.hair then load(look.hair.model, look.hair.config) end
 end
 
 function META:OnUpdate()
@@ -291,7 +353,8 @@ function META:OnUpdate()
 	if
 		not waiting or
 		waiting.loading > 0 or
-		not waiting.body or
+		not waiting.is_cut or
+		waiting.body and
 		waiting.body.visual.Loading
 	then
 		return
@@ -299,18 +362,45 @@ function META:OnUpdate()
 
 	waiting.frames = waiting.frames + 1
 
-	if not waiting.body.animator:GetRig() and waiting.frames < BIND_FRAMES then
+	if
+		waiting.body and
+		not waiting.body.animator:GetRig()
+		and
+		waiting.frames < BIND_FRAMES
+	then
 		return
 	end
 
 	self.waiting = nil
 	remove(self.body)
 	self.body = waiting.body
-	self.body.visual:SetVisible(true)
 
-	if waiting.look.head ~= self.worn.head then self:PutOnHead(waiting.look) end
+	if self.body then self.body.visual:SetVisible(true) end
+
+	if waiting.look.head_key ~= self.worn.head_key then
+		self:PutOnHead(waiting.look)
+	end
 
 	self.worn = waiting.look
+end
+
+-- the skirt of a jacket that is a part of the model, that of a body of its own goes along by its hanging_skirt
+function META:OnLateUpdate()
+	if not (self.worn and self.worn.is_whole) then return end
+
+	local animator = self.Owner.animator
+	local rig = animator and animator:GetRig()
+
+	if not rig or not rig.bone_indices.skirt_front_r then return end
+
+	self.skirt = self.skirt or setmetatable({}, {__index = hanging_skirt})
+	self.skirt:OnBonesMerged(rig, rig)
+	animator:Refresh()
+end
+
+function META:IsFemale()
+	local look = self.worn
+	return look ~= nil and look.build.body == "female"
 end
 
 -- whether what is worn is what was asked for
@@ -321,12 +411,13 @@ end
 -- before the skeleton takes the meshes of the model
 function META:OnAnimatorBind(skeleton)
 	local head = self.head
-
-	if not (head and skeleton) then return end
-
 	local face_skin = self.Owner.face_skin
 
-	if face_skin then face_skin:SetWrinkles(head.wrinkles or 1) end
+	if skeleton and self.model and face_skin then
+		face_skin:SetWrinkles(head and head.wrinkles or 1)
+	end
+
+	if not (head and skeleton) then return end
 
 	local taken = {}
 
@@ -369,14 +460,26 @@ function META:WearOutfit(name)
 	self.left[self.Outfit] = {head = self.Head, garments = self.Garments, build = self.Build}
 	local left = self.left[name] or {}
 	local own = files.Outfits:Read(name).skin.head
+	-- nobody in particular any more, whose clothes would be on top
+	self:SetPerson(0)
 	self:SetGarments(left.garments or {})
 	self:SetBuild(left.build or {})
 	self:SetHead(left.head or not own and head or "")
 	self:SetOutfit(name)
 end
 
+-- somebody of lua/body/people.lua as they are
+function META:WearPerson(number)
+	self:SetGarments({})
+	self:SetBuild({})
+	self:SetHead("")
+	self:SetOutfit("")
+	self:SetPerson(number)
+end
+
 function META:WearHead(name)
-	self:SetHead(name == files.Outfits:Read(self.look.outfit).skin.head and "" or name)
+	local own = files.Outfits:Read(self.look.outfit).skin.head or heads.Own
+	self:SetHead(name == own and self.Person == 0 and "" or name)
 end
 
 function META:WearGarment(slot, name)
@@ -387,7 +490,14 @@ end
 
 function META:ChangeBuild(key, value)
 	local build = table.copy(self.Build or {})
-	build[key] = math.abs(value - (self.look.plain_build[key] or 0)) > 0.0001 and value or nil
+	local plain = self.look.plain_build[key]
+	local is_other = value ~= plain
+
+	if type(value) == "number" then
+		is_other = math.abs(value - (plain or 0)) > 0.0001
+	end
+
+	build[key] = is_other and value or nil
 	self:SetBuild(build)
 end
 
@@ -444,21 +554,43 @@ do
 				end,
 			},
 		}
+		out[2] = {
+			var_name = "random person",
+			key = "RandomPerson",
+			type = "number",
+			min = 0,
+			max = people.Most,
+			get = function(self)
+				return self.Person
+			end,
+			set = function(self, value)
+				self:WearPerson(math.floor(value))
+			end,
+			get_row_buttons = function(self)
+				return {
+					{
+						Icon = "user",
+						Tooltip = "somebody else",
+						OnClick = function()
+							self:WearPerson(math.random(1, people.Most))
+							return true
+						end,
+					},
+				}
+			end,
+		}
 
 		if not self.look then return out end
 
-		out[2] = {
+		out[3] = {
 			var_name = "head",
 			key = "WornHead",
 			type = "string",
 			get_enums = function()
-				local names = heads.GetNames()
-				-- that of the body itself
-				table.remove(names, 1)
-				return names
+				return heads.GetNames()
 			end,
 			get = function(self)
-				return self.look and self.look.head or ""
+				return self.look and self.look.head or heads.Own
 			end,
 			set = self.WearHead,
 		}
@@ -501,6 +633,75 @@ do
 		for _, key in ipairs(makehuman.Sliders) do
 			local region, name = key:match("^(%a+)_(.+)$")
 			add_slider(out, region, name:gsub("_", " "), key)
+		end
+
+		-- the heads of other models have the face they have
+		if heads.List[self.look.head] then return out end
+
+		for _, info in ipairs{{"body", "body"}, {"hair", "hair"}, {"beard", "hair"}} do
+			local key, category = unpack(info)
+			out[#out + 1] = {
+				var_name = key == "hair" and "haircut" or key,
+				key = "Build." .. key,
+				category = category,
+				type = "string",
+				get_enums = function()
+					return dressing.BuildChoices[key]
+				end,
+				get = function(self)
+					return self.look and (self.look.build[key] or dressing.GetDefault(self.look.build, key))
+				end,
+				set = function(self, value)
+					self:ChangeBuild(key, value)
+				end,
+			}
+		end
+
+		out[#out + 1] = {
+			var_name = "random face",
+			key = "Build." .. face_shapes.Seed,
+			category = "face",
+			category_collapsed = true,
+			type = "number",
+			min = 0,
+			max = face_shapes.MostSeed,
+			get = function(self)
+				return self.look and self.look.build[face_shapes.Seed] or 0
+			end,
+			set = function(self, value)
+				self:ChangeBuild(face_shapes.Seed, math.floor(value))
+			end,
+			get_row_buttons = function(self)
+				return {
+					{
+						Icon = "user",
+						Tooltip = "another one",
+						OnClick = function()
+							self:ChangeBuild(face_shapes.Seed, math.random(1, face_shapes.MostSeed))
+							return true
+						end,
+					},
+				}
+			end,
+		}
+
+		-- the main ones, and then all others by the part they are of
+		for _, is_main in ipairs{true, false} do
+			for _, info in ipairs(face_shapes.Sliders) do
+				if info.is_main == is_main then
+					local name = info.part == "face" and info.name or info.part .. " " .. info.name
+					add_slider(
+						out,
+						info.part == "hair" and
+							"hair" or
+							is_main and
+							"face" or
+							"face: " .. info.part,
+						is_main and name or info.name,
+						info.key
+					)
+				end
+			end
 		end
 
 		return out

@@ -131,7 +131,12 @@ local function make(self, job)
 
 	if piece.skin then
 		made.mesh = wearer:BuildSkin(self.layers, self.outfit.skin)[piece.skin]
-		made.material = piece.skin == "eyes" and "eye" or self.outfit.skin.material
+		made.material = piece.skin == "eyes" and
+			"eye" or
+			piece.skin == "head" and
+			dressing.GetHeadMaterial(self.outfit.skin.material, self.build)
+			or
+			dressing.GetSkinMaterial(self.outfit.skin.material, self.build)
 	elseif attached then
 		made.mesh = wearer:Move(attached)
 	else

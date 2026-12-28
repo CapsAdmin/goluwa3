@@ -1,24 +1,31 @@
 local Color = import("goluwa/structs/color.lua")
 local skin_tones = import("lua/skin_tones.lua")
+local head_skin = import("lua/body/head_skin.lua")
 local families = import("goluwa/render3d/material/families.lua")
 -- bodies made in code on the skeleton of the Source player models
 local body = import("goluwa/render3d/procedural/library.lua").New("body")
 import.loaded["lua/body/body.lua"] = body
 import("lua/body/textures.lua")
-body.AddMaterial(
-	"skin",
-	{
-		textures = {},
-		material = {
-			ColorMultiplier = Color(0.62, 0.4, 0.3, 1),
-			RoughnessMultiplier = 0.5,
-			MetallicMultiplier = 0,
-			Subsurface = families.SKIN.Subsurface,
-			SubsurfaceRadius = families.SKIN.SubsurfaceRadius,
-			SubsurfaceColor = families.SKIN.SubsurfaceColor,
-		},
-	}
-)
+local textures = import("goluwa/render3d/procedural/textures.lua")
+local assets = import("goluwa/assets.lua")
+local IRIS_TEXTURE = "textures/body/eye_iris/albedo.lua"
+textures.Register(IRIS_TEXTURE, "eye_iris", "albedo", {})
+local SKIN = {
+	textures = {},
+	material = {
+		ColorMultiplier = Color(0.62, 0.4, 0.3, 1),
+		RoughnessMultiplier = 0.55,
+		MetallicMultiplier = 0,
+		SpecularMultiplier = 0.6,
+		Subsurface = families.SKIN.Subsurface,
+		SubsurfaceRadius = families.SKIN.SubsurfaceRadius,
+		SubsurfaceColor = families.SKIN.SubsurfaceColor,
+	},
+}
+body.AddMaterial("skin", SKIN)
+-- of a body with a head of its own, by the sliders of its build
+body.AddMaterialKind("head_skin", head_skin.NewHead)
+body.AddMaterialKind("body_skin", head_skin.NewBody)
 body.AddMaterial(
 	"suit",
 	{
@@ -276,17 +283,29 @@ add_cloth(
 	"wool",
 	{Sheen = 0.1, SheenRoughness = 0.4, DoubleSided = true}
 )
--- hands, forearms, neck and ankles, made by models/body/source/skins.py in goluwa-assets. The rest of the skin is plain
-local SKIN_TEXTURES = {
-	male = "textures/body/skin_male.dds",
-	female = "textures/body/skin_female.dds",
-	normal = "textures/body/skin_normal.dds",
-}
+local SKIN_TEXTURES = head_skin.BodyTextures
 body.SkinTextures = SKIN_TEXTURES
 
 -- the bodies that heads of other models are on, tinted near the edge of those
 for name, head in pairs(import("lua/body/heads.lua").List) do
 	local tone = skin_tones.Get(head.face)
+	local material = {
+		-- the hands on the texture are a gray of 0.5
+		ColorMultiplier = Color(
+			head.skin[1] * 2 * tone[1],
+			head.skin[2] * 2 * tone[2],
+			head.skin[3] * 2 * tone[3],
+			1
+		),
+		RoughnessMultiplier = 0.55,
+		MetallicMultiplier = 0,
+		-- as on the faces
+		SpecularMultiplier = 0.6,
+		Subsurface = families.SKIN.Subsurface,
+		SubsurfaceRadius = families.SKIN.SubsurfaceRadius,
+		SubsurfaceColor = families.SKIN.SubsurfaceColor,
+		VertexTint = true,
+	}
 	body.AddMaterial(
 		"skin_" .. name,
 		{
@@ -295,25 +314,14 @@ for name, head in pairs(import("lua/body/heads.lua").List) do
 				albedo = SKIN_TEXTURES[head.body],
 				normal = SKIN_TEXTURES.normal,
 			},
-			material = {
-				-- the hands on the texture are a gray of 0.5
-				ColorMultiplier = Color(
-					head.skin[1] * 2 * tone[1],
-					head.skin[2] * 2 * tone[2],
-					head.skin[3] * 2 * tone[3],
-					1
-				),
-				RoughnessMultiplier = 0.55,
-				MetallicMultiplier = 0,
-				-- as on the faces
-				SpecularMultiplier = 0.6,
-				Subsurface = families.SKIN.Subsurface,
-				SubsurfaceRadius = families.SKIN.SubsurfaceRadius,
-				SubsurfaceColor = families.SKIN.SubsurfaceColor,
-				VertexTint = true,
-			},
+			material = material,
 		}
 	)
+	-- the head of makehuman on such a body has no texture, whose gray is 0.5
+	local plain = table.copy(material)
+	local color = material.ColorMultiplier
+	plain.ColorMultiplier = Color(color.r / 2, color.g / 2, color.b / 2, 1)
+	body.AddMaterial("face_" .. name, {textures = {}, material = plain})
 end
 
 local LEATHER = {"leather", {}}
@@ -415,8 +423,58 @@ body.AddMaterial(
 body.AddMaterial(
 	"eye",
 	{
-		textures = {albedo = {"eye", {}}, normal = {"eye", {}}, roughness = {"eye", {}}},
+		textures = {
+			albedo = {"eye_white", {}},
+			normal = {"eye_white", {}},
+			roughness = {"eye_white", {}},
+		},
 		material = {MetallicMultiplier = 0},
+		finish = function(material)
+			if not RENDER_3D then return end
+
+			import("goluwa/render3d/material/eye.lua").Apply(
+				material,
+				{
+					iris = assets.GetTexture(IRIS_TEXTURE),
+					sclera = material:GetAlbedoTexture(),
+					iris_size = import("lua/body/makehuman.lua").IrisSize,
+				}
+			)
+		end,
+	}
+)
+-- the lashes, brows and beards of the heads of makehuman, which are a part of their models
+import("lua/hair/colors.lua").AddKind(body)
+
+for _, path in ipairs{"lua/hair/eyelashes.lua", "lua/hair/eyebrows.lua", "lua/hair/beard.lua"} do
+	for name, definition in pairs(import(path).Materials) do
+		body.AddMaterial(name, definition)
+	end
+end
+
+body.AddMaterial(
+	"teeth",
+	{
+		textures = {},
+		material = {
+			ColorMultiplier = Color(0.62, 0.56, 0.45, 1),
+			RoughnessMultiplier = 0.25,
+			MetallicMultiplier = 0,
+		},
+	}
+)
+body.AddMaterial(
+	"tongue",
+	{
+		textures = {},
+		material = {
+			ColorMultiplier = Color(0.42, 0.14, 0.13, 1),
+			RoughnessMultiplier = 0.35,
+			MetallicMultiplier = 0,
+			Subsurface = families.SKIN.Subsurface,
+			SubsurfaceRadius = families.SKIN.SubsurfaceRadius,
+			SubsurfaceColor = families.SKIN.SubsurfaceColor,
+		},
 	}
 )
 import("lua/body/generators/placeholder.lua")

@@ -1,0 +1,107 @@
+local Color = import("goluwa/structs/color.lua")
+local Material = import("goluwa/render3d/material/material.lua")
+local assets = import("goluwa/assets.lua")
+local face_shapes = import("lua/body/face_shapes.lua")
+-- the color of the hair of a build by its sliders. The textures of the hair are nearly white and are multiplied by it
+local colors = {}
+-- along hair_dark, linear
+local TONES = {
+	{-1, 0.62, 0.42, 0.21},
+	{-0.5, 0.34, 0.19, 0.085},
+	{0, 0.125, 0.06, 0.028},
+	{0.5, 0.042, 0.022, 0.013},
+	{1, 0.013, 0.0105, 0.0095},
+}
+local GREY = {0.56, 0.55, 0.53}
+-- the settings are rounded to this, so that there are not too many materials
+local STEP = 0.05
+
+local function mix(a, b, t)
+	return a + (b - a) * t
+end
+
+-- how much of the light goes around in it: light hair glows, black hair does not
+local function get_light(color)
+	return color[1] * 0.3 + color[2] * 0.6 + color[3] * 0.1
+end
+
+function colors.Get(build)
+	local function get(name)
+		return math.floor(face_shapes.Get(build, name) / STEP + 0.5) * STEP
+	end
+
+	local dark, red, grey = get("hair_dark"), get("hair_red"), get("hair_grey")
+	local from, to = TONES[1], TONES[2]
+
+	for i = 2, #TONES do
+		from, to = TONES[i - 1], TONES[i]
+
+		if dark <= to[1] then break end
+	end
+
+	local t = (dark - from[1]) / (to[1] - from[1])
+	local color = {}
+
+	for i = 1, 3 do
+		color[i] = from[i + 1] * (to[i + 1] / from[i + 1]) ^ t
+	end
+
+	local light = get_light(color)
+	-- red hair is lighter than brown hair with as much in it
+	light = light * 1.7
+	local ginger = {light * 2.35, light * 0.6, light * 0.13}
+
+	for i = 1, 3 do
+		color[i] = mix(mix(color[i], ginger[i], red), GREY[i], grey)
+		color[i] = math.floor(color[i] * 10000 + 0.5) / 10000
+	end
+
+	return color
+end
+
+local TEXTURES = {
+	albedo = "AlbedoTexture",
+	normal = "NormalTexture",
+	roughness = "RoughnessTexture",
+}
+
+-- a kind of material for a library (render3d/procedural/library.lua): as the one of the library that is called data.base, whose
+-- texture is nearly white, in data.color
+function colors.AddKind(library)
+	library.AddMaterialKind("colored_hair", function(data)
+		local definition, color = library.materials[data.base], data.color
+		local config = {}
+
+		for key, value in pairs(definition.material) do
+			config[key] = value
+		end
+
+		for channel in pairs(definition.textures) do
+			config[TEXTURES[channel]] = assets.GetTexture(library.GetTexturePath(data.base, channel))
+		end
+
+		config.ColorMultiplier = Color(color[1], color[2], color[3], 1)
+
+		if config.Strand then
+			local most = math.max(color[1], color[2], color[3])
+			config.StrandScatter = 0.45 + 0.55 * math.min(get_light(color) * 2, 1)
+			config.TransmissionColor = Color(
+				mix(0.45, 1, color[1] / most),
+				mix(0.45, 1, color[2] / most),
+				mix(0.45, 1, color[3] / most),
+				1
+			)
+		end
+
+		local material = Material.New(config)
+		material:SetName(library.namespace .. "/colored_hair")
+		return material
+	end)
+end
+
+-- the name of a material with a color, for GetMaterial of a library
+function colors.GetMaterial(base, build)
+	return {kind = "colored_hair", data = {base = base, color = colors.Get(build)}}
+end
+
+return colors

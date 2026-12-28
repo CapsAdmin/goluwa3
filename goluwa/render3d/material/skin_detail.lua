@@ -246,21 +246,23 @@ function skin_detail.GetGLSL()
 
 			// the skin is never quite even
 			slope += skin_noise(P / 3.1).xyz / 3.1 * 0.09 * detail * (1.0 - smoothstep(0.8, 2.0, pixel));
-			float pore_fade = 1.0 - smoothstep(0.3, 0.75, pixel);
+			float pore_fade = 1.0 - smoothstep(0.16, 0.45, pixel);
 			float dents = 0.0;
 
 			if (pore_fade > 0.0) {
 				// the largest are on the nose and the cheeks next to it
 				float large = max(nose, skin_band(q.x, f.mouth, -0.2, 0.15) * (1.0 - smoothstep(0.4, 0.85, a))) * front;
 				float4 pores = skin_pores(P / 0.95);
-				float depth = lerp(0.07, 0.15, large) * detail * pore_fade;
+				// they are not the same everywhere
+				float some = saturate(0.6 + patches.w * 0.7);
+				float depth = lerp(0.04, 0.085, large) * detail * pore_fade * some;
 				slope -= pores.xyz / 0.95 * depth;
-				dents = pores.w * pore_fade * lerp(0.4, 1.0, large) * detail;
+				dents = pores.w * pore_fade * lerp(0.3, 0.8, large) * detail * some;
 				float fine_fade = 1.0 - smoothstep(0.12, 0.35, pixel);
 
 				if (fine_fade > 0.0) {
 					float4 lines = skin_noise(P / 0.62);
-					slope += sign(lines.w) * lines.xyz / 0.62 * (1.0 - smoothstep(0.0, 0.5, abs(lines.w))) * 0.05 * detail * fine_fade;
+					slope += sign(lines.w) * lines.xyz / 0.62 * (1.0 - smoothstep(0.0, 0.5, abs(lines.w))) * 0.018 * detail * fine_fade;
 				}
 			}
 

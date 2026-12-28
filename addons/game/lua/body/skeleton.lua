@@ -217,13 +217,46 @@ for _, side in ipairs{"R", "L"} do
 	end
 end
 
--- the bones of a body ("male" or "female"), and what it has on top of them
+local function rotate(x, y, z, w, vx, vy, vz)
+	local tx, ty, tz = 2 * (y * vz - z * vy), 2 * (z * vx - x * vz), 2 * (x * vy - y * vx)
+	return vx + w * tx + y * tz - z * ty,
+	vy + w * ty + z * tx - x * tz,
+	vz + w * tz + x * ty - y * tx
+end
+
+-- a bone at a place in the model that is not turned there, on the one of a body that is called parent
+local function get_placed(body, name, parent, position)
+	for i, bone in ipairs(body_skeleton.GetModelBones(body)) do
+		if bone[1] == parent then
+			local qx, qy, qz, qw = -bone[6], -bone[7], -bone[8], bone[9]
+			local x, y, z = rotate(
+				qx,
+				qy,
+				qz,
+				qw,
+				position[1] - bone[3],
+				position[2] - bone[4],
+				position[3] - bone[5]
+			)
+			return {name, i - 1, x, y, z, qx, qy, qz, qw}
+		end
+	end
+
+	error("no bone " .. parent)
+end
+
+-- the bones of a body ("male" or "female"), and what it has on top of them: a list of {name, the bone it is a copy of}, or for an eye
+-- {name, the bone it is on, position = {x, y, z}, radius, lids = see face.AddLids, edges = where the lids are (render3d/animation/face.lua)}, both in the model. extra.flex is the Flex of the skeleton
 function body_skeleton.GetBones(body, extra)
 	local out = {unpack(bones[body])}
 
 	for _, info in ipairs(extra or {}) do
+		if info.position then
+			out[#out + 1] = get_placed(body, info[1], info[2], info.position)
+		end
+
 		for _, bone in ipairs(bones[body]) do
-			if bone[1] == info[2] then
+			if not info.position and bone[1] == info[2] then
 				local copy = {unpack(bone)}
 				copy[1] = info[1]
 				out[#out + 1] = copy
@@ -232,13 +265,6 @@ function body_skeleton.GetBones(body, extra)
 	end
 
 	return out
-end
-
-local function rotate(x, y, z, w, vx, vy, vz)
-	local tx, ty, tz = 2 * (y * vz - z * vy), 2 * (z * vx - x * vz), 2 * (x * vy - y * vx)
-	return vx + w * tx + y * tz - z * ty,
-	vy + w * ty + z * tx - x * tz,
-	vz + w * tz + x * ty - y * tx
 end
 
 -- where the bones are in the model: {name, parent, x, y, z, and the rotation}, first bone at 1
@@ -301,7 +327,21 @@ function body_skeleton.New(body, extra)
 		end
 	end
 
-	return Skeleton.New{BoneNames = names, Parents = parents, BindLocal = bind, InverseBind = inverse}
+	local skeleton = Skeleton.New{BoneNames = names, Parents = parents, BindLocal = bind, InverseBind = inverse}
+
+	for _, info in ipairs(extra or {}) do
+		if info.position then
+			skeleton.Eyes = skeleton.Eyes or {}
+			local eye = table.copy(info.lids)
+			eye.name, eye.radius = info[1], info.radius
+			eye.up, eye.forward = {0, 1, 0}, {1, 0, 0}
+			eye.lids = info.edges
+			table.insert(skeleton.Eyes, eye)
+		end
+	end
+
+	skeleton.Flex = extra and extra.flex or nil
+	return skeleton
 end
 
 return body_skeleton

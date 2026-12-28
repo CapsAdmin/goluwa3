@@ -140,29 +140,152 @@ beard.Styles = {
 		},
 	},
 }
+-- the beards of the heads of makehuman, whose texture has the face on its side: u of an outline is how far it is off the middle there, to
+-- one side, and v goes down the face. Both sides are the same
+local MIDDLE = 0.5015
+local MOUSTACHE = {
+	density = 34,
+	edge = 0.003,
+	{0, 0.367},
+	{0.014, 0.365},
+	{0.028, 0.372},
+	{0.041, 0.388},
+	{0.047, 0.406},
+	{0.038, 0.408},
+	{0.034, 0.396},
+	{0.024, 0.383},
+	{0.012, 0.377},
+	{0, 0.379},
+}
+local BELOW_LIP = {
+	density = 25,
+	edge = 0.005,
+	{0, 0.427},
+	{0.016, 0.426},
+	{0.027, 0.420},
+	{0.036, 0.409},
+	{0.048, 0.405},
+	{0.052, 0.425},
+	{0.050, 0.450},
+	{0.043, 0.472},
+	{0.026, 0.486},
+	{0, 0.490},
+}
+local WHOLE = {
+	density = 21,
+	edge = 0.011,
+	{0, 0.427},
+	{0.016, 0.426},
+	{0.027, 0.420},
+	{0.036, 0.408},
+	{0.046, 0.400},
+	{0.066, 0.408},
+	{0.095, 0.403},
+	{0.122, 0.388},
+	{0.145, 0.362},
+	{0.158, 0.330},
+	{0.164, 0.285},
+	{0.190, 0.285},
+	{0.190, 0.340},
+	{0.193, 0.380},
+	{0.205, 0.402},
+	{0.200, 0.425},
+	{0.170, 0.448},
+	{0.130, 0.468},
+	{0.090, 0.488},
+	{0.050, 0.505},
+	{0, 0.512},
+}
+local GUIDES = {
+	{0, 0.368, 0.25, 1, 6, 1.4},
+	{0.025, 0.376, 0.75, 1, 7, 1.6},
+	{0.042, 0.398, 0.2, 1, 8, 1.6},
+	{0, 0.430, 0, 1, 5, 1.2},
+	{0.030, 0.424, 0.1, 1, 6, 1.3},
+	{0, 0.458, 0, 1, 15, 4},
+	{0.045, 0.450, -0.05, 1, 13, 3.4},
+	{0, 0.500, 0, 1, 10, 3},
+	{0.080, 0.440, -0.15, 1, 10, 2.4},
+	{0.120, 0.420, -0.3, 1, 9, 2.1},
+	{0.160, 0.390, -0.35, 1, 8, 1.8},
+	{0.178, 0.320, -0.1, 1, 6, 1.3},
+}
+
+-- an outline of one side with the other side
+local function mirror(area)
+	local out = {density = area.density, edge = area.edge}
+
+	for _, point in ipairs(area) do
+		out[#out + 1] = {MIDDLE + point[1], point[2]}
+	end
+
+	for i = #area, 1, -1 do
+		local point = area[i]
+
+		if point[1] > 0 then out[#out + 1] = {MIDDLE - point[1], point[2]} end
+	end
+
+	return out
+end
+
+-- length, lift and density are how much there is of those of the guides and the areas
+local function add_style(name, areas, info)
+	info.material = "beard"
+	info.is_turned = true
+	info.aspect = 1
+	info.middle = MIDDLE
+	info.layers = {
+		{density = 0.8, length = 0.65, lift = 0.4, light = 0.6},
+		{density = 0.9, length = 1, lift = 1.5, light = 1},
+	}
+	info.width = info.width or 4
+	info.wild = 13
+	info.gather = 15
+	info.clumps = 240
+	info.areas, info.guides, info.brown = {}, {}, {}
+
+	for i, area in ipairs(areas) do
+		info.areas[i] = mirror(area)
+	end
+
+	for i, guide in ipairs(GUIDES) do
+		info.guides[i] = {MIDDLE + guide[1], unpack(guide, 2)}
+	end
+
+	beard.Styles[name] = info
+end
+
+add_style("moustache", {MOUSTACHE}, {length = 1.1, lift = 1.2, density = 1.2})
+add_style("goatee", {MOUSTACHE, BELOW_LIP}, {length = 0.75, lift = 0.8, density = 1.1})
+add_style(
+	"short",
+	{MOUSTACHE, WHOLE},
+	{length = 0.45, lift = 0.4, density = 2.4, width = 4}
+)
+add_style("full", {MOUSTACHE, BELOW_LIP, WHOLE}, {length = 1.15, lift = 1.3, density = 1})
 local CELLS, ROWS = 8, 4
 -- the triangles of the face are looked up by where they are on its texture
 local GRID = 64
 local BROWN = {0.42, 0.29, 0.2}
-hair.AddMaterial(
-	"beard_breen",
-	{
-		textures = {
-			albedo = {"beard_tufts", {}},
-			normal = {"beard_tufts", {}},
-			roughness = {"beard_tufts", {}},
-		},
-		material = {
-			MetallicMultiplier = 0,
-			SpecularMultiplier = 0.4,
-			AlphaTest = true,
-			AlphaCoverage = true,
-			DoubleSided = true,
-			BentNormals = true,
-			VertexTint = true,
-		},
-	}
-)
+local TUFTS = {
+	textures = {
+		albedo = {"beard_tufts", {}},
+		normal = {"beard_tufts", {}},
+		roughness = {"beard_tufts", {}},
+	},
+	material = {
+		MetallicMultiplier = 0,
+		SpecularMultiplier = 0.4,
+		AlphaTest = true,
+		AlphaCoverage = true,
+		DoubleSided = true,
+		BentNormals = true,
+		VertexTint = true,
+	},
+}
+-- by name, also for the models that have them in them
+beard.Materials = {beard = TUFTS}
+hair.AddMaterial("beard_breen", TUFTS)
 
 local function mix(a, b, t)
 	return a + (b - a) * t
@@ -220,7 +343,7 @@ local function get_brown(style, u, v)
 end
 
 -- the triangles of the face that are on its texture near an outline
-local function get_surface(geometry, areas)
+local function get_surface(geometry, areas, is_turned)
 	local surface = {triangles = {}}
 	local low_u, high_u, low_v, high_v = 1, 0, 1, 0
 
@@ -239,8 +362,8 @@ local function get_surface(geometry, areas)
 			local v = geometry.vertices[index]
 			triangle[k + 1] = {
 				index = index,
-				u = v.uv[0],
-				v = v.uv[1],
+				u = v.uv[is_turned and 1 or 0],
+				v = v.uv[is_turned and 0 or 1],
 				position = {v.position[0], v.position[1], v.position[2]},
 				normal = {v.normal[0], v.normal[1], v.normal[2]},
 			}
@@ -314,15 +437,11 @@ local function find_place(surface, u, v)
 	}
 end
 
--- returns a mesh for the model of a visual with the skin and the flexes of the face: a tuft is held by the
--- place it grows from
-function beard.Build(visual, skeleton, style)
-	local found = face.Find(visual, skeleton)
-
-	if not found then return end
-
+-- returns a mesh for a face (face.Find) with its skin and its flexes: a tuft is held by the place it grows from
+function beard.BuildOn(found, style)
 	style = beard.Styles[style]
-	local surface = get_surface(found.geometry, style.areas)
+	local surface = get_surface(found.geometry, style.areas, style.is_turned)
+	local clumps, thick = style.clumps or 95, style.density or 1
 	local mesh = MeshBuilder.New()
 	local held = {}
 	local seed = 7
@@ -345,7 +464,7 @@ function beard.Build(visual, skeleton, style)
 		-- turned a bit at random
 		local across = cross(n, way)
 		-- and neighbors gather, those of a clump have a tone of their own
-		local a, b = u * style.aspect * 95, v * 95
+		local a, b = u * style.aspect * clumps, v * clumps
 		local clump = sin(a + 1.7 * sin(b * 0.55 + 0.8)) * math.cos(b * 0.7 + 1.3 * sin(a * 0.6))
 		local gather = math.cos(a + 1.7 * sin(b * 0.55 + 0.8)) * math.cos(b * 0.7 + 1.3 * sin(a * 0.6))
 		local turn = rad(random(-1, 1) * style.wild + gather * style.gather)
@@ -353,8 +472,8 @@ function beard.Build(visual, skeleton, style)
 		across = cross(n, way)
 		-- short at the edges
 		local size = mix(0.45, 1, near) * random(0.7, 1.12)
-		length = length * size * layer.length
-		lift = lift * size * random(0.5, 1.15) * layer.lift
+		length = length * size * layer.length * (style.length or 1)
+		lift = lift * size * random(0.5, 1.15) * layer.lift * (style.lift or 1)
 		local width = style.width * mix(0.7, 1, near) * random(0.8, 1.2)
 		local roll = random(-0.3, 0.3)
 		local side_bend = random(-0.12, 0.12) * length
@@ -412,7 +531,7 @@ function beard.Build(visual, skeleton, style)
 
 			for _, triangle in ipairs(surface.triangles) do
 				local a, b, c = triangle[1], triangle[2], triangle[3]
-				left = left + triangle.skin * area.density * layer.density
+				left = left + triangle.skin * area.density * layer.density * thick
 
 				while left > 0 do
 					left = left - 1
@@ -440,8 +559,17 @@ function beard.Build(visual, skeleton, style)
 		end
 	end
 
-	return face.BuildPolygon("beard", mesh, found.skin, held),
-	hair.GetMaterial(style.material)
+	return face.BuildPolygon("beard", mesh, found.skin, held)
+end
+
+-- the same for the model of a visual, and the material
+function beard.Build(visual, skeleton, style)
+	local found = face.Find(visual, skeleton)
+
+	if not found then return end
+
+	return beard.BuildOn(found, style),
+	hair.GetMaterial(beard.Styles[style].material)
 end
 
 return beard

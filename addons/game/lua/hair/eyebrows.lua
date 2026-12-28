@@ -8,7 +8,50 @@ local eyebrows = {}
 -- middle of the eyeball seen from the front, from the inner end to the outer. Tufts of hair lie on it, `length` long,
 -- and go `angles` degrees up from the way to the outer end at the inner end, the middle and the outer end, turned
 -- `gather` degrees more toward the middle line at the edges. `lift` is how far their tips stand off the skin
+local MAN = {
+	{-15.5, 6.8, 11.5},
+	{-12, 7.2, 14.8},
+	{-6, 8, 16.2},
+	{0, 9, 16.6},
+	{6, 9.6, 16.4},
+	{12, 9.4, 14.8},
+	{17, 8, 11.6},
+	{20.5, 6.4, 8.2},
+}
+local WOMAN = {
+	{-14.5, 9.6, 12.4},
+	{-10, 10, 14.8},
+	{-5, 11, 16.2},
+	{0, 12.2, 17.2},
+	{6, 13.2, 17.6},
+	{12, 12.8, 16.4},
+	{17, 11, 13.6},
+	{20.5, 8.8, 10.2},
+}
 eyebrows.Styles = {
+	-- on the heads of makehuman, whose two sides are the same
+	man = {
+		material = "eyebrows_man",
+		shape = {MAN, MAN},
+		tufts = 120,
+		length = 5.8,
+		width = 2.9,
+		lift = 0.8,
+		angles = {72, 24, -22},
+		gather = 22,
+		wild = 11,
+	},
+	woman = {
+		material = "eyebrows_woman",
+		shape = {WOMAN, WOMAN},
+		tufts = 110,
+		length = 4.4,
+		width = 2.3,
+		lift = 0.45,
+		angles = {62, 20, -30},
+		gather = 20,
+		wild = 6,
+	},
 	breen = {
 		material = "eyebrows_breen",
 		shape = {
@@ -76,32 +119,35 @@ eyebrows.Styles = {
 }
 local CELLS, ROWS = 8, 5
 local GOLDEN = 0.6180339887
+-- by name, also for the models that have them in them
+eyebrows.Materials = {}
 
 local function add_material(name, config)
-	hair.AddMaterial(
-		name,
-		{
-			textures = {
-				albedo = {"eyebrow_tufts", config},
-				normal = {"eyebrow_tufts", config},
-				roughness = {"eyebrow_tufts", config},
-			},
-			material = {
-				MetallicMultiplier = 0,
-				SpecularMultiplier = 0.4,
-				AlphaTest = true,
-				AlphaCoverage = true,
-				DoubleSided = true,
-				BentNormals = true,
-			},
-		}
-	)
+	eyebrows.Materials[name] = {
+		textures = {
+			albedo = {"eyebrow_tufts", config},
+			normal = {"eyebrow_tufts", config},
+			roughness = {"eyebrow_tufts", config},
+		},
+		material = {
+			MetallicMultiplier = 0,
+			SpecularMultiplier = 0.4,
+			AlphaTest = true,
+			AlphaCoverage = true,
+			DoubleSided = true,
+			BentNormals = true,
+		},
+	}
+	hair.AddMaterial(name, eyebrows.Materials[name])
 end
 
 add_material(
 	"eyebrows_breen",
 	{color = {0.25, 0.19, 0.155}, hairs = 6, thickness = 0.6, grey = 0.05}
 )
+-- in the color of the hair, see colors.lua
+add_material("eyebrows_man", {color = {0.9, 0.9, 0.9}, hairs = 6, thickness = 0.6})
+add_material("eyebrows_woman", {color = {0.9, 0.9, 0.9}, hairs = 5, thickness = 0.62})
 add_material("eyebrows_mossman", {color = {0.4, 0.215, 0.14}, hairs = 5, thickness = 0.62})
 
 local function mix(a, b, t)
@@ -203,13 +249,10 @@ local function project(surface, x, y)
 	return position, normal, {{a.index, b1}, {b.index, b2}, {c.index, b3}}
 end
 
--- returns a mesh for the model of a visual with the skin and the flexes of the face it lies on: each
+-- returns a mesh for a face (face.Find) with the skin and the flexes of what it lies on: each
 -- of its vertices is held by the place on the face it is above
-function eyebrows.Build(visual, skeleton, style)
-	local found = face.Find(visual, skeleton)
-
-	if not found then return end
-
+-- With a reference, the same face with another shape, the style is made for that one and its places are taken over
+function eyebrows.BuildOn(found, style, reference)
 	style = eyebrows.Styles[style]
 	local mesh = MeshBuilder.New()
 	local held = {}
@@ -220,8 +263,23 @@ function eyebrows.Build(visual, skeleton, style)
 		return low + (high - low) * seed / 2147483647
 	end
 
-	for _, eye in ipairs(found.eyes) do
-		local surface = get_surface(found.geometry, eye)
+	local vertices_of_face = found.geometry.vertices
+
+	-- the same place on this face as on the reference
+	local function move(by)
+		local position, normal = {0, 0, 0}, {0, 0, 0}
+
+		for _, entry in ipairs(by) do
+			local v = vertices_of_face[entry[1]]
+			position = add(position, {v.position[0], v.position[1], v.position[2]}, entry[2])
+			normal = add(normal, {v.normal[0], v.normal[1], v.normal[2]}, entry[2])
+		end
+
+		return position, normalize(normal)
+	end
+
+	for k, eye in ipairs(found.eyes) do
+		local surface = get_surface((reference or found).geometry, reference and reference.eyes[k] or eye)
 		local shape = style.shape[eye.index]
 		local first, last = shape[1][1], shape[#shape][1]
 
@@ -268,6 +326,8 @@ function eyebrows.Build(visual, skeleton, style)
 						break
 					end
 
+					if reference then position, normal = move(by) end
+
 					local height = 0.12 + lift * sin(v * 2.1) + roll * s * width * v
 					local p = add(position, normal, max(height, 0.08) / 1000)
 					vertices[#vertices + 1] = mesh:Vertex(
@@ -299,8 +359,17 @@ function eyebrows.Build(visual, skeleton, style)
 		end
 	end
 
-	return face.BuildPolygon("eyebrows", mesh, found.skin, held),
-	hair.GetMaterial(style.material)
+	return face.BuildPolygon("eyebrows", mesh, found.skin, held)
+end
+
+-- the same for the model of a visual, and the material
+function eyebrows.Build(visual, skeleton, style)
+	local found = face.Find(visual, skeleton)
+
+	if not found then return end
+
+	return eyebrows.BuildOn(found, style),
+	hair.GetMaterial(eyebrows.Styles[style].material)
 end
 
 return eyebrows

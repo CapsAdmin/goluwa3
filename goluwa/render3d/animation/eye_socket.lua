@@ -12,7 +12,13 @@ local STEPS = 4
 local SINK = 0.03
 -- what is left of the color of the skin at the edge of the lid from there to the eyeball: it gets redder and is shaded
 -- by the lid
-local TINT = {{1, 0.94, 0.92}, {0.85, 0.66, 0.62}, {0.5, 0.3, 0.27}, {0.2, 0.09, 0.08}, {0.08, 0.03, 0.03}}
+local TINT = {
+	{1, 0.94, 0.92},
+	{0.85, 0.66, 0.62},
+	{0.5, 0.3, 0.27},
+	{0.2, 0.09, 0.08},
+	{0.08, 0.03, 0.03},
+}
 -- how much of it is left below the upper lid, which keeps the light out
 local UPPER_SHADE = 0.62
 local built = table.weak("k")
@@ -153,7 +159,7 @@ end
 function eye_socket.Get(visual, skeleton)
 	local found = face.Find(visual, skeleton)
 
-	if not found then return end
+	if not found or found.is_closed then return end
 
 	for _, primitive in ipairs(visual.ModelPrimitives) do
 		local polygon = primitive:IsValid() and primitive:GetPolygon3D()

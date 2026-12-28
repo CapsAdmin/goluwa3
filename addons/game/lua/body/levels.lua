@@ -28,6 +28,41 @@ local function get_indices(records, indices, count, error)
 	return out
 end
 
+-- the shapes of a face for the vertices that are left, ids has their new numbers
+local function extract_flexes(flexes, ids)
+	local out = {}
+
+	for _, flex in ipairs(flexes) do
+		local kept = {}
+
+		for k = 0, flex.Count - 1 do
+			if ids[flex.Indices[k]] then kept[#kept + 1] = k end
+		end
+
+		if kept[1] then
+			local new = {
+				Desc = flex.Desc,
+				Pair = flex.Pair,
+				Targets = flex.Targets,
+				Count = #kept,
+				Indices = ffi.new("uint32_t[?]", #kept),
+				Deltas = ffi.new("float[?]", #kept * 6),
+				Sides = ffi.new("uint8_t[?]", #kept),
+			}
+
+			for i, k in ipairs(kept) do
+				new.Indices[i - 1] = ids[flex.Indices[k]]
+				new.Sides[i - 1] = flex.Sides[k]
+				ffi.copy(new.Deltas + (i - 1) * 6, flex.Deltas + k * 6, 24)
+			end
+
+			out[#out + 1] = new
+		end
+	end
+
+	return out
+end
+
 -- a mesh of its own out of some of the triangles
 local function extract(polygon, indices, level, distance)
 	local from, skin = polygon.packed.vertices, polygon.Skin
@@ -59,7 +94,11 @@ local function extract(polygon, indices, level, distance)
 	out:SetName(polygon:GetName())
 	out:SetLODLevel(level)
 	out:SetLODDistance(distance)
-	out.Skin = {BoneIndices = bone_indices, BoneWeights = bone_weights, Flexes = skin.Flexes}
+	out.Skin = {
+		BoneIndices = bone_indices,
+		BoneWeights = bone_weights,
+		Flexes = extract_flexes(skin.Flexes, ids),
+	}
 	return out
 end
 

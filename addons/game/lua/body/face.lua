@@ -1,0 +1,854 @@
+local ffi = require("ffi")
+local Vec3 = import("goluwa/structs/vec3.lua")
+local packed_file = import("lua/body/packed_file.lua")
+local face_shapes = import("lua/body/face_shapes.lua")
+local flex_rules = import("goluwa/render3d/animation/flex_rules.lua")
+local max, min, abs = math.max, math.min, math.abs
+-- what moves in the face of the makehuman bodies: its expressions, which are flexes as those of source models, its teeth and tongue,
+-- and its eyes. Made by models/body/source/makehuman.py in goluwa-assets, like the body, whose vertices it goes on from: the
+-- mouth has the numbers after them
+local face = {}
+face.Path = "models/body/makehuman_face.bin"
+-- the meshes of the mouth: which parts of the file are in them
+local MOUTH = {upper_teeth = "teeth", lower_teeth = "teeth", tongue = "tongue"}
+-- the lids of a blink do not go further apart or together than this many times what makehuman has, where they hardly move
+local LEAST_BLINK, MOST_BLINK = 0.3, 1.9
+-- from what is above the edge of the upper lid to what is far from it, in meters: how far around it is moved with it
+local LID_NEAR, LID_FAR = 0.004, 0.016
+-- how far the lids stay off the eye as they close over it, in meters, and how far through the blink they get a shape for that, as
+-- they go straight from open to closed and the eye is round
+local LID_ROOM, LID_MIDDLE = 0.0005, 0.5
+-- when a shape is there, by the amount of the expression: from the first number to the second it comes, from the third to the fourth it
+-- goes
+local WHOLE, MIDDLE = {0, 1, 10, 11}, {0, LID_MIDDLE, LID_MIDDLE, 1}
+-- what an expression moves less than this is left out, in meters
+local LEAST_MOVE = 2e-5
+local ZERO = Vec3()
+-- how far from the middle of the face a shape of both sides goes over into the half of a side, in meters
+local HALF = 0.007
+-- how much of the shape that closes the lips over an open jaw a face at rest has, as they are a little apart in makehuman
+local REST_CLOSED = 0.1
+-- how far up or down the eyes look when their lids have followed them all the way, in radians
+local LID_FOLLOW = 0.5
+-- and how far down they would have to look for the lids to be closed
+local LID_DOWN = 0.9
+-- the sliders, which have the names of those of source models so that the scenes of those can be played. These go further down
+-- than 0
+local LOWEST = {jaw_sideways = -1, mouth_sideways = -1}
+-- How the sliders pull at the muscles of the face, which are numbered as in the facial action coding system: each line is a rule that
+-- is worked out from left to right, on a stack. %name is what a rule before it came to, and a line with @ and $ is there for both
+-- sides, as right_ and R and as left_ and L. Those that pull at the same place share it, in the same way as on source models, or
+-- the same scene would look different
+local UNITS = [[
+AU1$ = @inner_raiser 1 @lowerer - *
+AU2$ = @outer_raiser 1 @lowerer - *
+AU4$ = @lowerer
+AU6$ = @cheek_raiser
+AU9 = wrinkler
+closed$ = @lid_closer blink max @lid_droop 0.35 * max
+AU5$ = @lid_raiser 1 %closed$ - *
+AU7$ = @lid_tightener 1 %closed$ - *
+open$ = smile @part 1 smile - * + @puckerer + @funneler + @upper_raiser 0.5 * + lower_lip 0.5 * +
+free = 1 presser - 1 bite - *
+AU10$ = @upper_raiser @upper_raiser 0.5 * * %free * %open$ /
+AU25$ = @part @part * %free * %open$ / 1 smile - *
+AU12AU25$ = smile smile * %free * %open$ /
+AU18$ = @puckerer @puckerer * %free * %open$ /
+AU22$ = @funneler @funneler * %free * %open$ /
+AU17$ = chin_raiser 1 jaw_drop 0.5 * - * 1 bite - * 1 0.6 %AU25$ %AU18$ + %AU22$ + * - 0 max * 1 smile - *
+pulled$ = %AU18$ 0.8 * %AU22$ 0.8 * + %AU17$ + bite + @corner_puller + @stretcher + @corner_depressor +
+kept = 1 jaw_drop 0.5 * -
+AU12$ = @corner_puller @corner_puller * %pulled$ / %kept * 1 smile - *
+AU20$ = @stretcher @stretcher * %pulled$ / %kept * 1 smile - *
+AU15$ = @corner_depressor @corner_depressor * %pulled$ / %kept * 1 smile 0.5 * - *
+AU24 = presser 1 presser - tightener * +
+AU31 = jaw_clencher jaw_clencher * jaw_clencher jaw_drop + /
+AU26 = jaw_drop jaw_drop * jaw_clencher jaw_drop + /
+AU27$ = @mouth_drop @mouth_drop * 0.5 %open$ * @mouth_drop + / %free * %AU26 *
+AU27 = %AU27R %AU27L + 0.5 *
+AU16 = lower_lip lower_lip 0.5 * * %free * %openR %openL + 0.5 * / 1 %AU27 - *
+]]
+-- how much there is of each shape of makehuman, in the same way. One without a side that is made for one, with R or L after it, is
+-- only half of it. How much of it is as far as a source model goes was measured on breen
+local SHAPES = [[
+browInnerUp$ = %AU1$
+browOuterUp& = %AU2$ 0.9 *
+browDown& = %AU4$
+cheekSquint& = %AU6$ 0.5 *
+eyeSquint& = %AU6$ %AU7$ max
+eyeWide& = %AU5$
+eyeBlink& = %closed$
+noseSneer& = %AU9
+mouthUpperUp& = %AU10$ %AU9 0.4 * + %AU12AU25$ 0.8 * + %AU25$ 0.15 * + %AU22$ 0.25 * +
+mouthLowerDown& = %AU25$ %AU16 + %AU12AU25$ 0.9 * + %AU22$ +
+mouthSmile& = %AU12$ 0.75 * %AU12AU25$ 0.8 * +
+mouthFrown& = %AU15$ 0.9 *
+mouthStretch& = %AU20$
+mouthPress& = %AU24 0.6 *
+mouthDimple& = @dimpler
+mouthPucker$ = %AU18$
+mouthFunnel$ = %AU22$ 0.8 *
+mouthShrugLower$ = %AU17$ %AU31 0.5 * +
+mouthShrugUpper$ = %AU17$ 0.5 *
+mouthRollLower = bite %AU24 0.4 * max
+mouthRollUpper = %AU24 0.3 *
+jawOpen = %AU26 0.42 0.1 %AU27 * + *
+mouthClose = %AU26 %AU27 - 0.42 *
+jawForward = jaw_forward
+jawLeft = jaw_sideways neg 0 max
+jawRight = jaw_sideways 0 max
+mouthLeft = mouth_sideways neg 0 max
+mouthRight = mouth_sideways 0 max
+cheekPuff$ = @cheek_puffer
+tongueOut = tongue_out
+]]
+-- shapes that go through the eye when they are there together, though each of them alone does not: how much there is of each then, and
+-- by which rule that is. What moves the skin back out for one is there for those after it too
+local TOGETHER = {
+	{rule = "raisedCheek& = %AU6$", shapes = {cheekSquint = 0.5, eyeSquint = 1}},
+	{
+		rule = "raisedSmile& = %mouthSmile& 0.8 / 1 min %AU6$ min",
+		shapes = {cheekSquint = 0.5, eyeSquint = 1, mouthSmile = 0.8},
+	},
+}
+local OPERATIONS = {
+	["+"] = 4,
+	["-"] = 5,
+	["*"] = 6,
+	["/"] = 7,
+	neg = 8,
+	max = 13,
+	min = 14,
+}
+local SIDES = {{"right_", "R", "Right"}, {"left_", "L", "Left"}}
+
+-- calls add(name of what it is for, the rest of the rule) for each rule of a text
+local function each_rule(text, add)
+	for line in text:gmatch("[^\n]+") do
+		for _, side in ipairs(line:find("[@$&]") and SIDES or {SIDES[1]}) do
+			add(
+				line:gsub("@", side[1]):gsub("%$", side[2]):gsub("&", side[3]):match("^(%S+) = (.+)$")
+			)
+		end
+	end
+end
+
+-- the shapes that move: their index in the Flex of the skeleton from 0, the name in the file and which side of it is there
+local EXPRESSIONS = {}
+-- what a skeleton has as Flex, all have the same
+local flex = {
+	ControllerNames = {},
+	ControllerMin = {},
+	ControllerMax = {},
+	DescNames = {},
+	DescCount = 0,
+	rules = {},
+	Compute = flex_rules.Run,
+}
+
+do
+	local sliders, descs = {}, {}
+
+	local function add_desc(name)
+		assert(not descs[name], name)
+		descs[name] = flex.DescCount
+		flex.DescCount = flex.DescCount + 1
+		flex.DescNames[flex.DescCount] = name
+		return descs[name]
+	end
+
+	local function add_rule(name, text)
+		local ops = {}
+
+		for word in text:gmatch("%S+") do
+			local code, value = OPERATIONS[word], 0
+
+			if tonumber(word) then
+				code, value = 1, tonumber(word)
+			elseif word:sub(1, 1) == "%" then
+				code, value = 3, assert(descs[word:sub(2)], word)
+			elseif not code then
+				if not sliders[word] then
+					sliders[word] = #flex.ControllerNames
+					table.insert(flex.ControllerNames, word)
+					table.insert(flex.ControllerMin, LOWEST[word] or 0)
+					table.insert(flex.ControllerMax, 1)
+				end
+
+				code, value = 2, sliders[word]
+			end
+
+			table.insert(ops, code)
+			table.insert(ops, value)
+		end
+
+		local index = add_desc(name)
+		table.insert(flex.rules, {flex = index, ops = ops})
+		return index
+	end
+
+	each_rule(UNITS, add_rule)
+
+	each_rule(SHAPES, function(name, text)
+		local index = add_rule(name, text)
+		local both, half = name:match("^(.-%l)([RL])$")
+		table.insert(EXPRESSIONS, {desc = index, name = both or name, half = half, targets = WHOLE})
+	end)
+
+	for _, info in ipairs(TOGETHER) do
+		info.descs = {}
+
+		each_rule(info.rule, function(name, text)
+			info.descs[name:match("%u%l+$")] = add_rule(name, text)
+		end)
+	end
+
+	-- the lids follow the eyes. The rig writes how far those look up to these after the rules
+	for _, side in ipairs(SIDES) do
+		face["LookUp" .. side[2]] = add_desc("look_up" .. side[2])
+		face["LookDown" .. side[2]] = add_desc("look_down" .. side[2])
+		face["Closed" .. side[2]] = descs["closed" .. side[2]]
+		table.insert(
+			EXPRESSIONS,
+			{
+				desc = face["LookUp" .. side[2]],
+				name = "eyeLookUp" .. side[3],
+				targets = {0, LID_FOLLOW, 10, 11},
+			}
+		)
+		-- they hardly go down in what makehuman has for this, those of source models do as far as the pupil
+		table.insert(
+			EXPRESSIONS,
+			{
+				desc = face["LookDown" .. side[2]],
+				name = "eyeBlink" .. side[3],
+				targets = {-11, -10, -LID_DOWN, 0},
+				middle = {-LID_DOWN, -LID_DOWN * LID_MIDDLE, -LID_DOWN * LID_MIDDLE, 0},
+			}
+		)
+	end
+end
+
+function face.GetFlex()
+	return flex
+end
+
+-- how the lids of an eye follow it, for what is in Eyes of a skeleton. side is "R" or "L". The more they are closed the less they do
+function face.AddLids(eye, side)
+	local closed = face["Closed" .. side]
+	eye.upper_lid_desc = face["LookUp" .. side]
+	eye.upper_descs = {closed, closed, closed}
+	eye.upper_targets = {-2 * LID_FOLLOW, 0, 0}
+	eye.lower_lid_desc = face["LookDown" .. side]
+	eye.lower_descs = {closed, closed, closed}
+	eye.lower_targets = {2 * LID_FOLLOW, 0, 0}
+	return eye
+end
+
+local function smoothstep(from, to, x)
+	local t = max(min((x - from) / (to - from), 1), 0)
+	return t * t * (3 - 2 * t)
+end
+
+-- body is the header of the file of the body
+function face.Read(data, body)
+	local file = packed_file.Open(data, 2)
+	local header = file.Header
+	assert(
+		header.body_vertices == body.vertices and #header.shapes == #body.shapes,
+		"the face is not for this body"
+	)
+	header.body_points = body.vertices + #body.joints
+	local self = {
+		header = header,
+		positions = {},
+		shapes = {},
+		expressions = {},
+		face_shapes = {},
+	}
+
+	for _, name in ipairs(header.bodies) do
+		self.positions[name] = file:Take("int16_t", header.vertices * 3)
+	end
+
+	local face_count = 0
+
+	for _, part in ipairs(header.parts) do
+		face_count = face_count + part.faces
+	end
+
+	self.uvs = file:Take("uint16_t", header.uvs * 2)
+	self.faces = file:TakeDifferences(face_count * 4)
+	self.face_uvs = file:TakeDifferences(face_count * 4)
+
+	for i, count in ipairs(header.shapes) do
+		self.shapes[i] = file:TakeShape(count)
+	end
+
+	for _, info in ipairs(header.expressions) do
+		self.expressions[info.name] = file:TakeShape(info.points)
+	end
+
+	for i, info in ipairs(header.faces) do
+		self.face_shapes[i] = file:TakeShape(info.points)
+	end
+
+	file:Close()
+	return self
+end
+
+-- adds the face of a build to the values of its body (all x, then all y, then all z), or with is_mouth to those of the mouth. weights has
+-- how much there is of each weight of a shape that has one
+function face.AddShape(source, build, weights, values, is_mouth)
+	local header = source.header
+	local first, last = 0, header.body_vertices - 1
+	local stride = is_mouth and header.vertices or header.body_points
+
+	if is_mouth then first, last = last + 1, last + header.vertices end
+
+	local function add(shape, amount)
+		local points, vectors, count = shape.points, shape.vectors, shape.count
+		amount = amount * header.shape_scale
+
+		for k = 0, count - 1 do
+			local at = points[k]
+
+			if at >= first and at <= last then
+				at = at - first
+				values[at] = values[at] + vectors[k] * amount
+				values[stride + at] = values[stride + at] + vectors[count + k] * amount
+				values[stride * 2 + at] = values[stride * 2 + at] + vectors[count * 2 + k] * amount
+			end
+		end
+	end
+
+	add(source.expressions.mouthClose, REST_CLOSED)
+
+	for i, info in ipairs(header.faces) do
+		if not info.body or info.body == build.body then
+			local amount = max(face_shapes.Get(build, info.slider) * info.side, 0)
+
+			if info.weight then amount = amount * weights[info.weight] end
+
+			if amount > 0 then add(source.face_shapes[i], amount) end
+		end
+	end
+end
+
+-- the vertices of the mouth, in what the file is in. amounts has how much there is of each shape of the body
+local function get_mouth(source, build, amounts, weights)
+	local header, count = source.header, source.header.vertices
+	local values, positions = ffi.new("double[?]", count * 3), source.positions[build.body]
+
+	for i = 0, count * 3 - 1 do
+		values[i] = positions[i] * header.position_scale
+	end
+
+	for i, shape in ipairs(source.shapes) do
+		local amount = amounts[i] * header.shape_scale
+
+		if amount ~= 0 then
+			for k = 0, shape.count - 1 do
+				for axis = 0, 2 do
+					local at = count * axis + shape.points[k]
+					values[at] = values[at] + shape.vectors[shape.count * axis + k] * amount
+				end
+			end
+		end
+	end
+
+	face.AddShape(source, build, weights, values, true)
+	return values
+end
+
+-- the ways an expression goes at 1, as {[vertex] = Vec3}. half is "R" or "L" for only that side of it
+local function get_ways(source, name, scale, positions, half)
+	local shape, ways = source.expressions[name], {}
+	scale = scale * source.header.shape_scale
+
+	for k = 0, shape.count - 1 do
+		local i, share = shape.points[k], scale
+
+		if half then
+			-- their right is where z is above 0
+			local z = positions[i].z
+			share = scale * smoothstep(-HALF, HALF, half == "R" and z or -z)
+		end
+
+		if share > 0 then
+			ways[i] = Vec3(
+				shape.vectors[shape.count * 2 + k] * share,
+				shape.vectors[shape.count + k] * share,
+				-shape.vectors[k] * share
+			)
+		end
+	end
+
+	return ways
+end
+
+-- where the lower lid is at a place from side to side, with what the blink does to it. points goes from corner to corner
+local function get_lower(points, z)
+	for i = 1, #points - 1 do
+		local a, b = points[i], points[i + 1]
+
+		if (z - a.z) * (z - b.z) <= 0 and a.z ~= b.z then
+			return a + (b - a) * ((z - a.z) / (b.z - a.z))
+		end
+	end
+
+	-- beside it
+	return abs(points[1].z - z) < abs(points[#points].z - z) and
+		points[1] or
+		points[#points]
+end
+
+-- makehuman made its blink for the face it has without a body, and on another one the lids stop too early or go through each
+-- other. How far each place of the upper one goes is changed so that its edge ends on that of the lower one, and what is
+-- around it goes along
+local function fit_blink(lids, positions, ways)
+	local ring, upper = lids.edge.points, lids.edge.upper
+	local lower, fixes = {}, {}
+
+	local function get_end(i)
+		return ways[i] and positions[i] + ways[i] or positions[i]
+	end
+
+	for k = upper + 1, #ring do
+		table.insert(lower, get_end(ring[k]))
+	end
+
+	table.insert(lower, get_end(ring[1]))
+
+	for k = 2, upper do
+		local i = ring[k]
+		local from, way = positions[i], ways[i]
+
+		if way and way.y < 0 then
+			local share = 1
+
+			-- the place below it changes a little as it goes further
+			for _ = 1, 4 do
+				local at = from + way * share
+				share = max(min((get_lower(lower, at.z).y - from.y) / way.y, MOST_BLINK), LEAST_BLINK)
+			end
+
+			local at = from + way * share
+			local goal = get_lower(lower, at.z)
+			table.insert(
+				fixes,
+				{
+					position = from,
+					share = share,
+					-- it lies on the lower one, not in front of it or behind it
+					rest = goal - at,
+					length = way:GetLength(),
+				}
+			)
+		end
+	end
+
+	table.sort(fixes, function(a, b)
+		return a.position.z < b.position.z
+	end)
+
+	if not fixes[1] then return end
+
+	local is_lower = {}
+
+	for _, name in ipairs{"edge", "inner"} do
+		for k = lids[name].upper + 2, #lids[name].points do
+			is_lower[lids[name].points[k]] = true
+		end
+	end
+
+	for i, way in pairs(ways) do
+		-- the lower lid goes up or stays
+		if way.y < 0 and not is_lower[i] then
+			local position = positions[i]
+			local a, b, t = fixes[1], fixes[1], 0
+
+			for k = 1, #fixes do
+				if fixes[k].position.z <= position.z then
+					a, b = fixes[k], fixes[k + 1] or fixes[k]
+				end
+			end
+
+			if a ~= b then
+				t = (position.z - a.position.z) / (b.position.z - a.position.z)
+			end
+
+			local share = a.share + (b.share - a.share) * t
+			local rest = a.rest + (b.rest - a.rest) * t
+			local length = a.length + (b.length - a.length) * t
+			local near = 1 - smoothstep(
+					LID_NEAR,
+					LID_FAR,
+					(position - (a.position + (b.position - a.position) * t)):GetLength()
+				)
+			ways[i] = way * share + rest * (near * min(way:GetLength() / max(length, 1e-6), 1))
+		end
+	end
+end
+
+-- the shapes that lift what is around the eye and would go through it
+local AROUND_EYE = {
+	mouthSmile = true,
+	cheekSquint = true,
+	eyeSquint = true,
+	eyeBlink = true,
+	eyeWide = true,
+	eyeLookUp = true,
+}
+-- what goes a little further on one side in a random face. The mouth stays closed as far as it is, and so do the eyes
+local IS_UNEVEN = {
+	browInnerUp = true,
+	browOuterUp = true,
+	browDown = true,
+	noseSneer = true,
+	mouthSmile = true,
+	mouthFrown = true,
+	mouthDimple = true,
+	mouthUpperUp = true,
+	mouthLowerDown = true,
+}
+
+-- moves the skin off the eye where a shape would have it in there at its end, and returns the ways for what is still in it in the
+-- middle of that. What is in it from the start is never seen, and gets no further in
+local function clear_eye(eye, positions, ways)
+	local middle = {}
+
+	local function get_depth(position)
+		local offset = position - eye.position
+		-- the eye turns, so all of it is as large as where it bulges. Only what is in front of it counts
+		return offset.x > 0 and eye.reach + LID_ROOM - offset:GetLength() or -1, offset
+	end
+
+	for i, way in pairs(ways) do
+		local position = positions[i]
+		local allowed = way.y < 0 and 0 or max(get_depth(position), 0)
+
+		local function get_push(share)
+			local depth, offset = get_depth(position + ways[i] * share)
+
+			if depth > allowed then return offset:GetNormalized() * (depth - allowed) end
+		end
+
+		local push = get_push(1)
+
+		if push then ways[i] = way + push end
+
+		middle[i] = get_push(LID_MIDDLE)
+	end
+
+	return middle
+end
+
+-- adds the face to a shape (makehuman.GetShape): the mouth to its positions, normals and skins, eyes, and flexes, the expressions
+-- as a list of {desc, ways, turns, targets}, where turns are what is added to the normals. placement has amounts, low and scale of the body
+-- and the function head, which moves its head, faces are those of the body, and head_bone is the index of that
+function face.AddTo(shape, source, body_source, placement, head_bone)
+	local header, first = source.header, source.header.body_vertices
+	local build = placement.build
+	local values, count = get_mouth(source, build, placement.amounts, placement.weights), header.vertices
+	local positions, normals, scale = shape.positions, shape.normals, placement.scale
+
+	for i = 0, count - 1 do
+		positions[first + i] = placement.head(
+			Vec3(
+				values[count * 2 + i] * scale,
+				(values[count + i] - placement.low) * scale,
+				-values[i] * scale
+			)
+		)
+		shape.skins[first + i] = {{head_bone, 1}}
+	end
+
+	-- every face there is, by the vertices it has
+	local body_corners = ffi.sizeof(body_source.faces) / 2
+	local mouth_corners = ffi.sizeof(source.faces) / 2
+
+	local function get_corners(corner)
+		if corner < body_corners then
+			local faces = body_source.faces
+			return faces[corner], faces[corner + 1], faces[corner + 2], faces[corner + 3]
+		end
+
+		local faces = source.faces
+		corner = corner - body_corners
+		return first + faces[corner],
+		first + faces[corner + 1],
+		first + faces[corner + 2],
+		first + faces[corner + 3]
+	end
+
+	-- the normals of the vertices of the faces that start at these corners, a set
+	local function get_normals(corners, at)
+		local sums = {}
+
+		for corner in pairs(corners) do
+			local a, b, c, d = get_corners(corner)
+			local normal = (at(c) - at(a)):GetCross(at(d) - at(b))
+			sums[a] = sums[a] and sums[a] + normal or normal
+			sums[b] = sums[b] and sums[b] + normal or normal
+			sums[c] = sums[c] and sums[c] + normal or normal
+			sums[d] = sums[d] and sums[d] + normal or normal
+		end
+
+		for i, sum in pairs(sums) do
+			sums[i] = sum:GetNormalized()
+		end
+
+		return sums
+	end
+
+	local corners_of, of_mouth = {}, {}
+
+	for corner = 0, body_corners + mouth_corners - 1, 4 do
+		if corner >= body_corners then of_mouth[corner] = true end
+
+		for _, i in ipairs{get_corners(corner)} do
+			corners_of[i] = corners_of[i] or {}
+			table.insert(corners_of[i], corner)
+		end
+	end
+
+	for i, normal in pairs(get_normals(of_mouth, function(i)
+		return positions[i]
+	end)) do
+		normals[i] = normal
+	end
+
+	-- where the eyes are: in the middle of the balls
+	shape.eyes = {}
+
+	for index, group in ipairs{"helper-l-eye", "helper-r-eye"} do
+		local corner = 0
+
+		for _, name in ipairs{"body", "helper-l-eye", "helper-r-eye"} do
+			if name == group then break end
+
+			corner = corner + body_source.header.faces[name] * 4
+		end
+
+		local low, high = Vec3(math.huge, math.huge, math.huge), Vec3(-math.huge, -math.huge, -math.huge)
+
+		for k = corner, corner + body_source.header.faces[group] * 4 - 1 do
+			local p = positions[body_source.faces[k]]
+			low = Vec3(min(low.x, p.x), min(low.y, p.y), min(low.z, p.z))
+			high = Vec3(max(high.x, p.x), max(high.y, p.y), max(high.z, p.z))
+		end
+
+		shape.eyes[index] = {
+			position = (low + high) / 2,
+			-- from side to side, as the front of it bulges
+			radius = (high.z - low.z) / 2,
+			reach = 0,
+			first = body_source.faces[corner],
+			last = body_source.faces[corner],
+			-- where the lids lie on it and where their edges are, as vertices from the inner corner over the upper lid
+			lids = header.lids[index == 1 and "left" or "right"],
+		}
+
+		for k = corner, corner + body_source.header.faces[group] * 4 - 1 do
+			local eye = shape.eyes[index]
+			eye.first, eye.last = min(eye.first, body_source.faces[k]), max(eye.last, body_source.faces[k])
+			eye.reach = max(eye.reach, (positions[body_source.faces[k]] - eye.position):GetLength())
+		end
+	end
+
+	-- some shapes of the face have the edges of the lids a little in the eye
+	for _, eye in ipairs(shape.eyes) do
+		for _, i in ipairs(eye.lids.edge.points) do
+			local offset = positions[i] - eye.position
+			local depth = eye.reach - offset:GetLength()
+
+			if depth > 0 then
+				positions[i] = positions[i] + offset:GetNormalized() * depth
+			end
+		end
+	end
+
+	shape.flexes = {}
+	local ways_of = {}
+
+	local function add_flex(index, ways, targets)
+		local corners = {}
+
+		for i in pairs(ways) do
+			for _, corner in ipairs(corners_of[i] or {}) do
+				corners[corner] = true
+			end
+		end
+
+		local moved = get_normals(corners, function(i)
+			return ways[i] and positions[i] + ways[i] or positions[i]
+		end)
+		local turns = {}
+
+		for i in pairs(moved) do
+			-- what is next to it only turns by the faces that move
+			if ways[i] then turns[i] = moved[i] - normals[i] end
+		end
+
+		table.insert(shape.flexes, {desc = index, ways = ways, turns = turns, targets = targets})
+	end
+
+	for _, info in ipairs(EXPRESSIONS) do
+		local ways = get_ways(source, info.name, scale, positions, info.half)
+		local shape_name, side = info.name:match("^(.-)(%u%l+)$")
+		local middle
+
+		if AROUND_EYE[shape_name] then
+			if shape_name == "eyeBlink" then
+				fit_blink(header.lids[side:lower()], positions, ways)
+			end
+
+			middle = clear_eye(shape.eyes[side == "Left" and 1 or 2], positions, ways)
+		end
+
+		if IS_UNEVEN[shape_name or info.name] then
+			local bias = face_shapes.GetBias(build, shape_name or info.name, info.half or side:sub(1, 1))
+
+			for i, way in pairs(ways) do
+				ways[i] = way * bias
+			end
+		end
+
+		add_flex(info.desc, ways, info.targets)
+
+		if info.targets == WHOLE then ways_of[info.name] = ways end
+
+		if middle and next(middle) and (info.middle or info.targets == WHOLE) then
+			add_flex(info.desc, middle, info.middle or MIDDLE)
+		end
+	end
+
+	for index, side in ipairs{"Left", "Right"} do
+		local before = {}
+
+		for _, info in ipairs(TOGETHER) do
+			local sum, out = {}, {}
+
+			for i, way in pairs(before) do
+				sum[i] = way
+			end
+
+			for name, amount in pairs(info.shapes) do
+				for i, way in pairs(ways_of[name .. side]) do
+					sum[i] = (sum[i] or ZERO) + way * amount
+				end
+			end
+
+			local cleared = table.shallow_copy(sum)
+			local middle = clear_eye(shape.eyes[index], positions, cleared)
+
+			for i, way in pairs(cleared) do
+				if way ~= sum[i] then
+					out[i] = way - sum[i]
+					before[i] = (before[i] or ZERO) + out[i]
+				end
+			end
+
+			for targets, list in pairs{[WHOLE] = out, [MIDDLE] = middle} do
+				if next(list) then add_flex(info.descs[side], list, targets) end
+			end
+		end
+	end
+end
+
+-- the faces of the mouth by the mesh they are in, for makehuman.GetLayout
+function face.GetLayout(source, positions)
+	local meshes, made, corner = {teeth = {}, tongue = {}}, {}, 0
+	local uvs = source.header.uvs
+
+	local function get_vertex(corner)
+		local i, uv = source.faces[corner], source.face_uvs[corner]
+		local key = i * 65536 + uv
+
+		if not made[key] then
+			local a = source.header.body_vertices + i
+			made[key] = {
+				a = a,
+				position = positions[a],
+				u = source.uvs[uv] / 65535,
+				v = source.uvs[uvs + uv] / 65535,
+			}
+		end
+
+		return made[key]
+	end
+
+	for _, part in ipairs(source.header.parts) do
+		local faces = meshes[MOUTH[part.name]]
+
+		for _ = 1, part.faces do
+			faces[#faces + 1] = {
+				get_vertex(corner),
+				get_vertex(corner + 1),
+				get_vertex(corner + 2),
+				get_vertex(corner + 3),
+			}
+			corner = corner + 4
+		end
+	end
+
+	return meshes
+end
+
+-- the Flexes of the skin of a mesh. order has its vertices, as those of a layout, and scale is that of the model
+function face.GetFlexes(shape, order, scale)
+	local out = {}
+
+	for _, flex in ipairs(shape.flexes) do
+		local found = {}
+
+		local function get(list, vertex)
+			local a = list[vertex.a]
+
+			if not vertex.b then return a or ZERO end
+
+			local b = list[vertex.b]
+
+			if not a and not b then return ZERO end
+
+			a = a or ZERO
+			return a + ((b or ZERO) - a) * vertex.t
+		end
+
+		for i, vertex in ipairs(order) do
+			if not vertex.edge then
+				local way = get(flex.ways, vertex)
+
+				if way:GetLength() > LEAST_MOVE then
+					found[#found + 1] = {i - 1, way * scale, get(flex.turns, vertex)}
+				end
+			end
+		end
+
+		if found[1] then
+			local new = {
+				Desc = flex.desc,
+				Pair = 0,
+				Targets = flex.targets,
+				Count = #found,
+				Indices = ffi.new("uint32_t[?]", #found),
+				Deltas = ffi.new("float[?]", #found * 6),
+				Sides = ffi.new("uint8_t[?]", #found),
+			}
+
+			for k, entry in ipairs(found) do
+				local way, turn, o = entry[2], entry[3], (k - 1) * 6
+				new.Indices[k - 1] = entry[1]
+				new.Deltas[o], new.Deltas[o + 1], new.Deltas[o + 2] = way.x, way.y, way.z
+				new.Deltas[o + 3], new.Deltas[o + 4], new.Deltas[o + 5] = turn.x, turn.y, turn.z
+			end
+
+			out[#out + 1] = new
+		end
+	end
+
+	return out
+end
+
+return face

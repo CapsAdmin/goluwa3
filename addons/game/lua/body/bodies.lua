@@ -3,6 +3,7 @@ local vfs = import("goluwa/vfs.lua")
 local distance_grid = import("goluwa/render3d/model/distance_grid.lua")
 local fitting = import("lua/body/fitting.lua")
 local makehuman = import("lua/body/makehuman.lua")
+local face = import("lua/body/face.lua")
 local shape = import("lua/body/shape.lua")
 local body_skeleton = import("lua/body/skeleton.lua")
 local abs, sqrt, max, min = math.abs, math.sqrt, math.max, math.min
@@ -31,7 +32,11 @@ function bodies.IsAvailable()
 end
 
 function bodies.GetSource()
-	source = source or makehuman.Read(assert(vfs.Read(makehuman.Path)))
+	source = source or
+		makehuman.Read(
+			assert(vfs.Read(makehuman.Path)),
+			vfs.IsFile(face.Path) and vfs.Read(face.Path) or nil
+		)
 	return source
 end
 
