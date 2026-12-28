@@ -902,6 +902,9 @@ function bridge.RefreshDynamic()
 			local previous = transform:GetPreviousWorldMatrix() or matrix
 			local previous_version = item.seen_version or matrix_version
 
+			-- the history can be from before a move within the last frame, and what stands still is not written again
+			if previous_version == matrix_version then previous = matrix end
+
 			if item.prev_version ~= previous_version then
 				instances.SetPrevMatrix(item.id, previous)
 				item.prev_version = previous_version
