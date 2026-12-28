@@ -332,11 +332,11 @@ static const int EYE_TEAR_SAMPLES = ]] .. eye.TEAR_SAMPLES .. [[;
 // how wide the tears are along the lids: in the middle of the lower one, at its ends and along the upper one, in radii of the eyeball
 static const float EYE_SHADE_UPPER = 0.95;
 static const float EYE_SHADE_LOWER = 0.6;
-static const float EYE_TEAR_LOWER = 0.04;
-static const float EYE_TEAR_END = 0.018;
+static const float EYE_TEAR_LOWER = 0.036;
+static const float EYE_TEAR_END = 0.02;
 static const float EYE_TEAR_UPPER = 0.02;
-// how much light it reflects: more than water does, as it is thinner than what is seen of it and nothing else shows it
-static const float EYE_TEAR_F0 = 0.13;
+// how much light it reflects: a bit more than water does, as it is thinner than what is seen of it
+static const float EYE_TEAR_F0 = 0.07;
 
 float eye_lid_sample(int first, int i) {
 	i = clamp(i, 0, EYE_TEAR_SAMPLES - 1);
@@ -442,7 +442,17 @@ void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 	float3 iris = eye_iris(q, deep, s / iris_size, pupil, seed, pixel, slope);
 	float3 sclera = eye_sclera(uv, place, theta, limbus, seed, pixel);
 #endif
-	float inside = 1.0 - smoothstep(limbus * 0.94, limbus * 1.08 + pixel * 0.1, theta);
+	// the iris goes over into the white slowly, a little further here than there, and in the way of its fibers
+	float edge_wide = 0.135 + 0.07 * (eye_noise(float3(way * 2.3, seed + float(which) * 5.0 + 3.0)) - 0.5);
+	float edge_at = theta / limbus + 0.05 * (eye_noise(float3(way * 3.1, seed + float(which) * 5.0)) - 0.5);
+	edge_at += 0.045 * (eye_noise(float3(way * 12.0, seed + 11.0)) - 0.5);
+	edge_at += 0.05 * (eye_noise(float3(way * 38.0, seed + 17.0)) - 0.5) * saturate(1.0 - pixel * 20.0);
+	float inside = 1.0 - smoothstep(1.0 - edge_wide, 1.02 + edge_wide + pixel * 0.1, edge_at);
+#ifdef EYE_MAPS
+	// a dark ring just inside of that, stronger in some places
+	float ring_deep = 0.62 + 0.3 * (eye_noise(float3(way * 2.7, seed + float(which) * 5.0 + 23.0)) - 0.5);
+	iris *= lerp(float3(1.0), float3(0.85, 0.92, 1.0) * (1.0 - ring_deep), smoothstep(0.7, 0.96, edge_at));
+#endif
 	r.albedo = lerp(sclera, iris, inside);
 	// the lids leave an opening about this wide and high, and shade what is near them, most below the upper one
 	float2 opening = place / float2(1.02, (place.y > 0.0 ? 0.44 : 0.62) * sp_param(0).w);
@@ -491,7 +501,9 @@ void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 		float bend = 1.0 - tears.y;
 		// it gets thicker toward the lid, so that it has no edge of its own
 		float thick = tears.x * smoothstep(0.0, 0.35, bend);
-		float3 tear_normal = normalize(out_of + tear_away * 1.1 * bend * bend);
+		// it is not the same all along the lid, which breaks what is seen in it into pieces
+		float wave = sin(place.x * 9.0 + seed) + 0.6 * sin(place.x * 23.0 + seed * 2.3) + 0.35 * sin(place.x * 51.0 + seed * 4.1);
+		float3 tear_normal = normalize(out_of + tear_away * (2.0 + 0.5 * wave) * bend * bend + float3(0.2 * wave * bend, 0.0, 0.0));
 		tear_normal = normalize(side * tear_normal.x + up * tear_normal.y + forward * tear_normal.z);
 		// it is flat at its edge, without the fibers of the iris, which would sparkle
 		float3 flat_normal = normalize(lerp(sclera_normal, float3(0.0, 0.0, 1.0), inside));
@@ -507,10 +519,12 @@ void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 		float3 behind = r.albedo * lerp(float3(1.0), float3(0.95, 0.8, 0.77), thick);
 		// a share of metal that leaves the color below as it is and reflects as much as water. Not much of it, or a dark iris is lost
 		float below = luminance(behind);
-		float reflected = min(EYE_TEAR_F0 * thick, max(below, 0.03));
+		float reflected = min(EYE_TEAR_F0 * thick * lerp(0.15, 1.0, smoothstep(-0.7, 0.6, wave)), max(below, 0.03));
 		r.metallic = reflected / max(below + reflected, 1e-4);
 		r.albedo = behind + reflected;
-		r.roughness = lerp(r.roughness, 0.12, thick);
+		r.roughness = lerp(r.roughness, 0.08, thick);
+		// reflections go by the coat where there is one, which does not bend
+		r.clearcoat *= 1.0 - smoothstep(0.0, 0.5, thick);
 	}
 }
 ]]

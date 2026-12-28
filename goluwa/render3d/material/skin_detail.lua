@@ -368,8 +368,52 @@ function skin_detail.GetGLSL()
 			float slope = (skin_fold_line(f, t + 0.02) - line) / (0.02 * (f.fold_across.y - f.fold_across.x));
 			// in pixels of the texture, which are half a millimeter
 			float above = (line - uv.x) / sqrt(1.0 + slope * slope) * skin_detail_model.SkinSize;
-			float pit = above > 0.0 ? 1.0 - smoothstep(1.5, 4.4, above) : exp(above * 0.3);
-			return pit * smoothstep(0.05, 0.28, t) * (1.0 - smoothstep(0.62, 0.98, t)) * lerp(1.0, 0.1, smoothstep(0.05, 0.8, closed));
+			float pit = above > 0.0 ? 1.0 - smoothstep(1.2, 3.6, above) : exp(above * 0.4);
+			pit *= 0.75 * (1.0 - smoothstep(0.5, 0.82, t));
+			// the skin touches in a thin line, below what hangs over it, which goes on beside the eye
+			float touch = (above + lerp(1.4, 0.3, smoothstep(0.45, 0.75, t))) / lerp(1.2, 0.8, smoothstep(0.45, 0.75, t));
+			pit = max(pit, exp(-touch * touch) * (1.0 - smoothstep(0.55, 0.95, t)) * lerp(1.0, lerp(0.5, 1.0, saturate(skin_detail_model.SkinWear.x)), smoothstep(0.4, 0.6, t)));
+			return pit * smoothstep(0.04, 0.22, t) * lerp(1.0, 0.1, smoothstep(0.05, 0.8, closed));
+		}
+
+		// the skin of the upper lid is thin and creased along the fold, as it slides below it. The slopes along u and v, how deep it is in a
+		// crease and how much of the lid it is
+		float4 skin_lid_creases(SkinFace f, float2 uv, float pixel) {
+			float middle = uv.y - f.corner.x;
+			float t = (abs(middle) - f.fold_across.x) / (f.fold_across.y - f.fold_across.x);
+
+			if (t <= 0.0 || t >= 1.0) return float4(0.0);
+
+			float line = skin_fold_line(f, t);
+			float below = (uv.x - line) * skin_detail_model.SkinSize;
+			float there = smoothstep(-1.0, 1.5, below) * (1.0 - smoothstep(12.0, 17.0, below)) * smoothstep(0.03, 0.15, t) * (1.0 - smoothstep(0.5, 0.75, t));
+
+			if (there <= 0.0) return float4(0.0);
+
+			float slope = (skin_fold_line(f, t + 0.02) - line) / (0.02 * (f.fold_across.y - f.fold_across.x));
+			// millimeters
+			float2 at = float2(below, abs(middle) * skin_detail_model.SkinSize) * 0.43;
+			float age = saturate(skin_detail_model.SkinWear.x);
+			float seen = 1.0 - smoothstep(0.3, 0.9, pixel);
+			float2 rise = float2(0.0);
+			float crease = 0.0;
+			float side = middle > 0.0 ? 0.0 : 31.0;
+			at.x += skin_noise(float3(at.y / 3.5, at.x / 3.0, f.seed + side)).w * 0.45;
+
+			for (int i = 0; i < 2; i++) {
+				float2 cell = i == 0 ? float2(0.62, 4.2) : float2(0.3, 1.5);
+				float4 n = skin_noise(float3(at / cell, f.seed * 3.1 + side + float(i) * 7.0));
+				// sharp where it goes through 0, round between
+				float line_there = exp(-n.w * n.w * 9.0);
+				float deep = (i == 0 ? 0.11 : 0.05) * lerp(0.75, 1.5, age);
+				rise += 18.0 * n.w * line_there * n.xy / cell * deep;
+				crease += line_there * (i == 0 ? 0.65 : 0.35);
+			}
+
+			float4 fine = skin_noise(float3(at / 0.26, f.seed + side));
+			rise += fine.xy / 0.26 * 0.022;
+			rise.y -= rise.x * slope;
+			return float4(float2(rise.x, middle > 0.0 ? rise.y : -rise.y) * seen, crease * seen, 1.0) * there;
 		}
 
 		void apply_skin_detail(inout Surface s, float2 uv, float3x3 tbn) {
@@ -407,6 +451,12 @@ function skin_detail.GetGLSL()
 			float neck = head.x + max(head.y - 80.0, 0.0) * 0.55;
 			float on_head = 1.0 - smoothstep(590.0, 690.0, neck);
 			float detail = f.pores * on_head;
+			// the edge of the lower lid is smooth and wet, that of the upper one is seen from below
+			float moist = saturate(skin_painted_lid * 1.6) * smoothstep(403.0, 409.0, uv.x * skin_detail_model.SkinSize);
+			float4 lid_creases = f.fold_across.y > 0.0 ? skin_lid_creases(f, uv, pixel) : float4(0.0);
+			lid_creases *= 1.0 - max(skin_painted_lid, 0.0);
+			detail *= (1.0 - 0.95 * moist) * (1.0 - 0.9 * lid_creases.w);
+			slope += skin_noise(P / 1.1 + 5.0).xyz / 1.1 * 0.09 * moist;
 
 			// the skin is never quite even
 			slope += skin_noise(P / 3.1).xyz / 3.1 * 0.09 * detail * (1.0 - smoothstep(0.8, 2.0, pixel));
@@ -449,7 +499,7 @@ function skin_detail.GetGLSL()
 
 			float tone = (skin_noise(P / 1.7 + 11.0).w * (1.0 - smoothstep(0.5, 1.2, pixel)) + skin_noise(P / 5.3 + 7.0).w * (1.0 - smoothstep(1.5, 4.0, pixel))) * 0.5;
 			float valley = 0.0;
-			float2 bump = float2(dot(slope, T), dot(slope, B));
+			float2 bump = float2(dot(slope, T), dot(slope, B)) + lid_creases.xy * f.pores;
 
 			if (f.wrinkles > 0.0 && pixel < 4.0) {
 				float3 wander = float3(skin_noise(q * 3.3 + f.seed).w, skin_noise(q * 3.3 + f.seed + 19.0).w, skin_noise(q * 2.1 + f.seed + 43.0).w);
@@ -473,6 +523,7 @@ function skin_detail.GetGLSL()
 			// thin skin with blood below it, and little light gets into it
 			s.albedo *= lerp(float3(1.0), float3(0.88, 0.68, 0.64), valley);
 			float open = 1.0 - 0.85 * valley;
+			s.albedo *= lerp(float3(1.0), float3(0.9, 0.78, 0.76), lid_creases.z);
 			s.albedo *= 1.0 - dents * float3(0.1, 0.13, 0.14) + high * float3(0.2, 0.3, 0.3);
 			// blood lies unevenly below it
 			s.albedo *= 1.0 + float3(0.07, 0.15, 0.14) * tone * detail;
@@ -504,6 +555,10 @@ function skin_detail.GetGLSL()
 
 			roughness = clamp(roughness, 0.25, 1.0);
 			s.roughness_alpha = min(sqrt(pow(roughness, 4.0) + rough), 1.0);
+
+			// tears lie on it
+			s.roughness_alpha = lerp(s.roughness_alpha, 0.075, moist);
+			s.specular = lerp(s.specular, 1.0, moist);
 
 			if (f.corner.z > 0.0) {
 				// the pit between the eye and the nose, which the brow, the nose and the lids keep light from. It is too small and shallow
@@ -539,8 +594,11 @@ function skin_detail.GetGLSL()
 			if (f.fold_across.y > 0.0) {
 				float below = skin_below_fold(f, uv, q.y > 0.0 ? f.closed.x : f.closed.y);
 				// what gets there is red from the skin around it
-				s.albedo *= lerp(float3(1.0), float3(0.56, 0.36, 0.34), below);
+				s.albedo *= lerp(float3(1.0), float3(0.52, 0.29, 0.24), below);
 				open *= 1.0 - 0.8 * below;
+				// its shine would be a pale strip there
+				s.specular *= 1.0 - 0.95 * below;
+				s.secondary_specular *= 1.0 - 0.95 * below;
 			}
 
 			if (f.lips.y > 0.0) open *= 1.0 - skin_lips_occlusion(f, uv, float2(length(along_u), length(along_v)) * size);

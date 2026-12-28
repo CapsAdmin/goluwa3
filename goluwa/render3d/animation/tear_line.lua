@@ -1,10 +1,11 @@
 -- where the lids of a face touch its eyeballs, for the eye shader (material/eye.lua), which draws the tears that stand
 -- there. It follows the expression, and how the eyes are turned in the head. Only for eyes that know their lids and have a `ball`,
--- the radius of the eyeball that is drawn (see get_known_lids in face.lua)
+-- the radius of the eyeball that is drawn (see get_known_lids in face.lua), and `rim` when the edges of the lids are round: how far those
+-- stand out toward each other
 local eye = import("goluwa/render3d/material/eye.lua")
 local face = import("goluwa/render3d/animation/face.lua")
 local add, dot, cross, normalize = face.Add, face.Dot, face.Cross, face.Normalize
-local sin, cos, sqrt, min, max = math.sin, math.cos, math.sqrt, math.min, math.max
+local sin, cos, sqrt, min, max, pi = math.sin, math.cos, math.sqrt, math.min, math.max, math.pi
 local tear_line = {}
 -- steps across the thickness of a lid in which the place where it leaves the eyeball is looked for
 local STEPS = 24
@@ -26,25 +27,32 @@ local function build(found, skeleton)
 		local upper, lower = face.GetLidPaths(info)
 		local samples = {}
 
-		local function get_places(path)
+		local function get_places(path, rim)
 			local places = {}
 
 			for i, place in ipairs(path) do
 				local inner, lip = add(place.position, center, -1), add(place.lip.position, center, -1)
 				local best, share = inner, 0
+				local highest = -math.huge
 
 				-- where it goes through the surface of the eyeball
 				for k = 0, STEPS do
-					local p = add(inner, add(lip, inner, -1), k / STEPS)
-					best, share = p, k / STEPS
+					local p = add(add(inner, add(lip, inner, -1), k / STEPS), up, sin(k / STEPS * pi) * rim)
 
-					if dot(p, p) >= ball * ball then break end
+					if highest == -math.huge then best, share = p, k / STEPS end
+
+					if dot(p, p) >= ball * ball then
+						highest = max(highest, dot(p, up) / ball)
+
+						if rim <= 0 then break end
+					end
 				end
 
 				best = normalize(best)
 				places[i] = {
 					x = dot(best, side),
-					y = dot(best, up),
+					-- a round lower lid hides the place from the front, where the tears are seen above it
+					y = rim > 0 and max(dot(best, up), highest + 0.01) or dot(best, up),
 					by = {{place.vertices[1], 1 - share}, {place.lip.vertices[1], share}},
 				}
 			end
@@ -56,7 +64,7 @@ local function build(found, skeleton)
 			return places
 		end
 
-		lower, upper = get_places(lower), get_places(upper)
+		lower, upper = get_places(lower, known.rim or 0), get_places(upper, -(known.rim or 0))
 		local first, last = lower[1].x, lower[#lower].x
 
 		for _, places in ipairs{lower, upper} do

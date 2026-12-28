@@ -38,9 +38,9 @@ function skin_layers.GetMixGLSL()
 			color *= pow(float3(0.92, 0.79, 0.825), float3(places.b * 1.5 * max(0.7 + looks.tint.x, 0.0) * lerp(1.0, 0.4, dark)));
 			color *= pow(float3(0.8, 0.72, 0.73), float3(places.g * 2.0 * looks.wear.z));
 			color = skin_add_hair(color, looks.hair, places.r);
-			// in the shade of the lashes above, red and wet below
+			// in the shade of the lashes above, below it is thin and wet with blood behind it
 			float upper = (1.0 - smoothstep(400.0, 412.0, down)) * smoothstep(47.0, 56.0, across);
-			color = lerp(color, lerp(float3(0.67, 0.38, 0.45), float3(0.12, 0.06, 0.055), upper) * lerp(1.0, 0.6, dark), marks.a);
+			color = lerp(color, lerp(lerp(float3(0.95, 0.58, 0.63), float3(1.0, 0.68, 0.7), dark), float3(0.12, 0.06, 0.055) * lerp(1.0, 0.6, dark), upper), marks.a);
 			float beard = max(hairs.r * (down < 550.0 ? looks.grown.x : looks.grown.y), hairs.g * looks.grown.z);
 			color = skin_add_hair(color, looks.hair, max(beard, hairs.a * looks.wear.w) * 1.3);
 			color = skin_add_hair(color, looks.hair, hairs.b * looks.grown.w * 1.3);
@@ -55,6 +55,8 @@ function skin_layers.GetGLSL()
 	return "\n#if SURFACE_PARAMS_SKIN_DETAIL\n" .. skin_layers.GetMixGLSL() .. [[
 		// how much of a lip it is, less than 0 where that is not known
 		static float skin_painted_lips = -1.0;
+		// how much of the edge of a lid it is
+		static float skin_painted_lid = 0.0;
 
 		void apply_skin_layers(inout Surface s, float2 uv) {
 			if (skin_detail_model.SkinBaseTexture == -1) return;
@@ -67,6 +69,7 @@ function skin_layers.GetGLSL()
 				float4 base = sample_texture(TEXTURE(skin_detail_model.SkinBaseTexture), at);
 				float4 marks = sample_texture(TEXTURE(skin_detail_model.SkinMarksTexture), at);
 				skin_painted_lips = marks.b;
+				skin_painted_lid = saturate(marks.a / 0.9);
 				SkinLooks looks;
 				looks.tint = skin_detail_model.SkinTint;
 				looks.wear = skin_detail_model.SkinWear;

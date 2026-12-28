@@ -11,6 +11,7 @@ local levels = import("lua/body/levels.lua")
 local colliders = import("lua/body/colliders.lua")
 local makehuman = import("lua/body/makehuman.lua")
 local face_shapes = import("lua/body/face_shapes.lua")
+local head_forms = import("lua/body/head_forms.lua")
 local head_skin = import("lua/body/head_skin.lua")
 local teeth = import("lua/body/teeth.lua")
 local eyes = import("lua/body/eyes.lua")
@@ -301,6 +302,7 @@ local function add_face(extra, shape)
 			position = {p.x * scale, p.y * scale, p.z * scale},
 			radius = eye.radius * scale,
 			ball = get_ball(eye),
+			rim = head_forms.Rim * scale,
 			-- the left one is the first
 			lids = face.AddLids({}, i == 1 and "L" or "R"),
 			edges = edges,

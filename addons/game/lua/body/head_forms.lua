@@ -133,18 +133,20 @@ end
 -- to the outer corner, as places like those of FORMS: it is at the same place of the skin on all faces
 local FOLD = {
 	{44, 402.5},
-	{50, 397},
-	{55, 390.8},
-	{60, 386.4},
-	{65, 383.6},
-	{70, 382.2},
-	{75, 382.6},
-	{80, 384.2},
-	{85, 386.4},
-	{90, 390.2},
-	{95, 393.4},
+	{50, 396.6},
+	{55, 391.9},
+	{60, 388.3},
+	{65, 386},
+	{70, 384.8},
+	{75, 384.5},
+	{80, 385.2},
+	{85, 386.7},
+	{90, 389},
+	{95, 391.8},
 	{101, 395.4},
-	{110, 397},
+	{110, 401},
+	{118, 406},
+	{126, 411},
 }
 -- from where to where it is, off the middle
 head_forms.FoldFrom, head_forms.FoldTo = FOLD[1][1], FOLD[#FOLD][1]
@@ -193,6 +195,74 @@ local LID_EDGE = {
 	{94, 404},
 	{110, 404},
 }
+-- the edges of both lids are a flat band in makehuman, which is round here. It goes from where the lashes grow to where the lids touch the
+-- eyeball, two rings from the inner corner over the upper lid that stay where they are
+local RIM_OUTSIDE = {
+	{46.3, 409.7},
+	{45.6, 407.9},
+	{45.7, 405.6},
+	{47.5, 404.1},
+	{50.1, 401.9},
+	{54.0, 399.6},
+	{59.5, 396.9},
+	{65.7, 395.0},
+	{71.8, 394.4},
+	{77.4, 395.0},
+	{82.0, 396.6},
+	{85.5, 398.1},
+	{87.7, 399.8},
+	{89.2, 401.5},
+	{90.0, 403.7},
+	{89.7, 405.7},
+	{88.9, 407.8},
+	{87.9, 409.9},
+	{86.3, 411.9},
+	{83.8, 414.2},
+	{80.2, 416.0},
+	{74.1, 417.4},
+	{68.3, 417.4},
+	{62.9, 416.9},
+	{57.7, 415.9},
+	{54.4, 414.7},
+	{51.5, 413.4},
+	{47.1, 411.2},
+}
+local RIM_INSIDE = {
+	{52.9, 409.2},
+	{52.6, 408.2},
+	{53.0, 407.2},
+	{53.4, 406.2},
+	{54.1, 405.4},
+	{56.5, 405.0},
+	{61.1, 402.9},
+	{66.7, 402.2},
+	{72.0, 402.2},
+	{77.5, 402.7},
+	{80.9, 403.7},
+	{83.0, 404.8},
+	{84.0, 405.2},
+	{84.6, 405.7},
+	{84.7, 406.1},
+	{84.7, 406.4},
+	{84.7, 407.1},
+	{84.5, 407.9},
+	{83.5, 409.0},
+	{80.9, 410.2},
+	{77.6, 410.7},
+	{73.1, 410.9},
+	{68.1, 411.0},
+	{63.9, 410.9},
+	{59.8, 411.2},
+	{57.3, 411.2},
+	{55.4, 411.0},
+	{54.2, 410.2},
+}
+-- how far it is from the band to the faces that are divided for it once more, in pixels
+local RIM_REACH = 2.5
+-- how often it is smoothed, and how far it stands out then, in millimeters
+local RIM_ROUNDS, RIM_FULL = 4, 0.55
+-- the same in meters, for the tears that stand on them (animation/tear_line.lua)
+head_forms.Rim = RIM_FULL * 0.001
 -- how many times the faces next to it are divided again, and how far above and below it that is each time
 local FOLD_LEVELS = {{15, 9}, {8.5, 5}}
 -- the texture of the head (HEAD_SIZE of makehuman.lua) and its middle
@@ -237,9 +307,48 @@ local function get_fold_place(vertex)
 	return x, (line - y) / math.sqrt(1 + slope * slope)
 end
 
+-- how far a place is from a ring, less than 0 outside of it
+local function get_depth(ring, x, y)
+	local nearest, is_inside = math.huge, false
+
+	for i, a in ipairs(ring) do
+		local b = ring[i % #ring + 1]
+		local ex, ey, px, py = b[1] - a[1], b[2] - a[2], x - a[1], y - a[2]
+
+		if (a[2] > y) ~= (b[2] > y) and x < ex * (y - a[2]) / ey + a[1] then
+			is_inside = not is_inside
+		end
+
+		local t = math.min(math.max((px * ex + py * ey) / math.max(ex * ex + ey * ey, 1e-9), 0), 1)
+		px, py = px - ex * t, py - ey * t
+		nearest = math.min(nearest, math.sqrt(px * px + py * py))
+	end
+
+	return is_inside and nearest or -nearest
+end
+
+-- how far across the edge of the lids a vertex is, from 0 at the lashes to 1 at the eyeball, and how far off its middle. Without the first
+-- if it is only next to that
+local function get_rim_place(vertex)
+	local x, y = math.abs(vertex.v * SIZE - MIDDLE), vertex.u * SIZE
+
+	if x < 40 or x > 96 or y < 388 or y > 424 then return end
+
+	local outside, inside = get_depth(RIM_OUTSIDE, x, y), get_depth(RIM_INSIDE, x, y)
+
+	if outside < -RIM_REACH or inside > 0 then return end
+
+	-- the two eyes are not quite the same on the texture, and those of the mesh on the rings have to stay
+	local near = vertex.mix and 0.4 or 1.2
+
+	if outside < near or inside > -near then return x end
+
+	return x, outside / (outside - inside)
+end
+
 -- how far a fold makes the skin stand out and go up, in meters
 local function get_fold_way(x, above, looks)
-	local there = smoothstep(46, 60, x) * (1 - smoothstep(82, 109, x))
+	local there = smoothstep(46, 60, x) * (1 - smoothstep(86, 124, x))
 
 	if there == 0 or above > 16 or above < -5 then return 0, 0 end
 
@@ -347,16 +456,25 @@ end
 
 -- divides the faces of a plan that are next to the fold of the lids
 local function divide_fold(plan)
-	plan.steps, plan.folded = {}, {}
+	plan.steps, plan.folded, plan.rim = {}, {}, {}
 
-	for _, reach in ipairs(FOLD_LEVELS) do
+	for level, reach in ipairs(FOLD_LEVELS) do
 		local step, faces, chosen, middles = {edges = {}, centers = {}}, {}, {}, {}
 
 		for i, face in ipairs(plan.faces) do
 			for _, vertex in ipairs(face) do
 				local x, above = get_fold_place(vertex)
 
-				if x and #face == 4 and above < reach[1] and above > -reach[2] then
+				if
+					#face == 4 and
+					(
+						x and
+						above < reach[1] and
+						above > -reach[2] or
+						level == 1 and
+						get_rim_place(vertex)
+					)
+				then
 					chosen[i] = true
 
 					break
@@ -429,10 +547,31 @@ local function divide_fold(plan)
 		for _, vertex in ipairs(face) do
 			local x, above = get_fold_place(vertex)
 
-			if x and above < 20 and above > -9 then
+			if x and above < 20 and above > -9 or get_rim_place(vertex) then
 				table.insert(plan.folded, face)
 
 				break
+			end
+		end
+	end
+
+	local is_known = {}
+
+	for _, face in ipairs(plan.folded) do
+		for i, vertex in ipairs(face) do
+			local entry = is_known[vertex]
+
+			if entry == nil then
+				local x, across = get_rim_place(vertex)
+				entry = across and {vertex = vertex, near = {}, x = x, across = across} or false
+				is_known[vertex] = entry
+
+				if entry then table.insert(plan.rim, entry) end
+			end
+
+			if entry then
+				-- each edge is in two faces, which go around it the other way
+				table.insert(entry.near, face[i % #face + 1])
 			end
 		end
 	end
@@ -456,10 +595,43 @@ local function get_sums(faces, made)
 	return sums
 end
 
--- made[vertex] gets a third and a fourth value where there is a fold: how far it moved the vertex and turned its normal
+-- how far each vertex of the edges of the lids goes to make them round: {[vertex] = way}
+local function get_rim_ways(plan, made)
+	local places, ways = {}, {}
+
+	for _ = 1, RIM_ROUNDS do
+		local new = {}
+
+		for i, entry in ipairs(plan.rim) do
+			local sum = Vec3()
+
+			for _, vertex in ipairs(entry.near) do
+				sum = sum + (places[vertex] or made[vertex][1])
+			end
+
+			new[i] = (places[entry.vertex] or made[entry.vertex][1]) * 0.5 + sum * (0.5 / #entry.near)
+		end
+
+		for i, entry in ipairs(plan.rim) do
+			places[entry.vertex] = new[i]
+		end
+	end
+
+	for _, entry in ipairs(plan.rim) do
+		local place, vertex = made[entry.vertex], entry.vertex
+		-- the corners are thin, and the inner one has a shape of its own
+		local there = smoothstep(49, 57, entry.x) * (1 - 0.7 * smoothstep(80, 88, entry.x))
+		local full = math.sin(entry.across * math.pi) * RIM_FULL * 0.001
+		ways[vertex] = ((places[vertex] - place[1]) + place[2] * full) * there
+	end
+
+	return ways
+end
+
+-- made[vertex] gets a third and a fourth value where there is a fold or an edge of a lid: how far it moved the vertex and turned its normal
 local function add_fold(plan, made, build)
 	local looks = get_fold_looks(build)
-	local before, ways = get_sums(plan.folded, made), {}
+	local before, ways = get_sums(plan.folded, made), get_rim_ways(plan, made)
 
 	for vertex in pairs(before) do
 		local x, above = get_fold_place(vertex)
@@ -471,7 +643,7 @@ local function add_fold(plan, made, build)
 				local normal = made[vertex][2]
 				-- up along the skin
 				local along = (Vec3(0, 1, 0) - normal * normal.y):GetNormalized()
-				ways[vertex] = normal * out + along * up
+				ways[vertex] = (ways[vertex] or Vec3()) + normal * out + along * up
 			end
 		end
 	end
@@ -543,7 +715,7 @@ local function get_plan(faces)
 end
 
 -- faces with four for each corner of theirs. What was there stays where it is. New vertices have mix, the ones they are between. Returns
--- the faces and {[vertex] = {position, normal, how far the fold of a lid moved it, how that turned the normal}}, the last two only where
+-- the faces and {[vertex] = {position, normal, how far the fold and the edge of a lid moved it, how that turned the normal}}, the last two only where
 -- there is one. Next to that they are divided further, where vertices have parts too: how much there is of each one in mix
 function head_forms.Refine(faces, get_place, build)
 	local plan = get_plan(faces)

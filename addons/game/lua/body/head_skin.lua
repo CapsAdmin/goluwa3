@@ -398,7 +398,7 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 		float within = smoothstep(0.5, 0.95, rim) * (1.0 - smoothstep(28.0, 42.0, place.x) * 0.5);
 		// the edge of the lids. The inner corner of the eye is skin (CORNER)
 		float inside = place.x < 130.0 && place.y > 340.0 && place.y < 440.0 ? get_lid_depth(place) : -100.0;
-		float edge = smoothstep(-0.5, 1.5, inside) * 0.9 * smoothstep(50.0, 57.0, place.x);
+		float edge = smoothstep(-0.5, 3.0, inside) * 0.9 * smoothstep(50.0, 57.0, place.x);
 
 		#if LAYER == 0
 		float3 color = to_linear(fetch_between(0, at).rgb) * 2.0;
