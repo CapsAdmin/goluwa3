@@ -8,6 +8,7 @@ local dressing = import("lua/body/dressing.lua")
 local heads = import("lua/body/heads.lua")
 local makehuman = import("lua/body/makehuman.lua")
 local head_forms = import("lua/body/head_forms.lua")
+local teeth = import("lua/body/teeth.lua")
 -- the side of live_face.lua on its thread: moves the vertices of a model that is there to where they are on another face. What moves is
 -- the vertices of makehuman, and those of the meshes go along with the ones closest to them
 local live_face_job = {}
@@ -125,16 +126,24 @@ end
 -- how far a vertex can be from where it is looked for, in meters
 local SAME = 0.00002
 
--- the vertices of a head that are between others (head_forms.lua), by where they are: {[key] = {{x, y, z, vertex}, ...}}
+-- the vertices that are between others, by where they are: head has those of head_forms.lua and mouth those of teeth.lua, as
+-- {[key] = {{x, y, z, vertex}, ...}}
 local function get_between(source, shape)
 	local layout = makehuman.GetLayout(source, shape, {})
 	local _, places = head_forms.Refine(layout.head, function(vertex)
 		return shape.positions[vertex.a], shape.normals[vertex.a]
 	end)
-	local out = {}
+	local head, mouth = {}, {}
+
+	for _, corners in ipairs(layout.teeth) do
+		for _, vertex in ipairs(corners) do
+			places[vertex] = places[vertex] or {teeth.GetPlace(vertex, shape.positions)}
+		end
+	end
 
 	for vertex, place in pairs(places) do
 		if vertex.mix then
+			local out = vertex.shares and mouth or head
 			local p = place[1]
 			local key = get_key(math.floor(p.x / CELL), math.floor(p.y / CELL), math.floor(p.z / CELL))
 			out[key] = out[key] or {}
@@ -142,7 +151,7 @@ local function get_between(source, shape)
 		end
 	end
 
-	return out
+	return {head = head, mouth = mouth}
 end
 
 -- writes the vertices that one is between, and returns true if there is one at that place
@@ -159,7 +168,7 @@ local function find_between(between, x, y, z, ids, shares, at)
 						local mix = entry[4].mix
 
 						for k, vertex in ipairs(mix) do
-							ids[at + k - 1], shares[at + k - 1] = vertex.a, 1 / #mix
+							ids[at + k - 1], shares[at + k - 1] = vertex.a, entry[4].shares and entry[4].shares[k] or 1 / #mix
 						end
 
 						return true
@@ -379,7 +388,8 @@ local function start(input)
 		local follows = FOLLOWS[part.mesh:GetName()]
 
 		if follows then
-			local is_head = part.mesh:GetName() == "makehuman_head"
+			local is_teeth = part.mesh:GetName() == "makehuman_teeth"
+			local is_head = is_teeth or part.mesh:GetName() == "makehuman_head"
 			local packed = part.mesh.packed
 			local count = packed.vertex_count
 			local ids, shares
@@ -401,7 +411,12 @@ local function start(input)
 					if follows == "eyes" then
 						-- a ball goes as a whole
 						ids[i * NEAR] = z * self.eyes[1].position.z > 0 and -2 or -3
-					elseif not (is_head and find_between(between, x, y, z, ids, shares, i * NEAR)) then
+					elseif
+						not (
+							is_head and
+							find_between(is_teeth and between.mouth or between.head, x, y, z, ids, shares, i * NEAR)
+						)
+					then
 						find(self.points, grids[follows], x, y, z, ids, shares, i * NEAR)
 					end
 				end
@@ -417,6 +432,7 @@ local function start(input)
 				offset = size,
 				ids = ids,
 				shares = shares,
+				is_stiff = is_teeth,
 				vertices = packed.vertices,
 				core = vertex_layout.Split(packed.vertices, count),
 			}
@@ -498,6 +514,8 @@ local function move(self, build)
 					nz = nz + (after[id + 2] - before[id + 2]) * share
 				end
 			end
+
+			if part.is_stiff then nx, ny, nz = 0, 0, 0 end
 
 			if x ~= 0 or y ~= 0 or z ~= 0 or nx ~= 0 or ny ~= 0 or nz ~= 0 then
 				local at, vertex = i * WORDS, part.vertices[i]

@@ -486,7 +486,7 @@ function skin_detail.GetGLSL()
 				float wet_lips = 1.0 - smoothstep(0.75, 1.0, length(float2(q.y / 0.4, (q.x - f.mouth) / 0.13)));
 
 				// wet where they meet, dry further out
-				if (skin_painted_lips >= 0.0) wet_lips = lerp(smoothstep(0.3, 0.6, skin_painted_lips) * 0.4, 0.8, smoothstep(0.72, 0.98, skin_painted_lips));
+				if (skin_painted_lips >= 0.0) wet_lips = lerp(smoothstep(0.3, 0.6, skin_painted_lips) * 0.4, 0.8, smoothstep(0.72, 0.98, skin_painted_lips)) * lerp(1.0, 0.45, saturate(skin_detail_model.SkinWear.x));
 
 				float cheekbone = exp(-dot(float2(a - 0.72, q.x + 0.32), float2(a - 0.72, q.x + 0.32)) * 14.0) * 0.35;
 				float lid = exp(-dot(float2((a - 0.5) * 1.6, (q.x - 0.16) * 3.5), float2((a - 0.5) * 1.6, (q.x - 0.16) * 3.5)) * 6.0) * 0.4;

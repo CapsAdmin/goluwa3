@@ -1,6 +1,7 @@
 local ffi = require("ffi")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local packed_file = import("lua/body/packed_file.lua")
+local teeth = import("lua/body/teeth.lua")
 local face_shapes = import("lua/body/face_shapes.lua")
 local flex_rules = import("goluwa/render3d/animation/flex_rules.lua")
 local max, min, abs = math.max, math.min, math.abs
@@ -24,6 +25,10 @@ local WHOLE, MIDDLE = {0, 1, 10, 11}, {0, LID_MIDDLE, LID_MIDDLE, 1}
 -- what an expression moves less than this is left out, in meters
 local LEAST_MOVE = 2e-5
 local ZERO = Vec3()
+-- the lips lie on the teeth in a smile, which they do not in makehuman: how far back its shape for both sides pulls the lower and the
+-- upper one, in the middle and towards the corners, in meters. The vertices are where they meet in the middle
+local LOWER_BACK, UPPER_BACK = {0.0036, 0.003}, {0.0005, 0.0024}
+local UPPER_MIDDLE, LOWER_MIDDLE = 399, 678
 -- how far from the middle of the face a shape of both sides goes over into the half of a side, in meters
 local HALF = 0.007
 -- how much of the shape that closes the lips over an open jaw a face at rest has, as they are a little apart in makehuman
@@ -390,6 +395,31 @@ local function get_ways(source, name, scale, positions, half)
 	return ways
 end
 
+-- adds how far back a smile pulls the lips to the ways of one side of it. count is how many vertices there are without the mouth
+local function pull_lips(positions, count, ways, side)
+	local middle = (positions[UPPER_MIDDLE] + positions[LOWER_MIDDLE]) / 2
+
+	for i = 0, count - 1 do
+		local p = positions[i]
+		local up, far = p.y - middle.y, abs(p.z)
+
+		if far < 0.036 and up > -0.024 and up < 0.018 and p.x > middle.x - 0.035 then
+			local corner = smoothstep(0.006, 0.016, far)
+			local lower = LOWER_BACK[1] + (LOWER_BACK[2] - LOWER_BACK[1]) * corner
+			local upper = UPPER_BACK[1] + (UPPER_BACK[2] - UPPER_BACK[1]) * corner
+			local back = lower + (upper - lower) * smoothstep(-0.0008, 0.0004, up)
+			back = back * smoothstep(-0.024, -0.012, up) * (
+					1 - smoothstep(0.007, 0.018, up)
+				) * (
+					1 - smoothstep(0.024, 0.036, far)
+				)
+			back = back * smoothstep(-0.02, 0.02, side == "Right" and p.z or -p.z)
+
+			if back > 0 then ways[i] = (ways[i] or ZERO) - Vec3(back, 0, 0) end
+		end
+	end
+end
+
 -- where the lower lid is at a place from side to side, with what the blink does to it. points goes from corner to corner
 local function get_lower(points, z)
 	for i = 1, #points - 1 do
@@ -719,6 +749,10 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 		local shape_name, side = info.name:match("^(.-)(%u%l+)$")
 		local middle
 
+		if shape_name == "mouthSmile" then
+			pull_lips(positions, header.body_vertices, ways, side)
+		end
+
 		if AROUND_EYE[shape_name] then
 			if shape_name == "eyeBlink" then
 				fit_blink(header.lids[side:lower()], positions, ways)
@@ -778,9 +812,11 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 end
 
 -- the faces of the mouth by the mesh they are in, for makehuman.GetLayout
-function face.GetLayout(source, positions)
-	local meshes, made, corner = {teeth = {}, tongue = {}}, {}, 0
+function face.GetLayout(source)
+	local meshes, bands, made, corner = {teeth = {}, tongue = {}}, {}, {}, 0
 	local uvs = source.header.uvs
+	-- where they are on one body, so that the teeth are made of the same shares of them on all. Its units do not matter
+	local values, count = source.positions[source.header.bodies[1]], source.header.vertices
 
 	local function get_vertex(corner)
 		local i, uv = source.faces[corner], source.face_uvs[corner]
@@ -790,7 +826,7 @@ function face.GetLayout(source, positions)
 			local a = source.header.body_vertices + i
 			made[key] = {
 				a = a,
-				position = positions[a],
+				position = Vec3(values[count * 2 + i], values[count + i], -values[i]),
 				u = source.uvs[uv] / 65535,
 				v = source.uvs[uvs + uv] / 65535,
 			}
@@ -800,39 +836,22 @@ function face.GetLayout(source, positions)
 	end
 
 	for _, part in ipairs(source.header.parts) do
-		local faces = meshes[MOUTH[part.name]]
+		local faces, band = meshes[MOUTH[part.name]], {}
+		bands[part.name] = band
 
-		for _ = 1, part.faces do
-			faces[#faces + 1] = {
+		for i = 1, part.faces do
+			band[i] = {
 				get_vertex(corner),
 				get_vertex(corner + 1),
 				get_vertex(corner + 2),
 				get_vertex(corner + 3),
 			}
+			faces[#faces + 1] = band[i]
 			corner = corner + 4
 		end
 	end
 
-	-- teeth have no texture, their uv is where they are instead: how far around the mouth, 0.5 is its middle, and how high
-	local places, middle, height = {}, 0, 0
-
-	for _, corners in ipairs(meshes.teeth) do
-		for _, vertex in ipairs(corners) do
-			if not places[vertex] then
-				places[vertex] = true
-				places[#places + 1] = vertex
-				middle = middle + vertex.position.x
-				height = height + vertex.position.y
-			end
-		end
-	end
-
-	for _, vertex in ipairs(places) do
-		local p = vertex.position
-		vertex.u = 0.5 + math.atan2(p.z, p.x - middle / #places) / (math.pi * 2)
-		vertex.v = 0.5 + (p.y - height / #places) * 10
-	end
-
+	meshes.teeth = teeth.Build(bands.upper_teeth, bands.lower_teeth)
 	return meshes
 end
 
@@ -841,14 +860,21 @@ function face.GetFlexes(shape, order, scale)
 	local out, count = {}, #order
 	-- which vertices of the mesh go along with one of the shape: {index, share, index, share, ...}
 	local followers = {}
+	-- the same for its normals
+	local turned = {}
 
-	local function follow(index, vertex, share)
+	local function follow(index, vertex, share, is_stiff)
 		if vertex.edge then return end
 
 		-- between others (head_forms.lua)
 		if vertex.mix then
-			for _, other in ipairs(vertex.mix) do
-				follow(index, other, share / #vertex.mix)
+			for i, other in ipairs(vertex.mix) do
+				follow(
+					index,
+					other,
+					vertex.shares and vertex.shares[i] or share / #vertex.mix,
+					vertex.shares ~= nil
+				)
 			end
 
 			return
@@ -860,6 +886,19 @@ function face.GetFlexes(shape, order, scale)
 			if not list then
 				list = {}
 				followers[id] = list
+			end
+
+			list[#list + 1] = index
+			list[#list + 1] = share
+
+			-- those of teeth are not made of the ones they are between
+			if is_stiff then return end
+
+			list = turned[id]
+
+			if not list then
+				list = {}
+				turned[id] = list
 			end
 
 			list[#list + 1] = index
@@ -880,7 +919,7 @@ function face.GetFlexes(shape, order, scale)
 	for _, flex in ipairs(shape.flexes) do
 		local touched, found = {}, {}
 
-		local function add(list, offset)
+		local function add(list, offset, followers)
 			for id, way in pairs(list) do
 				local followers = followers[id]
 
@@ -904,8 +943,8 @@ function face.GetFlexes(shape, order, scale)
 			end
 		end
 
-		add(flex.ways, 0)
-		add(flex.turns, 3)
+		add(flex.ways, 0, followers)
+		add(flex.turns, 3, turned)
 		table.sort(touched)
 
 		for _, index in ipairs(touched) do

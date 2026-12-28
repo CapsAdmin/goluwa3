@@ -32,6 +32,8 @@ function skin_layers.GetMixGLSL()
 			color *= lerp(float3(1.0), float3(0.34, 0.24, 0.2), saturate(marks.g * looks.tint.w));
 			color *= exp((places.a - 0.5) * looks.wear.x * float3(0.9, 1.4, 1.5));
 			float3 red = lerp(float3(0.74, 0.4, 0.45), float3(0.8, 0.6, 0.68), dark);
+			// less blood in them with the years, and it is darker
+			red = lerp(red, lerp(float3(0.78, 0.61, 0.67), float3(0.8, 0.7, 0.76), dark), saturate(looks.wear.x));
 			color *= lerp(float3(1.0), pow(red, float3(max(1.0 + looks.tint.y * 0.9, 0.0))), marks.b);
 			color *= pow(float3(0.92, 0.79, 0.825), float3(places.b * 1.5 * max(0.7 + looks.tint.x, 0.0) * lerp(1.0, 0.4, dark)));
 			color *= pow(float3(0.8, 0.72, 0.73), float3(places.g * 2.0 * looks.wear.z));

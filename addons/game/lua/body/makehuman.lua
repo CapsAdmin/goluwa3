@@ -10,6 +10,7 @@ local body_skeleton = import("lua/body/skeleton.lua")
 local packed_file = import("lua/body/packed_file.lua")
 local head_forms = import("lua/body/head_forms.lua")
 local body_face = import("lua/body/face.lua")
+local teeth = import("lua/body/teeth.lua")
 local max, min, abs = math.max, math.min, math.abs
 -- the body of makehuman, packed by models/body/source/makehuman.py in goluwa-assets, moved onto the bones of our bodies
 local makehuman = {}
@@ -925,6 +926,8 @@ end
 
 -- a vertex of a layout on a build, before anything is done to it
 local function get_place(vertex, build, sunk)
+	if vertex.shares then return teeth.GetPlace(vertex, build.positions) end
+
 	local positions, normals = build.positions, build.normals
 	local p, n = positions[vertex.a], normals[vertex.a]
 	local sink = sunk and sunk[vertex.a]
@@ -1084,6 +1087,8 @@ end
 local WHITE = {1, 1, 1}
 
 local function get_vertex_weights(skins, vertex)
+	if vertex.shares then return skins[vertex.a] end
+
 	local mix = vertex.mix
 
 	if mix then
@@ -1545,7 +1550,7 @@ function makehuman.GetLayout(source, build, options)
 	local layout = {suit = covered, skin = bare, head = own_head, eyes = head and {} or eyes}
 
 	if source.face and not head then
-		table.merge(layout, body_face.GetLayout(source.face, build.positions))
+		table.merge(layout, body_face.GetLayout(source.face))
 	end
 
 	return layout, joint

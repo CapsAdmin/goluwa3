@@ -1,6 +1,7 @@
 local Color = import("goluwa/structs/color.lua")
 local skin_tones = import("lua/skin_tones.lua")
 local head_skin = import("lua/body/head_skin.lua")
+local teeth = import("lua/body/teeth.lua")
 local families = import("goluwa/render3d/material/families.lua")
 -- bodies made in code on the skeleton of the Source player models
 local body = import("goluwa/render3d/procedural/library.lua").New("body", "lua/body/body.lua")
@@ -26,6 +27,7 @@ body.AddMaterial("skin", SKIN)
 -- of a body with a head of its own, by the sliders of its build
 body.AddMaterialKind("head_skin", head_skin.NewHead, head_skin.UpdateHead)
 body.AddMaterialKind("body_skin", head_skin.NewBody, head_skin.UpdateBody)
+body.AddMaterialKind(teeth.Kind, teeth.New, teeth.Update)
 body.AddMaterial(
 	"suit",
 	{
@@ -473,37 +475,6 @@ for _, path in ipairs{"lua/hair/eyelashes.lua", "lua/hair/eyebrows.lua", "lua/ha
 	end
 end
 
-local TEETH_PROGRAM
-body.AddMaterial(
-	"teeth",
-	{
-		textures = {},
-		material = {
-			ColorMultiplier = Color(0.62, 0.56, 0.45, 1),
-			RoughnessMultiplier = 0.25,
-			MetallicMultiplier = 0,
-		},
-		finish = function(material)
-			if not RENDER_3D then return end
-
-			TEETH_PROGRAM = TEETH_PROGRAM or
-				import("goluwa/render3d/material/surface_programs.lua").Register(
-					"teeth",
-					[[
-// little light gets in behind the lips, and less the further back in the mouth it is. u is how far around it is (GetLayout of face.lua)
-void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
-	r.albedo = float3(1.0);
-	r.roughness = 0.25;
-	r.occlusion = lerp(0.15, 0.92, smoothstep(0.05, 0.14, abs(uv.x - 0.5)));
-}
-]],
-					"teeth",
-					true
-				)
-			material:SetSurfaceProgram(TEETH_PROGRAM)
-		end,
-	}
-)
 body.AddMaterial(
 	"tongue",
 	{
