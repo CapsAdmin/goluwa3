@@ -87,6 +87,8 @@ T.Test3DHardwareRayTracing("Graphics render3d radiance a white metal in a furnac
 	end
 
 	render3d.Initialize{passes = modules}
+	-- the floor is at the height of the sea
+	render3d.SetOceanEnabled(false)
 	local ok, err = pcall(function()
 		local wall = Material.New{
 			Roughness = 1,
