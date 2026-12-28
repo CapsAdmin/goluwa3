@@ -583,6 +583,8 @@ local MATERIAL_GLSL = [[
 					surface.vertex_N = geometric_N;
 					surface.world_pos = world_pos;
 					init_surface_features(surface, in_uv);
+					surface.strand_T = DoubleSided && front_facing ? -tbn[1] : tbn[1];
+					surface.strand_tilt = strand_tilt_at(in_uv);
 					surface.albedo = albedo;
 					surface.alpha = alpha;
 					surface.N = N;

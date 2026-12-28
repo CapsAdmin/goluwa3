@@ -4,7 +4,23 @@ local hair = import("goluwa/render3d/procedural/library.lua").New("hair")
 import.loaded["lua/hair/hair.lua"] = hair
 -- a lock is several cards on top of each other, and each lets most of the light into the ones below. solid cards make
 -- black patches wherever a lock lies over others
-hair.LIGHT_OPACITY = 0.2
+local MATERIAL = {
+	MetallicMultiplier = 0,
+	AlphaTest = true,
+	AlphaCoverage = true,
+	DoubleSided = true,
+	BentNormals = true,
+	LightOpacity = 0.2,
+	VertexTint = true,
+	Strand = 1,
+	DiffuseTransmission = 0.6,
+	TransmissionScattering = 0.5,
+}
+
+function hair.GetMaterialConfig(config)
+	return table.merge(table.copy(MATERIAL), config)
+end
+
 local white = {}
 hair.AddMaterial(
 	"white",
@@ -14,17 +30,9 @@ hair.AddMaterial(
 			normal = {"hair_strands", white},
 			roughness = {"hair_strands", white},
 		},
-		material = {
-			MetallicMultiplier = 0,
-			AlphaTest = true,
-			AlphaCoverage = true,
-			DoubleSided = true,
-			BentNormals = true,
-			LightOpacity = hair.LIGHT_OPACITY,
-			VertexTint = true,
-			DiffuseTransmission = 0.35,
+		material = hair.GetMaterialConfig{
+			StrandScatter = 1,
 			TransmissionColor = Color(1, 1, 1, 1),
-			TransmissionScattering = 0.5,
 		},
 	}
 )

@@ -901,6 +901,10 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 
 			if (VertexTint) surface.albedo *= in_vertex_color.rgb;
 			surface.N = dot(displacement.normal, displacement.normal) > 0.0 ? displacement.normal : get_normal(displacement.uv, tbn);
+			#if SURFACE_PARAMS_STRAND
+			surface.strand_T = DoubleSided && front_facing ? -tbn[1] : tbn[1];
+			surface.strand_tilt = strand_tilt_at(displacement.uv);
+			#endif
 			#if SURFACE_PARAMS_SKIN_DETAIL
 			apply_skin_detail(surface, displacement.uv, tbn);
 			#endif

@@ -581,6 +581,7 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 				]] .. surface_features.GetDirectFloorGLSL() .. [[
 				// a facet that faces away from the light while its smooth shading normal does not would shadow itself in a hard step along the facets, so its test starts toward the light and the shading ends the light at the terminator
 				float3 shadow_N = dot(s.geometric_N, L) > 0.0 ? s.geometric_N : normalize(s.geometric_N + L);
+				shadow_fade_depth = 0.0;
 				]] .. surface_features.GetDirectShadowGLSL() .. [[
 				float3 H = normalize(s.V + L);
 				float NoL = saturate(dot(s.N, L));
@@ -606,7 +607,7 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 					shadow_factor = calculateShadow(s.world_pos, shadow_N, L);
 
 					// the map cannot see occluders closer than a few texels (single sided walls meeting at a corner), inside the soft filter's receiver plane tolerance, or with a penumbra under a texel
-					if (shadow_factor > 0.0 && ]] .. block_name .. [[.shadows.sun_contact_ray > 0.0) {
+					if (shadow_factor > 0.0 && shadow_fade_depth <= 0.0 && ]] .. block_name .. [[.shadows.sun_contact_ray > 0.0) {
 						float3 contact_side = leave_body ? -s.geometric_N : shadow_N;
 						shadow_factor *= get_contact_visibility(scene_escape_tessellation(s.world_pos + contact_side * (0.0001 * ]] .. block_name .. [[.view_scale + 0.0001 * distance(s.world_pos, ]] .. block_name .. [[.camera_position)), contact_side, ]] .. string.format("%.3f", RAY_ESCAPE) .. [[ * ]] .. block_name .. [[.view_scale), L, max(shadow_texel_world_size * ]] .. block_name .. [[.shadows.sun_contact_ray, shadow_ray_reach), leave_body);
 					}
@@ -648,7 +649,7 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 
 				#ifdef SHADOW_SCREEN_SPACE
 				#define SCREEN_SHADOW_MIN_SCREEN_RADIANCE 0.002
-				if (screen_marchable && ]] .. block_name .. [[.screen_shadows != 0 && NoL > 0.0 && max(max(unshadowed_radiance.r, unshadowed_radiance.g), unshadowed_radiance.b) * shadow_factor * NoL * get_exposure() >= SCREEN_SHADOW_MIN_SCREEN_RADIANCE) {
+				if (screen_marchable && shadow_fade_depth <= 0.0 && ]] .. block_name .. [[.screen_shadows != 0 && NoL > 0.0 && max(max(unshadowed_radiance.r, unshadowed_radiance.g), unshadowed_radiance.b) * shadow_factor * NoL * get_exposure() >= SCREEN_SHADOW_MIN_SCREEN_RADIANCE) {
 					float reach = ]] .. block_name .. [[.screen_shadow_length;
 					bool reach_is_light = false;
 

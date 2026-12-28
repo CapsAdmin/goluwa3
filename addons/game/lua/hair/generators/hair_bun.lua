@@ -444,17 +444,9 @@ hair.AddMaterial(
 				roughness = {"hair_strands", config},
 			}
 		end)(),
-		material = {
-			MetallicMultiplier = 0,
-			AlphaTest = true,
-			AlphaCoverage = true,
-			DoubleSided = true,
-			BentNormals = true,
-			LightOpacity = hair.LIGHT_OPACITY,
-			VertexTint = true,
-			DiffuseTransmission = 0.2,
+		material = hair.GetMaterialConfig{
+			StrandScatter = 0.7,
 			TransmissionColor = Color(1, 0.7, 0.45, 1),
-			TransmissionScattering = 0.5,
 		},
 	}
 )

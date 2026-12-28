@@ -17,6 +17,7 @@ for _, name in ipairs{
 	"subsurface_color",
 	"clearcoat",
 	"secondary_specular",
+	"strand",
 	"sheen",
 	"specular_tint",
 	"medium",

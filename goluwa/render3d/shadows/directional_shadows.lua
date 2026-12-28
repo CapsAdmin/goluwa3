@@ -262,6 +262,8 @@ end
 
 local SHADOW_PROJECTION_GLSL = glsl_common.GetHashGLSL() .. [[
 			static float shadow_ray_reach = 0.0;
+			// how far into what casts the shadow the light fades by a factor of e, in world units, for a body of hair that is no solid surface. 0 for a hard edge
+			static float shadow_fade_depth = 0.0;
 
 			static const float SOFT_SHADOW_MAX_BLOCKER_DISTANCE = 30.0;
 			static const float SOFT_SHADOW_MAX_TEXELS = 32.0;
@@ -342,6 +344,13 @@ local SHADOW_PROJECTION_GLSL = glsl_common.GetHashGLSL() .. [[
 				float normal_bias,
 				float light_bias
 			) {
+				// a fade finer than the map would be as good as a hard edge
+				if (shadow_fade_depth > 0.0) {
+					shadow_fade_depth = max(shadow_fade_depth, texel_world_size);
+					filter_radius_texels = max(filter_radius_texels, 3.0);
+					sun_radius_tan = 0.0;
+				}
+
 				float n_dot_l = clamp(dot(normal, light_dir), 0.0, 1.0);
 				float slope = sqrt(1.0 - n_dot_l * n_dot_l);
 				float3 depth_row = float3(light_space_matrix[0].z, light_space_matrix[1].z, light_space_matrix[2].z);
@@ -384,6 +393,20 @@ local SHADOW_PROJECTION_GLSL = glsl_common.GetHashGLSL() .. [[
 				}
 
 				float visibility = 0.0;
+
+				// wide and smooth, so that nothing shows of the texels as what is thinner than one moves across them
+				if (shadow_fade_depth > 0.0) {
+					for (int k = 0; k < 9; ++k) {
+						float2 tap = float2(k % 3, k / 3) - 1.0;
+						float2 st = (proj_coords.xy + tap * filter_radius_texels * 0.4 / shadow_size) * shadow_size - 0.5;
+						float2 f = frac(st);
+						float4 depths = TEXTURE(shadow_map_idx).GatherRed((floor(st) + 1.0) / shadow_size);
+						float4 lit = exp(min(depths - proj_coords.z, float4(0.0)) / (max(length(depth_row), 1e-8) * shadow_fade_depth));
+						visibility += lerp(lerp(lit.w, lit.z, f.x), lerp(lit.x, lit.y, f.x), f.y) * (2.0 - abs(tap.x)) * (2.0 - abs(tap.y));
+					}
+
+					return visibility / 16.0;
+				}
 
 				for (int j = 0; j < 2; ++j) {
 					for (int i = 0; i < 2; ++i) {

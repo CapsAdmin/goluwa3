@@ -95,7 +95,7 @@ local GROUPS = {
 	{"emission", {"Emissive", "Emits", "Rim", "ExposureCompensation"}},
 	{
 		"skin and cloth",
-		{"Subsurface", "Sheen", "DiffuseTransmission", "Transmission"},
+		{"Subsurface", "Sheen", "Strand", "DiffuseTransmission", "Transmission"},
 	},
 	{"glass", {"Refraction", "IndexOfRefraction", "AbbeNumber", "CastsCaustics"}},
 	{"detail", {"MicroDetail", "Height", "Detail", "Albedo2", "Normal2", "Blend"}},
