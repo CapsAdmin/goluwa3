@@ -276,9 +276,10 @@ local function pass_update()
 			}
 
 			// one sample of the direct light arriving at the point, as E / pi
-			float3 world_cache_direct(float3 P, float3 N, uint id, uint frame, out float emitter_change) {
+			float3 world_cache_direct(float3 P, float3 N, uint id, uint frame, out float emitter_change, out float3 emitted) {
 				float3 E = caustic_world_irradiance(P, N);
 				emitter_change = 0.0;
+				emitted = float3(0.0);
 				float3 sun_axis = normalize(gi_data.sun_direction.xyz);
 				float3 sun = gi_data.sun_radiance.rgb;
 
@@ -381,6 +382,7 @@ local function pass_update()
 						if (world_cache_pass_data.light_transmittance != 0) light *= get_light_transmittance(P, dir, dist, 0.0, true, false);
 
 						E += light;
+						emitted = light / 3.14159265359;
 					}
 				}
 
@@ -464,17 +466,21 @@ local function pass_update()
 
 				world_cache_reader_depth = min(WORLD_CACHE_W(base + WORLD_CACHE_DEPTH), WORLD_CACHE_MAX_DEPTH) + 1u;
 				float emitter_change;
-				float3 direct = world_cache_direct(P, N, id, frame, emitter_change);
+				float3 emitted;
+				float3 direct = world_cache_direct(P, N, id, frame, emitter_change, emitted);
 				world_cache_seen_change = 0u;
 				float3 indirect = world_cache_bounce(P, N, id, frame);
 
 				if (any(isnan(direct)) || any(isinf(direct))) direct = float3(0.0);
+
+				if (any(isnan(emitted)) || any(isinf(emitted))) emitted = float3(0.0);
 
 				if (any(isnan(indirect)) || any(isinf(indirect))) indirect = float3(0.0);
 
 				float3 old_direct;
 				float3 old_indirect;
 				world_cache_read(id, old_direct, old_indirect);
+				float3 old_emitted = world_cache_emitted;
 				float direct_kept = asfloat(WORLD_CACHE_W(base + WORLD_CACHE_DIRECT + 3u));
 				float indirect_kept = asfloat(WORLD_CACHE_W(base + WORLD_CACHE_INDIRECT + 3u));
 				float indirect_held = indirect_kept;
@@ -548,7 +554,9 @@ local function pass_update()
 				float steady_history = WORLD_CACHE_STEADY_HISTORY * indirect_history;
 				float steady_samples = min(asfloat(WORLD_CACHE_W(base + WORLD_CACHE_STEADY + 3u)) + 1.0, 2.0 * steady_history - 1.0);
 				float3 steady = float3(asfloat(WORLD_CACHE_W(base + WORLD_CACHE_STEADY)), asfloat(WORLD_CACHE_W(base + WORLD_CACHE_STEADY + 1u)), asfloat(WORLD_CACHE_W(base + WORLD_CACHE_STEADY + 2u)));
-				steady = lerp(steady, indirect, max(2.0 / (steady_samples + 1.0), 1.0 / steady_history));
+				float steady_weight = max(2.0 / (steady_samples + 1.0), 1.0 / steady_history);
+				steady = lerp(steady, indirect, steady_weight);
+				emitted = lerp(old_emitted, emitted, steady_weight);
 				indirect = lerp(old_indirect, indirect, max(2.0 / (indirect_samples + 1.0), 1.0 / indirect_history));
 
 				// where the cell forgot, the long average holds the old lighting for as long: it starts over with the cell
@@ -561,6 +569,9 @@ local function pass_update()
 				WORLD_CACHE_W(base + WORLD_CACHE_STEADY + 1u) = asuint(steady.y);
 				WORLD_CACHE_W(base + WORLD_CACHE_STEADY + 2u) = asuint(steady.z);
 				WORLD_CACHE_W(base + WORLD_CACHE_STEADY + 3u) = asuint(steady_samples);
+				WORLD_CACHE_W(base + WORLD_CACHE_EMITTED) = asuint(emitted.x);
+				WORLD_CACHE_W(base + WORLD_CACHE_EMITTED + 1u) = asuint(emitted.y);
+				WORLD_CACHE_W(base + WORLD_CACHE_EMITTED + 2u) = asuint(emitted.z);
 				WORLD_CACHE_W(base + WORLD_CACHE_DIRECT) = asuint(direct.x);
 				WORLD_CACHE_W(base + WORLD_CACHE_DIRECT + 1u) = asuint(direct.y);
 				WORLD_CACHE_W(base + WORLD_CACHE_DIRECT + 2u) = asuint(direct.z);

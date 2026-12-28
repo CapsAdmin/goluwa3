@@ -7,7 +7,7 @@ local commands = import("goluwa/cli/commands.lua")
 local quality = import("goluwa/render3d/core/quality.lua")
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local world_cache = {}
-world_cache.ENTRY_WORDS = 23
+world_cache.ENTRY_WORDS = 26
 world_cache.BUCKET = 8
 world_cache.MAX_LEVEL = 20
 world_cache.LIST_HEADER_WORDS = 10
@@ -225,6 +225,8 @@ function world_cache.GetGLSL()
 		#define WORLD_CACHE_STEADY_HISTORY 6.0
 		// how many more cells the cell's last change is passed on through. each cell further from the change keeps twice the samples of the one before it, as each bounce carries less of it: a change handed on whole from reader to reader crosses the scene, and a lamp that moves in one room keeps every other room forgetting
 		#define WORLD_CACHE_CHANGE_REACH 22u
+		// the part of the direct light that comes from emissive surfaces, averaged as long as the steady copy: for a reader that lights its hits with the sun and the lamps itself
+		#define WORLD_CACHE_EMITTED 23u
 		#define WORLD_CACHE_CHANGE_REACH_MAX 5u
 		// the frames the cells around a change take to hand it on bounce by bounce
 		#define WORLD_CACHE_CHANGE_SETTLE 40u
@@ -317,6 +319,10 @@ function world_cache.GetGLSL()
 				WORLD_CACHE_W(base + WORLD_CACHE_STEADY + k) = 0u;
 			}
 
+			for (uint k = 0u; k < 3u; k++) {
+				WORLD_CACHE_W(base + WORLD_CACHE_EMITTED + k) = 0u;
+			}
+
 			WORLD_CACHE_W(base + WORLD_CACHE_SIGNAL) = 0u;
 			WORLD_CACHE_W(base + WORLD_CACHE_CHANGE_FRAME) = 0u;
 			WORLD_CACHE_W(base + WORLD_CACHE_CHANGE_REACH) = 0u;
@@ -343,11 +349,15 @@ function world_cache.GetGLSL()
 		}
 
 		static bool world_cache_steady = false;
+		// of the cell read last. direct holds it too
+		static float3 world_cache_emitted = float3(0.0);
 
 		bool world_cache_read(uint slot, out float3 direct, out float3 indirect) {
 			uint base = slot * WORLD_CACHE_ENTRY;
 			direct = float3(asfloat(WORLD_CACHE_W(base + WORLD_CACHE_DIRECT)), asfloat(WORLD_CACHE_W(base + WORLD_CACHE_DIRECT + 1u)), asfloat(WORLD_CACHE_W(base + WORLD_CACHE_DIRECT + 2u)));
 			indirect = float3(asfloat(WORLD_CACHE_W(base + WORLD_CACHE_INDIRECT)), asfloat(WORLD_CACHE_W(base + WORLD_CACHE_INDIRECT + 1u)), asfloat(WORLD_CACHE_W(base + WORLD_CACHE_INDIRECT + 2u)));
+
+			world_cache_emitted = float3(asfloat(WORLD_CACHE_W(base + WORLD_CACHE_EMITTED)), asfloat(WORLD_CACHE_W(base + WORLD_CACHE_EMITTED + 1u)), asfloat(WORLD_CACHE_W(base + WORLD_CACHE_EMITTED + 2u)));
 
 			if (world_cache_steady) indirect = float3(asfloat(WORLD_CACHE_W(base + WORLD_CACHE_STEADY)), asfloat(WORLD_CACHE_W(base + WORLD_CACHE_STEADY + 1u)), asfloat(WORLD_CACHE_W(base + WORLD_CACHE_STEADY + 2u)));
 
@@ -386,6 +396,7 @@ function world_cache.GetLookupGLSL(mask)
 		bool world_cache_irradiance(float3 P, float3 N, float3 shade_point, float4 u, uint depth, out float3 direct, out float3 indirect) {
 			direct = float3(0.0);
 			indirect = float3(0.0);
+			world_cache_emitted = float3(0.0);
 
 			if (!world_cache_available()) return false;
 
@@ -427,6 +438,7 @@ function world_cache.GetLookupGLSL(mask)
 					found = false;
 					direct = float3(0.0);
 					indirect = float3(0.0);
+					world_cache_emitted = float3(0.0);
 				}
 
 				if (WORLD_CACHE_W(base + WORLD_CACHE_CHANGE_REACH) > 0u && WORLD_CACHE_W(base + WORLD_CACHE_CHANGE_FRAME) > world_cache_seen_change) {

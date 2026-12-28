@@ -674,7 +674,7 @@ local function get_lighting_glsl()
 						float3 u = pcg3d_unorm(uint3(uint2(tl_frag_coord), uint(lighting_data.time * 60.0) + 0x51u));
 						world_cache_steady = true;
 
-						if (world_cache_irradiance(world_pos, facing_N, world_pos + facing_N * 0.02 * gi_data.view_scale, float4(u, frac(u.x * 61.0 + u.y * 17.0)), 0u, direct, cached)) return cached;
+						if (world_cache_irradiance(world_pos, facing_N, world_pos + facing_N * 0.02 * gi_data.view_scale, float4(u, frac(u.x * 61.0 + u.y * 17.0)), 0u, direct, cached)) return cached + world_cache_emitted;
 					}
 					#endif
 

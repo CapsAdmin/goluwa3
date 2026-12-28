@@ -677,7 +677,7 @@ function scene_hits.GetGLSL(block_name, shared)
 			#endif
 
 			#ifdef SCENE_HIT_WORLD_CACHE_INDIRECT
-			// the hit's own lamps and sun were shaded above as a mirror needs them, its cell gives the light that reached it by a bounce
+			// the hit's own lamps and sun were shaded above as a mirror needs them, its cell gives the light of emissive surfaces and what reached it by a bounce
 			if (SCENE_HIT_WORLD_CACHE_INDIRECT && world_cache_available()) {
 				[loop]
 				for (int side = 0; side < (transmission > 0.0 ? 2 : 1); side++) {
@@ -688,7 +688,7 @@ function scene_hits.GetGLSL(block_name, shared)
 					float cell_spread = SCENE_HIT_WORLD_CACHE_STEADY ? 2.0 : 1.0;
 					world_cache_irradiance(P, side == 0 ? hit_N : -hit_N, side == 0 ? surface : back_surface, float4((scene_hit_random(P, 0x61 + side) - 0.5) * cell_spread + 0.5, (scene_hit_random(P, 0x63 + side) - 0.5) * cell_spread + 0.5, scene_hit_random(P, 0x65 + side), scene_hit_random(P, 0x67 + side)), SCENE_HIT_WORLD_CACHE_DEPTH, direct, indirect);
 					world_cache_steady = false;
-					radiance += (side == 0 ? hit_brdf_ambient_diffuse(brdf) + brdf.specular_albedo : transmitted) * indirect;
+					radiance += side == 0 ? hit_brdf_ambient_diffuse(brdf) * (world_cache_emitted + indirect) + brdf.specular_albedo * (world_cache_emitted * sqrt(brdf.alpha) + indirect) : transmitted * (world_cache_emitted + indirect);
 				}
 
 				return radiance;
