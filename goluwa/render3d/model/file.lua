@@ -10,6 +10,7 @@ local Skeleton = import("goluwa/render3d/animation/skeleton.lua")
 local AABB = import("goluwa/structs/aabb.lua")
 local flex_rules = import("goluwa/render3d/animation/flex_rules.lua")
 local cluster_lod = import("goluwa/render3d/model/cluster_lod/cluster_lod.lua")
+local strands = import("goluwa/render3d/strands/strands.lua")
 local model_file = {}
 model_file.Extension = ".mesh"
 model_file.FileName = "model.mesh"
@@ -206,6 +207,10 @@ function model_file.Serialize(model)
 			info.skin = skin_ids[skin]
 		end
 
+		if polygon.Strands then
+			info.strands = strands.Serialize(polygon.Strands, add)
+		end
+
 		header.meshes[i] = info
 	end
 
@@ -359,6 +364,10 @@ function model_file.Read(data)
 		polygon:SetKeepDetail(info.keep_detail or false)
 
 		if info.name then polygon:SetName(info.name) end
+
+		if info.strands then
+			polygon.Strands = strands.Deserialize(info.strands, blob)
+		end
 
 		local clusters = info.clusters
 

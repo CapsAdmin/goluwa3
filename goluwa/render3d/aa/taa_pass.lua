@@ -237,8 +237,9 @@ return RenderPass.RegisterPass{
 				if (inputs_data.translucent_motion_tex != -1) {
 					float4 translucent = fetch_texel(TEXTURE(inputs_data.translucent_motion_tex), pixel, 0);
 					float coverage = min(translucent.b, 1.0);
+					// the part of it that is hairs (strands/passes.lua), which are lit and move like a surface. What is behind them may still be noisy
 					float emission = dot(fetch_texel(TEXTURE(inputs_data.translucent_additive_tex), pixel, 0).rgb, float3(1.0));
-					reactive = max(reactive, max(smoothstep(0.0, 0.02, emission), 0.6 * smoothstep(0.0, 0.2, coverage)));
+					reactive = max(reactive, max(smoothstep(0.0, 0.02, emission), 0.6 * smoothstep(0.0, 0.2, coverage - translucent.a)));
 
 					if (coverage > 0.0) {
 						float2 translucent_motion = translucent.rg / translucent.b;

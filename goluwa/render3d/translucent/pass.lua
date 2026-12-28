@@ -32,6 +32,7 @@ local shader_features = import("goluwa/render3d/gbuffer/shader_features.lua")
 local scene_draw = import("goluwa/render3d/scene/draw.lua")
 local air_grid = import("goluwa/render3d/media/air_grid.lua")
 local fragments = import("goluwa/render3d/translucent/fragments.lua")
+local strand_passes = import("goluwa/render3d/strands/passes.lua")
 local surface_features = import("goluwa/render3d/gbuffer/surface_features.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local BINDING_LIGHT_GRID = 20
@@ -1449,6 +1450,36 @@ local passes = {
 		AlphaBlendOp = "add",
 	},
 }
+
+do
+	-- hairs are behind everything translucent
+	local built = strand_passes.BuildPasses{
+		UniformBuffers = {surface_uniform_buffers[1], surface_uniform_buffers[#surface_uniform_buffers]},
+		DescriptorSets = light_descriptor_sets,
+		CustomDeclarations = light_grid.GetGLSL(BINDING_LIGHT_GRID) .. light_occlusion.GetDeclarationGLSL(BINDING_OCCLUSION_MAP) .. (
+				scene_hits.RAY_QUERY and
+				scene_hits.GetDeclarationGLSL(SCENE_BINDINGS, true) or
+				""
+			) .. [[
+			[vk::binding(0, 2)] Sampler3D froxel_volume;
+		]],
+		Bind = bind_surface,
+		Shader = get_lighting_glsl() .. surface_weather.GetRainSurfaceGLSL("lighting_data"),
+	}
+
+	for i, pass in ipairs(built) do
+		table.insert(passes, i, pass)
+	end
+
+	for i, pass in ipairs(passes) do
+		if pass.Name == "translucent_light" then
+			table.insert(passes, i + 1, strand_passes.BuildMotionPass())
+
+			break
+		end
+	end
+end
+
 local multi_draw_block = {
 	Name = "translucent_draw",
 	Block = {

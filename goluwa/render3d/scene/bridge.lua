@@ -10,6 +10,7 @@ local cluster_lod = import("goluwa/render3d/model/cluster_lod/cluster_lod.lua")
 local tessellation = import("goluwa/render3d/scene/tessellation.lua")
 local cluster_stream = import("goluwa/render3d/scene/cluster_stream.lua")
 local cluster_rt = import("goluwa/render3d/scene/cluster_rt.lua")
+local strands = import("goluwa/render3d/strands/strands.lua")
 local index_pool = import("goluwa/render3d/model/index_pool.lua")
 local lod = import("goluwa/render3d/model/lod.lua")
 local bridge = {}
@@ -19,6 +20,7 @@ local function clear_row(id)
 	tessellation.ClearRow(id)
 	cluster_stream.ClearRow(id)
 	cluster_rt.ClearInstance(id)
+	strands.ClearRow(id)
 end
 
 local dynamic = setmetatable({}, {__mode = "k"})
@@ -344,6 +346,15 @@ local function set_raster(visual, item, entry, material, mesh, mesh_row, matrix,
 	local in_view = shown and not visual.ViewHidden and not entry.primitive.ViewHidden
 	local drawn = in_view and module.MaterialDrawsInGBuffer(material)
 	local translucent = in_view and module.MaterialDrawsTranslucent(material)
+
+	-- the cards are left for the shadows
+	if drawn and strands.IsEligible(entry) then
+		drawn = false
+		strands.SetRow(item.id, entry, material)
+	else
+		strands.ClearRow(item.id)
+	end
+
 	local tessellated = drawn and tessellation.IsEligible(material, entry)
 	local streamed = drawn and
 		not tessellated and

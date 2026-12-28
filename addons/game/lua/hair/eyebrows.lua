@@ -2,6 +2,7 @@ local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local hair = import("lua/hair/hair.lua")
 local textures = import("goluwa/render3d/procedural/textures.lua")
 local face = import("goluwa/render3d/animation/face.lua")
+local strands = import("goluwa/render3d/strands/strands.lua")
 local add, dot, cross, normalize = face.Add, face.Dot, face.Cross, face.Normalize
 local sin, cos, rad, floor, min, max = math.sin, math.cos, math.rad, math.floor, math.min, math.max
 local eyebrows = {}
@@ -140,6 +141,8 @@ local BUNCH = 2
 eyebrows.Materials = {}
 -- of the eight tufts of a texture
 local SINGLES = 3
+-- how many straight pieces a hair has that is drawn one by one
+local HAIR_PIECES = 4
 -- the sheet with painted hairs, in millimeters like the shapes: from where to where it goes to the side and up
 local SHEET = {-22, 28, 1, 23}
 local SHEET_CELL = 1.1
@@ -587,10 +590,50 @@ function eyebrows.BuildOn(found, style, reference)
 	local mesh = MeshBuilder.New()
 	local held = {}
 	local seed = 1
+	local hairs = style.loose and strands.New{Color = {0.9, 0.9, 0.9}, Roughness = 0.6}
+	local hair_seed = 7
 
 	local function random(low, high)
 		seed = (seed * 16807) % 2147483647
 		return low + (high - low) * seed / 2147483647
+	end
+
+	-- numbers of their own, so that the tufts are the same with and without the hairs
+	local function vary()
+		hair_seed = (hair_seed * 16807) % 2147483647
+		return hair_seed / 2147483647
+	end
+
+	-- the hairs of a tuft whose first vertex this is, as its texture has them
+	local function add_hairs(vertex, width, is_single)
+		local count = is_single and 2 or 3
+		local tip = 0.5 + (vary() - 0.5) * 0.4
+
+		for i = 0, count - 1 do
+			local reach = 0.45 + 0.53 * vary()
+			local root = 0.12 + 0.76 * (i + vary()) / count
+			local last = min(max(mix(root, tip, 0.25 + 0.55 * vary()) + (vary() - 0.5) * 0.3, 0.06), 0.94)
+			local bow = (vary() - 0.5) * 0.12
+			local power = 1 + vary()
+			local thick = 0.022 * (0.7 + 0.6 * vary()) * (0.35 + 0.8 * vary())
+			local tone = vary()
+
+			for k = 0, HAIR_PIECES do
+				local t = k / HAIR_PIECES
+				local at = t * reach * ROWS
+				local j = floor(at)
+				hairs:Add(
+					vertex + j * 2,
+					2,
+					mix(root, last, t ^ power) + bow * sin(math.pi * t),
+					at - j,
+					(thick * (1 - t) ^ 0.6 * min(0.55 + 4 * t, 1) + 0.002) * width / 1000,
+					t * reach,
+					tone,
+					k == HAIR_PIECES
+				)
+			end
+		end
 	end
 
 	local vertices_of_face = found.geometry.vertices
@@ -722,6 +765,8 @@ function eyebrows.BuildOn(found, style, reference)
 			if vertices and (i * GOLDEN * 7) % 1 >= 1 - share then
 				local n = held[#held].normal
 
+				if hairs then add_hairs(vertices[1], width, is_single) end
+
 				for j = 0, ROWS - 1 do
 					local a, b, c, d = vertices[j * 2 + 1], vertices[j * 2 + 2], vertices[j * 2 + 3], vertices[j * 2 + 4]
 					mesh:OrientedTriangle(a, b, d, n[1], n[2], n[3])
@@ -731,7 +776,9 @@ function eyebrows.BuildOn(found, style, reference)
 		end
 	end
 
-	return face.BuildPolygon("eyebrows", mesh, found.skin, held)
+	local polygon = face.BuildPolygon("eyebrows", mesh, found.skin, held)
+	polygon.Strands = hairs or nil
+	return polygon
 end
 
 -- the same for the model of a visual, and the material

@@ -1,6 +1,7 @@
 local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local hair = import("lua/hair/hair.lua")
 local face = import("goluwa/render3d/animation/face.lua")
+local strands = import("goluwa/render3d/strands/strands.lua")
 local add, dot, cross, normalize = face.Add, face.Dot, face.Cross, face.Normalize
 local sqrt, min, max = math.sqrt, math.min, math.max
 local eyelashes = {}
@@ -126,6 +127,10 @@ local UPPER_ROWS, LOWER_ROWS = 7, 4
 local RIMS = {-0.16, 0, 0.16}
 -- the cells of the texture
 local CELLS = 8
+-- those of them that have a second, finer hair, and what the texture has as its colors, for the hairs that are drawn one by one
+local DOUBLES = 3
+local COLOR, COLOR_TIP = {0.05, 0.034, 0.027}, {0.12, 0.08, 0.06}
+local SHORT_COLOR, SHORT_COLOR_TIP = {0.075, 0.052, 0.04}, {0.17, 0.12, 0.09}
 -- by name, also for the models that have them in them
 eyelashes.Materials = {}
 
@@ -151,10 +156,10 @@ local function add_material(name, config)
 	hair.AddMaterial(name, eyelashes.Materials[name])
 end
 
-add_material("eyelashes", {})
+add_material("eyelashes", {color = COLOR, color_tip = COLOR_TIP, doubles = DOUBLES})
 add_material(
 	"eyelashes_short",
-	{color = {0.075, 0.052, 0.04}, color_tip = {0.17, 0.12, 0.09}}
+	{color = SHORT_COLOR, color_tip = SHORT_COLOR_TIP, doubles = DOUBLES}
 )
 
 local function smoothstep(low, high, x)
@@ -189,6 +194,12 @@ function eyelashes.BuildOn(found, style)
 	style = eyelashes.Styles[style]
 	local mesh = MeshBuilder.New()
 	local grown = {}
+	local is_short = style.material == "eyelashes_short"
+	local hairs = strands.New{
+		Color = is_short and SHORT_COLOR or COLOR,
+		ColorTip = is_short and SHORT_COLOR_TIP or COLOR_TIP,
+		Roughness = 0.45,
+	}
 
 	-- the points a lash goes through, from its root, and what it needs to be put there
 	local function grow(path, info, up, settings, s, random, count)
@@ -306,6 +317,40 @@ function eyelashes.BuildOn(found, style)
 			end
 		end
 
+		-- as the texture has them
+		local share = lash.width / (0.0125 * 0.03)
+		local tone = 0.35 + 0.3 * (lash.cell + 0.5) / CELLS
+
+		for hair = 1, lash.cell >= CELLS - DOUBLES and 2 or 1 do
+			local reach = hair == 1 and 1 or 0.5 + 0.05 * lash.cell
+			local side = lash.cell % 2 == 0 and 1 or -1
+
+			for k = 0, count do
+				local t = k / count
+				local at = min(t * reach * count, count - 1e-4)
+				local j = math.floor(at)
+				local thick = (
+						hair == 1 and
+						1 or
+						0.65
+					) * (
+						1 - 0.94 * t ^ 1.35
+					) * (
+						0.75 + 0.25 * smoothstep(0, 0.12, t)
+					)
+				hairs:Add(
+					rows[j][1],
+					4,
+					0.5 + (hair == 1 and 0 or side * (0.2 - 0.44 * t ^ 1.4)),
+					at - j,
+					0.045 / 1000 * share * thick,
+					t * reach,
+					tone,
+					k == count
+				)
+			end
+		end
+
 		for j = 0, count - 1 do
 			for i = 1, 3, 2 do
 				local a, b = rows[j], rows[j + 1]
@@ -368,7 +413,9 @@ function eyelashes.BuildOn(found, style)
 		add_lid(lower, info, {0, -1, 0}, style.lower, index * 104729, LOWER_ROWS)
 	end
 
-	return face.BuildPolygon("eyelashes", mesh, found.skin, grown)
+	local polygon = face.BuildPolygon("eyelashes", mesh, found.skin, grown)
+	polygon.Strands = hairs
+	return polygon
 end
 
 -- the same for the model of a visual, and the material
