@@ -86,7 +86,7 @@ jobs:
           platform_flags=()
           case "${{ runner.os }}" in
             Windows) platform_flags=(-DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded) ;;
-            Linux) platform_flags=("-DCMAKE_SHARED_LINKER_FLAGS=-static-libstdc++ -static-libgcc" "-DCMAKE_MODULE_LINKER_FLAGS=-static-libstdc++ -static-libgcc") ;;
+            Linux) platform_flags=("-DCMAKE_SHARED_LINKER_FLAGS=-static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL" "-DCMAKE_MODULE_LINKER_FLAGS=-static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL") ;;
             macOS) platform_flags=(-DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0) ;;
           esac
           cmake -S slang -B slang/build -G Ninja -DCMAKE_BUILD_TYPE=Release \
