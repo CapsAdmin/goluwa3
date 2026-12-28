@@ -75,7 +75,7 @@ return {
 			float sheen_albedo = s.sheen * lobe_albedo;
 			float3 sheen_color = s.sheen * s.albedo / max(max(s.albedo.r, max(s.albedo.g, s.albedo.b)), 0.001);
 			ambient_diffuse *= 1.0 - sheen_albedo;
-			ambient_specular = ambient_specular * (1.0 - sheen_albedo) + sheen_color * lobe_albedo * irradiance * ambient_occlusion;
+			ambient_specular = ambient_specular * (1.0 - sheen_albedo) + sheen_color * lobe_albedo * (lighting_data.gi_per_pixel != 0 ? irradiance : irradiance * ambient_occlusion);
 		}
 	]],
 }

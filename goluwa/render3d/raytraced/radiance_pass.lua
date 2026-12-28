@@ -17,6 +17,7 @@ local scene_hit = import("goluwa/render3d/scene/hit.lua")
 local scene_emitters = import("goluwa/render3d/scene/emitters.lua")
 local scene_instances = import("goluwa/render3d/scene/instances.lua")
 local surface_features = import("goluwa/render3d/gbuffer/surface_features.lua")
+local sheen = import("goluwa/render3d/material/features/sheen.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local radiance = import("goluwa/render3d/raytraced/radiance.lua")
 local shared_block = import("goluwa/render3d/core/shared_block.lua")
@@ -2641,7 +2642,37 @@ local function pass_spatial()
 		end,
 		CustomDeclarations = [[
 		]] .. scene_hits.GetDeclarationGLSL(SCENE_BINDINGS),
-		Shader = NO_DECALS_GLSL .. glsl_common.GetConstantsGLSL() .. render3d.GetEmissiveGLSL() .. SURFACE_GLSL .. ibl.GetEnvironmentGLSLCode() .. post_source.GetPreExposureGLSL("restir_data") .. atmosphere.GetGLSLDefines("restir_data", "restir_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. scene_hits.GetGLSL("restir_data") .. RESOLVE_GLSL .. SPECULAR_LOBE_GLSL .. [[
+		Shader = NO_DECALS_GLSL .. glsl_common.GetConstantsGLSL() .. render3d.GetEmissiveGLSL() .. SURFACE_GLSL .. ibl.GetEnvironmentGLSLCode() .. post_source.GetPreExposureGLSL("restir_data") .. atmosphere.GetGLSLDefines("restir_data", "restir_data.primary_sun_illuminance") .. atmosphere.GetAerialPerspectiveGLSLCode() .. scene_hits.GetGLSL("restir_data") .. RESOLVE_GLSL .. SPECULAR_LOBE_GLSL .. sheen.common .. [[
+			struct restir_diffuse {
+				float3 albedo;
+				float roughness;
+				float3 sheen_color;
+				float sheen;
+				float sheen_roughness;
+				float3 N;
+				float3 V;
+				float NoV;
+			};
+
+			// what the lighting multiplies the irradiance by: the diffuse layer's and the sheen's response to uniform light
+			float3 restir_diffuse_response(restir_diffuse s) {
+				float3 diffuse = EON_directional_albedo(s.albedo, s.roughness, s.NoV);
+
+				if (s.sheen <= 0.0) return diffuse;
+
+				float lobe_albedo = get_sheen_albedo(s.NoV, s.sheen_roughness);
+				return diffuse * (1.0 - s.sheen * lobe_albedo) + s.sheen_color * lobe_albedo;
+			}
+
+			// the same for light from one direction
+			float3 restir_diffuse_brdf(restir_diffuse s, float3 L, float NoL) {
+				float3 diffuse = Fd_EON(s.albedo, s.roughness, NoL, s.NoV, dot(L, s.V));
+
+				if (s.sheen <= 0.0) return diffuse;
+
+				float below = 1.0 - s.sheen * max(get_sheen_albedo(s.NoV, s.sheen_roughness), get_sheen_albedo(NoL, s.sheen_roughness));
+				return diffuse * max(below, 0.0) + s.sheen_color * (D_Charlie(s.sheen_roughness, saturate(dot(s.N, normalize(s.V + L)))) * V_Neubelt(s.NoV, NoL));
+			}
 
 			void main() {
 				int2 pos = get_screen_pos();
@@ -2675,14 +2706,20 @@ local function pass_spatial()
 				float own_cosine = restir_receiver_cosine(own, P, N, dir, dist);
 				float own_target = luminance(own.L) * own_cosine;
 				float3 irradiance = own.L * (own_cosine * W);
-				// the lighting multiplies the irradiance by the EON response to uniform light, each sample knows where its light came from: backscatter toward the camera reflects up to twice that
+				// the lighting multiplies the irradiance by the surface's response to uniform light, each sample knows where its light came from: backscatter toward the camera reflects up to twice that, and a sheen shines for the light from the side
 				float3 V = normalize(restir_data.camera_position - P);
-				float NoV = max(dot(N, V), 1e-4);
-				float3 albedo = gbuffer_albedo(gpos);
-				float diffuse_roughness = gbuffer_diffuse_roughness(gpos);
-				float3 response = max(EON_directional_albedo(albedo, diffuse_roughness, NoV), float3(1e-4));
+				restir_diffuse surface;
+				surface.albedo = gbuffer_albedo(gpos);
+				surface.roughness = gbuffer_diffuse_roughness(gpos);
+				surface.sheen = gbuffer_sheen(gpos);
+				surface.sheen_roughness = gbuffer_sheen_roughness(gpos);
+				surface.sheen_color = surface.sheen * surface.albedo / max(max(surface.albedo.r, max(surface.albedo.g, surface.albedo.b)), 0.001);
+				surface.N = N;
+				surface.V = V;
+				surface.NoV = max(dot(N, V), 1e-4);
+				float3 response = max(restir_diffuse_response(surface), float3(1e-4));
 				bool weigh = all((response > float3(1e-3)));
-				float3 effective = weigh && own_cosine > 0.0 ? irradiance * Fd_EON(albedo, diffuse_roughness, own_cosine, NoV, dot(dir, V)) * RESTIR_PI / response : irradiance;
+				float3 effective = weigh && own_cosine > 0.0 ? irradiance * restir_diffuse_brdf(surface, dir, own_cosine) * RESTIR_PI / response : irradiance;
 				// the specular ray's hits are clamped against fireflies, and what the clamp cuts off comes from this pixel's reservoir instead: weighed by the lobe rather than the cosine it estimates the same light over the lobe, and drawn by light it finds the bright things that the ray hits rarely. clamped part plus cut part is the whole, so the mean holds without the ray's speckle. the neighbours would lower its noise a little, but carrying the lobe through their loop costs the pass a quarter of its occupancy
 				float3 specular_N = N;
 				float specular_roughness = 0.0;
@@ -2777,7 +2814,7 @@ local function pass_spatial()
 						float weight = target_there / (target_here + target_there);
 						float3 term = s.L * (weight * s_cosine * jacobian * q_W);
 						neighbours += term;
-						effective_neighbours += weigh ? term * Fd_EON(albedo, diffuse_roughness, s_cosine, NoV, dot(s_dir, V)) * RESTIR_PI / response : term;
+						effective_neighbours += weigh ? term * restir_diffuse_brdf(surface, s_dir, s_cosine) * RESTIR_PI / response : term;
 						float w = luminance(s.L) * s_cosine * weight * jacobian * q_W;
 						picked_sum += w;
 
