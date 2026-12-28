@@ -305,6 +305,8 @@ for name, head in pairs(import("lua/body/heads.lua").List) do
 				),
 				RoughnessMultiplier = 0.55,
 				MetallicMultiplier = 0,
+				-- as on the faces
+				SpecularMultiplier = 0.6,
 				Subsurface = families.SKIN.Subsurface,
 				SubsurfaceRadius = families.SKIN.SubsurfaceRadius,
 				SubsurfaceColor = families.SKIN.SubsurfaceColor,
