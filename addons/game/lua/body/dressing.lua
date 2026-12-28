@@ -47,7 +47,8 @@ META.__index = META
 
 -- who wears what was made on a body: build is the setting of an outfit, which can name another body, or nil
 function dressing.GetBuild(build, body)
-	build = table.copy(build or {muscle = 0.5, weight = 0.5})
+	build = table.copy(build or {})
+	build.muscle, build.weight = build.muscle or 0.5, build.weight or 0.5
 	build.body = build.body or body
 	return build
 end
@@ -176,8 +177,8 @@ function dressing.GetHair(build)
 end
 
 -- body is the name of the one that its clothes were made on
-local function get_shape(build, body)
-	local shape = makehuman.GetShape(bodies.GetSource(), build)
+local function get_shape(build, body, is_still)
+	local shape = makehuman.GetShape(bodies.GetSource(), build, is_still)
 	-- they differ a little between builds, but clothes have to bend with the skin
 	shape.skins = bodies.Get(body).Base.skins
 	return shape
@@ -202,13 +203,13 @@ local function get_skin(body, layers, head)
 	return layout, sunk, joint
 end
 
--- for the clothes editor: a build (GetBuild), that wears what was made on a body
-function dressing.GetWearer(build, body)
+-- for the clothes editor: a build (GetBuild), that wears what was made on a body. is_still is without the flexes of its face
+function dressing.GetWearer(build, body, is_still)
 	return setmetatable(
 		{
 			body = bodies.Get(body),
 			wearer = bodies.Get(build.body),
-			shape = get_shape(build, body),
+			shape = get_shape(build, body, is_still),
 		},
 		META
 	)
@@ -228,10 +229,34 @@ function META:MoveStiff(mesh)
 	return fitting.MoveShoes(mesh, self.body, self.wearer)
 end
 
--- skin is that of the outfit. Returns the meshes skin and eyes, either can be missing
-function META:BuildSkin(layers, skin)
-	local layout, sunk, joint = get_skin(self.body, layers, skin.head)
-	return makehuman.Build(layout, self.shape, sunk, joint)
+-- the last skin of BuildSkin, which is the same on everybody who wears it
+local last_skin = {}
+
+-- skin is that of the outfit, and key says what is worn over it. is_coarse is a head with fewer triangles. Returns the meshes skin,
+-- head and eyes, each can be missing
+function META:BuildSkin(layers, skin, key, is_coarse)
+	if
+		last_skin.key ~= key or
+		last_skin.body ~= self.body or
+		last_skin.head ~= skin.head
+	then
+		local layout, sunk, joint = get_skin(self.body, layers, skin.head)
+		last_skin = {
+			key = key,
+			body = self.body,
+			head = skin.head,
+			layout = layout,
+			sunk = sunk,
+			joint = joint,
+		}
+	end
+
+	if self.skin ~= last_skin or self.has_coarse_skin ~= is_coarse then
+		self.skin, self.has_coarse_skin = last_skin, is_coarse
+		self.skin_meshes = makehuman.Build(last_skin.layout, self.shape, last_skin.sunk, last_skin.joint, nil, is_coarse)
+	end
+
+	return self.skin_meshes
 end
 
 -- what hangs, for a look at it that is not simulated. Its lower end can be far from the body, so Attach is not for that

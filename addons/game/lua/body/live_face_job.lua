@@ -30,9 +30,19 @@ local FOLLOWS = {
 	beard = "body",
 	eye_edge = "body",
 }
+-- what those follow is the same on every face, as it is where they are. Hairs are not at the same places on each
+local STAYS = {
+	makehuman_skin = true,
+	makehuman_head = true,
+	makehuman_teeth = true,
+	makehuman_tongue = true,
+	makehuman_eyes = true,
+}
 -- hair is fitted to the skull this far above the eyes, where there are no ears
 local ABOVE_EARS = 0.045
 local state
+-- what the vertices of those that stay follow: {key, parts by their index}
+local followed
 
 local function get_key(x, y, z)
 	return (x + 512) * 1048576 + (y + 512) * 1024 + z + 512
@@ -55,25 +65,30 @@ local function make_grid(points, first, last, low)
 	return cells
 end
 
+-- the closest so far, 0 to NEAR - 1
+local found, distances = ffi.new("int32_t[?]", NEAR), ffi.new("double[?]", NEAR)
+
 -- writes the vertices next to a place and how much each counts, which is nothing if there are none
 local function find(points, cells, x, y, z, ids, shares, at)
 	local cx, cy, cz = math.floor(x / CELL), math.floor(y / CELL), math.floor(z / CELL)
-	local found, distances = {}, {}
+	local count = 0
 
 	for reach = 1, 2 do
-		found, distances = {}, {}
-
 		for ix = cx - reach, cx + reach do
 			for iy = cy - reach, cy + reach do
 				for iz = cz - reach, cz + reach do
-					for _, i in ipairs(cells[get_key(ix, iy, iz)] or {}) do
+					local cell = cells[get_key(ix, iy, iz)]
+
+					for k = 1, cell and #cell or 0 do
+						local i = cell[k]
 						local dx, dy, dz = points[i * 3] - x, points[i * 3 + 1] - y, points[i * 3 + 2] - z
 						local distance = dx * dx + dy * dy + dz * dz
 
-						if #found < NEAR or distance < distances[NEAR] then
-							local slot = math.min(#found + 1, NEAR)
+						if count < NEAR or distance < distances[NEAR - 1] then
+							local slot = math.min(count, NEAR - 1)
+							count = math.min(count + 1, NEAR)
 
-							while slot > 1 and distances[slot - 1] > distance do
+							while slot > 0 and distances[slot - 1] > distance do
 								found[slot], distances[slot] = found[slot - 1], distances[slot - 1]
 								slot = slot - 1
 							end
@@ -85,25 +100,25 @@ local function find(points, cells, x, y, z, ids, shares, at)
 			end
 		end
 
-		if found[1] then break end
+		if count > 0 then break end
 	end
 
-	if not found[1] then return end
+	if count == 0 then return end
 
 	-- on one of them
-	if distances[1] < 1e-9 then
-		ids[at], shares[at] = found[1], 1
+	if distances[0] < 1e-9 then
+		ids[at], shares[at] = found[0], 1
 		return
 	end
 
 	local sum = 0
 
-	for k = 1, #found do
+	for k = 0, count - 1 do
 		sum = sum + 1 / (distances[k] + 1e-7)
 	end
 
-	for k = 1, #found do
-		ids[at + k - 1], shares[at + k - 1] = found[k], 1 / (distances[k] + 1e-7) / sum
+	for k = 0, count - 1 do
+		ids[at + k], shares[at + k] = found[k], 1 / (distances[k] + 1e-7) / sum
 	end
 end
 
@@ -356,7 +371,9 @@ local function start(input)
 	end
 
 	self.skull_low, self.skull_high = get_skull(self, self.points)
-	local size, between = 0, get_between(source, shape)
+	local size, between = 0, nil
+	local known = followed and followed.key == input.same and followed.parts or {}
+	followed = {key = input.same, parts = {}}
 
 	for index, part in ipairs(body.Build(input.generator, input.config)) do
 		local follows = FOLLOWS[part.mesh:GetName()]
@@ -365,20 +382,33 @@ local function start(input)
 			local is_head = part.mesh:GetName() == "makehuman_head"
 			local packed = part.mesh.packed
 			local count = packed.vertex_count
-			local ids = ffi.new("int32_t[?]", count * NEAR)
-			local shares = ffi.new("float[?]", count * NEAR)
-			ffi.fill(ids, ffi.sizeof(ids), 0xff)
+			local ids, shares
+			local same = known[index]
 
-			for i = 0, count - 1 do
-				local p = packed.vertices[i].position
-				local x, y, z = p[0] / body_shape.Scale, p[1] / body_shape.Scale, p[2] / body_shape.Scale
+			if same and same.count == count then
+				ids, shares = same.ids, same.shares
+			else
+				if is_head then between = between or get_between(source, shape) end
 
-				if follows == "eyes" then
-					-- a ball goes as a whole
-					ids[i * NEAR] = z * self.eyes[1].position.z > 0 and -2 or -3
-				elseif not (is_head and find_between(between, x, y, z, ids, shares, i * NEAR)) then
-					find(self.points, grids[follows], x, y, z, ids, shares, i * NEAR)
+				ids = ffi.new("int32_t[?]", count * NEAR)
+				shares = ffi.new("float[?]", count * NEAR)
+				ffi.fill(ids, ffi.sizeof(ids), 0xff)
+
+				for i = 0, count - 1 do
+					local p = packed.vertices[i].position
+					local x, y, z = p[0] / body_shape.Scale, p[1] / body_shape.Scale, p[2] / body_shape.Scale
+
+					if follows == "eyes" then
+						-- a ball goes as a whole
+						ids[i * NEAR] = z * self.eyes[1].position.z > 0 and -2 or -3
+					elseif not (is_head and find_between(between, x, y, z, ids, shares, i * NEAR)) then
+						find(self.points, grids[follows], x, y, z, ids, shares, i * NEAR)
+					end
 				end
+			end
+
+			if STAYS[part.mesh:GetName()] then
+				followed.parts[index] = {count = count, ids = ids, shares = shares}
 			end
 
 			self.parts[#self.parts + 1] = {
@@ -506,7 +536,8 @@ local function fit_hair(self, body)
 	return size, by
 end
 
--- input: key, generator, config, version and build are of the model that is there, and to is the build it is to look like
+-- input: key, generator, config, version and build are of the model that is there, same is the same for all that differ from it
+-- only in the face, and to is the build it is to look like
 function live_face_job.Run(input)
 	if not state or state.key ~= input.key then
 		state = nil

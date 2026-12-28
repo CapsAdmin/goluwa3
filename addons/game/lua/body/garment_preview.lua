@@ -118,7 +118,7 @@ end
 local function get_wearer(self)
 	-- the arrows go by the last one until there is another
 	if not self.is_worn then
-		self.wearer, self.is_worn = dressing.GetWearer(self.build, self.outfit.body), true
+		self.wearer, self.is_worn = dressing.GetWearer(self.build, self.outfit.body, true), true
 	end
 
 	return self.wearer
@@ -126,37 +126,47 @@ end
 
 local function make(self, job)
 	local piece, wearer = job.piece, get_wearer(self)
-	local attached = self.fitted[job.fitted]
+	local base = self.fitted[job.fitted]
 	local made = {}
 
 	if piece.skin then
-		made.mesh = wearer:BuildSkin(self.layers, self.outfit.skin)[piece.skin]
+		made.mesh = wearer:BuildSkin(self.layers, self.outfit.skin, piece.skin_key, job.level < 1)[piece.skin]
 		made.material = piece.skin == "eyes" and
 			"eye" or
 			piece.skin == "head" and
 			dressing.GetHeadMaterial(self.outfit.skin.material, self.build)
 			or
 			dressing.GetSkinMaterial(self.outfit.skin.material, self.build)
-	elseif attached then
-		made.mesh = wearer:Move(attached)
 	else
-		local entry = piece.build(job.detail)
+		-- as it is on the body it is cut on, which takes the longest and is the same for all who wear it
+		if not base then
+			local entry = piece.build(job.detail)
+			base = {}
 
-		if not entry.mesh:IsEmpty() then
-			local smoothing = math.ceil(entry.smoothing * job.level)
-			local bound = skin.Bind(entry, smoothing, self.extra, self.body)
-			made.mesh = entry.mesh:Build{static = true, name = self.name, tangents_by_area = true}
-			made.mesh.Skin = bound
+			if not entry.mesh:IsEmpty() then
+				local smoothing = math.ceil(entry.smoothing * job.level)
+				local bound = skin.Bind(entry, smoothing, self.extra, self.body)
+				base.mesh = entry.mesh:Build{static = true, name = self.name, tangents_by_area = true}
+				base.mesh.Skin = bound
 
-			if piece.stiff then
-				made.mesh = wearer:MoveStiff(made.mesh)
-			elseif entry.cloth and entry.cloth[1].columns then
-				made.mesh = wearer:MoveCloth(made.mesh, entry.cloth)
-			else
-				attached = wearer:Attach(made.mesh)
-				self.fitted[job.fitted] = attached
-				made.mesh = wearer:Move(attached)
+				if not piece.stiff then
+					if entry.cloth and entry.cloth[1].columns then
+						base.cloth = entry.cloth
+					else
+						base.attached = wearer:Attach(base.mesh)
+					end
+				end
 			end
+
+			self.fitted[job.fitted] = base
+		end
+
+		if base.attached then
+			made.mesh = wearer:Move(base.attached)
+		elseif base.cloth then
+			made.mesh = wearer:MoveCloth(base.mesh, base.cloth)
+		elseif base.mesh then
+			made.mesh = wearer:MoveStiff(base.mesh)
 		end
 	end
 

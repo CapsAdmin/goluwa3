@@ -276,11 +276,23 @@ function META:ShowFace(look)
 	self.live:Set(rig, look.build)
 end
 
+-- the editor asks for the rows to show them, and whoever sees the sliders of the face moves one of them next
+function META:PrepareLiveFace()
+	if not RENDER_3D or self.live or not live_face.IsAvailable() then return end
+
+	-- of the model that is there
+	if self.model and self.worn and self.worn.is_whole and self.looks then
+		self.live = self:MakeLiveFace(self.worn)
+		self.live:Prepare()
+	end
+end
+
 function META:MakeLiveFace(look)
 	return live_face.New(
 		look.generator,
 		look.config,
 		look.build,
+		look.face_key,
 		function(size, offset)
 			local hair = self.hair
 
@@ -343,8 +355,11 @@ function META:KeepModel()
 	if not (wanted and model) then return end
 
 	if model.ModelPath ~= wanted.path or model.ModelOptions ~= wanted.config then
+		local is_same = model.ModelPath == wanted.path
 		model.ModelPath, model.ModelOptions = wanted.path, wanted.config
-		model:Rebuild()
+
+		-- the visual stays, without which the editor would make all its rows again
+		if is_same then model:OnOptionsChanged() else model:Rebuild() end
 	end
 end
 
@@ -726,6 +741,7 @@ do
 	end
 
 	function META:GetDynamicProperties()
+		self:PrepareLiveFace()
 		local out = {
 			{
 				var_name = "start from",

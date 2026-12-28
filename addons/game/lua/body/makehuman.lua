@@ -1105,7 +1105,7 @@ local function get_vertex_weights(skins, vertex)
 end
 
 -- joint is what join returned, for a mesh that a head is on
-local function build_mesh(faces, name, build, sunk, joint, eye_bone)
+local function build_mesh(faces, name, build, sunk, joint, eye_bone, is_coarse)
 	local builder, ids, order = MeshBuilder.New(), {}, {}
 	local skins = build.skins
 	local gaps, shift
@@ -1113,7 +1113,7 @@ local function build_mesh(faces, name, build, sunk, joint, eye_bone)
 
 	if joint then
 		gaps, shift = get_gaps(joint, build)
-	elseif name == "makehuman_head" then
+	elseif name == "makehuman_head" and not is_coarse then
 		faces, finer = head_forms.Refine(faces, function(vertex)
 			return get_place(vertex, build, sunk)
 		end)
@@ -1553,14 +1553,14 @@ end
 
 -- the meshes of a layout for a build. sunk has how far some of its vertices are pushed in, joint is the second value of GetLayout,
 -- eye_bone is the index of the bone of the first eye, the head has them without it
-function makehuman.Build(layout, build, sunk, joint, eye_bone)
+function makehuman.Build(layout, build, sunk, joint, eye_bone, is_coarse)
 	local meshes = {}
 
 	for name, faces in pairs(layout) do
 		if name == "eyes" and faces[1] and build.eyes then
 			meshes[name] = build_eyes(build, eye_bone)
 		elseif faces[1] then
-			meshes[name] = build_mesh(faces, "makehuman_" .. name, build, sunk, joint, eye_bone)
+			meshes[name] = build_mesh(faces, "makehuman_" .. name, build, sunk, joint, eye_bone, is_coarse)
 		end
 	end
 

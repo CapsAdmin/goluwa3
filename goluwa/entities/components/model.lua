@@ -173,8 +173,8 @@ function META:OnOptionsChanged()
 		return self:Rebuild()
 	end
 
+	-- which loads the model that it has again
 	visual:SetModelConfig(self.ModelOptions)
-	visual:SetModelPath(self.ModelPath)
 end
 
 function META:OnLookChanged()

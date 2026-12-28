@@ -84,6 +84,19 @@ function Flex:Update()
 		end
 	end
 
+	-- a model that is made again has the same ones, and whoever shows them would make all its rows again
+	local rows = {}
+
+	for i, name in ipairs(self:GetFlexNames()) do
+		local min, max = self:GetFlexRange(name)
+		rows[i] = name .. " " .. min .. " " .. max
+	end
+
+	rows = table.concat(rows, "\n")
+
+	if rows == self.rows then return end
+
+	self.rows = rows
 	objects.NotifyPropertyListeners(self, {var_name = "DynamicProperties"})
 end
 

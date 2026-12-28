@@ -18,9 +18,10 @@ function live_face.IsAvailable()
 	return thread_lane.IsAvailable()
 end
 
--- of a model of the library of bodies with a head of its own, and the build it was made with. on_moved(size, offset) is how the hair
--- goes along: how much larger it is along its axes, and by how much it is moved after that
-function live_face.New(generator, config, build, on_moved)
+-- of a model of the library of bodies with a head of its own, and the build it was made with. same is a string that is the same for
+-- all that differ from it only in the face. on_moved(size, offset) is how the hair goes along: how much larger it is along its
+-- axes, and by how much it is moved after that
+function live_face.New(generator, config, build, same, on_moved)
 	local body = import("lua/body/body.lua")
 	local version = body.GetVersion(generator)
 	return setmetatable(
@@ -34,6 +35,7 @@ function live_face.New(generator, config, build, on_moved)
 				config = config or {},
 				version = version,
 				build = build,
+				same = generator .. version .. same,
 			},
 			buffers = {},
 			at = 0,

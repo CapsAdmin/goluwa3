@@ -1869,6 +1869,8 @@ function garments.Plan(outfit)
 				own = own,
 				key = table.concat({part, body.Name, own, keys}, "\n"),
 				skin = part,
+				-- the same for all of them
+				skin_key = own .. "\n" .. keys,
 			}
 		end
 	end
