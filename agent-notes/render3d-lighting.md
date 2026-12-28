@@ -281,6 +281,7 @@ The world is a planet of radius `planet.RADIUS` (`goluwa/planet.lua`) touching t
 - Compare with `path_trace_view` (`raster`, `split`, `difference`), the `path_trace_compare` command or `path_trace.Compare(step)` (absolute radiance over both targets).
 - Check the tracer before blaming the raster: with `path_trace_bounces 0` and `lighting_debug_direct` both show direct light only and must agree closely. Coplanar surfaces z-fighting under TAA jitter look like a lighting difference.
 - The raster's indirect diffuse uses the uniform EON response, so rough surfaces with the sun behind the viewer differ from the reference by design.
+- A diffuse ray draws emitter samples only in a share of the frames (`radiance_emitter_cutoff`) and counts them that much more. The share must stay high enough that this alone does not lift a sample over `radiance_ray_clamp`, or the cap takes ordinary light away and the result depends on the exposure.
 - A surface whose material has an emissive light (`SetEmissiveLight`, a lamp's lens) shows its emission to the camera only: its light reaches everything else through the light itself. Adding the lens at bounce hits as well doubles every lamp, as fireflies on all surfaces that average to twice the raster.
 
 ## Caustics

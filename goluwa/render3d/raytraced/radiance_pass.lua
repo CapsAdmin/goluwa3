@@ -1875,7 +1875,15 @@ local function pass_candidates()
 
 					if (restir_data.direct_light_tex != -1) history += fetch_texel(TEXTURE(restir_data.direct_light_tex), gpos, 0).a / get_previous_pre_exposure();
 
-					if (history > 0.0) emitter_share = min(emitter_bound(origin, N, 0.05) / (restir_data.emitter_cutoff * RESTIR_PI * history), 1.0);
+					if (history > 0.0) {
+						float bound = emitter_bound(origin, N, 0.05) / RESTIR_PI;
+						emitter_share = bound / (restir_data.emitter_cutoff * history);
+
+						// a sample counts for the skipped ones too: it is drawn often enough that this alone cannot lift it over the ray's cap, which would take the light away
+						if (restir_data.ray_clamp > 0.0) emitter_share = max(emitter_share, bound * get_exposure() / restir_data.ray_clamp);
+
+						emitter_share = min(emitter_share, 1.0);
+					}
 				}
 
 				bool have_emitters = emitter_count > 0 && restir_random(pos, 53u) < emitter_share && emitter_candidates(uint(pos.y * size.x + pos.x), frame, origin, N, 0.05, emitter_triangles, emitter_weights);
