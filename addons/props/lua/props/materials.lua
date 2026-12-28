@@ -1494,4 +1494,85 @@ do
 	end)
 end
 
+local function plain(name, material)
+	props.AddMaterial(name, {textures = {}, material = material})
+end
+
+plain(
+	"studio_black_fabric",
+	{
+		Color = Color(0.02, 0.02, 0.022, 1),
+		Roughness = 0.85,
+		Metallic = 0,
+		DoubleSided = true,
+	}
+)
+plain(
+	"studio_reflector",
+	{
+		Color = Color(0.85, 0.85, 0.86, 1),
+		Roughness = 0.35,
+		Metallic = 1,
+		DoubleSided = true,
+	}
+)
+-- glows by the alpha of its EmissiveMultiplier times EMISSIVE_REFERENCE_LUMINANCE, dark until that is set
+plain(
+	"studio_diffuser",
+	{
+		Color = Color(0.8, 0.8, 0.8, 1),
+		Roughness = 0.9,
+		Metallic = 0,
+		AlbedoAlphaIsEmissive = true,
+		EmissiveMultiplier = Color(1, 1, 1, 0),
+	}
+)
+-- 18% gray, a prefab gives it its color
+plain(
+	"studio_paper",
+	{
+		Color = Color(0.18, 0.18, 0.18, 1),
+		Roughness = 0.95,
+		Metallic = 0,
+		DoubleSided = true,
+	}
+)
+plain(
+	"studio_white_fabric",
+	{
+		Color = Color(0.8, 0.8, 0.8, 1),
+		Roughness = 0.9,
+		Metallic = 0,
+		DoubleSided = true,
+	}
+)
+plain("studio_object", {Color = Color(0.7, 0.7, 0.7, 1), Roughness = 0.4, Metallic = 0})
+plain(
+	"studio_glass",
+	{
+		Color = Color(0.95, 0.97, 0.96, 1),
+		Roughness = 0.02,
+		Metallic = 0,
+		Refraction = 1,
+		IndexOfRefraction = 1.52,
+		RefractionThickness = 0.004,
+	}
+)
+surface(
+	"plaster",
+	{
+		seed = 131,
+		color = {0.9, 0.9, 0.9},
+		color_grime = {0.4, 0.4, 0.4},
+		patches = 1,
+		grime = 0.6,
+		mould = 0,
+		cracks = 0,
+		roughness = 0.95,
+	},
+	{
+		name = "studio_mottled",
+		config = {DoubleSided = true, Grime = 0, Moss = 0, Chipping = 0},
+	}
+)
 return props.materials
