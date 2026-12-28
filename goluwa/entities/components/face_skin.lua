@@ -77,6 +77,7 @@ function FaceSkin:UpdateMaterial()
 	local material = old or import("goluwa/render3d/material/material.lua").New()
 	material:CopyFrom(self.source)
 	material.vmt_path = self.source.vmt_path
+	material.skin_fuzz = self.source.skin_fuzz
 	material:SetName(self.source:GetName())
 	material:SetSkinFaceMap(self.map.texture)
 	material:SetSkinPoresTexture(assets.GetTexture("textures/body/skin_pores.dds", {config = {srgb = false}}))

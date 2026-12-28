@@ -4,6 +4,7 @@
 -- cover, and only the listed tiles are blended over the scene. This is before the temporal anti-aliasing and has its jitter, like the
 -- translucent pass whose light it uses
 local ffi = require("ffi")
+local vk = import("goluwa/bindings/vk.lua")
 local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local system = import("goluwa/system.lua")
@@ -21,6 +22,14 @@ local MAX_GROUPS = 65535
 local RING = 4
 local POINT_BYTES = 32
 local HEADER_BYTES = 64
+-- a hair is left out where this many meters are less than a pixel wide, down to this share of them, which are wider for it
+local FULL_WIDTH = 0.28e-3
+local LEAST, LEAST_FREE = 0.12, 0.04
+-- how far hair goes past the cards it is drawn instead of, in meters
+local MARGIN = 0.03
+-- hair on skin fades out between these shares, it is only seen from close by
+local SKIN_LEAST, SKIN_ALL = 0.18, 0.4
+local BufferCopy = ffi.typeof("$[1]", vk.VkBufferCopy)
 local Object = ffi.typeof([[struct {
 	float world[16];
 	float previous[16];
@@ -36,7 +45,7 @@ local Object = ffi.typeof([[struct {
 	float strand;
 	float scatter;
 	float transmission;
-	float spare;
+	float kind;
 }]])
 local ObjectPtr = ffi.typeof("$ *", Object)
 local Group = ffi.typeof("struct { uint32_t object; uint32_t first; }")
@@ -68,6 +77,32 @@ local function round_up(count)
 	return 2 ^ math.ceil(math.log(math.max(count, 1)) / math.log(2))
 end
 
+-- the share of the hairs with points of their own that the nearest of them needs, nil if none of them is on the screen
+local function get_share(row, world, camera, view, projection, height)
+	local box = row.polygon3d:GetAABB()
+	local center = box:GetCenter()
+	local x, y, z = world:TransformVectorUnpacked(center:Unpack())
+	local scale = math.sqrt(world.m10 ^ 2 + world.m11 ^ 2 + world.m12 ^ 2)
+	local radius = ((box:GetMax() - box:GetMin()):GetLength() * 0.5 + MARGIN) * scale
+	x, y, z = view:TransformVectorUnpacked(x, y, z)
+
+	if z > radius then return end
+
+	local px, py = math.abs(projection.m00), math.abs(projection.m11)
+
+	if
+		math.abs(x) * px > -z + radius * math.sqrt(px * px + 1)
+		or
+		math.abs(y) * py > -z + radius * math.sqrt(py * py + 1)
+	then
+		return
+	end
+
+	local near = math.max(-z - radius, 0.01 * camera:GetScale())
+	local to_pixels = py * 0.5 * height / near
+	return math.min(math.max(FULL_WIDTH * scale * to_pixels, LEAST_FREE), 1)
+end
+
 -- the hairs of this frame and room for them
 local function prepare(cmd)
 	for i = #state.retired, 1, -1 do
@@ -85,34 +120,70 @@ local function prepare(cmd)
 	local object_base = ring * MAX_OBJECTS
 	local objects, points, groups = 0, 0, 0
 	local drawn = {}
+	local camera = render3d.GetCamera()
+	local view, projection = camera:BuildViewMatrix(), camera:BuildProjectionMatrix()
+	local height = render3d.GetRenderSize().y
+	cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "transfer", memoryBarrier = true}
 
 	for _, row in pairs(strands.rows) do
-		local source = strands.Get(row.polygon3d)
+		local source = row.source
 		local vertex_buffer = row.polygon3d.mesh and row.polygon3d.mesh.vertex_buffer
+		local share = 1
 
-		if objects < MAX_OBJECTS and vertex_buffer and source:GetCount() > 1 then
+		if source.IsFree then
+			share = get_share(row, row.entry.transform:GetWorldMatrix(), camera, view, projection, height)
+
+			if source.OnSkin and share and share <= SKIN_LEAST then share = nil end
+		end
+
+		if objects < MAX_OBJECTS and vertex_buffer and share and source:GetCount() > 1 then
 			local object = state.object_data[object_base + objects]
-			local count = source:GetCount()
+			local buffer, upload = source:GetBuffer()
+
+			if upload then
+				cmd:CopyBuffer(upload, buffer, BufferCopy{{0, 0, upload.size}}, 1)
+				retire(upload)
+			end
+
+			-- the shader fades the last tenth of them
+			local count = source:GetCountOf(share * 1.1)
 			row.entry.transform:GetWorldMatrix():CopyToFloatPointer(object.world)
 			ffi.copy(object.previous, row.frame == serial - 1 and row.last or object.world, 64)
 			ffi.copy(row.last, object.world, 64)
 			row.frame = serial
 			local material = row.material
-			local tint = material:GetColorMultiplier()
 			local color, tip = source.Color, source.ColorTip
-			object.points = source:GetBuffer():GetDeviceAddress()
+			local red, green, blue
+
+			if row.fuzz then
+				red, green, blue = unpack(row.fuzz.Color)
+			else
+				local tint = material:GetColorMultiplier()
+				red, green, blue = tint.r, tint.g, tint.b
+			end
+
+			object.points = buffer:GetDeviceAddress()
 			object.vertices = vertex_buffer:GetBuffer():GetDeviceAddress()
 			object.previous_positions = vertex_buffer.previous_positions and
 				vertex_buffer.previous_positions:GetDeviceAddress() or
 				0
 			object.count, object.first = count, points
-			object.color[0], object.color[1], object.color[2] = color[1] * tint.r, color[2] * tint.g, color[3] * tint.b
-			object.color_tip[0], object.color_tip[1], object.color_tip[2] = tip[1] * tint.r, tip[2] * tint.g, tip[3] * tint.b
-			object.roughness = source.Roughness * material:GetRoughnessMultiplier()
-			object.specular = material:GetSpecularMultiplier()
-			object.strand = material:GetStrand()
-			object.scatter = material:GetStrandScatter()
-			object.transmission = material:GetDiffuseTransmission()
+			object.color[0], object.color[1], object.color[2] = color[1] * red, color[2] * green, color[3] * blue
+			object.color_tip[0], object.color_tip[1], object.color_tip[2] = tip[1] * red, tip[2] * green, tip[3] * blue
+
+			if source.OnSkin then
+				object.roughness, object.specular = source.Roughness, source.Specular
+				object.strand, object.scatter, object.transmission = source.Strand, source.Scatter, source.Transmission
+				object.kind = 2
+			else
+				object.roughness = source.Roughness * material:GetRoughnessMultiplier()
+				object.specular = material:GetSpecularMultiplier()
+				object.strand = material:GetStrand()
+				object.scatter = material:GetStrandScatter()
+				object.transmission = material:GetDiffuseTransmission()
+				object.kind = source.IsFree and 1 or 0
+			end
+
 			objects = objects + 1
 			drawn[objects] = count
 			points = points + count
@@ -178,7 +249,6 @@ local function prepare(cmd)
 		state.blocks = create_buffer(state.covers_offset + pixels * 4, nil, false, "strand pixels")
 	end
 
-	cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "transfer", memoryBarrier = true}
 	cmd:FillBuffer(state.tiles, 0, tiles_x * tiles_y * 4, 0)
 	-- the arguments of a draw, those of a dispatch and the counter
 	cmd:FillBuffer(state.list, 0, 32, 0)
@@ -262,6 +332,12 @@ local COMMON_GLSL = [[
 	struct StrandObjects_t { StrandObject o[]; }; typealias StrandObjects = Ptr<StrandObjects_t>;
 ]]
 local POINTS_GLSL = [[
+	// the kinds of points (object.look.w)
+	static const int STRAND_ON_CARD = 0;
+	static const int STRAND_FREE = 1;
+	static const int STRAND_ON_SKIN = 2;
+
+	// as they are for a point on a card. A free one has its position in vertex, across and along, `at` where the stride is, and its normal and how open it is in `at`
 	struct StrandSource {
 		uint vertex;
 		uint packed;
@@ -279,26 +355,55 @@ local POINTS_GLSL = [[
 		return m[0].xyz * p.x + m[1].xyz * p.y + m[2].xyz * p.z + m[3].xyz * w;
 	}
 
-	float4 strand_weights(StrandSource s) {
+	static const float STRAND_CLOSED_LIGHT = 0.15;
+	static const float STRAND_SKIN_FACING = 0.2;
+	static const float STRAND_SKIN_REACH = ]] .. strands.SKIN_REACH .. [[;
+
+	float4 strand_weights(StrandSource s, int kind) {
+		if (kind == STRAND_ON_SKIN) {
+			float2 to = unpackUnorm2x16ToFloat(asuint(s.along));
+			return float4(1.0 - to.x - to.y, to, 0.0);
+		}
+
 		return float4((1.0 - s.across) * (1.0 - s.along), s.across * (1.0 - s.along), (1.0 - s.across) * s.along, s.across * s.along);
 	}
 
-	uint4 strand_corners(StrandSource s) {
+	uint4 strand_corners(StrandSource s, int kind) {
+		if (kind == STRAND_ON_SKIN) {
+			uint others = asuint(s.across);
+			return uint4(s.vertex, others & 0xFFFFu, others >> 16u, others >> 16u);
+		}
+
 		uint next = s.vertex + (s.packed & 0xFFu);
 		return uint4(s.vertex, s.vertex + 1u, next, next + 1u);
 	}
 
-	float3 strand_position(StrandVertices vertices, StrandSource s) {
-		uint4 c = strand_corners(s);
-		float4 w = strand_weights(s);
-		return strand_vertex_position(vertices, c.x) * w.x + strand_vertex_position(vertices, c.y) * w.y + strand_vertex_position(vertices, c.z) * w.z + strand_vertex_position(vertices, c.w) * w.w;
+	// where a point is that is held by these
+	float3 strand_place(StrandSource s, int kind, float4 w, float3 p0, float3 p1, float3 p2, float3 p3) {
+		float3 p = p0 * w.x + p1 * w.y + p2 * w.z + p3 * w.w;
+
+		if (kind == STRAND_ON_SKIN) {
+			float3 off = unpackSnorm4x8ToFloat(asuint(s.at)).xyz * STRAND_SKIN_REACH;
+			float3 x = normalize(p1 - p0 + 1e-20);
+			float3 z = normalize(cross(p1 - p0, p2 - p0) + 1e-20);
+			p += x * off.x + cross(z, x) * off.y + z * off.z;
+		}
+
+		return p;
+	}
+
+	float3 strand_position(StrandVertices vertices, StrandSource s, int kind) {
+		if (kind == STRAND_FREE) return float3(asfloat(s.vertex), s.across, s.along);
+
+		uint4 c = strand_corners(s, kind);
+		return strand_place(s, kind, strand_weights(s, kind), strand_vertex_position(vertices, c.x), strand_vertex_position(vertices, c.y), strand_vertex_position(vertices, c.z), strand_vertex_position(vertices, c.w));
 	}
 
 	float3 strand_previous_at(StrandVertices positions, uint i) {
 		return float3(positions.v[i * 4u], positions.v[i * 4u + 1u], positions.v[i * 4u + 2u]);
 	}
 
-	float3 strand_light(float3 P, float3 N, float3 T, float3 V, float2 pixel, StrandObject object, float3 color) {
+	float3 strand_light(float3 P, float3 N, float3 T, float3 V, float2 pixel, StrandObject object, float3 color, float open) {
 		float2 screen_uv = pixel / lighting_data.render_size;
 		tl_frag_coord = pixel;
 		Surface s;
@@ -326,10 +431,14 @@ local POINTS_GLSL = [[
 		float3 specular;
 		float3 light = get_direct_light(s, specular);
 		light += specular;
+		// the shadow of the hair is that of its cards, which are not as fine as it is
+		light *= lerp(STRAND_CLOSED_LIGHT, 1.0, open);
 		// as get_indirect_light of the lighting pass
 		float sky_visibility;
 		// what a rough hair mirrors is mostly the skin and the hairs next to it, and not the sky behind them
 		float3 irradiance = get_gi_irradiance(screen_uv, P, N, V, true, sky_visibility);
+		// and gets into it through more of the hair, whose color it takes on
+		irradiance *= open * pow(color / max(luminance(color), 1e-4), float3(0.5 - 0.5 * open));
 		float2 env_brdf = sample_texture(TEXTURE(lighting_data.brdf_lut_tex), float2(s.NdotV, s.perceptual_roughness)).rg;
 		float3 specular_albedo = (s.F0 * env_brdf.x + F90(s.F0) * env_brdf.y) * GGXEnergyCompensation(s.F0, env_brdf);
 		light += (1.0 - specular_albedo) * irradiance * color * lerp(1.0, s.strand_scatter, s.strand) + irradiance * specular_albedo;
@@ -363,7 +472,8 @@ local POINTS_GLSL = [[
 		point.last = is_last ? 1u : 0u;
 		StrandPoints points = StrandPoints(strand_data.screen_points);
 		uint to = object.first + i;
-		float3 local = strand_position(vertices, s);
+		int kind = int(object.look.w + 0.5);
+		float3 local = strand_position(vertices, s, kind);
 		float3 P = strand_transform(object.world, local, 1.0);
 		float4 clip = mul(float4(P, 1.0), mul(lighting_data.view, lighting_data.projection));
 		float3 to_camera = lighting_data.camera_position.xyz - P;
@@ -379,9 +489,12 @@ local POINTS_GLSL = [[
 		float to_pixels = abs(lighting_data.projection[1][1]) * 0.5 * lighting_data.render_size.y / clip.w;
 		float radius = s.radius * scale * to_pixels;
 		// where they are far thinner than a pixel, fewer and wider ones look the same
-		float share = clamp(0.04e-3 * scale * to_pixels * 7.0, 0.12, 1.0);
+		float whole_share = ]] .. FULL_WIDTH .. [[ * scale * to_pixels;
+		float share = clamp(whole_share, kind != STRAND_ON_CARD ? ]] .. LEAST_FREE .. [[ : ]] .. LEAST .. [[, 1.0);
 		float order = float(s.packed >> 24u) / 255.0;
 		float kept = share >= 1.0 ? 1.0 : saturate((share * 1.1 - order) / 0.1);
+
+		if (kind == STRAND_ON_SKIN) kept *= smoothstep(]] .. SKIN_LEAST .. [[, ]] .. SKIN_ALL .. [[, whole_share);
 
 		if (kept <= 0.0) {
 			points.p[to] = point;
@@ -391,22 +504,47 @@ local POINTS_GLSL = [[
 		float3 V = to_camera / max(away, 1e-6);
 		float3 before = local, after = local;
 
-		if (i > 0u && ((sources.s[i - 1u].packed >> 8u) & 0xFFu) == 0u) before = strand_position(vertices, sources.s[i - 1u]);
-		if (!is_last) after = strand_position(vertices, sources.s[i + 1u]);
+		if (i > 0u && ((sources.s[i - 1u].packed >> 8u) & 0xFFu) == 0u) before = strand_position(vertices, sources.s[i - 1u], kind);
+		if (!is_last) after = strand_position(vertices, sources.s[i + 1u], kind);
 
 		float3 T = strand_transform(object.world, after - before, 0.0);
 		T = dot(T, T) > 0.0 ? normalize(T) : float3(0.0, 1.0, 0.0);
-		uint4 c = strand_corners(s);
-		float4 w = strand_weights(s);
-		float3 N = strand_vertex_normal(vertices, c.x) * w.x + strand_vertex_normal(vertices, c.y) * w.y + strand_vertex_normal(vertices, c.z) * w.z + strand_vertex_normal(vertices, c.w) * w.w;
+		uint4 c = strand_corners(s, kind);
+		float4 w = strand_weights(s, kind);
+		float3 N;
+		float at = s.at;
+		float open = 1.0;
+		float point_cover = 1.0;
+
+		if (kind == STRAND_FREE) {
+			float4 own = unpackUnorm4x8ToFloat(asuint(s.at));
+			N = own.xyz * 2.0 - 1.0;
+			open = own.w;
+			at = float(s.packed & 0xFFu) / 255.0;
+		} else {
+			N = strand_vertex_normal(vertices, c.x) * w.x + strand_vertex_normal(vertices, c.y) * w.y + strand_vertex_normal(vertices, c.z) * w.z + strand_vertex_normal(vertices, c.w) * w.w;
+		}
+
+		if (kind == STRAND_ON_SKIN) at = float(s.packed & 0xFFu) / 255.0;
+
 		N = normalize(strand_transform(object.world, N, 0.0) + 1e-20);
+
+		// on the other side of the head
+		if (kind == STRAND_ON_SKIN && dot(N, V) < -0.45) {
+			points.p[to] = point;
+			return;
+		}
+
+		// it is clear, so against the skin behind it there is little to see of it, and more where one looks along the skin
+		if (kind == STRAND_ON_SKIN) point_cover = lerp(STRAND_SKIN_FACING, 1.0, pow(1.0 - saturate(dot(N, V)), 2.0));
+
 		float tone = float((s.packed >> 16u) & 0xFFu) / 255.0;
-		float3 color = lerp(object.color.rgb, object.color_tip.rgb, smoothstep(0.3, 1.0, s.at)) * (0.55 + 0.9 * tone);
+		float3 color = lerp(object.color.rgb, object.color_tip.rgb, smoothstep(0.3, 1.0, at)) * (0.55 + 0.9 * tone);
 		float3 previous_local = local;
 
-		if (any(object.previous_positions != uint2(0u))) {
+		if (kind != STRAND_FREE && any(object.previous_positions != uint2(0u))) {
 			StrandVertices previous = StrandVertices(packUint2x32(object.previous_positions));
-			previous_local = strand_previous_at(previous, c.x) * w.x + strand_previous_at(previous, c.y) * w.y + strand_previous_at(previous, c.z) * w.z + strand_previous_at(previous, c.w) * w.w;
+			previous_local = strand_place(s, kind, w, strand_previous_at(previous, c.x), strand_previous_at(previous, c.y), strand_previous_at(previous, c.z), strand_previous_at(previous, c.w));
 		}
 
 		float4 previous_clip = mul(float4(strand_transform(object.previous, previous_local, 1.0), 1.0), mul(lighting_data.prev_view, lighting_data.prev_projection));
@@ -414,8 +552,13 @@ local POINTS_GLSL = [[
 		point.pixel = (ndc * 0.5 + 0.5) * lighting_data.render_size;
 		// a little nearer, so that a root does not go in and out of the skin
 		point.depth = clip.z / clip.w * (1.0 + 0.15e-3 * scale / clip.w);
-		point.radius = radius * kept / min(share, 1.0);
-		float3 light = strand_light(P, N, normalize(T + N * (tone - 0.5) * STRAND_TILT), V, point.pixel, object, clamp(color, float3(1e-3), float3(1.0)));
+		point.radius = radius * kept * point_cover / min(share, 1.0);
+		float3 light = float3(0.0);
+		float scene = fetch_texel(TEXTURE(strand_data.depth_tex), clamp(int2(point.pixel), int2(0), int2(strand_data.size) - 1), 0).r;
+
+		// not for what is well behind the head
+		if (scene <= 0.0 || clip.w - clip.z / scene < 0.025 * scale) light = strand_light(P, N, normalize(T + N * (tone - 0.5) * STRAND_TILT), V, point.pixel, object, clamp(color, float3(1e-3), float3(1.0)), open);
+
 		light = min(light, float3(65504.0));
 		point.color = uint2(packHalf2x16(light.xy), packHalf2x16(float2(light.z, 0.0)));
 		point.motion = packHalf2x16(motion);
@@ -533,10 +676,19 @@ local DRAW_GLSL = [[
 		int2 inside = pixel - tile * STRAND_TILE;
 		uint at = (block - 1u) * uint(STRAND_TILE * STRAND_TILE) + uint(inside.y * STRAND_TILE + inside.x);
 		cover = min(cover, 0.999);
-		atomic_add(StrandWords(strand_data.covers).w[at], uint(-log(1.0 - cover) * STRAND_COVER_STEPS + 0.5));
+		// far behind enough hair that nothing of it is seen
+		uint covered = StrandWords(strand_data.covers).w[at];
 		// the nearest has the largest depth
 		uint64_t key = (uint64_t(~asuint(depth)) << 32) | (uint64_t(id & 0xFFFFFFu) << 8) | uint64_t(uint(clamp(sqrt(cover) * 255.0 + 0.5, 1.0, 255.0)));
 		StrandLayers layers = StrandLayers(strand_data.layers);
+		// the layers only get nearer, so what is behind the last of them stays behind it
+		bool is_behind = key >= layers.l[at * uint(STRAND_LAYERS) + uint(STRAND_LAYERS - 1)];
+
+		if (is_behind && covered > uint(8.0 * STRAND_COVER_STEPS)) return;
+
+		atomic_add(StrandWords(strand_data.covers).w[at], uint(-log(1.0 - cover) * STRAND_COVER_STEPS + 0.5));
+
+		if (is_behind) return;
 
 		for (uint k = 0u; k < uint(STRAND_LAYERS); k++) {
 			uint64_t other = atomic_min(layers.l[at * uint(STRAND_LAYERS) + k], key);

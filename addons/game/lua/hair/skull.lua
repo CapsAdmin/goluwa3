@@ -201,6 +201,22 @@ function META:Place(x, y, z, height)
 	self.center[3] + z * radius
 end
 
+-- how far a point is above the skin, with as much of the ears as ears, from 0 to 1
+function META:GetHeight(x, y, z, ears)
+	x, y, z = x - self.center[1], y - self.center[2], z - self.center[3]
+	local length = max(sqrt(x * x + y * y + z * z), 1e-6)
+	x, y, z = x / length, y / length, z / length
+	local radius = look_up(self.plain, x, y, z)
+	-- above them the head is rounder than what is put in their place
+	ears = max(ears, min((y - 0.12) / 0.09, 1))
+
+	if ears > 0 then
+		radius = radius + (look_up(self.surface, x, y, z) - radius) * ears
+	end
+
+	return length - radius
+end
+
 local function get_difference(from, to)
 	local raw, out = ffi.new("double[?]", ROWS * COLUMNS), ffi.new("double[?]", ROWS * COLUMNS)
 

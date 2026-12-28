@@ -12,6 +12,7 @@ local face_shapes = import("lua/body/face_shapes.lua")
 local head_forms = import("lua/body/head_forms.lua")
 local hair_colors = import("lua/hair/colors.lua")
 local beard = import("lua/hair/beard.lua")
+local fuzz = import("lua/hair/fuzz.lua")
 -- the skin of the makehuman bodies by the sliders of a build (face_shapes.lua): one color for the head and the body, and
 -- layers for the head, which all heads share and the gpu mixes with a few numbers of each (render3d/material/skin_layers.lua). They are
 -- made out of those of models/body/source/head_skins.lua of goluwa-assets: what is uneven in skin, the lips, freckles, moles and
@@ -729,6 +730,9 @@ function head_skin.UpdateHead(material, data)
 	material:SetNormalMapMultiplier(data.wrinkles > 0 and data.wrinkles or 1)
 	-- the skin of the old folds deeper, see components/face_skin.lua
 	material.skin_wrinkles = 1 + data.wrinkles * 0.6
+	-- fine hairs, paler than those of the head
+	local dark = 1 - math.clamp(data.tone, 0, 1) * 0.75
+	material.skin_fuzz = {Get = fuzz.Get, Color = {0.8 * dark, 0.62 * dark, 0.44 * dark}}
 	-- on some more is seen in the inner corners of the eyes
 	material.skin_corner_flesh = data.corner
 end

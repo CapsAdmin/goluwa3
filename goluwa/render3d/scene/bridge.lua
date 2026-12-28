@@ -21,6 +21,7 @@ local function clear_row(id)
 	cluster_stream.ClearRow(id)
 	cluster_rt.ClearInstance(id)
 	strands.ClearRow(id)
+	strands.ClearRow(id, true)
 end
 
 local dynamic = setmetatable({}, {__mode = "k"})
@@ -353,6 +354,12 @@ local function set_raster(visual, item, entry, material, mesh, mesh_row, matrix,
 		strands.SetRow(item.id, entry, material)
 	else
 		strands.ClearRow(item.id)
+	end
+
+	if drawn and material.skin_fuzz and strands.IsAvailable() then
+		strands.SetRow(item.id, entry, material, material.skin_fuzz)
+	else
+		strands.ClearRow(item.id, true)
 	end
 
 	local tessellated = drawn and tessellation.IsEligible(material, entry)

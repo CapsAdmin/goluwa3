@@ -1,5 +1,5 @@
 -- the haircuts a head of makehuman can have: the generator each is made by and what is different of its settings, body is for whom
--- a random one is picked (lua/body/people.lua), age from and to when, often how often it is. under are the settings of a crop below it, for a cut that leaves the scalp bare where the
+-- a random one is picked (lua/body/people.lua), age from and to when, often how often it is, 0 for never. under are the settings of a crop below it, for a cut that leaves the scalp bare where the
 -- head it was made for has hair on its texture
 return {
 	{
@@ -68,6 +68,13 @@ return {
 		under = {top = 5, sides = 9},
 		body = "male",
 		often = 2,
+	},
+	{
+		name = "spikes",
+		generator = "spikes",
+		options = {},
+		under = {top = 6, sides = 6},
+		often = 0,
 	},
 	{
 		name = "layered",

@@ -5,6 +5,7 @@ local makehuman = import("lua/body/makehuman.lua")
 local face = import("lua/body/face.lua")
 -- called through hair.OnHead, the import is what makes a change of it remake the hair
 import("lua/hair/generators/crop.lua")
+import("lua/hair/generators/spikes.lua")
 local styles = {}
 local names = {}
 
@@ -61,7 +62,7 @@ hair.AddGenerator(
 			for _, part in ipairs(parts) do
 				-- what is not hair stays as it is
 				if part.material:GetStrand() > 0 then
-					part.material = hair.GetMaterial(colors.GetMaterial("white", config.build))
+					part.material = hair.GetMaterial(colors.GetMaterial(part.mesh.Strands and "locks" or "white", config.build))
 				end
 			end
 
