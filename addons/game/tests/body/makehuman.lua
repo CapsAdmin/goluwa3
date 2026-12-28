@@ -128,7 +128,7 @@ T.Test3D("an outfit has the same triangles on any body and is as wide as it", fu
 
 		for _, part in ipairs(parts) do
 			-- men have other lashes and brows than women
-			if part.id ~= "eyelashes" and part.id ~= "eyebrows" then
+			if part.id ~= "eyelashes" and not part.id:find("^eyebrow") then
 				triangles[i] = triangles[i] + part.mesh.packed.index_count / 3
 			end
 
@@ -171,8 +171,8 @@ T.Test("a body can wear nothing", function()
 	local dressing = import("lua/body/dressing.lua")
 	local files = import("lua/body/garment_files.lua")
 	local outfit = dressing.Resolve(files.Outfits:Read("body"))
-	-- the skin, the head, the eyes, the teeth, the tongue, the lashes, the brows and the folds at the eyes
-	T(#dressing.Build(outfit.build, outfit, {finest = true}))["=="](8)
+	-- the skin, the head, the eyes, the teeth, the tongue, the lashes, the brows and the sheet below them, and the folds at the eyes
+	T(#dressing.Build(outfit.build, outfit, {finest = true}))["=="](9)
 end)
 
 T.Test("every slider of the face is in the file and a seed always makes the same face", function()

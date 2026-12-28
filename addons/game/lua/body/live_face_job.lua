@@ -25,6 +25,7 @@ local FOLLOWS = {
 	makehuman_eyes = "eyes",
 	eyelashes = "body",
 	eyebrows = "body",
+	eyebrow_paint = "body",
 	beard = "body",
 	eye_edge = "body",
 }

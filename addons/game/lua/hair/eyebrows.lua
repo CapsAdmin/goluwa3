@@ -1,5 +1,6 @@
 local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local hair = import("lua/hair/hair.lua")
+local textures = import("goluwa/render3d/procedural/textures.lua")
 local face = import("goluwa/render3d/animation/face.lua")
 local add, dot, cross, normalize = face.Add, face.Dot, face.Cross, face.Normalize
 local sin, cos, rad, floor, min, max = math.sin, math.cos, math.rad, math.floor, math.min, math.max
@@ -7,7 +8,8 @@ local eyebrows = {}
 -- `shape` is where the brow is painted on the face, per eye: {side, lower edge, upper edge} in millimeters from the
 -- middle of the eyeball seen from the front, from the inner end to the outer. Tufts of hair lie on it, `length` long,
 -- and go `angles` degrees up from the way to the outer end at the inner end, the middle and the outer end, turned
--- `gather` degrees more toward the middle line at the edges, `loose` if the inner end fades out. `lift` is how far their tips stand off the skin
+-- `gather` degrees more toward the middle line at the edges. `lift` is how far their tips stand off the skin. `loose` ones have
+-- an inner end that fades out, and hairs beside the edges, and lie on finer hairs that are painted on a sheet with the material `paint`
 local MAN = {
 	{-15.5, 6.8, 11.5},
 	{-12, 7.2, 14.8},
@@ -32,6 +34,7 @@ eyebrows.Styles = {
 	-- on the heads of makehuman, whose two sides are the same
 	man = {
 		material = "eyebrows_man",
+		paint = "eyebrows_man_paint",
 		shape = {MAN, MAN},
 		loose = true,
 		tufts = 230,
@@ -44,6 +47,7 @@ eyebrows.Styles = {
 	},
 	woman = {
 		material = "eyebrows_woman",
+		paint = "eyebrows_woman_paint",
 		shape = {WOMAN, WOMAN},
 		loose = true,
 		tufts = 210,
@@ -123,13 +127,139 @@ local CELLS, ROWS = 8, 5
 local GOLDEN = 0.6180339887
 -- by name, also for the models that have them in them
 eyebrows.Materials = {}
+-- of the eight tufts of a texture
+local SINGLES = 3
+-- the sheet with painted hairs, in millimeters like the shapes: from where to where it goes to the side and up
+local SHEET = {-22, 28, 1, 23}
+local SHEET_CELL = 1.5
+-- this far from the outline of the brow there are still some
+local SHEET_ROOM = 4.5
 
-local function add_material(name, config)
+local function get_outline(name, shape)
+	local points = {}
+
+	for i, point in ipairs(shape) do
+		points[i] = ("float3(%f, %f, %f)"):format(point[1], point[2], point[3])
+	end
+
+	return (
+		"static const float3 %s[%d] = {%s};\n"
+	):format(name, #points, table.concat(points, ", "))
+end
+
+local PAINTED = {"man", "woman"}
+local outlines = {}
+
+for i, name in ipairs(PAINTED) do
+	outlines[i] = (
+		"#if STYLE == %d\n%sstatic const int POINTS = %d;\nstatic const float3 ANGLES = float3(%f, %f, %f);\n#endif\n"
+	):format(
+		i,
+		get_outline("OUTLINE", eyebrows.Styles[name].shape[1]),
+		#eyebrows.Styles[name].shape[1],
+		unpack(eyebrows.Styles[name].angles)
+	)
+end
+
+-- single hairs of a brow on the skin, those of one eye next to those of the other. They are dense in the middle of it and go
+-- on beyond its outline, finer and fewer
+textures.AddKind(
+	"eyebrow_paint",
+	{
+		cutout = true,
+		width = 4096,
+		height = 1024,
+		defaults = {
+			-- which outline, see PAINTED
+			style = 1,
+			color = {0.9, 0.9, 0.9},
+			hairs = 460,
+			strays = 60,
+			length = 5.4,
+			thickness = 1,
+			wild = 13,
+			roughness = 0.6,
+			bump = 0.0005,
+		},
+		glsl = table.concat(outlines) .. (
+				"static const float4 SHEET = float4(%f, %f, %f, %f);\n"
+			):format(unpack(SHEET)) .. [[
+Surface surface_at(float2 uv) {
+	int seed = uv.x >= 0.5 ? 8192 : 0;
+	float2 p = float2(lerp(SHEET.x, SHEET.y, frac(uv.x * 2.0)), lerp(SHEET.z, SHEET.w, uv.y));
+	float first = OUTLINE[0].x, last = OUTLINE[POINTS - 1].x;
+	float clear = 1.0;
+	float height = 0.0;
+	float tone = 0.5;
+
+	for (int i = 0; i < int(HAIRS + STRAYS); i++) {
+		int id = seed + i;
+		bool stray = i >= int(HAIRS);
+		float along = rand(id, 0);
+		float inner = saturate(1.0 - along / 0.25);
+		// the inner end is not a line
+		float x = lerp(first - 1.0, last + 2.0, along) + (rand(id, 11) + rand(id, 12) - 1.0) * 5.0 * inner;
+
+		// quick, as most of them are elsewhere
+		if (abs(p.x - x) > LENGTH * 1.3) continue;
+
+		int k = 0;
+		while (k < POINTS - 2 && OUTLINE[k + 1].x < x) k++;
+		float2 edges = lerp(OUTLINE[k].yz, OUTLINE[k + 1].yz, saturate((x - OUTLINE[k].x) / (OUTLINE[k + 1].x - OUTLINE[k].x)));
+		// most of them in the middle
+		float across = (rand(id, 1) + rand(id, 2)) * 0.5;
+		across = lerp(rand(id, 3), across, 0.6);
+		float width = edges.y - edges.x;
+		float y = edges.x + width * lerp(-0.12, 0.92, across);
+
+		if (stray) {
+			float side = rand(id, 1) < 0.6 ? 1.0 : -1.0;
+			float off = rand(id, 2) * rand(id, 3) * 2.6;
+			y = side > 0.0 ? edges.y - width * 0.15 + off * 0.7 : edges.x - off;
+		}
+
+
+		// as dense where it is narrow, and thinner to the inner end
+		if (rand(id, 13) > lerp(0.3, 1.0, saturate(width / 6.5)) * (1.0 - 0.4 * inner)) continue;
+
+		float angle = along < 0.4 ? lerp(ANGLES.x, ANGLES.y, pow(along / 0.4, 0.7)) : lerp(ANGLES.y, ANGLES.z, (along - 0.4) / 0.6);
+		angle += (0.5 - across) * 40.0 + (rand(id, 4) - 0.5) * 2.0 * WILD * (stray ? 1.6 : 1.0 + 1.2 * inner);
+		angle = radians(angle);
+		float2 way = float2(cos(angle), sin(angle));
+		float2 d = p - float2(x, y);
+		float reach = LENGTH * lerp(0.55, 1.05, rand(id, 5)) * lerp(0.6, 1.0, saturate(width / 5.0)) * (1.0 - 0.45 * inner * rand(id, 14)) * (stray ? 0.6 : 1.0);
+		float t = dot(d, way) / reach;
+
+		if (t < 0.0 || t > 1.0) continue;
+
+		// it bends down toward the outer end
+		float center = -(rand(id, 6) * 0.34 - 0.08) * reach * t * t;
+		float half_width = 0.062 * THICKNESS * lerp(0.6, 1.15, rand(id, 7)) * (stray ? 0.55 : 1.0) * pow(1.0 - t, 0.5) + 0.012;
+		float off = abs(dot(d, float2(-way.y, way.x)) - center) / half_width;
+		float a = (1.0 - smoothstep(0.5, 1.5, off)) * smoothstep(0.0, 0.08, t);
+		a *= stray ? lerp(0.2, 0.5, rand(id, 8)) : lerp(0.6, 1.0, rand(id, 8));
+
+		if (a > 0.3) {
+			height = sqrt(saturate(1.0 - off * off)) * (0.6 + 0.4 * rand(id, 9));
+			tone = rand(id, 10);
+		}
+
+		clear *= 1.0 - a;
+	}
+
+	return surface(COLOR * (0.6 + 0.8 * tone), 1.0 - clear, height, ROUGHNESS, 0.0);
+}
+]],
+	}
+)
+
+local function add_material(name, config, kind)
+	kind = kind or "eyebrow_tufts"
 	eyebrows.Materials[name] = {
 		textures = {
-			albedo = {"eyebrow_tufts", config},
-			normal = {"eyebrow_tufts", config},
-			roughness = {"eyebrow_tufts", config},
+			albedo = {kind, config},
+			normal = {kind, config},
+			roughness = {kind, config},
 		},
 		material = {
 			MetallicMultiplier = 0,
@@ -150,11 +280,29 @@ add_material(
 -- in the color of the hair, see colors.lua
 add_material(
 	"eyebrows_man",
-	{color = {0.9, 0.9, 0.9}, hairs = 4, thickness = 0.95, uneven = 1}
+	{
+		color = {0.9, 0.9, 0.9},
+		hairs = 4,
+		thickness = 0.95,
+		uneven = 1,
+		singles = SINGLES,
+	}
 )
 add_material(
 	"eyebrows_woman",
-	{color = {0.9, 0.9, 0.9}, hairs = 4, thickness = 0.95, uneven = 1}
+	{
+		color = {0.9, 0.9, 0.9},
+		hairs = 4,
+		thickness = 0.95,
+		uneven = 1,
+		singles = SINGLES,
+	}
+)
+add_material("eyebrows_man_paint", {style = 1}, "eyebrow_paint")
+add_material(
+	"eyebrows_woman_paint",
+	{style = 2, hairs = 380, length = 4.6, wild = 9},
+	"eyebrow_paint"
 )
 add_material("eyebrows_mossman", {color = {0.4, 0.215, 0.14}, hairs = 5, thickness = 0.62})
 
@@ -257,6 +405,97 @@ local function project(surface, x, y)
 	return position, normal, {{a.index, b1}, {b.index, b2}, {c.index, b3}}
 end
 
+-- the same place on a face as on the one it was looked up on
+local function move(vertices, by)
+	local position, normal = {0, 0, 0}, {0, 0, 0}
+
+	for _, entry in ipairs(by) do
+		local v = vertices[entry[1]]
+		position = add(position, {v.position[0], v.position[1], v.position[2]}, entry[2])
+		normal = add(normal, {v.normal[0], v.normal[1], v.normal[2]}, entry[2])
+	end
+
+	return position, normalize(normal)
+end
+
+-- the sheet that has the painted hairs of a style, closely on the skin. Like BuildOn, nil for styles without
+function eyebrows.BuildPaintOn(found, style, reference)
+	style = eyebrows.Styles[style]
+
+	if not style.paint then return end
+
+	local mesh = MeshBuilder.New()
+	local held = {}
+	local columns = math.ceil((SHEET[2] - SHEET[1]) / SHEET_CELL)
+	local rows = math.ceil((SHEET[4] - SHEET[3]) / SHEET_CELL)
+
+	for k, eye in ipairs(found.eyes) do
+		local surface = get_surface((reference or found).geometry, reference and reference.eyes[k] or eye)
+		local shape = style.shape[eye.index]
+		local vertices = {}
+
+		local function get_vertex(i, j)
+			local at = j * (columns + 1) + i
+
+			if vertices[at] ~= nil then return vertices[at] end
+
+			local u, v = i / columns, j / rows
+			local position, normal, by = project(surface, mix(SHEET[1], SHEET[2], u), mix(SHEET[3], SHEET[4], v))
+
+			if not position then
+				vertices[at] = false
+				return false
+			end
+
+			if reference then position, normal = move(found.geometry.vertices, by) end
+
+			local p = add(position, normal, 0.1 / 1000)
+			held[#held + 1] = by
+			vertices[at] = {
+				mesh:Vertex(
+					p[1],
+					p[2],
+					p[3],
+					normal[1],
+					normal[2],
+					normal[3],
+					(u + eye.index - 1) / 2,
+					v
+				),
+				normal,
+			}
+			return vertices[at]
+		end
+
+		for i = 0, columns - 1 do
+			local x = SHEET[1] + (i + 0.5) * SHEET_CELL
+			local low, high = sample(shape, x)
+
+			for j = 0, rows - 1 do
+				local y = SHEET[3] + (j + 0.5) * SHEET_CELL
+
+				if
+					x > shape[1][1] - SHEET_ROOM and
+					x < shape[#shape][1] + SHEET_ROOM + 2 and
+					y > low - SHEET_ROOM and
+					y < high + SHEET_ROOM
+				then
+					local a, b = get_vertex(i, j), get_vertex(i + 1, j)
+					local c, d = get_vertex(i, j + 1), get_vertex(i + 1, j + 1)
+
+					if a and b and c and d then
+						local n = a[2]
+						mesh:OrientedTriangle(a[1], b[1], d[1], n[1], n[2], n[3])
+						mesh:OrientedTriangle(a[1], d[1], c[1], n[1], n[2], n[3])
+					end
+				end
+			end
+		end
+	end
+
+	return face.BuildPolygon("eyebrow_paint", mesh, found.skin, held)
+end
+
 -- returns a mesh for a face (face.Find) with the skin and the flexes of what it lies on: each
 -- of its vertices is held by the place on the face it is above
 -- With a reference, the same face with another shape, the style is made for that one and its places are taken over
@@ -273,19 +512,6 @@ function eyebrows.BuildOn(found, style, reference)
 
 	local vertices_of_face = found.geometry.vertices
 
-	-- the same place on this face as on the reference
-	local function move(by)
-		local position, normal = {0, 0, 0}, {0, 0, 0}
-
-		for _, entry in ipairs(by) do
-			local v = vertices_of_face[entry[1]]
-			position = add(position, {v.position[0], v.position[1], v.position[2]}, entry[2])
-			normal = add(normal, {v.normal[0], v.normal[1], v.normal[2]}, entry[2])
-		end
-
-		return position, normalize(normal)
-	end
-
 	for k, eye in ipairs(found.eyes) do
 		local surface = get_surface((reference or found).geometry, reference and reference.eyes[k] or eye)
 		local shape = style.shape[eye.index]
@@ -299,7 +525,25 @@ function eyebrows.BuildOn(found, style, reference)
 			across = mix(across, 0.5 + 4 * (across - 0.5) ^ 3, 0.4) + random(-0.08, 0.08)
 			-- the inner end has no edge: fewer hairs, that are shorter and less in order
 			local loose = style.loose and max(1 - along / 0.25, 0) or 0
-			local x = mix(first, last, along) + (style.loose and random(-1, 1) * 1.5 * loose or 0)
+			local is_single = false
+
+			if style.loose then
+				-- the edges are not a line: some are beside them, and those next to them have fewer hairs
+				if random(0, 1) < 0.2 then
+					across = random(0, 1) < 0.5 and random(-0.32, 0.05) or random(0.92, 1.28)
+					is_single = true
+				else
+					is_single = random(0.2, 0.5) < math.abs(across - 0.5)
+				end
+			end
+
+			local x = mix(first, last, along) + (
+					style.loose and
+					(
+						random(-1, 1) + random(-1, 1)
+					) * 2.4 * loose or
+					0
+				)
 			local low, high = sample(shape, x)
 			-- hair that goes up starts lower
 			local y = mix(low, high, 0.04 + 0.78 * across)
@@ -311,16 +555,30 @@ function eyebrows.BuildOn(found, style, reference)
 				angle + (
 						0.5 - across
 					) * 2 * style.gather + random(-1, 1) * style.wild * (
-						1 + 1.2 * loose
+						1 + 1.4 * loose
 					)
 			)
 			local thin = min(1, (high - low) / 4)
-			local length = style.length * mix(0.55, 1, thin) * random(0.7, 1.1) * (1 - 0.35 * loose)
+			local length = style.length * mix(0.55, 1, thin) * random(0.7, 1.1) * (
+					1 - 0.35 * loose
+				) * (
+					style.loose and
+					is_single and
+					0.8 or
+					1
+				)
 			local width = style.width * mix(0.6, 1, thin) * random(0.8, 1.15)
 			local bend = rad(random(-10, 22))
 			local lift = style.lift * random(0.35, 1)
 			local roll = random(-0.18, 0.18)
 			local cell = floor(random(0, CELLS - 0.001))
+
+			if is_single then
+				cell = CELLS - 1 - cell % SINGLES
+			elseif style.loose then
+				cell = cell % (CELLS - SINGLES)
+			end
+
 			local vertices = {}
 			local px, py = x, y
 
@@ -342,7 +600,7 @@ function eyebrows.BuildOn(found, style, reference)
 						break
 					end
 
-					if reference then position, normal = move(by) end
+					if reference then position, normal = move(vertices_of_face, by) end
 
 					local height = 0.12 + lift * sin(v * 2.1) + roll * s * width * v
 					local p = add(position, normal, max(height, 0.08) / 1000)
@@ -363,7 +621,12 @@ function eyebrows.BuildOn(found, style, reference)
 				if not vertices then break end
 			end
 
-			if vertices and (i * GOLDEN * 7) % 1 >= loose * 0.45 then
+			-- as dense where it is narrow
+			local share = 1 - loose * 0.55
+
+			if style.loose then share = share * mix(0.3, 1, min((high - low) / 6.5, 1)) end
+
+			if vertices and (i * GOLDEN * 7) % 1 >= 1 - share then
 				local n = held[#held].normal
 
 				for j = 0, ROWS - 1 do

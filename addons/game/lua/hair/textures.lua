@@ -167,6 +167,8 @@ textures.AddKind(
 		defaults = {
 			color = {0.16, 0.12, 0.1},
 			hairs = 9,
+			-- how many of the eight, the last ones, have only two
+			singles = 0,
 			grey = 0,
 			thickness = 1,
 			uneven = 0,
@@ -178,19 +180,20 @@ Surface surface_at(float2 uv) {
 	float x = frac(uv.x * 8.0);
 	float y = uv.y;
 	int cell = int(floor(uv.x * 8.0)) * 64;
+	float count = cell >= (8 - int(SINGLES)) * 64 ? min(HAIRS, 2.0) : HAIRS;
 	float tip = 0.5 + (rand(cell, 0) - 0.5) * 0.4;
 	float alpha = 0.0;
 	float height = 0.0;
 	float tone = 0.0;
 
-	for (int i = 0; i < int(HAIRS); i++) {
+	for (int i = 0; i < int(count); i++) {
 		int id = cell + i + 1;
 		float reach = 0.45 + 0.53 * rand(id, 1);
 
 		if (y > reach) continue;
 
 		float t = y / reach;
-		float root = 0.12 + 0.76 * (float(i) + rand(id, 0)) / HAIRS;
+		float root = 0.12 + 0.76 * (float(i) + rand(id, 0)) / count;
 		float end = clamp(lerp(root, tip, 0.25 + 0.55 * rand(id, 2)) + (rand(id, 3) - 0.5) * 0.3, 0.06, 0.94);
 		float bow = (rand(id, 4) - 0.5) * 0.12;
 		float center = lerp(root, end, pow(t, 1.0 + rand(id, 5))) + bow * sin(3.14159 * t);

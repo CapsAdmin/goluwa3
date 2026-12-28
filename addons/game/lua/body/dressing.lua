@@ -448,6 +448,15 @@ local function get_face_hair(head, shape, body, extra, reference, build)
 		if style and style ~= dressing.None then
 			local maker = FACE_HAIR_MAKERS[kind]
 			local material = maker.Styles[style].material
+
+			if kind == "eyebrows" and maker.Styles[style].paint then
+				parts[#parts + 1] = {
+					id = "eyebrow_paint",
+					mesh = maker.BuildPaintOn(found, style, reference),
+					material = hair_colors.GetMaterial(maker.Styles[style].paint, build),
+				}
+			end
+
 			parts[#parts + 1] = {
 				id = kind,
 				mesh = maker.BuildOn(found, style, reference),

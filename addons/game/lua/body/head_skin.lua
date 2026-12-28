@@ -280,7 +280,7 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 		float low = FEMALE ? get_low_woman(p.x) : get_low_man(p.x);
 		float high = FEMALE ? get_high_woman(p.x) : get_high_man(p.x);
 		float across = abs(p.y - (low + high) * 0.5) - (low - high) * 0.5;
-		return (1.0 - smoothstep(-6.0, 4.5, across)) * smoothstep(24.0, 58.0, p.x) * (1.0 - smoothstep(108.0, 127.0, p.x));
+		return (1.0 - smoothstep(-9.0, 8.0, across)) * smoothstep(20.0, 62.0, p.x) * (1.0 - smoothstep(100.0, 130.0, p.x));
 	}
 
 	// round and soft, 1 in its middle
@@ -374,7 +374,7 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 		socket += get_spot(place, float2(62.0, 425.0), float2(26.0, 10.0)) * 0.75;
 		socket += get_spot(place, float2(72.0, 388.0), float2(28.0, 9.0)) * 0.4;
 		float height = lerp(get_height(whole), get_height(int2(at + 0.5)), 0.5);
-		return float4(saturate(get_brow(place) * 0.62 * lerp(0.7, 1.3, noise)), socket / 2.0, flush / 1.5, height + 0.5);
+		return float4(saturate(get_brow(place) * 0.5 * lerp(0.7, 1.3, noise)), socket / 2.0, flush / 1.5, height + 0.5);
 		#else
 		float moustache = get_moustache_depth(place);
 		float whole_depth = get_whole_depth(place);
