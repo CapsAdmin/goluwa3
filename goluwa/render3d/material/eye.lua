@@ -336,6 +336,7 @@ static const float EYE_TEAR_LOWER = 0.036;
 static const float EYE_TEAR_END = 0.02;
 static const float EYE_TEAR_UPPER = 0.02;
 // how much light it reflects: a bit more than water does, as it is thinner than what is seen of it
+static const float3 EYE_FLESH = float3(0.46, 0.25, 0.225);
 static const float EYE_TEAR_F0 = 0.07;
 
 float eye_lid_sample(int first, int i) {
@@ -374,7 +375,7 @@ float2 eye_tears(int which, float3 p, float pixel, out float3 away, out float fl
 	float along = saturate((h.x - range.x) / (range.y - range.x));
 	// the flesh in the inner corner goes on a little over the eyeball
 	float from_corner = range.w > 0.0 ? range.y - h.x : h.x - range.x;
-	flesh = 1.0 - smoothstep(0.08, 0.26, from_corner);
+	flesh = 1.0 - smoothstep(0.04, 0.42, from_corner);
 	float per_step = float(EYE_TEAR_SAMPLES - 1) / (range.y - range.x);
 	float2 low = eye_lid(first + 4, along);
 	float2 high = eye_lid(first + 4 + EYE_TEAR_SAMPLES / 4, along);
@@ -490,7 +491,7 @@ void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 	float3 tear_away;
 	float flesh, lid_shade;
 	float2 tears = eye_tears(which, from, max(length(ddx(place)), length(ddy(place))), tear_away, flesh, lid_shade);
-	r.albedo = lerp(r.albedo, float3(0.42, 0.2, 0.18), flesh * 0.7 * (1.0 - inside));
+	r.albedo = lerp(r.albedo, EYE_FLESH, flesh * 0.9 * (1.0 - inside));
 
 	// where the lids are known there is no need to guess
 	if (sp_param(1 + which * EYE_TEAR_ROWS).z > 0.0) r.occlusion = lid_shade;

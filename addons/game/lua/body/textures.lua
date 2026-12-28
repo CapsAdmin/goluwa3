@@ -260,18 +260,19 @@ textures.AddKind(
 		width = 64,
 		height = 64,
 		defaults = {
-			color = {0.67, 0.39, 0.37},
-			color_pale = {0.7, 0.53, 0.5},
+			color = {0.4, 0.17, 0.15},
+			color_pale = {0.33, 0.185, 0.17},
 			roughness = 0.35,
 			bump = 0.0,
 		},
 		glsl = [[
 Surface surface_at(float2 uv) {
 	float grain = fbm(uv * float2(3.0, 7.0), int2(64), 3);
-	float3 color = lerp(COLOR, COLOR_PALE, smoothstep(0.35, 1.0, uv.x + grain * 0.15));
-	// a soft seam at its end
-	color *= lerp(float3(1.0), float3(0.8, 0.68, 0.67), smoothstep(0.8, 1.0, uv.x));
-	return surface(color * (1.0 + 0.15 * grain), 1.0, 0.5, ROUGHNESS, 0.0);
+	// it has no end that is seen: the eyeball goes on in the same color (EYE_FLESH of render3d/material/eye.lua)
+	float3 color = lerp(COLOR, COLOR_PALE, smoothstep(0.0, 0.8, uv.x + grain * 0.15));
+	// below the upper lid it is dark
+	color *= lerp(1.0, 0.55, smoothstep(0.6, 1.0, uv.y));
+	return surface(color * (1.0 + 0.15 * grain), 0.4, 0.5, ROUGHNESS, 0.0);
 }
 ]],
 	}

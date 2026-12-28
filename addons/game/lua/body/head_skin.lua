@@ -729,6 +729,8 @@ function head_skin.UpdateHead(material, data)
 	material:SetNormalMapMultiplier(data.wrinkles > 0 and data.wrinkles or 1)
 	-- the skin of the old folds deeper, see components/face_skin.lua
 	material.skin_wrinkles = 1 + data.wrinkles * 0.6
+	-- on some more is seen in the inner corners of the eyes
+	material.skin_corner_flesh = data.corner
 end
 
 function head_skin.UpdateBody(material, data)
@@ -792,6 +794,9 @@ function head_skin.GetHeadMaterial(build)
 
 	data.wrinkles = math.max(face_shapes.Get(build, "age") + face_shapes.Get(build, "skin_wrinkles"), 0)
 	data.dark = math.max(data.tone, 0)
+	data.corner = math.round(
+			math.clamp(0.4 + face_shapes.GetVariation(build, "corner of the eye") * 0.6, 0, 1) * 10
+		) / 10
 	-- they get deeper with the years
 	data.sockets = math.max(0.55 + data.sockets + face_shapes.Get(build, "age") * 0.4, 0)
 

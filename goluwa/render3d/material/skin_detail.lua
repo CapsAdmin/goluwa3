@@ -44,6 +44,7 @@ function skin_detail.GetGLSL()
 			// and the eyeball are, how far down the corner is and the lids at the eyeball. Nothing if they are 0
 			float4 corner;
 			float2 corner_lids;
+			float corner_flesh; // how much of the wet skin is seen there, from 0 to 1
 			float4 fold[2]; // how far down that is, at places evenly apart
 			// where the lips meet, on the texture: the middle of the face, how far off that the corners of the mouth are, and how far down the
 			// upper and the lower lip meet in the middle. Nothing if they are 0
@@ -78,6 +79,7 @@ function skin_detail.GetGLSL()
 			f.lid = p.v[7];
 			f.corner = p.v[8];
 			f.corner_lids = p.v[9].xy;
+			f.corner_flesh = p.v[9].z;
 			f.fold[0] = p.v[10];
 			f.fold[1] = p.v[11];
 			f.lips = p.v[12];
@@ -321,12 +323,21 @@ function skin_detail.GetGLSL()
 			return float3(t, (uv.x - upper) / max(lower - upper, 1e-6), min(within, t * 0.5));
 		}
 
-		// how high it stands: a lump between furrows along the lids, deepest in the corner. In millimeters
+		// where the red flesh begins, on the way from the corner to the eyeball. Before that it is the skin between the lids
+		float skin_corner_start(SkinFace f) {
+			return lerp(0.55, 0.05, f.corner_flesh);
+		}
+
+		// how high it stands: a lump that begins there with small bumps on it, which break the light of lamps up, and a hollow before it. In millimeters
 		float skin_corner_height(SkinFace f, float2 uv) {
 			float3 place = skin_corner(f, uv);
-			float dome = saturate(4.0 * place.y * (1.0 - place.y)) * sqrt(saturate(place.x));
-			float furrow = dome / 0.35;
-			return 0.35 * dome - 0.25 * exp(-furrow * furrow);
+			float start = skin_corner_start(f);
+			float2 lump = float2((place.x - start - 0.45) / 0.45, (place.y - 0.6) / 0.35);
+			float round_ = exp(-dot(lump, lump));
+			float2 at = float2(place.x * 9.0, place.y * 7.0) + f.seed * 3.1;
+			float bumps = sin(at.x + 1.7 * sin(at.y * 0.8)) * sin(at.y + 1.3 * sin(at.x * 0.7 + 2.0));
+			float hollow = saturate(4.0 * place.y * (1.0 - place.y)) * (1.0 - smoothstep(start - 0.1, start + 0.25, place.x)) * smoothstep(-0.1, 0.2, place.x);
+			return round_ * (0.28 + 0.035 * bumps) - 0.12 * hollow;
 		}
 
 		// how much light is kept out where the lips meet: a line as long as they are closed. Below it they go into the mouth, which stays dark
@@ -577,17 +588,20 @@ function skin_detail.GetGLSL()
 					float there = smoothstep(-0.05, 0.05, place.z);
 					float around = smoothstep(-0.25, 0.0, place.z);
 					s.N = normalize(s.N - (tangent * rise.x + bitangent * rise.y) * around);
-					// thin wet skin, a little redder than what is around it
-					float3 thin = s.albedo * float3(1.08, 0.94, 0.92);
-					// little light comes into the corner and below the upper lid
-					float deep = 1.0 - smoothstep(0.0, 0.4, place.x);
-					float below_lid = (1.0 - smoothstep(0.0, 0.3, place.y)) * smoothstep(0.0, 0.3, place.x);
-					float dark = saturate(0.6 * deep + 0.75 * below_lid);
-					open *= 1.0 - 0.8 * dark * there;
-					s.albedo = lerp(s.albedo, thin, there);
-					float wet = lerp(0.22, 0.4, deep);
-					s.roughness_alpha = lerp(s.roughness_alpha, wet * wet, there);
-					s.specular = lerp(s.specular, 1.0, there);
+					// skin that little light gets to in the corner itself, and wet flesh from there on
+					float start = skin_corner_start(f);
+					float flesh = there * smoothstep(start - 0.12, start + 0.25, place.x);
+					// the upper lid shades what is right below it
+					float below_lid = there * (1.0 - smoothstep(0.0, 0.4, place.y));
+					float deep = (there - flesh) * smoothstep(-0.05, 0.25, place.x);
+					open *= 1.0 - max(0.55 * deep, 0.6 * below_lid);
+					s.albedo *= lerp(float3(1.0), float3(0.72, 0.5, 0.44), max(deep, below_lid * 0.7));
+					// it has a color of its own, which the skin of dark people only darkens a little
+					float bright = dot(s.albedo, float3(0.3, 0.5, 0.2));
+					s.albedo = lerp(s.albedo, float3(0.42, 0.165, 0.145) * lerp(0.55, 1.0, saturate(bright * 2.5)), flesh * 0.8);
+					s.roughness_alpha = lerp(s.roughness_alpha, 0.035, flesh);
+					s.specular = lerp(s.specular * (1.0 - 0.8 * deep), 1.0, flesh) * (1.0 - 0.7 * below_lid);
+					s.secondary_specular *= 1.0 - 0.9 * max(max(deep, flesh), below_lid);
 				}
 			}
 

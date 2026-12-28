@@ -7,8 +7,8 @@ local sin, min, max, pi = math.sin, math.min, math.max, math.pi
 local eye_edge = {}
 eye_edge.Material = "eye_edge"
 -- in shares of the width of the eye, and how far it stands out from the eyeball in shares of that
-local WIDTH = 0.07
-local SWELL = 0.012
+local WIDTH = 0.045
+local SWELL = 0.006
 -- how far it goes on below the skin of the head and the lids, in shares of the width of the eye, and how far off the eyeball all of it is
 local BELOW = 0.05
 local LIFT = 0.012
@@ -78,10 +78,14 @@ function eye_edge.BuildOn(found, balls)
 				p = add(p, rise, (last - first) * BELOW * (t * 2 - 1))
 				local out = add(p, center, -1)
 				-- close to the eyeball, so that it comes out from below the edge of the head, and goes into it at its end
-				local distance = ball * (1 + LIFT * min(0.3 + s * 2.5, 1) + SWELL * sin(s * pi) * across)
-
-				if i == COLUMNS then distance = ball * 0.985 end
-
+				-- slowly, so that no edge is seen there
+				local distance = ball * (
+						1 + (
+							LIFT * min(0.3 + s * 2.5, 1) + SWELL * sin(s * pi) * across
+						) * (
+							1 - s * s
+						) - 0.012 * s ^ 4
+					)
 				local point = {position = add(center, normalize(out), distance), uv = {s, t}, by = {}}
 				rows[i][j] = point
 
