@@ -326,6 +326,8 @@ local function eligible(polygon3d)
 	if
 		not packed or
 		polygon3d.Dynamic or
+		-- its vertices are those of its bone weights. It is drawn as it is bound until an animator has it
+		polygon3d.Skin or
 		packed.index_count < min_triangles:Get() * 3 or
 		packed.vertex_count == 0
 	then

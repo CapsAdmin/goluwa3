@@ -102,7 +102,8 @@ function Cloth:FindBones()
 	local animator = self.Owner.animator
 	local rig = animator and animator:GetRig()
 
-	if not rig then return false end
+	-- a visual that got another model has the bones of the one before it until its animator updates
+	if not rig or rig.skeleton ~= self.Owner.visual.Skeleton then return false end
 
 	if not self.followers or self.followers.rig ~= rig then
 		self.followers = Followers.New(self.instance.description, rig)
