@@ -159,8 +159,12 @@ function skin_detail.GetGLSL()
 			return dot(heights, float4(u * u * u, 3.0 * x * x * x - 6.0 * x * x + 4.0, 3.0 * u * u * u - 6.0 * u * u + 4.0, x * x * x)) / 6.0;
 		}
 
-		// how high the skin is with the creases of the expression, in millimeters
+		// how high the skin is with the creases of the expression, in millimeters. Most lie where those of old skin do on the heads of
+		// makehuman (head_wrinkles.dds), as those come from the same folding, so that the two deepen each other
 		float skin_wrinkle_height(SkinFace f, float3 q, float3 wander) {
+			// the back of the head is as high and as far to the side as the face
+			if (q.z < -0.7) return 0.0;
+
 			float side = smoothstep(-0.12, 0.12, q.y);
 			float a = abs(q.y);
 			float h = q.x;
@@ -171,7 +175,7 @@ function skin_detail.GetGLSL()
 			float raise = lerp(SKIN_PULL(f.raise_inner), SKIN_PULL(f.raise_outer), smoothstep(0.15, 0.6, a));
 			float above = h - f.brow;
 
-			if (raise > 0.0 && above > 0.0 && q.z > -0.7) {
+			if (raise > 0.0 && above > 0.0) {
 				float x = (above - 0.05 * cos(a * 4.0) + wander.x * 0.05) / 0.165;
 				float shape = skin_band(above, 0.1, 0.72, 0.09) * (1.0 - smoothstep(0.55, 1.0, a + wander.y * 0.12));
 				shape *= saturate(0.75 + 0.5 * sin(floor(x + 0.5) * 2.4 + f.seed + wander.z * 1.5));
@@ -183,8 +187,8 @@ function skin_detail.GetGLSL()
 			float sneer = SKIN_PULL(f.sneer);
 
 			if (max(frown, sneer) > 0.0) {
-				float line = 0.095 + max(above + 0.1, 0.0) * 0.16 + wander.x * 0.015;
-				height += skin_crease(a - line, 0.03) * skin_band(above, -0.1, 0.15, 0.12) * frown * (1.05 + 0.35 * wander.z);
+				float line = 0.145 + max(-above, 0.0) * 0.4 + wander.x * 0.015;
+				height += skin_crease(a - line, 0.03) * skin_band(above, -0.08, 0.15, 0.1) * frown * (1.05 + 0.35 * wander.z);
 				height += skin_crease(a - line - 0.11, 0.025) * skin_band(above, 0.02, 0.12, 0.1) * frown * 0.35;
 				float root = (h - f.brow * 0.35 + wander.x * 0.02 - a * 0.15) / 0.085;
 				height += (skin_fold(root) - 0.6) * skin_band(h, f.brow * 0.35 - 0.14, f.brow * 0.35 + 0.08, 0.05) * (1.0 - smoothstep(0.08, 0.17, a)) * max(frown * 0.4, sneer) * 0.35;
@@ -193,41 +197,48 @@ function skin_detail.GetGLSL()
 				height += (skin_fold(bridge) - 0.6) * skin_band(h, f.nose * 0.6, f.nose * 0.12, 0.07) * skin_band(a, 0.09, 0.24, 0.05) * sneer * 0.3;
 			}
 
-			// crow's feet, fanned out from the outer corner of the eye, and the lines below it
+			// crow's feet, fanned out from the outer corner of the eye and bent down, and the lines below it
 			float squint = SKIN_PULL(f.squint);
 
 			if (squint > 0.0) {
 				float2 corner = float2(max(a - 0.68, 0.0) + max(0.08 - q.z, 0.0), h + 0.03);
 				float out_from = length(corner);
-				float angle = atan2(corner.y, max(corner.x, 1e-3));
+				float angle = atan2(corner.y + corner.x * corner.x * 0.5, max(corner.x, 1e-3));
 				float feet = angle / 0.33 + wander.x * 0.35 + 0.5;
-				float fan = skin_band(out_from, 0.2, 0.44 + wander.y * 0.08, 0.07) * (1.0 - smoothstep(0.65, 1.05, abs(angle + 0.1))) * step(0.68, a);
+				float fan = skin_band(out_from, 0.25, 0.54 + wander.y * 0.08, 0.08) * (1.0 - smoothstep(0.65, 1.05, abs(angle + 0.1))) * step(0.68, a);
 				height += (skin_fold(feet) - 0.6) * fan * squint * 0.6;
 				float below = length(float2((a - 0.5) * 0.85, h - 0.03));
 				float bags = (below + wander.x * 0.012) / 0.075;
-				height += (skin_fold(bags) - 0.6) * skin_band(below, 0.29, 0.42, 0.04) * smoothstep(0.1, 0.22, -h) * skin_band(a, 0.3, 0.72, 0.08) * squint * 0.22;
+				height += (skin_fold(bags) - 0.6) * skin_band(below, 0.29, 0.42, 0.04) * smoothstep(0.1, 0.22, -h) * skin_band(a, 0.3, 0.72, 0.08) * squint * 0.15;
+				// from the inner corner of the eye down over the cheek, which is pushed up against it
+				float over = a - 0.27;
+				float trough = h - f.lid.z + 0.125 + over * (1.2 - 1.8 * over) + wander.x * 0.015;
+				height += skin_crease(trough * 0.75, 0.035) * skin_band(a, 0.25, 0.54, 0.06) * squint * 0.6;
 			}
 
-			// from the wing of the nose past the corner of the mouth, with the cheek pushed over it, and one more beside it
+			// from above the wing of the nose close past the corner of the mouth to below it, with the cheek pushed over it, and one more
+			// beside it. It is a sharp line next to the nose and gets wider and shallower on its way, deeper on some than on others
 			float smile = SKIN_PULL(f.smile);
 			float cheek = max(smile, sneer * 0.7);
 
 			if (cheek > 0.0) {
-				float top = f.nose + 0.04;
-				float way = saturate((top - h) / (top - f.mouth));
-				float line = lerp(0.27, 0.53, way) + 0.05 * sin(way * PI) + wander.x * 0.02;
+				float top = f.nose + 0.15;
+				float down = max(top - h, 0.0);
+				float way = saturate(down / (top - f.mouth + 0.3));
+				float line = 0.235 + 0.34 * (1.0 - exp(-down * 2.1)) + wander.x * 0.02;
 				float x = a - line;
-				float along = skin_band(h, f.mouth + 0.02, top - 0.02, 0.12);
-				height += (skin_crease(x, 0.035) + 0.5 * (smoothstep(-0.01, 0.05, x) * (1.0 - smoothstep(0.05, 0.3, x)))) * along * cheek * (1.25 + 0.3 * wander.z);
-				height += skin_crease(x - 0.15 - wander.y * 0.02, 0.03) * skin_band(h, f.mouth - 0.06, f.mouth + 0.2, 0.08) * smile * 0.45;
+				float along = smoothstep(0.0, 0.12, way) * (1.0 - smoothstep(0.6, 1.0, way));
+				float person = 0.95 + 0.3 * sin(f.seed * 1.7) + 0.2 * wander.z;
+				height += (skin_crease(x, lerp(0.042, 0.08, way)) * lerp(0.9, 0.75, way) + 0.6 * (smoothstep(-0.02, 0.07, x) * (1.0 - smoothstep(0.07, 0.34, x)))) * along * cheek * person;
+				height += skin_crease(x - 0.15 - wander.y * 0.02, 0.04) * skin_band(h, f.mouth - 0.06, f.mouth + 0.2, 0.08) * smile * person * 0.25;
 			}
 
-			// down from the corners of the mouth
+			// down and out from the corners of the mouth
 			float sad = SKIN_PULL(f.sad);
 
 			if (sad > 0.0) {
 				float down = f.mouth - h;
-				height += skin_crease(a - 0.44 - down * 0.15 + wander.x * 0.02, 0.035) * skin_band(down, 0.05, 0.24, 0.07) * sad * 0.6;
+				height += skin_crease((a - 0.47 - max(down - 0.2, 0.0) * 0.6 + wander.x * 0.02) * 0.9, 0.04) * skin_band(down, 0.12, 0.33, 0.07) * sad * 0.6;
 			}
 
 			// upright lines around pursed lips

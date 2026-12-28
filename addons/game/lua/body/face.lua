@@ -67,9 +67,11 @@ AU26 = jaw_drop jaw_drop * jaw_clencher jaw_drop + /
 AU27$ = @mouth_drop @mouth_drop * 0.5 %open$ * @mouth_drop + / %free * %AU26 *
 AU27 = %AU27R %AU27L + 0.5 *
 AU16 = lower_lip lower_lip 0.5 * * %free * %openR %openL + 0.5 * / 1 %AU27 - *
+parted = %AU12AU25R %AU12AU25L + %AU25R + %AU25L + %AU22R + %AU22L + %AU10R 0.5 * + %AU10L 0.5 * + 0.5 * %AU16 + %AU27 + 1 min
 ]]
 -- how much there is of each shape of makehuman, in the same way. One without a side that is made for one, with R or L after it, is
--- only half of it. How much of it is as far as a source model goes was measured on breen
+-- only half of it. How much of it is as far as a source model goes was measured on breen. restOpen is none of makehuman but takes back
+-- REST_CLOSED, which would hold the middle of the lips together when they part
 local SHAPES = [[
 browInnerUp$ = %AU1$
 browOuterUp& = %AU2$ 0.9 *
@@ -79,9 +81,10 @@ eyeSquint& = %AU6$ %AU7$ max
 eyeWide& = %AU5$
 eyeBlink& = %closed$
 noseSneer& = %AU9
-mouthUpperUp& = %AU10$ %AU9 0.4 * + %AU12AU25$ 0.8 * + %AU25$ 0.15 * + %AU22$ 0.25 * +
-mouthLowerDown& = %AU25$ %AU16 + %AU12AU25$ 0.9 * + %AU22$ +
-mouthSmile& = %AU12$ 0.75 * %AU12AU25$ 0.8 * +
+restOpen = %parted
+mouthUpperUp& = %AU10$ %AU9 0.4 * + %AU12AU25$ 0.45 * + %AU25$ 0.15 * + %AU22$ 0.25 * +
+mouthLowerDown& = %AU25$ %AU16 + %AU12AU25$ 1.2 * + %AU22$ +
+mouthSmile& = %AU12$ 0.75 * %AU12AU25$ 1.1 * +
 mouthFrown& = %AU15$ 0.9 *
 mouthStretch& = %AU20$
 mouthPress& = %AU24 0.6 *
@@ -89,7 +92,7 @@ mouthDimple& = @dimpler
 mouthPucker$ = %AU18$
 mouthFunnel$ = %AU22$ 0.8 *
 mouthShrugLower$ = %AU17$ %AU31 0.5 * +
-mouthShrugUpper$ = %AU17$ 0.5 *
+mouthShrugUpper$ = %AU17$ 0.5 * %AU12AU25$ 0.6 * + %AU10$ 0.35 * +
 mouthRollLower = bite %AU24 0.4 * max
 mouthRollUpper = %AU24 0.3 *
 jawOpen = %AU26 0.42 0.1 %AU27 * + *
@@ -701,7 +704,18 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 	end
 
 	for _, info in ipairs(EXPRESSIONS) do
-		local ways = get_ways(source, info.name, scale, positions, info.half)
+		local ways
+
+		if info.name == "restOpen" then
+			ways = get_ways(source, "mouthClose", scale, positions)
+
+			for i, way in pairs(ways) do
+				ways[i] = way * -REST_CLOSED
+			end
+		else
+			ways = get_ways(source, info.name, scale, positions, info.half)
+		end
+
 		local shape_name, side = info.name:match("^(.-)(%u%l+)$")
 		local middle
 
