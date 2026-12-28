@@ -569,7 +569,9 @@ return RenderPass.RegisterPass{
 				if (lighting_data.gi_screen_specular_tex >= 0) reflection_gi = gi_screen_specular_sample(in_uv, s.N, in_view_depth, s.perceptual_roughness).rgb / get_pre_exposure();
 				
 				float4 screen_gi = get_ambient_occlusion(in_uv);
-				float ambient_occlusion = screen_gi.a;
+				float open = 1.0 - s.occlusion;
+				// what the screen sees may be the same pit
+				float ambient_occlusion = min(screen_gi.a, open);
 				float3 reflection = get_reflection(s.N, s.perceptual_roughness, s.V, s.world_pos, sky_visibility, reflection_gi, SpecularOcclusion(s.NdotV, ambient_occlusion, s.perceptual_roughness));
 				float3 sky_light = get_sky_light_from(s.world_pos, lighting_data.env_position.xyz);
 				irradiance *= sky_light;
@@ -580,7 +582,9 @@ return RenderPass.RegisterPass{
 				float2 envBRDF = brdf_lut.rg;
 				float3 specular_albedo = (s.F0 * envBRDF.x + F90(s.F0) * envBRDF.y) * GGXEnergyCompensation(s.F0, envBRDF);
 				float3 kD_ambient = max(1.0 - specular_albedo, float3(0.0)) * (1.0 - s.metallic);
-				float3 ambient_diffuse = kD_ambient * grade_indirect_diffuse(lighting_data.gi_per_pixel != 0 ? irradiance : irradiance * ambient_occlusion + bounce) * EON_directional_albedo(s.albedo, s.diffuse_roughness, s.NdotV);
+				float3 ambient_diffuse = kD_ambient * grade_indirect_diffuse(lighting_data.gi_per_pixel != 0 ? irradiance : irradiance * screen_gi.a + bounce) * EON_directional_albedo(s.albedo, s.diffuse_roughness, s.NdotV);
+
+				if (s.occlusion > 0.0) ambient_diffuse *= occluded_ambient(lighting_data.gi_per_pixel != 0 ? open : saturate(open / max(screen_gi.a, 1e-3)), s.albedo);
 
 				float3 caustic_specular = float3(0.0);
 
@@ -603,6 +607,8 @@ return RenderPass.RegisterPass{
 
 				]] .. surface_features.GetIndirectGLSL() .. [[
 
+				// a coat lies over the pits of a surface
+				ambient_occlusion = screen_gi.a;
 				]] .. surface_features.GetIndirectLayerGLSL() .. [[
 
 				indirect_diffuse_light = ambient_diffuse;
@@ -692,9 +698,10 @@ return RenderPass.RegisterPass{
 					color = compose_color;
 				}
 
+				// what is occluded is smaller than the way light goes below the skin, which would blur it away: it keeps its own light
 				if (surface.subsurface > 0.0) {
 					float3 diffuse_albedo = max(surface.albedo, float3(]] .. string.format("%.3f", render3d.SUBSURFACE_MIN_ALBEDO) .. [[));
-					subsurface_diffuse_out = float4(min((direct_diffuse + indirect_diffuse_light) * get_pre_exposure() / diffuse_albedo, float3(65504.0)), surface.subsurface);
+					subsurface_diffuse_out = float4(min((direct_diffuse + indirect_diffuse_light) * get_pre_exposure() / diffuse_albedo, float3(65504.0)), surface.subsurface * (1.0 - surface.occlusion));
 				}
 
 				if (lighting_data.gi_debug != 0) {

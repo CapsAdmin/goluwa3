@@ -719,6 +719,9 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 				float diffuse_weight = 1.0;
 				]] .. surface_features.GetDirectLayerGLSL() .. [[
 
+				// below the coat, which lies over what is small enough to be in the occlusion of a surface
+				if (s.occlusion > 0.0) radiance *= occluded_direct(1.0 - s.occlusion, NoL);
+
 				diffuse += Fd * radiance * NoL * diffuse_weight;
 				specular += Fr * radiance * NoL;
 				]] .. surface_features.GetDirectGLSL() .. [[

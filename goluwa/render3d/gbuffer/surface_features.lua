@@ -3,6 +3,7 @@ local surface_features = {}
 surface_features.default_list = {
 	import("goluwa/render3d/material/features/core.lua"),
 	import("goluwa/render3d/material/features/specular.lua"),
+	import("goluwa/render3d/material/features/occlusion.lua"),
 	import("goluwa/render3d/material/features/diffuse_roughness.lua"),
 	import("goluwa/render3d/material/features/transmission.lua"),
 	import("goluwa/render3d/material/features/subsurface.lua"),

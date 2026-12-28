@@ -126,6 +126,7 @@ static const float EYE_FIBER_HEIGHT = 0.04;
 // the radius of the iris in an iris texture, short of the rim painted around some, and of the pupil within the iris
 // what is reflected is mostly the lids, the lashes and the face, which the reflection of the scene does not know of. The
 // sun is so bright that its highlight stays white
+// Above 0.5, below which the renderer only has blurred reflections
 static const float EYE_REFLECTION = 0.55;
 static const float EYE_TEXTURE_IRIS = 0.375;
 static const float EYE_TEXTURE_PUPIL = 0.36;
@@ -213,6 +214,8 @@ float3 eye_iris(float2 q, float2 deep, float surface, float pupil, float seed, f
 	return color;
 }
 
+static const float EYE_VEINS = 2.2;
+
 float eye_vein(float2 p, float seed, float width) {
 	float2 bend = float2(eye_noise(float3(p * 2.3, seed)), eye_noise(float3(p * 2.3, seed + 9.0))) - 0.5;
 	float n = eye_noise(float3(p * 2.0 + bend * 1.7, seed + 21.0));
@@ -226,15 +229,26 @@ float3 eye_sclera(float2 uv, float2 place, float theta, float limbus, float seed
 	color = lerp(color, middle * (color + 0.05) / (luminance(color) + 0.05) * 0.92, 0.45);
 	float far = smoothstep(limbus * 1.15, 1.25, theta);
 	float detail = saturate(1.0 - pixel * 10.0);
-	float veins = eye_vein(place * 2.4, seed, 0.035) * 0.6 + eye_vein(place * 5.5, seed + 4.0, 0.05) * 0.4;
-	veins *= detail * far * eye_noise(float3(place * 3.0, seed + 40.0)) * 1.5;
+	// the large ones come from behind the lids toward the iris, winding and thinner on the way, small ones branch between them
+	float2 way = place / max(length(place), 1e-4);
+	float2 bend = float2(eye_noise(float3(place * 6.0, seed + 60.0)), eye_noise(float3(place * 6.0, seed + 70.0))) - 0.5;
+	float reach = smoothstep(limbus * 1.02, 1.15, theta);
+	float large = abs(eye_noise(float3(way * 4.5 + bend * 0.9, theta * 1.6 + seed * 3.0)) - 0.5);
+	large = 1.0 - smoothstep(0.0, lerp(0.025, 0.085, reach), large);
+	float small = max(eye_vein(place * 2.4, seed, 0.03), eye_vein(place * 5.5, seed + 4.0, 0.045) * 0.7);
+	float some = smoothstep(0.25, 0.7, eye_noise(float3(place * 3.0, seed + 40.0)));
+	float veins = max(large * lerp(0.35, 1.0, some), small * some * 0.75) * lerp(0.2, 1.0, reach);
+	// from far away only their color is left
+	veins = lerp(0.12 * reach, veins, detail) * EYE_VEINS;
 	color = lerp(color, color * float3(1.0, 0.86, 0.8), far * 0.7);
-	return lerp(color, color * float3(0.95, 0.35, 0.28), saturate(veins));
+	return lerp(color, color * float3(0.8, 0.24, 0.2), min(veins, 0.9));
 }
 
 static const int EYE_TEAR_ROWS = ]] .. TEAR_ROWS .. [[;
 static const int EYE_TEAR_SAMPLES = ]] .. eye.TEAR_SAMPLES .. [[;
 // how wide the tears are along the lids: in the middle of the lower one, at its ends and along the upper one, in radii of the eyeball
+static const float EYE_SHADE_UPPER = 0.95;
+static const float EYE_SHADE_LOWER = 0.6;
 static const float EYE_TEAR_LOWER = 0.04;
 static const float EYE_TEAR_END = 0.018;
 static const float EYE_TEAR_UPPER = 0.02;
@@ -260,11 +274,12 @@ float2 eye_lid(int first, float along) {
 
 // the film of tears that stands where the lids touch the eyeball. p is the place on it. x is how much of it there is, y how far
 // across it that is from the lid, 0 to 1. away is the way from the lid, in the axes of the eye, flesh how much of that there is
-float2 eye_tears(int which, float3 p, float pixel, out float3 away, out float flesh) {
+float2 eye_tears(int which, float3 p, float pixel, out float3 away, out float flesh, out float shade) {
 	int first = 1 + which * EYE_TEAR_ROWS;
 	float4 range = sp_param(first);
 	away = float3(0.0, 1.0, 0.0);
 	flesh = 0.0;
+	shade = 0.0;
 
 	if (range.z <= 0.0) return float2(0.0, 1.0);
 
@@ -287,6 +302,11 @@ float2 eye_tears(int which, float3 p, float pixel, out float3 away, out float fl
 	float width_low = lerp(EYE_TEAR_END, EYE_TEAR_LOWER, middle * middle);
 	float from_low = (h.y - low.x) / sqrt(1.0 + low.y * low.y) / width_low;
 	float from_high = (high.x - h.y) / sqrt(1.0 + high.y * high.y) / EYE_TEAR_UPPER;
+	// the lids and the lashes keep light from what is near them, the upper ones much more. Closer than shadows of the scene reach
+	// It starts a bit off them, as they are thick and hang before the place where they touch the eyeball
+	float below = max(from_high, 0.0) * EYE_TEAR_UPPER;
+	float above = max(from_low, 0.0) * width_low;
+	shade = 1.0 - (1.0 - EYE_SHADE_UPPER * exp(-max(below - 0.09, 0.0) / 0.3)) * (1.0 - EYE_SHADE_LOWER * exp(-max(above - 0.03, 0.0) / 0.16));
 	bool lower = from_low < from_high;
 	float across = lower ? from_low : from_high;
 	float width = lower ? width_low : EYE_TEAR_UPPER;
@@ -339,7 +359,7 @@ void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 	// the lids leave an opening about this wide and high, and shade what is near them, most below the upper one
 	float2 opening = place / float2(1.02, (place.y > 0.0 ? 0.44 : 0.62) * sp_param(0).w);
 	float shade = smoothstep(0.45, 1.1, length(opening));
-	r.albedo *= lerp(float3(1.0), float3(0.3, 0.2, 0.18), shade * lerp(1.0, 0.75, inside));
+	r.occlusion = shade * lerp(0.75, 0.55, inside);
 
 	// the iris is a shallow bowl, so light from one side falls on the other. The white is soft inside, which its light
 	// shows by reaching around it
@@ -366,9 +386,13 @@ void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 	// water between the eyeball and the lids. Its surface bends from that of the one to that of the other, so that somewhere in it
 	// what is bright is seen. The coat has the normal of the mesh, so it is the surface below that reflects
 	float3 tear_away;
-	float flesh;
-	float2 tears = eye_tears(which, from, max(length(ddx(place)), length(ddy(place))), tear_away, flesh);
+	float flesh, lid_shade;
+	float2 tears = eye_tears(which, from, max(length(ddx(place)), length(ddy(place))), tear_away, flesh, lid_shade);
 	r.albedo = lerp(r.albedo, float3(0.42, 0.2, 0.18), flesh * 0.7 * (1.0 - inside));
+
+	// where the lids are known there is no need to guess
+	if (sp_param(1 + which * EYE_TEAR_ROWS).z > 0.0) r.occlusion = lid_shade;
+
 
 	if (tears.x > 0.0) {
 		float3 out_of = normalize(from);

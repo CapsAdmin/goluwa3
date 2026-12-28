@@ -243,8 +243,8 @@ function skin_detail.GetGLSL()
 				float t = (a - f.lid.x) / (f.lid.y - f.lid.x);
 				float arc = sqrt(saturate(4.0 * t * (1.0 - t)));
 				// closest to the lid at the inner corner, and goes on past the outer one
-				float outer = lerp(f.lid.z, f.lid.w, arc) + 0.07;
-				float inner = skin_lid_edge(f, t) + lerp(0.018, 0.072, smoothstep(0.0, 0.62, t));
+				float outer = lerp(f.lid.z, f.lid.w, arc) + 0.083;
+				float inner = skin_lid_edge(f, t) + lerp(0.021, 0.086, smoothstep(0.0, 0.62, t));
 				float line = lerp(inner, outer, smoothstep(0.42, 0.72, t)) + wander.x * 0.004;
 				float along = smoothstep(0.02, 0.3, t) * (1.0 - smoothstep(0.92, 1.1, t));
 				height += skin_crease(h - line, h > line ? 0.012 : 0.009) * along * folded;
@@ -344,8 +344,9 @@ function skin_detail.GetGLSL()
 			float3 tangent = tbn[0];
 			float3 bitangent = cross(tbn[2], tangent) * sign(here.w);
 			s.N = normalize(s.N - tangent * bump.x - bitangent * bump.y);
-			// little light gets into a crease, and what does comes out red
-			s.albedo *= lerp(float3(1.0), float3(0.62, 0.42, 0.37), valley);
+			// thin skin with blood below it, and little light gets into it
+			s.albedo *= lerp(float3(1.0), float3(0.88, 0.68, 0.64), valley);
+			float open = 1.0 - 0.85 * valley;
 			s.albedo *= 1.0 - dents * 0.1;
 			// blood lies unevenly below it
 			s.albedo *= 1.0 + float3(0.07, 0.15, 0.14) * tone * detail;
@@ -353,9 +354,14 @@ function skin_detail.GetGLSL()
 			roughness += (lerp(0.05, -0.2, oil) + patches.w * 0.05 * (1.0 - smoothstep(3.0, 9.0, pixel))) * f.shine + dents * 0.1 + valley * 0.15;
 			roughness = clamp(roughness, 0.25, 1.0);
 			s.roughness_alpha = roughness * roughness;
-			s.specular *= 1.0 - max(valley * 0.8, dents * 0.35);
+			s.specular *= 1.0 - dents * 0.35;
 
 			if (f.corner.z > 0.0) {
+				// the pit between the eye and the nose, which the brow, the nose and the lids keep light from. It is too small and shallow
+				// for the shadows and the occlusion of the scene
+				float2 pit = float2(a - f.lid.x - 0.035, q.x - f.lid.z + 0.01) / float2(0.09, 0.115);
+				float shaded = exp(-dot(pit, pit)) * smoothstep(-0.6, -0.3, q.z);
+				open *= 1.0 - 0.82 * shaded;
 				float3 place = skin_corner(f, uv);
 
 				if (place.x > -0.3 && place.x < 1.6 && place.z > -0.4) {
@@ -373,13 +379,15 @@ function skin_detail.GetGLSL()
 					float deep = 1.0 - smoothstep(0.0, 0.4, place.x);
 					float below_lid = (1.0 - smoothstep(0.0, 0.3, place.y)) * smoothstep(0.0, 0.3, place.x);
 					float dark = saturate(0.6 * deep + 0.75 * below_lid);
-					thin *= lerp(float3(1.0), float3(0.36, 0.24, 0.21), dark);
+					open *= 1.0 - 0.8 * dark * there;
 					s.albedo = lerp(s.albedo, thin, there);
 					float wet = lerp(0.22, 0.4, deep);
 					s.roughness_alpha = lerp(s.roughness_alpha, wet * wet, there);
-					s.specular = lerp(s.specular, 1.0, there * (1.0 - dark));
+					s.specular = lerp(s.specular, 1.0, there);
 				}
 			}
+
+			s.occlusion = max(s.occlusion, 1.0 - open);
 		}
 		#endif
 	]]

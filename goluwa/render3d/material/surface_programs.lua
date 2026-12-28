@@ -9,7 +9,8 @@ surface_programs.by_key = surface_programs.by_key or {}
 -- its textures with TEXTURE(sp_texture(i)) and uv sets with sp_uv(uv, k).
 -- each program is drawn by its own lean gbuffer pipeline variant (the program slots in scene/draw.lua). A layered one
 -- keeps the surface features of its material (clearcoat, subsurface...) on top of what it writes, with another it is
--- not used when its material has any. What it writes to clearcoat and subsurface scales those of the material
+-- not used when its material has any. What it writes to clearcoat and subsurface scales those of the material, occlusion is
+-- added to that of the surface (features/occlusion.lua)
 function surface_programs.Register(key, source, name, layered)
 	local id = surface_programs.by_key[key]
 
@@ -60,7 +61,7 @@ struct SurfaceProgramResult {
 	float3 emissive;
 ]],
 		source and
-		"\tfloat clearcoat;\n\tfloat subsurface;\n" or
+		"\tfloat clearcoat;\n\tfloat subsurface;\n\tfloat occlusion;\n" or
 		"",
 		"};\n",
 	}
@@ -126,6 +127,7 @@ SurfaceProgramResult surface_program_eval(float2 uv) {
 	r.emissive = float3(0.0);
 	r.clearcoat = 1.0;
 	r.subsurface = 1.0;
+	r.occlusion = 0.0;
 	SP_MAIN(uv, r);
 	surface_program_cache = r;
 	surface_program_cache_uv = uv;
