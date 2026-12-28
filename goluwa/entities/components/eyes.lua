@@ -1,3 +1,4 @@
+local ffi = require("ffi")
 local objects = import("goluwa/objects/objects.lua")
 local event = import("goluwa/event.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
@@ -95,8 +96,12 @@ function Eyes:GetView()
 	local ux, uy, uz = rotate_by_skin(matrices, o, u[1], u[2], u[3])
 	local rx, ry, rz = fy * uz - fz * uy, fz * ux - fx * uz, fx * uy - fy * ux
 	local cos_pitch = math.cos(angles[2])
-	local along, side, up = math.cos(angles[1]) * cos_pitch, -math.sin(angles[1]) * cos_pitch, math.sin(angles[2])
-	local gx, gy, gz = fx * along + rx * side + ux * up, fy * along + ry * side + uy * up, fz * along + rz * side + uz * up
+	local along, side, up = math.cos(angles[1]) * cos_pitch,
+	-math.sin(angles[1]) * cos_pitch,
+	math.sin(angles[2])
+	local gx, gy, gz = fx * along + rx * side + ux * up,
+	fy * along + ry * side + uy * up,
+	fz * along + rz * side + uz * up
 	local m = self.Owner.transform:GetWorldMatrix()
 	local bone = rig.bone_indices[first.name] * 12
 	local x, y, z = m:TransformVectorUnpacked(bones[bone + 3], bones[bone + 7], bones[bone + 11])
@@ -193,7 +198,9 @@ function Eyes:GetAutoBlinkAmount(dt)
 		return math.sin(self.blink_time / BLINK_DURATION * math.pi)
 	end
 
-	if self.clock >= self.next_blink - self.Glare * GLARE_BLINK then self.blink_time = 0 end
+	if self.clock >= self.next_blink - self.Glare * GLARE_BLINK then
+		self.blink_time = 0
+	end
 
 	return 0
 end
@@ -435,7 +442,60 @@ function Eyes:Update(dt)
 		then
 			angles[1], angles[2] = yaw, pitch
 			rig:SetEyeAngles(index, yaw, pitch)
+			self.eyes_moved = true
 		end
+	end
+end
+
+-- the eyes get a material of their own, with where their lids are now
+function Eyes:UpdateTears()
+	local owner = self.Owner
+	local rig = owner.animator and owner.animator.rig
+	local visual = owner.visual
+
+	if
+		not RENDER_3D or
+		not rig or
+		not rig.skeleton.Eyes or
+		not rig.skeleton.Eyes[1].ball or
+		not visual or
+		not visual.Visible or
+		not visual:IsWithinCullDistance()
+	then
+		return
+	end
+
+	if rig ~= self.tear_rig then
+		self.tear_rig, self.tear_line, self.tear_floats, self.tear_version = rig
+	end
+
+	if not self.tear_floats then
+		for _, primitive in ipairs(visual.ModelPrimitives) do
+			local shared = primitive:IsValid() and primitive:GetMaterial()
+
+			if shared and shared.eye_config then
+				local material = self.eye_material
+
+				if not material then
+					local eye = import("goluwa/render3d/material/eye.lua")
+					material = import("goluwa/render3d/material/material.lua").New()
+					material:CopyFrom(shared)
+					material:SetName(shared:GetName())
+					eye.Apply(material, shared.eye_config)
+					self.eye_material = material
+				end
+
+				primitive:SetMaterial(material)
+				self.tear_line = self.tear_line or
+					import("goluwa/render3d/animation/tear_line.lua").Get(visual, rig.skeleton)
+				self.tear_floats = ffi.cast("float *", material.eye_params:Map())
+			end
+		end
+	end
+
+	if self.tear_line and (self.tear_version ~= rig.version or self.eyes_moved) then
+		self.tear_version, self.eyes_moved = rig.version, false
+		import("goluwa/render3d/animation/tear_line.lua").Write(self.tear_line, rig, self.angles, self.tear_floats)
 	end
 end
 
@@ -443,6 +503,7 @@ function Eyes:OnFirstCreated()
 	event.AddListener("Update", "eyes", function(dt)
 		for _, eyes in ipairs(Eyes.Instances) do
 			eyes:Update(dt)
+			eyes:UpdateTears()
 		end
 	end)
 end

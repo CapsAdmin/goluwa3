@@ -15,6 +15,8 @@ local head_skin = import("lua/body/head_skin.lua")
 local hair_colors = import("lua/hair/colors.lua")
 local hair_styles = import("lua/hair/styles.lua")
 local body_skeleton = import("lua/body/skeleton.lua")
+local eye = import("goluwa/render3d/material/eye.lua")
+local eye_edge = import("lua/body/eye_edge.lua")
 -- a build of a body with an outfit (lua/body/outfits). What takes long is only done once for an outfit, after that any build
 -- gets the same meshes with their vertices somewhere else
 local dressing = {}
@@ -26,6 +28,12 @@ local SINK = 0.01
 local SEWN_ROOM = 0.12
 local ORDER = {"suit", "skin", "head", "eyes", "teeth", "tongue"}
 local MATERIALS = {suit = "suit", skin = "skin", eyes = "eye", teeth = "teeth", tongue = "tongue"}
+-- what makes the hair on a face, each by its path as it stands, as that is how the cache of the models knows that they were changed (source_version.lua)
+local FACE_HAIR_MAKERS = {
+	eyelashes = import("lua/hair/eyelashes.lua"),
+	eyebrows = import("lua/hair/eyebrows.lua"),
+	beard = import("lua/hair/beard.lua"),
+}
 -- the hair on the face of a body with a head of its own. A beard is a setting of the build
 local FACE_HAIR = {
 	male = {eyelashes = "short", eyebrows = "man"},
@@ -240,6 +248,11 @@ function META:GetShift(x, y, z)
 	return fitting.GetShift(self.body.Places, self.shape, x, y, z)
 end
 
+-- the radius of an eyeball as it is drawn, whose cornea stands as far out as that of makehuman
+local function get_ball(info)
+	return info.reach / (1 + eye.GetCornea(0, makehuman.IrisSize)) * body_shape.Scale
+end
+
 -- extra, and the eyes and flexes of a face that is its own, if it has one
 local function add_face(extra, shape)
 	local out = {unpack(extra or {})}
@@ -262,6 +275,7 @@ local function add_face(extra, shape)
 			heads.Bone,
 			position = {p.x * scale, p.y * scale, p.z * scale},
 			radius = eye.radius * scale,
+			ball = get_ball(eye),
 			-- the left one is the first
 			lids = face.AddLids({}, i == 1 and "L" or "R"),
 			edges = edges,
@@ -422,7 +436,7 @@ local function get_face_hair(head, shape, body, extra, reference, build)
 		local style = FACE_HAIR[shape.body][kind] or build[kind]
 
 		if style and style ~= dressing.None then
-			local maker = import("lua/hair/" .. kind .. ".lua")
+			local maker = FACE_HAIR_MAKERS[kind]
 			local material = maker.Styles[style].material
 			parts[#parts + 1] = {
 				id = kind,
@@ -432,6 +446,17 @@ local function get_face_hair(head, shape, body, extra, reference, build)
 		end
 	end
 
+	local balls = {}
+
+	for i, info in ipairs(shape.eyes) do
+		balls[i] = get_ball(info)
+	end
+
+	parts[#parts + 1] = {
+		id = "eye_edge",
+		mesh = eye_edge.BuildOn(found, balls),
+		material = eye_edge.Material,
+	}
 	return parts
 end
 

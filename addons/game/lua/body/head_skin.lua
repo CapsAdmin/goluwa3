@@ -240,7 +240,7 @@ local EDIT_COLOR = EDIT .. table.concat(PLACES) .. [[
 		float low = FEMALE ? get_low_woman(p.x) : get_low_man(p.x);
 		float high = FEMALE ? get_high_woman(p.x) : get_high_man(p.x);
 		float across = abs(p.y - (low + high) * 0.5) - (low - high) * 0.5;
-		return (1.0 - smoothstep(-5.0, 3.0, across)) * smoothstep(27.0, 56.0, p.x) * (1.0 - smoothstep(108.0, 127.0, p.x));
+		return (1.0 - smoothstep(-6.0, 4.5, across)) * smoothstep(24.0, 58.0, p.x) * (1.0 - smoothstep(108.0, 127.0, p.x));
 	}
 
 	// round and soft, 1 in its middle
@@ -298,14 +298,15 @@ local EDIT_COLOR = EDIT .. table.concat(PLACES) .. [[
 		color *= pow(float3(0.8, 0.72, 0.73), float3(socket * SOCKETS));
 
 		if (place.x < 130.0 && place.y > 340.0 && place.y < 440.0) {
-			color = add_hair(color, get_brow(place) * 0.42, noise);
+			color = add_hair(color, get_brow(place) * 0.62, noise);
 			float inside = get_lid_depth(place);
 			float is_upper = 1.0 - smoothstep(400.0, 412.0, place.y);
 			// lashes are close to each other where they come out
 			float roots = smoothstep(-5.0, -0.5, inside) * smoothstep(46.0, 58.0, place.x);
 			color *= lerp(float3(1.0), float3(0.3, 0.22, 0.2), roots * lerp(0.22, 0.75, is_upper));
-			// the wet edge
-			color = lerp(color, float3(0.95, 0.68, 0.63), smoothstep(0.0, 2.0, inside) * 0.8);
+			// the edge itself: in the shade of the lashes above, red and wet below. The inner corner is skin (CORNER)
+			float3 edge = lerp(float3(0.67, 0.38, 0.45), float3(0.12, 0.06, 0.055), is_upper * smoothstep(47.0, 56.0, place.x));
+			color = lerp(color, edge * lerp(1.0, 0.6, DARK), smoothstep(-0.5, 1.5, inside) * 0.9 * smoothstep(50.0, 57.0, place.x));
 		}
 
 		// a beard, or what is left of one
@@ -351,6 +352,10 @@ local SAMPLER = {
 	wrap_t = "clamp_to_edge",
 	anisotropy = 8,
 }
+-- the wet skin in the inner corners of the eyes, in shares of the texture (skin_corner of components/face_skin.lua): the middle of the face
+-- across it, how far off that the corner is and where the eyeball begins, how far down the corner is, and the upper and the lower
+-- lid at the eyeball. The texture has too few pixels there to have it painted on
+local CORNER = {685.5 / SIZE, 46.6 / SIZE, 53 / SIZE, 408.9 / SIZE, 406.3 / SIZE, 411.4 / SIZE}
 
 local function round(value)
 	return math.floor(value / STEP + 0.5) * STEP
@@ -477,6 +482,8 @@ function head_skin.NewHead(data)
 	material.head_textures = made
 	-- the skin of the old folds deeper, see components/face_skin.lua
 	material.skin_wrinkles = 1 + data.wrinkles * 0.6
+	material.skin_lid_crease = 2.1
+	material.skin_corner = CORNER
 	return material
 end
 

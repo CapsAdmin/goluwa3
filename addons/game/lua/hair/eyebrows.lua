@@ -7,7 +7,7 @@ local eyebrows = {}
 -- `shape` is where the brow is painted on the face, per eye: {side, lower edge, upper edge} in millimeters from the
 -- middle of the eyeball seen from the front, from the inner end to the outer. Tufts of hair lie on it, `length` long,
 -- and go `angles` degrees up from the way to the outer end at the inner end, the middle and the outer end, turned
--- `gather` degrees more toward the middle line at the edges. `lift` is how far their tips stand off the skin
+-- `gather` degrees more toward the middle line at the edges, `loose` if the inner end fades out. `lift` is how far their tips stand off the skin
 local MAN = {
 	{-15.5, 6.8, 11.5},
 	{-12, 7.2, 14.8},
@@ -33,9 +33,10 @@ eyebrows.Styles = {
 	man = {
 		material = "eyebrows_man",
 		shape = {MAN, MAN},
-		tufts = 120,
-		length = 5.8,
-		width = 2.9,
+		loose = true,
+		tufts = 230,
+		length = 5.6,
+		width = 1.7,
 		lift = 0.8,
 		angles = {72, 24, -22},
 		gather = 22,
@@ -44,9 +45,10 @@ eyebrows.Styles = {
 	woman = {
 		material = "eyebrows_woman",
 		shape = {WOMAN, WOMAN},
-		tufts = 110,
+		loose = true,
+		tufts = 210,
 		length = 4.4,
-		width = 2.3,
+		width = 1.4,
 		lift = 0.45,
 		angles = {62, 20, -30},
 		gather = 20,
@@ -148,11 +150,11 @@ add_material(
 -- in the color of the hair, see colors.lua
 add_material(
 	"eyebrows_man",
-	{color = {0.9, 0.9, 0.9}, hairs = 7, thickness = 0.58, uneven = 1}
+	{color = {0.9, 0.9, 0.9}, hairs = 4, thickness = 0.95, uneven = 1}
 )
 add_material(
 	"eyebrows_woman",
-	{color = {0.9, 0.9, 0.9}, hairs = 7, thickness = 0.6, uneven = 1}
+	{color = {0.9, 0.9, 0.9}, hairs = 4, thickness = 0.95, uneven = 1}
 )
 add_material("eyebrows_mossman", {color = {0.4, 0.215, 0.14}, hairs = 5, thickness = 0.62})
 
@@ -295,7 +297,9 @@ function eyebrows.BuildOn(found, style, reference)
 			-- and at the upper and lower edges
 			local across = (i * GOLDEN) % 1
 			across = mix(across, 0.5 + 4 * (across - 0.5) ^ 3, 0.4) + random(-0.08, 0.08)
-			local x = mix(first, last, along)
+			-- the inner end has no edge: fewer hairs, that are shorter and less in order
+			local loose = style.loose and max(1 - along / 0.25, 0) or 0
+			local x = mix(first, last, along) + (style.loose and random(-1, 1) * 1.5 * loose or 0)
 			local low, high = sample(shape, x)
 			-- hair that goes up starts lower
 			local y = mix(low, high, 0.04 + 0.78 * across)
@@ -303,9 +307,15 @@ function eyebrows.BuildOn(found, style, reference)
 			local angle = along < 0.4 and
 				mix(inner, middle, (along / 0.4) ^ 0.7) or
 				mix(middle, outer, (along - 0.4) / 0.6)
-			angle = rad(angle + (0.5 - across) * 2 * style.gather + random(-1, 1) * style.wild)
+			angle = rad(
+				angle + (
+						0.5 - across
+					) * 2 * style.gather + random(-1, 1) * style.wild * (
+						1 + 1.2 * loose
+					)
+			)
 			local thin = min(1, (high - low) / 4)
-			local length = style.length * mix(0.55, 1, thin) * random(0.7, 1.1)
+			local length = style.length * mix(0.55, 1, thin) * random(0.7, 1.1) * (1 - 0.35 * loose)
 			local width = style.width * mix(0.6, 1, thin) * random(0.8, 1.15)
 			local bend = rad(random(-10, 22))
 			local lift = style.lift * random(0.35, 1)
@@ -353,7 +363,7 @@ function eyebrows.BuildOn(found, style, reference)
 				if not vertices then break end
 			end
 
-			if vertices then
+			if vertices and (i * GOLDEN * 7) % 1 >= loose * 0.45 then
 				local n = held[#held].normal
 
 				for j = 0, ROWS - 1 do

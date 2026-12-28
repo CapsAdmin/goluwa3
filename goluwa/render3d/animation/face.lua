@@ -189,6 +189,39 @@ function face.GetLips(path, share)
 	return lips
 end
 
+-- the places of the ring of an eye along the upper lid and along the lower one, both from the inner corner to the outer
+function face.GetLidPaths(eye)
+	local ring, side = eye.ring, eye.side
+	local inner, outer = 1, 1
+
+	for i, place in ipairs(ring) do
+		if dot(place.position, side) < dot(ring[inner].position, side) then inner = i end
+
+		if dot(place.position, side) > dot(ring[outer].position, side) then outer = i end
+	end
+
+	local paths = {}
+
+	for index, step in ipairs{1, -1} do
+		local path = {ring[inner]}
+		local height, i = 0, inner
+
+		while i ~= outer do
+			i = (i - 1 + step) % #ring + 1
+			path[#path + 1] = ring[i]
+			height = height + ring[i].position[2]
+		end
+
+		paths[index] = {path = path, height = height / (#path - 1)}
+	end
+
+	if paths[1].height < paths[2].height then
+		paths[1], paths[2] = paths[2], paths[1]
+	end
+
+	return paths[1].path, paths[2].path
+end
+
 local function get_center(ring)
 	local center = {0, 0, 0}
 

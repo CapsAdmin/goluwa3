@@ -101,6 +101,8 @@ textures.AddKind(
 			gather = 0.85,
 			strays = 0.2,
 			thickness = 1,
+			-- on top of that, as they are shorter and seen from the front
+			lower_thickness = 1,
 			roughness = 0.5,
 			bump = 0.0005,
 		},
@@ -138,7 +140,7 @@ Surface surface_at(float2 uv) {
 		float center = root + lean * pow(t, power) + bow * sin(3.14159 * t);
 		// how far it goes sideways for how far it goes out, both as shares of the same length
 		float slope = (lean * power * pow(max(t, 0.001), power - 1.0) + bow * 3.14159 * cos(3.14159 * t)) / reach * 4.0;
-		float half_width = 0.0029 * THICKNESS * (0.7 + 0.5 * rand(id, 8)) * pow(1.0 - t, 0.65) + 0.0005;
+		float half_width = 0.0029 * THICKNESS * (lower ? LOWER_THICKNESS : 1.0) * (0.7 + 0.5 * rand(id, 8)) * pow(1.0 - t, 0.65) + 0.0005;
 		float d = abs(x - center) / (half_width * sqrt(1.0 + slope * slope));
 		float a = 1.0 - smoothstep(0.75, 1.25, d);
 

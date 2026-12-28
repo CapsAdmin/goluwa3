@@ -438,9 +438,30 @@ body.AddMaterial(
 					iris = assets.GetTexture(IRIS_TEXTURE),
 					sclera = material:GetAlbedoTexture(),
 					iris_size = import("lua/body/makehuman.lua").IrisSize,
+					opening = 0.75,
+					wet_roughness = 0.05,
 				}
 			)
 		end,
+	}
+)
+-- see eye_edge.lua
+body.AddMaterial(
+	"eye_edge",
+	{
+		textures = {
+			albedo = {"eye_edge", {}},
+			normal = {"eye_edge", {}},
+			roughness = {"eye_edge", {}},
+		},
+		material = {
+			MetallicMultiplier = 0,
+			Clearcoat = 1,
+			ClearcoatRoughness = 0.16,
+			Subsurface = families.SKIN.Subsurface,
+			SubsurfaceRadius = families.SKIN.SubsurfaceRadius,
+			SubsurfaceColor = families.SKIN.SubsurfaceColor,
+		},
 	}
 )
 -- the lashes, brows and beards of the heads of makehuman, which are a part of their models

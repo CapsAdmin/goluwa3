@@ -1,7 +1,9 @@
 -- the shader side of features/skin_detail.lua. Places on a face are in distances between the eyes, from the middle
 -- between them: x is up, y to the side and z forward. The params are written by components/face_skin.lua
 local skin_detail = {}
-skin_detail.PARAM_COUNT = 7
+skin_detail.PARAM_COUNT = 12
+-- in how many places from the inner to the outer corner the edge of the upper lid is given
+skin_detail.LID_SAMPLES = 8
 
 function skin_detail.GetGLSL()
 	return [[
@@ -27,6 +29,14 @@ function skin_detail.GetGLSL()
 			float2 sad;
 			float pucker;
 			float chin;
+			float2 closed;
+			float lid_crease; // how deep the fold above the upper lid of an open eye is
+			float4 lid; // the inner and outer corner to the side, how high they are and the middle of the upper lid
+			// the wet skin in the inner corners of the eyes, on the texture: where the middle of the face is, how far off that the corner
+			// and the eyeball are, how far down the corner is and the lids at the eyeball. Nothing if they are 0
+			float4 corner;
+			float2 corner_lids;
+			float4 lid_edge[2]; // how high the edge of the upper lid is, from the inner to the outer corner
 		};
 
 		SkinFace get_skin_face() {
@@ -49,6 +59,13 @@ function skin_detail.GetGLSL()
 			f.sad = p.v[5].xy;
 			f.pucker = p.v[5].z;
 			f.chin = p.v[5].w;
+			f.closed = p.v[6].xy;
+			f.lid_crease = p.v[6].z;
+			f.lid = p.v[7];
+			f.corner = p.v[8];
+			f.corner_lids = p.v[9].xy;
+			f.lid_edge[0] = p.v[10];
+			f.lid_edge[1] = p.v[11];
 			return f;
 		}
 
@@ -121,6 +138,17 @@ function skin_detail.GetGLSL()
 
 		float skin_band(float x, float low, float high, float soft) {
 			return smoothstep(low - soft, low + soft, x) * (1.0 - smoothstep(high - soft, high + soft, x));
+		}
+
+		// how high the edge of the upper lid is, t goes from the inner to the outer corner
+		float skin_lid_edge(SkinFace f, float t) {
+			float at = saturate(t) * 7.0;
+			int i = min(int(floor(at)), 6);
+			float x = at - float(i);
+			float u = 1.0 - x;
+			int4 k = clamp(int4(i - 1, i, i + 1, i + 2), int4(0), int4(7));
+			float4 heights = float4(f.lid_edge[k.x / 4][k.x % 4], f.lid_edge[k.y / 4][k.y % 4], f.lid_edge[k.z / 4][k.z % 4], f.lid_edge[k.w / 4][k.w % 4]);
+			return dot(heights, float4(u * u * u, 3.0 * x * x * x - 6.0 * x * x + 4.0, 3.0 * u * u * u - 6.0 * u * u + 4.0, x * x * x)) / 6.0;
 		}
 
 		// how high the skin is with the creases of the expression, in millimeters
@@ -208,8 +236,41 @@ function skin_detail.GetGLSL()
 				if (there > 0.0) height += skin_noise(q * 17.0).w * there * f.chin * 0.35;
 			}
 
+			// the upper lid slides below the skin above it as it opens, which leaves a fold along it that is gone when it is closed
+			float folded = f.lid_crease > 0.0 ? f.lid_crease * (1.0 - smoothstep(0.1, 0.85, SKIN_PULL(f.closed))) : 0.0;
+
+			if (folded > 0.0 && q.z > -0.5) {
+				float t = (a - f.lid.x) / (f.lid.y - f.lid.x);
+				float arc = sqrt(saturate(4.0 * t * (1.0 - t)));
+				// closest to the lid at the inner corner, and goes on past the outer one
+				float outer = lerp(f.lid.z, f.lid.w, arc) + 0.07;
+				float inner = skin_lid_edge(f, t) + lerp(0.018, 0.072, smoothstep(0.0, 0.62, t));
+				float line = lerp(inner, outer, smoothstep(0.42, 0.72, t)) + wander.x * 0.004;
+				float along = smoothstep(0.02, 0.3, t) * (1.0 - smoothstep(0.92, 1.1, t));
+				height += skin_crease(h - line, h > line ? 0.012 : 0.009) * along * folded;
+			}
+
 			#undef SKIN_PULL
 			return height;
+		}
+
+		// a place in the wet corner of an eye: x is how far it is from the corner to the eyeball, y how far from the upper lid to the lower one and z
+		// how far into it, in shares of its height at the eyeball, below 0 outside
+		float3 skin_corner(SkinFace f, float2 uv) {
+			float t = (abs(uv.y - f.corner.x) - f.corner.y) / (f.corner.z - f.corner.y);
+			float open = pow(saturate(t), 0.7);
+			float upper = lerp(f.corner.w, f.corner_lids.x, open);
+			float lower = lerp(f.corner.w, f.corner_lids.y, open);
+			float within = min(uv.x - upper, lower - uv.x) / (f.corner_lids.y - f.corner_lids.x);
+			return float3(t, (uv.x - upper) / max(lower - upper, 1e-6), min(within, t * 0.5));
+		}
+
+		// how high it stands: a lump between furrows along the lids, deepest in the corner. In millimeters
+		float skin_corner_height(SkinFace f, float2 uv) {
+			float3 place = skin_corner(f, uv);
+			float dome = saturate(4.0 * place.y * (1.0 - place.y)) * sqrt(saturate(place.x));
+			float furrow = dome / 0.35;
+			return 0.35 * dome - 0.25 * exp(-furrow * furrow);
 		}
 
 		void apply_skin_detail(inout Surface s, float2 uv, float3x3 tbn) {
@@ -293,6 +354,32 @@ function skin_detail.GetGLSL()
 			roughness = clamp(roughness, 0.25, 1.0);
 			s.roughness_alpha = roughness * roughness;
 			s.specular *= 1.0 - max(valley * 0.8, dents * 0.35);
+
+			if (f.corner.z > 0.0) {
+				float3 place = skin_corner(f, uv);
+
+				if (place.x > -0.3 && place.x < 1.6 && place.z > -0.4) {
+					float2 step = float2(0.03 * (f.corner_lids.y - f.corner_lids.x));
+					float high = skin_corner_height(f, uv);
+					float2 rise = float2(skin_corner_height(f, uv + float2(step.x, 0.0)), skin_corner_height(f, uv + float2(0.0, step.y))) - high;
+					rise /= step * max(float2(length(along_u), length(along_v)) * size, float2(1e-3));
+					// it goes over into the lids
+					float there = smoothstep(-0.05, 0.05, place.z);
+					float around = smoothstep(-0.25, 0.0, place.z);
+					s.N = normalize(s.N - (tangent * rise.x + bitangent * rise.y) * around);
+					// thin wet skin, a little redder than what is around it
+					float3 thin = s.albedo * float3(1.08, 0.94, 0.92);
+					// little light comes into the corner and below the upper lid
+					float deep = 1.0 - smoothstep(0.0, 0.4, place.x);
+					float below_lid = (1.0 - smoothstep(0.0, 0.3, place.y)) * smoothstep(0.0, 0.3, place.x);
+					float dark = saturate(0.6 * deep + 0.75 * below_lid);
+					thin *= lerp(float3(1.0), float3(0.36, 0.24, 0.21), dark);
+					s.albedo = lerp(s.albedo, thin, there);
+					float wet = lerp(0.22, 0.4, deep);
+					s.roughness_alpha = lerp(s.roughness_alpha, wet * wet, there);
+					s.specular = lerp(s.specular, 1.0, there * (1.0 - dark));
+				}
+			}
 		}
 		#endif
 	]]

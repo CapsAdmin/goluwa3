@@ -12,7 +12,10 @@ local TONES = {
 	{0.5, 0.042, 0.022, 0.013},
 	{1, 0.013, 0.0105, 0.0095},
 }
-local GREY = {0.56, 0.55, 0.53}
+-- not quite neutral, which looks blue next to skin
+local GREY = {0.56, 0.525, 0.47}
+-- how much of the grey of the head is in the brows, which keep their color for longer
+local BROW_GREY = 0.55
 -- the settings are rounded to this, so that there are not too many materials
 local STEP = 0.05
 
@@ -25,12 +28,13 @@ local function get_light(color)
 	return color[1] * 0.3 + color[2] * 0.6 + color[3] * 0.1
 end
 
-function colors.Get(build)
+-- grey_share: how much of the grey there is, 1 if not given
+function colors.Get(build, grey_share)
 	local function get(name)
 		return math.floor(face_shapes.Get(build, name) / STEP + 0.5) * STEP
 	end
 
-	local dark, red, grey = get("hair_dark"), get("hair_red"), get("hair_grey")
+	local dark, red, grey = get("hair_dark"), get("hair_red"), get("hair_grey") * (grey_share or 1)
 	local from, to = TONES[1], TONES[2]
 
 	for i = 2, #TONES do
@@ -101,7 +105,13 @@ end
 
 -- the name of a material with a color, for GetMaterial of a library
 function colors.GetMaterial(base, build)
-	return {kind = "colored_hair", data = {base = base, color = colors.Get(build)}}
+	return {
+		kind = "colored_hair",
+		data = {
+			base = base,
+			color = colors.Get(build, base:find("eyebrows", 1, true) and BROW_GREY),
+		},
+	}
 end
 
 return colors

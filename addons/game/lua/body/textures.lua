@@ -252,6 +252,30 @@ Surface surface_at(float2 uv) {
 ]],
 	}
 )
+-- for eye_edge.lua: from the flesh of the head to the white along u, from the lower lid to the upper one along v
+textures.AddKind(
+	"eye_edge",
+	{
+		wrap = false,
+		width = 64,
+		height = 64,
+		defaults = {
+			color = {0.67, 0.39, 0.37},
+			color_pale = {0.7, 0.53, 0.5},
+			roughness = 0.35,
+			bump = 0.0,
+		},
+		glsl = [[
+Surface surface_at(float2 uv) {
+	float grain = fbm(uv * float2(3.0, 7.0), int2(64), 3);
+	float3 color = lerp(COLOR, COLOR_PALE, smoothstep(0.35, 1.0, uv.x + grain * 0.15));
+	// a soft seam at its end
+	color *= lerp(float3(1.0), float3(0.8, 0.68, 0.67), smoothstep(0.8, 1.0, uv.x));
+	return surface(color * (1.0 + 0.15 * grain), 1.0, 0.5, ROUGHNESS, 0.0);
+}
+]],
+	}
+)
 -- an iris laid out as those of Source are, with a radius of 0.375 and a pupil of 0.36 of that. The shader makes the fibers, the
 -- pupil and the ring at the edge
 textures.AddKind(

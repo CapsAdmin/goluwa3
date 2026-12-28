@@ -4,6 +4,7 @@ local ffi = require("ffi")
 local Texture = import("goluwa/render/texture.lua")
 local model_file = import("goluwa/render3d/model/file.lua")
 local face = import("goluwa/render3d/animation/face.lua")
+local skin_detail = import("goluwa/render3d/material/skin_detail.lua")
 local floor, ceil, min, max, abs = math.floor, math.ceil, math.min, math.max, math.abs
 local face_map = {}
 local SIZE = 256
@@ -25,6 +26,8 @@ local UNITS = {
 	[18] = {{"pucker", 1}},
 	[22] = {{"pucker", 0.6}},
 }
+-- the same for flexes that are not made of any, by their name without the side
+local NAMED = {closed = {{"closed", 1}}}
 -- where the floats of a group are, see material/skin_detail.lua
 local SLOTS = {
 	raise_inner = {8, 9},
@@ -36,8 +39,9 @@ local SLOTS = {
 	sad = {20, 21},
 	pucker = {22, 22},
 	chin = {23, 23},
+	closed = {24, 25},
 }
-local FIRST_SLOT, LAST_SLOT = 8, 23
+local FIRST_SLOT, LAST_SLOT = 8, 25
 -- the flexes that show where the mouth and the brows are: those of Source models and those of makehuman
 local MOUTH = {AU18 = true, mouthPucker = true}
 local BROWS = {AU1 = true, browInnerUp = true}
@@ -232,8 +236,8 @@ local function build(visual, skeleton, found, material)
 	for i, name in ipairs(names) do
 		local side = name:match("([RL])$")
 
-		for unit in name:gmatch("AU(%d+)") do
-			for _, pull in ipairs(UNITS[tonumber(unit)] or {}) do
+		local function add(list)
+			for _, pull in ipairs(list or {}) do
 				local slots = SLOTS[pull[1]]
 				pulls[#pulls + 1] = {
 					index = i - 1,
@@ -242,6 +246,63 @@ local function build(visual, skeleton, found, material)
 					amount = pull[2],
 				}
 			end
+		end
+
+		for unit in name:gmatch("AU(%d+)") do
+			add(UNITS[tonumber(unit)])
+		end
+
+		if side then add(NAMED[name:sub(1, -2)]) end
+	end
+
+	-- the upper lid: how far to the side its inner and outer corners are, how high those are and how high its middle is
+	local lid = {math.huge, -math.huge, 0, -math.huge}
+
+	for _, eye in ipairs(found.eyes) do
+		for _, place in ipairs(eye.ring) do
+			local p = (place.lip or place).position
+			local side, height = abs(p[3] - middle[3]) / size, (p[2] - middle[2]) / size
+
+			if side < lid[1] then lid[1], lid.inner = side, height end
+
+			if side > lid[2] then lid[2], lid.outer = side, height end
+
+			lid[4] = max(lid[4], height)
+		end
+	end
+
+	lid[3] = (lid.inner + lid.outer) / 2
+	-- the edge of the upper lid from the inner to the outer corner, of both eyes together
+	local edge = {}
+
+	for i = 1, skin_detail.LID_SAMPLES do
+		edge[i] = 0
+	end
+
+	for _, eye in ipairs(found.eyes) do
+		local places = {}
+
+		for i, place in ipairs((face.GetLidPaths(eye))) do
+			local p = (place.lip or place).position
+			places[i] = {side = abs(p[3] - middle[3]) / size, height = (p[2] - middle[2]) / size}
+		end
+
+		table.sort(places, function(a, b)
+			return a.side < b.side
+		end)
+
+		local k = 1
+
+		for i = 1, #edge do
+			local side = lid[1] + (lid[2] - lid[1]) * (i - 1) / (#edge - 1)
+
+			while k < #places - 1 and places[k + 1].side < side do
+				k = k + 1
+			end
+
+			local a, b = places[k], places[k + 1]
+			local t = math.min(max((side - a.side) / max(b.side - a.side, 1e-6), 0), 1)
+			edge[i] = edge[i] + (a.height + (b.height - a.height) * t) / #found.eyes
 		end
 	end
 
@@ -263,6 +324,8 @@ local function build(visual, skeleton, found, material)
 		brow = to_face(get_height(found, names, BROWS), 0.35),
 		nose = nose,
 		mouth = mouth,
+		lid = lid,
+		lid_edge = edge,
 		pulls = pulls,
 	}
 end

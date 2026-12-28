@@ -1191,6 +1191,12 @@ local function build_eyes(build, eye_bone)
 			0.5,
 			size
 		)
+
+		-- how the shader knows which of them it is
+		for i = 0, count - 1 do
+			ball[i].uv[0] = ball[i].uv[0] + (index - 1) * 2
+		end
+
 		ffi.copy(vertices + first, ball, ffi.sizeof(ball))
 
 		for i = 0, index_count - 1 do

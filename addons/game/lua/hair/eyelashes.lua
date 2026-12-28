@@ -4,33 +4,34 @@ local face = import("goluwa/render3d/animation/face.lua")
 local add, dot, cross, normalize = face.Add, face.Dot, face.Cross, face.Normalize
 local sqrt, min, max = math.sqrt, math.min, math.max
 local eyelashes = {}
--- `length`s are shares of the width of the eye. `out`, `up` (away from the opening) and `sweep` (to the outer
--- corner) are where a lash goes, `curl` how much of `up` comes only toward its tip, `from` and `to` where on the
--- lid the lashes grow, from the inner corner to the outer, `rim` how far across its thickness. `droop` is how many times further than the lid they turn as
--- it closes
+-- `length`s are shares of the width of the eye. A lash leaves the edge of the lid at the angle `start` and has bent to `finish` at
+-- its tip, in degrees from straight away from the eyeball: below 0 is toward the opening, as the edge of an open lid faces that way.
+-- `curl` is how much of that comes only toward its tip, `sweep` how far it goes to the outer corner, `from` and `to` where on the
+-- lid the lashes grow, from the inner corner to the outer, `rim` how far across its thickness. `droop` is how much of the turn
+-- of the lid around the eyeball they follow as it closes: with all of it they would end up in the cheek
 eyelashes.Styles = {
 	natural = {
 		material = "eyelashes",
 		upper = {
-			rim = 0.75,
-			length = 0.33,
-			droop = 2,
+			rim = 0.5,
+			length = 0.31,
+			droop = 0.35,
 			inner = 0.5,
-			out = 0.8,
-			up = 0.62,
-			curl = 1.8,
+			start = -45,
+			finish = 80,
+			curl = 0.9,
 			sweep = 0.5,
 			from = 0.08,
 			to = 0.99,
 		},
 		lower = {
-			rim = 0.4,
-			length = 0.165,
+			rim = 0.75,
+			length = 0.22,
 			droop = 1,
 			inner = 0.45,
-			out = 0.75,
-			up = 0.6,
-			curl = 1.3,
+			start = -28,
+			finish = 42,
+			curl = 0.9,
 			sweep = 0.4,
 			from = 0.24,
 			to = 0.97,
@@ -40,64 +41,64 @@ eyelashes.Styles = {
 	woman = {
 		material = "eyelashes",
 		upper = {
-			rim = 0.75,
-			length = 0.25,
-			droop = 2,
+			rim = 0.45,
+			length = 0.27,
+			droop = 0.35,
 			inner = 0.5,
-			out = 0.8,
-			up = 0.5,
-			curl = 1.8,
+			start = -50,
+			finish = 85,
+			curl = 0.85,
 			sweep = 0.5,
 			from = 0.08,
 			to = 0.99,
 		},
 		lower = {
-			rim = 0.4,
-			length = 0.11,
+			rim = 0.75,
+			length = 0.21,
 			droop = 1,
 			inner = 0.45,
-			out = 0.75,
-			up = 0.6,
-			curl = 1.3,
+			start = -30,
+			finish = 45,
+			curl = 0.9,
 			sweep = 0.4,
-			from = 0.24,
+			from = 0.16,
 			to = 0.97,
 		},
 	},
-	-- short, straight and sparse, for a man
+	-- short, straighter and sparse, for a man
 	short = {
 		material = "eyelashes_short",
 		upper = {
-			rim = 0.75,
-			length = 0.19,
-			droop = 2,
+			rim = 0.5,
+			length = 0.21,
+			droop = 0.35,
 			inner = 0.6,
-			out = 0.95,
-			up = 0.3,
-			curl = 1.5,
+			start = -34,
+			finish = 68,
+			curl = 0.8,
 			sweep = 0.35,
 			from = 0.1,
 			to = 0.97,
 		},
 		lower = {
-			rim = 0.4,
-			length = 0.1,
+			rim = 0.8,
+			length = 0.17,
 			droop = 1,
 			inner = 0.6,
-			out = 0.8,
-			up = 0.45,
-			curl = 1.2,
+			start = -22,
+			finish = 38,
+			curl = 0.9,
 			sweep = 0.3,
-			from = 0.3,
+			from = 0.2,
 			to = 0.95,
 		},
 	},
 }
-local COLUMNS, ROWS = 40, 6
+local COLUMNS, ROWS = 40, 8
 -- each lid has two sheets of lashes, one lying lower and shorter than the other, so that they cross in depth
 local LAYERS = {
-	{length = 1, up = 1, out = 1, sweep = 1},
-	{length = 0.86, up = 0.45, out = 1.1, sweep = 0.6},
+	{length = 1, lift = 0, sweep = 1},
+	{length = 0.86, lift = -14, sweep = 0.6},
 }
 -- by name, also for the models that have them in them
 eyelashes.Materials = {}
@@ -121,7 +122,7 @@ local function add_material(name, config)
 	hair.AddMaterial(name, eyelashes.Materials[name])
 end
 
-add_material("eyelashes", {thickness = 1.45})
+add_material("eyelashes", {thickness = 1.45, lower_thickness = 1.7})
 add_material(
 	"eyelashes_short",
 	{
@@ -131,6 +132,7 @@ add_material(
 		upper_clumps = 13,
 		lower_clumps = 7,
 		gather = 0.6,
+		lower_thickness = 1.8,
 	}
 )
 
@@ -193,17 +195,23 @@ function eyelashes.BuildOn(found, style)
 				)
 			-- the sheet is not even either: some lashes are lifted more than those beside them
 			local wave = math.sin(i * 1.13 + layer * 2.1) * 0.6 + math.sin(i * 2.37 + layer * 4.7 + atlas) * 0.4
-			local lift = settings.up * sheet.up * (1 + 0.3 * wave)
+			local start = math.rad(settings.start + sheet.lift * 0.5 + wave * 5)
+			local finish = math.rad(settings.finish + sheet.lift + wave * 14)
+			local bent = {0, 0, 0}
 			local sweep = settings.sweep * sheet.sweep * (s * 1.6 - 0.45)
 			size = size * sheet.length
 			rows[i] = {}
 
 			for j = 0, ROWS do
 				local v = j / ROWS
-				local offset = {0, 0, 0}
-				offset = add(offset, out, size * settings.out * sheet.out * (v - 0.18 * v * v))
-				offset = add(offset, rise, size * lift * (v ^ settings.curl))
-				offset = add(offset, across, size * sweep * (v ^ 1.2))
+
+				if j > 0 then
+					local angle = start + (finish - start) * ((j - 0.5) / ROWS) ^ settings.curl
+					bent = add(bent, out, size * math.cos(angle) / ROWS)
+					bent = add(bent, rise, size * math.sin(angle) / ROWS)
+				end
+
+				local offset = add(bent, across, size * sweep * (v ^ 1.2))
 				local p = add(root, offset, 1)
 				local n = normalize(add(out, rise, 0.5))
 				local u = (atlas + 0.005 + 0.99 * i / COLUMNS) / 2
@@ -219,11 +227,12 @@ function eyelashes.BuildOn(found, style)
 					local to = normalize(add(add(root, delta, 1), eye, -1))
 					local moved, normal = offset, n
 
-					for _ = 1, delta[2] < 0 and settings.droop or 1 do
-						moved = turn(moved, from, to)
-						normal = turn(normal, from, to)
+					if delta[2] < 0 then
+						to = normalize(add(from, add(to, from, -1), settings.droop))
 					end
 
+					moved = turn(moved, from, to)
+					normal = turn(normal, from, to)
 					return add(delta, add(moved, offset, -1), 1), add(normal, n, -1)
 				end
 
@@ -242,38 +251,13 @@ function eyelashes.BuildOn(found, style)
 	end
 
 	for _, info in ipairs(found.eyes) do
-		local ring, eye, side, up = info.ring, info.position, info.side, info.up
-		local inner, outer = 1, 1
-
-		for i, place in ipairs(ring) do
-			if dot(place.position, side) < dot(ring[inner].position, side) then inner = i end
-
-			if dot(place.position, side) > dot(ring[outer].position, side) then outer = i end
-		end
-
-		local paths = {}
-
-		for index, step in ipairs{1, -1} do
-			local path = {ring[inner]}
-			local height, i = 0, inner
-
-			while i ~= outer do
-				i = (i - 1 + step) % #ring + 1
-				path[#path + 1] = ring[i]
-				height = height + ring[i].position[2]
-			end
-
-			paths[index] = {path = path, height = height / (#path - 1)}
-		end
-
-		if paths[1].height < paths[2].height then
-			paths[1], paths[2] = paths[2], paths[1]
-		end
+		local eye, side, up = info.position, info.side, info.up
+		local upper, lower = face.GetLidPaths(info)
 
 		for layer = 1, #LAYERS do
-			add_lid(face.GetLips(paths[1].path, style.upper.rim), eye, side, up, style.upper, 0, layer)
+			add_lid(face.GetLips(upper, style.upper.rim), eye, side, up, style.upper, 0, layer)
 			add_lid(
-				face.GetLips(paths[2].path, style.lower.rim),
+				face.GetLips(lower, style.lower.rim),
 				eye,
 				side,
 				{0, -1, 0},
