@@ -2,6 +2,7 @@ local Color = import("goluwa/structs/color.lua")
 local skin_tones = import("lua/skin_tones.lua")
 local head_skin = import("lua/body/head_skin.lua")
 local teeth = import("lua/body/teeth.lua")
+local eyes = import("lua/body/eyes.lua")
 local families = import("goluwa/render3d/material/families.lua")
 -- bodies made in code on the skeleton of the Source player models
 local body = import("goluwa/render3d/procedural/library.lua").New("body", "lua/body/body.lua")
@@ -9,8 +10,7 @@ import.loaded["lua/body/body.lua"] = body
 import("lua/body/textures.lua")
 local textures = import("goluwa/render3d/procedural/textures.lua")
 local assets = import("goluwa/assets.lua")
-local IRIS_TEXTURE = "textures/body/eye_iris/albedo.lua"
-textures.Register(IRIS_TEXTURE, "eye_iris", "albedo", {})
+textures.Register(eyes.Textures.white, "eye_white", "albedo", {})
 local SKIN = {
 	textures = {},
 	material = {
@@ -28,6 +28,7 @@ body.AddMaterial("skin", SKIN)
 body.AddMaterialKind("head_skin", head_skin.NewHead, head_skin.UpdateHead)
 body.AddMaterialKind("body_skin", head_skin.NewBody, head_skin.UpdateBody)
 body.AddMaterialKind(teeth.Kind, teeth.New, teeth.Update)
+body.AddMaterialKind(eyes.Kind, eyes.New, eyes.Update)
 body.AddMaterial(
 	"suit",
 	{
@@ -420,31 +421,6 @@ body.AddMaterial(
 			RoughnessMultiplier = 0.7,
 			MetallicMultiplier = 0,
 		},
-	}
-)
-body.AddMaterial(
-	"eye",
-	{
-		textures = {
-			albedo = {"eye_white", {}},
-			normal = {"eye_white", {}},
-			roughness = {"eye_white", {}},
-		},
-		material = {MetallicMultiplier = 0},
-		finish = function(material)
-			if not RENDER_3D then return end
-
-			import("goluwa/render3d/material/eye.lua").Apply(
-				material,
-				{
-					iris = assets.GetTexture(IRIS_TEXTURE),
-					sclera = material:GetAlbedoTexture(),
-					iris_size = import("lua/body/makehuman.lua").IrisSize,
-					opening = 0.75,
-					wet_roughness = 0.05,
-				}
-			)
-		end,
 	}
 )
 -- see eye_edge.lua

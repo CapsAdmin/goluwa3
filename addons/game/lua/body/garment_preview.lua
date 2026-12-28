@@ -5,6 +5,7 @@ local body_skeleton = import("lua/body/skeleton.lua")
 local posed_meshes = import("lua/body/posed_meshes.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local shape = import("lua/body/shape.lua")
+local eyes = import("lua/body/eyes.lua")
 local dressing = import("lua/body/dressing.lua")
 -- builds an outfit piece by piece while its data is edited. Only pieces with something changed in what they depend on
 -- are made again: first a coarse one of the garment that was edited, then of what lies over and under it, then the
@@ -132,7 +133,7 @@ local function make(self, job)
 	if piece.skin then
 		made.mesh = wearer:BuildSkin(self.layers, self.outfit.skin, piece.skin_key, job.level < 1)[piece.skin]
 		made.material = piece.skin == "eyes" and
-			"eye" or
+			eyes.GetMaterial(self.build) or
 			piece.skin == "head" and
 			dressing.GetHeadMaterial(self.outfit.skin.material, self.build)
 			or

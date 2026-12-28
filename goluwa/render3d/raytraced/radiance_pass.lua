@@ -358,7 +358,7 @@ local function output(name, format, attachment, access)
 	}
 end
 
-local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL() .. glsl_common.GetEdgeWeightsGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("restir_data") .. ibl.GetReflectionQuadGLSL() .. screen_reconstruct.GetWorldPosFromUVGLSL("restir_data") .. screen_reconstruct.GetGeometricNormalGLSL("restir_data", {world_pos_function = "get_world_pos"}) .. [[
+local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL() .. glsl_common.GetEdgeWeightsGLSL() .. compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("restir_data") .. surface_features.GetReflectionRoughnessGLSL() .. ibl.GetReflectionQuadGLSL() .. screen_reconstruct.GetWorldPosFromUVGLSL("restir_data") .. screen_reconstruct.GetGeometricNormalGLSL("restir_data", {world_pos_function = "get_world_pos"}) .. [[
 
 	#define RESTIR_PI 3.14159265359
 	#define RESTIR_EMPTY 0
@@ -1453,7 +1453,7 @@ local function pass_rays()
 					points[i] = P;
 					normals[i] = G;
 
-					if (sqrt(gbuffer_roughness(gpos)) < restir_data.rays_smooth) full = true;
+					if (gbuffer_reflection_roughness(gpos) < restir_data.rays_smooth) full = true;
 
 					if (restir_data.rays_disocclusion != 0) {
 						int2 base;
@@ -3115,7 +3115,8 @@ local function pass_accumulate()
 				float2 moments = lerp(history_moments.zw * float2(exposure_change, exposure_change * exposure_change), float2(stored_luminance, stored_luminance * stored_luminance), alpha);
 				float3 previous_camera = -(mul(restir_data.prev_view[3].xyz, transpose(float3x3(restir_data.prev_view))));
 				float view_turn = acos(clamp(dot(normalize(restir_data.camera_position - P), normalize(previous_camera - P)), -1.0, 1.0));
-				float lobe_width = max(gbuffer_roughness(gpos), 0.001);
+				float reflected_roughness = gbuffer_reflection_roughness(gpos);
+				float lobe_width = max(reflected_roughness * reflected_roughness, 0.001);
 				float specular_length = min(min(history_moments.y, view_turn > 0.0 ? 0.5 * lobe_width / view_turn : history_length) + 1.0, history_length);
 				bool traced = (int(fetch_texel(TEXTURE(restir_data.reservoir_c_tex), pos, 0).w + 0.5) & RESTIR_FLAG_TRACED) != 0;
 				float wander = (1.0 - exp2(-200.0 * lobe_width)) * pow(sqrt(lobe_width), 0.25);
@@ -3328,7 +3329,7 @@ local function pass_filter(iteration)
 				float4 center = restir_filter_color(pos);
 				float4 specular = restir_filter_specular(pos);
 				// a smooth surface keeps its reflection sharp: the specular is only averaged out as far as its lobe is wide
-				float specular_reach = 9.0 * smoothstep(0.04, 0.6, sqrt(gbuffer_roughness(gpos)));
+				float specular_reach = 9.0 * smoothstep(0.04, 0.6, gbuffer_reflection_roughness(gpos));
 				float3 result = center.rgb;
 
 				if (restir_data.filter_enabled != 0) {
@@ -3518,7 +3519,7 @@ local function pass_reflection_trace()
 				float view_depth;
 				float depth;
 
-				if (!restir_surface(pos, size, gpos, P, N, view_depth, depth) || sqrt(gbuffer_roughness(gpos)) >= restir_data.reflection_roughness || !scene_hits_ready()) {
+				if (!restir_surface(pos, size, gpos, P, N, view_depth, depth) || gbuffer_reflection_roughness(gpos) >= restir_data.reflection_roughness || !scene_hits_ready()) {
 					out_raw[pos] = float4(0.0);
 					out_hit[pos] = float4(-1.0);
 					return;
@@ -3692,13 +3693,13 @@ local function pass_reflection_accumulate()
 				float view_depth;
 				float depth;
 
-				if (!restir_surface(pos, size, gpos, P, N, view_depth, depth) || sqrt(gbuffer_roughness(gpos)) >= restir_data.reflection_roughness) {
+				if (!restir_surface(pos, size, gpos, P, N, view_depth, depth) || gbuffer_reflection_roughness(gpos) >= restir_data.reflection_roughness) {
 					out_color[pos] = float4(0.0);
 					out_state[pos] = float4(0.0);
 					return;
 				}
 
-				float roughness = sqrt(gbuffer_roughness(gpos));
+				float roughness = gbuffer_reflection_roughness(gpos);
 				float4 raw = fetch_texel(TEXTURE(restir_data.reflection_raw_tex), pos, 0);
 				raw.rgb = radiance_load(raw.rgb);
 				float3 m1 = float3(0.0);
@@ -3819,7 +3820,7 @@ local function pass_reflection_filter()
 				float depth;
 				float roughness = 1.0;
 
-				if (!restir_surface(pos, size, gpos, P, N, view_depth, depth) || (roughness = sqrt(gbuffer_roughness(gpos))) >= restir_data.reflection_roughness) {
+				if (!restir_surface(pos, size, gpos, P, N, view_depth, depth) || (roughness = gbuffer_reflection_roughness(gpos)) >= restir_data.reflection_roughness) {
 					out_color[pos] = float4(0.0);
 					return;
 				}
@@ -3853,7 +3854,7 @@ local function pass_reflection_filter()
 
 					if (!restir_surface(q, size, q_gpos, q_P, q_N, q_view_depth, q_depth)) continue;
 
-					float q_roughness = sqrt(gbuffer_roughness(q_gpos));
+					float q_roughness = gbuffer_reflection_roughness(q_gpos);
 					float4 value = fetch_texel(TEXTURE(restir_data.reflection_accum_tex), q, 0);
 
 					if (value.a <= 1e-4 || any(isnan(value))) continue;

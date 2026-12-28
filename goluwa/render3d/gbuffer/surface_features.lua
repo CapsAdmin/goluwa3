@@ -194,6 +194,11 @@ function surface_features.New(source_list)
 		return join("reflection")
 	end
 
+	-- the perceptual roughness of what is seen in the reflection of a pixel, without rain. After GetDecodeGLSL of the layout
+	function self.GetReflectionRoughnessGLSL()
+		return "float gbuffer_reflection_roughness(int2 gbuffer_pos) {\n\tfloat roughness = sqrt(gbuffer_roughness(gbuffer_pos));\n" .. join("reflection_roughness") .. "\n\treturn roughness;\n}\n"
+	end
+
 	function self.GetThinExpressionGLSL()
 		local out = {}
 

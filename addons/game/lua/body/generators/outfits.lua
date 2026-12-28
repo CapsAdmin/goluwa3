@@ -6,6 +6,7 @@ local bodies = import("lua/body/bodies.lua")
 local head_skin = import("lua/body/head_skin.lua")
 local heads = import("lua/body/heads.lua")
 local makehuman = import("lua/body/makehuman.lua")
+local eyes = import("lua/body/eyes.lua")
 local face = import("lua/body/face.lua")
 local body_skeleton = import("lua/body/skeleton.lua")
 
@@ -25,7 +26,7 @@ end
 
 -- what bodies of these sexes are made from
 local function get_assets(...)
-	local paths = {makehuman.Path, face.Path}
+	local paths = {makehuman.Path, face.Path, eyes.Textures.fibers, eyes.Textures.veins}
 
 	for _, name in ipairs{...} do
 		for _, path in ipairs(head_skin.GetAssets(name)) do
@@ -39,7 +40,7 @@ end
 -- an outfit that something was changed of (dressing.Change), for the component dressed_body: which garments that will be is only
 -- known then, so it is made again when any of them is changed
 local function add_dressed()
-	local data = {}
+	local data = {eyes.ShapeSource}
 
 	for _, kind in ipairs{files.Outfits, files.Garments} do
 		for _, name in ipairs(files.GetNames(kind)) do
@@ -87,7 +88,7 @@ end
 -- a generator for every file in lua/body/outfits: models/body/clothes/<outfit>.lua, as it is worn by the build it has
 local function add(name)
 	local data = files.Outfits:Read(name)
-	local sources = {files.Outfits:GetPath(name)}
+	local sources = {eyes.ShapeSource, files.Outfits:GetPath(name)}
 
 	for _, garment in ipairs(data.layers) do
 		sources[#sources + 1] = files.Garments:GetPath(garment)

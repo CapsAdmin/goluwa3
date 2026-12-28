@@ -74,6 +74,10 @@ return {
 	direct_peak = [[
 		if (s.clearcoat > 0.0) lobe_alpha_min = min(lobe_alpha_min, s.clearcoat_alpha);
 	]],
+	-- a coat is what reflects, however rough the surface below it is
+	reflection_roughness = [[
+		if (gbuffer_clearcoat(gbuffer_pos) > 0.5) roughness = sqrt(gbuffer_clearcoat_roughness(gbuffer_pos));
+	]],
 	reflection = [[
 
 		if (gbuffer_clearcoat(gbuffer_pos) > 0.5) {

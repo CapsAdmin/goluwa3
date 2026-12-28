@@ -37,12 +37,13 @@ local function pick(rng, list)
 	return list[#list]
 end
 
--- where the parents are from: how much of the shapes of makehuman, the tone of the skin and of the hair, each from and to
+-- where the parents are from: how much of the shapes of makehuman, the tone of the skin, of the hair and of the eyes, each from and to
 local ORIGINS = {
 	{
 		often = 5,
 		skin = {-0.8, 0.1},
 		dark = {-0.9, 0.7},
+		eyes = {-0.3, 1},
 		red = 0.12,
 		freckles = 0.6,
 	},
@@ -51,17 +52,31 @@ local ORIGINS = {
 		african = {0.7, 1},
 		skin = {0.5, 0.95},
 		dark = {0.8, 1},
+		eyes = {-1, -0.4},
 		is_curly = true,
 	},
-	{often = 2, asian = {0.7, 1}, skin = {-0.5, 0.2}, dark = {0.7, 1}},
+	{
+		often = 2,
+		asian = {0.7, 1},
+		skin = {-0.5, 0.2},
+		dark = {0.7, 1},
+		eyes = {-0.9, -0.2},
+	},
 	{
 		often = 2,
 		african = {0.15, 0.45},
 		skin = {0.15, 0.55},
 		dark = {0.4, 0.95},
+		eyes = {-0.8, 0.2},
 		is_curly = true,
 	},
-	{often = 2, asian = {0.1, 0.4}, skin = {0, 0.5}, dark = {0.5, 1}},
+	{
+		often = 2,
+		asian = {0.1, 0.4},
+		skin = {0, 0.5},
+		dark = {0.5, 1},
+		eyes = {-0.8, 0.2},
+	},
 }
 
 local function get_hair(rng, body, age, is_curly)
@@ -152,6 +167,7 @@ function people.Get(seed, body)
 	local rng = Random.New(seed * 7 + 13)
 	-- each has numbers of its own, so that one that changes leaves the others as they are
 	local figure, skin, hair, clothes = rng:Fork("figure"), rng:Fork("skin"), rng:Fork("hair"), rng:Fork("clothes")
+	local eyes = rng:Fork("eyes")
 	body = body or figure:Range(0, 1) < 0.5 and "male" or "female"
 	local origin = pick(skin, ORIGINS)
 	-- most are not old
@@ -165,6 +181,7 @@ function people.Get(seed, body)
 		african = origin.african and skin:Range(unpack(origin.african)) or nil,
 		asian = origin.asian and skin:Range(unpack(origin.asian)) or nil,
 		skin_tone = skin:Range(unpack(origin.skin)),
+		eyes_color = eyes:Range(unpack(origin.eyes)),
 	}
 
 	if origin.freckles and skin:Range(0, 1) < 0.25 then

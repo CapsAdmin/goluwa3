@@ -469,6 +469,15 @@ function Eyes:UpdateTears()
 		self.tear_rig, self.tear_line, self.tear_floats, self.tear_version = rig
 	end
 
+	-- something gave the model another one since
+	if
+		self.tear_floats and
+		self.eye_primitive:IsValid() and
+		self.eye_primitive:GetMaterial() ~= self.eye_material
+	then
+		self.tear_floats, self.tear_version = nil, nil
+	end
+
 	if not self.tear_floats then
 		for _, primitive in ipairs(visual.ModelPrimitives) do
 			local shared = primitive:IsValid() and primitive:GetMaterial()
@@ -476,21 +485,29 @@ function Eyes:UpdateTears()
 			if shared and shared.eye_config then
 				local material = self.eye_material
 
-				if not material then
+				if not material or material.eye_config ~= shared.eye_config then
 					local eye = import("goluwa/render3d/material/eye.lua")
 					material = import("goluwa/render3d/material/material.lua").New()
 					material:CopyFrom(shared)
 					material:SetName(shared:GetName())
+					-- what is made by a recipe can still be changed for this one
+					material.procedural_recipe, material.procedural_library = shared.procedural_recipe, shared.procedural_library
 					eye.Apply(material, shared.eye_config)
 					self.eye_material = material
 				end
 
+				self.eye_primitive, self.eye_look = primitive, material.eye_config.look
 				primitive:SetMaterial(material)
 				self.tear_line = self.tear_line or
 					import("goluwa/render3d/animation/tear_line.lua").Get(visual, rig.skeleton)
 				self.tear_floats = ffi.cast("float *", material.eye_params:Map())
 			end
 		end
+	end
+
+	if self.tear_floats and self.eye_look ~= self.eye_material.eye_config.look then
+		self.eye_look = self.eye_material.eye_config.look
+		import("goluwa/render3d/material/eye.lua").WriteLook(self.eye_material)
 	end
 
 	if self.tear_line and (self.tear_version ~= rig.version or self.eyes_moved) then

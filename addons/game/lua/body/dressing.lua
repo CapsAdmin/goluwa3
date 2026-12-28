@@ -13,6 +13,7 @@ local makehuman = import("lua/body/makehuman.lua")
 local face_shapes = import("lua/body/face_shapes.lua")
 local head_skin = import("lua/body/head_skin.lua")
 local teeth = import("lua/body/teeth.lua")
+local eyes = import("lua/body/eyes.lua")
 local hair_colors = import("lua/hair/colors.lua")
 local hair_styles = import("lua/hair/styles.lua")
 local body_skeleton = import("lua/body/skeleton.lua")
@@ -28,7 +29,7 @@ local SINK = 0.01
 -- how far above the edge that something is sewn to it lies on that again, in the size of the model
 local SEWN_ROOM = 0.12
 local ORDER = {"suit", "skin", "head", "eyes", "teeth", "tongue"}
-local MATERIALS = {suit = "suit", skin = "skin", eyes = "eye", tongue = "tongue"}
+local MATERIALS = {suit = "suit", skin = "skin", tongue = "tongue"}
 -- what makes the hair on a face, each by its path as it stands, as that is how the cache of the models knows that they were changed (source_version.lua)
 local FACE_HAIR_MAKERS = {
 	eyelashes = import("lua/hair/eyelashes.lua"),
@@ -274,7 +275,7 @@ end
 
 -- the radius of an eyeball as it is drawn, whose cornea stands as far out as that of makehuman
 local function get_ball(info)
-	return info.reach / (1 + eye.GetCornea(0, makehuman.IrisSize)) * body_shape.Scale
+	return info.reach / (1 + eye.GetCornea(0, eyes.IrisSize)) * body_shape.Scale
 end
 
 -- extra, and the eyes and flexes of a face that is its own, if it has one
@@ -424,6 +425,8 @@ function dressing.GetMaterial(recipe, build)
 
 	if recipe.kind == teeth.Kind then return teeth.GetMaterial(build) end
 
+	if recipe.kind == eyes.Kind then return eyes.GetMaterial(build) end
+
 	if recipe.kind == "colored_hair" then
 		return hair_colors.GetMaterial(recipe.data.base, build)
 	end
@@ -537,6 +540,8 @@ function dressing.Build(build, outfit, options)
 				material = dressing.GetHeadMaterial(made.skin_material, build)
 			elseif id == "teeth" then
 				material = teeth.GetMaterial(build)
+			elseif id == "eyes" then
+				material = eyes.GetMaterial(build)
 			end
 
 			if options.finest then

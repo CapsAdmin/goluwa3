@@ -2,6 +2,7 @@ local body = import("lua/body/body.lua")
 local body_skeleton = import("lua/body/skeleton.lua")
 local makehuman = import("lua/body/makehuman.lua")
 local face = import("lua/body/face.lua")
+local eyes = import("lua/body/eyes.lua")
 local face_shapes = import("lua/body/face_shapes.lua")
 local head_skin = import("lua/body/head_skin.lua")
 local dressing = import("lua/body/dressing.lua")
@@ -74,7 +75,7 @@ local function build(config, finest)
 	return parts, extra
 end
 
-local assets = {makehuman.Path, face.Path}
+local assets = {makehuman.Path, face.Path, eyes.Textures.fibers, eyes.Textures.veins}
 
 for _, name in ipairs(shape.Bodies) do
 	for _, path in ipairs(head_skin.GetAssets(name)) do
@@ -83,7 +84,7 @@ for _, name in ipairs(shape.Bodies) do
 end
 
 -- all that an outfit can be made of
-local data = {}
+local data = {eyes.ShapeSource}
 
 for _, kind in ipairs{files.Outfits, files.Garments} do
 	for _, name in ipairs(files.GetNames(kind)) do

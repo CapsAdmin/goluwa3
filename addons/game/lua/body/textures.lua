@@ -276,29 +276,3 @@ Surface surface_at(float2 uv) {
 ]],
 	}
 )
--- an iris laid out as those of Source are, with a radius of 0.375 and a pupil of 0.36 of that. The shader makes the fibers, the
--- pupil and the ring at the edge
-textures.AddKind(
-	"eye_iris",
-	{
-		wrap = false,
-		width = 256,
-		height = 256,
-		defaults = {
-			color = {0.2, 0.12, 0.065},
-			color_inner = {0.32, 0.2, 0.105},
-			roughness = 0.12,
-			bump = 0.0,
-		},
-		glsl = [[
-Surface surface_at(float2 uv) {
-	float2 p = (uv - 0.5) / 0.375;
-	float r = length(p);
-	float angle = atan2(p.y, p.x) / TAU + 0.5;
-	float patches = gnoise(float2(angle * 12.0, r * 3.0), int2(12));
-	float3 color = lerp(COLOR_INNER, COLOR, smoothstep(0.4, 0.75, r + patches * 0.15));
-	return surface(color * (1.0 + 0.35 * patches), 1.0, 0.5, ROUGHNESS, 0.0);
-}
-]],
-	}
-)

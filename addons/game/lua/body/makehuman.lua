@@ -11,6 +11,7 @@ local packed_file = import("lua/body/packed_file.lua")
 local head_forms = import("lua/body/head_forms.lua")
 local body_face = import("lua/body/face.lua")
 local teeth = import("lua/body/teeth.lua")
+local eyes = import("lua/body/eyes.lua")
 local max, min, abs = math.max, math.min, math.abs
 -- the body of makehuman, packed by models/body/source/makehuman.py in goluwa-assets, moved onto the bones of our bodies
 local makehuman = {}
@@ -116,9 +117,7 @@ local HEAD = {
 }
 -- what is lower than this on the same part of theirs belongs to the body
 local HEAD_LOWEST = 1.4
--- the radius of an iris in radii of the eyeball
-makehuman.IrisSize = 0.36
-local EYE_RINGS, EYE_SEGMENTS, EYE_ANGLE = 24, 32, math.rad(100)
+local EYE_RINGS, EYE_SEGMENTS, EYE_ANGLE = 40, 48, math.rad(100)
 -- how often the shares of the regions are evened out over the surface, so that a thick arm goes over into a thin trunk
 local REGION_SMOOTHING = 12
 
@@ -1219,7 +1218,7 @@ local function build_eyes(build, eye_bone)
 
 	for index, info in ipairs(build.eyes) do
 		local p, first = info.position * shape.Scale, (index - 1) * count
-		local size = makehuman.IrisSize
+		local size = eyes.IrisSize
 		local ball, _, triangles = eye.BuildSphere(
 			vertex_math,
 			{origin = {p.x, p.y, p.z}, forward = {1, 0, 0}, up = {0, 1, 0}},

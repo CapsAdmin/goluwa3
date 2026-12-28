@@ -427,7 +427,7 @@ return RenderPass.RegisterPass{
 				out_subsurface_diffuse[get_screen_pos()] = subsurface_diffuse_out;
 			}
 
-			]] .. gbuffer_layout.GetDecodeGLSL("lighting_data") .. surface_weather.GetRainSurfaceGLSL("lighting_data") .. screen_shadow_glsl .. light_glsl .. [[
+			]] .. gbuffer_layout.GetDecodeGLSL("lighting_data") .. surface_features.GetReflectionRoughnessGLSL() .. surface_weather.GetRainSurfaceGLSL("lighting_data") .. screen_shadow_glsl .. light_glsl .. [[
 
 
 
@@ -566,7 +566,7 @@ return RenderPass.RegisterPass{
 				float3 irradiance = get_gi_irradiance(s.N, sky_visibility);
 				float3 reflection_gi = irradiance;
 
-				if (lighting_data.gi_screen_specular_tex >= 0) reflection_gi = gi_screen_specular_sample(in_uv, s.N, in_view_depth, s.perceptual_roughness).rgb / get_pre_exposure();
+				if (lighting_data.gi_screen_specular_tex >= 0) reflection_gi = gi_screen_specular_sample(in_uv, s.N, in_view_depth, gbuffer_reflection_roughness(in_pixel)).rgb / get_pre_exposure();
 				
 				float4 screen_gi = get_ambient_occlusion(in_uv);
 				float open = 1.0 - s.occlusion;

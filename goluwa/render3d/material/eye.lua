@@ -7,10 +7,15 @@ local eye = {}
 -- how strongly the cornea is curved compared to the eyeball, and how far it stands out, in shares of the radius
 local CORNEA_CURVATURE = 0.55
 local CORNEA_LIFT = 0.012
+-- from where to where the cornea goes over into the eyeball, in shares of the angle of its edge. Any shorter and the normal goes back on
+-- the way, which shows a lamp three times next to each other
+local CORNEA_FROM, CORNEA_TO = 0.8, 1.75
 -- in how many places from corner to corner the edge of each lid is given, and how many float4 there are for each eye
 eye.TEAR_SAMPLES = 16
 local TEAR_ROWS = 4 + eye.TEAR_SAMPLES / 4 * 2
-local PROGRAM = nil
+-- where what SetLook changes begins, and how many float4 that is
+local LOOK_ROW, LOOK_ROWS = 1 + TEAR_ROWS * 2, 5
+local PROGRAM, MAPS_PROGRAM = nil, nil
 local HIDDEN = nil
 
 -- the first float of what the shader knows of the lids of an eye, see animation/tear_line.lua: from where to where it goes and
@@ -32,7 +37,11 @@ function eye.GetCornea(theta, iris_size)
 	local limbus = math.asin(math.min(iris_size, 0.95))
 	local x = theta / (limbus * 1.1)
 	return CORNEA_LIFT * math.max(1 - x * x, 0),
-	theta * (1 + CORNEA_CURVATURE * (1 - smoothstep(0.85, 1.3, theta / limbus)))
+	theta * (
+			1 + CORNEA_CURVATURE * (
+				1 - smoothstep(CORNEA_FROM, CORNEA_TO, theta / limbus)
+			)
+		)
 end
 
 -- the mesh of an eyeball around info.origin that looks along info.forward, size being its radius: vertices, their count, indices and
@@ -117,6 +126,8 @@ end
 
 local SOURCE = [[
 static const float EYE_CORNEA_CURVATURE = ]] .. CORNEA_CURVATURE .. [[;
+static const float EYE_CORNEA_FROM = ]] .. CORNEA_FROM .. [[;
+static const float EYE_CORNEA_TO = ]] .. CORNEA_TO .. [[;
 static const float EYE_CORNEA_LIFT = ]] .. CORNEA_LIFT .. [[;
 // how far the iris lies behind the edge of the cornea, in radii of the eyeball: a bit more than in a real eye
 static const float EYE_IRIS_DEPTH = 0.15;
@@ -127,12 +138,16 @@ static const float EYE_FIBER_HEIGHT = 0.04;
 // what is reflected is mostly the lids, the lashes and the face, which the reflection of the scene does not know of. The
 // sun is so bright that its highlight stays white
 // Above 0.5, below which the renderer only has blurred reflections
+#ifdef EYE_MAPS
+static const float EYE_REFLECTION = 0.9;
+#else
 static const float EYE_REFLECTION = 0.55;
+#endif
 static const float EYE_TEXTURE_IRIS = 0.375;
 static const float EYE_TEXTURE_PUPIL = 0.36;
 
 float eye_normal_angle(float theta, float limbus) {
-	return theta * (1.0 + EYE_CORNEA_CURVATURE * (1.0 - smoothstep(0.85, 1.3, theta / limbus)));
+	return theta * (1.0 + EYE_CORNEA_CURVATURE * (1.0 - smoothstep(EYE_CORNEA_FROM, EYE_CORNEA_TO, theta / limbus)));
 }
 
 float eye_hash(int3 p) {
@@ -244,6 +259,74 @@ float3 eye_sclera(float2 uv, float2 place, float theta, float limbus, float seed
 	return lerp(color, color * float3(0.8, 0.24, 0.2), min(veins, 0.9));
 }
 
+#ifdef EYE_MAPS
+// the same out of the maps of eyes.ts of goluwa-assets, in the colors of SetLook
+static const int EYE_LOOK = ]] .. LOOK_ROW .. [[;
+static const float EYE_IRIS_MM = 5.9;
+// how much of the height of the fibers there is
+static const float EYE_RELIEF = 0.45;
+
+float4 eye_fiber_map(float2 uv, float lod) {
+	return TEXTURE(sp_texture(2)).SampleLevel(float2(uv.x, clamp(uv.y, 0.002, 0.998)), lod);
+}
+
+float3 eye_iris_map(float2 q, float2 deep, float surface, float pupil, float seed, int which, float pixel, out float2 slope) {
+	float4 main = sp_param(EYE_LOOK);
+	float4 ring = sp_param(EYE_LOOK + 1);
+	float4 edge = sp_param(EYE_LOOK + 2);
+	float radius = length(q);
+	float2 way = q / max(radius, 1e-4);
+	float across = saturate((radius - pupil) / (1.0 - pupil));
+	// both eyes have the same fibers, but not the same way around
+	float mirror = which == 1 ? -1.0 : 1.0;
+	float2 uv = float2(mirror * atan2(way.y, way.x) / 6.2831853 + frac(seed * 0.618 + float(which) * 0.37), across);
+	float2 texels = float2(2048.0 / (6.2831853 * max(radius, 0.2)), 512.0 / (1.0 - pupil));
+	float lod = clamp(log2(max(max(texels.x, texels.y) * pixel, 1e-3)) - 0.5, 0.0, 8.0);
+	float4 map = eye_fiber_map(uv, lod);
+	float light = pow(map.r * map.r * 3.96, main.w);
+	float uneven = eye_noise(float3(way * 1.6, seed * 5.0)) - 0.5;
+	float fine = eye_noise(float3(way * 9.0, seed * 3.0)) - 0.5;
+
+	float3 color = lerp(main.rgb, ring.rgb, ring.w * (1.0 - smoothstep(0.16, 0.56, across + uneven * 0.3 + fine * 0.12)));
+	color *= light * (1.0 + 0.4 * uneven) * lerp(1.0, map.b, 0.4);
+	color = lerp(color, float3(0.07, 0.03, 0.012) * (0.5 + 0.5 * light), map.a * edge.z);
+	color *= 1.0 - edge.w * (1.0 - smoothstep(0.03, 0.26, across));
+	// the dark ring at the edge lies partly on the iris and partly on the surface, so they part when seen from the side
+	color *= 1.0 - edge.x * (1.0 - smoothstep(0.0, edge.y, 1.0 - radius + fine * edge.y * 0.5));
+	color *= 1.0 - 0.45 * edge.x * smoothstep(0.88, 1.03, surface);
+	// fat that settles in the edge of the cornea of the old
+	color = lerp(color, float3(0.4, 0.41, 0.4), sp_param(EYE_LOOK + 4).w * smoothstep(0.76, 0.86, surface) * smoothstep(1.02, 0.94, surface));
+
+	// how the fibers stand out of it, in millimeters for one
+	float2 e = exp2(lod) * 1.5 / float2(2048.0, 512.0);
+	float along = (eye_fiber_map(uv + float2(e.x, 0.0), lod).g - eye_fiber_map(uv - float2(e.x, 0.0), lod).g) / (2.0 * e.x * 6.2831853 * max(radius, 0.2));
+	float outward = (eye_fiber_map(uv + float2(0.0, e.y), lod).g - eye_fiber_map(uv - float2(0.0, e.y), lod).g) / (2.0 * e.y * (1.0 - pupil));
+	slope = (float2(-way.y, way.x) * along * mirror + way * outward) * (0.35 / EYE_IRIS_MM * EYE_RELIEF) * smoothstep(0.0, 0.04, across) * smoothstep(1.0, 0.92, max(radius, surface));
+
+	// the pupil is a hole: on the far side its wall is seen, in the dark
+	float soft = max(0.02, pixel);
+	float open = smoothstep(pupil + soft, pupil - soft, radius + fine * 0.012);
+	float wall = smoothstep(pupil - soft, pupil + soft * 2.0, length(deep));
+	return color * lerp(1.0, wall * 0.3, open);
+}
+
+// pixel is the size of one in radii of the eyeball
+float3 eye_sclera_map(float2 place, float theta, float limbus, float seed, int which, float pixel) {
+	float4 white = sp_param(EYE_LOOK + 3);
+	float4 side = sp_param(EYE_LOOK + 4);
+	float millimeters = EYE_IRIS_MM / sin(limbus);
+	// from the edge of the iris on, as it is not as large on all eyes. The left of the map is next to the nose
+	float2 at = place / max(length(place), 1e-4) * (6.3 + (theta - limbus) * millimeters) / 36.0;
+	at *= float2(which == 1 ? -1.0 : 1.0, frac(seed * 0.5) < 0.25 ? 1.0 : -1.0);
+	float4 map = TEXTURE(sp_texture(3)).SampleLevel(0.5 + at, clamp(log2(max(pixel * millimeters * 1024.0 / 36.0, 1e-3)), 0.0, 8.0));
+	float3 color = lerp(white.rgb, side.rgb, smoothstep(limbus * 1.2, 1.2, theta));
+	color *= lerp(float3(1.0), float3(0.98, 0.88, 0.66), saturate(map.a * 1.6 - 0.45) * 0.6);
+	// what is below the edge of the iris shows through
+	color *= lerp(float3(0.74, 0.79, 0.84), float3(1.0), smoothstep(limbus * 0.98, limbus * 1.2, theta));
+	return color * exp(-(float3(0.3, 1.7, 1.75) * map.r * 1.3 + float3(0.2, 0.8, 0.8) * map.g + float3(0.3, 0.45, 0.28) * map.b) * white.w);
+}
+#endif
+
 static const int EYE_TEAR_ROWS = ]] .. TEAR_ROWS .. [[;
 static const int EYE_TEAR_SAMPLES = ]] .. eye.TEAR_SAMPLES .. [[;
 // how wide the tears are along the lids: in the middle of the lower one, at its ends and along the upper one, in radii of the eyeball
@@ -352,8 +435,13 @@ void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 	q /= max(length(q), 1.0);
 
 	float2 slope;
+#ifdef EYE_MAPS
+	float3 iris = eye_iris_map(q, deep, s / iris_size, pupil, seed, which, pixel, slope);
+	float3 sclera = eye_sclera_map(place, theta, limbus, seed, which, max(length(ddx(place)), length(ddy(place))));
+#else
 	float3 iris = eye_iris(q, deep, s / iris_size, pupil, seed, pixel, slope);
 	float3 sclera = eye_sclera(uv, place, theta, limbus, seed, pixel);
+#endif
 	float inside = 1.0 - smoothstep(limbus * 0.94, limbus * 1.08 + pixel * 0.1, theta);
 	r.albedo = lerp(sclera, iris, inside);
 	// the lids leave an opening about this wide and high, and shade what is near them, most below the upper one
@@ -381,7 +469,11 @@ void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 	float3 mirror = reflect(-view, local_normal);
 	float2 ahead = place + mirror.xy * (mirror.y > 0.0 ? 0.3 : 0.2);
 	float hidden = smoothstep(0.7, 1.25, length(ahead / float2(1.02, (ahead.y > 0.0 ? 0.44 : 0.62) * sp_param(0).w)));
+#ifdef EYE_MAPS
+	r.clearcoat = max(EYE_REFLECTION * (1.0 - 0.7 * hidden), 0.52);
+#else
 	r.clearcoat = EYE_REFLECTION * (1.0 - 0.7 * hidden);
+#endif
 
 	// water between the eyeball and the lids. Its surface bends from that of the one to that of the other, so that somewhere in it
 	// what is bright is seen. The coat has the normal of the mesh, so it is the surface below that reflects
@@ -427,14 +519,25 @@ void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 -- eyeball, pupil its radius in radii of the iris, opening how high that of the lids is compared to most eyes, wet_roughness that of
 -- the surface. For the mesh of an eyeball made with GetCornea, with the side axis of the
 -- eye as its tangent and its uv the place on it seen from the front, 0.5 around the middle
+-- With fibers and veins, the maps of eyes.ts of goluwa-assets, instead of iris and sclera it has the colors of look (SetLook)
 function eye.Apply(material, config)
 	local surface_programs = import("goluwa/render3d/material/surface_programs.lua")
 	local Color = import("goluwa/structs/color.lua")
-	PROGRAM = PROGRAM or surface_programs.Register("eye", SOURCE, "eye", true)
+	local program
+
+	if config.fibers then
+		MAPS_PROGRAM = MAPS_PROGRAM or
+			surface_programs.Register("eye maps", "#define EYE_MAPS\n" .. SOURCE, "eye_maps", true)
+		program = MAPS_PROGRAM
+	else
+		PROGRAM = PROGRAM or surface_programs.Register("eye", SOURCE, "eye", true)
+		program = PROGRAM
+	end
+
 	material.eye_config = config
 	local params = {{config.iris_size, config.pupil or 0.33, config.seed or 1, config.opening or 1}}
 
-	for i = 1, TEAR_ROWS * 2 do
+	for i = 1, TEAR_ROWS * 2 + LOOK_ROWS do
 		params[i + 1] = {}
 	end
 
@@ -444,7 +547,12 @@ function eye.Apply(material, config)
 	material:SetSurfaceProgramParamsHigh(high)
 	material:SetSurfaceProgramTexture0(config.iris)
 	material:SetSurfaceProgramTexture1(config.sclera)
-	material:SetSurfaceProgram(PROGRAM)
+	material:SetSurfaceProgramTexture2(config.fibers)
+	material:SetSurfaceProgramTexture3(config.veins)
+
+	if config.look then eye.WriteLook(material) end
+
+	material:SetSurfaceProgram(program)
 	material:SetClearcoat(1)
 	-- below the cornea there is hardly a surface to reflect
 	material:SetSpecularMultiplier(0.3)
@@ -453,6 +561,37 @@ function eye.Apply(material, config)
 	material:SetSubsurface(1)
 	material:SetSubsurfaceRadius(config.subsurface_radius or 0.5)
 	material:SetSubsurfaceColor(Color(1, 0.6, 0.45, 1))
+end
+
+-- writes the look of the config of a material to what its shader reads
+function eye.WriteLook(material)
+	local look = material.eye_config.look
+	local floats = ffi.cast("float *", material.eye_params:Map())
+	floats[1], floats[2] = look.pupil, look.seed
+
+	for i, row in ipairs{
+		{look.color, look.contrast},
+		{look.ring, look.ring_share},
+		{{look.edge, look.edge_width, look.spots}, look.inner},
+		{look.white, look.veins},
+		{look.side, look.arcus},
+	} do
+		local at = (LOOK_ROW + i - 1) * 4
+		floats[at], floats[at + 1], floats[at + 2] = row[1][1], row[1][2], row[1][3]
+		floats[at + 3] = row[2]
+	end
+end
+
+-- the colors of an eye with maps, linear: color and contrast of the fibers, ring and ring_share of what is around the pupil, inner how much
+-- darker it is next to it, edge and edge_width of the dark ring, spots, arcus, white, side and veins, and pupil and seed. Those that
+-- have the config of this material have it too once they see it (entities/components/eyes.lua)
+function eye.SetLook(material, look)
+	local config = material.eye_config
+
+	if not config then return end
+
+	config.look = look
+	eye.WriteLook(material)
 end
 
 -- for what stands in for the iris where the program is not used: with it nothing is drawn
