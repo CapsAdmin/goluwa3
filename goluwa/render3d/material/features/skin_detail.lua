@@ -1,11 +1,14 @@
+local Color = import("goluwa/structs/color.lua")
 -- pores, fine lines, uneven shine and the creases of an expression, on skin whose places on the face are known. The map
--- gives the place for a uv and the params are of one character, see animation/face_map.lua and components/face_skin.lua
+-- gives the place for a uv and the params are of one character, see animation/face_map.lua and components/face_skin.lua.
+-- The color of the skin of a head can be mixed out of textures that all heads share, see material/skin_layers.lua. The albedo
+-- texture is what stands in for that where it is not mixed, as for rays
 return {
 	name = "skin_detail",
 	category = "Skin Detail",
 	block = "own",
 	active = function(material)
-		return material:GetSkinFaceMap() ~= nil
+		return material:GetSkinFaceMap() ~= nil or material:GetSkinBaseTexture() ~= nil
 	end,
 	params = {
 		-- the params are an address, which is of no use to what is saved
@@ -17,5 +20,18 @@ return {
 		},
 		{name = "SkinFaceParamsLow", kind = "int", default = 0, storable = false},
 		{name = "SkinFaceParamsHigh", kind = "int", default = 0, storable = false},
+		{name = "SkinBaseTexture", kind = "texture", type = "render_texture"},
+		{name = "SkinMarksTexture", kind = "texture", type = "render_texture"},
+		{name = "SkinPlacesTexture", kind = "texture", type = "render_texture"},
+		{name = "SkinHairsTexture", kind = "texture", type = "render_texture"},
+		-- the members of SkinLooks
+		{name = "SkinTint", kind = "vec4", default = Color(0, 0, 0, 0)},
+		{name = "SkinWear", kind = "vec4", default = Color(0, 0, 0, 0)},
+		{name = "SkinGrown", kind = "vec4", default = Color(0, 0, 0, 0)},
+		{name = "SkinHair", kind = "vec4", default = Color(1, 1, 1, 1)},
+		-- how much of the width the textures have, how many pixels all of it is and where the middle of the face is
+		{name = "SkinShare", default = 1.0},
+		{name = "SkinSize", default = 1.0},
+		{name = "SkinMiddle", default = 0.0},
 	},
 }

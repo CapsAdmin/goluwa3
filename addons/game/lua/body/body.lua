@@ -24,8 +24,8 @@ local SKIN = {
 }
 body.AddMaterial("skin", SKIN)
 -- of a body with a head of its own, by the sliders of its build
-body.AddMaterialKind("head_skin", head_skin.NewHead)
-body.AddMaterialKind("body_skin", head_skin.NewBody)
+body.AddMaterialKind("head_skin", head_skin.NewHead, head_skin.UpdateHead)
+body.AddMaterialKind("body_skin", head_skin.NewBody, head_skin.UpdateBody)
 body.AddMaterial(
 	"suit",
 	{

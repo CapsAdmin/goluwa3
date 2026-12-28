@@ -1,0 +1,88 @@
+-- the color of the skin of a head, mixed out of textures that all faces share and the few numbers of one (the Skin params of
+-- features/skin_detail.lua). addons/game/lua/body/head_skin.lua makes the textures and says what the numbers are
+local skin_layers = {}
+
+-- of plain values, so that a texture can be made with it as well
+function skin_layers.GetMixGLSL()
+	return [[
+		struct SkinLooks {
+			float4 tint; // how much redder than most the skin and the lips are, and how many freckles and moles it has
+			float4 wear; // how old it is, how dark, how deep the sockets of the eyes are and the shadow of a beard
+			float4 grown; // the hair on the upper lip, below the lower lip, on the whole jaw and on the head
+			float3 hair; // its color, the skin is 1
+		};
+
+		float3 skin_add_hair(float3 color, float3 hair, float amount) {
+			return lerp(color, min(hair, color * 1.1) * 0.875, saturate(amount));
+		}
+
+		// base is the skin of most, where 0.5 is the color of the body. marks: freckles, moles, the lips and the wet edge of the lids. places: the
+		// brows, the sockets, where blood is close to the surface and how high old skin is. hairs: around the mouth, the whole jaw,
+		// the head and what is shaved. down is how far down the face it is, across how far off its middle, in pixels of the layers
+		float3 mix_skin(float3 base, float4 marks, float4 places, float4 hairs, float down, float across, SkinLooks looks) {
+			float dark = looks.wear.y;
+			float3 color = max(base * 2.0, float3(1e-4));
+			// blood shows less through dark skin
+			float light = max(dot(color, float3(0.3, 0.6, 0.1)), 1e-3);
+			float3 hue = color / light;
+			// only what is red is more or less so
+			float strength = lerp(1.0, max(1.1 + looks.tint.x, 0.0) / 1.1, smoothstep(0.99, 1.06, hue.r)) * lerp(1.0, 0.7, dark);
+			color = pow(light, lerp(1.0, 0.7, dark)) * pow(hue, float3(strength));
+			color *= lerp(float3(1.0), float3(0.68, 0.48, 0.36), saturate(marks.r * looks.tint.z * 1.3));
+			color *= lerp(float3(1.0), float3(0.34, 0.24, 0.2), saturate(marks.g * looks.tint.w));
+			color *= exp((places.a - 0.5) * looks.wear.x * float3(0.9, 1.4, 1.5));
+			float3 red = lerp(float3(0.74, 0.4, 0.45), float3(0.8, 0.6, 0.68), dark);
+			color *= lerp(float3(1.0), pow(red, float3(max(1.0 + looks.tint.y * 0.9, 0.0))), marks.b);
+			color *= pow(float3(0.97, 0.8, 0.77), float3(places.b * 1.5 * max(0.7 + looks.tint.x, 0.0) * lerp(1.0, 0.4, dark)));
+			color *= pow(float3(0.8, 0.72, 0.73), float3(places.g * 2.0 * looks.wear.z));
+			color = skin_add_hair(color, looks.hair, places.r);
+			// in the shade of the lashes above, red and wet below
+			float upper = (1.0 - smoothstep(400.0, 412.0, down)) * smoothstep(47.0, 56.0, across);
+			color = lerp(color, lerp(float3(0.67, 0.38, 0.45), float3(0.12, 0.06, 0.055), upper) * lerp(1.0, 0.6, dark), marks.a);
+			float beard = max(hairs.r * (down < 550.0 ? looks.grown.x : looks.grown.y), hairs.g * looks.grown.z);
+			color = skin_add_hair(color, looks.hair, max(beard, hairs.a * looks.wear.w) * 1.3);
+			color = skin_add_hair(color, looks.hair, hairs.b * looks.grown.w * 1.3);
+			return saturate(color * 0.5);
+		}
+	]]
+end
+
+-- the head is on a square of so many pixels, of which the layers have the left columns (SkinShare). The rest is what is in the mouth
+-- and behind the lids
+function skin_layers.GetGLSL()
+	return "\n#if SURFACE_PARAMS_SKIN_DETAIL\n" .. skin_layers.GetMixGLSL() .. [[
+		void apply_skin_layers(inout Surface s, float2 uv) {
+			if (skin_detail_model.SkinBaseTexture == -1) return;
+
+			float3 color;
+			float share = skin_detail_model.SkinShare;
+
+			if (uv.x < share) {
+				float2 at = float2(uv.x / share, uv.y);
+				float4 base = sample_texture(TEXTURE(skin_detail_model.SkinBaseTexture), at);
+				SkinLooks looks;
+				looks.tint = skin_detail_model.SkinTint;
+				looks.wear = skin_detail_model.SkinWear;
+				looks.grown = skin_detail_model.SkinGrown;
+				looks.hair = skin_detail_model.SkinHair.rgb;
+				color = mix_skin(
+					base.rgb,
+					sample_texture(TEXTURE(skin_detail_model.SkinMarksTexture), at),
+					sample_texture(TEXTURE(skin_detail_model.SkinPlacesTexture), at),
+					sample_texture(TEXTURE(skin_detail_model.SkinHairsTexture), at),
+					uv.x * skin_detail_model.SkinSize,
+					abs(uv.y * skin_detail_model.SkinSize - skin_detail_model.SkinMiddle),
+					looks
+				);
+				s.occlusion = max(s.occlusion, 1.0 - base.a);
+			} else {
+				color = uv.y > 0.81 ? float3(0.3, 0.12, 0.12) : float3(0.5, 0.4, 0.4);
+			}
+
+			s.albedo = color * color_model.ColorMultiplier.rgb;
+		}
+#endif
+	]]
+end
+
+return skin_layers

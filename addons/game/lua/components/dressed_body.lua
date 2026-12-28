@@ -4,7 +4,6 @@ local Entity = import("goluwa/entities/entity.lua")
 local system = import("goluwa/system.lua")
 local tasks = import("goluwa/tasks.lua")
 local face_hair = import("lua/hair/face_hair.lua")
-local head_skin = import("lua/body/head_skin.lua")
 local heads = import("lua/body/heads.lua")
 local bodies = import("lua/body/bodies.lua")
 local files = import("lua/body/garment_files.lua")
@@ -87,12 +86,9 @@ local function get_look(self)
 		plain_worn = wardrobe.GetWorn(plain.layers),
 		worn = wardrobe.GetWorn(changed.layers),
 	}
-	-- the haircut is a model of its own, so the body stays the same with another, unless the scalp is seen below it
-	build = table.copy(build)
-
-	if heads.List[look.head] or not head_skin.Scalps[build.hair] then
-		build.hair = nil
-	end
+	-- the haircut is a model of its own, and colors are of the materials (ApplyLooks), so the body stays the same with others
+	build = face_shapes.RemoveLooks(build)
+	build.hair = nil
 
 	-- an outfit as it is has a model of its own, which is made only once
 	if head or next(garments) or next(build) then
@@ -106,8 +102,12 @@ local function get_look(self)
 	local model_key = look.path .. table.serialize_sorted(look.config or {})
 
 	-- the same table is the same model
-	if self.worn and self.worn.model_key == model_key then
-		look.config = self.worn.config
+	for _, other in ipairs{self.worn or false, self.waiting and self.waiting.look or false} do
+		if other and other.model_key == model_key then
+			look.config = other.config
+
+			break
+		end
 	end
 
 	look.model_key = model_key
@@ -181,6 +181,8 @@ function META:MakeBody(look)
 end
 
 function META:PutOnHead(look)
+	self.looks = look
+	self:UpdateLooks()
 	self.head = heads.List[look.head]
 	self.model = look.model
 	remove(self.hair)
@@ -195,6 +197,50 @@ function META:PutOnHead(look)
 			transform = {Attachment = heads.Bone, Rotation = look.hair.rotation},
 			visual = {Visible = false, ModelConfig = look.hair.config, ModelPath = look.hair.model},
 		}
+	end
+end
+
+-- the skin and the hair of a head of its own have materials that only this one has, by what they are made of
+function META:UpdateLooks()
+	for _, own in pairs(self.materials or {}) do
+		own.library.UpdateMaterial(
+			own.material,
+			own.recipe.kind,
+			dressing.GetMaterial(own.recipe, self.looks.build).data
+		)
+	end
+end
+
+function META:ApplyLooks(visual)
+	local primitives = visual and visual.ModelPrimitives
+
+	if not (RENDER_3D and self.looks and self.looks.is_whole and primitives) then
+		return
+	end
+
+	self.applied = self.applied or table.weak("k")
+
+	if self.applied[primitives] == #primitives then return end
+
+	self.applied[primitives] = #primitives
+	self.materials = self.materials or {}
+
+	for _, primitive in ipairs(primitives) do
+		local material = primitive:IsValid() and primitive:GetMaterial()
+		local recipe = material and material.procedural_recipe
+		local wanted = recipe and dressing.GetMaterial(recipe, self.looks.build)
+
+		if wanted then
+			local library = material.procedural_library
+			local key = library.namespace .. wanted.kind .. (wanted.data.base or "")
+			self.materials[key] = self.materials[key] or
+				{
+					library = library,
+					recipe = recipe,
+					material = library.NewMaterial(wanted.kind, wanted.data),
+				}
+			primitive:SetMaterial(self.materials[key].material)
+		end
 	end
 end
 
@@ -219,6 +265,10 @@ function META:ShowParts()
 	end
 
 	for _, part in ipairs{self.body or false, self.hair or false} do
+		if part and part == self.hair and part:IsValid() then
+			self:ApplyLooks(part.visual)
+		end
+
 		if part and part:IsValid() and part.visual.OwnVisible == false then
 			part.visual:SetVisible(true)
 		end
@@ -264,6 +314,29 @@ function META:Rebuild()
 		return
 	end
 
+	-- only colors are different, which takes no model. Whoever waits for it to be made knows it by its table
+	local waiting = self.waiting and self.waiting.look
+	local same = self.worn and
+		self.worn.key == look.key and
+		self.worn or
+		waiting and
+		waiting.key == look.key and
+		waiting
+
+	if same then
+		if same ~= waiting then self:StopWaiting() end
+
+		self.look, self.due = same, nil
+
+		for key, value in pairs(look) do
+			same[key] = value
+		end
+
+		if same == self.looks then self:UpdateLooks() end
+
+		return
+	end
+
 	if self.worn and RENDER_3D then
 		self.due = system.GetElapsedTime() + SETTLE
 		return
@@ -300,6 +373,7 @@ function META:RemoveParts()
 	remove(self.body)
 	remove(self.hair)
 	self.body, self.hair, self.head, self.worn, self.due, self.model = nil, nil, nil, nil, nil, nil
+	self.looks, self.materials, self.applied = nil, nil, nil
 end
 
 function META:StopWaiting()
@@ -345,6 +419,7 @@ end
 
 function META:OnUpdate()
 	self:KeepModel()
+	self:ApplyLooks(self.Owner.visual)
 	self:ShowParts()
 
 	if self.due and system.GetElapsedTime() >= self.due then
@@ -416,6 +491,7 @@ end
 function META:OnAnimatorBind(skeleton)
 	local head = self.head
 	local face_skin = self.Owner.face_skin
+	self:ApplyLooks(self.Owner.visual)
 
 	if skeleton and self.model and face_skin then
 		face_skin:SetWrinkles(head and head.wrinkles or 1)

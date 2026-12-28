@@ -42,7 +42,6 @@ function skin_detail.GetGLSL()
 			float4 lips;
 			float lips_corner; // how far down the corners are
 			float lips_apart; // in millimeters, in the middle of the mouth
-			float has_occlusion; // whether the alpha of the texture is how open the skin is
 		};
 
 		SkinFace get_skin_face() {
@@ -75,7 +74,6 @@ function skin_detail.GetGLSL()
 			f.lips = p.v[12];
 			f.lips_corner = p.v[13].x;
 			f.lips_apart = p.v[13].y;
-			f.has_occlusion = p.v[13].z;
 			return f;
 		}
 
@@ -417,9 +415,7 @@ function skin_detail.GetGLSL()
 
 			if (f.lips.y > 0.0) open *= 1.0 - skin_lips_occlusion(f, uv, float2(length(along_u), length(along_v)) * size);
 
-			if (f.has_occlusion > 0.0) open *= sample_texture(TEXTURE(model.AlbedoTexture), uv).a;
-
-			s.occlusion = max(s.occlusion, 1.0 - open);
+			s.occlusion = 1.0 - (1.0 - s.occlusion) * open;
 		}
 		#endif
 	]]

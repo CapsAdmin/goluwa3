@@ -72,35 +72,45 @@ local TEXTURES = {
 -- a kind of material for a library (render3d/procedural/library.lua): as the one of the library that is called data.base, whose
 -- texture is nearly white, in data.color
 function colors.AddKind(library)
-	library.AddMaterialKind("colored_hair", function(data)
-		local definition, color = library.materials[data.base], data.color
-		local config = {}
+	local function update(material, data)
+		local color = data.color
+		material:SetColorMultiplier(Color(color[1], color[2], color[3], 1))
 
-		for key, value in pairs(definition.material) do
-			config[key] = value
-		end
-
-		for channel in pairs(definition.textures) do
-			config[TEXTURES[channel]] = assets.GetTexture(library.GetTexturePath(data.base, channel))
-		end
-
-		config.ColorMultiplier = Color(color[1], color[2], color[3], 1)
-
-		if config.Strand then
+		if library.materials[data.base].material.Strand then
 			local most = math.max(color[1], color[2], color[3])
-			config.StrandScatter = 0.45 + 0.55 * math.min(get_light(color) * 2, 1)
-			config.TransmissionColor = Color(
-				mix(0.45, 1, color[1] / most),
-				mix(0.45, 1, color[2] / most),
-				mix(0.45, 1, color[3] / most),
-				1
+			material:SetStrandScatter(0.45 + 0.55 * math.min(get_light(color) * 2, 1))
+			material:SetTransmissionColor(
+				Color(
+					mix(0.45, 1, color[1] / most),
+					mix(0.45, 1, color[2] / most),
+					mix(0.45, 1, color[3] / most),
+					1
+				)
 			)
 		end
+	end
 
-		local material = Material.New(config)
-		material:SetName(library.namespace .. "/colored_hair")
-		return material
-	end)
+	library.AddMaterialKind(
+		"colored_hair",
+		function(data)
+			local definition = library.materials[data.base]
+			local config = {}
+
+			for key, value in pairs(definition.material) do
+				config[key] = value
+			end
+
+			for channel in pairs(definition.textures) do
+				config[TEXTURES[channel]] = assets.GetTexture(library.GetTexturePath(data.base, channel))
+			end
+
+			local material = Material.New(config)
+			material:SetName(library.namespace .. "/colored_hair")
+			update(material, data)
+			return material
+		end,
+		update
+	)
 end
 
 -- the name of a material with a color, for GetMaterial of a library

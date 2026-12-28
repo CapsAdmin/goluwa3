@@ -234,6 +234,17 @@ function face_shapes.GetBias(build, name, side)
 	return 1 + get_offset(name, seed) * BIAS * (side == "R" and 1 or -1)
 end
 
+-- a build without what only changes the materials, so that the model of it is the same with others (dressing.GetMaterial)
+function face_shapes.RemoveLooks(build)
+	local out = {}
+
+	for key, value in pairs(build) do
+		if not (by_key[key] and by_key[key].is_skin) then out[key] = value end
+	end
+
+	return out
+end
+
 -- a build without a face of its own, for the body below the head of another model
 function face_shapes.Remove(build)
 	local out = {}

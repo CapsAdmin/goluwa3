@@ -20,6 +20,7 @@ local sky_columns = import("goluwa/render3d/weather/sky_columns.lua")
 local runoff = import("goluwa/render3d/weather/runoff.lua")
 local surface_grime = import("goluwa/render3d/weather/surface_grime.lua")
 local skin_detail = import("goluwa/render3d/material/skin_detail.lua")
+local skin_layers = import("goluwa/render3d/material/skin_layers.lua")
 local wrinkles = import("goluwa/render3d/material/wrinkles.lua")
 local surface_cache = import("goluwa/render3d/surfaces/surface_cache.lua")
 local grime_cache = import("goluwa/render3d/weather/grime_cache.lua")
@@ -91,7 +92,7 @@ local function build_base_pass(fragment_shader, enable_vertex_animation, program
 		Fragment = {
 			UniformBuffers = uniform_buffers,
 			CustomDeclarations = shader_features.GetDefines(bits),
-			Shader = model_pipeline.BuildPBRSurfaceGlsl("gbuffer_data", true, "gbuffer_data", program_source) .. runoff.GetGLSL("gbuffer_data") .. surface_weather.GetGLSL("gbuffer_data") .. nearshore_world.GetSurfaceGLSL("gbuffer_data") .. surface_grime.GetGLSL("gbuffer_data") .. surface_cache.GetGLSL("gbuffer_data", "grime_noise2") .. grime_cache.GetGLSL() .. surface_conditions.GetGLSL("gbuffer_data") .. surface_overlays.GetGLSL("gbuffer_data") .. gbuffer_layout.GetEncodeGLSL() .. skin_detail.GetGLSL() .. wrinkles.GetGLSL() .. [[
+			Shader = model_pipeline.BuildPBRSurfaceGlsl("gbuffer_data", true, "gbuffer_data", program_source) .. runoff.GetGLSL("gbuffer_data") .. surface_weather.GetGLSL("gbuffer_data") .. nearshore_world.GetSurfaceGLSL("gbuffer_data") .. surface_grime.GetGLSL("gbuffer_data") .. surface_cache.GetGLSL("gbuffer_data", "grime_noise2") .. grime_cache.GetGLSL() .. surface_conditions.GetGLSL("gbuffer_data") .. surface_overlays.GetGLSL("gbuffer_data") .. gbuffer_layout.GetEncodeGLSL() .. skin_layers.GetGLSL() .. skin_detail.GetGLSL() .. wrinkles.GetGLSL() .. [[
 
 					float3 get_screen_velocity(float3 world_pos, float3 prev_world_pos) {
 						float4 clip = mul(float4(world_pos, 1.0), mul(gbuffer_data.view, gbuffer_data.projection));
@@ -907,6 +908,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 			surface.strand_tilt = strand_tilt_at(displacement.uv);
 			#endif
 			#if SURFACE_PARAMS_SKIN_DETAIL
+			apply_skin_layers(surface, displacement.uv);
 			apply_skin_detail(surface, displacement.uv, tbn);
 			#endif
 			#if SURFACE_PARAMS_WRINKLES

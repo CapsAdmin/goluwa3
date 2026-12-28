@@ -47,7 +47,6 @@ function FaceSkin:UpdateMaterial()
 
 	if current ~= self.material then
 		self.source, self.source_version = current, nil
-		self.params_dirty = true
 	elseif self.source_version == self.source.property_version then
 		return true
 	end
@@ -83,6 +82,8 @@ function FaceSkin:UpdateMaterial()
 	material:SetSkinFaceParamsHigh(self.address_high)
 	self.material = material
 	self.source_version = self.source.property_version
+	-- some of them are of the material
+	self.params_dirty = true
 
 	-- the levels of detail share the material
 	for _, primitive in ipairs(visual.ModelPrimitives) do
@@ -117,8 +118,6 @@ function FaceSkin:Update()
 		for i = 1, 5 do
 			floats[47 + i] = self.source.skin_lips and self.source.skin_lips[i] or 0
 		end
-
-		floats[54] = self.source.skin_occlusion and 1 or 0
 
 		for i, height in ipairs(map.lid_edge) do
 			floats[39 + i] = height

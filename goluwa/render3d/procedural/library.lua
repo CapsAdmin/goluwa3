@@ -245,7 +245,8 @@ function library.New(namespace)
 		return source_version.Get(self.generators[name].sources)
 	end
 
-	function self.AddMaterialKind(kind, build)
+	-- update(material, data) changes one that build made to other data, for those that NewMaterial makes
+	function self.AddMaterialKind(kind, build, update)
 		local sources = {}
 
 		for i, path in ipairs(BASE_SOURCES) do
@@ -253,7 +254,7 @@ function library.New(namespace)
 		end
 
 		sources[#sources + 1] = source_version.GetCaller(2)
-		self.material_kinds[kind] = {build = build, made = {}, sources = sources}
+		self.material_kinds[kind] = {build = build, update = update, made = {}, sources = sources}
 	end
 
 	self.AddMaterialKind("planar_card", function(data)
@@ -316,10 +317,20 @@ function library.New(namespace)
 		if not entry.made[key] then
 			local material = entry.build(data)
 			material.procedural_recipe = {kind = kind, data = data}
+			material.procedural_library = self
 			entry.made[key] = material
 		end
 
 		return entry.made[key]
+	end
+
+	-- one that nothing else shares, which UpdateMaterial can change again and again
+	function self.NewMaterial(kind, data)
+		return self.material_kinds[kind].build(data)
+	end
+
+	function self.UpdateMaterial(material, kind, data)
+		self.material_kinds[kind].update(material, data)
 	end
 
 	local function read_material(material)

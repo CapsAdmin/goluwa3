@@ -165,9 +165,7 @@ function dressing.GetHair(build)
 	}
 
 	for _, info in ipairs(face_shapes.Sliders) do
-		if not info.is_skin or info.part == "hair" then
-			head[info.key] = build[info.key]
-		end
+		if not info.is_skin then head[info.key] = build[info.key] end
 	end
 
 	return {
@@ -389,6 +387,18 @@ function dressing.GetSkinMaterial(skin_material, build)
 	return skin_material == MATERIALS.skin and
 		head_skin.GetBodyMaterial(build) or
 		skin_material
+end
+
+-- what a material of a model with a head of its own is on a build, by the recipe of the one it has ({kind, data}, see MakeMaterial
+-- of render3d/procedural/library.lua), or nil if it is the same on all
+function dressing.GetMaterial(recipe, build)
+	if recipe.kind == "head_skin" then return head_skin.GetHeadMaterial(build) end
+
+	if recipe.kind == "body_skin" then return head_skin.GetBodyMaterial(build) end
+
+	if recipe.kind == "colored_hair" then
+		return hair_colors.GetMaterial(recipe.data.base, build)
+	end
 end
 
 -- the head as it is without a build, which the styles of the brows are made for, as face.Find returns it
