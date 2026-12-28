@@ -16,6 +16,8 @@ local LOW = 1.0
 local ROOM = 2.0
 -- over water a deck is looked under with much less than that: the water goes under it however low it stands
 local ROOM_OVER_WATER = 0.5
+-- open air this high over the sea, under what is seen from above, means the water goes under it
+local WASH = 0.1
 local MISS = -1e9
 -- frames until the gpu is sure to be done
 local LATENCY = 4
@@ -67,6 +69,7 @@ local function create()
 			static const float LOW = ]] .. LOW .. [[;
 			static const float ROOM = ]] .. ROOM .. [[;
 			static const float ROOM_OVER_WATER = ]] .. ROOM_OVER_WATER .. [[;
+			static const float WASH = ]] .. WASH .. [[;
 
 			// the first solid thing along a ray: how far, and which side of it
 			bool cast(float3 from, float3 dir, float reach, out float distance, out bool front) {
@@ -88,6 +91,40 @@ local function create()
 				distance = query.CommittedRayT();
 				front = query.CommittedTriangleFrontFace();
 				return true;
+			}
+
+			// whether the first face left on the way up is of something that was entered on the way there. A floor over open air
+			// is left so. From inside the ground the first one left is the ground's own, which has no underside. All faces are
+			// asked for, as of faces that touch (a floor on its joists) a closest hit finds only one
+			bool is_open_below(float3 from, float reach, bool outside) {
+				RayDesc ray;
+				ray.Origin = from;
+				ray.TMin = 0.0;
+				ray.Direction = float3(0.0, 1.0, 0.0);
+				ray.TMax = reach;
+				RayQuery<RAY_FLAG_NONE> leaving;
+				leaving.TraceRayInline(scene_tlas, RAY_FLAG_FORCE_NON_OPAQUE, ]] .. string.format("0x%02X", instances.MASK_SOLID) .. [[, ray);
+				float left = reach;
+				uint left_instance = 0;
+
+				while (leaving.Proceed()) {
+					if (leaving.CandidateTriangleFrontFace() != outside && leaving.CandidateTriangleRayT() < left) {
+						left = leaving.CandidateTriangleRayT();
+						left_instance = leaving.CandidateInstanceIndex();
+					}
+				}
+
+				if (left == reach) return true;
+
+				ray.TMax = left;
+				RayQuery<RAY_FLAG_NONE> entering;
+				entering.TraceRayInline(scene_tlas, RAY_FLAG_FORCE_NON_OPAQUE, ]] .. string.format("0x%02X", instances.MASK_SOLID) .. [[, ray);
+
+				while (entering.Proceed()) {
+					if (entering.CandidateTriangleFrontFace() == outside && entering.CandidateInstanceIndex() == left_instance) return true;
+				}
+
+				return false;
 			}
 
 			void main() {
@@ -131,6 +168,24 @@ local function create()
 						if (under + 0.3 < (over_water ? ROOM_OVER_WATER : ROOM)) break;
 
 						height = start.y - under;
+					}
+
+					// looking under from the top stops in a floor thicker than the step below its surface (planks on joists, a beam),
+					// and in what stands on a deck over water. So it is also looked from just over the sea: from open air there, the
+					// ground is what is below, and from inside something solid it reaches no higher than the way out of it
+					if (!hangs && height > compute.sea_level + WASH) {
+						float3 from = float3(xz.x, compute.sea_level + WASH, xz.y);
+						float other;
+						bool side;
+
+						if (cast(from, float3(0.0, 1.0, 0.0), TOP, other, side)) {
+							if (side != outside) {
+								height = min(height, from.y + other);
+							} else if (is_open_below(from, TOP, outside)) {
+								bool below = cast(from, float3(0.0, -1.0, 0.0), REACH, other, side) && side == outside;
+								height = below ? from.y - other : ]] .. string.format("%.1e", MISS) .. [[;
+							}
+						}
 					}
 
 					if (hangs) height = ]] .. string.format("%.1e", MISS) .. [[;
