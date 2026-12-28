@@ -5,6 +5,9 @@ local assets = import("goluwa/assets.lua")
 local system = import("goluwa/system.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local scene = import("goluwa/entities/scene.lua")
+local expression = import("goluwa/expression.lua")
+local Vec3 = import("goluwa/structs/vec3.lua")
+local Color = import("goluwa/structs/color.lua")
 local prefab = {}
 prefab.definitions = prefab.definitions or {}
 local prefabs_category = assets.categories.prefabs
@@ -40,14 +43,71 @@ local function copy_value(value)
 end
 
 prefab.CopyValue = copy_value
+local find_input, evaluate_input
+
+do
+	local compiled = {}
+	local library = {
+		Vec3 = Vec3,
+		Color = Color,
+		Kelvin = Color.FromKelvin,
+		QuatDeg3 = QuatDeg3,
+	}
+
+	local function compile(source)
+		if not compiled[source] then
+			local ok, result = expression.Compile(source, library)
+
+			if not ok then
+				error(("prefab input expression %q: %s"):format(source, result), 0)
+			end
+
+			compiled[source] = result
+		end
+
+		return compiled[source]
+	end
+
+	function find_input(definition, name)
+		for _, input in ipairs(definition.inputs) do
+			if input.Name == name then return input end
+		end
+	end
+
+	-- the value of an input for a table of instance values. one with an Expression is worked out from the others
+	function evaluate_input(definition, values, input)
+		if input.Expression then
+			return compile(input.Expression)(
+				setmetatable(
+					{},
+					{
+						__index = function(_, name)
+							local other = find_input(definition, name)
+
+							if not other then
+								error(
+									("prefab input %s reads the missing input %s"):format(input.Name, tostring(name)),
+									0
+								)
+							end
+
+							return evaluate_input(definition, values, other)
+						end,
+					}
+				)
+			)
+		end
+
+		local value = values and values[input.Name]
+
+		if value == nil then return input.Default end
+
+		return value
+	end
+end
 
 local function get_input_value(component, input)
-	local inputs = component.Inputs
-	local value = inputs and inputs[input.Name]
-
-	if value == nil then return input.Default end
-
-	return value
+	return evaluate_input(component.definition, component.Inputs, input)
 end
 
 local function bind_value(base, key, value)
@@ -125,6 +185,15 @@ local function validate(definition)
 						not INSTANCE_COMPONENTS[target.Component]
 					),
 				"the root of an instance owns its own entity properties, transform and physics, they cannot be bound to an input"
+			)
+		end
+	end
+
+	for _, input in ipairs(definition.inputs) do
+		if input.Expression then
+			assert(
+				evaluate_input(definition, nil, input) ~= nil,
+				"prefab input " .. input.Name .. " has an expression without a value"
 			)
 		end
 	end
@@ -456,6 +525,12 @@ local function push_input(component, input)
 	end
 end
 
+local function push_derived(component)
+	for _, input in ipairs(component.definition.inputs) do
+		if input.Expression then push_input(component, input) end
+	end
+end
+
 function prefab.AddInput(name, input)
 	local definition = prefab.Get(name)
 	local inputs = definition.inputs
@@ -484,6 +559,12 @@ function prefab.RemoveInput(name, input_name)
 	for i, input in ipairs(definition.inputs) do
 		if input.Name == input_name then
 			table.remove(definition.inputs, i)
+			local ok, err = pcall(validate, definition)
+
+			if not ok then
+				table.insert(definition.inputs, i, input)
+				error(err, 0)
+			end
 
 			break
 		end
@@ -617,6 +698,7 @@ function prefab.SetInputDefault(name, input_name, value)
 			for component in pairs(definition.instances) do
 				if component.Inputs == nil or component.Inputs[input_name] == nil then
 					push_input(component, input)
+					push_derived(component)
 				end
 
 				objects.NotifyPropertyListeners(component, {var_name = "DynamicProperties"})
@@ -656,10 +738,22 @@ function prefab.GetInput(component, name)
 	error(("prefab %s has no input %s"):format(component.Path, tostring(name)), 2)
 end
 
+function prefab.IsDerived(name, input_name)
+	local input = find_input(prefab.Get(name), input_name)
+	return input ~= nil and input.Expression ~= nil
+end
+
 function prefab.ApplyInputs(component, old, new)
-	for _, input in ipairs(component.definition.inputs) do
+	local definition = component.definition
+
+	for _, input in ipairs(definition.inputs) do
 		local old_value = old and old[input.Name]
 		local new_value = new and new[input.Name]
+
+		if input.Expression then
+			old_value = evaluate_input(definition, old, input)
+			new_value = evaluate_input(definition, new, input)
+		end
 
 		if not scene.ValuesEqual(old_value, new_value) then
 			push_input(component, input)
@@ -1149,7 +1243,9 @@ function prefab.CommitProperties(component, edited)
 					local value = object[info.get_name](object)
 					local input = prefab.FindInput(component.Path, node, component_name, name)
 
-					if input then
+					if input and input.Expression then
+						push_input(component, input)
+					elseif input then
 						if not scene.ValuesEqual(value, get_input_value(component, input)) then
 							component:SetInput(input.Name, copy_value(value))
 						end
@@ -1162,7 +1258,9 @@ function prefab.CommitProperties(component, edited)
 							for _, binding in ipairs(keyed) do
 								local key_value = value[binding.key]
 
-								if
+								if binding.input.Expression then
+									push_input(component, binding.input)
+								elseif
 									key_value ~= nil and
 									not scene.ValuesEqual(key_value, get_input_value(component, binding.input))
 								then

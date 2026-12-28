@@ -536,7 +536,10 @@ T.Test("Components added by a prefab are initialized once", function()
 	Entity.RegisterComponent("test_prefab_init_count", META:Register())
 	prefab.Register(
 		"test_prefab_init_once",
-		{inputs = {}, entities = {{guid = "root", components = {test_prefab_init_count = {}}}}}
+		{
+			inputs = {},
+			entities = {{guid = "root", components = {test_prefab_init_count = {}}}},
+		}
 	)
 	local root = instance("test_prefab_init_once")
 	T(initialized)["=="](1)
@@ -546,8 +549,14 @@ end)
 
 T.Test("Prefab info describes a definition, survives encoding and finds it by its fields", function()
 	local entities = {{guid = "root", components = {transform = {}}}}
-	prefab.Register("test_info_fish", {info = {Kind = "test_info_fish", Label = "Fish"}, entities = entities})
-	prefab.Register("test_info_bait", {info = {Kind = "test_info_bait", Label = "Bait"}, entities = entities})
+	prefab.Register(
+		"test_info_fish",
+		{info = {Kind = "test_info_fish", Label = "Fish"}, entities = entities}
+	)
+	prefab.Register(
+		"test_info_bait",
+		{info = {Kind = "test_info_bait", Label = "Bait"}, entities = entities}
+	)
 	prefab.Register("test_info_none", {entities = entities})
 	T(prefab.Get("test_info_fish").info.Label)["=="]("Fish")
 	T(table.concat(prefab.Find{Kind = "test_info_fish"}, ","))["=="]("test_info_fish")
@@ -572,11 +581,65 @@ T.Test("A prefab is named by the folders it is in and is listed there as an asse
 	T(vfs.IsFile(prefab.GetPath(name)))["=="](true)
 	prefab.definitions[name] = nil
 	T(prefab.Get(name).saved)["=="](true)
-	T(pcall(prefab.Register, "test_prefab_folder/../thing", {entities = {{guid = "root", components = {}}}}))["=="](false)
+	T(
+		pcall(
+			prefab.Register,
+			"test_prefab_folder/../thing",
+			{entities = {{guid = "root", components = {}}}}
+		)
+	)["=="](false)
 	prefab.Rename("test_prefab_old_name", name)
 	T(prefab.Get("test_prefab_old_name"))["=="](prefab.Get(name))
 	prefab.renamed.test_prefab_old_name = nil
 	prefab.definitions[name] = nil
 	vfs.Delete(prefab.GetPath(name))
 	assets.InvalidateIndex("prefabs")
+end)
+
+T.Test("Prefab inputs with an expression follow the inputs they read", function()
+	prefab.Register(
+		"test_prefab_derived",
+		{
+			inputs = {
+				{Name = "Width", Type = "number", Default = 2, Targets = {}},
+				{Name = "Height", Type = "number", Default = 3, Targets = {}},
+				{
+					Name = "Area",
+					Type = "number",
+					Expression = "input.Width * input.Height",
+					Targets = {},
+				},
+				{
+					Name = "Offset",
+					Type = "vec3",
+					Expression = "Vec3(0, input.Area, 0)",
+					Targets = {{Node = "child", Component = "transform", Property = "Position"}},
+				},
+			},
+			entities = {
+				{guid = "root", components = {}},
+				{guid = "child", parent = "root", components = {transform = {}}},
+			},
+		}
+	)
+	local a = instance("test_prefab_derived", {Width = 4})
+	local b = instance("test_prefab_derived")
+	local child = a.prefab:GetNode("child")
+	T(a.prefab:GetInput("Area"))["=="](12)
+	T(child.transform:GetPosition())["=="](Vec3(0, 12, 0))
+	a.prefab:SetInput("Height", 5)
+	T(child.transform:GetPosition())["=="](Vec3(0, 20, 0))
+	T(a.prefab.Inputs.Area)["=="](nil)
+	T(b.prefab:GetNode("child").transform:GetPosition())["=="](Vec3(0, 6, 0))
+	prefab.SetInputDefault("test_prefab_derived", "Width", 1)
+	T(b.prefab:GetNode("child").transform:GetPosition())["=="](Vec3(0, 3, 0))
+	child.transform:SetPosition(Vec3(9, 9, 9))
+	prefab.MarkDirty(child.transform, "Position")
+	prefab.Flush()
+	T(child.transform:GetPosition())["=="](Vec3(0, 20, 0))
+	T(pcall(a.prefab.SetInput, a.prefab, "Area", 1))["=="](false)
+	T(pcall(prefab.RemoveInput, "test_prefab_derived", "Width"))["=="](false)
+	T(a.prefab:GetInput("Area"))["=="](20)
+	a:Remove()
+	b:Remove()
 end)

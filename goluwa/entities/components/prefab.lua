@@ -45,6 +45,10 @@ end
 
 function META:SetInput(name, value)
 	assert(self.definition, "prefab instance is not built")
+	assert(
+		not prefab.IsDerived(self.Path, name),
+		"prefab input " .. name .. " is worked out from others"
+	)
 	local inputs = {}
 
 	for key, current in pairs(self.Inputs or {}) do
@@ -75,7 +79,10 @@ do
 			default = input.Default,
 			min = input.Min,
 			max = input.Max,
-			category = "Inputs",
+			slider = input.Slider,
+			enums = input.Enums,
+			ReadOnly = input.Expression ~= nil,
+			category = input.Category or "Inputs",
 			get = function(component)
 				return component:GetInput(input.Name)
 			end,
