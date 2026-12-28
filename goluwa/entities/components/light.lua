@@ -59,6 +59,16 @@ end
 function Light:OnRemove()
 	self.registered = false
 	remove_instance(self)
+
+	-- the lenses it leaves behind go dark
+	if self.emissive_materials then
+		for material in pairs(self.emissive_materials) do
+			material.emissive_light_registered = nil
+			material:SetEmissiveLightIndex(-2)
+		end
+
+		Light.emissive_lights[self] = nil
+	end
 end
 
 function Light:SetVisible(visible)

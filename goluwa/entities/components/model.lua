@@ -37,6 +37,9 @@ META:GetSet(
 		},
 	}
 )
+-- the material at MaterialOverridePath is the lens of the light on the closest entity above: it shows as bright as
+-- the light is from where it is looked at, and lights nothing itself
+META:GetSet("IsLens", false, {callback = "OnLensChanged"})
 META:EndStorable()
 META:GetSet("Material", nil, {callback = "OnMaterialChanged"})
 
@@ -72,6 +75,7 @@ function META:Rebuild()
 	visual:SetVisible(self.Visible)
 	visual:SetModelPath(self.ModelPath)
 	self:OnLookChanged()
+	self:OnLensChanged()
 
 	-- another model has other rows
 	if self.rows_path ~= self.ModelPath then
@@ -189,6 +193,25 @@ function META:OnLookChanged()
 	if visual:GetMaterialConfig() ~= config then visual:SetMaterialConfig(config) end
 
 	if self.Tint or visual:GetTint() then visual:SetTint(self.Tint) end
+end
+
+function META:OnLensChanged()
+	local visual = self.Owner.visual
+
+	if not (self.initialized and visual) then return end
+
+	local light
+
+	if self.IsLens then
+		local entity = self.Owner
+
+		while not light and entity:IsValid() do
+			light = entity.light_spot or entity.light_point
+			entity = entity:GetParent()
+		end
+	end
+
+	visual:SetLensLight(light)
 end
 
 function META:OnVisibleChanged()

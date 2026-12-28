@@ -1144,6 +1144,14 @@ function Visual:HasEditableMaterial()
 	return not render.IsInitialized() or self:GetMaterialBase() ~= nil
 end
 
+-- makes the material at MaterialOverridePath the glowing lens of a light, see Material:SetEmissiveLight
+function Visual:SetLensLight(light)
+	if self.lens_light == light then return end
+
+	self.lens_light = light
+	self:LoadMaterialOverride()
+end
+
 function Visual:LoadMaterialOverride()
 	-- another material has other rows, and so has one that can or cannot be changed
 	local rows = self.MaterialOverridePath .. (self:HasEditableMaterial() and "+" or "")
@@ -1181,10 +1189,16 @@ function Visual:LoadMaterialOverride()
 	if slots then
 		self.changed_material = nil
 		self:SetMaterialSlotOverrides(slots)
-	elseif config then
+	elseif config or self.lens_light then
 		-- the material is shared with whatever else names it, so the changes are made to a copy
 		self.changed_material = material:Copy()
-		self.changed_material:ApplyConfig(config)
+
+		if config then self.changed_material:ApplyConfig(config) end
+
+		if self.lens_light then
+			self.changed_material:SetEmissiveLight(self.lens_light)
+		end
+
 		self:SetMaterialOverride(self.changed_material)
 	else
 		self.changed_material = nil

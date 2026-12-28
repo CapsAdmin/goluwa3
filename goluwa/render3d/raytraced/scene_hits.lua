@@ -286,6 +286,10 @@ function scene_hits.GetGLSL(block_name, shared)
 		#ifndef SCENE_HIT_BOUNCE
 		#define SCENE_HIT_BOUNCE false
 		#endif
+		// a lamp's lens is only for what looks at it: the lamp already lights what a bounce ray stands for
+		#ifndef SCENE_HIT_LENSES
+		#define SCENE_HIT_LENSES (!SCENE_HIT_BOUNCE)
+		#endif
 		#ifndef SCENE_HIT_MASK
 		#define SCENE_HIT_MASK 0xFF
 		#endif
@@ -496,7 +500,7 @@ function scene_hits.GetGLSL(block_name, shared)
 			#endif
 
 			albedo = ray_medium_albedo(material, ray_material_decal_albedo(material, P, hit_N, albedo));
-			float3 radiance = SCENE_HIT_EMISSION ? ray_hit_emission(tri, albedo, P, hit_instance, hit_primitive, dir) * get_emissive_light_factor(]] .. block_name .. [[.lights, material.emissive_light, -dir, hit_N) : float3(0.0);
+			float3 radiance = SCENE_HIT_EMISSION && (SCENE_HIT_LENSES || material.emissive_light < 0) ? ray_hit_emission(tri, albedo, P, hit_instance, hit_primitive, dir) * get_emissive_light_factor(]] .. block_name .. [[.lights, material.emissive_light, -dir, hit_N) : float3(0.0);
 
 			if (SCENE_HIT_BOUNCE) albedo = gi_bounce_albedo(albedo);
 
