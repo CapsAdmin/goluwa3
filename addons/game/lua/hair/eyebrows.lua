@@ -9,7 +9,8 @@ local eyebrows = {}
 -- middle of the eyeball seen from the front, from the inner end to the outer. Tufts of hair lie on it, `length` long,
 -- and go `angles` degrees up from the way to the outer end at the inner end, the middle and the outer end, turned
 -- `gather` degrees more toward the middle line at the edges. `lift` is how far their tips stand off the skin. `loose` ones have
--- an inner end that fades out, and hairs beside the edges, and lie on finer hairs that are painted on a sheet with the material `paint`
+-- an inner end that fades out, and hairs beside the edges, lie on finer hairs that are painted on a sheet with the material `paint` and go
+-- where FLOW says instead of `angles` and `gather`
 local MAN = {
 	{-15.5, 6.8, 11.5},
 	{-12, 7.2, 14.8},
@@ -30,6 +31,18 @@ local WOMAN = {
 	{17, 11, 13.6},
 	{20.5, 8.8, 10.2},
 }
+-- where the hairs go along the brow, in degrees up from the way to its outer end: at the lower edge, in the middle and at the upper edge. At
+-- the inner end they stand, and further out those of both edges meet in the middle
+local FLOW = {
+	{0, 72, 92, 106},
+	{0.1, 40, 64, 84},
+	{0.2, 27, 46, 56},
+	{0.3, 17, 25, 22},
+	{0.45, 5, -2, -11},
+	{0.6, 1, -15, -23},
+	{0.8, -4, -23, -27},
+	{1, -8, -18, -24},
+}
 eyebrows.Styles = {
 	-- on the heads of makehuman, whose two sides are the same
 	man = {
@@ -37,25 +50,21 @@ eyebrows.Styles = {
 		paint = "eyebrows_man_paint",
 		shape = {MAN, MAN},
 		loose = true,
-		tufts = 230,
-		length = 5.6,
-		width = 1.7,
-		lift = 0.8,
-		angles = {72, 24, -22},
-		gather = 22,
-		wild = 11,
+		tufts = 400,
+		length = 8.6,
+		width = 1.8,
+		lift = 1.25,
+		wild = 9,
 	},
 	woman = {
 		material = "eyebrows_woman",
 		paint = "eyebrows_woman_paint",
 		shape = {WOMAN, WOMAN},
 		loose = true,
-		tufts = 210,
-		length = 4.4,
-		width = 1.4,
-		lift = 0.45,
-		angles = {62, 20, -30},
-		gather = 20,
+		tufts = 330,
+		length = 6.6,
+		width = 1.5,
+		lift = 0.8,
 		wild = 6,
 	},
 	breen = {
@@ -125,13 +134,15 @@ eyebrows.Styles = {
 }
 local CELLS, ROWS = 8, 5
 local GOLDEN = 0.6180339887
+-- how large bunches of hairs are, in millimeters
+local BUNCH = 2
 -- by name, also for the models that have them in them
 eyebrows.Materials = {}
 -- of the eight tufts of a texture
 local SINGLES = 3
 -- the sheet with painted hairs, in millimeters like the shapes: from where to where it goes to the side and up
 local SHEET = {-22, 28, 1, 23}
-local SHEET_CELL = 1.5
+local SHEET_CELL = 1.1
 -- this far from the outline of the brow there are still some
 local SHEET_ROOM = 4.5
 
@@ -152,13 +163,31 @@ local outlines = {}
 
 for i, name in ipairs(PAINTED) do
 	outlines[i] = (
-		"#if STYLE == %d\n%sstatic const int POINTS = %d;\nstatic const float3 ANGLES = float3(%f, %f, %f);\n#endif\n"
+		"#if STYLE == %d\n%sstatic const int POINTS = %d;\n#endif\n"
 	):format(
 		i,
 		get_outline("OUTLINE", eyebrows.Styles[name].shape[1]),
-		#eyebrows.Styles[name].shape[1],
-		unpack(eyebrows.Styles[name].angles)
+		#eyebrows.Styles[name].shape[1]
 	)
+end
+
+do
+	local places = {}
+
+	for i, place in ipairs(FLOW) do
+		places[i] = ("float4(%f, %f, %f, %f)"):format(unpack(place))
+	end
+
+	outlines[#outlines + 1] = (
+			"static const int FLOW_PLACES = %d;\nstatic const float4 FLOW[%d] = {%s};\n"
+		):format(#FLOW, #FLOW, table.concat(places, ", ")) .. [[
+float get_flow(float along, float across) {
+	int k = 0;
+	while (k < FLOW_PLACES - 2 && FLOW[k + 1].x < along) k++;
+	float3 at = lerp(FLOW[k].yzw, FLOW[k + 1].yzw, saturate((along - FLOW[k].x) / (FLOW[k + 1].x - FLOW[k].x)));
+	return across < 0.5 ? lerp(at.x, at.y, saturate(across * 2.0)) : lerp(at.y, at.z, saturate(across * 2.0 - 1.0));
+}
+]]
 end
 
 -- single hairs of a brow on the skin, those of one eye next to those of the other. They are dense in the middle of it and go
@@ -175,7 +204,7 @@ textures.AddKind(
 			color = {0.9, 0.9, 0.9},
 			hairs = 460,
 			strays = 60,
-			length = 5.4,
+			length = 7.4,
 			thickness = 1,
 			wild = 13,
 			roughness = 0.6,
@@ -220,10 +249,10 @@ Surface surface_at(float2 uv) {
 
 
 		// as dense where it is narrow, and thinner to the inner end
-		if (rand(id, 13) > lerp(0.3, 1.0, saturate(width / 6.5)) * (1.0 - 0.4 * inner)) continue;
+		if (rand(id, 13) > lerp(0.2, 1.0, saturate(width / 6.5)) * (1.0 - 0.4 * inner) * lerp(1.0, 0.65, along)) continue;
 
-		float angle = along < 0.4 ? lerp(ANGLES.x, ANGLES.y, pow(along / 0.4, 0.7)) : lerp(ANGLES.y, ANGLES.z, (along - 0.4) / 0.6);
-		angle += (0.5 - across) * 40.0 + (rand(id, 4) - 0.5) * 2.0 * WILD * (stray ? 1.6 : 1.0 + 1.2 * inner);
+		// it bends down on its way, get_flow is the middle of that
+		float angle = get_flow(along, across) + 7.0 + (rand(id, 4) - 0.5) * 2.0 * WILD * (stray ? 1.6 : 1.0 - 0.3 * inner);
 		angle = radians(angle);
 		float2 way = float2(cos(angle), sin(angle));
 		float2 d = p - float2(x, y);
@@ -234,7 +263,7 @@ Surface surface_at(float2 uv) {
 
 		// it bends down toward the outer end
 		float center = -(rand(id, 6) * 0.34 - 0.08) * reach * t * t;
-		float half_width = 0.062 * THICKNESS * lerp(0.6, 1.15, rand(id, 7)) * (stray ? 0.55 : 1.0) * pow(1.0 - t, 0.5) + 0.012;
+		float half_width = 0.05 * THICKNESS * lerp(0.6, 1.15, rand(id, 7)) * (stray ? 0.55 : 1.0) * pow(1.0 - t, 0.5) + 0.012;
 		float off = abs(dot(d, float2(-way.y, way.x)) - center) / half_width;
 		float a = (1.0 - smoothstep(0.5, 1.5, off)) * smoothstep(0.0, 0.08, t);
 		a *= stray ? lerp(0.2, 0.5, rand(id, 8)) : lerp(0.6, 1.0, rand(id, 8));
@@ -255,6 +284,8 @@ Surface surface_at(float2 uv) {
 
 local function add_material(name, config, kind)
 	kind = kind or "eyebrow_tufts"
+	-- what is painted has no direction the light could know
+	local is_strand = kind == "eyebrow_tufts"
 	eyebrows.Materials[name] = {
 		textures = {
 			albedo = {kind, config},
@@ -263,7 +294,8 @@ local function add_material(name, config, kind)
 		},
 		material = {
 			MetallicMultiplier = 0,
-			SpecularMultiplier = 0.4,
+			SpecularMultiplier = is_strand and 0.7 or 0.1,
+			Strand = is_strand and 1 or nil,
 			AlphaTest = true,
 			AlphaCoverage = true,
 			DoubleSided = true,
@@ -282,8 +314,8 @@ add_material(
 	"eyebrows_man",
 	{
 		color = {0.9, 0.9, 0.9},
-		hairs = 4,
-		thickness = 0.95,
+		hairs = 3,
+		thickness = 0.85,
 		uneven = 1,
 		singles = SINGLES,
 	}
@@ -292,8 +324,8 @@ add_material(
 	"eyebrows_woman",
 	{
 		color = {0.9, 0.9, 0.9},
-		hairs = 4,
-		thickness = 0.95,
+		hairs = 3,
+		thickness = 0.85,
 		uneven = 1,
 		singles = SINGLES,
 	}
@@ -301,13 +333,29 @@ add_material(
 add_material("eyebrows_man_paint", {style = 1}, "eyebrow_paint")
 add_material(
 	"eyebrows_woman_paint",
-	{style = 2, hairs = 380, length = 4.6, wild = 9},
+	{style = 2, hairs = 380, length = 5.8, wild = 9},
 	"eyebrow_paint"
 )
 add_material("eyebrows_mossman", {color = {0.4, 0.215, 0.14}, hairs = 5, thickness = 0.62})
 
 local function mix(a, b, t)
 	return a + (b - a) * t
+end
+
+local function get_flow(along, across)
+	local k = 1
+
+	while k < #FLOW - 1 and FLOW[k + 1][1] < along do
+		k = k + 1
+	end
+
+	local a, b = FLOW[k], FLOW[k + 1]
+	local t = min(max((along - a[1]) / (b[1] - a[1]), 0), 1)
+	local low, middle, high = mix(a[2], b[2], t), mix(a[3], b[3], t), mix(a[4], b[4], t)
+
+	if across < 0.5 then return mix(low, middle, max(across * 2, 0)) end
+
+	return mix(middle, high, min(across * 2 - 1, 1))
 end
 
 local function sample(shape, side)
@@ -483,7 +531,8 @@ function eyebrows.BuildPaintOn(found, style, reference)
 
 			if reference then position, normal = move(found.geometry.vertices, by) end
 
-			local p = add(position, normal, 0.1 / 1000)
+			-- the skin is finer than this sheet, and must not come through
+			local p = add(position, normal, 0.3 / 1000)
 			held[#held + 1] = by
 			vertices[at] = {
 				mesh:Vertex(
@@ -581,17 +630,24 @@ function eyebrows.BuildOn(found, style, reference)
 			local low, high = sample(shape, x)
 			-- hair that goes up starts lower
 			local y = mix(low, high, 0.04 + 0.78 * across)
-			local inner, middle, outer = style.angles[1], style.angles[2], style.angles[3]
-			local angle = along < 0.4 and
-				mix(inner, middle, (along / 0.4) ^ 0.7) or
-				mix(middle, outer, (along - 0.4) / 0.6)
-			angle = rad(
-				angle + (
-						0.5 - across
-					) * 2 * style.gather + random(-1, 1) * style.wild * (
-						1 + 1.4 * loose
-					)
-			)
+			local angle, bend
+			local bunch = 0
+
+			if style.loose then
+				-- hairs that grow close to each other lean the same way, and there is more room between some of them
+				local id = floor(x / BUNCH) * 57 + floor(y / BUNCH) * 131 + k * 17
+				bunch = sin(id * 12.9898) * 43758.5453 % 1
+				bend = random(4, 30)
+				angle = get_flow(along, across) + bend / 2 + (bunch - 0.5) * 2 * style.wild * (1 + along)
+			else
+				local inner, middle, outer = style.angles[1], style.angles[2], style.angles[3]
+				angle = along < 0.4 and
+					mix(inner, middle, (along / 0.4) ^ 0.7) or
+					mix(middle, outer, (along - 0.4) / 0.6)
+				angle = angle + (0.5 - across) * 2 * style.gather
+			end
+
+			angle = rad(angle + random(-1, 1) * style.wild)
 			local thin = min(1, (high - low) / 4)
 			local length = style.length * mix(0.55, 1, thin) * random(0.7, 1.1) * (
 					1 - 0.35 * loose
@@ -601,8 +657,9 @@ function eyebrows.BuildOn(found, style, reference)
 					0.8 or
 					1
 				)
-			local width = style.width * mix(0.6, 1, thin) * random(0.8, 1.15)
-			local bend = rad(random(-10, 22))
+			-- next to the nose they are fine and stand alone
+			local width = style.width * mix(0.6, 1, thin) * random(0.8, 1.15) * (1 - 0.5 * loose)
+			bend = rad(bend or random(-10, 22))
 			local lift = style.lift * random(0.35, 1)
 			local roll = random(-0.18, 0.18)
 			local cell = floor(random(0, CELLS - 0.001))
@@ -658,7 +715,9 @@ function eyebrows.BuildOn(found, style, reference)
 			-- as dense where it is narrow
 			local share = 1 - loose * 0.55
 
-			if style.loose then share = share * mix(0.3, 1, min((high - low) / 6.5, 1)) end
+			if style.loose then
+				share = share * mix(0.2, 1, min((high - low) / 6.5, 1)) * mix(1, 0.72, along) * mix(0.35, 1, bunch * 7 % 1)
+			end
 
 			if vertices and (i * GOLDEN * 7) % 1 >= 1 - share then
 				local n = held[#held].normal
