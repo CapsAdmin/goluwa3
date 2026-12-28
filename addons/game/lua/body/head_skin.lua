@@ -660,7 +660,10 @@ local function new_material()
 	return Material.New{
 		RoughnessMultiplier = 0.5,
 		MetallicMultiplier = 0,
-		SpecularMultiplier = 0.85,
+		-- the film of oil, on a head skin_detail.lua says where it is, and the dull skin below it
+		SpecularMultiplier = 0.6,
+		SecondarySpecular = 0.4,
+		SecondarySpecularRoughness = 0.65,
 		Subsurface = families.SKIN.Subsurface,
 		SubsurfaceRadius = families.SKIN.SubsurfaceRadius,
 		SubsurfaceColor = families.SKIN.SubsurfaceColor,

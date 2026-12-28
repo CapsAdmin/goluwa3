@@ -64,8 +64,11 @@ return {
 	indirect = [[
 		if (s.secondary_specular > 0.0) {
 			float lobe2_roughness = sqrt(clamp(s.secondary_specular_alpha, 0.0, 1.0));
-			float3 lobe2_reflection = get_reflection(s.N, lobe2_roughness, s.V, s.world_pos, sky_visibility, reflection_gi, SpecularOcclusion(s.NdotV, ambient_occlusion, lobe2_roughness));
-			ambient_specular += lobe2_reflection * F_SchlickScalar(0.04, s.NdotV) * s.secondary_specular;
+			float3 lobe2_reflection = get_reflection(s.N, lobe2_roughness, s.V, s.world_pos, sky_visibility, reflection_gi, SpecularOcclusion(s.NdotV, ambient_occlusion, lobe2_roughness)) * sky_light;
+			// what was traced is as sharp as the first lobe, a duller one gets light from all around
+			lobe2_reflection = lerp(lobe2_reflection, irradiance * ambient_occlusion, smoothstep(0.05, 0.25, lobe2_roughness - s.perceptual_roughness));
+			float2 lobe2_brdf = sample_texture(TEXTURE(lighting_data.brdf_lut_tex), float2(s.NdotV, lobe2_roughness)).rg;
+			ambient_specular += lobe2_reflection * (0.04 * lobe2_brdf.x + F90(float3(0.04)) * lobe2_brdf.y) * s.secondary_specular;
 		}
 	]],
 }

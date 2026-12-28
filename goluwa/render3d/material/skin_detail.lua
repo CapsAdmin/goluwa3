@@ -405,7 +405,8 @@ function skin_detail.GetGLSL()
 			// the skin of the body, which the neck goes on as, has none of it
 			float2 head = float2(uv.x, abs(uv.y - 0.5)) * 1372.0;
 			float neck = head.x + max(head.y - 80.0, 0.0) * 0.55;
-			float detail = f.pores * (1.0 - smoothstep(590.0, 690.0, neck));
+			float on_head = 1.0 - smoothstep(590.0, 690.0, neck);
+			float detail = f.pores * on_head;
 
 			// the skin is never quite even
 			slope += skin_noise(P / 3.1).xyz / 3.1 * 0.09 * detail * (1.0 - smoothstep(0.8, 2.0, pixel));
@@ -476,10 +477,29 @@ function skin_detail.GetGLSL()
 			// blood lies unevenly below it
 			s.albedo *= 1.0 + float3(0.07, 0.15, 0.14) * tone * detail;
 			float roughness = sqrt(s.roughness_alpha);
-			roughness += (lerp(0.05, -0.18, oil) + patches.w * 0.05 * (1.0 - smoothstep(3.0, 9.0, pixel))) * f.shine + dents * 0.1 + valley * 0.15;
+			float uneven = patches.w * (1.0 - smoothstep(3.0, 9.0, pixel));
+			float cavity = (1.0 - dents * 0.35) * clamp(1.0 + high * 1.6, 0.5, 1.6);
+
+			if (s.secondary_specular > 0.0) {
+				// the skin itself is dull, which is the second specular layer. On top of it is a thin film of oil, whose shine has an edge: thick on
+				// the nose, less on the cheekbones and the lids. It lies in patches and is worn off here and there
+				float wet_lips = 1.0 - smoothstep(0.75, 1.0, length(float2(q.y / 0.4, (q.x - f.mouth) / 0.13)));
+				float cheekbone = exp(-dot(float2(a - 0.72, q.x + 0.32), float2(a - 0.72, q.x + 0.32)) * 14.0) * 0.35;
+				float lid = exp(-dot(float2((a - 0.5) * 1.6, (q.x - 0.16) * 3.5), float2((a - 0.5) * 1.6, (q.x - 0.16) * 3.5)) * 6.0) * 0.4;
+				float film = max(oil, max(max(cheekbone, lid) * front, wet_lips * 0.75));
+				float worn = skin_noise(P / 14.0 + 23.0).w * 0.5 + uneven * 0.45 + skin_noise(P / 2.6 + 31.0).w * 0.4 * (1.0 - smoothstep(0.8, 2.0, pixel));
+				film = saturate(film * (1.35 + worn * 1.8) * f.shine) * lerp(1.0, 0.7, saturate(skin_detail_model.SkinWear.x)) * (1.0 - valley);
+				// in the pores and between the mounds it does not lie even
+				film *= 1.0 - saturate(dents * 0.7 - high * 1.5);
+				roughness += (0.06 - 0.24 * film + uneven * 0.03) * on_head + dents * 0.06 + valley * 0.12;
+				s.specular *= cavity * lerp(1.0, 1.0 + 0.8 * film, on_head);
+			} else {
+				roughness += (lerp(0.05, -0.18, oil) + uneven * 0.05) * f.shine + dents * 0.1 + valley * 0.15;
+				s.specular *= cavity * lerp(0.9, 1.35, oil);
+			}
+
 			roughness = clamp(roughness, 0.25, 1.0);
 			s.roughness_alpha = min(sqrt(pow(roughness, 4.0) + rough), 1.0);
-			s.specular *= (1.0 - dents * 0.35) * clamp(1.0 + high * 1.6, 0.5, 1.6) * lerp(0.9, 1.35, oil);
 
 			if (f.corner.z > 0.0) {
 				// the pit between the eye and the nose, which the brow, the nose and the lids keep light from. It is too small and shallow
