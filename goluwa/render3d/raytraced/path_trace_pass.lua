@@ -127,6 +127,8 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				float transmission;
 				float3 transmission_color;
 				float transmission_scattering;
+				float sheen;
+				float sheen_roughness;
 				float transmission_chance;
 				float3 medium_extinction;
 				// a point in the air where the path scattered: no surface, the phase functions of the fog droplets, the haze and the air in place of a bsdf
@@ -280,6 +282,8 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				v.transmission = 0.0;
 				v.transmission_color = float3(0.0);
 				v.transmission_scattering = 0.0;
+				v.sheen = 0.0;
+				v.sheen_roughness = 1.0;
 				v.transmission_chance = 0.0;
 				v.medium_extinction = float3(0.0);
 				v.fog = true;
@@ -323,7 +327,7 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				v.diffuse_view = max(1.0 - specular_albedo, float3(0.0)) * (1.0 - v.metallic);
 				v.average_env_brdf = brdf_lut.ba;
 				float specular = luminance(specular_albedo);
-				float diffuse = luminance(v.albedo * v.diffuse_view);
+				float diffuse = luminance(v.albedo * v.diffuse_view) + (v.sheen > 0.0 ? v.sheen * get_sheen_albedo(v.NoV, v.sheen_roughness) : 0.0);
 				float transmitted = v.transmission * luminance(v.transmission_color * v.albedo) * (1.0 - v.metallic);
 				v.specular_chance = diffuse + transmitted <= 0.0 ? 1.0 : clamp(specular / max(specular + diffuse + transmitted, 1e-6), 0.1, 0.9);
 				v.transmission_chance = v.transmission > 0.0 ? clamp(transmitted / max(transmitted + diffuse, 1e-6), 0.1, 0.9) : 0.0;
@@ -383,7 +387,12 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				pdf = v.specular_chance * G1 * D / (4.0 * v.NoV) + (1.0 - v.specular_chance) * (1.0 - v.transmission_chance) * NoL / PT_PI;
 				float3 Fr = D * V_SmithGGXCorrelated(v.alpha, v.NoV, NoL) * F_Surface(v.F0, v.dielectric_f0, v.metallic, LoH) * v.energy_compensation;
 				float3 Fd = Fd_EON(v.albedo, v.diffuse_roughness, NoL, v.NoV, dot(L, v.V)) * v.diffuse_view * GGXDiffuseCoupling(v.F0, TEXTURE(lighting_data.brdf_lut_tex).SampleLevel(float2(NoL, v.perceptual_roughness), 0.0).rg, v.average_env_brdf);
-				return Fr + Fd;
+
+				if (v.sheen <= 0.0) return Fr + Fd;
+
+				float3 sheen_color = v.sheen * v.albedo / max(max(v.albedo.r, max(v.albedo.g, v.albedo.b)), 0.001);
+				float below = 1.0 - v.sheen * max(get_sheen_albedo(v.NoV, v.sheen_roughness), get_sheen_albedo(NoL, v.sheen_roughness));
+				return (Fr + Fd) * max(below, 0.0) + D_Charlie(v.sheen_roughness, NoH) * V_Neubelt(v.NoV, NoL) * sheen_color;
 			}
 
 			float3 pt_sample_direction(pt_vertex v) {
@@ -659,11 +668,11 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 			float3 pt_clear_sky(float3 dir) {
 				float3 sky_color_output;
 				]] .. atmosphere.GetGLSLMainCode(
-				"dir",
-				"ATMOSPHERE_SKY_SUN_DIRECTION",
-				"lighting_data.camera_position.xyz",
-				{include_sun_disc = false}
-			) .. [[
+		"dir",
+		"ATMOSPHERE_SKY_SUN_DIRECTION",
+		"lighting_data.camera_position.xyz",
+		{include_sun_disc = false}
+	) .. [[
 
 				if (dir.y < 0.0 && ATMOSPHERE_ENVIRONMENT_TEXTURE_INDEX == -1) sky_color_output = get_ground_radiance(get_atmosphere_camera_origin(lighting_data.camera_position.xyz));
 
@@ -862,6 +871,8 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 
 				v.transmission_color = material.transmission_color;
 				v.transmission_scattering = material.transmission_scattering;
+				v.sheen = 0.0;
+				v.sheen_roughness = 1.0;
 				v.P = P;
 				v.P_back = pt_offset(P, -Ng);
 				v.N = N;
@@ -1072,6 +1083,8 @@ local GLSL = render3d.GetEmissiveGLSL() .. glsl_common.GetHashGLSL() .. compute_
 				primary.medium_extinction = surface.medium_transmission > 0.0 ? surface.medium_extinction : float3(0.0);
 				primary.transmission_color = surface.transmission_color;
 				primary.transmission_scattering = surface.transmission_scattering;
+				primary.sheen = surface.sheen;
+				primary.sheen_roughness = surface.sheen_roughness;
 				pt_prepare(primary);
 				emissive = surface.emissive;
 				return true;
