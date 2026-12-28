@@ -343,6 +343,115 @@ local FACE = {
 		{-58, -56, 9},
 	},
 }
+-- large strands that lie over the rest and stand off it, which give the hair its shape: where on the parting they grow
+-- from, how wide they are, how many points they end in, and their line of {yaw, pitch, height over the head}
+local STRANDS = {
+	-- from the parting over the forehead to his right temple, where it turns out
+	{
+		root = 0.12,
+		width = 34,
+		tips = 2,
+		{14, 60, 15},
+		{34, 46, 18},
+		{51, 28, 18},
+		{62, 13, 19},
+		{76, 6, 31},
+	},
+	-- two over it that lift off the head
+	{
+		root = 0.28,
+		width = 24,
+		tips = 1,
+		{36, 70, 14},
+		{58, 54, 19},
+		{73, 42, 25},
+		{82, 34, 41},
+	},
+	{
+		root = 0.42,
+		width = 28,
+		tips = 2,
+		{64, 66, 13},
+		{88, 42, 14},
+		{96, 18, 16},
+		{88, -2, 18},
+		{73, -12, 24},
+	},
+	-- down in front of his right ear to the jaw
+	{
+		root = 0.22,
+		width = 36,
+		tips = 2,
+		{46, 62, 11},
+		{66, 36, 12},
+		{74, 6, 15},
+		{71, -26, 15},
+		{58, -52, 11},
+	},
+	-- the largest, over his left temple and forward onto the cheek
+	{
+		root = 0.24,
+		width = 52,
+		tips = 3,
+		{-40, 64, 14},
+		{-60, 42, 16},
+		{-72, 14, 18},
+		{-71, -14, 17},
+		{-55, -38, 10},
+	},
+	-- from the crown to behind the ears, where they turn out
+	{
+		root = 0.58,
+		width = 46,
+		tips = 3,
+		{-84, 66, 11},
+		{-101, 42, 9},
+		{-112, 12, 10},
+		{-114, -16, 13},
+		{-105, -39, 25},
+	},
+	{
+		root = 0.64,
+		width = 44,
+		tips = 2,
+		{92, 66, 11},
+		{106, 42, 9},
+		{114, 12, 10},
+		{115, -18, 13},
+		{106, -41, 25},
+	},
+	-- over the back
+	{
+		root = 0.78,
+		width = 40,
+		tips = 2,
+		{-126, 62, 13},
+		{-131, 38, 13},
+		{-142, 10, 15},
+		{-146, -18, 15},
+		{-138, -42, 25},
+	},
+	{
+		root = 0.82,
+		width = 44,
+		tips = 3,
+		{124, 62, 13},
+		{134, 36, 13},
+		{138, 4, 14},
+		{148, -26, 16},
+		{144, -50, 27},
+	},
+	{
+		root = 1,
+		width = 46,
+		tips = 3,
+		{-172, 50, 15},
+		{-164, 26, 17},
+		{-168, 0, 16},
+		{177, -26, 17},
+		{172, -46, 27},
+	},
+}
 
 local function catmull(a, b, c, d, t)
 	return 0.5 * (
@@ -375,6 +484,22 @@ end
 local function get_fullness(d)
 	local side = smoothstep(0.25, 0.7, abs(d[1])) * smoothstep(-0.05, 0.35, d[2])
 	return (1 - 0.6 * side) * (1 + 0.3 * smoothstep(0.85, 1, d[2]))
+end
+
+-- pulls a point of the finished hair in towards the sides of the head, with its waves and thickness, so that from behind
+-- the hair goes almost straight down from the corners of the crown. `amount` is how much of its height it loses there
+local function slim(p, amount)
+	local d = add(p, CENTER, -1)
+	local radius = sqrt(dot(d, d))
+	d = {d[1] / radius, d[2] / radius, d[3] / radius}
+	local height = radius - get_radius(d)
+
+	if height <= 0 then return p end
+
+	local side = smoothstep(0.38, 0.76, abs(d[1])) * smoothstep(-0.8, -0.45, d[2])
+	-- the head itself is round there, so more of the hair is left under the corners
+	side = side * (1 - 0.75 * smoothstep(0.35, 0.7, d[2]))
+	return add(p, d, -height * amount * side)
 end
 
 -- a smooth curve through points that are not evenly apart, as a function of how far along it is (0 to 1)
@@ -426,6 +551,16 @@ local function to_points(line, lift)
 	end
 
 	return points
+end
+
+-- a point of the line of a lock, the direction across the lock there and the one off the head
+local function get_frame(rows, i, last)
+	local tangent = normalize(add(rows[min(i + 1, last)], rows[max(i - 1, 0)], -1))
+	-- under the widest part of the head it is off the neck and not off the middle of the head
+	local p = rows[i]
+	local out = {p[1], max(p[2] - CENTER[2], 0), p[3] - CENTER[3]}
+	out = normalize(add(out, tangent, -dot(out, tangent)))
+	return {p, cross(tangent, out), out}
 end
 
 -- the line at `across` (0 to 1) of a comb, `lift` of its height over the head
@@ -558,6 +693,8 @@ hair.AddGenerator(
 			-- how far the hair is off the head, and how far its waves go to a side, in
 			-- millimeters
 			volume = 0.62,
+			-- how much closer to the head it is on the sides
+			slim = 0.65,
 			-- how high it rises out of the parting
 			parting = 11,
 			wave = 5.5,
@@ -583,22 +720,13 @@ hair.AddGenerator(
 					rows[i] = path(i / steps * (options.length or 1))
 				end
 
-				local function get_frame(i)
-					local tangent = normalize(add(rows[min(i + 1, steps)], rows[max(i - 1, 0)], -1))
-					-- under the widest part of the head it is off the neck and not off the middle of the head
-					local p = rows[i]
-					local out = {p[1], max(p[2] - CENTER[2], 0), p[3] - CENTER[3]}
-					out = normalize(add(out, tangent, -dot(out, tangent)))
-					return {p, cross(tangent, out), out}
-				end
-
 				-- waves that neighbours share, more of them towards the tip
 				local waved, length = {}, 0
-				local phase = (options.phase or 0) + strands:Range(-0.5, 0.5)
+				local phase = (options.phase or 0) + strands:Range(-0.5, 0.5) * (options.wave or 1)
 				local wave = config.wave * (options.wave or 1) * strands:Range(0.8, 1.2)
 
 				for i = 0, steps do
-					local frame = get_frame(i)
+					local frame = get_frame(rows, i, steps)
 
 					if i > 0 then
 						local step = add(rows[i], rows[i - 1], -1)
@@ -620,10 +748,10 @@ hair.AddGenerator(
 				local frames = {}
 
 				for i = 0, steps do
-					frames[i] = get_frame(i)
+					frames[i] = get_frame(rows, i, steps)
 				end
 
-				local tone = strands:Range(0.7, 1)
+				local tone = options.tone or strands:Range(0.7, 1)
 				local streak = strands:Range(0, 1) < (options.streaks or config.streaks)
 
 				for _, card in ipairs(options.cards or LOCK) do
@@ -655,7 +783,7 @@ hair.AddGenerator(
 							local h = up + thickness * 0.55 * shape * grown * (1 - x * x) + roll * w * x
 							local lit = shade * (1 - card.edge * x * x) * lerp(0.8, 1, smoothstep(0, 0.3, t))
 							mesh:SetColor(lit, lit, lit)
-							local q = add(add(p, across, s), out, h)
+							local q = slim(add(add(p, across, s), out, h), options.slim or config.slim)
 							local n = add(out, across, x * 0.55 + card.side * 0.5)
 							current[j] = mesh:Vertex(
 								q[1] / 1000,
@@ -711,6 +839,7 @@ hair.AddGenerator(
 								smoothstep(0, 0.3, t) * open
 							)
 						)
+						p = slim(p, config.slim)
 						local shade = lerp(0.2, 0.42, open)
 						mesh:SetColor(shade, shade, shade)
 						rows[i][j] = mesh:Vertex(
@@ -825,6 +954,68 @@ hair.AddGenerator(
 					4,
 					{streaks = 0, phase = i * 0.8}
 				)
+			end
+
+			-- a large strand is a row of locks that stay next to each other, and come together in its tips
+			local function add_strand(strand)
+				local LAST = 12
+				local width = strand.width
+				local path = get_path(root_at_parting(to_points(strand), strand.root, config.parting * 1.15))
+				local rows, frames = {}, {}
+
+				for i = 0, LAST do
+					rows[i] = path(i / LAST)
+				end
+
+				for i = 0, LAST do
+					frames[i] = get_frame(rows, i, LAST)
+				end
+
+				local count = floor(width / 6 + 0.5)
+				local tone, phase = strands:Range(0.86, 1), strands:Range(0, 6)
+				local lengths = {}
+
+				for i = 1, strand.tips do
+					lengths[i] = strands:Range(0.86, 1)
+				end
+
+				-- the one under them fills the strand, the others lie over it like tiles
+				for layer = 1, 2 do
+					for i = 1, count do
+						local across = (i - 0.5) / count
+						local tip = min(floor(across * strand.tips), strand.tips - 1)
+						local center = (tip + 0.5) / strand.tips
+						local points = {}
+
+						for j = 0, LAST do
+							local t = j / LAST
+							local frame = frames[j]
+							local x = lerp(across, lerp(across, center, 0.85), smoothstep(0.6, 1, t)) * 2 - 1
+							local wide = width * 0.42 * lerp(0.3, 1, smoothstep(0, 0.45, t)) * lerp(1, 0.6, smoothstep(0.6, 1, t))
+							-- round over its width, so that it is a body of its own with a shadow under its edges
+							local dome = (1 - x * x) * width * 0.13 * smoothstep(0.05, 0.4, t) + (layer - 2) * 3
+							points[j + 1] = add(add(frame[1], frame[2], x * wide), frame[3], dome)
+						end
+
+						add_lock(
+							points,
+							width / count * 2.1 * strands:Range(0.9, 1.15),
+							2.6,
+							{
+								length = lengths[tip + 1] * strands:Range(0.93, 1),
+								phase = phase,
+								wave = 0.75,
+								streaks = 0,
+								tone = tone * (layer == 1 and 0.6 or strands:Range(0.88, 1)),
+								slim = 0,
+							}
+						)
+					end
+				end
+			end
+
+			for _, strand in ipairs(STRANDS) do
+				add_strand(strand)
 			end
 
 			if config.wisps then
