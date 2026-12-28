@@ -120,6 +120,9 @@ function gpu_culling.Shutdown()
 end
 
 local HIZ_BUFFER_COUNT = 2
+-- further or more turned than this from one frame to the next is a cut to another view. In meters
+local CUT_DISTANCE = 5
+local CUT_COS = math.cos(math.rad(10))
 
 local function create_main_view_hiz_buffer(width, height, index)
 	local mip_count = 1
@@ -286,6 +289,8 @@ function gpu_culling.PrepareMainViewHiZ(cmd)
 
 	local camera = render3d.GetCamera()
 	buffer.view_projection = camera:BuildViewMatrix() * camera:BuildUnjitteredProjectionMatrix()
+	buffer.position = camera:GetPosition():Copy()
+	buffer.forward = camera:GetRotation():GetForward()
 	buffer.built = true
 	state.latest = buffer
 	state.write_index = (state.write_index % HIZ_BUFFER_COUNT) + 1
@@ -299,13 +304,27 @@ function gpu_culling.MarkMainViewDrawn()
 	gpu_culling.drawn_cull_frame = system.GetFrameNumber()
 end
 
+-- the camera jumped since the depth was made: what that hides is not what the new view hides, and would be missing in its first frame
+local function is_other_view(buffer)
+	local camera = render3d.GetCamera()
+	return render3d.IsCameraCut() or
+		(
+			camera:GetPosition() - buffer.position
+		):GetLength() > CUT_DISTANCE or
+		camera:GetRotation():GetForward():GetDot(buffer.forward) < CUT_COS
+end
+
 function gpu_culling.GetMainViewHiZ()
 	if gpu_culling.GetOcclusionMode() ~= "hiz" or not gpu_culling.culling_enabled then
 		return nil
 	end
 
 	local state = get_main_view_hiz_state()
-	return state.latest, state.buffers[1], state.height
+	local latest = state.latest
+
+	if latest and is_other_view(latest) then latest = nil end
+
+	return latest, state.buffers[1], state.height
 end
 
 function gpu_culling.GetOcclusionMode()

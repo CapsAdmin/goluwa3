@@ -135,6 +135,7 @@ Height shells (`HeightShell`, `Polygon3D:AddHeightShell()` before upload) let re
 ## Culling invariants
 
 - Hi-Z mips are floor sized, so the reduce folds the remainder into the last texel and the cull maps uv to texels with `uv * base_size / 2^mip`, clamped; otherwise large near boxes get culled.
+- The Hi-Z is the depth of the frame before. After a jump of the camera (`is_other_view` in `gpu_culling.lua`) it is not used, or what the old view hid is missing for one frame, which the path tracer then averages in as sky.
 - The main view writes world and previous world matrices per instance for velocity. Anything that moves relative to what draws beside it must be written for the frame it is drawn.
 - Tests: `test/tests/render3d/culling.lua`, `scene_cull.lua`, `instancing.lua`, `batch_table.lua`.
 
