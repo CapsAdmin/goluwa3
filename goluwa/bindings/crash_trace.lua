@@ -1,4 +1,5 @@
 local ffi = require("ffi")
+local LuaState = import("goluwa/bindings/luajit.lua")
 local installed_handlers = {}
 local installed = false
 local crash_trace = {}
@@ -145,6 +146,8 @@ else
 		void backtrace_symbols_fd(void *const *buffer, int size, int fd);
 		intptr_t write(int fd, const void *buf, size_t count);
 		void _exit(int status);
+		typedef int (*lua_CFunction)(lua_State *L);
+		lua_CFunction lua_atpanic(lua_State *L, lua_CFunction panicf);
 	]])
 	write_stderr = function(str)
 		ffi.C.write(2, str, #str)
@@ -153,6 +156,73 @@ else
 	local function reset_signal(signum)
 		ffi.C.signal(signum, ffi.cast("sighandler_t", 0))
 	end
+
+	-- luajit cannot enter a lua callback, such as the signal handlers here, while compiled code runs. It calls the panic
+	-- function and exits instead, which can hang on what the crashed code holds. The panic function has to belong to
+	-- another lua state, since it is a lua callback too
+	local panic_source = [=[
+		local ffi = require("ffi")
+		jit.off()
+		ffi.cdef([[
+			typedef struct lua_State lua_State;
+			typedef int (*lua_CFunction)(lua_State *L);
+			lua_State *luaL_newstate(void);
+			void luaL_traceback(lua_State *L, lua_State *L1, const char *msg, int level);
+			const char *lua_tolstring(lua_State *L, int index, size_t *len);
+			typedef void (*sighandler_t)(int32_t);
+			sighandler_t signal(int32_t signum, sighandler_t handler);
+			uint32_t getpid(void);
+			int kill(uint32_t pid, int sig);
+			int backtrace(void **buffer, int size);
+			void backtrace_symbols_fd(void *const *buffer, int size, int fd);
+			intptr_t write(int fd, const void *buf, size_t count);
+			void _exit(int status);
+		]])
+		local scratch = ffi.C.luaL_newstate()
+		local frames = ffi.new("void *[64]")
+		local SIGABRT = 6
+
+		local function write_stderr(str)
+			ffi.C.write(2, str, #str)
+		end
+
+		local panicked
+
+		local function report()
+			local count = 0
+
+			while count < 64 and frames[count] ~= nil do
+				count = count + 1
+			end
+
+			write_stderr("C stack traceback:\n")
+			ffi.C.backtrace_symbols_fd(frames, count, 2)
+			ffi.C.signal(SIGABRT, ffi.cast("sighandler_t", 0))
+			ffi.C.luaL_traceback(scratch, panicked, "Lua stack traceback (compiled code shows the line it was entered at):", 0)
+			write_stderr(ffi.string(ffi.C.lua_tolstring(scratch, -1, nil)) .. "\n")
+		end
+
+		-- the unwinder aborts at a frame of compiled lua code, with the frames up to it collected
+		on_unwinder_abort = ffi.cast("sighandler_t", report)
+		on_panic = ffi.cast("lua_CFunction", function(L)
+			panicked = L
+			local message = ffi.C.lua_tolstring(L, -1, nil)
+			message = message ~= nil and ffi.string(message) or "unknown error"
+			write_stderr("\nPANIC: " .. message .. "\n")
+
+			if message == "bad callback" then
+				write_stderr("usually a crash inside compiled lua code or on a worker thread, see the C stack for where\n")
+			end
+
+			ffi.C.signal(SIGABRT, on_unwinder_abort)
+			ffi.C.backtrace(frames, 64)
+			report()
+			ffi.C.kill(ffi.C.getpid(), SIGABRT)
+			ffi.C._exit(1)
+			return 0
+		end)
+		return tostring(ffi.cast("uintptr_t", on_panic))
+	]=]
 
 	function crash_trace.Install()
 		if installed then return end
@@ -175,6 +245,11 @@ else
 			ffi.C.signal(signum, installed_handlers[what])
 		end
 
+		installed_handlers.panic_state = LuaState.New()
+		ffi.C.lua_atpanic(
+			LuaState.GetMainLuaState(),
+			ffi.cast("lua_CFunction", installed_handlers.panic_state:Run(panic_source))
+		)
 		installed = true
 	end
 end
