@@ -48,6 +48,9 @@ end
 
 -- the sides of the texture of a head (HEAD_SIZE of makehuman.lua), of which the layers have the left WIDTH pixels
 local SIZE, WIDTH = 1372, 724
+-- the colors are made this many times as large as the layers, which have a pixel for every 0.45 millimeters: the edge of the lips, their
+-- creases, pores and what grows on a cheek are finer than that
+local SCALE = 2
 -- the colors along skin_tone, linear, from the lightest to the darkest
 local TONES = {
 	{-1, 0.72, 0.51, 0.41},
@@ -196,7 +199,62 @@ add_outline(
 add_outline("MOUSTACHE_AREA", beard.Outlines.moustache, SIZE)
 add_outline("BELOW_LIP_AREA", beard.Outlines.below_lip, SIZE)
 add_outline("WHOLE_AREA", beard.Outlines.whole, SIZE)
-local EDIT_COLOR = EDIT .. table.concat(PLACES) .. [[
+local EDIT_COLOR = EDIT .. table.concat(PLACES) .. "\t#define SCALE " .. SCALE .. ".0\n" .. [[
+	// a layer between its pixels, sharp (Catmull-Rom). at is in pixels of the layers
+	float4 fetch_between(int index, float2 at) {
+		at -= 0.5;
+		int2 first = int2(floor(at));
+		float2 t = at - float2(first);
+		float2 weights[4] = {
+			t * (-0.5 + t * (1.0 - 0.5 * t)),
+			1.0 + t * t * (-2.5 + 1.5 * t),
+			t * (0.5 + t * (2.0 - 1.5 * t)),
+			t * t * (-0.5 + 0.5 * t)
+		};
+		float4 sum = float4(0.0);
+
+		for (int y = 0; y < 4; y++) {
+			for (int x = 0; x < 4; x++) sum += fetch(index, clamp(first + int2(x, y) - 1, int2(0), int2(WIDTH - 1, 1371))) * weights[x].x * weights[y].y;
+		}
+
+		return saturate(sum);
+	}
+
+	float get_random(int2 cell, uint seed) {
+		uint n = uint(cell.x + 4096) * 1597334673u ^ uint(cell.y + 4096) * 3812015801u ^ seed * 2654435769u;
+		n = (n ^ (n >> 15)) * 2246822519u;
+		n = (n ^ (n >> 13)) * 3266489917u;
+		return float((n ^ (n >> 16)) & 65535u) / 65535.0;
+	}
+
+	// smooth, from -1 to 1
+	float get_waves(float2 p, uint seed) {
+		int2 cell = int2(floor(p));
+		float2 t = p - float2(cell);
+		t = t * t * (3.0 - 2.0 * t);
+		return lerp(
+			lerp(get_random(cell, seed), get_random(cell + int2(1, 0), seed), t.x),
+			lerp(get_random(cell + int2(0, 1), seed), get_random(cell + int2(1, 1), seed), t.x),
+			t.y
+		) * 2.0 - 1.0;
+	}
+
+	// a dot somewhere in every cell, not all as dark: 1 in its middle
+	float get_dots(float2 p, float radius, uint seed) {
+		int2 cell = int2(floor(p));
+		float most = 0.0;
+
+		for (int y = -1; y <= 1; y++) {
+			for (int x = -1; x <= 1; x++) {
+				int2 c = cell + int2(x, y);
+				float2 d = (p - float2(c) - 0.15 - 0.7 * float2(get_random(c, seed), get_random(c, seed + 1u))) / radius;
+				most = max(most, exp(-dot(d, d)) * lerp(0.25, 1.0, get_random(c, seed + 2u)));
+			}
+		}
+
+		return most;
+	}
+
 	#define BROW_POINTS 8
 
 	float get_noise(int2 position) {
@@ -256,41 +314,80 @@ local EDIT_COLOR = EDIT .. table.concat(PLACES) .. [[
 
 	float4 edit(int2 position, int2 size, float4 texel) {
 		// what is in the mouth, and behind the lids
-		if (position.x >= WIDTH) return float4(from_linear(position.y > size.y - 262 ? float3(0.3, 0.12, 0.12) : float3(0.5, 0.4, 0.4)), 1.0);
+		float2 at = (float2(position) + 0.5) / SCALE;
+		int2 whole = int2(at);
 
-		float3 color = to_linear(texel.rgb) * 2.0;
-		float4 marks = fetch(2, position);
+		if (whole.x >= WIDTH) return float4(from_linear(at.y > 1110.0 ? float3(0.3, 0.12, 0.12) : float3(0.5, 0.4, 0.4)), 1.0);
+
+		float3 color = to_linear(fetch_between(0, at).rgb) * 2.0;
+		float3 around = float3(0.0);
+
+		for (int y = -1; y <= 1; y++) {
+			for (int x = -1; x <= 1; x++) around += to_linear(fetch(0, clamp(whole + int2(x, y) * 3, int2(0), int2(WIDTH - 1, 1371))).rgb) * 2.0 / 9.0;
+		}
+
+		// what is small on the photos is faint
+		color = around * pow(clamp(color / max(around, float3(1e-3)), 0.8, 1.2), float3(1.6));
+		float4 marks = fetch_between(2, at);
 		// blood shows less through dark skin
 		float light = max(dot(color, float3(0.3, 0.6, 0.1)), 1e-3);
 		float3 hue = color / light;
 		// only what is red is more or less so, the rest is a little closer to the color of the body than on the photos
 		float strength = lerp(0.85, max(1.1 + REDNESS, 0.0), smoothstep(0.99, 1.06, hue.r)) * lerp(1.0, 0.7, DARK);
 		color = pow(light, lerp(1.0, 0.7, DARK)) * pow(hue, float3(strength));
-		float2 from = float2(position) + 0.5 - float2(465.0, MIDDLE);
+		float2 from = at - float2(465.0, MIDDLE);
 		// the sun gets to the nose and the cheeks
 		float sunny = lerp(0.25, 1.0, exp(-dot(from * float2(1.0 / 75.0, 1.0 / 150.0), from * float2(1.0 / 75.0, 1.0 / 150.0))));
 		color *= lerp(float3(1.0), float3(0.68, 0.48, 0.36), saturate(marks.g * 1.5) * saturate(FRECKLES * 1.3 * sunny));
 		color *= lerp(float3(1.0), float3(0.34, 0.24, 0.2), saturate(marks.b * 1.5 * MOLES));
-		float height = get_height(position);
+		float height = lerp(get_height(whole), get_height(int2(at + 0.5)), 0.5);
 		color *= exp(height * float3(0.9, 1.4, 1.5));
-		// the edge of the lips is soft
+		// the edge of the lips: about a millimeter wide and not quite even, with a slightly lighter rim around it. They are redder inside
 		float lips = 0.0;
+		float rim = 0.0;
 
 		for (int y = -2; y <= 2; y++) {
-			for (int x = -2; x <= 2; x++) lips += fetch(2, position + int2(x, y) * 2).r / 25.0;
+			for (int x = -2; x <= 2; x++) {
+				lips += fetch_between(2, at + float2(x, y) * 1.15).r / 25.0;
+				rim += fetch(2, whole + int2(x, y) * 2).r / 25.0;
+			}
 		}
 
-		float3 red = lerp(float3(0.86, 0.6, 0.62), float3(0.85, 0.72, 0.8), DARK);
-		color *= lerp(float3(1.0), pow(red, float3(max(1.0 + LIPS * 0.9, 0.0))), lips);
+		lips = smoothstep(0.3, 1.0, lips + (get_waves(at / 1.6, 1u) * 0.12 + get_waves(at / 5.0, 2u) * 0.16) * lips * (1.0 - lips) * 4.0);
+		color *= 1.0 + 0.035 * smoothstep(0.0, 0.4, rim) * (1.0 - lips);
+		float inner = lips * lerp(0.6, 1.0, smoothstep(0.6, 1.0, rim)) * lerp(1.0, 0.85, smoothstep(29.0, 38.0, abs(at.y - 685.5)));
+
+		float3 red = lerp(float3(0.74, 0.4, 0.45), float3(0.8, 0.6, 0.68), DARK);
+		color *= lerp(float3(1.0), pow(red, float3(max(1.0 + LIPS * 0.9, 0.0))), inner);
 		// off the middle of the face and down it
-		float2 place = float2(abs(float(position.y) + 0.5 - 685.5), float(position.x) + 0.5);
+		float2 place = float2(abs(at.y - 685.5), at.x);
+		// creases go up and down the lips, further apart at their edge
+		float crease = 1.0 - abs(get_waves(float2(at.x / 6.0, (at.y - 685.5) / 1.25 + get_waves(at / 7.0, 3u) * 0.5), 4u));
+		crease = crease * crease * crease * lips * (0.5 + 0.5 * get_waves(at / 4.0, 5u));
+		color *= 1.0 - float3(0.16, 0.23, 0.21) * crease;
+		// blood and what tans lie unevenly, in patches of one to a few millimeters
+		float skin = 1.0 - lips;
+		float blood = get_waves(at / 1.7, 6u) * 0.4 + get_waves(at / 3.7, 7u) * 0.5 + get_waves(at / 9.0, 8u) * 0.4;
+		float tan = get_waves(at / 1.3, 9u) * 0.5 + get_waves(at / 2.6, 10u) * 0.5;
+		color *= 1.0 - float3(0.02, 0.075, 0.07) * blood * lerp(0.6, 1.0, skin);
+		color *= 1.0 - float3(0.035, 0.05, 0.065) * tan * skin;
+		// pores are largest on the nose and next to it
+		float porous = get_spot(place, float2(0.0, 480.0), float2(34.0, 42.0)) + get_spot(place, float2(58.0, 470.0), float2(38.0, 42.0)) * 0.8;
+		float pore = get_dots(at / 2.1, 0.23, 11u) * skin;
+		color *= 1.0 - float3(0.13, 0.19, 0.2) * pore * lerp(0.3, 1.0, saturate(porous));
 		float noise = get_noise(position);
+		// hairs that are shaved off
+		float stubs = lerp(0.35, 1.0, get_dots(at / 1.7, 0.3, 14u) * 2.2);
 		// blood is close to the surface at the nose, the cheeks and the ears
 		float flush = get_spot(place, float2(0.0, 484.0), float2(26.0, 24.0));
 		flush += get_spot(place, float2(108.0, 462.0), float2(46.0, 40.0)) * 0.75;
 		flush += get_spot(place, float2(288.0, 425.0), float2(42.0, 48.0)) * 0.9;
 		flush += get_spot(place, float2(0.0, 612.0), float2(30.0, 22.0)) * 0.4;
 		color *= pow(float3(0.97, 0.8, 0.77), float3(flush * max(0.7 + REDNESS, 0.0) * lerp(1.0, 0.4, DARK)));
+		// the nostrils are only shallow pits on the mesh, hardly any light gets into real ones. 1 is their edge
+		float nostril = length((place - float2(16.8, 487.0)) / float2(5.0, 4.1));
+		float in_nose = 1.0 - smoothstep(0.55, 1.3, nostril);
+		color *= lerp(float3(1.0), float3(0.45, 0.24, 0.2), in_nose);
 		// thin skin around the eyes: the inner corners, below them and on the lids
 		float socket = get_spot(place, float2(41.0, 404.0), float2(11.0, 15.0));
 		socket += get_spot(place, float2(62.0, 425.0), float2(26.0, 10.0)) * 0.75;
@@ -303,7 +400,7 @@ local EDIT_COLOR = EDIT .. table.concat(PLACES) .. [[
 			float is_upper = 1.0 - smoothstep(400.0, 412.0, place.y);
 			// lashes are close to each other where they come out
 			float roots = smoothstep(-5.0, -0.5, inside) * smoothstep(46.0, 58.0, place.x);
-			color *= lerp(float3(1.0), float3(0.3, 0.22, 0.2), roots * lerp(0.22, 0.75, is_upper));
+			color *= lerp(float3(1.0), float3(0.3, 0.22, 0.2), roots * lerp(0.18, 0.55, is_upper));
 			// the edge itself: in the shade of the lashes above, red and wet below. The inner corner is skin (CORNER)
 			float3 edge = lerp(float3(0.67, 0.38, 0.45), float3(0.12, 0.06, 0.055), is_upper * smoothstep(47.0, 56.0, place.x));
 			color = lerp(color, edge * lerp(1.0, 0.6, DARK), smoothstep(-0.5, 1.5, inside) * 0.9 * smoothstep(50.0, 57.0, place.x));
@@ -316,7 +413,7 @@ local EDIT_COLOR = EDIT .. table.concat(PLACES) .. [[
 			float hair = max(max(moustache * MOUSTACHE, smoothstep(-4.0, 5.0, get_below_lip_depth(place)) * BELOW_LIP), whole * WHOLE);
 			// what is shaved has no edge, and goes up the cheeks a little
 			float shaved = max(smoothstep(-8.0, 8.0, get_moustache_depth(place)), smoothstep(-34.0, 30.0, get_whole_depth(place)));
-			hair = max(hair, shaved * STUBBLE);
+			hair = max(hair, shaved * STUBBLE * stubs);
 			color = add_hair(color, hair * (1.0 - lips), noise);
 		}
 
@@ -324,13 +421,16 @@ local EDIT_COLOR = EDIT .. table.concat(PLACES) .. [[
 			float scalp = 0.0;
 
 			for (int y = -2; y <= 2; y++) {
-				for (int x = -2; x <= 2; x++) scalp += fetch(2, position + int2(x, y) * 4).a / 25.0;
+				for (int x = -2; x <= 2; x++) scalp += fetch(2, whole + int2(x, y) * 4).a / 25.0;
 			}
 
 			color = add_hair(color, scalp * SCALP, noise);
 		}
 
-		return float4(from_linear(saturate(color * 0.5)), 1.0);
+		// how open the skin is (material.skin_occlusion): brows stand on it, and keep light from what is below them more than above
+		float open = (1.0 - 0.42 * max(get_brow(place), get_brow(place - float2(0.0, 2.5)))) * (1.0 - 0.3 * crease);
+		open *= (1.0 - 0.97 * in_nose) * (1.0 - 0.3 * exp(-nostril * nostril * 0.35));
+		return float4(from_linear(saturate(color * 0.5)), open);
 	}
 ]]
 local EDIT_NORMAL = EDIT .. [[
@@ -356,6 +456,9 @@ local SAMPLER = {
 -- across it, how far off that the corner is and where the eyeball begins, how far down the corner is, and the upper and the lower
 -- lid at the eyeball. The texture has too few pixels there to have it painted on
 local CORNER = {685.5 / SIZE, 46.6 / SIZE, 53 / SIZE, 408.9 / SIZE, 406.3 / SIZE, 411.4 / SIZE}
+-- where the lips meet, the same way (skin_lips_occlusion of skin_detail.lua): the middle of the face, how far off that the corners of the
+-- mouth are, how far down the upper and the lower lip meet in the middle, and how far down the corners are
+local LIPS_MEET = {685.5 / SIZE, 35.5 / SIZE, 535.5 / SIZE, 561.5 / SIZE, 550.5 / SIZE}
 
 local function round(value)
 	return math.floor(value / STEP + 0.5) * STEP
@@ -394,7 +497,7 @@ local function get_layer(name)
 	return layers[name]
 end
 
-local function bake(data, edit, format, kind)
+local function bake(data, edit, format, kind, scale)
 	return Texture.New{
 		decoded = assert(
 			codec.DecodeData(
@@ -405,8 +508,8 @@ local function bake(data, edit, format, kind)
 						{texture = get_layer("wrinkles")},
 						{texture = get_layer("marks")},
 					},
-					width = SIZE,
-					height = SIZE,
+					width = SIZE * scale,
+					height = SIZE * scale,
 					edit = edit,
 					params = {
 						data.body == "female" and 1 or 0,
@@ -451,8 +554,8 @@ local function get_textures(data)
 
 	if not made then
 		made = {
-			color = bake(data, EDIT_COLOR, "bc7", "srgb"),
-			normal = data.wrinkles > 0 and bake(data, EDIT_NORMAL, "bc5", "normal") or nil,
+			color = bake(data, EDIT_COLOR, "bc7", "srgb", SCALE),
+			normal = data.wrinkles > 0 and bake(data, EDIT_NORMAL, "bc5", "normal", 1) or nil,
 		}
 		baked[key] = made
 	end
@@ -482,8 +585,10 @@ function head_skin.NewHead(data)
 	material.head_textures = made
 	-- the skin of the old folds deeper, see components/face_skin.lua
 	material.skin_wrinkles = 1 + data.wrinkles * 0.6
-	material.skin_lid_crease = 2.1
+	material.skin_lid_crease = 1.7
 	material.skin_corner = CORNER
+	material.skin_lips = LIPS_MEET
+	material.skin_occlusion = true
 	return material
 end
 
@@ -536,7 +641,7 @@ function head_skin.GetHeadMaterial(build)
 	-- in steps, as it changes the textures
 	data.dark = round(math.max(math.floor(data.tone * 4 + 0.5) / 4, 0))
 	-- they get deeper with the years
-	data.sockets = math.max(round(0.8 + data.sockets + face_shapes.Get(build, "age") * 0.4), 0)
+	data.sockets = math.max(round(0.55 + data.sockets + face_shapes.Get(build, "age") * 0.4), 0)
 
 	if build.body == "male" then
 		data.stubble = round(0.12 + data.stubble * 0.5)

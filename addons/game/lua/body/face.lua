@@ -27,7 +27,7 @@ local ZERO = Vec3()
 -- how far from the middle of the face a shape of both sides goes over into the half of a side, in meters
 local HALF = 0.007
 -- how much of the shape that closes the lips over an open jaw a face at rest has, as they are a little apart in makehuman
-local REST_CLOSED = 0.1
+local REST_CLOSED = 0.15
 -- how far up or down the eyes look when their lids have followed them all the way, in radians
 local LID_FOLLOW = 0.5
 -- and how far down they would have to look for the lids to be closed
@@ -791,6 +791,26 @@ function face.GetLayout(source, positions)
 			}
 			corner = corner + 4
 		end
+	end
+
+	-- teeth have no texture, their uv is where they are instead: how far around the mouth, 0.5 is its middle, and how high
+	local places, middle, height = {}, 0, 0
+
+	for _, corners in ipairs(meshes.teeth) do
+		for _, vertex in ipairs(corners) do
+			if not places[vertex] then
+				places[vertex] = true
+				places[#places + 1] = vertex
+				middle = middle + vertex.position.x
+				height = height + vertex.position.y
+			end
+		end
+	end
+
+	for _, vertex in ipairs(places) do
+		local p = vertex.position
+		vertex.u = 0.5 + math.atan2(p.z, p.x - middle / #places) / (math.pi * 2)
+		vertex.v = 0.5 + (p.y - height / #places) * 10
 	end
 
 	return meshes

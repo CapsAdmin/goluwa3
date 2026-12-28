@@ -114,6 +114,12 @@ function FaceSkin:Update()
 			floats[31 + i] = self.source.skin_corner and self.source.skin_corner[i] or 0
 		end
 
+		for i = 1, 5 do
+			floats[47 + i] = self.source.skin_lips and self.source.skin_lips[i] or 0
+		end
+
+		floats[54] = self.source.skin_occlusion and 1 or 0
+
 		for i, height in ipairs(map.lid_edge) do
 			floats[39 + i] = height
 		end
@@ -132,6 +138,7 @@ function FaceSkin:Update()
 	then
 		self.applied_rig, self.applied_version = rig, rig.version
 		import("goluwa/render3d/animation/face_map.lua").WritePulls(self.map, rig, self.floats, self.scratch)
+		self.floats[53] = import("goluwa/render3d/animation/face_map.lua").GetLipsApart(self.map, rig)
 	end
 end
 

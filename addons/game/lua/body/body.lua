@@ -473,6 +473,7 @@ for _, path in ipairs{"lua/hair/eyelashes.lua", "lua/hair/eyebrows.lua", "lua/ha
 	end
 end
 
+local TEETH_PROGRAM
 body.AddMaterial(
 	"teeth",
 	{
@@ -482,6 +483,25 @@ body.AddMaterial(
 			RoughnessMultiplier = 0.25,
 			MetallicMultiplier = 0,
 		},
+		finish = function(material)
+			if not RENDER_3D then return end
+
+			TEETH_PROGRAM = TEETH_PROGRAM or
+				import("goluwa/render3d/material/surface_programs.lua").Register(
+					"teeth",
+					[[
+// little light gets in behind the lips, and less the further back in the mouth it is. u is how far around it is (GetLayout of face.lua)
+void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
+	r.albedo = float3(1.0);
+	r.roughness = 0.25;
+	r.occlusion = lerp(0.15, 0.92, smoothstep(0.05, 0.14, abs(uv.x - 0.5)));
+}
+]],
+					"teeth",
+					true
+				)
+			material:SetSurfaceProgram(TEETH_PROGRAM)
+		end,
 	}
 )
 body.AddMaterial(

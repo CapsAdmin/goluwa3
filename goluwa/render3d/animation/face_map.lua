@@ -184,6 +184,45 @@ local function smooth(pixels)
 	end
 end
 
+-- the places where the lips meet in the middle, by where the material has them on its texture, and what moves them up and down
+local function get_lips(found, places)
+	local out = {skin = found.skin, apart = 0, moves = {}}
+	local signs = {}
+
+	for sign, down in pairs{[1] = places[3], [-1] = places[4]} do
+		local best, nearest = nil, math.huge
+
+		for i = 0, found.geometry.vertex_count - 1 do
+			local uv = found.geometry.vertices[i].uv
+			local distance = (uv[0] - down) ^ 2 + (uv[1] - places[1]) ^ 2
+
+			if distance < nearest then best, nearest = i, distance end
+		end
+
+		signs[best] = sign
+		out.apart = out.apart + found.geometry.vertices[best].position[1] * sign
+	end
+
+	for i, flex in ipairs(found.skin.Flexes) do
+		local right, left = 0, 0
+
+		for k = 0, flex.Count - 1 do
+			local sign = signs[flex.Indices[k]]
+
+			if sign then
+				local amount, side = flex.Deltas[k * 6 + 1] * sign, flex.Sides[k] / 255
+				right, left = right + amount * (1 - side), left + amount * side
+			end
+		end
+
+		if right ~= 0 or left ~= 0 then
+			out.moves[#out.moves + 1] = {i * 2 - 2, right, left}
+		end
+	end
+
+	return out
+end
+
 local function build(visual, skeleton, found, material)
 	local a, b = found.eyes[1].position, found.eyes[2].position
 	local size = math.sqrt((a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 + (a[3] - b[3]) ^ 2)
@@ -327,6 +366,7 @@ local function build(visual, skeleton, found, material)
 		lid = lid,
 		lid_edge = edge,
 		pulls = pulls,
+		lips = material.skin_lips and get_lips(found, material.skin_lips),
 	}
 end
 
@@ -359,6 +399,28 @@ function face_map.WritePulls(map, rig, floats, scratch)
 	for i = FIRST_SLOT, LAST_SLOT do
 		floats[i] = scratch[i]
 	end
+end
+
+-- how far apart the lips are in the middle, in millimeters
+function face_map.GetLipsApart(map, rig)
+	local lips = map.lips
+
+	if not lips then return 0 end
+
+	local apart = lips.apart
+
+	for _, skinned in ipairs(rig.skinned) do
+		if skinned.skin == lips.skin and skinned.morph then
+			for _, move in ipairs(lips.moves) do
+				local o = skinned.weight_offset + move[1]
+				apart = apart + rig.morph_weights[o] * move[2] + rig.morph_weights[o + 1] * move[3]
+			end
+
+			break
+		end
+	end
+
+	return max(apart, 0) * 1000
 end
 
 return face_map

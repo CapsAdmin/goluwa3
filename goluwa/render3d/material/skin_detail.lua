@@ -1,7 +1,7 @@
 -- the shader side of features/skin_detail.lua. Places on a face are in distances between the eyes, from the middle
 -- between them: x is up, y to the side and z forward. The params are written by components/face_skin.lua
 local skin_detail = {}
-skin_detail.PARAM_COUNT = 12
+skin_detail.PARAM_COUNT = 14
 -- in how many places from the inner to the outer corner the edge of the upper lid is given
 skin_detail.LID_SAMPLES = 8
 
@@ -37,6 +37,12 @@ function skin_detail.GetGLSL()
 			float4 corner;
 			float2 corner_lids;
 			float4 lid_edge[2]; // how high the edge of the upper lid is, from the inner to the outer corner
+			// where the lips meet, on the texture: the middle of the face, how far off that the corners of the mouth are, and how far down the
+			// upper and the lower lip meet in the middle. Nothing if they are 0
+			float4 lips;
+			float lips_corner; // how far down the corners are
+			float lips_apart; // in millimeters, in the middle of the mouth
+			float has_occlusion; // whether the alpha of the texture is how open the skin is
 		};
 
 		SkinFace get_skin_face() {
@@ -66,6 +72,10 @@ function skin_detail.GetGLSL()
 			f.corner_lids = p.v[9].xy;
 			f.lid_edge[0] = p.v[10];
 			f.lid_edge[1] = p.v[11];
+			f.lips = p.v[12];
+			f.lips_corner = p.v[13].x;
+			f.lips_apart = p.v[13].y;
+			f.has_occlusion = p.v[13].z;
 			return f;
 		}
 
@@ -273,6 +283,24 @@ function skin_detail.GetGLSL()
 			return 0.35 * dome - 0.25 * exp(-furrow * furrow);
 		}
 
+		// how much light is kept out where the lips meet: a line as long as they are closed. Below it they go into the mouth, which stays dark
+		float skin_lips_occlusion(SkinFace f, float2 uv, float2 millimeters) {
+			float across = abs(uv.y - f.lips.x);
+			float t = saturate(across / f.lips.y);
+			// both lips go to the corner in the same way
+			float bent = t * t * t;
+			float upper = lerp(f.lips.z, f.lips_corner, bent);
+			float lower = lerp(f.lips.w, f.lips_corner, bent);
+			float2 off = float2(max(upper - uv.x, uv.x - lower), max(across - f.lips.y, 0.0)) * millimeters;
+			float apart = f.lips_apart * (1.0 - t * t);
+			float edge = 0.95 / (1.0 + apart * apart * 0.5);
+
+			if (off.x < 0.0 && off.y <= 0.0) return lerp(edge, 0.97, 1.0 - exp(off.x / (1.0 + apart)));
+
+			float away = length(max(off, float2(0.0)));
+			return edge * (0.8 * exp(-away / 0.5) + 0.2 * exp(-away / 2.0));
+		}
+
 		void apply_skin_detail(inout Surface s, float2 uv, float3x3 tbn) {
 			if (skin_detail_model.SkinFaceMap == -1) return;
 
@@ -386,6 +414,10 @@ function skin_detail.GetGLSL()
 					s.specular = lerp(s.specular, 1.0, there);
 				}
 			}
+
+			if (f.lips.y > 0.0) open *= 1.0 - skin_lips_occlusion(f, uv, float2(length(along_u), length(along_v)) * size);
+
+			if (f.has_occlusion > 0.0) open *= sample_texture(TEXTURE(model.AlbedoTexture), uv).a;
 
 			s.occlusion = max(s.occlusion, 1.0 - open);
 		}
