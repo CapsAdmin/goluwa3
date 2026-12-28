@@ -361,9 +361,18 @@ function meshes.GetRecord(row)
 	return records[row]
 end
 
+-- a collected mesh stays in mesh_of_row until the collection after the one that finalizes it, and its buffers are finalized
+-- on their own, before or after it
 function meshes.IsLive(record)
 	local mesh = mesh_of_row[record.row]
-	return records[record.row] == record and mesh ~= nil and mesh:IsValid()
+	return records[record.row] == record and
+		mesh ~= nil and
+		mesh:IsValid() and
+		mesh.vertex_buffer.buffer:IsValid() and
+		(
+			not mesh.index_buffer or
+			mesh.index_buffer.buffer:IsValid()
+		)
 end
 
 -- vertex data a compute pass wrote to a device address since the last build, to be refit into its structures at the next.
@@ -380,6 +389,25 @@ function meshes.UnmarkWritten(address)
 	written[address] = nil
 end
 
+-- a new buffer can get the address of a freed one, whose records are still listed until they are swept
+local function queue_refits(address)
+	local list = dynamic_records[address]
+	local count = 0
+
+	if list then
+		for i = 1, #list do
+			local record = list[i]
+
+			if record.blas and meshes.IsLive(record) then
+				count = count + 1
+				accel.QueueRefit(record)
+			end
+		end
+	end
+
+	return count
+end
+
 function meshes.Build(cmd, updated)
 	if not render.GetDevice().acceleration_structure_supported then
 		table.clear(pending)
@@ -389,36 +417,13 @@ function meshes.Build(cmd, updated)
 	local refit_count = 0
 
 	for address in pairs(written) do
-		local list = dynamic_records[address]
-
-		if list then
-			for i = 1, #list do
-				local record = list[i]
-
-				if record.blas then
-					refit_count = refit_count + 1
-					accel.QueueRefit(record)
-				end
-			end
-		end
-
+		refit_count = refit_count + queue_refits(address)
 		written[address] = nil
 	end
 
 	if updated then
 		for address in pairs(updated) do
-			local list = dynamic_records[address]
-
-			if list then
-				for i = 1, #list do
-					local record = list[i]
-
-					if record.blas then
-						refit_count = refit_count + 1
-						accel.QueueRefit(record)
-					end
-				end
-			end
+			refit_count = refit_count + queue_refits(address)
 		end
 	end
 
