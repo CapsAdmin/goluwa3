@@ -1870,9 +1870,11 @@ local function pass_candidates()
 				float emitter_weights[EMITTER_CANDIDATES];
 				float emitter_share = 1.0;
 
-				if (emitter_count > 0 && restir_data.emitter_cutoff > 0.0) {
-					float history = luminance(radiance_load_history(fetch_texel(TEXTURE(restir_data.accum_history_tex), pos, 0).rgb));
+				float history = luminance(radiance_load_history(fetch_texel(TEXTURE(restir_data.accum_history_tex), pos, 0).rgb));
+				// one ray's light is capped in exposed units, so a rare very bright find (a distant small emitter, a glint) cannot stand out of its neighbours and be spread into a disc by the reuse and the filter. a pixel over white by itself is capped as many times over its own light, or its ordinary samples would be cut too
+				float ray_cap = restir_data.ray_clamp * max(history * get_exposure(), 1.0);
 
+				if (emitter_count > 0 && restir_data.emitter_cutoff > 0.0) {
 					if (restir_data.direct_light_tex != -1) history += fetch_texel(TEXTURE(restir_data.direct_light_tex), gpos, 0).a / get_previous_pre_exposure();
 
 					if (history > 0.0) {
@@ -1880,7 +1882,7 @@ local function pass_candidates()
 						emitter_share = bound / (restir_data.emitter_cutoff * history);
 
 						// a sample counts for the skipped ones too: it is drawn often enough that this alone cannot lift it over the ray's cap, which would take the light away
-						if (restir_data.ray_clamp > 0.0) emitter_share = max(emitter_share, bound * get_exposure() / restir_data.ray_clamp);
+						if (restir_data.ray_clamp > 0.0) emitter_share = max(emitter_share, bound * get_exposure() / ray_cap);
 
 						emitter_share = min(emitter_share, 1.0);
 					}
@@ -1972,11 +1974,11 @@ local function pass_candidates()
 						}
 					}
 
-				// one ray's light is capped in exposed units, so a rare very bright find (a distant small emitter, a glint) cannot stand out of its neighbours and be spread into a disc by the reuse and the filter. scaling the light, its target and the weight sum together keeps the reservoir's weight
+				// scaling the light, its target and the weight sum together keeps the reservoir's weight
 				float ray_estimate = w_sum / RESTIR_PI * get_exposure();
 
-				if (restir_data.ray_clamp > 0.0 && ray_estimate > restir_data.ray_clamp) {
-					float kept = restir_data.ray_clamp / ray_estimate;
+				if (restir_data.ray_clamp > 0.0 && ray_estimate > ray_cap) {
+					float kept = ray_cap / ray_estimate;
 					chosen.L *= kept;
 					chosen_target *= kept;
 					w_sum *= kept;
