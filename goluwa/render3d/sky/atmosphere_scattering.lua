@@ -330,11 +330,13 @@ local ADD_GLSL = [[
 	}
 ]]
 
+-- 32 bits, as with the sun below the horizon the radiance per illuminance is under 1e-7, where half floats come in
+-- steps of 6e-8 and the sky shows them as blocks
 local function create_table(width, height)
 	return Texture.New{
 		width = width,
 		height = height,
-		format = "r16g16b16a16_sfloat",
+		format = "r32g32b32a32_sfloat",
 		mip_map_levels = 1,
 		sampler = {
 			min_filter = "linear",
