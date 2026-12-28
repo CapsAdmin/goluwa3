@@ -3,11 +3,13 @@ local Material = import("goluwa/render3d/material/material.lua")
 local Texture = import("goluwa/render/texture.lua")
 local texture_compress = import("goluwa/render/texture_compress.lua")
 local families = import("goluwa/render3d/material/families.lua")
+local skin_detail = import("goluwa/render3d/material/skin_detail.lua")
 local skin_layers = import("goluwa/render3d/material/skin_layers.lua")
 local codec = import("goluwa/codec.lua")
 local vfs = import("goluwa/vfs.lua")
 local assets = import("goluwa/assets.lua")
 local face_shapes = import("lua/body/face_shapes.lua")
+local head_forms = import("lua/body/head_forms.lua")
 local hair_colors = import("lua/hair/colors.lua")
 local beard = import("lua/hair/beard.lua")
 -- the skin of the makehuman bodies by the sliders of a build (face_shapes.lua): one color for the head and the body, and
@@ -564,6 +566,19 @@ local CORNER = {685.5 / SIZE, 46.6 / SIZE, 53 / SIZE, 408.9 / SIZE, 406.3 / SIZE
 -- where the lips meet, the same way (skin_lips_occlusion of skin_detail.lua): the middle of the face, how far off that the corners of the
 -- mouth are, how far down the upper and the lower lip meet in the middle, and how far down the corners are
 local LIPS_MEET = {685.5 / SIZE, 35.5 / SIZE, 535.5 / SIZE, 561.5 / SIZE, 550.5 / SIZE}
+-- the fold above the upper lids (skin_below_fold of skin_detail.lua)
+local LID_FOLD = {from = head_forms.FoldFrom / SIZE, to = head_forms.FoldTo / SIZE}
+
+for i = 1, skin_detail.FOLD_SAMPLES do
+	local x = head_forms.FoldFrom + (
+			head_forms.FoldTo - head_forms.FoldFrom
+		) * (
+			i - 1
+		) / (
+			skin_detail.FOLD_SAMPLES - 1
+		)
+	LID_FOLD[i] = head_forms.GetFoldLine(x) / SIZE
+end
 
 local function get_tone(tone, warmth)
 	local from, to = TONES[1], TONES[2]
@@ -731,7 +746,7 @@ function head_skin.NewHead(data)
 	material:SetSkinFoldsTexture(assets.GetTexture(head_skin.Folds.slope, {config = {srgb = false}}))
 	material:SetSkinFoldsDepthTexture(assets.GetTexture(head_skin.Folds.depth, {config = {srgb = false}}))
 	material:SetSkinFoldsPlace(Color(258 / SIZE, (685.5 - 192) / SIZE, 384 / SIZE, 384 / SIZE))
-	material.skin_lid_crease = 1.7
+	material.skin_lid_fold = LID_FOLD
 	material.skin_corner = CORNER
 	material.skin_lips = LIPS_MEET
 	head_skin.UpdateHead(material, data)

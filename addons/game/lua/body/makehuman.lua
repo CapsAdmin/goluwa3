@@ -1090,6 +1090,18 @@ local function get_vertex_weights(skins, vertex)
 
 	local mix = vertex.mix
 
+	if vertex.parts then
+		local weights = {}
+
+		for i, other in ipairs(mix) do
+			for _, entry in ipairs(get_vertex_weights(skins, other)) do
+				weights[entry[1]] = (weights[entry[1]] or 0) + entry[2] * vertex.parts[i]
+			end
+		end
+
+		return limit_weights(weights)
+	end
+
 	if mix then
 		local half = mix_weights(get_vertex_weights(skins, mix[1]), get_vertex_weights(skins, mix[2]), 0.5)
 
@@ -1118,9 +1130,13 @@ local function build_mesh(faces, name, build, sunk, joint, eye_bone, is_coarse)
 	if joint then
 		gaps, shift = get_gaps(joint, build)
 	elseif name == "makehuman_head" and not is_coarse then
-		faces, finer = head_forms.Refine(faces, function(vertex)
-			return get_place(vertex, build, sunk)
-		end)
+		faces, finer = head_forms.Refine(
+			faces,
+			function(vertex)
+				return get_place(vertex, build, sunk)
+			end,
+			build.placement.build
+		)
 	end
 
 	local function add(vertex)
@@ -1201,7 +1217,7 @@ local function build_mesh(faces, name, build, sunk, joint, eye_bone, is_coarse)
 		-- the head of another model has its own
 		Flexes = build.flexes and
 			not joint and
-			body_face.GetFlexes(build, order, shape.Scale) or
+			body_face.GetFlexes(build, order, shape.Scale, finer) or
 			{},
 	}
 	return polygon

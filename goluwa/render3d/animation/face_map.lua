@@ -4,7 +4,6 @@ local ffi = require("ffi")
 local Texture = import("goluwa/render/texture.lua")
 local model_file = import("goluwa/render3d/model/file.lua")
 local face = import("goluwa/render3d/animation/face.lua")
-local skin_detail = import("goluwa/render3d/material/skin_detail.lua")
 local floor, ceil, min, max, abs = math.floor, math.ceil, math.min, math.max, math.abs
 local face_map = {}
 local SIZE = 256
@@ -27,7 +26,8 @@ local UNITS = {
 	[22] = {{"pucker", 0.6}},
 }
 -- the same for flexes that are not made of any, by their name without the side
-local NAMED = {closed = {{"closed", 1}}}
+-- of the eyes that look down, whose lids go along, it is how far in radians
+local NAMED = {closed = {{"closed", 1}}, look_down = {{"closed", -1 / 0.9}}}
 -- where the floats of a group are, see material/skin_detail.lua
 local SLOTS = {
 	raise_inner = {8, 9},
@@ -311,40 +311,6 @@ local function build(visual, skeleton, found, material)
 	end
 
 	lid[3] = (lid.inner + lid.outer) / 2
-	-- the edge of the upper lid from the inner to the outer corner, of both eyes together
-	local edge = {}
-
-	for i = 1, skin_detail.LID_SAMPLES do
-		edge[i] = 0
-	end
-
-	for _, eye in ipairs(found.eyes) do
-		local places = {}
-
-		for i, place in ipairs((face.GetLidPaths(eye))) do
-			local p = (place.lip or place).position
-			places[i] = {side = abs(p[3] - middle[3]) / size, height = (p[2] - middle[2]) / size}
-		end
-
-		table.sort(places, function(a, b)
-			return a.side < b.side
-		end)
-
-		local k = 1
-
-		for i = 1, #edge do
-			local side = lid[1] + (lid[2] - lid[1]) * (i - 1) / (#edge - 1)
-
-			while k < #places - 1 and places[k + 1].side < side do
-				k = k + 1
-			end
-
-			local a, b = places[k], places[k + 1]
-			local t = math.min(max((side - a.side) / max(b.side - a.side, 1e-6), 0), 1)
-			edge[i] = edge[i] + (a.height + (b.height - a.height) * t) / #found.eyes
-		end
-	end
-
 	return {
 		texture = Texture.New{
 			width = SIZE,
@@ -364,7 +330,6 @@ local function build(visual, skeleton, found, material)
 		nose = nose,
 		mouth = mouth,
 		lid = lid,
-		lid_edge = edge,
 		pulls = pulls,
 		lips = material.skin_lips and get_lips(found, material.skin_lips),
 	}

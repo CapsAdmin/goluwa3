@@ -771,6 +771,11 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 
 		add_flex(info.desc, ways, info.targets)
 
+		if shape_name == "eyeBlink" then
+			-- which side of the face it closes, for the fold above the lid
+			shape.flexes[#shape.flexes].closes = shape.eyes[side == "Left" and 1 or 2].position.z
+		end
+
 		if info.targets == WHOLE then ways_of[info.name] = ways end
 
 		if middle and next(middle) and (info.middle or info.targets == WHOLE) then
@@ -855,8 +860,12 @@ function face.GetLayout(source)
 	return meshes
 end
 
--- the Flexes of the skin of a mesh. order has its vertices, as those of a layout, and scale is that of the model
-function face.GetFlexes(shape, order, scale)
+-- how much of the fold above a lid is gone when the eye is closed
+local UNFOLDED = 0.85
+
+-- the Flexes of the skin of a mesh. order has its vertices, as those of a layout, and scale is that of the model. finer is what
+-- head_forms.Refine returned, if it is the head
+function face.GetFlexes(shape, order, scale, finer)
 	local out, count = {}, #order
 	-- which vertices of the mesh go along with one of the shape: {index, share, index, share, ...}
 	local followers = {}
@@ -872,7 +881,11 @@ function face.GetFlexes(shape, order, scale)
 				follow(
 					index,
 					other,
-					vertex.shares and vertex.shares[i] or share / #vertex.mix,
+					vertex.shares and
+						vertex.shares[i] or
+						vertex.parts and
+						share * vertex.parts[i] or
+						share / #vertex.mix,
 					vertex.shares ~= nil
 				)
 			end
@@ -945,6 +958,28 @@ function face.GetFlexes(shape, order, scale)
 
 		add(flex.ways, 0, followers)
 		add(flex.turns, 3, turned)
+
+		-- what was below the fold is pulled out of it
+		if flex.closes and finer then
+			for i, vertex in ipairs(order) do
+				local place, index = finer[vertex], i - 1
+
+				if place[3] and place[1].z * flex.closes > 0 then
+					if not is_touched[index] then
+						is_touched[index] = true
+						touched[#touched + 1] = index
+					end
+
+					for k, way in ipairs{place[3], place[4] or ZERO} do
+						local at = index * 6 + (k - 1) * 3
+						sums[at] = sums[at] - way.x * UNFOLDED
+						sums[at + 1] = sums[at + 1] - way.y * UNFOLDED
+						sums[at + 2] = sums[at + 2] - way.z * UNFOLDED
+					end
+				end
+			end
+		end
+
 		table.sort(touched)
 
 		for _, index in ipairs(touched) do

@@ -2,8 +2,8 @@
 -- between them: x is up, y to the side and z forward. The params are written by components/face_skin.lua
 local skin_detail = {}
 skin_detail.PARAM_COUNT = 14
--- in how many places from the inner to the outer corner the edge of the upper lid is given
-skin_detail.LID_SAMPLES = 8
+-- in how many places from the inner to the outer corner the fold above the upper lid is given
+skin_detail.FOLD_SAMPLES = 8
 
 function skin_detail.GetGLSL()
 	return [[
@@ -38,13 +38,13 @@ function skin_detail.GetGLSL()
 			float pucker;
 			float chin;
 			float2 closed;
-			float lid_crease; // how deep the fold above the upper lid of an open eye is
+			float2 fold_across; // from where to where the fold above the upper lid goes, off the middle of the face (corner.x) on the texture. Nothing if 0
 			float4 lid; // the inner and outer corner to the side, how high they are and the middle of the upper lid
 			// the wet skin in the inner corners of the eyes, on the texture: where the middle of the face is, how far off that the corner
 			// and the eyeball are, how far down the corner is and the lids at the eyeball. Nothing if they are 0
 			float4 corner;
 			float2 corner_lids;
-			float4 lid_edge[2]; // how high the edge of the upper lid is, from the inner to the outer corner
+			float4 fold[2]; // how far down that is, at places evenly apart
 			// where the lips meet, on the texture: the middle of the face, how far off that the corners of the mouth are, and how far down the
 			// upper and the lower lip meet in the middle. Nothing if they are 0
 			float4 lips;
@@ -74,12 +74,12 @@ function skin_detail.GetGLSL()
 			f.pucker = p.v[5].z;
 			f.chin = p.v[5].w;
 			f.closed = p.v[6].xy;
-			f.lid_crease = p.v[6].z;
+			f.fold_across = p.v[6].zw;
 			f.lid = p.v[7];
 			f.corner = p.v[8];
 			f.corner_lids = p.v[9].xy;
-			f.lid_edge[0] = p.v[10];
-			f.lid_edge[1] = p.v[11];
+			f.fold[0] = p.v[10];
+			f.fold[1] = p.v[11];
 			f.lips = p.v[12];
 			f.lips_corner = p.v[13].x;
 			f.lips_apart = p.v[13].y;
@@ -157,17 +157,6 @@ function skin_detail.GetGLSL()
 
 		float skin_band(float x, float low, float high, float soft) {
 			return smoothstep(low - soft, low + soft, x) * (1.0 - smoothstep(high - soft, high + soft, x));
-		}
-
-		// how high the edge of the upper lid is, t goes from the inner to the outer corner
-		float skin_lid_edge(SkinFace f, float t) {
-			float at = saturate(t) * 7.0;
-			int i = min(int(floor(at)), 6);
-			float x = at - float(i);
-			float u = 1.0 - x;
-			int4 k = clamp(int4(i - 1, i, i + 1, i + 2), int4(0), int4(7));
-			float4 heights = float4(f.lid_edge[k.x / 4][k.x % 4], f.lid_edge[k.y / 4][k.y % 4], f.lid_edge[k.z / 4][k.z % 4], f.lid_edge[k.w / 4][k.w % 4]);
-			return dot(heights, float4(u * u * u, 3.0 * x * x * x - 6.0 * x * x + 4.0, 3.0 * u * u * u - 6.0 * u * u + 4.0, x * x * x)) / 6.0;
 		}
 
 		// how high the skin is with the creases of the expression, in millimeters. Most lie where those of old skin do on the heads of
@@ -270,20 +259,6 @@ function skin_detail.GetGLSL()
 				if (there > 0.0) height += skin_noise(q * 17.0).w * there * f.chin * 0.35;
 			}
 
-			// the upper lid slides below the skin above it as it opens, which leaves a fold along it that is gone when it is closed
-			float folded = f.lid_crease > 0.0 ? f.lid_crease * (1.0 - smoothstep(0.1, 0.85, SKIN_PULL(f.closed))) : 0.0;
-
-			if (folded > 0.0 && q.z > -0.5) {
-				float t = (a - f.lid.x) / (f.lid.y - f.lid.x);
-				float arc = sqrt(saturate(4.0 * t * (1.0 - t)));
-				// closest to the lid at the inner corner, and goes on past the outer one
-				float outer = lerp(f.lid.z, f.lid.w, arc) + 0.083;
-				float inner = skin_lid_edge(f, t) + lerp(0.021, 0.086, smoothstep(0.0, 0.62, t));
-				float line = lerp(inner, outer, smoothstep(0.42, 0.72, t)) + wander.x * 0.004;
-				float along = smoothstep(0.02, 0.3, t) * (1.0 - smoothstep(0.92, 1.1, t));
-				height += skin_crease(h - line, h > line ? 0.012 : 0.009) * along * folded;
-			}
-
 			#undef SKIN_PULL
 			return height;
 		}
@@ -370,6 +345,31 @@ function skin_detail.GetGLSL()
 
 			float away = length(max(off, float2(0.0)));
 			return edge * (0.8 * exp(-away / 0.5) + 0.2 * exp(-away / 2.0));
+		}
+
+		// how far down the texture the fold above the upper lid is, t is from its inner to its outer end
+		float skin_fold_line(SkinFace f, float t) {
+			float at = saturate(t) * 7.0;
+			int i = min(int(at), 6);
+			float x = at - float(i);
+			int4 k = clamp(int4(i - 1, i, i + 1, i + 2), int4(0), int4(7));
+			float a = f.fold[k.x / 4][k.x % 4], b = f.fold[k.y / 4][k.y % 4], c = f.fold[k.z / 4][k.z % 4], d = f.fold[k.w / 4][k.w % 4];
+			return b + 0.5 * x * (c - a + x * (2.0 * a - 5.0 * b + 4.0 * c - d + x * (3.0 * (b - c) + d - a)));
+		}
+
+		// how deep below the fold above the upper lid it is, which the mesh has: hardly any light gets there. The lid comes out of it as it
+		// closes
+		float skin_below_fold(SkinFace f, float2 uv, float closed) {
+			float t = (abs(uv.y - f.corner.x) - f.fold_across.x) / (f.fold_across.y - f.fold_across.x);
+
+			if (t <= 0.0 || t >= 1.0) return 0.0;
+
+			float line = skin_fold_line(f, t);
+			float slope = (skin_fold_line(f, t + 0.02) - line) / (0.02 * (f.fold_across.y - f.fold_across.x));
+			// in pixels of the texture, which are half a millimeter
+			float above = (line - uv.x) / sqrt(1.0 + slope * slope) * skin_detail_model.SkinSize;
+			float pit = above > 0.0 ? 1.0 - smoothstep(1.5, 4.4, above) : exp(above * 0.3);
+			return pit * smoothstep(0.05, 0.28, t) * (1.0 - smoothstep(0.62, 0.98, t)) * lerp(1.0, 0.1, smoothstep(0.05, 0.8, closed));
 		}
 
 		void apply_skin_detail(inout Surface s, float2 uv, float3x3 tbn) {
@@ -534,6 +534,13 @@ function skin_detail.GetGLSL()
 					s.roughness_alpha = lerp(s.roughness_alpha, wet * wet, there);
 					s.specular = lerp(s.specular, 1.0, there);
 				}
+			}
+
+			if (f.fold_across.y > 0.0) {
+				float below = skin_below_fold(f, uv, q.y > 0.0 ? f.closed.x : f.closed.y);
+				// what gets there is red from the skin around it
+				s.albedo *= lerp(float3(1.0), float3(0.56, 0.36, 0.34), below);
+				open *= 1.0 - 0.8 * below;
 			}
 
 			if (f.lips.y > 0.0) open *= 1.0 - skin_lips_occlusion(f, uv, float2(length(along_u), length(along_v)) * size);

@@ -130,9 +130,13 @@ local SAME = 0.00002
 -- {[key] = {{x, y, z, vertex}, ...}}
 local function get_between(source, shape)
 	local layout = makehuman.GetLayout(source, shape, {})
-	local _, places = head_forms.Refine(layout.head, function(vertex)
-		return shape.positions[vertex.a], shape.normals[vertex.a]
-	end)
+	local _, places = head_forms.Refine(
+		layout.head,
+		function(vertex)
+			return shape.positions[vertex.a], shape.normals[vertex.a]
+		end,
+		shape.placement.build
+	)
 	local head, mouth = {}, {}
 
 	for _, corners in ipairs(layout.teeth) do
@@ -142,7 +146,8 @@ local function get_between(source, shape)
 	end
 
 	for vertex, place in pairs(places) do
-		if vertex.mix then
+		-- the fold of a lid moves some that are of makehuman
+		if vertex.mix or place[3] then
 			local out = vertex.shares and mouth or head
 			local p = place[1]
 			local key = get_key(math.floor(p.x / CELL), math.floor(p.y / CELL), math.floor(p.z / CELL))
@@ -165,10 +170,10 @@ local function find_between(between, x, y, z, ids, shares, at)
 						math.abs(entry[2] - y) < SAME and
 						math.abs(entry[3] - z) < SAME
 					then
-						local mix = entry[4].mix
+						local mix, parts = entry[4].mix or {entry[4]}, entry[4].shares or entry[4].parts
 
 						for k, vertex in ipairs(mix) do
-							ids[at + k - 1], shares[at + k - 1] = vertex.a, entry[4].shares and entry[4].shares[k] or 1 / #mix
+							ids[at + k - 1], shares[at + k - 1] = vertex.a, parts and parts[k] or 1 / #mix
 						end
 
 						return true

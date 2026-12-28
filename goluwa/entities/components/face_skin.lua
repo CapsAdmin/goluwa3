@@ -108,7 +108,8 @@ function FaceSkin:Update()
 		local map, floats = self.map, self.floats
 		floats[0], floats[1], floats[2], floats[3] = map.brow, map.nose, map.mouth, map.size
 		floats[4], floats[5], floats[6], floats[7] = self.Wrinkles * (self.source.skin_wrinkles or 1), self.Pores, self.Shine, self.seed
-		floats[26] = self.source.skin_lid_crease or 0
+		local fold = self.source.skin_lid_fold
+		floats[26], floats[27] = fold and fold.from or 0, fold and fold.to or 0
 
 		for i = 1, 4 do
 			floats[27 + i] = map.lid[i]
@@ -122,8 +123,8 @@ function FaceSkin:Update()
 			floats[47 + i] = self.source.skin_lips and self.source.skin_lips[i] or 0
 		end
 
-		for i, height in ipairs(map.lid_edge) do
-			floats[39 + i] = height
+		for i = 1, 8 do
+			floats[39 + i] = fold and fold[i] or 0
 		end
 	end
 

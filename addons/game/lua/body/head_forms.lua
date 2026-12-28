@@ -129,6 +129,157 @@ function head_forms.Sculpt(positions, normals, places, build)
 	end
 end
 
+-- the fold above the upper lid, where the skin above it hangs over what slides below it when the eye opens. Where it is from the inner
+-- to the outer corner, as places like those of FORMS: it is at the same place of the skin on all faces
+local FOLD = {
+	{44, 402.5},
+	{50, 397},
+	{55, 390.8},
+	{60, 386.4},
+	{65, 383.6},
+	{70, 382.2},
+	{75, 382.6},
+	{80, 384.2},
+	{85, 386.4},
+	{90, 390.2},
+	{95, 393.4},
+	{101, 395.4},
+	{110, 397},
+}
+-- from where to where it is, off the middle
+head_forms.FoldFrom, head_forms.FoldTo = FOLD[1][1], FOLD[#FOLD][1]
+-- the same as a round line: how far down it is every so many pixels
+local FOLD_LINE, FOLD_STEP = {}, 2
+
+for x = head_forms.FoldFrom, head_forms.FoldTo, FOLD_STEP do
+	local i = 1
+
+	while i < #FOLD - 1 and FOLD[i + 1][1] <= x do
+		i = i + 1
+	end
+
+	local a, b = FOLD[i], FOLD[i + 1]
+	local before, after = FOLD[i - 1] or a, FOLD[i + 2] or b
+	local width = b[1] - a[1]
+	local t = (x - a[1]) / width
+	local from = (b[2] - before[2]) / (b[1] - before[1]) * width
+	local to = (after[2] - a[2]) / (after[1] - a[1]) * width
+	table.insert(
+		FOLD_LINE,
+		(
+				2 * t ^ 3 - 3 * t ^ 2 + 1
+			) * a[2] + (
+				t ^ 3 - 2 * t ^ 2 + t
+			) * from + (
+				3 * t ^ 2 - 2 * t ^ 3
+			) * b[2] + (
+				t ^ 3 - t ^ 2
+			) * to
+	)
+end
+
+-- the edge of the upper lid, which stays where it is: lashes grow there and it lies on the eye
+local LID_EDGE = {
+	{44, 406},
+	{50, 402},
+	{54, 399.6},
+	{59.5, 396.9},
+	{65.7, 395},
+	{71.8, 394.4},
+	{77.4, 395},
+	{82, 396.6},
+	{85.5, 398.1},
+	{89.2, 401.5},
+	{94, 404},
+	{110, 404},
+}
+-- how many times the faces next to it are divided again, and how far above and below it that is each time
+local FOLD_LEVELS = {{15, 9}, {8.5, 5}}
+-- the texture of the head (HEAD_SIZE of makehuman.lua) and its middle
+local SIZE, MIDDLE = 1372, 685.5
+
+local function smoothstep(from, to, x)
+	local t = math.min(math.max((x - from) / (to - from), 0), 1)
+	return t * t * (3 - 2 * t)
+end
+
+-- how far down a line is at x
+local function get_line(points, x)
+	for i = 2, #points do
+		local a, b = points[i - 1], points[i]
+
+		if x <= b[1] then
+			return a[2] + (b[2] - a[2]) * (x - a[1]) / (b[1] - a[1])
+		end
+	end
+
+	return points[#points][2]
+end
+
+-- how far down it is at x, and how much further with each pixel along it
+local function get_fold_line(x)
+	local at = math.min(math.max((x - head_forms.FoldFrom) / FOLD_STEP, 0), #FOLD_LINE - 1.001)
+	local i = math.floor(at)
+	local a, b = FOLD_LINE[i + 1], FOLD_LINE[i + 2]
+	return a + (b - a) * (at - i), (b - a) / FOLD_STEP
+end
+
+head_forms.GetFoldLine = get_fold_line
+
+-- how far off the middle a vertex is and how far above the fold, nothing if that is not next to it
+local function get_fold_place(vertex)
+	local x, y = math.abs(vertex.v * SIZE - MIDDLE), vertex.u * SIZE
+
+	if x < FOLD[1][1] or x > FOLD[#FOLD][1] or y < 350 or y > 415 then return end
+
+	local line, slope = get_fold_line(x)
+	-- across it, where it goes down
+	return x, (line - y) / math.sqrt(1 + slope * slope)
+end
+
+-- how far a fold makes the skin stand out and go up, in meters
+local function get_fold_way(x, above, looks)
+	local there = smoothstep(46, 60, x) * (1 - smoothstep(82, 109, x))
+
+	if there == 0 or above > 16 or above < -5 then return 0, 0 end
+
+	local out, up
+
+	if above > 0 then
+		-- round at its lower edge, which is in front of the bottom and below it
+		local round = smoothstep(0, 2.6, above)
+		out = looks.full * round * (1 - smoothstep(3, 16, above)) - looks.deep * (1 - round)
+		up = looks.deep * 0.5 * (
+				1 - smoothstep(0, 1.2, above)
+			) - looks.hang * smoothstep(0, 1.6, above) * (
+				1 - smoothstep(2.2, 13, above)
+			) * (
+				1 + looks.outer * smoothstep(72, 92, x)
+			)
+	else
+		local room = get_line(LID_EDGE, x) - (get_fold_line(x))
+		local near = 1 - smoothstep(0, math.min(4.5, room * 0.6), -above)
+		out, up = -looks.deep * near, looks.deep * 0.5 * near
+	end
+
+	return out * there * 0.001, up * there * 0.001
+end
+
+local function get_fold_looks(build)
+	local old = face_shapes.Get(build, "age")
+	local amount = (
+			1 + face_shapes.Get(build, "eyes_fold") * 0.6
+		) * (
+			1 + face_shapes.GetVariation(build, "fold of the lid") * VARIATION
+		)
+	return {
+		full = (0.6 + 0.7 * old) * amount,
+		deep = 0.8 + 0.3 * old,
+		hang = (0.8 + 1.6 * old) * amount,
+		outer = old * 0.3,
+	}
+end
+
 -- how far the middle of an edge is off the line between its ends when the surface goes through both as their normals say
 local function get_bulge(a, b, na, nb)
 	local way = b - a
@@ -157,6 +308,187 @@ local function mix(...)
 	end
 
 	return vertex
+end
+
+-- the vertices of the layout that one is between, and how much of each: {[vertex] = share}
+local function get_shares(vertex)
+	if not vertex.mix then return {[vertex] = 1} end
+
+	local out = {}
+
+	for i, other in ipairs(vertex.mix) do
+		out[other] = vertex.parts and vertex.parts[i] or 1 / #vertex.mix
+	end
+
+	return out
+end
+
+-- a vertex in the middle of others that can be between some themselves. parts is how much there is of each in mix
+local function mix_again(...)
+	local vertex, sums, count = {mix = {}, parts = {}, u = 0, v = 0}, {}, select("#", ...)
+
+	for _, other in ipairs{...} do
+		vertex.u, vertex.v = vertex.u + other.u / count, vertex.v + other.v / count
+
+		-- in the same order each time
+		for _, base in ipairs(other.mix or {other}) do
+			if not sums[base] then table.insert(vertex.mix, base) end
+
+			sums[base] = (sums[base] or 0) + get_shares(other)[base] / count
+		end
+	end
+
+	for i, base in ipairs(vertex.mix) do
+		vertex.parts[i] = sums[base]
+	end
+
+	return vertex
+end
+
+-- divides the faces of a plan that are next to the fold of the lids
+local function divide_fold(plan)
+	plan.steps, plan.folded = {}, {}
+
+	for _, reach in ipairs(FOLD_LEVELS) do
+		local step, faces, chosen, middles = {edges = {}, centers = {}}, {}, {}, {}
+
+		for i, face in ipairs(plan.faces) do
+			for _, vertex in ipairs(face) do
+				local x, above = get_fold_place(vertex)
+
+				if x and #face == 4 and above < reach[1] and above > -reach[2] then
+					chosen[i] = true
+
+					break
+				end
+			end
+		end
+
+		local function get_middle(a, b, is_new)
+			local vertex = middles[a] and middles[a][b] or middles[b] and middles[b][a]
+
+			if not vertex and is_new then
+				vertex = mix_again(a, b)
+				middles[a] = middles[a] or {}
+				middles[a][b] = vertex
+				table.insert(step.edges, {vertex = vertex, a = a, b = b})
+			end
+
+			return vertex
+		end
+
+		for i, face in ipairs(plan.faces) do
+			if chosen[i] then
+				local edges = {}
+
+				for k, a in ipairs(face) do
+					edges[k] = get_middle(a, face[k % 4 + 1], true)
+				end
+
+				local center = mix_again(unpack(face))
+				table.insert(step.centers, {vertex = center, edges = edges, corners = face})
+
+				for k, a in ipairs(face) do
+					table.insert(faces, {a, edges[k], center, edges[(k - 2) % 4 + 1]})
+				end
+			end
+		end
+
+		-- those beside them go through the new vertices too. Their triangles start at one, or it would be on the side of a flat one
+		for i, face in ipairs(plan.faces) do
+			if not chosen[i] then
+				local whole, first = {}, 1
+
+				for k, a in ipairs(face) do
+					local between = get_middle(a, face[k % #face + 1])
+					whole[#whole + 1] = a
+
+					if between then
+						whole[#whole + 1] = between
+						first = #whole
+					end
+				end
+
+				if whole[#face + 1] then
+					face = {}
+
+					for k = 1, #whole do
+						face[k] = whole[(first + k - 2) % #whole + 1]
+					end
+				end
+
+				table.insert(faces, face)
+			end
+		end
+
+		plan.faces = faces
+		table.insert(plan.steps, step)
+	end
+
+	for _, face in ipairs(plan.faces) do
+		for _, vertex in ipairs(face) do
+			local x, above = get_fold_place(vertex)
+
+			if x and above < 20 and above > -9 then
+				table.insert(plan.folded, face)
+
+				break
+			end
+		end
+	end
+end
+
+-- the normals of the vertices of faces, as long as those are large
+local function get_sums(faces, made)
+	local sums = {}
+
+	for _, face in ipairs(faces) do
+		for i = 3, #face do
+			local a, b, c = made[face[1]][1], made[face[i - 1]][1], made[face[i]][1]
+			local normal = (b - a):GetCross(c - a)
+
+			for _, vertex in ipairs{face[1], face[i - 1], face[i]} do
+				sums[vertex] = (sums[vertex] or Vec3()) + normal
+			end
+		end
+	end
+
+	return sums
+end
+
+-- made[vertex] gets a third and a fourth value where there is a fold: how far it moved the vertex and turned its normal
+local function add_fold(plan, made, build)
+	local looks = get_fold_looks(build)
+	local before, ways = get_sums(plan.folded, made), {}
+
+	for vertex in pairs(before) do
+		local x, above = get_fold_place(vertex)
+
+		if x then
+			local out, up = get_fold_way(x, above, looks)
+
+			if out ~= 0 or up ~= 0 then
+				local normal = made[vertex][2]
+				-- up along the skin
+				local along = (Vec3(0, 1, 0) - normal * normal.y):GetNormalized()
+				ways[vertex] = normal * out + along * up
+			end
+		end
+	end
+
+	for vertex, way in pairs(ways) do
+		made[vertex] = {made[vertex][1] + way, made[vertex][2], way}
+	end
+
+	for vertex, sum in pairs(get_sums(plan.folded, made)) do
+		local place = made[vertex]
+		local turn = sum:GetNormalized() - before[vertex]:GetNormalized()
+
+		if turn:GetLength() > 1e-4 then
+			local normal = (place[2] + turn):GetNormalized()
+			made[vertex] = {place[1], normal, place[3] or Vec3(), normal - place[2]}
+		end
+	end
 end
 
 -- olds: the vertices that were there, edges: those in the middle of an edge, centers: those of the faces with the ones around them,
@@ -205,13 +537,15 @@ local function get_plan(faces)
 		end
 	end
 
+	divide_fold(plan)
 	plans[faces] = plan
 	return plan
 end
 
 -- faces with four for each corner of theirs. What was there stays where it is. New vertices have mix, the ones they are between. Returns
--- the faces and {[vertex] = {position, normal}}
-function head_forms.Refine(faces, get_place)
+-- the faces and {[vertex] = {position, normal, how far the fold of a lid moved it, how that turned the normal}}, the last two only where
+-- there is one. Next to that they are divided further, where vertices have parts too: how much there is of each one in mix
+function head_forms.Refine(faces, get_place, build)
 	local plan = get_plan(faces)
 	local made = {}
 
@@ -242,6 +576,32 @@ function head_forms.Refine(faces, get_place)
 		made[center.vertex] = {p, n:GetNormalized()}
 	end
 
+	for _, step in ipairs(plan.steps) do
+		for _, edge in ipairs(step.edges) do
+			local a, b = made[edge.a], made[edge.b]
+			made[edge.vertex] = {
+				(
+					a[1] + b[1]
+				) * 0.5 + get_bulge(a[1], b[1], a[2], b[2]),
+				(
+					a[2] + b[2]
+				):GetNormalized(),
+			}
+		end
+
+		for _, center in ipairs(step.centers) do
+			local p, n = Vec3(), Vec3()
+
+			for i = 1, 4 do
+				p = p + made[center.edges[i]][1] * 0.5 - made[center.corners[i]][1] * 0.25
+				n = n + made[center.edges[i]][2]
+			end
+
+			made[center.vertex] = {p, n:GetNormalized()}
+		end
+	end
+
+	add_fold(plan, made, build)
 	return plan.faces, made
 end
 
