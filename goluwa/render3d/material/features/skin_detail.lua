@@ -24,6 +24,8 @@ return {
 		{name = "SkinMarksTexture", kind = "texture", type = "render_texture"},
 		{name = "SkinPlacesTexture", kind = "texture", type = "render_texture"},
 		{name = "SkinHairsTexture", kind = "texture", type = "render_texture"},
+		-- a normal map that goes on the one of the material
+		{name = "SkinReliefTexture", kind = "texture", type = "render_texture"},
 		-- the members of SkinLooks
 		{name = "SkinTint", kind = "vec4", default = Color(0, 0, 0, 0)},
 		{name = "SkinWear", kind = "vec4", default = Color(0, 0, 0, 0)},

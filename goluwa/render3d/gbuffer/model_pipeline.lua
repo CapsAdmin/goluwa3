@@ -2266,6 +2266,12 @@ function model_pipeline.BuildPBRSurfaceGlsl(camera_block_name, mip_bias, lights_
 					N = normalize(N * detail_normal.z + float3(N.z * detail_normal.z * detail_normal.xy, 0.0));
 				}
 
+				// on top of the wrinkles of age, see material/skin_layers.lua
+				if (skin_detail_model.SkinReliefTexture != -1 && uv.x < skin_detail_model.SkinShare) {
+					float3 relief = decode_normal_map(sample_texture(TEXTURE(skin_detail_model.SkinReliefTexture), float2(uv.x / skin_detail_model.SkinShare, uv.y)).xy);
+					N = normalize(N * relief.z + float3(N.z * relief.xy, 0.0));
+				}
+
 				if (micro_detail_model.MicroDetailTexture != -1 && micro_detail_model.MicroDetailNormal > 0.0) {
 					float2 grain_uv = uv * micro_detail_model.MicroDetailTiling;
 					float2 texel = 1.0 / float2(texture_size(TEXTURE(micro_detail_model.MicroDetailTexture), 0));

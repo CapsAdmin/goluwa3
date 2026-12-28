@@ -294,8 +294,63 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 		return saturate(amount * lerp(0.7, 1.3, noise) / 1.3);
 	}
 
+	// the lips of the photos end a millimeter or two before those of the mesh, whose edge catches the light, so they are made larger
+	// from the middle of the mouth. Its corners stay where they are
+	float2 get_lips_place(float2 at) {
+		float2 off = at - float2(551.0, 685.5);
+		return float2(551.0, 685.5) + off / float2(1.1, lerp(1.1, 0.98, smoothstep(18.0, 40.0, abs(off.y))));
+	}
+
+	// creases go up and down the lips, further apart at their edge
+	float get_crease(float2 at) {
+		float crease = 1.0 - abs(get_waves(float2(at.x / 6.0, (at.y - 685.5) / 1.25 + get_waves(at / 7.0, 3u) * 0.5), 4u));
+		return crease * crease * crease * (0.5 + 0.5 * get_waves(at / 4.0, 5u));
+	}
+
+	// how high the skin is where the mesh is too coarse for it, in millimeters. Every face has this, old or not, and pores and what
+	// an expression folds are not in it (skin_detail.lua)
+	float get_relief(float2 at) {
+		float2 place = float2(abs(at.y - 685.5), at.x);
+		float lips = smoothstep(0.15, 0.95, fetch_between(2, get_lips_place(at)).r);
+		// skin is finely crossed by lines
+		float height = (get_waves(at / 1.5, 21u) * 0.6 + get_waves(at / 3.3, 22u)) * 0.016 * (1.0 - lips);
+		// the lips stand up at their edge, and are full between their creases
+		height += (lips * (1.0 - lips) * 0.2 + lips * 0.05) * (1.0 - smoothstep(24.0, 38.0, place.x));
+		height -= lips * get_crease(at) * 0.15;
+		height -= lips * abs(get_waves(float2(at.x / 11.0, (at.y - 685.5) / 3.4), 23u)) * 0.12;
+		// where the wings of the nose meet the cheek
+		float2 wing = (place - float2(20.0, 478.0)) / float2(17.5, 17.0);
+		float off = (length(wing) - 1.0) * 17.0 / 2.6;
+		height -= exp(-off * off) * smoothstep(0.1, 0.7, wing.x) * 0.3;
+		// thin skin folds along the lids: below the eye, above it and next to it
+		float across = place.x - 70.0;
+		float below = place.y - 418.0 + across * across * 0.006;
+		float thin = smoothstep(1.0, 6.0, below) * (1.0 - smoothstep(12.0, 26.0, below)) * (1.0 - smoothstep(24.0, 44.0, abs(across)));
+		height -= thin * abs(get_waves(float2(at.y / 13.0, below / 2.6 + get_waves(at / 12.0, 24u) * 0.5), 25u)) * 0.1;
+		float above = place.y - 390.0 - across * across * 0.006;
+		thin = exp(-above * above / 40.0) * (1.0 - smoothstep(18.0, 34.0, abs(across)));
+		height -= thin * abs(get_waves(float2(at.y / 11.0, above / 2.0), 26u)) * 0.06;
+		thin = get_spot(place, float2(110.0, 408.0), float2(13.0, 13.0));
+		height -= thin * abs(get_waves(float2(place.x / 16.0, (place.y + (place.x - 100.0) * (place.y - 406.0) * -0.02) / 3.2), at.y > 685.5 ? 27u : 28u)) * 0.08;
+		// muscle that is grown to the skin pulls at the chin, and there are folds at the corners of the mouth
+		height += get_spot(place, float2(0.0, 612.0), float2(30.0, 19.0)) * (get_waves(at / 4.5, 29u) + get_waves(at / 8.0, 30u)) * 0.09;
+		height -= get_spot(place, float2(44.0, 551.0), float2(6.0, 9.0)) * (1.0 - lips) * abs(get_waves(float2(place.y / 9.0, at.y / 2.4), 31u)) * 0.06;
+		return height;
+	}
+
 	float4 edit(int2 position, int2 size, float4 texel) {
 		float2 at = (float2(position) + 0.5) / SCALE;
+
+		#if LAYER == 4
+		float2 slope = float2(
+			get_relief(at + float2(0.5, 0.0)) - get_relief(at - float2(0.5, 0.0)),
+			get_relief(at + float2(0.0, 0.5)) - get_relief(at - float2(0.0, 0.5))
+		) / 0.45;
+		// it ends where the head does, and what is next to it on the texture takes the last column
+		slope *= smoothstep(0.0, 12.0, float(WIDTH) - at.x);
+		return float4(normalize(float3(-slope, 1.0)) * 0.5 + 0.5, 1.0);
+		#endif
+
 		int2 whole = int2(at);
 		// off the middle of the face and down it
 		float2 place = float2(abs(at.y - 685.5), at.x);
@@ -303,11 +358,13 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 		// the edge of the lips: about a millimeter wide and not quite even, with a slightly lighter rim around it. They are redder inside
 		float lips = 0.0;
 		float rim = 0.0;
+		float2 lips_place = get_lips_place(at);
+		int2 lips_whole = int2(floor(lips_place));
 
 		for (int y = -2; y <= 2; y++) {
 			for (int x = -2; x <= 2; x++) {
-				lips += fetch_between(2, at + float2(x, y) * 1.15).r / 25.0;
-				rim += fetch(2, whole + int2(x, y) * 2).r / 25.0;
+				lips += fetch_between(2, lips_place + float2(x, y) * 1.05).r / 25.0;
+				rim += fetch(2, clamp(lips_whole + int2(x, y) * 2, int2(0), int2(WIDTH - 1, 1371))).r / 25.0;
 			}
 		}
 
@@ -331,9 +388,7 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 		// what is not red is a little closer to the color of the body than on the photos
 		color = light * pow(hue, float3(lerp(0.85, 1.1, smoothstep(0.99, 1.06, hue.r))));
 		color *= 1.0 + 0.035 * smoothstep(0.0, 0.4, rim) * (1.0 - lips);
-		// creases go up and down the lips, further apart at their edge
-		float crease = 1.0 - abs(get_waves(float2(at.x / 6.0, (at.y - 685.5) / 1.25 + get_waves(at / 7.0, 3u) * 0.5), 4u));
-		crease = crease * crease * crease * lips * (0.5 + 0.5 * get_waves(at / 4.0, 5u));
+		float crease = get_crease(at) * lips;
 		color *= 1.0 - float3(0.16, 0.23, 0.21) * crease;
 		// blood and what tans lie unevenly, in patches of one to a few millimeters
 		float skin = 1.0 - lips;
@@ -504,7 +559,7 @@ local function bake(sources, width, height, edit, format, kind, params)
 	return Texture.New{decoded = info, srgb = kind == "srgb", sampler = SAMPLER}
 end
 
--- what all faces of a sex share, made once: the layers of skin_layers.lua, how old skin is bent and what stands in for the mix
+-- what all faces of a sex share, made once: the layers of skin_layers.lua, how the skin of everybody and old skin are bent and what stands in for the mix
 local shared = {}
 
 local function get_shared(body)
@@ -534,6 +589,17 @@ local function get_shared(body)
 			)
 	end
 
+	made.relief = next(shared) and
+		shared[next(shared)].relief or
+		bake(
+			sources,
+			WIDTH * SCALE,
+			SIZE * SCALE,
+			EDIT_LAYER:gsub("LAYER_NUMBER", 4),
+			"bc5",
+			"normal",
+			params
+		)
 	made.normal = bake(sources, SIZE, SIZE, EDIT_NORMAL, "bc5", "normal", params)
 	made.plain = bake(
 		{
@@ -579,6 +645,7 @@ function head_skin.UpdateHead(material, data)
 	material:SetSkinMarksTexture(made.marks)
 	material:SetSkinPlacesTexture(made.places)
 	material:SetSkinHairsTexture(made.hairs)
+	material:SetSkinReliefTexture(made.relief)
 	material:SetSkinTint(Color(data.redness, data.lips, data.freckles, data.moles))
 	material:SetSkinWear(Color(data.wrinkles, data.dark, data.sockets, data.stubble))
 	material:SetSkinGrown(Color(data.moustache, data.below_lip, data.whole, data.scalp))
