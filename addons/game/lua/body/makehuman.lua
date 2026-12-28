@@ -8,6 +8,7 @@ local eye = import("goluwa/render3d/material/eye.lua")
 local shape = import("lua/body/shape.lua")
 local body_skeleton = import("lua/body/skeleton.lua")
 local packed_file = import("lua/body/packed_file.lua")
+local head_forms = import("lua/body/head_forms.lua")
 local body_face = import("lua/body/face.lua")
 local max, min, abs = math.max, math.min, math.abs
 -- the body of makehuman, packed by models/body/source/makehuman.py in goluwa-assets, moved onto the bones of our bodies
@@ -1082,17 +1083,52 @@ end
 
 local WHITE = {1, 1, 1}
 
+local function get_vertex_weights(skins, vertex)
+	local mix = vertex.mix
+
+	if mix then
+		local half = mix_weights(get_vertex_weights(skins, mix[1]), get_vertex_weights(skins, mix[2]), 0.5)
+
+		if not mix[3] then return half end
+
+		local other = mix[4] and
+			mix_weights(get_vertex_weights(skins, mix[3]), get_vertex_weights(skins, mix[4]), 0.5) or
+			get_vertex_weights(skins, mix[3])
+		return mix_weights(half, other, mix[4] and 0.5 or 1 / 3)
+	end
+
+	if vertex.b then
+		return mix_weights(skins[vertex.a], skins[vertex.b], vertex.t)
+	end
+
+	return skins[vertex.a]
+end
+
 -- joint is what join returned, for a mesh that a head is on
 local function build_mesh(faces, name, build, sunk, joint, eye_bone)
 	local builder, ids, order = MeshBuilder.New(), {}, {}
 	local skins = build.skins
 	local gaps, shift
+	local finer
 
-	if joint then gaps, shift = get_gaps(joint, build) end
+	if joint then
+		gaps, shift = get_gaps(joint, build)
+	elseif name == "makehuman_head" then
+		faces, finer = head_forms.Refine(faces, function(vertex)
+			return get_place(vertex, build, sunk)
+		end)
+	end
 
 	local function add(vertex)
 		if not ids[vertex] then
-			local p, n = get_place(vertex, build, sunk)
+			local p, n
+
+			if finer then
+				p, n = finer[vertex][1], finer[vertex][2]
+			else
+				p, n = get_place(vertex, build, sunk)
+			end
+
 			local near = joint and joint.near[vertex]
 			local tint = WHITE
 
@@ -1134,13 +1170,13 @@ local function build_mesh(faces, name, build, sunk, joint, eye_bone)
 
 		if vertex.edge then
 			weights = joint.bones
-		elseif vertex.b then
-			weights = mix_weights(weights, skins[vertex.b], vertex.t)
+		elseif vertex.b or vertex.mix then
+			weights = get_vertex_weights(skins, vertex)
 		elseif joint and joint.near[vertex] then
 			weights = mix_weights(weights, joint.bones, joint.near[vertex].share)
 		end
 
-		if eye_bone then
+		if eye_bone and vertex.a then
 			for index, eye in ipairs(build.eyes) do
 				if vertex.a >= eye.first and vertex.a <= eye.last then
 					weights = {{eye_bone + index - 1, 1}}
@@ -1300,6 +1336,27 @@ local function add_cups(positions, skins, count, depth)
 	end
 end
 
+-- where the vertices of the face are on its texture: {how far off its middle, how far down}, in pixels
+function makehuman.GetFacePlaces(source)
+	if not source.face_places then
+		local places, box = {}, HEAD[1]
+
+		for corner = 0, source.header.faces.body * 4 - 1 do
+			local uv = source.face_uvs[corner]
+			local x = source.uvs[uv] / 65535 * SOURCE_SIZE - box[1] + box[5]
+			local y = (1 - source.uvs[source.header.uvs + uv] / 65535) * SOURCE_SIZE - box[2] + box[6]
+
+			if x > 0 and y > 0 and x < box[3] and y < box[4] then
+				places[source.faces[corner]] = {math.abs(HEAD_SIZE - y - 685.5), x}
+			end
+		end
+
+		source.face_places = places
+	end
+
+	return source.face_places
+end
+
 -- source is what Read returned. build has body ("male" or "female"), muscle and weight, both from 0 to 1, and what a region has more or less of them,
 -- such as arms_muscle, and makehuman.Sliders, all from -1 to 1. Returns the vertices as they are bound: positions and normals (Vec3, from 0) and skins (lists of {bone, weight}). They
 -- are the same places on the body whatever the build is. With a face it has eyes and flexes too, see face.AddTo.
@@ -1318,11 +1375,18 @@ function makehuman.GetShape(source, build, is_still)
 		widen_trunk(positions, skins, source.header.vertices, width)
 	end
 
+	local normals = get_normals(source, positions)
+
+	if source.face then
+		head_forms.Sculpt(positions, normals, makehuman.GetFacePlaces(source), build)
+		normals = get_normals(source, positions)
+	end
+
 	local made = {
 		body = build.body,
 		positions = positions,
 		skins = skins,
-		normals = get_normals(source, positions),
+		normals = normals,
 	}
 
 	if source.face then

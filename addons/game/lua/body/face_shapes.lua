@@ -5,7 +5,7 @@ local face_shapes = {}
 -- what a random face has of each slider in most cases is up to about this much, from 0
 local SPREAD = 0.36
 -- the part a slider is of is the first word. A number after a name is its own SPREAD. + is for those that are listed first,
--- and > for those that only go up from 0
+-- and > for those that only go up from 0. head_forms.lua makes the shape of those with *, they are not in the file
 local LIST = [[
 +>age 0
 +>african 0
@@ -23,6 +23,7 @@ hair_dark 0
 >hair_red 0
 >hair_grey 0
 +head_fat 0.35
+*+head_forms 0.35
 +head_width
 +head_height 0.25
 head_depth 0.35
@@ -43,6 +44,7 @@ forehead_temples
 +brows_height
 +brows_forward
 brows_angle 0.25
+*+brows_ridge 0.45
 +eyes_size 0.3
 +eyes_apart
 eyes_height 0.3
@@ -106,11 +108,13 @@ mouth_laugh_lines 0.3
 +chin_forward
 chin_cleft 0.35
 +chin_jaw_width
+*+chin_jaw_muscle 0.45
 chin_jaw_drop 0.3
 chin_underbite 0.25
 >chin_triangle 0.35
 +cheeks_volume
 +cheeks_bones
+*+cheeks_hollow 0.45
 cheeks_inner 0.35
 cheeks_height 0.35
 +ears_size 0.28
@@ -160,19 +164,20 @@ uneven_skull_2 0.25
 face_shapes.Seed, face_shapes.MostSeed = "face_seed", 9999
 -- how much further one side goes than the other in an expression of a random face, at most
 local BIAS = 0.16
--- {key, part, name, is_main, is_skin, lowest, spread}, is_skin for those without a shape, in the order they are listed
+-- {key, part, name, is_main, is_skin, is_drawn, lowest, spread}, is_skin for those without a shape, in the order they are listed
 face_shapes.Sliders = {}
 -- by key
 local by_key = {}
 
 for line in LIST:gmatch("[^\n]+") do
-	local flags, key, spread = line:match("^([+>]*)(%S+)%s*(%S*)$")
+	local flags, key, spread = line:match("^([+>*]*)(%S+)%s*(%S*)$")
 	local part, name = key:match("^(%a+)_(.+)$")
 	local info = {
 		key = key,
 		part = part or "face",
 		name = (name or key):gsub("_", " "),
 		is_skin = part == "skin" or part == "hair",
+		is_drawn = flags:find("*", 1, true) ~= nil,
 		is_main = flags:find("+", 1, true) ~= nil,
 		lowest = flags:find(">", 1, true) and 0 or -1,
 		spread = tonumber(spread) or SPREAD,
@@ -223,6 +228,12 @@ function face_shapes.Get(build, key)
 	end
 
 	return math.max(math.min(value, 1), info.lowest)
+end
+
+-- from -1 to 1, mostly near 0, for something of a random face that has no slider, 0 for others
+function face_shapes.GetVariation(build, name)
+	local seed = get_seed(build)
+	return seed and get_offset(name, seed) or 0
 end
 
 -- how much further than the other side an expression goes on this one, 1 for as far. side is "R" or "L"

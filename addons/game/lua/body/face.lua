@@ -824,32 +824,86 @@ end
 
 -- the Flexes of the skin of a mesh. order has its vertices, as those of a layout, and scale is that of the model
 function face.GetFlexes(shape, order, scale)
-	local out = {}
+	local out, count = {}, #order
+	-- which vertices of the mesh go along with one of the shape: {index, share, index, share, ...}
+	local followers = {}
 
-	for _, flex in ipairs(shape.flexes) do
-		local found = {}
+	local function follow(index, vertex, share)
+		if vertex.edge then return end
 
-		local function get(list, vertex)
-			local a = list[vertex.a]
+		-- between others (head_forms.lua)
+		if vertex.mix then
+			for _, other in ipairs(vertex.mix) do
+				follow(index, other, share / #vertex.mix)
+			end
 
-			if not vertex.b then return a or ZERO end
-
-			local b = list[vertex.b]
-
-			if not a and not b then return ZERO end
-
-			a = a or ZERO
-			return a + ((b or ZERO) - a) * vertex.t
+			return
 		end
 
-		for i, vertex in ipairs(order) do
-			if not vertex.edge then
-				local way = get(flex.ways, vertex)
+		local function add(id, share)
+			local list = followers[id]
 
-				if way:GetLength() > LEAST_MOVE then
-					found[#found + 1] = {i - 1, way * scale, get(flex.turns, vertex)}
+			if not list then
+				list = {}
+				followers[id] = list
+			end
+
+			list[#list + 1] = index
+			list[#list + 1] = share
+		end
+
+		add(vertex.a, vertex.b and share * (1 - vertex.t) or share)
+
+		if vertex.b then add(vertex.b, share * vertex.t) end
+	end
+
+	for i, vertex in ipairs(order) do
+		follow(i - 1, vertex, 1)
+	end
+
+	local sums, is_touched = ffi.new("double[?]", count * 6), ffi.new("bool[?]", count)
+
+	for _, flex in ipairs(shape.flexes) do
+		local touched, found = {}, {}
+
+		local function add(list, offset)
+			for id, way in pairs(list) do
+				local followers = followers[id]
+
+				if followers then
+					local x, y, z = way.x, way.y, way.z
+
+					for k = 1, #followers, 2 do
+						local index, share = followers[k], followers[k + 1]
+
+						if not is_touched[index] then
+							is_touched[index] = true
+							touched[#touched + 1] = index
+						end
+
+						local at = index * 6 + offset
+						sums[at] = sums[at] + x * share
+						sums[at + 1] = sums[at + 1] + y * share
+						sums[at + 2] = sums[at + 2] + z * share
+					end
 				end
 			end
+		end
+
+		add(flex.ways, 0)
+		add(flex.turns, 3)
+		table.sort(touched)
+
+		for _, index in ipairs(touched) do
+			local at = index * 6
+			local way = Vec3(sums[at], sums[at + 1], sums[at + 2])
+
+			if way:GetLength() > LEAST_MOVE then
+				found[#found + 1] = {index, way * scale, Vec3(sums[at + 3], sums[at + 4], sums[at + 5])}
+			end
+
+			is_touched[index] = false
+			ffi.fill(sums + at, 48)
 		end
 
 		if found[1] then

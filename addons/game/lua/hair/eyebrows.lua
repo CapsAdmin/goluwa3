@@ -322,7 +322,14 @@ local function sample(shape, side)
 	return mix(a[2], b[2], t), mix(a[3], b[3], t)
 end
 
--- the triangles of the face around an eye as they are seen from the front
+-- the triangles of a surface are in cells of this many millimeters, from the middle of the eye
+local CELL = 3
+
+local function get_cell(at)
+	return min(max(math.floor(at / CELL), -20), 20)
+end
+
+-- the triangles of the face around an eye as they are seen from the front, in the cells they reach into
 local function get_surface(geometry, eye)
 	local side = {eye.side[1], 0, eye.side[3]}
 	side = normalize(side)
@@ -335,6 +342,14 @@ local function get_surface(geometry, eye)
 
 	local surface = {}
 	local points = {}
+	local eye_x, eye_y, eye_z = eye.position[1], eye.position[2], eye.position[3]
+
+	-- most of the head is somewhere else
+	local function is_near(i)
+		local p = geometry.vertices[i].position
+		local x, y, z = p[0] - eye_x, p[1] - eye_y, p[2] - eye_z
+		return x * x + y * y + z * z < 0.0064
+	end
 
 	local function get_point(i)
 		local point = points[i]
@@ -357,21 +372,40 @@ local function get_surface(geometry, eye)
 		return point
 	end
 
-	for i = 0, geometry.index_count - 3, 3 do
-		local a = get_point(geometry.indices[i])
-		local b = get_point(geometry.indices[i + 1])
-		local c = get_point(geometry.indices[i + 2])
+	local function add_triangle(a, b, c)
+		local low_x, high_x = min(a.x, b.x, c.x), max(a.x, b.x, c.x)
+		local low_y, high_y = min(a.y, b.y, c.y), max(a.y, b.y, c.y)
 
 		if
-			max(a.x, b.x, c.x) > -30 and
-			min(a.x, b.x, c.x) < 30 and
-			max(a.y, b.y, c.y) > 0 and
-			min(a.y, b.y, c.y) < 35 and
-			max(a.z, b.z, c.z) > -20
+			high_x <= -30 or
+			low_x >= 30 or
+			high_y <= 0 or
+			low_y >= 35 or
+			max(a.z, b.z, c.z) <= -20
 		then
-			local area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)
+			return
+		end
 
-			if math.abs(area) > 1e-6 then surface[#surface + 1] = {a, b, c, area = area} end
+		local area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)
+
+		if math.abs(area) <= 1e-6 then return end
+
+		local triangle = {a, b, c, area = area}
+
+		for x = get_cell(low_x - 0.01), get_cell(high_x + 0.01) do
+			for y = get_cell(low_y - 0.01), get_cell(high_y + 0.01) do
+				local key = x * 64 + y
+				surface[key] = surface[key] or {}
+				table.insert(surface[key], triangle)
+			end
+		end
+	end
+
+	for i = 0, geometry.index_count - 3, 3 do
+		local a, b, c = geometry.indices[i], geometry.indices[i + 1], geometry.indices[i + 2]
+
+		if is_near(a) or is_near(b) or is_near(c) then
+			add_triangle(get_point(a), get_point(b), get_point(c))
 		end
 	end
 
@@ -382,7 +416,7 @@ end
 local function project(surface, x, y)
 	local best, best_z, b1, b2, b3
 
-	for _, triangle in ipairs(surface) do
+	for _, triangle in ipairs(surface[get_cell(x) * 64 + get_cell(y)] or {}) do
 		local a, b, c = triangle[1], triangle[2], triangle[3]
 		local w1 = ((b.x - x) * (c.y - y) - (c.x - x) * (b.y - y)) / triangle.area
 		local w2 = ((c.x - x) * (a.y - y) - (a.x - x) * (c.y - y)) / triangle.area

@@ -382,7 +382,7 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 		}
 
 		// what is small on the photos is faint
-		color = around * pow(clamp(color / max(around, float3(1e-3)), 0.8, 1.2), float3(1.6));
+		color = around * pow(clamp(color / max(around, float3(1e-3)), 0.85, 1.15), float3(1.1));
 		float light = max(dot(color, float3(0.3, 0.6, 0.1)), 1e-3);
 		float3 hue = color / light;
 		// what is not red is a little closer to the color of the body than on the photos
@@ -394,8 +394,8 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 		float skin = 1.0 - lips;
 		float blood = get_waves(at / 1.7, 6u) * 0.4 + get_waves(at / 3.7, 7u) * 0.5 + get_waves(at / 9.0, 8u) * 0.4;
 		float tan = get_waves(at / 1.3, 9u) * 0.5 + get_waves(at / 2.6, 10u) * 0.5;
-		color *= 1.0 - float3(0.02, 0.075, 0.07) * blood * lerp(0.6, 1.0, skin);
-		color *= 1.0 - float3(0.035, 0.05, 0.065) * tan * skin;
+		color *= 1.0 - float3(0.012, 0.045, 0.042) * blood * lerp(0.6, 1.0, skin);
+		color *= 1.0 - float3(0.02, 0.03, 0.038) * tan * skin;
 		// pores are largest on the nose and next to it
 		float porous = get_spot(place, float2(0.0, 480.0), float2(34.0, 42.0)) + get_spot(place, float2(58.0, 470.0), float2(38.0, 42.0)) * 0.8;
 		float pore = get_dots(at / 2.1, 0.23, 11u) * skin;
@@ -422,7 +422,7 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 		// blood is close to the surface at the nose, the cheeks and the ears
 		float flush = get_spot(place, float2(0.0, 484.0), float2(26.0, 24.0));
 		flush += get_spot(place, float2(108.0, 462.0), float2(46.0, 40.0)) * 0.75;
-		flush += get_spot(place, float2(288.0, 425.0), float2(42.0, 48.0)) * 0.9;
+		flush += get_spot(place, float2(288.0, 425.0), float2(42.0, 48.0)) * 0.5;
 		flush += get_spot(place, float2(0.0, 612.0), float2(30.0, 22.0)) * 0.4;
 		// thin skin around the eyes: the inner corners, below them and on the lids
 		float socket = get_spot(place, float2(41.0, 404.0), float2(11.0, 15.0));
@@ -621,9 +621,9 @@ end
 
 local function new_material()
 	return Material.New{
-		RoughnessMultiplier = 0.55,
+		RoughnessMultiplier = 0.5,
 		MetallicMultiplier = 0,
-		SpecularMultiplier = 0.6,
+		SpecularMultiplier = 0.85,
 		Subsurface = families.SKIN.Subsurface,
 		SubsurfaceRadius = families.SKIN.SubsurfaceRadius,
 		SubsurfaceColor = families.SKIN.SubsurfaceColor,

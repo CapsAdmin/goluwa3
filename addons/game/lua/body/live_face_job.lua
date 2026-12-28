@@ -7,6 +7,7 @@ local body_face = import("lua/body/face.lua")
 local dressing = import("lua/body/dressing.lua")
 local heads = import("lua/body/heads.lua")
 local makehuman = import("lua/body/makehuman.lua")
+local head_forms = import("lua/body/head_forms.lua")
 -- the side of live_face.lua on its thread: moves the vertices of a model that is there to where they are on another face. What moves is
 -- the vertices of makehuman, and those of the meshes go along with the ones closest to them
 local live_face_job = {}
@@ -106,6 +107,56 @@ local function find(points, cells, x, y, z, ids, shares, at)
 	end
 end
 
+-- how far a vertex can be from where it is looked for, in meters
+local SAME = 0.00002
+
+-- the vertices of a head that are between others (head_forms.lua), by where they are: {[key] = {{x, y, z, vertex}, ...}}
+local function get_between(source, shape)
+	local layout = makehuman.GetLayout(source, shape, {})
+	local _, places = head_forms.Refine(layout.head, function(vertex)
+		return shape.positions[vertex.a], shape.normals[vertex.a]
+	end)
+	local out = {}
+
+	for vertex, place in pairs(places) do
+		if vertex.mix then
+			local p = place[1]
+			local key = get_key(math.floor(p.x / CELL), math.floor(p.y / CELL), math.floor(p.z / CELL))
+			out[key] = out[key] or {}
+			table.insert(out[key], {p.x, p.y, p.z, vertex})
+		end
+	end
+
+	return out
+end
+
+-- writes the vertices that one is between, and returns true if there is one at that place
+local function find_between(between, x, y, z, ids, shares, at)
+	for ix = math.floor((x - SAME) / CELL), math.floor((x + SAME) / CELL) do
+		for iy = math.floor((y - SAME) / CELL), math.floor((y + SAME) / CELL) do
+			for iz = math.floor((z - SAME) / CELL), math.floor((z + SAME) / CELL) do
+				for _, entry in ipairs(between[get_key(ix, iy, iz)] or {}) do
+					if
+						math.abs(entry[1] - x) < SAME and
+						math.abs(entry[2] - y) < SAME and
+						math.abs(entry[3] - z) < SAME
+					then
+						local mix = entry[4].mix
+
+						for k, vertex in ipairs(mix) do
+							ids[at + k - 1], shares[at + k - 1] = vertex.a, 1 / #mix
+						end
+
+						return true
+					end
+				end
+			end
+		end
+	end
+
+	return false
+end
+
 -- the vertices of a list of faces, four for each
 local function get_normals(corners, count, points, out)
 	ffi.fill(out, ffi.sizeof(out))
@@ -151,6 +202,15 @@ local function get_offsets(self, build, out)
 		out[i * 3] = values[stride * 2 + i] * scale
 		out[i * 3 + 1] = values[stride + i] * scale
 		out[i * 3 + 2] = -values[i] * scale
+	end
+
+	for i, height in pairs(head_forms.GetHeights(makehuman.GetFacePlaces(self.source), build)) do
+		if i < first then
+			local normal = self.form_normals[i]
+			out[i * 3] = out[i * 3] + normal.x * height
+			out[i * 3 + 1] = out[i * 3 + 1] + normal.y * height
+			out[i * 3 + 2] = out[i * 3 + 2] + normal.z * height
+		end
 	end
 
 	values = self.mouth_values
@@ -216,6 +276,7 @@ local function start(input)
 	local self = {
 		key = input.key,
 		source = source,
+		form_normals = shape.normals,
 		weights = shape.placement.weights,
 		scale = shape.placement.scale,
 		eyes = shape.eyes,
@@ -295,12 +356,13 @@ local function start(input)
 	end
 
 	self.skull_low, self.skull_high = get_skull(self, self.points)
-	local size = 0
+	local size, between = 0, get_between(source, shape)
 
 	for index, part in ipairs(body.Build(input.generator, input.config)) do
 		local follows = FOLLOWS[part.mesh:GetName()]
 
 		if follows then
+			local is_head = part.mesh:GetName() == "makehuman_head"
 			local packed = part.mesh.packed
 			local count = packed.vertex_count
 			local ids = ffi.new("int32_t[?]", count * NEAR)
@@ -314,7 +376,7 @@ local function start(input)
 				if follows == "eyes" then
 					-- a ball goes as a whole
 					ids[i * NEAR] = z * self.eyes[1].position.z > 0 and -2 or -3
-				else
+				elseif not (is_head and find_between(between, x, y, z, ids, shares, i * NEAR)) then
 					find(self.points, grids[follows], x, y, z, ids, shares, i * NEAR)
 				end
 			end

@@ -377,10 +377,10 @@ function skin_detail.GetGLSL()
 			// blood lies unevenly below it
 			s.albedo *= 1.0 + float3(0.07, 0.15, 0.14) * tone * detail;
 			float roughness = sqrt(s.roughness_alpha);
-			roughness += (lerp(0.05, -0.2, oil) + patches.w * 0.05 * (1.0 - smoothstep(3.0, 9.0, pixel))) * f.shine + dents * 0.1 + valley * 0.15;
+			roughness += (lerp(0.05, -0.18, oil) + patches.w * 0.05 * (1.0 - smoothstep(3.0, 9.0, pixel))) * f.shine + dents * 0.1 + valley * 0.15;
 			roughness = clamp(roughness, 0.25, 1.0);
 			s.roughness_alpha = roughness * roughness;
-			s.specular *= 1.0 - dents * 0.35;
+			s.specular *= (1.0 - dents * 0.35) * lerp(0.9, 1.35, oil);
 
 			if (f.corner.z > 0.0) {
 				// the pit between the eye and the nose, which the brow, the nose and the lids keep light from. It is too small and shallow
