@@ -628,7 +628,7 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 					if (shadow_factor > 0.0 && light.slots.x >= 0 && ]] .. block_name .. [[.bvh_oct_contact > 0.0) {
 						float3 contact_side = leave_body ? -s.geometric_N : shadow_N;
 						float light_distance = distance(light.position.xyz, s.world_pos);
-						shadow_factor *= get_contact_visibility(scene_escape_tessellation(s.world_pos + contact_side * (0.0001 * ]] .. block_name .. [[.view_scale + 0.0001 * distance(s.world_pos, ]] .. block_name .. [[.camera_position)), contact_side, ]] .. string.format("%.3f", RAY_ESCAPE) .. [[ * ]] .. block_name .. [[.view_scale), L, min(light_distance * 3.5449077 / float(]] .. block_name .. [[.bvh_oct_size) * ]] .. block_name .. [[.bvh_oct_contact, light_distance - light.direction.w - 0.05 * ]] .. block_name .. [[.view_scale), leave_body);
+						shadow_factor *= get_contact_visibility(scene_escape_tessellation(s.world_pos + contact_side * (0.0001 * ]] .. block_name .. [[.view_scale + 0.0001 * distance(s.world_pos, ]] .. block_name .. [[.camera_position)), contact_side, ]] .. string.format("%.3f", RAY_ESCAPE) .. [[ * ]] .. block_name .. [[.view_scale), L, min(light_distance * light_oct_texel_size(light.slots.x) * ]] .. block_name .. [[.bvh_oct_contact, light_distance - light.direction.w - 0.05 * ]] .. block_name .. [[.view_scale), leave_body);
 					}
 
 					if (scatter_floor <= 0.0 && brightest * shadow_factor * get_exposure() < LIGHT_MIN_SCREEN_RADIANCE) continue;
@@ -657,6 +657,10 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 						reach = clamp(shadow_texel_world_size * 8.0, 0.5 * ]] .. block_name .. [[.view_scale, reach);
 					} else if (type != 2) {
 						float light_distance = length(light.position.xyz - s.world_pos);
+
+						// a depth buffer does not know how thick what it sees is, so it is only asked for what the map cannot resolve
+						if (light.slots.x >= 0) reach = min(reach, max(light_distance * light_oct_texel_size(light.slots.x) * 8.0, 0.5 * ]] .. block_name .. [[.view_scale));
+
 						reach_is_light = light_distance <= reach;
 						reach = min(light_distance, reach);
 					}

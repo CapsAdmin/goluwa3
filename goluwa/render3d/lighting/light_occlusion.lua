@@ -11,6 +11,9 @@ local instances = import("goluwa/render3d/scene/instances.lua")
 local rt = import("goluwa/render3d/scene/rt.lua")
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local system = import("goluwa/system.lua")
+local orientation = import("goluwa/render3d/core/orientation.lua")
+local Vec3 = import("goluwa/structs/vec3.lua")
+local Quat = import("goluwa/structs/quat.lua")
 local light_occlusion = {}
 light_occlusion.capacity = 64
 pvars.StartGroup("Lighting", "Light occlusion", {store = false, prefix = "light_occlusion_"})
@@ -22,11 +25,11 @@ local enabled = pvars.Setup2{
 }
 local oct_size = pvars.Setup2{
 	key = "light_occlusion_size",
-	default = 128,
+	default = 256,
 	integer = true,
 	min = 16,
-	max = 256,
-	help = "octahedral map size in texels, maps that exist keep theirs",
+	max = 512,
+	help = "map size in texels, half of it with more than 128 lights. a map covers all directions, that of a spot light only its cone",
 }
 local subs = pvars.Setup2{
 	key = "light_occlusion_subs",
@@ -82,6 +85,15 @@ pvars.EndGroup()
 local LIGHT_OCCL_MAX_TRACES_PER_FRAME = 4
 local LIGHT_OCCL_RETRACE_INTERVAL = 4
 local LIGHT_OCCL_MOVE_TOLERANCE_SQ = 0.02 * 0.02
+-- how much wider than its cone the map of a spot light is, in degrees, for soft shadows at the edge and so that it can turn a little before it is traced again
+local CONE_MARGIN = 4
+local CONE_MARGIN_SHARE = 0.1
+-- from here a cone gets no more texels per angle than a map of all directions
+local CONE_MAX = 80
+-- with more lights than this their maps are half the size
+local FULL_SIZE_LIGHTS = 128
+-- layers of an image array
+local MAX_LAYERS = 2048
 local BINDING_TLAS = 2
 local BINDING_HIT = 3
 local MAP_SAMPLER_CONFIG = {
@@ -121,8 +133,14 @@ local function get_frame_span()
 	return math.max(render.GetSwapchainImageCount() or 1, 1)
 end
 
+local function get_wanted_size(capacity)
+	return capacity > FULL_SIZE_LIGHTS and
+		math.max(oct_size:Get() / 2, 16) or
+		oct_size:Get()
+end
+
 local function get_map_size()
-	return light_occlusion.map_size or oct_size:Get()
+	return light_occlusion.map_size or get_wanted_size(light_occlusion.capacity)
 end
 
 local function is_occlusion_light(light)
@@ -134,8 +152,58 @@ local function is_occlusion_light(light)
 		)
 end
 
+-- how directions lie on a map, for all shaders that write or read one. frame is the axis of a cone and the tangent of a quarter of its
+-- angle, which is 0 for an octahedral map of all directions. A cone is a stereographic projection, so a texel is as wide as it is high
+local FRAME_GLSL = glsl_common.GetOctahedralGLSL() .. [[
+		struct LightMapFrames_t { float4 f[]; }; typealias LightMapFrames = Ptr<LightMapFrames_t>;
+
+		struct light_map_frame {
+			float3 axis;
+			float scale;
+			float3 right;
+			float3 up;
+		};
+
+		light_map_frame light_map_get_frame(float4 packed) {
+			light_map_frame frame;
+			float3 n = packed.xyz;
+			float side = n.z >= 0.0 ? 1.0 : -1.0;
+			float a = -1.0 / (side + n.z);
+			float b = n.x * n.y * a;
+			frame.axis = n;
+			frame.scale = packed.w;
+			frame.right = float3(1.0 + side * n.x * n.x * a, side * b, -side * n.x);
+			frame.up = float3(b, side + n.y * n.y * a, -n.y);
+			return frame;
+		}
+
+		float2 light_map_encode(light_map_frame frame, float3 dir) {
+			if (frame.scale <= 0.0) return oct_encode(dir) * 0.5 + 0.5;
+
+			return float2(dot(dir, frame.right), dot(dir, frame.up)) / (max(1.0 + dot(dir, frame.axis), 1e-3) * frame.scale) * 0.5 + 0.5;
+		}
+
+		float3 light_map_decode(light_map_frame frame, float2 uv) {
+			float2 p = uv * 2.0 - 1.0;
+
+			if (frame.scale <= 0.0) return oct_decode(p);
+
+			p *= frame.scale;
+			float r = dot(p, p);
+			return (frame.right * (2.0 * p.x) + frame.up * (2.0 * p.y) + frame.axis * (1.0 - r)) / (1.0 + r);
+		}
+
+		// radians per uv, for an octahedral map that of the average texel
+		float light_map_angle(light_map_frame frame, float2 uv) {
+			if (frame.scale <= 0.0) return 3.5449077;
+
+			float2 p = (uv * 2.0 - 1.0) * frame.scale;
+			return 4.0 * frame.scale / (1.0 + dot(p, p));
+		}
+]]
 local state = {}
 local stamps = {}
+local frame_at_z = {}
 local move_frame = {}
 local geom_stale = {}
 local slot_at_z = {}
@@ -171,6 +239,38 @@ local function sphere_overlaps_box(px, py, pz, radius_sq, box)
 	local dy = math.max(box[2] - py, 0, py - box[5])
 	local dz = math.max(box[3] - pz, 0, pz - box[6])
 	return dx * dx + dy * dy + dz * dz <= radius_sq
+end
+
+local light_axis = Vec3()
+local light_rotation = Quat()
+
+-- the axis of a spot light and half the angle its map should cover, nothing for a light that has a map of all directions
+local function get_cone(light)
+	if light.Type ~= "light_spot" then return end
+
+	local outer = math.max(light.OuterCone, light.InnerCone, 0.5)
+	local cover = outer * (1 + CONE_MARGIN_SHARE) + CONE_MARGIN
+
+	if cover > CONE_MAX then return end
+
+	light.Owner.transform:GetWorldMatrix():GetRotation(light_rotation)
+	return Quat.SetVecMul(light_axis, light_rotation, orientation.FORWARD_VECTOR),
+	cover,
+	outer
+end
+
+-- whether the light still shines within what its map covers, and does not waste most of it
+local function fits_cone(info, light)
+	local axis, cover, outer = get_cone(light)
+
+	if not axis or not info.cover then return not axis and not info.cover end
+
+	if cover < info.cover * 0.75 then return false end
+
+	local turned = math.deg(
+		math.acos(math.clamp(axis.x * info.axis_x + axis.y * info.axis_y + axis.z * info.axis_z, -1, 1))
+	)
+	return turned + outer <= info.cover
 end
 
 local dirty_queue = bridge.CreateDirtyQueue()
@@ -226,6 +326,8 @@ local function build_trace_pipeline()
 				Name = "oct_data",
 				Block = {
 					{"trace_positions", "vec4", LIGHT_OCCL_MAX_TRACES_PER_FRAME},
+					{"map_frames", "vec4", LIGHT_OCCL_MAX_TRACES_PER_FRAME},
+					{"frames", "uint64_t"},
 					{"slot_at_z", "int", LIGHT_OCCL_MAX_TRACES_PER_FRAME},
 					{"oct_size", "int"},
 				},
@@ -236,6 +338,11 @@ local function build_trace_pipeline()
 						local slot = slot_at_z[i + 1] or 0
 						local light = lights[slot + 1]
 						block.slot_at_z[i] = slot
+						local frame = frame_at_z[i + 1]
+
+						for j = 0, 3 do
+							block.map_frames[i][j] = frame and frame[j + 1] or 0
+						end
 
 						if is_occlusion_light(light) then
 							light.Owner.transform:GetWorldPosition():CopyToFloatPointer(block.trace_positions[i])
@@ -248,6 +355,7 @@ local function build_trace_pipeline()
 						end
 					end
 
+					block.frames = light_occlusion.frame_buffer:GetDeviceAddress()
 					block.oct_size = get_map_size()
 					return block
 				end,
@@ -263,7 +371,7 @@ local function build_trace_pipeline()
 				[[
 			static const float LIGHT_OCCL_T_MIN = 0.05;
 
-			]] .. glsl_common.GetOctahedralGLSL() .. [[
+			]] .. FRAME_GLSL .. [[
 
 			]] .. (
 					hit.IsSupported() and
@@ -281,6 +389,10 @@ local function build_trace_pipeline()
 
 				if (p.x >= size || p.y >= size) return;
 
+				// goes with the map: what reads one of an earlier frame finds how that one lies
+				if (p.x == 0 && p.y == 0) LightMapFrames(oct_data.frames).f[slot] = oct_data.map_frames[thread_id.z];
+
+				light_map_frame frame = light_map_get_frame(oct_data.map_frames[thread_id.z]);
 				float2 moments = float2(0.0);
 				float2 uv0 = float2(p) / float(size);
 				float2 uv_step = float2(1.0) / (float(size) * float(LIGHT_OCCL_SUBS));
@@ -288,7 +400,7 @@ local function build_trace_pipeline()
 
 				for (int sy = 0; sy < LIGHT_OCCL_SUBS; sy++) {
 					for (int sx = 0; sx < LIGHT_OCCL_SUBS; sx++) {
-						float3 dir = oct_decode((uv0 + (float2(sx, sy) + 0.5) * uv_step) * 2.0 - 1.0);
+						float3 dir = light_map_decode(frame, uv0 + (float2(sx, sy) + 0.5) * uv_step);
 						float dist = scene_trace(light.xyz, dir, LIGHT_OCCL_T_MIN, light.w, hit) ? hit.distance : light.w;
 						moments += float2(dist, dist * dist);
 					}
@@ -319,12 +431,14 @@ local function build_blur_pipeline(horizontal)
 				Name = "blur_data",
 				Block = {
 					{"slot_at_z", "int", LIGHT_OCCL_MAX_TRACES_PER_FRAME},
+					{"is_cone", "int", LIGHT_OCCL_MAX_TRACES_PER_FRAME},
 					{"oct_size", "int"},
 					{"radius", "int"},
 				},
 				Write = function(self, block)
 					for i = 0, LIGHT_OCCL_MAX_TRACES_PER_FRAME - 1 do
 						block.slot_at_z[i] = slot_at_z[i + 1] or 0
+						block.is_cone[i] = frame_at_z[i + 1] and frame_at_z[i + 1][4] > 0 and 1 or 0
 					end
 
 					block.oct_size = get_map_size()
@@ -369,7 +483,9 @@ local function build_blur_pipeline(horizontal)
 
 				for (int i = -blur_data.radius; i <= blur_data.radius; i++) {
 					float w = exp(-float(i * i) / (2.0 * SIGMA * SIGMA));
-					sum += blur_src[int3(oct_wrap(p + axis * i, n), src_layer)].rg * w;
+					int2 q = p + axis * i;
+					q = blur_data.is_cone[z] != 0 ? clamp(q, int2(0), int2(n - 1)) : oct_wrap(q, n);
+					sum += blur_src[int3(q, src_layer)].rg * w;
 					weight_sum += w;
 				}
 
@@ -473,6 +589,8 @@ local function build_mip_pipeline(levels)
 end
 
 local function create_map_layers(size, levels, capacity)
+	light_occlusion.map_size = size
+	light_occlusion.map_levels = levels
 	light_occlusion.map_texture = create_map_texture(
 		size,
 		capacity,
@@ -495,21 +613,28 @@ local function create_map_layers(size, levels, capacity)
 	end
 end
 
+local function create_scratch(size)
+	light_occlusion.scratch_texture = create_map_texture(
+		size,
+		LIGHT_OCCL_MAX_TRACES_PER_FRAME,
+		"light_occlusion_blur_scratch",
+		{"storage"},
+		nil,
+		1
+	)
+end
+
 local function ensure_map_texture()
 	if not light_occlusion.map_texture then
-		local size = oct_size:Get()
-		local levels = get_mip_count(size)
-		create_map_layers(size, levels, light_occlusion.capacity)
-		light_occlusion.scratch_texture = create_map_texture(
-			size,
-			LIGHT_OCCL_MAX_TRACES_PER_FRAME,
-			"light_occlusion_blur_scratch",
-			{"storage"},
-			nil,
-			1
-		)
-		light_occlusion.map_size = size
-		light_occlusion.map_levels = levels
+		light_occlusion.frame_buffer = render.CreateBuffer{
+			byte_size = MAX_LAYERS * 16,
+			buffer_usage = {"storage_buffer", "shader_device_address"},
+			memory_property = {"device_local"},
+			label = "light_occlusion_frames",
+		}
+		local size = get_wanted_size(light_occlusion.capacity)
+		create_map_layers(size, get_mip_count(size), light_occlusion.capacity)
+		create_scratch(size)
 	end
 end
 
@@ -517,23 +642,40 @@ function light_occlusion.SetCapacity(cmd, capacity)
 	light_occlusion.capacity = capacity
 	local old = light_occlusion.map_texture
 
-	if not old or light_occlusion.map_capacity == capacity then return end
+	if not old then return end
+
+	local old_size = light_occlusion.map_size
+	local size = get_wanted_size(capacity)
+
+	-- maps can become smaller by losing their first level, but larger ones have to be traced: that waits until there are none
+	if size > old_size and next(state) then size = old_size end
+
+	if light_occlusion.map_capacity == capacity and size == old_size then return end
 
 	local old_capacity = light_occlusion.map_capacity
 	local old_views = light_occlusion.mip_views
-	local size = light_occlusion.map_size
-	create_map_layers(size, light_occlusion.map_levels, capacity)
+	local old_levels = light_occlusion.map_levels
+	local levels = get_mip_count(size)
+	local skipped = math.max(old_levels - levels, 0)
+	create_map_layers(size, levels, capacity)
+
+	if size ~= old_size then
+		light_occlusion.scratch_texture:Remove()
+		create_scratch(size)
+		light_occlusion.mip_pipeline = nil
+	end
+
 	local new = light_occlusion.map_texture
 	render.TransitionResource(old, "transfer_src_optimal", {cmd = cmd})
 	render.TransitionResource(new, "transfer_dst_optimal", {cmd = cmd})
 
-	for level = 0, light_occlusion.map_levels - 1 do
+	for level = 0, size <= old_size and levels - 1 or -1 do
 		cmd:CopyImageToImage{
 			src_image = old:GetImage(),
 			dst_image = new:GetImage(),
 			width = math.max(bit.rshift(size, level), 1),
 			height = math.max(bit.rshift(size, level), 1),
-			src_mip_level = level,
+			src_mip_level = level + skipped,
 			dst_mip_level = level,
 			layer_count = math.min(old_capacity, capacity),
 		}
@@ -575,7 +717,7 @@ local mip_pipeline = pipeline_registry.Register{
 	Name = "light_occlusion_mip",
 	Group = "lighting",
 	Create = function()
-		return build_mip_pipeline(get_mip_count(oct_size:Get()))
+		return build_mip_pipeline(light_occlusion.map_levels)
 	end,
 }
 
@@ -643,7 +785,7 @@ function light_occlusion.Draw(cmd)
 						if not pending then stamp = stamp + 1 end
 
 						mode = 2
-					elseif info.range < range - 1e-4 then
+					elseif info.range < range - 1e-4 or not fits_cone(info, light) then
 						if not pending then stamp = stamp + 1 end
 
 						mode = 2
@@ -699,6 +841,10 @@ function light_occlusion.Draw(cmd)
 
 	for i = 1, dirty_count do
 		slot_at_z[i] = chosen_light[i] - 1
+		local axis, cover = get_cone(lights[chosen_light[i]])
+		frame_at_z[i] = axis and
+			{axis.x, axis.y, axis.z, math.tan(math.rad(cover) / 2), cover} or
+			{0, 0, 1, 0}
 	end
 
 	ensure_resources()
@@ -831,6 +977,17 @@ function light_occlusion.Draw(cmd)
 		mips.dynamic_offsets
 	)
 	gpu_timing.EndScope(cmd, "light_occlusion")
+	cmd:PipelineBarrier{
+		srcStage = "compute",
+		dstStage = "all_commands",
+		bufferBarriers = {
+			{
+				buffer = light_occlusion.frame_buffer,
+				srcAccessMask = "shader_write",
+				dstAccessMask = "shader_read",
+			},
+		},
+	}
 	render.TransitionResourceFrom(
 		map_texture,
 		"shader_read_only_optimal",
@@ -857,6 +1014,10 @@ function light_occlusion.Draw(cmd)
 			range = light:GetEffectiveRange(),
 			stamp_dispatched = stamps[light_index],
 			frame = frame,
+			axis_x = frame_at_z[i][1],
+			axis_y = frame_at_z[i][2],
+			axis_z = frame_at_z[i][3],
+			cover = frame_at_z[i][5],
 		}
 	end
 end
@@ -941,6 +1102,7 @@ end
 
 function light_occlusion.GetBlockLayout()
 	return {
+		{"bvh_oct_frames", "uint64_t"},
 		{"bvh_oct_size", "int"},
 		{"bvh_oct_bias", "float"},
 		{"bvh_oct_bleed_reduction", "float"},
@@ -950,6 +1112,8 @@ function light_occlusion.GetBlockLayout()
 end
 
 function light_occlusion.WriteOcclusionBlock(block)
+	ensure_map_texture()
+	block.bvh_oct_frames = light_occlusion.frame_buffer:GetDeviceAddress()
 	block.bvh_oct_size = get_map_size()
 	block.bvh_oct_bias = bias:Get()
 	block.bvh_oct_bleed_reduction = bleed_reduction:Get()
@@ -991,7 +1155,7 @@ function light_occlusion.GetSamplingGLSL(data_block)
 		static const int LIGHT_OCCL_TAPS = ]] .. SAMPLING_TAPS .. [[;
 		]] .. sampling_tap_offsets_glsl .. [[
 
-		]] .. glsl_common.GetOctahedralGLSL() .. [[
+		]] .. FRAME_GLSL .. [[
 
 		float light_oct_chebyshev(float2 moments, float dist, float bleed) {
 			if (moments.x <= 0.0) return 1.0;
@@ -1006,7 +1170,9 @@ function light_occlusion.GetSamplingGLSL(data_block)
 			return clamp((variance / (variance + d * d) - bleed) / (1.0 - bleed), 0.0, 1.0);
 		}
 
-		float2 light_oct_wrap(float2 uv) {
+		float2 light_oct_wrap(light_map_frame frame, float2 uv) {
+			if (frame.scale > 0.0) return clamp(uv, 0.0, 1.0);
+
 			if (uv.x < 0.0) uv = float2(-uv.x, 1.0 - uv.y);
 			else if (uv.x > 1.0) uv = float2(2.0 - uv.x, 1.0 - uv.y);
 
@@ -1016,8 +1182,13 @@ function light_occlusion.GetSamplingGLSL(data_block)
 			return uv;
 		}
 
-		float light_oct_receiver_depth(float2 uv, float3 to_pos, float3 normal, float dist) {
-			float facing = dot(normal, oct_decode(uv * 2.0 - 1.0));
+		// how wide a texel is at a distance of 1 from the light
+		float light_oct_texel_size(int slot) {
+			return light_map_angle(light_map_get_frame(LightMapFrames(]] .. data_block .. [[.bvh_oct_frames).f[slot]), float2(0.5)) / float(]] .. data_block .. [[.bvh_oct_size);
+		}
+
+		float light_oct_receiver_depth(light_map_frame frame, float2 uv, float3 to_pos, float3 normal, float dist) {
+			float facing = dot(normal, light_map_decode(frame, uv));
 
 			if (facing > -0.05) return dist;
 
@@ -1031,7 +1202,8 @@ function light_occlusion.GetSamplingGLSL(data_block)
 
 			if (dist >= range) return 1.0;
 
-			float3 uv = float3(oct_encode(to_pos / max(dist, 1e-5)) * 0.5 + 0.5, float(slot));
+			light_map_frame frame = light_map_get_frame(LightMapFrames(]] .. data_block .. [[.bvh_oct_frames).f[slot]);
+			float3 uv = float3(light_map_encode(frame, to_pos / max(dist, 1e-5)), float(slot));
 			float bleed = ]] .. data_block .. [[.bvh_oct_bleed_reduction;
 
 			if (source_radius <= 0.0 || dist <= source_radius || ]] .. data_block .. [[.bvh_oct_soft == 0) return light_oct_chebyshev(light_oct_map.SampleLevel(uv, 0.0).rg, dist, bleed);
@@ -1040,16 +1212,21 @@ function light_occlusion.GetSamplingGLSL(data_block)
 			float max_lod = float(texture_levels(light_oct_map) - 1);
 			float search = 3.0 * source_radius / dist;
 			float sharp = light_oct_chebyshev(light_oct_map.SampleLevel(uv, 0.0).rg, dist, bleed);
-			float coarse = light_oct_chebyshev(light_oct_map.SampleLevel(uv, clamp(log2(2.0 * search * map_size / 3.5449077), 0.0, max_lod)).rg, dist, 0.0);
+			float coarse = light_oct_chebyshev(light_oct_map.SampleLevel(uv, clamp(log2(2.0 * search * map_size / light_map_angle(frame, uv.xy)), 0.0, max_lod)).rg, dist, 0.0);
 
 			if (sharp >= 0.99 && coarse >= 0.99) return 1.0;
 
 			if (sharp <= 0.01 && coarse <= 0.01) return 0.0;
 
-			float3 center_dir = oct_decode(uv.xy * 2.0 - 1.0);
-			float2 step = float2(clamp(uv.x + 1.0 / map_size, 0.0, 1.0) - uv.x, clamp(uv.y + 1.0 / map_size, 0.0, 1.0) - uv.y);
-			step = select((abs(step) > float2(0.5 / map_size)), step, -float2(1.0 / map_size));
-			float angle_per_uv = 0.5 * (acos(clamp(dot(center_dir, oct_decode(float2(uv.x + step.x, uv.y) * 2.0 - 1.0)), -1.0, 1.0)) / abs(step.x) + acos(clamp(dot(center_dir, oct_decode(float2(uv.x, uv.y + step.y) * 2.0 - 1.0)), -1.0, 1.0)) / abs(step.y));
+			float angle_per_uv = light_map_angle(frame, uv.xy);
+
+			if (frame.scale <= 0.0) {
+				float3 center_dir = oct_decode(uv.xy * 2.0 - 1.0);
+				float2 step = float2(clamp(uv.x + 1.0 / map_size, 0.0, 1.0) - uv.x, clamp(uv.y + 1.0 / map_size, 0.0, 1.0) - uv.y);
+				step = select((abs(step) > float2(0.5 / map_size)), step, -float2(1.0 / map_size));
+				angle_per_uv = 0.5 * (acos(clamp(dot(center_dir, oct_decode(float2(uv.x + step.x, uv.y) * 2.0 - 1.0)), -1.0, 1.0)) / abs(step.x) + acos(clamp(dot(center_dir, oct_decode(float2(uv.x, uv.y + step.y) * 2.0 - 1.0)), -1.0, 1.0)) / abs(step.y));
+			}
+
 			float texel_angle = angle_per_uv / map_size;
 			float tap_spread = 2.0 / sqrt(float(LIGHT_OCCL_TAPS));
 			float search_lod = clamp(log2(search * tap_spread / texel_angle) - 3.0, 0.0, max_lod);
@@ -1057,10 +1234,10 @@ function light_occlusion.GetSamplingGLSL(data_block)
 			float blocker_count = 0.0;
 
 			for (int k = 0; k < LIGHT_OCCL_TAPS; k++) {
-				float2 tap = light_oct_wrap(uv.xy + LIGHT_OCCL_TAP_OFFSETS[k] * search / angle_per_uv);
+				float2 tap = light_oct_wrap(frame, uv.xy + LIGHT_OCCL_TAP_OFFSETS[k] * search / angle_per_uv);
 				float mean = light_oct_map.SampleLevel(float3(tap, uv.z), search_lod).r;
 
-				if (mean > 0.0 && mean * (1.0 + ]] .. data_block .. [[.bvh_oct_bias) < light_oct_receiver_depth(tap, to_pos, normal, dist)) {
+				if (mean > 0.0 && mean * (1.0 + ]] .. data_block .. [[.bvh_oct_bias) < light_oct_receiver_depth(frame, tap, to_pos, normal, dist)) {
 					blocker_sum += 1.0 / max(mean, 0.05);
 					blocker_count += 1.0;
 				}
@@ -1074,8 +1251,8 @@ function light_occlusion.GetSamplingGLSL(data_block)
 			float visibility = 0.0;
 
 			for (int k = 0; k < LIGHT_OCCL_TAPS; k++) {
-				float2 tap = light_oct_wrap(uv.xy + LIGHT_OCCL_TAP_OFFSETS[k] * penumbra / angle_per_uv);
-				visibility += light_oct_chebyshev(light_oct_map.SampleLevel(float3(tap, uv.z), lod).rg, light_oct_receiver_depth(tap, to_pos, normal, dist), tap_bleed);
+				float2 tap = light_oct_wrap(frame, uv.xy + LIGHT_OCCL_TAP_OFFSETS[k] * penumbra / angle_per_uv);
+				visibility += light_oct_chebyshev(light_oct_map.SampleLevel(float3(tap, uv.z), lod).rg, light_oct_receiver_depth(frame, tap, to_pos, normal, dist), tap_bleed);
 			}
 
 			return visibility / float(LIGHT_OCCL_TAPS);
