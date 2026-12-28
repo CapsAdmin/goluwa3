@@ -421,7 +421,9 @@ local function get_scalar_field_size(field)
 	local field_size
 
 	if type(field_type) == "table" then
-		field_size = ffi.sizeof(ffi.typeof(build_ffi_type("scalar", "ProbeField", field_type)))
+		-- as a member it ends at its own alignment, not at the 16 bytes a whole block is rounded up to
+		local _, struct_size = get_layout_info("scalar", field_type)
+		field_size = struct_size
 	else
 		field_size = FIELD_TYPE_BYTE_SIZE[field_type]
 	end
