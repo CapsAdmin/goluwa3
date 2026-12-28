@@ -2,6 +2,7 @@
 local ffi = require("ffi")
 local objects = import("goluwa/objects/objects.lua")
 local event = import("goluwa/event.lua")
+local assets = import("goluwa/assets.lua")
 local FaceSkin = objects.CreateTemplate("face_skin")
 FaceSkin.Is3D = true
 FaceSkin:StartStorable()
@@ -78,6 +79,8 @@ function FaceSkin:UpdateMaterial()
 	material.vmt_path = self.source.vmt_path
 	material:SetName(self.source:GetName())
 	material:SetSkinFaceMap(self.map.texture)
+	material:SetSkinPoresTexture(assets.GetTexture("textures/body/skin_pores.dds", {config = {srgb = false}}))
+	material:SetSkinLinesTexture(assets.GetTexture("textures/body/skin_lines.dds", {config = {srgb = false}}))
 	material:SetSkinFaceParamsLow(self.address_low)
 	material:SetSkinFaceParamsHigh(self.address_high)
 	self.material = material

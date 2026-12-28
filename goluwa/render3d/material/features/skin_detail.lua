@@ -24,6 +24,10 @@ return {
 		{name = "SkinMarksTexture", kind = "texture", type = "render_texture"},
 		{name = "SkinPlacesTexture", kind = "texture", type = "render_texture"},
 		{name = "SkinHairsTexture", kind = "texture", type = "render_texture"},
+		-- patches of skin that repeat: its pores, and the net of fine lines with the bumps between them. Red and green are the slopes, blue is how
+		-- deep or high it is
+		{name = "SkinPoresTexture", kind = "texture", type = "render_texture"},
+		{name = "SkinLinesTexture", kind = "texture", type = "render_texture"},
 		-- a normal map that goes on the one of the material
 		{name = "SkinReliefTexture", kind = "texture", type = "render_texture"},
 		-- the creases of skin that is pushed together, see skin_drawn_folds: their slopes along u and v, and how much of them stays at rest and how

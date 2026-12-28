@@ -10,6 +10,11 @@ function skin_detail.GetGLSL()
 		#if SURFACE_PARAMS_SKIN_DETAIL
 		// heads are modeled smaller than they are
 		#define SKIN_FOLDS_SCALE 0.75
+		// millimeters, as in models/body/source/skin_grain.lua: how large the patches are and what the eyes of most are apart
+		#define SKIN_GRAIN_TILE 32.0
+		#define SKIN_EYE_DISTANCE 63.0
+		// the mean of the blue of skin_lines.dds
+		#define SKIN_LINES_MIDDLE 0.481
 
 		struct SkinFaceParams_t { float4 v[]; }; typealias SkinFaceParams = Ptr<SkinFaceParams_t>;
 
@@ -113,25 +118,26 @@ function skin_detail.GetGLSL()
 			return float4(slope * 2.0, value * 2.0 - 1.0);
 		}
 
-		// dents, one in most cells, in w how deep it is from 0 to 1 and its slope
-		float4 skin_pores(float3 p) {
-			int3 i = int3(floor(p - 0.5));
+		// what a patch of skin that repeats adds to the slope, seen from the front, the side and below. at is in patches and in w is how deep or high it is
+		float4 skin_patch(int patch, float3 at, float3 at_dx, float3 at_dy, float3 share) {
 			float4 sum = float4(0.0);
 
-			for (int k = 0; k < 8; k++) {
-				int3 cell = i + int3(k & 1, (k >> 1) & 1, k >> 2);
-				uint n = skin_hash(cell);
-				float3 jitter = float3(n & 1023u, (n >> 10u) & 1023u, (n >> 20u) & 1023u) / 1023.0;
-				float3 to = p - (float3(cell) + 0.5 + (jitter - 0.5) * 0.9);
-				float size = frac(jitter.x * 7.3 + jitter.y * 3.1);
-				float radius = lerp(0.3, 0.6, size);
-				float x = dot(to, to) / (radius * radius);
+			if (share.z > 0.0) {
+				float3 t = TEXTURE(patch).SampleGrad(at.yx, at_dx.yx, at_dy.yx).xyz;
+				float2 s = (t.xy * 255.0 - 128.0) / 127.0;
+				sum += float4(s.y, s.x, 0.0, t.z) * share.z;
+			}
 
-				if (x >= 1.0) continue;
+			if (share.y > 0.0) {
+				float3 t = TEXTURE(patch).SampleGrad(at.zx + 0.37, at_dx.zx, at_dy.zx).xyz;
+				float2 s = (t.xy * 255.0 - 128.0) / 127.0;
+				sum += float4(s.y, 0.0, s.x, t.z) * share.y;
+			}
 
-				float deep = lerp(0.25, 1.0, size * size);
-				float dent = (1.0 - x) * (1.0 - x) * deep;
-				sum += float4(-4.0 * (1.0 - x) / (radius * radius) * deep * to, dent);
+			if (share.x > 0.0) {
+				float3 t = TEXTURE(patch).SampleGrad(at.yz + 0.71, at_dx.yz, at_dy.yz).xyz;
+				float2 s = (t.xy * 255.0 - 128.0) / 127.0;
+				sum += float4(0.0, s.x, s.y, t.z) * share.x;
 			}
 
 			return sum;
@@ -400,24 +406,41 @@ function skin_detail.GetGLSL()
 
 			// the skin is never quite even
 			slope += skin_noise(P / 3.1).xyz / 3.1 * 0.09 * detail * (1.0 - smoothstep(0.8, 2.0, pixel));
-			float pore_fade = 1.0 - smoothstep(0.16, 0.45, pixel);
 			float dents = 0.0;
+			float rough = 0.0;
+			// how much higher than what is around it
+			float high = 0.0;
 
-			if (pore_fade > 0.0) {
-				// the largest are on the nose and the cheeks next to it
-				float large = max(nose, skin_band(q.x, f.mouth, -0.2, 0.15) * (1.0 - smoothstep(0.4, 0.85, a))) * front;
-				float4 pores = skin_pores(P / 0.95);
-				// they are not the same everywhere
-				float some = saturate(0.6 + patches.w * 0.7);
-				float depth = lerp(0.04, 0.085, large) * detail * pore_fade * some;
-				slope -= pores.xyz / 0.95 * depth;
-				dents = pores.w * pore_fade * lerp(0.3, 0.8, large) * detail * some;
-				float fine_fade = 1.0 - smoothstep(0.12, 0.35, pixel);
-
-				if (fine_fade > 0.0) {
-					float4 lines = skin_noise(P / 0.62);
-					slope += sign(lines.w) * lines.xyz / 0.62 * (1.0 - smoothstep(0.0, 0.5, abs(lines.w))) * 0.018 * detail * fine_fade;
-				}
+			if (skin_detail_model.SkinPoresTexture != -1 && skin_detail_model.SkinLinesTexture != -1 && pixel < 4.0) {
+				float scale = SKIN_EYE_DISTANCE / SKIN_GRAIN_TILE;
+				// sharper than the size of a pixel asks for, as what is this small is gone too soon otherwise
+				float sharp = scale * 0.6;
+				float3 at = q * scale + f.seed * 3.7;
+				float3 at_dx = (along_u * dx.x + along_v * dx.y) * sharp;
+				float3 at_dy = (along_u * dy.x + along_v * dy.y) * sharp;
+				float3 share = pow(abs(normalize(cross(T, B))), float3(8.0));
+				share = max(share / (share.x + share.y + share.z) - 0.08, float3(0.0));
+				share /= share.x + share.y + share.z;
+				float age = saturate(skin_detail_model.SkinWear.x);
+				// thin skin has lines and hardly a pore: around the eyes. The lips have their own folds
+				float eye = 1.0 - smoothstep(0.7, 1.15, length(float2((a - 0.5) / 0.42, (q.x - 0.02) / 0.3)));
+				float lips = 1.0 - smoothstep(0.85, 1.15, length(float2(q.y / 0.44, (q.x - f.mouth) / 0.17)));
+				float cheek = skin_band(q.x, f.mouth, -0.2, 0.15) * (1.0 - smoothstep(0.4, 0.95, a)) * front;
+				// in tenths of a millimeter. They are not the same everywhere
+				float some = saturate(0.75 + patches.w * 0.6);
+				float deep = lerp(0.45, 1.0, max(nose, max(cheek, max(forehead, chin) * 0.6)));
+				deep *= (1.0 - eye) * (1.0 - lips) * front * some * detail * lerp(0.75, 1.15, age);
+				float4 pores = skin_patch(skin_detail_model.SkinPoresTexture, at, at_dx, at_dy, share);
+				slope += pores.xyz * 0.8 * 1.5 * deep;
+				dents = saturate(pores.w * 2.0) * deep;
+				// in fiftieths of a millimeter
+				float net = lerp(1.0, 0.7, nose) * lerp(1.0, 1.25, eye) * (1.0 - 0.8 * lips) * detail * lerp(0.75, 1.25, age);
+				float4 lines = skin_patch(skin_detail_model.SkinLinesTexture, at, at_dx, at_dy, share);
+				slope += lines.xyz * 0.5 * 1.6 * net;
+				high = (lines.w - SKIN_LINES_MIDDLE) * net;
+				// what is too small to be seen one by one still scatters the light
+				float unseen = smoothstep(0.03, 0.4, pixel);
+				rough = (0.02 * deep * deep + 0.02 * net * net) * unseen;
 			}
 
 			float tone = (skin_noise(P / 1.7 + 11.0).w * (1.0 - smoothstep(0.5, 1.2, pixel)) + skin_noise(P / 5.3 + 7.0).w * (1.0 - smoothstep(1.5, 4.0, pixel))) * 0.5;
@@ -446,14 +469,14 @@ function skin_detail.GetGLSL()
 			// thin skin with blood below it, and little light gets into it
 			s.albedo *= lerp(float3(1.0), float3(0.88, 0.68, 0.64), valley);
 			float open = 1.0 - 0.85 * valley;
-			s.albedo *= 1.0 - dents * 0.1;
+			s.albedo *= 1.0 - dents * float3(0.1, 0.13, 0.14) + high * float3(0.2, 0.3, 0.3);
 			// blood lies unevenly below it
 			s.albedo *= 1.0 + float3(0.07, 0.15, 0.14) * tone * detail;
 			float roughness = sqrt(s.roughness_alpha);
 			roughness += (lerp(0.05, -0.18, oil) + patches.w * 0.05 * (1.0 - smoothstep(3.0, 9.0, pixel))) * f.shine + dents * 0.1 + valley * 0.15;
 			roughness = clamp(roughness, 0.25, 1.0);
-			s.roughness_alpha = roughness * roughness;
-			s.specular *= (1.0 - dents * 0.35) * lerp(0.9, 1.35, oil);
+			s.roughness_alpha = min(sqrt(pow(roughness, 4.0) + rough), 1.0);
+			s.specular *= (1.0 - dents * 0.35) * clamp(1.0 + high * 1.6, 0.5, 1.6) * lerp(0.9, 1.35, oil);
 
 			if (f.corner.z > 0.0) {
 				// the pit between the eye and the nose, which the brow, the nose and the lids keep light from. It is too small and shallow
