@@ -51,6 +51,9 @@ end
 -- and behind the lids
 function skin_layers.GetGLSL()
 	return "\n#if SURFACE_PARAMS_SKIN_DETAIL\n" .. skin_layers.GetMixGLSL() .. [[
+		// how much of a lip it is, less than 0 where that is not known
+		static float skin_painted_lips = -1.0;
+
 		void apply_skin_layers(inout Surface s, float2 uv) {
 			if (skin_detail_model.SkinBaseTexture == -1) return;
 
@@ -60,6 +63,8 @@ function skin_layers.GetGLSL()
 			if (uv.x < share) {
 				float2 at = float2(uv.x / share, uv.y);
 				float4 base = sample_texture(TEXTURE(skin_detail_model.SkinBaseTexture), at);
+				float4 marks = sample_texture(TEXTURE(skin_detail_model.SkinMarksTexture), at);
+				skin_painted_lips = marks.b;
 				SkinLooks looks;
 				looks.tint = skin_detail_model.SkinTint;
 				looks.wear = skin_detail_model.SkinWear;
@@ -67,7 +72,7 @@ function skin_layers.GetGLSL()
 				looks.hair = skin_detail_model.SkinHair.rgb;
 				color = mix_skin(
 					base.rgb,
-					sample_texture(TEXTURE(skin_detail_model.SkinMarksTexture), at),
+					marks,
 					sample_texture(TEXTURE(skin_detail_model.SkinPlacesTexture), at),
 					sample_texture(TEXTURE(skin_detail_model.SkinHairsTexture), at),
 					uv.x * skin_detail_model.SkinSize,

@@ -484,6 +484,10 @@ function skin_detail.GetGLSL()
 				// the skin itself is dull, which is the second specular layer. On top of it is a thin film of oil, whose shine has an edge: thick on
 				// the nose, less on the cheekbones and the lids. It lies in patches and is worn off here and there
 				float wet_lips = 1.0 - smoothstep(0.75, 1.0, length(float2(q.y / 0.4, (q.x - f.mouth) / 0.13)));
+
+				// wet where they meet, dry further out
+				if (skin_painted_lips >= 0.0) wet_lips = lerp(smoothstep(0.3, 0.6, skin_painted_lips) * 0.4, 0.8, smoothstep(0.72, 0.98, skin_painted_lips));
+
 				float cheekbone = exp(-dot(float2(a - 0.72, q.x + 0.32), float2(a - 0.72, q.x + 0.32)) * 14.0) * 0.35;
 				float lid = exp(-dot(float2((a - 0.5) * 1.6, (q.x - 0.16) * 3.5), float2((a - 0.5) * 1.6, (q.x - 0.16) * 3.5)) * 6.0) * 0.4;
 				float film = max(oil, max(max(cheekbone, lid) * front, wet_lips * 0.75));
