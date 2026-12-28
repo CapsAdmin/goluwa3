@@ -1,3 +1,4 @@
+local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local ffi = require("ffi")
 local vk = import("goluwa/bindings/vk.lua")
 local render = import("goluwa/render/render.lua")
@@ -216,6 +217,7 @@ local ShadowBatchRecord = ffi.typeof(
 
 		float color_multiplier_a;
 		float alpha_cutoff;
+		float light_opacity;
 		int32_t normal_texture_index;
 		float base_transform_u[4];
 		float base_transform_v[4];
@@ -271,6 +273,7 @@ do
 
 		float color_multiplier_a;
 		float alpha_cutoff;
+		float light_opacity;
 		int normal_texture_index;
 		float4 base_transform_u;
 		float4 base_transform_v;
@@ -385,12 +388,21 @@ local function build_shadow_multi_draw_fragment_stage(bindless_texture_capacity,
 				linear_depth_output and
 				"[vk::location(2)] in float3 in_world_pos;\n[vk::location(0)] out float out_distance;" or
 				""
-			) .. "\n" .. Material.FlagSet:BuildGlsl("SHADOW_BATCH[in_batch].flags") .. build_shadow_alpha_glsl("SHADOW_BATCH[in_batch]") .. model_pipeline.BuildAlphaDiscardGlsl("SHADOW_BATCH[in_batch].alpha_cutoff", "alpha") .. (
+			) .. "\n" .. Material.FlagSet:BuildGlsl("SHADOW_BATCH[in_batch].flags") .. build_shadow_alpha_glsl("SHADOW_BATCH[in_batch]") .. model_pipeline.BuildAlphaDiscardGlsl("SHADOW_BATCH[in_batch].alpha_cutoff", "alpha") .. glsl_common.GetHashGLSL() .. [[
+
+				// the noise is on the surface, so that it differs from layer to layer and moves along with them
+				void discard_passed_light() {
+					float light_opacity = SHADOW_BATCH[in_batch].light_opacity;
+
+					if (light_opacity < 1.0 && pcg_unorm(pcg3d(uint3(int3(floor(in_uv * 1024.0), 0))).x) >= light_opacity) discard;
+				}
+			]] .. (
 				linear_depth_output and
 				[[
 					void main() {
 						float alpha = get_alpha();
 						compute_translucency_and_discard(alpha);
+						discard_passed_light();
 						float light_distance = length(in_world_pos - pc.light_position);
 						out_distance = clamp(light_distance / max(pc.light_far_plane, 0.0001), 0.0, 1.0);
 					}
@@ -399,6 +411,7 @@ local function build_shadow_multi_draw_fragment_stage(bindless_texture_capacity,
 					void main() {
 						float alpha = get_alpha();
 						compute_translucency_and_discard(alpha);
+						discard_passed_light();
 					}
 				]]
 			),
@@ -1471,6 +1484,7 @@ local function write_shadow_batch_record(self, pipeline, record, batch)
 
 	record.color_multiplier_a = material:GetShadowOpacity()
 	record.alpha_cutoff = material:GetAlphaCutoff()
+	record.light_opacity = material:GetAlphaTest() and material:GetLightOpacity() or 1
 	record.shell_sink = material:GetHeightShell() * material:GetHeightMidlevel()
 	write_shadow_uv_data(
 		record,

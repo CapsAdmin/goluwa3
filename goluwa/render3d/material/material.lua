@@ -139,6 +139,13 @@ Material:GetSet("DecalBorder", false, {callback = "InvalidateFlags"})
 Material:GetSet("SnowSurface", false, {callback = "InvalidateFlags"})
 Material:GetSet("Dithered", false, {callback = "InvalidateFlags"})
 Material:GetSet("AlphaCutoff", 0.5, {callback = "InvalidateColor", requires = "AlphaTest"})
+-- how much of the light that meets one layer of a cutout is stopped by it, for shadow maps and rays: hair is drawn as a
+-- few sheets, each of which stands for strands with gaps between them that let light into the ones below
+Material:GetSet(
+	"LightOpacity",
+	1,
+	{callback = "InvalidateLightOpacity", requires = "AlphaTest"}
+)
 Material:GetSet("Additive", false, {callback = "InvalidateFlags"})
 Material:GetSet("VertexTint", false, {callback = "InvalidateFlags"})
 -- its colour is one that paint takes the place of (a visual's Tint with Paint)
@@ -839,6 +846,13 @@ end
 function Material:InvalidateTransparency()
 	self:InvalidateSceneKey()
 	self:InvalidateShadow()
+end
+
+function Material:InvalidateLightOpacity()
+	Material.shadow_generation = Material.shadow_generation + 1
+	self:StampShadow()
+	self:InvalidateSceneKey()
+	self:InvalidateRayMaterial()
 end
 
 function Material:InvalidateFlags()

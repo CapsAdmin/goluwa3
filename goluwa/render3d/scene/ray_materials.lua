@@ -392,6 +392,7 @@ function ray_materials.GetMaterialDeclarationsGLSL(binding)
 			int decal_receiver;
 			float alpha;
 			float alpha_cutoff;
+			float light_opacity;
 			int alpha_test;
 			int glass;
 			int albedo2_tex;
@@ -735,7 +736,7 @@ function ray_materials.GetHitAlbedoGLSL()
 end
 
 function ray_materials.GetAlphaTestGLSL()
-	return [[
+	return glsl_common.GetHashGLSL() .. [[
 
 		bool ray_alpha_passes(uint instance, uint primitive, float2 barycentrics) {
 			ray_material material = ray_materials[scene_instance_material(instance)];
@@ -750,7 +751,9 @@ function ray_materials.GetAlphaTestGLSL()
 				alpha *= TEXTURE(material.albedo_tex).SampleLevel(coord, 0.0).a;
 			}
 
-			return alpha >= material.alpha_cutoff;
+			if (alpha < material.alpha_cutoff) return false;
+
+			return material.light_opacity >= 1.0 || pcg_unorm(pcg3d(uint3(asuint(barycentrics), primitive)).x) < material.light_opacity;
 		}
 	]]
 end
@@ -811,6 +814,7 @@ local MaterialEntry = ffi.typeof([[struct {
 	int32_t decal_receiver;
 	float alpha;
 	float alpha_cutoff;
+	float light_opacity;
 	int32_t alpha_test;
 	int32_t glass;
 	int32_t albedo2_tex;
@@ -1255,6 +1259,7 @@ do
 				entry.double_sided = material:GetDoubleSided() and 1 or 0
 				entry.alpha = color.a
 				entry.alpha_cutoff = material:GetAlphaCutoff()
+				entry.light_opacity = material:GetLightOpacity()
 
 				if not material:GetAlphaTest() then
 					entry.alpha_test = 0

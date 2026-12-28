@@ -678,6 +678,7 @@ hair.AddMaterial(
 			AlphaCoverage = true,
 			DoubleSided = true,
 			BentNormals = true,
+			LightOpacity = hair.LIGHT_OPACITY,
 			VertexTint = true,
 			DiffuseTransmission = 0.2,
 			TransmissionColor = Color(1, 0.95, 0.88, 1),

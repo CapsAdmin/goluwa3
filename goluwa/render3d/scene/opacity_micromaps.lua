@@ -354,6 +354,8 @@ function opacity_micromaps.GetRow(record, material)
 		not material:GetAlphaTest() or
 		not material:HasShadowTexture()
 		or
+		-- a micromap accepts what is opaque without asking the shader, which lets some of the light through
+		material:GetLightOpacity() < 1 or
 		record.allow_update or
 		not enabled:Get()
 		or
