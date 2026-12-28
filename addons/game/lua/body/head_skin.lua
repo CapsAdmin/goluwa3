@@ -22,6 +22,11 @@ head_skin.Layers = {
 	marks = "textures/body/head_layers.dds",
 	wrinkles = "textures/body/head_wrinkles.dds",
 }
+-- the creases that an expression folds and age leaves, by models/body/source/head_folds.ts
+head_skin.Folds = {
+	slope = "textures/body/head_folds.dds",
+	depth = "textures/body/head_folds_depth.dds",
+}
 -- hands, forearms, neck and ankles below a head of another model, made by models/body/source/skins.py in goluwa-assets
 head_skin.BodyTextures = {
 	male = "textures/body/skin_male.dds",
@@ -45,6 +50,8 @@ function head_skin.GetAssets(body)
 		head_skin.Layers[body],
 		head_skin.Layers.marks,
 		head_skin.Layers.wrinkles,
+		head_skin.Folds.slope,
+		head_skin.Folds.depth,
 	}
 end
 
@@ -668,6 +675,9 @@ function head_skin.NewHead(data)
 	material:SetSkinShare(WIDTH / SIZE)
 	material:SetSkinSize(SIZE)
 	material:SetSkinMiddle(685.5)
+	material:SetSkinFoldsTexture(assets.GetTexture(head_skin.Folds.slope, {config = {srgb = false}}))
+	material:SetSkinFoldsDepthTexture(assets.GetTexture(head_skin.Folds.depth, {config = {srgb = false}}))
+	material:SetSkinFoldsPlace(Color(258 / SIZE, (685.5 - 192) / SIZE, 384 / SIZE, 384 / SIZE))
 	material.skin_lid_crease = 1.7
 	material.skin_corner = CORNER
 	material.skin_lips = LIPS_MEET

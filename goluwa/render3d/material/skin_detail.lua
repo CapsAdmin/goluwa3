@@ -8,6 +8,9 @@ skin_detail.LID_SAMPLES = 8
 function skin_detail.GetGLSL()
 	return [[
 		#if SURFACE_PARAMS_SKIN_DETAIL
+		// heads are modeled smaller than they are
+		#define SKIN_FOLDS_SCALE 0.75
+
 		struct SkinFaceParams_t { float4 v[]; }; typealias SkinFaceParams = Ptr<SkinFaceParams_t>;
 
 		struct SkinFace {
@@ -42,6 +45,7 @@ function skin_detail.GetGLSL()
 			float4 lips;
 			float lips_corner; // how far down the corners are
 			float lips_apart; // in millimeters, in the middle of the mouth
+			bool drawn; // whether most creases are on a texture (skin_drawn_folds)
 		};
 
 		SkinFace get_skin_face() {
@@ -74,6 +78,7 @@ function skin_detail.GetGLSL()
 			f.lips = p.v[12];
 			f.lips_corner = p.v[13].x;
 			f.lips_apart = p.v[13].y;
+			f.drawn = skin_detail_model.SkinFoldsTexture != -1;
 			return f;
 		}
 
@@ -175,7 +180,7 @@ function skin_detail.GetGLSL()
 			float raise = lerp(SKIN_PULL(f.raise_inner), SKIN_PULL(f.raise_outer), smoothstep(0.15, 0.6, a));
 			float above = h - f.brow;
 
-			if (raise > 0.0 && above > 0.0) {
+			if (raise > 0.0 && above > 0.0 && !f.drawn) {
 				float x = (above - 0.05 * cos(a * 4.0) + wander.x * 0.05) / 0.165;
 				float shape = skin_band(above, 0.1, 0.72, 0.09) * (1.0 - smoothstep(0.55, 1.0, a + wander.y * 0.12));
 				shape *= saturate(0.75 + 0.5 * sin(floor(x + 0.5) * 2.4 + f.seed + wander.z * 1.5));
@@ -191,25 +196,29 @@ function skin_detail.GetGLSL()
 				height += skin_crease(a - line, 0.03) * skin_band(above, -0.08, 0.15, 0.1) * frown * (1.05 + 0.35 * wander.z);
 				height += skin_crease(a - line - 0.11, 0.025) * skin_band(above, 0.02, 0.12, 0.1) * frown * 0.35;
 				float root = (h - f.brow * 0.35 + wander.x * 0.02 - a * 0.15) / 0.085;
-				height += (skin_fold(root) - 0.6) * skin_band(h, f.brow * 0.35 - 0.14, f.brow * 0.35 + 0.08, 0.05) * (1.0 - smoothstep(0.08, 0.17, a)) * max(frown * 0.4, sneer) * 0.35;
+				float bare = f.drawn ? 0.0 : 1.0;
+				height += bare * (skin_fold(root) - 0.6) * skin_band(h, f.brow * 0.35 - 0.14, f.brow * 0.35 + 0.08, 0.05) * (1.0 - smoothstep(0.08, 0.17, a)) * max(frown * 0.4, sneer) * 0.35;
 				// the sides of the nose
 				float bridge = (h * 0.75 + a * 0.9 + wander.x * 0.02) / 0.075;
-				height += (skin_fold(bridge) - 0.6) * skin_band(h, f.nose * 0.6, f.nose * 0.12, 0.07) * skin_band(a, 0.09, 0.24, 0.05) * sneer * 0.3;
+				height += bare * (skin_fold(bridge) - 0.6) * skin_band(h, f.nose * 0.6, f.nose * 0.12, 0.07) * skin_band(a, 0.09, 0.24, 0.05) * sneer * 0.3;
 			}
 
 			// crow's feet, fanned out from the outer corner of the eye and bent down, and the lines below it
 			float squint = SKIN_PULL(f.squint);
 
 			if (squint > 0.0) {
-				float2 corner = float2(max(a - 0.68, 0.0) + max(0.08 - q.z, 0.0), h + 0.03);
-				float out_from = length(corner);
-				float angle = atan2(corner.y + corner.x * corner.x * 0.5, max(corner.x, 1e-3));
-				float feet = angle / 0.33 + wander.x * 0.35 + 0.5;
-				float fan = skin_band(out_from, 0.25, 0.54 + wander.y * 0.08, 0.08) * (1.0 - smoothstep(0.65, 1.05, abs(angle + 0.1))) * step(0.68, a);
-				height += (skin_fold(feet) - 0.6) * fan * squint * 0.6;
-				float below = length(float2((a - 0.5) * 0.85, h - 0.03));
-				float bags = (below + wander.x * 0.012) / 0.075;
-				height += (skin_fold(bags) - 0.6) * skin_band(below, 0.29, 0.42, 0.04) * smoothstep(0.1, 0.22, -h) * skin_band(a, 0.3, 0.72, 0.08) * squint * 0.15;
+				if (!f.drawn) {
+					float2 corner = float2(max(a - 0.68, 0.0) + max(0.08 - q.z, 0.0), h + 0.03);
+					float out_from = length(corner);
+					float angle = atan2(corner.y + corner.x * corner.x * 0.5, max(corner.x, 1e-3));
+					float feet = angle / 0.33 + wander.x * 0.35 + 0.5;
+					float fan = skin_band(out_from, 0.25, 0.54 + wander.y * 0.08, 0.08) * (1.0 - smoothstep(0.65, 1.05, abs(angle + 0.1))) * step(0.68, a);
+					height += (skin_fold(feet) - 0.6) * fan * squint * 0.6;
+					float below = length(float2((a - 0.5) * 0.85, h - 0.03));
+					float bags = (below + wander.x * 0.012) / 0.075;
+					height += (skin_fold(bags) - 0.6) * skin_band(below, 0.29, 0.42, 0.04) * smoothstep(0.1, 0.22, -h) * skin_band(a, 0.3, 0.72, 0.08) * squint * 0.15;
+				}
+
 				// from the inner corner of the eye down over the cheek, which is pushed up against it
 				float over = a - 0.27;
 				float trough = h - f.lid.z + 0.125 + over * (1.2 - 1.8 * over) + wander.x * 0.015;
@@ -242,7 +251,7 @@ function skin_detail.GetGLSL()
 			}
 
 			// upright lines around pursed lips
-			if (f.pucker > 0.0) {
+			if (f.pucker > 0.0 && !f.drawn) {
 				float2 from = float2(q.y, (h - f.mouth) * 1.6);
 				float ring = skin_band(length(from), 0.24, 0.42, 0.06);
 				height += (skin_fold(q.y / (0.075 + abs(from.y) * 0.05) + wander.x * 0.3) - 0.6) * ring * f.pucker * 0.22;
@@ -271,6 +280,53 @@ function skin_detail.GetGLSL()
 
 			#undef SKIN_PULL
 			return height;
+		}
+
+		// how far the skin at a place is pushed together by the muscles that fold it, from 0 to 1
+		float skin_squeeze(SkinFace f, float3 q) {
+			float side = smoothstep(-0.12, 0.12, q.y);
+			float a = abs(q.y);
+			float h = q.x;
+			float above = h - f.brow;
+			#define SKIN_PULL(w) lerp(w.y, w.x, side)
+			float squeeze = lerp(SKIN_PULL(f.raise_inner), SKIN_PULL(f.raise_outer), smoothstep(0.15, 0.6, a)) * smoothstep(0.02, 0.2, above);
+			squeeze = max(squeeze, 0.8 * SKIN_PULL(f.frown) * skin_band(above, -0.4, 0.0, 0.07) * (1.0 - smoothstep(0.24, 0.4, a)));
+			float sneer = SKIN_PULL(f.sneer);
+			squeeze = max(squeeze, sneer * skin_band(h, f.nose * 0.8, f.brow - 0.1, 0.1) * (1.0 - smoothstep(0.26, 0.38, a)));
+			squeeze = max(squeeze, SKIN_PULL(f.squint) * smoothstep(0.24, 0.36, a) * skin_band(h, -0.5, 0.3, 0.12));
+			float smile = max(SKIN_PULL(f.smile), sneer * 0.7);
+			squeeze = max(squeeze, smile * smoothstep(0.2, 0.3, a) * skin_band(h, f.mouth - 0.15, f.nose + 0.1, 0.1));
+			squeeze = max(squeeze, f.pucker * (1.0 - smoothstep(0.35, 0.5, length(float2(a, (h - f.mouth) * 1.4)))));
+			squeeze = max(squeeze, SKIN_PULL(f.sad) * smoothstep(0.15, 0.3, a) * (1.0 - smoothstep(f.mouth - 0.1, f.mouth, h)));
+			#undef SKIN_PULL
+			return saturate(squeeze);
+		}
+
+		// the creases of a texture, which are the ones that stay with age and deepen when the skin is pushed together. across is how many
+		// millimeters the whole texture of the head is along u and v. Returns the slopes along those and how deep it is, in millimeters
+		float3 skin_drawn_folds(SkinFace f, float2 uv, float3 q, float3 wander, float2 across) {
+			float2 at = (uv - skin_detail_model.SkinFoldsPlace.xy) / skin_detail_model.SkinFoldsPlace.zw;
+
+			if (any(at <= 0.0) || any(at >= 1.0)) return float3(0.0);
+
+			// no two sides are the same, so that half of all people have them the other way around
+			float hand = frac(f.seed * 1.37) > 0.5 ? -1.0 : 1.0;
+
+			if (hand < 0.0) at.y = 1.0 - at.y;
+
+			float2 slope = (sample_texture(TEXTURE(skin_detail_model.SkinFoldsTexture), at).xy * 255.0 - 128.0) / 127.0;
+			// how much of the depth stays when nothing pulls, and the depth
+			float2 depth = sample_texture(TEXTURE(skin_detail_model.SkinFoldsDepthTexture), at).xy;
+			float age = skin_detail_model.SkinWear.x;
+			// some have more of them here, others there
+			float person = saturate(0.85 + wander.y * 0.5 + 0.25 * sin(f.seed * 2.3 + floor(q.x * 3.0)));
+			float resting = depth.x * min(age / 0.6, 1.5) * person;
+			// skin that is thick and full folds less
+			float most = lerp(0.6, 1.0, saturate(age / 0.6)) * f.wrinkles;
+			float amount = lerp(resting, max(most, resting), skin_squeeze(f, q));
+			// the texture is of the size of a real head, in millimeters for every pixel of SkinSize
+			slope *= amount * SKIN_FOLDS_SCALE * skin_detail_model.SkinSize / max(across, float2(1e-3));
+			return float3(slope.x, slope.y * hand, depth.y * 1.7 * amount * SKIN_FOLDS_SCALE);
 		}
 
 		// a place in the wet corner of an eye: x is how far it is from the corner to the eyeball, y how far from the upper lid to the lower one and z
@@ -376,6 +432,12 @@ function skin_detail.GetGLSL()
 				bump.x += (skin_wrinkle_height(f, q + T * (e / size), wander) - height) / e * fade;
 				bump.y += (skin_wrinkle_height(f, q + B * (e / size), wander) - height) / e * fade;
 				valley = (1.0 - exp(-max(-height - 0.03, 0.0) * 1.8)) * fade;
+
+				if (f.drawn) {
+					float3 folds = skin_drawn_folds(f, uv, q, wander, float2(length(along_u), length(along_v)) * size);
+					bump += folds.xy;
+					valley = max(valley, (1.0 - exp(-max(folds.z - 0.05, 0.0) * 1.2)) * 0.6);
+				}
 			}
 
 			float3 tangent = tbn[0];

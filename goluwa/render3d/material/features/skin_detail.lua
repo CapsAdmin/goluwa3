@@ -26,6 +26,12 @@ return {
 		{name = "SkinHairsTexture", kind = "texture", type = "render_texture"},
 		-- a normal map that goes on the one of the material
 		{name = "SkinReliefTexture", kind = "texture", type = "render_texture"},
+		-- the creases of skin that is pushed together, see skin_drawn_folds: their slopes along u and v, and how much of them stays at rest and how
+		-- deep they are
+		{name = "SkinFoldsTexture", kind = "texture", type = "render_texture"},
+		{name = "SkinFoldsDepthTexture", kind = "texture", type = "render_texture"},
+		-- where they are on the texture of the head: from where and how large, along u and v
+		{name = "SkinFoldsPlace", kind = "vec4", default = Color(0, 0, 1, 1)},
 		-- the members of SkinLooks
 		{name = "SkinTint", kind = "vec4", default = Color(0, 0, 0, 0)},
 		{name = "SkinWear", kind = "vec4", default = Color(0, 0, 0, 0)},
