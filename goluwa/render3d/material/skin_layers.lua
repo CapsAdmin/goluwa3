@@ -33,7 +33,7 @@ function skin_layers.GetMixGLSL()
 			color *= exp((places.a - 0.5) * looks.wear.x * float3(0.9, 1.4, 1.5));
 			float3 red = lerp(float3(0.74, 0.4, 0.45), float3(0.8, 0.6, 0.68), dark);
 			color *= lerp(float3(1.0), pow(red, float3(max(1.0 + looks.tint.y * 0.9, 0.0))), marks.b);
-			color *= pow(float3(0.97, 0.8, 0.77), float3(places.b * 1.5 * max(0.7 + looks.tint.x, 0.0) * lerp(1.0, 0.4, dark)));
+			color *= pow(float3(0.92, 0.79, 0.825), float3(places.b * 1.5 * max(0.7 + looks.tint.x, 0.0) * lerp(1.0, 0.4, dark)));
 			color *= pow(float3(0.8, 0.72, 0.73), float3(places.g * 2.0 * looks.wear.z));
 			color = skin_add_hair(color, looks.hair, places.r);
 			// in the shade of the lashes above, red and wet below

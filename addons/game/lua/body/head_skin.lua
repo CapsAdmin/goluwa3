@@ -62,10 +62,10 @@ local SIZE, WIDTH = 1372, 724
 local SCALE = 2
 -- the colors along skin_tone, linear, from the lightest to the darkest
 local TONES = {
-	{-1, 0.72, 0.51, 0.41},
-	{0, 0.62, 0.4, 0.3},
-	{0.5, 0.34, 0.175, 0.105},
-	{1, 0.1, 0.05, 0.034},
+	{-1, 0.66, 0.45, 0.35},
+	{0, 0.55, 0.325, 0.23},
+	{0.5, 0.34, 0.172, 0.1},
+	{1, 0.1, 0.046, 0.027},
 }
 -- u goes down the face and v across it, as its place on the skins of makehuman is on its side
 local EDIT = [[
@@ -296,6 +296,11 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 		return exp(-dot(d, d));
 	}
 
+	// what twice as much of either does to the color of skin, by two layers of it that absorb and scatter (Kubelka-Munk, as in
+	// https://github.com/EddizEge/nobody)
+	#define TAN_COLOR float3(0.926, 0.884, 0.819)
+	#define BLOOD_COLOR float3(0.935, 0.815, 0.847)
+
 	// hair is not as dense everywhere. 1 / 1.3 is as much as there can be
 	float get_hair(float amount, float noise) {
 		return saturate(amount * lerp(0.7, 1.3, noise) / 1.3);
@@ -394,6 +399,16 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 		float3 hue = color / light;
 		// what is not red is a little closer to the color of the body than on the photos
 		color = light * pow(hue, float3(lerp(0.85, 1.1, smoothstep(0.99, 1.06, hue.r))));
+		// the photos are grey over wide areas, around the mouth most of all: those get most of the way to the color of the body, what is
+		// small stays
+		float3 wide = float3(0.0);
+
+		for (int y = -4; y <= 4; y++) {
+			for (int x = -4; x <= 4; x++) wide += to_linear(fetch(0, clamp(whole + int2(x, y) * 7, int2(0), int2(WIDTH - 1, 1371))).rgb) * 2.0 / 81.0;
+		}
+
+		wide /= max(dot(wide, float3(0.3, 0.6, 0.1)), 1e-3);
+		color *= pow(max(wide, float3(1e-3)), float3(-0.8 * (1.0 - smoothstep(0.99, 1.06, wide.r))));
 		color *= 1.0 + 0.035 * smoothstep(0.0, 0.4, rim) * (1.0 - lips);
 		float crease = get_crease(at) * lips;
 		color *= 1.0 - float3(0.16, 0.23, 0.21) * crease;
@@ -403,6 +418,13 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 		float tan = get_waves(at / 1.3, 9u) * 0.5 + get_waves(at / 2.6, 10u) * 0.5;
 		color *= 1.0 - float3(0.012, 0.045, 0.042) * blood * lerp(0.6, 1.0, skin);
 		color *= 1.0 - float3(0.02, 0.03, 0.038) * tan * skin;
+		// the sun gets to the forehead, the temples and the bridge of the nose, which are more golden. There is less blood in the forehead and
+		// the jaw than in what is between them, and little of either in the lids
+		float up = get_spot(place, float2(0.0, 285.0), float2(120.0, 62.0));
+		float jaw = get_spot(place, float2(66.0, 600.0), float2(62.0, 50.0)) + get_spot(place, float2(0.0, 585.0), float2(34.0, 14.0)) * 0.5;
+		float lid = get_spot(place, float2(70.0, 402.0), float2(34.0, 22.0));
+		color *= pow(TAN_COLOR, float3((up * 0.45 + get_spot(place, float2(120.0, 372.0), float2(34.0, 40.0)) * 0.3 - lid * 0.25) * skin));
+		color *= pow(BLOOD_COLOR, float3((up * -0.12 - jaw * 0.12) * skin));
 		// pores are largest on the nose and next to it
 		float porous = get_spot(place, float2(0.0, 480.0), float2(34.0, 42.0)) + get_spot(place, float2(58.0, 470.0), float2(38.0, 42.0)) * 0.8;
 		float pore = get_dots(at / 2.1, 0.23, 11u) * skin;
@@ -431,6 +453,14 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 		flush += get_spot(place, float2(108.0, 462.0), float2(46.0, 40.0)) * 0.75;
 		flush += get_spot(place, float2(288.0, 425.0), float2(42.0, 48.0)) * 0.5;
 		flush += get_spot(place, float2(0.0, 612.0), float2(30.0, 22.0)) * 0.4;
+		flush += get_spot(place, float2(22.0, 484.0), float2(13.0, 16.0)) * 0.45;
+		// in clouds with patches in them, never an even spot
+		float clouds = get_waves(at / 21.0, 40u) * 0.45 + get_waves(at / 9.5, 41u) * 0.4 + get_waves(at / 4.2, 42u) * 0.3 + get_waves(at / 2.1, 43u) * 0.2;
+		flush *= max(1.0 + clouds * 0.75, 0.15);
+		// the finest vessels show next to the nose and on the cheeks
+		float2 bent = at + float2(get_waves(at / 5.0, 44u), get_waves(at / 5.0, 45u)) * 3.0;
+		float vessel = pow(1.0 - abs(get_waves(bent / 6.5, 46u)), 14.0) * smoothstep(-0.1, 0.6, get_waves(at / 8.0, 47u));
+		flush += vessel * 0.4 * (get_spot(place, float2(26.0, 478.0), float2(16.0, 20.0)) + get_spot(place, float2(92.0, 470.0), float2(36.0, 26.0)) * 0.6);
 		// thin skin around the eyes: the inner corners, below them and on the lids
 		float socket = get_spot(place, float2(41.0, 404.0), float2(11.0, 15.0));
 		socket += get_spot(place, float2(62.0, 425.0), float2(26.0, 10.0)) * 0.75;

@@ -402,7 +402,10 @@ function skin_detail.GetGLSL()
 			float oil = max(nose, max(forehead, chin)) * front;
 			float3 slope = float3(0.0);
 			float4 patches = skin_noise(P / 9.0);
-			float detail = f.pores;
+			// the skin of the body, which the neck goes on as, has none of it
+			float2 head = float2(uv.x, abs(uv.y - 0.5)) * 1372.0;
+			float neck = head.x + max(head.y - 80.0, 0.0) * 0.55;
+			float detail = f.pores * (1.0 - smoothstep(590.0, 690.0, neck));
 
 			// the skin is never quite even
 			slope += skin_noise(P / 3.1).xyz / 3.1 * 0.09 * detail * (1.0 - smoothstep(0.8, 2.0, pixel));
