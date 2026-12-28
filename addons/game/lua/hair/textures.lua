@@ -167,6 +167,7 @@ textures.AddKind(
 			hairs = 9,
 			grey = 0,
 			thickness = 1,
+			uneven = 0,
 			roughness = 0.6,
 			bump = 0.0005,
 		},
@@ -191,7 +192,7 @@ Surface surface_at(float2 uv) {
 		float end = clamp(lerp(root, tip, 0.25 + 0.55 * rand(id, 2)) + (rand(id, 3) - 0.5) * 0.3, 0.06, 0.94);
 		float bow = (rand(id, 4) - 0.5) * 0.12;
 		float center = lerp(root, end, pow(t, 1.0 + rand(id, 5))) + bow * sin(3.14159 * t);
-		float half_width = 0.026 * THICKNESS * (0.7 + 0.6 * rand(id, 6)) * pow(1.0 - t, 0.6) * smoothstep(-0.15, 0.12, t) + 0.004;
+		float half_width = 0.026 * THICKNESS * (0.7 + 0.6 * rand(id, 6)) * lerp(1.0, 0.35 + 0.8 * rand(id, 9), UNEVEN) * pow(1.0 - t, 0.6) * smoothstep(-0.15, 0.12, t) + 0.004;
 		float d = abs(x - center) / half_width;
 		float a = 1.0 - smoothstep(0.7, 1.3, d);
 

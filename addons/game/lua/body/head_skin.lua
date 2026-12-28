@@ -7,9 +7,12 @@ local codec = import("goluwa/codec.lua")
 local vfs = import("goluwa/vfs.lua")
 local assets = import("goluwa/assets.lua")
 local face_shapes = import("lua/body/face_shapes.lua")
+local hair_colors = import("lua/hair/colors.lua")
+local beard = import("lua/hair/beard.lua")
 -- the skin of the makehuman bodies by the sliders of a build (face_shapes.lua): one color for the head and the body, and a texture
 -- and a normal map for the head, put together out of layers by models/body/source/head_skins.lua of goluwa-assets: what is uneven in
--- skin, the lips, freckles, moles and the wrinkles of age. Creases of an expression are not in it (components/face_skin.lua)
+-- skin, the lips, freckles, moles and the wrinkles of age. On top of those it paints what is redder or darker, and the color of the
+-- hair where some grows, so that brows, lashes and beards do not stand on clean skin. Creases of an expression are not in it (components/face_skin.lua)
 local head_skin = {}
 head_skin.Layers = {
 	male = "textures/body/head_male.dds",
@@ -66,6 +69,17 @@ local EDIT = [[
 	#define WIDTH ]] .. WIDTH .. [[
 
 	#define MIDDLE 688.0
+	// 1 for as much as most have
+	#define SOCKETS edit_params[7]
+	// of a beard that is shaved
+	#define STUBBLE edit_params[8]
+	// how much hair there is on the upper lip, below the lower lip and on the whole jaw, and on the head
+	#define MOUSTACHE edit_params[9]
+	#define BELOW_LIP edit_params[10]
+	#define WHOLE edit_params[11]
+	#define SCALP edit_params[12]
+	// the color of the hair, the skin is 1
+	#define HAIR float3(edit_params[13], edit_params[14], edit_params[15])
 
 	// how high the skin is, 1 is about 2 millimeters
 	float get_height(int2 position) {
@@ -75,7 +89,171 @@ local EDIT = [[
 		return ((FEMALE ? heights.g : heights.r) - 0.5) * WRINKLES;
 	}
 ]]
-local EDIT_COLOR = EDIT .. [[
+local PLACES = {}
+
+-- an outline as a constant of the shader, in pixels: x is off the middle of the face and y down it
+local function add_outline(name, points, scale)
+	local out = {}
+
+	for i, point in ipairs(points) do
+		out[i] = string.format("float2(%.1f, %.1f)", point[1] * scale, point[2] * scale)
+	end
+
+	table.insert(
+		PLACES,
+		string.format("static const float2 %s[%d] = {%s};\n", name, #out, table.concat(out, ", "))
+	)
+end
+
+-- measured on the mesh, where they are at the same place for every face. The edge of the lids that is seen
+add_outline(
+	"LIDS",
+	{
+		{46.5, 410},
+		{45.5, 407},
+		{47.5, 404},
+		{50.5, 402},
+		{53.5, 400},
+		{59.5, 397},
+		{65.5, 395},
+		{71.5, 394},
+		{77.5, 395},
+		{82.5, 397},
+		{85.5, 398},
+		{87.5, 400},
+		{89.5, 401},
+		{90.5, 404},
+		{89.5, 406},
+		{88.5, 408},
+		{86.5, 412},
+		{83.5, 414},
+		{80.5, 416},
+		{74.5, 417},
+		{62.5, 417},
+		{57.5, 416},
+		{54.5, 415},
+		{51.5, 413},
+	},
+	1
+)
+-- the lower and the upper edge of the brows, from the inner to the outer end (Styles of eyebrows.lua)
+add_outline(
+	"BROW_LOW_MAN",
+	{
+		{32.5, 381},
+		{41.5, 379},
+		{57.5, 375},
+		{71.5, 373},
+		{83.5, 373},
+		{96.5, 376},
+		{110.5, 381},
+		{122.5, 385},
+	},
+	1
+)
+add_outline(
+	"BROW_HIGH_MAN",
+	{
+		{32.5, 371},
+		{39.5, 363},
+		{54.5, 360},
+		{68.5, 359},
+		{83.5, 361},
+		{98.5, 366},
+		{110.5, 374},
+		{121.5, 381},
+	},
+	1
+)
+add_outline(
+	"BROW_LOW_WOMAN",
+	{
+		{31.5, 381},
+		{44.5, 379},
+		{57.5, 376},
+		{68.5, 374},
+		{80.5, 373},
+		{93.5, 375},
+		{110.5, 379},
+		{124.5, 384},
+	},
+	1
+)
+add_outline(
+	"BROW_HIGH_WOMAN",
+	{
+		{30.5, 375},
+		{42.5, 369},
+		{55.5, 366},
+		{67.5, 365},
+		{81.5, 365},
+		{95.5, 368},
+		{111.5, 373},
+		{125.5, 380},
+	},
+	1
+)
+add_outline("MOUSTACHE_AREA", beard.Outlines.moustache, SIZE)
+add_outline("BELOW_LIP_AREA", beard.Outlines.below_lip, SIZE)
+add_outline("WHOLE_AREA", beard.Outlines.whole, SIZE)
+local EDIT_COLOR = EDIT .. table.concat(PLACES) .. [[
+	#define BROW_POINTS 8
+
+	float get_noise(int2 position) {
+		uint n = uint(position.x) * 1597334673u ^ uint(position.y) * 3812015801u;
+		n = (n ^ (n >> 15)) * 2246822519u;
+		return float((n ^ (n >> 13)) & 65535u) / 65535.0;
+	}
+
+	// how far it is into an outline, below 0 outside of it
+	#define GET_DEPTH(name, points) float name(float2 p) { \
+		int count = points.getCount(); \
+		float nearest = 1e6; \
+		bool inside = false; \
+		for (int i = 0; i < count; i++) { \
+			float2 a = points[i], b = points[(i + 1) % count]; \
+			if ((a.y > p.y) != (b.y > p.y) && p.x < (b.x - a.x) * (p.y - a.y) / (b.y - a.y) + a.x) inside = !inside; \
+			float2 e = b - a; \
+			nearest = min(nearest, length(p - a - e * saturate(dot(p - a, e) / max(dot(e, e), 1e-6)))); \
+		} \
+		return inside ? nearest : -nearest; \
+	}
+
+	GET_DEPTH(get_lid_depth, LIDS)
+	GET_DEPTH(get_moustache_depth, MOUSTACHE_AREA)
+	GET_DEPTH(get_below_lip_depth, BELOW_LIP_AREA)
+	GET_DEPTH(get_whole_depth, WHOLE_AREA)
+
+	#define GET_BROW(name, points) float name(float x) { \
+		int k = 0; \
+		while (k < BROW_POINTS - 2 && points[k + 1].x < x) k++; \
+		return lerp(points[k].y, points[k + 1].y, saturate((x - points[k].x) / (points[k + 1].x - points[k].x))); \
+	}
+
+	GET_BROW(get_low_man, BROW_LOW_MAN)
+	GET_BROW(get_high_man, BROW_HIGH_MAN)
+	GET_BROW(get_low_woman, BROW_LOW_WOMAN)
+	GET_BROW(get_high_woman, BROW_HIGH_WOMAN)
+
+	// how much of a brow there is, thinner at its ends and edges
+	float get_brow(float2 p) {
+		float low = FEMALE ? get_low_woman(p.x) : get_low_man(p.x);
+		float high = FEMALE ? get_high_woman(p.x) : get_high_man(p.x);
+		float across = abs(p.y - (low + high) * 0.5) - (low - high) * 0.5;
+		return (1.0 - smoothstep(-5.0, 3.0, across)) * smoothstep(27.0, 56.0, p.x) * (1.0 - smoothstep(108.0, 127.0, p.x));
+	}
+
+	// round and soft, 1 in its middle
+	float get_spot(float2 p, float2 at, float2 size) {
+		float2 d = (p - at) / size;
+		return exp(-dot(d, d));
+	}
+
+	// the skin below hair: some of its color, more where one grows
+	float3 add_hair(float3 color, float amount, float noise) {
+		return lerp(color, min(HAIR, color * 1.1) * lerp(0.75, 1.0, noise), saturate(amount * lerp(0.7, 1.3, noise)));
+	}
+
 	float4 edit(int2 position, int2 size, float4 texel) {
 		// what is in the mouth, and behind the lids
 		if (position.x >= WIDTH) return float4(from_linear(position.y > size.y - 262 ? float3(0.3, 0.12, 0.12) : float3(0.5, 0.4, 0.4)), 1.0);
@@ -86,7 +264,7 @@ local EDIT_COLOR = EDIT .. [[
 		float light = max(dot(color, float3(0.3, 0.6, 0.1)), 1e-3);
 		float3 hue = color / light;
 		// only what is red is more or less so, the rest is a little closer to the color of the body than on the photos
-		float strength = lerp(0.6, max(1.0 + REDNESS, 0.0), smoothstep(0.99, 1.06, hue.r)) * lerp(1.0, 0.7, DARK);
+		float strength = lerp(0.85, max(1.1 + REDNESS, 0.0), smoothstep(0.99, 1.06, hue.r)) * lerp(1.0, 0.7, DARK);
 		color = pow(light, lerp(1.0, 0.7, DARK)) * pow(hue, float3(strength));
 		float2 from = float2(position) + 0.5 - float2(465.0, MIDDLE);
 		// the sun gets to the nose and the cheeks
@@ -104,6 +282,53 @@ local EDIT_COLOR = EDIT .. [[
 
 		float3 red = lerp(float3(0.86, 0.6, 0.62), float3(0.85, 0.72, 0.8), DARK);
 		color *= lerp(float3(1.0), pow(red, float3(max(1.0 + LIPS * 0.9, 0.0))), lips);
+		// off the middle of the face and down it
+		float2 place = float2(abs(float(position.y) + 0.5 - 685.5), float(position.x) + 0.5);
+		float noise = get_noise(position);
+		// blood is close to the surface at the nose, the cheeks and the ears
+		float flush = get_spot(place, float2(0.0, 484.0), float2(26.0, 24.0));
+		flush += get_spot(place, float2(108.0, 462.0), float2(46.0, 40.0)) * 0.75;
+		flush += get_spot(place, float2(288.0, 425.0), float2(42.0, 48.0)) * 0.9;
+		flush += get_spot(place, float2(0.0, 612.0), float2(30.0, 22.0)) * 0.4;
+		color *= pow(float3(0.97, 0.8, 0.77), float3(flush * max(0.7 + REDNESS, 0.0) * lerp(1.0, 0.4, DARK)));
+		// thin skin around the eyes: the inner corners, below them and on the lids
+		float socket = get_spot(place, float2(41.0, 404.0), float2(11.0, 15.0));
+		socket += get_spot(place, float2(62.0, 425.0), float2(26.0, 10.0)) * 0.75;
+		socket += get_spot(place, float2(72.0, 388.0), float2(28.0, 9.0)) * 0.4;
+		color *= pow(float3(0.8, 0.72, 0.73), float3(socket * SOCKETS));
+
+		if (place.x < 130.0 && place.y > 340.0 && place.y < 440.0) {
+			color = add_hair(color, get_brow(place) * 0.42, noise);
+			float inside = get_lid_depth(place);
+			float is_upper = 1.0 - smoothstep(400.0, 412.0, place.y);
+			// lashes are close to each other where they come out
+			float roots = smoothstep(-5.0, -0.5, inside) * smoothstep(46.0, 58.0, place.x);
+			color *= lerp(float3(1.0), float3(0.3, 0.22, 0.2), roots * lerp(0.22, 0.75, is_upper));
+			// the wet edge
+			color = lerp(color, float3(0.95, 0.68, 0.63), smoothstep(0.0, 2.0, inside) * 0.8);
+		}
+
+		// a beard, or what is left of one
+		if (max(max(MOUSTACHE, BELOW_LIP), max(WHOLE, STUBBLE)) > 0.0 && place.y > 360.0) {
+			float moustache = smoothstep(-4.0, 5.0, get_moustache_depth(place));
+			float whole = smoothstep(-9.0, 16.0, get_whole_depth(place));
+			float hair = max(max(moustache * MOUSTACHE, smoothstep(-4.0, 5.0, get_below_lip_depth(place)) * BELOW_LIP), whole * WHOLE);
+			// what is shaved has no edge, and goes up the cheeks a little
+			float shaved = max(smoothstep(-8.0, 8.0, get_moustache_depth(place)), smoothstep(-34.0, 30.0, get_whole_depth(place)));
+			hair = max(hair, shaved * STUBBLE);
+			color = add_hair(color, hair * (1.0 - lips), noise);
+		}
+
+		if (SCALP > 0.0) {
+			float scalp = 0.0;
+
+			for (int y = -2; y <= 2; y++) {
+				for (int x = -2; x <= 2; x++) scalp += fetch(2, position + int2(x, y) * 4).a / 25.0;
+			}
+
+			color = add_hair(color, scalp * SCALP, noise);
+		}
+
 		return float4(from_linear(saturate(color * 0.5)), 1.0);
 	}
 ]]
@@ -186,6 +411,15 @@ local function bake(data, edit, format, kind)
 						data.moles,
 						data.wrinkles,
 						data.dark,
+						data.sockets,
+						data.stubble,
+						data.moustache,
+						data.below_lip,
+						data.whole,
+						data.scalp,
+						data.hair[1],
+						data.hair[2],
+						data.hair[3],
 					},
 					format = format,
 					kind = kind,
@@ -197,7 +431,7 @@ local function bake(data, edit, format, kind)
 	}
 end
 
--- tone and warmth are not in the textures
+-- tone and warmth are not in the textures, other than by how much the color of the hair differs from them
 local baked = table.weak("v")
 
 local function get_textures(data)
@@ -273,16 +507,48 @@ function head_skin.GetBodyMaterial(build)
 	}
 end
 
+-- how much hair each beard has on the upper lip, below the lower lip and on the whole jaw
+local BEARDS = {
+	none = {0, 0, 0},
+	moustache = {0.6, 0, 0},
+	goatee = {0.6, 0.6, 0},
+	short = {0.65, 0.65, 0.65},
+	full = {0.7, 0.7, 0.65},
+}
+-- the haircuts that do not cover all of the scalp, and how much of the color of the hair is on it with them
+head_skin.Scalps = {none = 0.07, balding = 0.07, receding = 0.3}
+
 function head_skin.GetHeadMaterial(build)
 	local data = head_skin.GetBodyMaterial(build).data
 
-	for _, name in ipairs{"redness", "lips", "freckles", "moles"} do
+	for _, name in ipairs{"redness", "lips", "freckles", "moles", "sockets", "stubble"} do
 		data[name] = get_setting(build, "skin_" .. name)
 	end
 
 	data.wrinkles = math.max(round(face_shapes.Get(build, "age") + face_shapes.Get(build, "skin_wrinkles")), 0)
 	-- in steps, as it changes the textures
 	data.dark = round(math.max(math.floor(data.tone * 4 + 0.5) / 4, 0))
+	-- they get deeper with the years
+	data.sockets = math.max(round(0.8 + data.sockets + face_shapes.Get(build, "age") * 0.4), 0)
+
+	if build.body == "male" then
+		data.stubble = round(0.12 + data.stubble * 0.5)
+	else
+		-- not by chance
+		data.stubble = round((build.skin_stubble or 0) * 0.5)
+	end
+
+	local grown = BEARDS[build.beard] or BEARDS.none
+	data.moustache, data.below_lip, data.whole = grown[1], grown[2], grown[3]
+	data.scalp = head_skin.Scalps[build.hair] or 0.6
+	-- by how much it is another color than the skin
+	local tone = {get_tone(data.tone, data.warmth)}
+	data.hair = {}
+
+	for i, value in ipairs(hair_colors.Get(build)) do
+		data.hair[i] = round(math.min(value / tone[i], 1.6))
+	end
+
 	return {kind = "head_skin", data = data}
 end
 

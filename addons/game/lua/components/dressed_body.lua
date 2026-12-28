@@ -4,6 +4,7 @@ local Entity = import("goluwa/entities/entity.lua")
 local system = import("goluwa/system.lua")
 local tasks = import("goluwa/tasks.lua")
 local face_hair = import("lua/hair/face_hair.lua")
+local head_skin = import("lua/body/head_skin.lua")
 local heads = import("lua/body/heads.lua")
 local bodies = import("lua/body/bodies.lua")
 local files = import("lua/body/garment_files.lua")
@@ -86,9 +87,12 @@ local function get_look(self)
 		plain_worn = wardrobe.GetWorn(plain.layers),
 		worn = wardrobe.GetWorn(changed.layers),
 	}
-	-- the haircut is a model of its own, so the body stays the same with another
+	-- the haircut is a model of its own, so the body stays the same with another, unless the scalp is seen below it
 	build = table.copy(build)
-	build.hair = nil
+
+	if heads.List[look.head] or not head_skin.Scalps[build.hair] then
+		build.hair = nil
+	end
 
 	-- an outfit as it is has a model of its own, which is made only once
 	if head or next(garments) or next(build) then

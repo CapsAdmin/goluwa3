@@ -17,6 +17,8 @@ local LIST = [[
 +>skin_freckles 0.3
 +>skin_moles 0.35
 +skin_wrinkles 0.12
++skin_sockets 0.4
++>skin_stubble 0.5
 hair_dark 0
 >hair_red 0
 >hair_grey 0

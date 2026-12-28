@@ -146,8 +146,14 @@ add_material(
 	{color = {0.25, 0.19, 0.155}, hairs = 6, thickness = 0.6, grey = 0.05}
 )
 -- in the color of the hair, see colors.lua
-add_material("eyebrows_man", {color = {0.9, 0.9, 0.9}, hairs = 6, thickness = 0.6})
-add_material("eyebrows_woman", {color = {0.9, 0.9, 0.9}, hairs = 5, thickness = 0.62})
+add_material(
+	"eyebrows_man",
+	{color = {0.9, 0.9, 0.9}, hairs = 7, thickness = 0.58, uneven = 1}
+)
+add_material(
+	"eyebrows_woman",
+	{color = {0.9, 0.9, 0.9}, hairs = 7, thickness = 0.6, uneven = 1}
+)
 add_material("eyebrows_mossman", {color = {0.4, 0.215, 0.14}, hairs = 5, thickness = 0.62})
 
 local function mix(a, b, t)

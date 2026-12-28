@@ -210,6 +210,8 @@ local GUIDES = {
 	{0.160, 0.390, -0.35, 1, 8, 1.8},
 	{0.178, 0.320, -0.1, 1, 6, 1.3},
 }
+-- where hair grows on the heads of makehuman, for the skin below it
+beard.Outlines = {moustache = MOUSTACHE, below_lip = BELOW_LIP, whole = WHOLE}
 
 -- an outline of one side with the other side
 local function mirror(area)
