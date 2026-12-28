@@ -1,6 +1,6 @@
 local Color = import("goluwa/structs/color.lua")
 import("lua/hair/textures.lua")
-local hair = import("goluwa/render3d/procedural/library.lua").New("hair")
+local hair = import("goluwa/render3d/procedural/library.lua").New("hair", "lua/hair/hair.lua")
 import.loaded["lua/hair/hair.lua"] = hair
 -- a lock is several cards on top of each other, and each lets most of the light into the ones below. solid cards make
 -- black patches wherever a lock lies over others

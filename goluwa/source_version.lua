@@ -68,8 +68,19 @@ function source_version.Forget(path)
 	versions = {}
 end
 
+-- the path of the file of a function, for Get
+function source_version.GetPath(func)
+	local path = import.SourceToPath(debug.getinfo(func, "S").source)
+	local root = fs.get_current_directory():gsub("/*$", "/")
+
+	-- other threads load the same files by their whole path
+	if path and path:sub(1, #root) == root then return path:sub(#root + 1) end
+
+	return path
+end
+
 function source_version.GetCaller(level)
-	return import.SourceToPath(debug.getinfo(level + 1, "S").source)
+	return source_version.GetPath(debug.getinfo(level + 1, "f").func)
 end
 
 return source_version

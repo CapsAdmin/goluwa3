@@ -1,9 +1,12 @@
+local Vec3 = import("goluwa/structs/vec3.lua")
 local objects = import("goluwa/objects/objects.lua")
 local data_files = import("goluwa/data_files.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local system = import("goluwa/system.lua")
 local tasks = import("goluwa/tasks.lua")
+local background = import("goluwa/render3d/procedural/background.lua")
 local face_hair = import("lua/hair/face_hair.lua")
+local live_face = RENDER_3D and import("lua/body/live_face.lua")
 local heads = import("lua/body/heads.lua")
 local bodies = import("lua/body/bodies.lua")
 local files = import("lua/body/garment_files.lua")
@@ -119,6 +122,8 @@ local function get_look(self)
 	local hair_key = table.serialize_sorted(look.hair and {look.hair.model, look.hair.config or {}} or {})
 	look.head_key = (info and look.head or model_key) .. hair_key
 	look.key = model_key .. hair_key
+	-- those with the same one are only different in the face
+	look.face_key = table.serialize_sorted{outfit, look.head, garments, face_shapes.Remove(look.build)}
 	return look
 end
 
@@ -132,10 +137,7 @@ local is_preparing = false
 -- cuts the clothes of a look while the game goes on, since it takes seconds, and calls done. What is left when the model is
 -- loaded is quick
 local function prepare_clothes(look, done)
-	if
-		not bodies.IsAvailable() or
-		import("lua/body/body.lua").IsCached(look.generator, look.config)
-	then
+	if import("lua/body/body.lua").IsCached(look.generator, look.config) then
 		return done()
 	end
 
@@ -164,6 +166,43 @@ local function prepare_clothes(look, done)
 	)
 end
 
+-- makes the models of a look on another thread, or without one only what takes longest here, and calls done. Returns the jobs that are left
+local function prepare_models(look, done)
+	local jobs = {}
+
+	if not bodies.IsAvailable() then
+		done()
+		return jobs
+	end
+
+	local body, hair = import("lua/body/body.lua"), import("lua/hair/hair.lua")
+
+	if not background.IsAvailable(body) then
+		prepare_clothes(look, done)
+		return jobs
+	end
+
+	local left = 1
+
+	local function finish()
+		left = left - 1
+
+		if left == 0 then done() end
+	end
+
+	local function make(library, name, config)
+		left = left + 1
+		jobs[#jobs + 1] = background.Build(library, name, config, finish)
+	end
+
+	make(body, look.generator, look.config)
+
+	if look.is_whole and look.hair then make(hair, "fitted", look.hair.config) end
+
+	finish()
+	return jobs
+end
+
 -- not shown yet
 function META:MakeBody(look)
 	if look.is_whole then return end
@@ -183,6 +222,18 @@ end
 function META:PutOnHead(look)
 	self.looks = look
 	self:UpdateLooks()
+
+	if self.live then
+		self.live:Remove()
+		self.live = nil
+
+		-- whoever moves one slider moves the next
+		if look.is_whole then
+			self.live = self:MakeLiveFace(look)
+			self.live:Prepare()
+		end
+	end
+
 	self.head = heads.List[look.head]
 	self.model = look.model
 	remove(self.hair)
@@ -198,6 +249,47 @@ function META:PutOnHead(look)
 			visual = {Visible = false, ModelConfig = look.hair.config, ModelPath = look.hair.model},
 		}
 	end
+end
+
+-- the colors of a look, and its face on the model that is there
+function META:ShowFace(look)
+	if not (self.looks and look.is_whole) then return end
+
+	self.looks = look
+	self:UpdateLooks()
+	local rig = self.Owner.animator and self.Owner.animator:GetRig()
+
+	if not (RENDER_3D and rig and live_face.IsAvailable()) then return end
+
+	if self.live and self.live.rig and self.live.rig ~= rig then
+		self.live:Remove()
+		self.live = nil
+	end
+
+	if look.key == self.worn.key then
+		if self.live then self.live:Clear() end
+
+		return
+	end
+
+	self.live = self.live or self:MakeLiveFace(self.worn)
+	self.live:Set(rig, look.build)
+end
+
+function META:MakeLiveFace(look)
+	return live_face.New(
+		look.generator,
+		look.config,
+		look.build,
+		function(size, offset)
+			local hair = self.hair
+
+			if not (hair and hair:IsValid()) then return end
+
+			hair.transform:SetScale(Vec3(size[1], size[2], size[3]))
+			hair.transform:SetPosition(hair.transform:GetRotation():VecMul(Vec3(offset[1], offset[2], offset[3])))
+		end
+	)
 end
 
 -- the skin and the hair of a head of its own have materials that only this one has, by what they are made of
@@ -332,9 +424,17 @@ function META:Rebuild()
 			same[key] = value
 		end
 
-		if same == self.looks then self:UpdateLooks() end
+		if same == self.worn or same.face_key == self.worn.face_key then
+			self:ShowFace(same)
+		end
 
 		return
+	end
+
+	if self.worn and look.face_key == self.worn.face_key then
+		-- what is loading would be a step back
+		self:StopWaiting()
+		self:ShowFace(look)
 	end
 
 	if self.worn and RENDER_3D then
@@ -346,7 +446,7 @@ function META:Rebuild()
 
 	if RENDER_3D and look.is_whole then
 		-- there is nothing to see until it is made
-		prepare_clothes(look, function()
+		prepare_models(look, function()
 			if self:IsValid() and self.worn == look and not self.model then
 				self:PutOnHead(look)
 			end
@@ -373,11 +473,20 @@ function META:RemoveParts()
 	remove(self.body)
 	remove(self.hair)
 	self.body, self.hair, self.head, self.worn, self.due, self.model = nil, nil, nil, nil, nil, nil
-	self.looks, self.materials, self.applied = nil, nil, nil
+
+	if self.live then self.live:Remove() end
+
+	self.looks, self.materials, self.applied, self.live = nil, nil, nil, nil
 end
 
 function META:StopWaiting()
-	if self.waiting then remove(self.waiting.body) end
+	if self.waiting then
+		remove(self.waiting.body)
+
+		for _, job in pairs(self.waiting.jobs or {}) do
+			background.Cancel(job)
+		end
+	end
 
 	self.waiting = nil
 end
@@ -401,20 +510,22 @@ function META:Prepare(look)
 		model_loader.LoadModel(path, loaded, nil, loaded, config)
 	end
 
-	prepare_clothes(look, function()
+	waiting.jobs = prepare_models(look, function()
 		if self:IsValid() and self.waiting == waiting then
 			waiting.is_cut = true
 			waiting.body = self:MakeBody(look)
 
 			if look.is_whole then load(look.path, look.config) end
+
+			if look.hair and look.head_key ~= self.worn.head_key then
+				load(look.hair.model, look.hair.config)
+			end
 		end
 	end)
 
 	if look.head_key == self.worn.head_key then return end
 
 	if not look.is_whole then load(look.model.path) end
-
-	if look.hair then load(look.hair.model, look.hair.config) end
 end
 
 function META:OnUpdate()

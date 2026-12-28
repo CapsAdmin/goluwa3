@@ -3,7 +3,7 @@ local skin_tones = import("lua/skin_tones.lua")
 local head_skin = import("lua/body/head_skin.lua")
 local families = import("goluwa/render3d/material/families.lua")
 -- bodies made in code on the skeleton of the Source player models
-local body = import("goluwa/render3d/procedural/library.lua").New("body")
+local body = import("goluwa/render3d/procedural/library.lua").New("body", "lua/body/body.lua")
 import.loaded["lua/body/body.lua"] = body
 import("lua/body/textures.lua")
 local textures = import("goluwa/render3d/procedural/textures.lua")

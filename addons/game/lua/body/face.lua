@@ -546,8 +546,9 @@ end
 
 -- adds the face to a shape (makehuman.GetShape): the mouth to its positions, normals and skins, eyes, and flexes, the expressions
 -- as a list of {desc, ways, turns, targets}, where turns are what is added to the normals. placement has amounts, low and scale of the body
--- and the function head, which moves its head, faces are those of the body, and head_bone is the index of that
-function face.AddTo(shape, source, body_source, placement, head_bone)
+-- and the function head, which moves its head, faces are those of the body, and head_bone is the index of that.
+-- is_still is without flexes
+function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 	local header, first = source.header, source.header.body_vertices
 	local build = placement.build
 	local values, count = get_mouth(source, build, placement.amounts, placement.weights), header.vertices
@@ -657,17 +658,22 @@ function face.AddTo(shape, source, body_source, placement, head_bone)
 		end
 	end
 
-	-- some shapes of the face have the edges of the lids a little in the eye
+	-- some shapes of the face have the edges of the lids a little in the eye. lids_before has where those were
+	shape.lids_before = {}
+
 	for _, eye in ipairs(shape.eyes) do
 		for _, i in ipairs(eye.lids.edge.points) do
 			local offset = positions[i] - eye.position
 			local depth = eye.reach - offset:GetLength()
 
 			if depth > 0 then
+				shape.lids_before[i] = positions[i]
 				positions[i] = positions[i] + offset:GetNormalized() * depth
 			end
 		end
 	end
+
+	if is_still then return end
 
 	shape.flexes = {}
 	local ways_of = {}

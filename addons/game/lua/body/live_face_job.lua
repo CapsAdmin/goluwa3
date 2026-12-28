@@ -1,0 +1,466 @@
+local ffi = require("ffi")
+local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
+local body_shape = import("lua/body/shape.lua")
+local body_skeleton = import("lua/body/skeleton.lua")
+local bodies = import("lua/body/bodies.lua")
+local body_face = import("lua/body/face.lua")
+local dressing = import("lua/body/dressing.lua")
+local heads = import("lua/body/heads.lua")
+local makehuman = import("lua/body/makehuman.lua")
+-- the side of live_face.lua on its thread: moves the vertices of a model that is there to where they are on another face. What moves is
+-- the vertices of makehuman, and those of the meshes go along with the ones closest to them
+local live_face_job = {}
+local STRIDE = vertex_layout.CoreStride
+local WORDS = STRIDE / 4
+local POSITION = vertex_layout.Get("position").group_float_offset
+local NORMAL = vertex_layout.Get("normal").group_float_offset
+-- how many vertices one of a mesh follows, and how large the cells are that they are looked up in, in meters
+local NEAR, CELL = 4, 0.012
+-- which vertices of makehuman a mesh follows, by its name. Clothes stay
+local FOLLOWS = {
+	makehuman_skin = "body",
+	makehuman_head = "body",
+	makehuman_teeth = "mouth",
+	makehuman_tongue = "mouth",
+	makehuman_eyes = "eyes",
+	eyelashes = "body",
+	eyebrows = "body",
+	beard = "body",
+	eye_edge = "body",
+}
+-- hair is fitted to the skull this far above the eyes, where there are no ears
+local ABOVE_EARS = 0.045
+local state
+
+local function get_key(x, y, z)
+	return (x + 512) * 1048576 + (y + 512) * 1024 + z + 512
+end
+
+-- the cells of points from first to last - 1 that are above low
+local function make_grid(points, first, last, low)
+	local cells = {}
+
+	for i = first, last - 1 do
+		local x, y, z = points[i * 3], points[i * 3 + 1], points[i * 3 + 2]
+
+		if y > low then
+			local key = get_key(math.floor(x / CELL), math.floor(y / CELL), math.floor(z / CELL))
+			cells[key] = cells[key] or {}
+			table.insert(cells[key], i)
+		end
+	end
+
+	return cells
+end
+
+-- writes the vertices next to a place and how much each counts, which is nothing if there are none
+local function find(points, cells, x, y, z, ids, shares, at)
+	local cx, cy, cz = math.floor(x / CELL), math.floor(y / CELL), math.floor(z / CELL)
+	local found, distances = {}, {}
+
+	for reach = 1, 2 do
+		found, distances = {}, {}
+
+		for ix = cx - reach, cx + reach do
+			for iy = cy - reach, cy + reach do
+				for iz = cz - reach, cz + reach do
+					for _, i in ipairs(cells[get_key(ix, iy, iz)] or {}) do
+						local dx, dy, dz = points[i * 3] - x, points[i * 3 + 1] - y, points[i * 3 + 2] - z
+						local distance = dx * dx + dy * dy + dz * dz
+
+						if #found < NEAR or distance < distances[NEAR] then
+							local slot = math.min(#found + 1, NEAR)
+
+							while slot > 1 and distances[slot - 1] > distance do
+								found[slot], distances[slot] = found[slot - 1], distances[slot - 1]
+								slot = slot - 1
+							end
+
+							found[slot], distances[slot] = i, distance
+						end
+					end
+				end
+			end
+		end
+
+		if found[1] then break end
+	end
+
+	if not found[1] then return end
+
+	-- on one of them
+	if distances[1] < 1e-9 then
+		ids[at], shares[at] = found[1], 1
+		return
+	end
+
+	local sum = 0
+
+	for k = 1, #found do
+		sum = sum + 1 / (distances[k] + 1e-7)
+	end
+
+	for k = 1, #found do
+		ids[at + k - 1], shares[at + k - 1] = found[k], 1 / (distances[k] + 1e-7) / sum
+	end
+end
+
+-- the vertices of a list of faces, four for each
+local function get_normals(corners, count, points, out)
+	ffi.fill(out, ffi.sizeof(out))
+
+	for k = 0, count - 1, 4 do
+		local a, b, c, d = corners[k] * 3, corners[k + 1] * 3, corners[k + 2] * 3, corners[k + 3] * 3
+		local ux, uy, uz = points[c] - points[a], points[c + 1] - points[a + 1], points[c + 2] - points[a + 2]
+		local vx, vy, vz = points[d] - points[b], points[d + 1] - points[b + 1], points[d + 2] - points[b + 2]
+		local x, y, z = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+
+		for j = 0, 3 do
+			local at = corners[k + j] * 3
+			out[at], out[at + 1], out[at + 2] = out[at] + x, out[at + 1] + y, out[at + 2] + z
+		end
+	end
+
+	for k = 0, count - 1 do
+		local at = corners[k] * 3
+		local x, y, z = out[at], out[at + 1], out[at + 2]
+		local length = math.sqrt(x * x + y * y + z * z)
+
+		if length > 0 then
+			out[at], out[at + 1], out[at + 2] = x / length, y / length, z / length
+		end
+	end
+end
+
+-- what the sliders of the face add to the vertices of the body and of the mouth, in what the file is in
+local function add_shape(self, build)
+	ffi.fill(self.body_values, ffi.sizeof(self.body_values))
+	ffi.fill(self.mouth_values, ffi.sizeof(self.mouth_values))
+	body_face.AddShape(self.source.face, build, self.weights, self.body_values)
+	body_face.AddShape(self.source.face, build, self.weights, self.mouth_values, true)
+end
+
+local function get_offsets(self, build, out)
+	local header = self.source.face.header
+	local first, mouth, stride, scale = header.body_vertices, header.vertices, header.body_points, self.scale
+	add_shape(self, build)
+	local values = self.body_values
+
+	for i = 0, first - 1 do
+		out[i * 3] = values[stride * 2 + i] * scale
+		out[i * 3 + 1] = values[stride + i] * scale
+		out[i * 3 + 2] = -values[i] * scale
+	end
+
+	values = self.mouth_values
+
+	for i = 0, mouth - 1 do
+		local at = (first + i) * 3
+		out[at] = values[mouth * 2 + i] * scale
+		out[at + 1] = values[mouth + i] * scale
+		out[at + 2] = -values[i] * scale
+	end
+end
+
+-- the middle of a ball and how far its surface is
+local function get_ball(points, eye)
+	local low, high = {math.huge, math.huge, math.huge}, {-math.huge, -math.huge, -math.huge}
+
+	for i = eye.first, eye.last do
+		for axis = 1, 3 do
+			local value = points[i * 3 + axis - 1]
+			low[axis], high[axis] = math.min(low[axis], value), math.max(high[axis], value)
+		end
+	end
+
+	local x, y, z = (low[1] + high[1]) / 2, (low[2] + high[2]) / 2, (low[3] + high[3]) / 2
+	local reach = 0
+
+	for i = eye.first, eye.last do
+		local dx, dy, dz = points[i * 3] - x, points[i * 3 + 1] - y, points[i * 3 + 2] - z
+		reach = math.max(reach, math.sqrt(dx * dx + dy * dy + dz * dz))
+	end
+
+	return x, y, z, reach
+end
+
+-- how large the skull is, for the axes of the hair on it (skull.lua): from side to side, up and back
+local function get_skull(self, points)
+	local low = {math.huge, 0, math.huge}
+	local high = {-math.huge, -math.huge, -math.huge}
+	local _, eye_y = get_ball(points, self.eyes[1])
+	low[2] = eye_y
+
+	for _, i in ipairs(self.skull) do
+		local x, y, z = points[i * 3], points[i * 3 + 1], points[i * 3 + 2]
+		low[1], high[1] = math.min(low[1], z), math.max(high[1], z)
+		low[3], high[3] = math.min(low[3], -x), math.max(high[3], -x)
+		high[2] = math.max(high[2], y)
+	end
+
+	return low, high
+end
+
+-- build is that of the model
+local function start(input)
+	local body = import("lua/body/body.lua")
+
+	if body.GetVersion(input.generator) ~= input.version then return nil end
+
+	local source = bodies.GetSource()
+	local build = dressing.GetBuild(input.build)
+	local shape = makehuman.GetShape(source, build, true)
+	local header = source.face.header
+	local total = header.body_vertices + header.vertices
+	local self = {
+		key = input.key,
+		source = source,
+		weights = shape.placement.weights,
+		scale = shape.placement.scale,
+		eyes = shape.eyes,
+		lids_before = shape.lids_before,
+		total = total,
+		points = ffi.new("double[?]", total * 3),
+		moved = ffi.new("double[?]", total * 3),
+		normals = ffi.new("double[?]", total * 3),
+		moved_normals = ffi.new("double[?]", total * 3),
+		offsets = ffi.new("double[?]", total * 3),
+		other = ffi.new("double[?]", total * 3),
+		body_values = ffi.new("double[?]", header.body_points * 3),
+		mouth_values = ffi.new("double[?]", header.vertices * 3),
+		parts = {},
+		skull = {},
+	}
+
+	for i = 0, total - 1 do
+		local p = shape.positions[i]
+		self.points[i * 3], self.points[i * 3 + 1], self.points[i * 3 + 2] = p.x, p.y, p.z
+	end
+
+	get_offsets(self, build, self.offsets)
+	-- the faces with a vertex that some slider moves, the others never change
+	local is_moved, low = {}, math.huge
+
+	for _, face_shape in ipairs(source.face.face_shapes) do
+		for k = 0, face_shape.count - 1 do
+			local i = face_shape.points[k]
+
+			if i < total then
+				is_moved[i] = true
+
+				if i < header.body_vertices then
+					low = math.min(low, self.points[i * 3 + 1])
+				end
+			end
+		end
+	end
+
+	local corners = {}
+
+	local function add_faces(faces, first, last, offset)
+		for k = first, last - 1, 4 do
+			local a, b, c, d = faces[k] + offset, faces[k + 1] + offset, faces[k + 2] + offset, faces[k + 3] + offset
+
+			if is_moved[a] or is_moved[b] or is_moved[c] or is_moved[d] then
+				table.add(corners, {a, b, c, d})
+			end
+		end
+	end
+
+	add_faces(source.faces, 0, source.header.faces.body * 4, 0)
+	add_faces(source.face.faces, 0, ffi.sizeof(source.face.faces) / 2, header.body_vertices)
+	self.corner_count = #corners
+	self.corners = ffi.new("int32_t[?]", #corners + 1, corners)
+	get_normals(self.corners, self.corner_count, self.points, self.normals)
+	-- without what is only there to be measured
+	local first_ball = math.min(self.eyes[1].first, self.eyes[2].first)
+	local body_vertices = 0
+
+	for k = 0, source.header.faces.body * 4 - 1 do
+		body_vertices = math.max(body_vertices, source.faces[k] + 1)
+	end
+
+	assert(body_vertices <= first_ball, "the balls of the eyes are not after the body")
+	local grids = {
+		body = make_grid(self.points, 0, body_vertices, low - CELL),
+		mouth = make_grid(self.points, header.body_vertices, total, -math.huge),
+	}
+	local _, eye_y = get_ball(self.points, self.eyes[1])
+
+	for i = 0, body_vertices - 1 do
+		if self.points[i * 3 + 1] > eye_y + ABOVE_EARS then
+			table.insert(self.skull, i)
+		end
+	end
+
+	self.skull_low, self.skull_high = get_skull(self, self.points)
+	local size = 0
+
+	for index, part in ipairs(body.Build(input.generator, input.config)) do
+		local follows = FOLLOWS[part.mesh:GetName()]
+
+		if follows then
+			local packed = part.mesh.packed
+			local count = packed.vertex_count
+			local ids = ffi.new("int32_t[?]", count * NEAR)
+			local shares = ffi.new("float[?]", count * NEAR)
+			ffi.fill(ids, ffi.sizeof(ids), 0xff)
+
+			for i = 0, count - 1 do
+				local p = packed.vertices[i].position
+				local x, y, z = p[0] / body_shape.Scale, p[1] / body_shape.Scale, p[2] / body_shape.Scale
+
+				if follows == "eyes" then
+					-- a ball goes as a whole
+					ids[i * NEAR] = z * self.eyes[1].position.z > 0 and -2 or -3
+				else
+					find(self.points, grids[follows], x, y, z, ids, shares, i * NEAR)
+				end
+			end
+
+			self.parts[#self.parts + 1] = {
+				index = index,
+				count = count,
+				offset = size,
+				ids = ids,
+				shares = shares,
+				vertices = packed.vertices,
+				core = vertex_layout.Split(packed.vertices, count),
+			}
+			size = size + count * STRIDE
+		end
+	end
+
+	body.cache = {}
+	self.size = size
+	return self
+end
+
+local function move(self, build)
+	local points, moved, other, offsets = self.points, self.moved, self.other, self.offsets
+	get_offsets(self, build, other)
+
+	for i = 0, self.total * 3 - 1 do
+		moved[i] = points[i] + other[i] - offsets[i]
+	end
+
+	for i, p in pairs(self.lids_before) do
+		moved[i * 3] = p.x + other[i * 3] - offsets[i * 3]
+		moved[i * 3 + 1] = p.y + other[i * 3 + 1] - offsets[i * 3 + 1]
+		moved[i * 3 + 2] = p.z + other[i * 3 + 2] - offsets[i * 3 + 2]
+	end
+
+	local balls = {}
+
+	for index, eye in ipairs(self.eyes) do
+		local x, y, z, reach = get_ball(moved, eye)
+		local old = eye.position
+		balls[index] = {x - old.x, y - old.y, z - old.z, reach / eye.reach - 1, old}
+
+		-- as face.AddTo does
+		for _, i in ipairs(eye.lids.edge.points) do
+			local dx, dy, dz = moved[i * 3] - x, moved[i * 3 + 1] - y, moved[i * 3 + 2] - z
+			local length = math.sqrt(dx * dx + dy * dy + dz * dz)
+
+			if length < reach then
+				local by = reach / length
+				moved[i * 3], moved[i * 3 + 1], moved[i * 3 + 2] = x + dx * by, y + dy * by, z + dz * by
+			end
+		end
+	end
+
+	get_normals(self.corners, self.corner_count, moved, self.moved_normals)
+	local out = ffi.new("uint8_t[?]", self.size)
+	local before, after, scale = self.normals, self.moved_normals, body_shape.Scale
+	local encode = vertex_layout.EncodeNormal
+
+	for _, part in ipairs(self.parts) do
+		ffi.copy(out + part.offset, part.core, part.count * STRIDE)
+		local floats = ffi.cast("float *", out + part.offset)
+		local words = ffi.cast("uint32_t *", out + part.offset)
+
+		for i = 0, part.count - 1 do
+			local x, y, z, nx, ny, nz = 0, 0, 0, 0, 0, 0
+			local id = part.ids[i * NEAR]
+
+			if id < -1 then
+				local by = balls[-1 - id]
+				local p, larger, middle = part.vertices[i].position, by[4], by[5]
+				x = by[1] + (p[0] / scale - middle.x) * larger
+				y = by[2] + (p[1] / scale - middle.y) * larger
+				z = by[3] + (p[2] / scale - middle.z) * larger
+			elseif id >= 0 then
+				for k = i * NEAR, i * NEAR + NEAR - 1 do
+					id = part.ids[k]
+
+					if id < 0 then break end
+
+					local share = part.shares[k]
+					id = id * 3
+					x = x + (moved[id] - points[id]) * share
+					y = y + (moved[id + 1] - points[id + 1]) * share
+					z = z + (moved[id + 2] - points[id + 2]) * share
+					nx = nx + (after[id] - before[id]) * share
+					ny = ny + (after[id + 1] - before[id + 1]) * share
+					nz = nz + (after[id + 2] - before[id + 2]) * share
+				end
+			end
+
+			if x ~= 0 or y ~= 0 or z ~= 0 or nx ~= 0 or ny ~= 0 or nz ~= 0 then
+				local at, vertex = i * WORDS, part.vertices[i]
+				floats[at + POSITION] = vertex.position[0] + x * scale
+				floats[at + POSITION + 1] = vertex.position[1] + y * scale
+				floats[at + POSITION + 2] = vertex.position[2] + z * scale
+				nx, ny, nz = vertex.normal[0] + nx, vertex.normal[1] + ny, vertex.normal[2] + nz
+				local length = math.sqrt(nx * nx + ny * ny + nz * nz)
+
+				if length > 0 then
+					words[at + NORMAL] = encode(nx / length, ny / length, nz / length)
+				end
+			end
+		end
+	end
+
+	return out
+end
+
+-- the hair as it is on the model, made larger along its axes and moved so that it is on the skull as it was
+local function fit_hair(self, body)
+	local low, high = get_skull(self, self.moved)
+	local origin = heads.GetBone(body_skeleton.GetModelBones(body)).position
+	origin = {origin[3], origin[2], -origin[1]}
+	local size, by = {}, {}
+
+	for axis = 1, 3 do
+		size[axis] = (high[axis] - low[axis]) / (self.skull_high[axis] - self.skull_low[axis])
+		by[axis] = (
+				low[axis] - self.skull_low[axis] * size[axis]
+			) * body_shape.Scale + (
+				size[axis] - 1
+			) * origin[axis]
+	end
+
+	return size, by
+end
+
+-- input: key, generator, config, version and build are of the model that is there, and to is the build it is to look like
+function live_face_job.Run(input)
+	if not state or state.key ~= input.key then
+		state = nil
+		state = start(input)
+	end
+
+	if not state then return {is_old = true} end
+
+	local out = move(state, dressing.GetBuild(input.to))
+	local parts = {}
+
+	for i, part in ipairs(state.parts) do
+		parts[i] = {index = part.index, count = part.count, offset = part.offset}
+	end
+
+	local size, by = fit_hair(state, input.build.body)
+	return {parts = parts, hair_size = size, hair_offset = by}, out
+end
+
+return live_face_job

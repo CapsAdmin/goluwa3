@@ -134,8 +134,22 @@ planar_card.OnBaked(function(model_path, config, polygon, material, files)
 	end
 end)
 
-function library.New(namespace)
+-- stands in for a material on a thread that only makes models, where there are no textures: what write_model and the generators ask for
+local PlainMaterial = {}
+PlainMaterial.__index = PlainMaterial
+
+function PlainMaterial:GetName()
+	return self.name
+end
+
+function PlainMaterial:GetStrand()
+	return self.strand
+end
+
+-- module is what the library is imported as, for those whose models can be made on another thread (background.lua)
+function library.New(namespace, module)
 	local self = {
+		module = module,
 		namespace = namespace,
 		generators = {},
 		materials = {},
@@ -161,7 +175,7 @@ function library.New(namespace)
 			generator.sources[i] = path
 		end
 
-		generator.sources[#generator.sources + 1] = import.SourceToPath(debug.getinfo(generator.build, "S").source)
+		generator.sources[#generator.sources + 1] = source_version.GetPath(generator.build)
 
 		-- files that the build reads its data from
 		for _, path in ipairs(generator.data or {}) do
@@ -663,6 +677,25 @@ function library.New(namespace)
 
 	-- name can be {kind = kind, data = data} for one of MakeMaterial
 	function self.GetMaterial(name, age)
+		if _G._WORKER_THREAD then
+			local is_recipe = type(name) == "table"
+			local base = is_recipe and name.data.base or name
+			local definition = self.materials[base]
+			assert(
+				definition or is_recipe,
+				("unknown %s material %s"):format(namespace, tostring(base))
+			)
+			local aged = not is_recipe and age and age > 0 and self.GetAgedMaterialName(name, age) or name
+			return setmetatable(
+				{
+					name = namespace .. "/" .. (is_recipe and name.kind or aged),
+					strand = definition and definition.material and definition.material.Strand or 0,
+					procedural_recipe = is_recipe and {kind = name.kind, data = name.data} or nil,
+				},
+				PlainMaterial
+			)
+		end
+
 		if type(name) == "table" then return self.MakeMaterial(name.kind, name.data) end
 
 		assert(self.materials[name], ("unknown %s material %s"):format(namespace, tostring(name)))

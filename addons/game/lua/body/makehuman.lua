@@ -1302,8 +1302,9 @@ end
 
 -- source is what Read returned. build has body ("male" or "female"), muscle and weight, both from 0 to 1, and what a region has more or less of them,
 -- such as arms_muscle, and makehuman.Sliders, all from -1 to 1. Returns the vertices as they are bound: positions and normals (Vec3, from 0) and skins (lists of {bone, weight}). They
--- are the same places on the body whatever the build is. With a face it has eyes and flexes too, see face.AddTo
-function makehuman.GetShape(source, build)
+-- are the same places on the body whatever the build is. With a face it has eyes and flexes too, see face.AddTo.
+-- is_still leaves out the flexes, which take the longest
+function makehuman.GetShape(source, build, is_still)
 	local positions, joints, placement = get_points(source, build)
 	local skins, head = fit(source, positions, joints, shape.Get(build.body), build.arms_hands or 0)
 	local width, lift = max(min(build.torso_width or 0, 1), -1), get_lift(build)
@@ -1326,7 +1327,8 @@ function makehuman.GetShape(source, build)
 
 	if source.face then
 		placement.head = head
-		body_face.AddTo(made, source.face, source, placement, body_skeleton.GetIndices().Head1)
+		made.placement = placement
+		body_face.AddTo(made, source.face, source, placement, body_skeleton.GetIndices().Head1, is_still)
 	end
 
 	return made
