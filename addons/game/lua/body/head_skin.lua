@@ -189,6 +189,125 @@ add_outline(
 	},
 	1
 )
+
+do
+	-- the edge of the lips and where they meet, off the middle and down as above. The upper one has two peaks with a dip between them and is
+	-- nearly straight from there to the corner
+	local UPPER = {
+		{0, 521.6},
+		{4, 520.4},
+		{8, 518.6},
+		{12, 519.4},
+		{16, 522.4},
+		{20, 526.2},
+		{25, 531},
+		{30, 536.2},
+		{35, 542},
+		{39, 547},
+		{42.5, 550.5},
+	}
+	local LOWER = {
+		{0, 583},
+		{6, 583},
+		{12, 581.6},
+		{18, 578},
+		{24, 572.4},
+		{30, 565.6},
+		{35, 559.6},
+		{39, 555},
+		{42.5, 551},
+	}
+
+	-- a round line through points, which goes on the same way on the other side of the face
+	local function get_line(points)
+		local out = {}
+
+		for i = 1, #points - 1 do
+			local a, b = points[i], points[i + 1]
+			local before = points[i - 1] or {-points[2][1], points[2][2]}
+			local after = points[i + 2] or b
+
+			for step = 0, 3 do
+				local t = step / 4
+				local point = {}
+
+				for k = 1, 2 do
+					point[k] = b[k] * t + a[k] * (
+							1 - t
+						) + t * (
+							1 - t
+						) * (
+							(
+								1 - t
+							) * (
+								(
+									b[k] - before[k]
+								) / 2 - (
+									b[k] - a[k]
+								)
+							) - t * (
+								(
+									after[k] - a[k]
+								) / 2 - (
+									b[k] - a[k]
+								)
+							)
+						)
+				end
+
+				table.insert(out, point)
+			end
+		end
+
+		return out
+	end
+
+	local upper, lower, outline = get_line(UPPER), get_line(LOWER), {}
+
+	-- a part of the other side, so that the middle is not an edge
+	for i = 13, 2, -1 do
+		table.insert(outline, {-upper[i][1], upper[i][2]})
+	end
+
+	for _, point in ipairs(upper) do
+		table.insert(outline, point)
+	end
+
+	table.insert(outline, UPPER[#UPPER])
+
+	for i = #lower, 1, -1 do
+		table.insert(outline, lower[i])
+	end
+
+	for i = 2, 13 do
+		table.insert(outline, {-lower[i][1], lower[i][2]})
+	end
+
+	add_outline("LIPS", outline, 1)
+	-- what is between these is behind the edge of the other lip while the mouth is closed
+	add_outline(
+		"SEAM",
+		{
+			{0, 532.4},
+			{12, 533},
+			{18, 535.5},
+			{24, 539.5},
+			{31, 545},
+			{37, 549.4},
+			{39.5, 551},
+			{37, 553.5},
+			{31, 559.5},
+			{24, 563.8},
+			{18, 565.4},
+			{12, 566},
+			{0, 567},
+			{-12, 566},
+			{-12, 533},
+		},
+		1
+	)
+end
+
 add_outline("MOUSTACHE_AREA", beard.Outlines.moustache, SIZE)
 add_outline("BELOW_LIP_AREA", beard.Outlines.below_lip, SIZE)
 add_outline("WHOLE_AREA", beard.Outlines.whole, SIZE)
@@ -249,6 +368,8 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 	}
 
 	#define BROW_POINTS 8
+	// the skin around the mouth on the photos, 1 is the color of the body
+	#define PLAIN float3(1.05)
 
 	float get_noise(int2 position) {
 		uint n = uint(position.x) * 1597334673u ^ uint(position.y) * 3812015801u;
@@ -271,6 +392,8 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 	}
 
 	GET_DEPTH(get_lid_depth, LIDS)
+	GET_DEPTH(get_lips_line, LIPS)
+	GET_DEPTH(get_seam_line, SEAM)
 	GET_DEPTH(get_moustache_depth, MOUSTACHE_AREA)
 	GET_DEPTH(get_below_lip_depth, BELOW_LIP_AREA)
 	GET_DEPTH(get_whole_depth, WHOLE_AREA)
@@ -310,11 +433,12 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 		return saturate(amount * lerp(0.7, 1.3, noise) / 1.3);
 	}
 
-	// the lips of the photos end a millimeter or two before those of the mesh, whose edge catches the light, so they are made larger
-	// from the middle of the mouth. Its corners stay where they are
-	float2 get_lips_place(float2 at) {
-		float2 off = at - float2(551.0, 685.5);
-		return float2(551.0, 685.5) + off / float2(1.1, lerp(1.1, 0.98, smoothstep(18.0, 40.0, abs(off.y))));
+	// how far in from the edge of the lips a place is, in pixels, and how far in between them. Neither is the same on both sides
+	float2 get_lips_depth(float2 at) {
+		float2 p = float2(abs(at.y - 685.5), at.x);
+		if (p.x > 60.0 || p.y < 500.0 || p.y > 605.0) return float2(-20.0);
+		p += float2(get_waves(at / 15.0, 35u), get_waves(at / 13.0, 36u)) * 0.7 * smoothstep(0.0, 6.0, p.x);
+		return float2(get_lips_line(p), get_seam_line(p));
 	}
 
 	// creases go up and down the lips, further apart at their edge
@@ -329,16 +453,19 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 	// an expression folds are not in it (skin_detail.lua)
 	float get_relief(float2 at) {
 		float2 place = float2(abs(at.y - 685.5), at.x);
-		float lips = smoothstep(0.15, 0.95, fetch_between(2, get_lips_place(at)).r);
+		float2 depth = get_lips_depth(at);
+		float lips = smoothstep(-2.5, 2.5, depth.x);
+		// their edge is a clean line, creases start further in
+		float inner = smoothstep(1.0, 6.0, depth.x);
 		// skin is finely crossed by lines
 		float height = (get_waves(at / 1.5, 21u) * 0.6 + get_waves(at / 3.3, 22u)) * 0.016 * (1.0 - lips);
 		// the lips stand up at their edge, and are full between their creases
 		height += (lips * (1.0 - lips) * 0.2 + lips * 0.05) * (1.0 - smoothstep(24.0, 38.0, place.x));
-		height -= lips * get_crease(at) * 0.13;
+		height -= inner * get_crease(at) * 0.11;
 		// they are fuller than on the mesh: the lower one to both sides of its middle, the upper one in the middle
 		height += lips * (get_spot(place, float2(13.0, 570.0), float2(12.0, 7.0)) * 0.6 + get_spot(place, float2(0.0, 531.0), float2(8.0, 6.0)) * 0.5);
 		height += lips * get_spot(place, float2(21.0, 529.0), float2(12.0, 6.0)) * 0.3;
-		height -= lips * abs(get_waves(float2(at.x / 11.0, (at.y - 685.5) / 3.4), 23u)) * 0.12;
+		height -= inner * abs(get_waves(float2(at.x / 11.0, (at.y - 685.5) / 3.4), 23u)) * 0.12;
 		// where the wings of the nose meet the cheek
 		float2 wing = (place - float2(20.0, 478.0)) / float2(17.5, 17.0);
 		float off = (length(wing) - 1.0) * 17.0 / 2.6;
@@ -376,28 +503,14 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 		// off the middle of the face and down it
 		float2 place = float2(abs(at.y - 685.5), at.x);
 		float noise = get_noise(position);
-		// the edge of the lips is one to two millimeters wide and uneven, as the creases of both go into each other. How far in from it a place
-		// is, is from what is around it: 0.5 is the edge
-		float lips = 0.0;
-		float rim = 0.0;
-		float2 lips_place = get_lips_place(at);
-
-		for (int y = -2; y <= 2; y++) {
-			for (int x = -2; x <= 2; x++) {
-				lips += fetch_between(2, lips_place + float2(x, y) * 1.7).r / 25.0;
-			}
-		}
-
-		if (place.x < 70.0 && place.y > 490.0 && place.y < 610.0) {
-			for (int y = -5; y <= 5; y++) {
-				for (int x = -5; x <= 5; x++) rim += fetch_between(2, lips_place + float2(x, y) * 1.7).r / 121.0;
-			}
-		}
-
-		lips += (get_waves(float2(at.x / 3.5, at.y / 1.1), 1u) * 0.16 + get_waves(at / 1.6, 32u) * 0.08 + get_waves(at / 5.0, 2u) * 0.16) * lips * (1.0 - lips) * 4.0;
-		lips = smoothstep(0.2, 1.0, lips);
+		// the lips turn into skin within one to two millimeters, a little wider below the lower one and at the corners
+		float2 depth = get_lips_depth(at);
+		float lower = smoothstep(546.0, 556.0, place.y);
+		float soft = 2.1 + 0.8 * lower * smoothstep(8.0, 30.0, place.x) + 0.6 * smoothstep(28.0, 40.0, place.x);
+		float lips = smoothstep(-soft, soft, depth.x + get_waves(at / 2.2, 32u) * 0.2 + get_waves(at / 5.0, 2u) * 0.35);
+		float inner = smoothstep(1.0, 7.0, depth.x);
 		// 0 at the edge and 1 where they meet
-		float within = smoothstep(0.5, 0.95, rim) * (1.0 - smoothstep(28.0, 42.0, place.x) * 0.5);
+		float within = smoothstep(-9.0, 0.0, depth.y) * lips;
 		// the edge of the lids. The inner corner of the eye is skin (CORNER)
 		float inside = place.x < 130.0 && place.y > 340.0 && place.y < 440.0 ? get_lid_depth(place) : -100.0;
 		float edge = smoothstep(-0.5, 3.0, inside) * 0.9 * smoothstep(50.0, 57.0, place.x);
@@ -426,16 +539,23 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 
 		wide /= max(dot(wide, float3(0.3, 0.6, 0.1)), 1e-3);
 		color *= pow(max(wide, float3(1e-3)), float3(-0.8 * (1.0 - smoothstep(0.99, 1.06, wide.r))));
-		// next to them the photos are pale, most of all at the corners of the mouth, which looks like an outline. That skin is thin and a
-		// little red
-		float next = smoothstep(0.02, 0.45, rim) * (1.0 - lips);
+		// the lips of the photos are ragged and grey with something pale around them, so there is plain skin instead
+		float2 mouth = float2(place.x / 54.0, (place.y - 551.0) / 37.0);
+		color = lerp(color, PLAIN * (1.0 + 0.02 * get_waves(at / 6.0, 37u)), 1.0 - smoothstep(0.9, 1.3, length(mouth)));
+		// the skin next to them is thin and a little red, but for a pale line along the upper one
+		float next = smoothstep(-7.0, 0.0, depth.x) * (1.0 - lips);
+		color *= 1.0 + 0.05 * exp(-(depth.x + 3.0) * (depth.x + 3.0) / 3.0) * (1.0 - lower) * (1.0 - smoothstep(14.0, 26.0, place.x));
 		float corner = get_spot(place, float2(44.0, 549.0), float2(10.0, 9.0)) * (1.0 - lips);
-		color *= pow(BLOOD_COLOR, float3(next * 0.7 + corner * 0.8)) * (1.0 - 0.05 * next - 0.12 * corner);
-		// they are darkest where they meet and wet, and the lower one is lightest where it is full
-		color *= lerp(float3(1.0), float3(0.84, 0.7, 0.72), within * within * lips);
+		color *= pow(BLOOD_COLOR, float3(next * 0.5 + corner * 0.8)) * (1.0 - 0.03 * next - 0.1 * corner);
+		// the upper one is darker and the lower one more pink. Both are redder where they meet and wet, and the lower one is
+		// lightest where it is full. How dark it is between them is only in how open the skin is
+		color *= lerp(float3(1.0), lerp(float3(0.92, 0.79, 0.82), float3(1.05, 0.96, 1.07), lower), lips);
+		// not as red everywhere
+		color *= 1.0 - float3(0.04, 0.11, 0.09) * lips * (get_waves(at / 5.5, 38u) * 0.6 + get_waves(at / 2.1, 39u) * 0.4);
+		color *= lerp(float3(1.0), float3(1.0, 0.9, 0.92), within * within);
 		color *= 1.0 + float3(0.16, 0.14, 0.14) * lips * get_spot(place, float2(10.0, 574.0), float2(18.0, 6.0));
-		float crease = get_crease(at) * lips;
-		color *= 1.0 - float3(0.16, 0.23, 0.21) * crease;
+		float crease = get_crease(at) * inner;
+		color *= 1.0 - float3(0.11, 0.16, 0.15) * crease;
 		// blood and what tans lie unevenly, in patches of one to a few millimeters
 		float skin = 1.0 - lips;
 		float blood = get_waves(at / 1.7, 6u) * 0.4 + get_waves(at / 3.7, 7u) * 0.5 + get_waves(at / 9.0, 8u) * 0.4;
@@ -461,7 +581,7 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 		float roots = smoothstep(-5.0, -0.5, inside) * smoothstep(46.0, 58.0, place.x);
 		color *= lerp(float3(1.0), float3(0.3, 0.22, 0.2), roots * lerp(0.18, 0.55, 1.0 - smoothstep(400.0, 412.0, place.y)));
 		// how open the skin is. What brows do to it comes later, as they are not at the same place on all faces
-		float open = 1.0 - 0.3 * crease;
+		float open = (1.0 - 0.3 * crease) * (1.0 - 0.45 * smoothstep(-2.5, 1.5, depth.y));
 		open *= (1.0 - 0.97 * in_nose) * (1.0 - 0.3 * exp(-nostril * nostril * 0.35));
 		return float4(from_linear(saturate(color * 0.5)), open);
 		#elif LAYER == 1
@@ -469,8 +589,8 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 		float2 from = at - float2(465.0, MIDDLE);
 		// the sun gets to the nose and the cheeks
 		float sunny = lerp(0.25, 1.0, exp(-dot(from * float2(1.0 / 75.0, 1.0 / 150.0), from * float2(1.0 / 75.0, 1.0 / 150.0))));
-		float inner = lips * lerp(0.5, 1.0, within) * lerp(1.0, 0.6, smoothstep(28.0, 42.0, place.x));
-		return float4(saturate(marks.g * 1.5) * sunny, saturate(marks.b * 1.5), inner, edge);
+		float red = lips * lerp(0.76 - 0.14 * lower, 1.0, within) * lerp(1.0, 0.7, smoothstep(28.0, 42.0, place.x));
+		return float4(saturate(marks.g * 1.5) * sunny, saturate(marks.b * 1.5), red, edge);
 		#elif LAYER == 2
 		// blood is close to the surface at the nose, the cheeks and the ears
 		float flush = get_spot(place, float2(0.0, 484.0), float2(26.0, 24.0));
