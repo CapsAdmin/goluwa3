@@ -137,6 +137,7 @@ eyebrows.Styles = {
 local CELLS, ROWS = 8, 5
 -- what the sliders of the brows do at 1, in millimeters: how far to the nose the inner end goes and how far out the outer one, and how far up
 -- the whole, the middle of it and the outer end. head_skin.lua does the same to what is on the skin
+-- edge is the share of its width that is trimmed from below and from above.
 -- shorter is how far in the outer end goes at -1, and flatter how far down the middle does. By how much of itself it is thicker at 1 and thinner at -1, and thinner at one end than in the middle
 eyebrows.Reach = {
 	inner = 8,
@@ -149,11 +150,28 @@ eyebrows.Reach = {
 	thicker = 0.8,
 	thinner = 0.6,
 	taper = 1.1,
+	edge = 0.42,
+	-- about how wide a brow is
+	width = 6,
 }
+-- what trimming does at 1. How strictly it is done: how much of what is beside the outline of the brow is gone, how much of how they lie
+-- across and of how uneven they are the hairs lose, and by how many millimeters they still end differently. And the outline: how much more a
+-- corner stands up in the arch, how far the start slants, and how much narrower the end is
+local TRIM_BESIDE, TRIM_LIE, TRIM_WILD, TRIM_UNEVEN = 0.93, 0.6, 0.7, 0.5
+-- the hairs that are painted below the others go as soon as there is this much of it, so far into the skin in meters, and there are more others
+local TRIM_START, TRIM_SINK, TRIM_MORE = 0.12, 0.0015, 0.5
+local TRIM_CORNER, TRIM_SLANT, TRIM_POINT = 1, 6, 0.85
+-- the least there is left of a hair, and how closely it is looked where one leaves the outline, in millimeters
+local TRIM_LEAST, TRIM_STEP = 1.2, 0.4
 -- the most hairs there are, as a share of those of a style. What is not needed is in the head, so that the mesh of a style always has the
 -- same vertices, which can be moved while the sliders are (live_face_job.lua)
 local MOST = 2.2
 local HIDDEN = 0.02
+-- how far hairs curl down at 1, about, in degrees. Up below 0
+local CURL = 65
+-- the fine hairs below a brow and next to its end: the most there are, which share of them is below it, how far on from its end they go and how
+-- wide the card of one is, in millimeters
+local FINE, FINE_BELOW, FINE_FAR, FINE_WIDTH = 88, 0.72, 3, 1.2
 local GOLDEN = 0.6180339887
 -- how large bunches of hairs are, in millimeters
 local BUNCH = 2
@@ -406,6 +424,14 @@ function eyebrows.GetForm(build)
 		"arch",
 		"tail",
 		"density",
+		"fine",
+		"curl",
+		"trim",
+		"trim_lower",
+		"trim_upper",
+		"trim_arch",
+		"trim_start",
+		"trim_tail",
 	} do
 		form[name] = face_shapes.Get(build, "brows_" .. name)
 	end
@@ -441,7 +467,82 @@ local function get_shift(form, t)
 		)
 end
 
--- how a form bends the brow of a style: a function that returns where a place on it goes, and how much steeper it is there in degrees
+local function smoothstep(from, to, x)
+	local t = min(max((x - from) / (to - from), 0), 1)
+	return t * t * (3 - 2 * t)
+end
+
+-- from 0 to 1: whether it is trimmed at all
+local function get_trimmed(form)
+	return min(form.trim / TRIM_START, 1)
+end
+
+-- the outline a brow is trimmed to: a function that returns its lower and its upper edge, from 0 at its inner to 1 at its outer end
+local function get_edges(shape, form)
+	local first, last = shape[1][1], shape[#shape][1]
+
+	local function get(t)
+		local low, high = sample(shape, mix(first, last, t))
+		local middle, scale, shift = (low + high) / 2, get_scale(form, t), get_shift(form, t)
+		return middle + (low - middle) * scale + shift,
+		middle + (high - middle) * scale + shift
+	end
+
+	-- the arch goes from here over the highest place of the brow to its end
+	local from, peak = 0.12, 0
+	local top = 0
+
+	for _, point in ipairs(shape) do
+		if point[3] > top then
+			top, peak = point[3], (point[1] - first) / (last - first)
+		end
+	end
+
+	local starts, peaks, ends, half = {get(from)}, {get(peak)}, {get(1)}, {get(0.5)}
+	local arch = form.trim_arch
+
+	local function bend(edge, y, t)
+		-- straight edges go on to the start, a round one begins next to it
+		if arch == 0 or arch < 0 and t <= from then return y end
+
+		local a, b, c = starts[edge], peaks[edge], ends[edge]
+
+		if arch > 0 then
+			local up = t < peak and (t - from) / (peak - from) or (1 - t) / (1 - peak)
+			return mix(y, mix(t < peak and a or c, b, up) + max(up, 0) * TRIM_CORNER, arch)
+		end
+
+		-- one round curve through the same three places
+		local s, at = (t - from) / (1 - from), (peak - from) / (1 - from)
+		return mix(y, mix(a, c, s) + s * (1 - s) * (b - mix(a, c, at)) / (at * (1 - at)), -arch)
+	end
+
+	return function(t)
+		t = min(max(t, 0), 1)
+		local low, high = get(t)
+		low, high = bend(1, low, t), bend(2, high, t)
+		local width = high - low
+		low, high = low + form.trim_lower * eyebrows.Reach.edge * width,
+		high - form.trim_upper * eyebrows.Reach.edge * width
+		local middle = (low + high) / 2
+		width = high - low
+
+		if form.trim_tail > 0 then
+			width = width * (1 - form.trim_tail * TRIM_POINT * max((t - 0.3) / 0.7, 0) ^ 1.6)
+		elseif form.trim_tail < 0 then
+			width = mix(
+				width,
+				max(width, (half[2] - half[1]) * 0.8),
+				-form.trim_tail * smoothstep(0.55, 0.9, t)
+			)
+		end
+
+		return middle - width / 2, middle + width / 2
+	end
+end
+
+-- how a form bends the brow of a style: a function that returns where a place on it goes, how much steeper it is there in degrees and, for a trimmed
+-- one, how steep
 local function get_bend(shape, form)
 	if not form then return function(x, y)
 		return x, y, 0
@@ -455,6 +556,74 @@ local function get_bend(shape, form)
 			eyebrows.Reach.shorter
 		)
 	local length = last - first + outer - inner
+
+	if
+		form.trim ~= 0 or
+		form.trim_lower ~= 0 or
+		form.trim_upper ~= 0 or
+		form.trim_arch ~= 0 or
+		form.trim_start ~= 0 or
+		form.trim_tail ~= 0
+	then
+		local get = get_edges(shape, form)
+		local beside = 1 - TRIM_BESIDE * form.trim
+
+		-- how far in the brow starts at this share of its height
+		local function get_start(across, t)
+			return form.trim_start * TRIM_SLANT * (
+					min(max(across, 0), 1) - 0.5
+				) * (
+					1 - smoothstep(0, 0.3, t)
+				)
+		end
+
+		local function is_inside(x, y)
+			local t = (x - first - inner) / length
+			local low, high = get(t)
+			return y >= low and
+				y <= high and
+				t <= 1 and
+				t * length >= get_start((y - low) / (high - low), 0)
+		end
+
+		return function(x, y)
+			local t = min(max((x - first) / (last - first), 0), 1)
+			local low, high = sample(shape, x)
+			local to_low, to_high = get(t)
+			local across = (y - low) / (high - low)
+			local slope, before = 0, 0
+
+			do
+				local a, b = max(t - 0.02, 0), min(t + 0.02, 1)
+				local low_a, high_a = get(a)
+				local low_b, high_b = get(b)
+				slope = (low_b + high_b - low_a - high_a) / (2 * (b - a) * length)
+				low_a, high_a = sample(shape, mix(first, last, a))
+				low_b, high_b = sample(shape, mix(first, last, b))
+				before = (low_b + high_b - low_a - high_a) / (2 * (b - a) * (last - first))
+			end
+
+			-- what is beside the outline goes to its edge
+			local scale = get_scale(form, t)
+			local to = to_low + (to_high - to_low) * min(max(across, 0), 1)
+
+			if across < 0 then
+				to = to + (y - low) * scale * beside
+			elseif across > 1 then
+				to = to + (y - high) * scale * beside
+			end
+
+			return first + inner + length * t + (
+					x - mix(first, last, t)
+				) * beside + get_start(across, t),
+			to,
+			math.deg(math.atan(slope) - math.atan(before)),
+			math.deg(math.atan(slope))
+		end,
+		length / (last - first),
+		is_inside
+	end
+
 	return function(x, y)
 		local t = min(max((x - first) / (last - first), 0), 1)
 		local low, high = sample(shape, x)
@@ -722,6 +891,9 @@ local function make_paint(found, style, reference, form, is_plan)
 			-- the skin is finer than this sheet, and must not come through
 			local height = 0.3 / 1000
 
+			-- they do not lie along a trimmed one and end where it does, so they all go into the skin
+			if form then height = height - TRIM_SINK * get_trimmed(form) end
+
 			if not position then
 				position, normal, by = unpack(hidden)
 				height = -HIDDEN - at / 1000000
@@ -796,12 +968,15 @@ local function make_hairs(found, style, reference, form, is_plan)
 	end
 
 	-- the hairs of a tuft whose first vertex this is, as its texture has them
-	local function add_hairs(vertex, width, is_single)
-		local count = is_single and 2 or 3
+	local function add_hairs(vertex, width, count)
 		local tip = 0.5 + (vary() - 0.5) * 0.4
 
 		for i = 0, count - 1 do
 			local reach = 0.45 + 0.53 * vary()
+
+			-- the tip of one that stands alone is where it was put
+			if count == 1 then reach = 0.98 end
+
 			local root = 0.12 + 0.76 * (i + vary()) / count
 			local last = min(max(mix(root, tip, 0.25 + 0.55 * vary()) + (vary() - 0.5) * 0.3, 0.06), 0.94)
 			local bow = (vary() - 0.5) * 0.12
@@ -827,11 +1002,182 @@ local function make_hairs(found, style, reference, form, is_plan)
 		end
 	end
 
+	-- how much a hair of this number curls with the slider, not all as much
+	local function get_curl(i)
+		return form and rad(form.curl * CURL * (0.35 + (i * GOLDEN * 5) % 1)) or 0
+	end
+
+	-- how far a hair has turned on its way to its tip, and back at its root, so that all of it still goes the same way
+	local function get_turn(bend, curl, v)
+		return bend * v + curl * (v * v - 1 / 3)
+	end
+
+	-- a tuft with that many hairs which grows at x, y, seen from the front
+	local function add_card(
+		surface,
+		hidden,
+		is_there,
+		x,
+		y,
+		angle,
+		bend,
+		curl,
+		length,
+		width,
+		lift,
+		roll,
+		cell,
+		count
+	)
+		local places = is_there and {}
+		local px, py = x, y
+
+		for j = 0, places and ROWS or -1 do
+			local v = j / ROWS
+			-- it bends down toward the outer end as it goes
+			local a = angle - get_turn(bend, curl, v)
+			local dx, dy = cos(a), sin(a)
+
+			if j > 0 then px, py = px + dx * length / ROWS, py + dy * length / ROWS end
+
+			for k = 0, 1 do
+				local s = k - 0.5
+				local position, normal, by = project(surface, px - dy * s * width, py + dx * s * width)
+
+				if not position then
+					places = nil
+
+					break
+				end
+
+				local height = 0.12 + lift * sin(v * 2.1) + roll * s * width * v
+				places[#places + 1] = {by, max(height, 0.08) / 1000, position, normal}
+			end
+
+			if not places then break end
+		end
+
+		if not places and style.loose then
+			places = {}
+
+			for j = 0, ROWS * 2 + 1 do
+				places[j + 1] = {hidden[3], -HIDDEN - j / 100000, hidden[1], hidden[2]}
+			end
+		end
+
+		if places then
+			local vertices, n = {}, nil
+
+			for j, place in ipairs(places) do
+				vertices[j], n = out:Vertex(
+					place[1],
+					place[2],
+					place[3],
+					place[4],
+					(cell + 0.03 + 0.94 * ((j - 1) % 2)) / CELLS,
+					0.01 + 0.98 * floor((j - 1) / 2) / ROWS
+				)
+			end
+
+			if hairs then add_hairs(vertices[1], width, count) end
+
+			for j = 0, ROWS - 1 do
+				local a, b, c, d = vertices[j * 2 + 1], vertices[j * 2 + 2], vertices[j * 2 + 3], vertices[j * 2 + 4]
+				mesh:OrientedTriangle(a, b, d, n[1], n[2], n[3])
+				mesh:OrientedTriangle(a, d, c, n[1], n[2], n[3])
+			end
+		end
+	end
+
+	-- below the outer half of a brow, and on from its end, there are some that are short, fine and far apart. They come from below, and their
+	-- tips are along its lower edge
+	local function add_fine_hairs(k, surface, hidden, shape, bend_brow)
+		local first, last = shape[1][1], shape[#shape][1]
+		local fine = form and form.fine or 0
+		-- none at -1
+		local share = fine > 0 and mix(0.55, 1, fine) or 0.55 * (1 + fine)
+		local fine_seed, kept = 100 + k, hair_seed
+		hair_seed = 200 + k
+
+		local function pick(low, high)
+			fine_seed = (fine_seed * 16807) % 2147483647
+			return low + (high - low) * fine_seed / 2147483647
+		end
+
+		-- the first few of these are alike
+		for _ = 1, 5 do
+			pick(0, 1)
+		end
+
+		-- the middle of the brow, or its lower edge, and how steep it is there
+		local function get_place(x, across)
+			local low, high = sample(shape, x)
+			local at_x, at_y = bend_brow(x, mix(low, high, across))
+			low, high = sample(shape, x - 2)
+			local before_x, before_y = bend_brow(x - 2, mix(low, high, across))
+			return at_x,
+			at_y,
+			math.deg(math.atan2(at_y - before_y, max(at_x - before_x, 0.1)))
+		end
+
+		for i = 1, FINE do
+			local at = (i - 0.5 + pick(-0.5, 0.5)) / FINE
+			local x, y, steep
+			local length, start
+
+			if at < FINE_BELOW then
+				local t = at / FINE_BELOW
+				x, y, steep = get_place(mix(first, last, mix(0.4, 1, t ^ 0.8)), 0.45)
+				-- not all of them reach the brow
+				y = y - pick(0, 1) ^ 2 * 0.9 * sin(math.pi * mix(0.15, 0.95, t))
+				length = pick(2.4, 4.4)
+				start = mix(78, 82, t)
+			else
+				local t = (at - FINE_BELOW) / (1 - FINE_BELOW)
+				x, y, steep = get_place(last, 0.6)
+				local way = rad(max(steep, -42) - 10 * t)
+				local far = (t * 1.05 - 0.05) * FINE_FAR
+				x, y = x + cos(way) * far, y + sin(way) * far - pick(0, 1) ^ 2 * 0.4
+				length = pick(1.4, 2.6)
+				start = mix(76, 42, t)
+			end
+
+			local curl = get_curl(i)
+			local angle, bend = rad(start + max(steep, -42) * 0.5 + pick(-8, 8)), rad(pick(28, 52))
+
+			-- from the tip to where it grows
+			for j = 1, ROWS do
+				local a = angle - get_turn(bend, curl, j / ROWS)
+				x, y = x - cos(a) * length / ROWS, y - sin(a) * length / ROWS
+			end
+
+			add_card(
+				surface,
+				hidden,
+				(i * GOLDEN) % 1 < share,
+				x,
+				y,
+				angle,
+				bend,
+				curl,
+				length,
+				FINE_WIDTH * pick(0.75, 1.2),
+				0.3,
+				0,
+				CELLS - 1 - i % SINGLES,
+				1
+			)
+		end
+
+		hair_seed = kept
+	end
+
 	for k, eye in ipairs(found.eyes) do
 		local surface = get_surface((reference or found).geometry, reference and reference.eyes[k] or eye)
 		local shape = style.shape[eye.index]
 		local first, last = shape[1][1], shape[#shape][1]
-		local bend_brow, longer = get_bend(shape, form)
+		local bend_brow, longer, is_inside = get_bend(shape, form)
+		local trim = is_inside and form.trim or 0
 		local hidden = {project(surface, 2, 12)}
 		-- how many of the tufts there are, as many for each millimeter unless they are to be denser
 		local cover = 1
@@ -843,7 +1189,9 @@ local function make_hairs(found, style, reference, form, is_plan)
 						0.9 or
 						0.75
 					)
-				) * longer * max(get_scale(form, 0.5), 1)
+				) * longer * max(get_scale(form, 0.5), 1) * (
+					1 + TRIM_MORE * get_trimmed(form)
+				)
 		end
 
 		for i = 1, style.loose and floor(style.tufts * MOST) or style.tufts do
@@ -869,6 +1217,9 @@ local function make_hairs(found, style, reference, form, is_plan)
 				end
 			end
 
+			-- none beside the edges, and the start is as full as the rest
+			across = mix(across, (i * GOLDEN) % 1, trim)
+			loose = loose * (1 - trim)
 			local x = mix(first, last, along) + (
 					style.loose and
 					(
@@ -878,11 +1229,18 @@ local function make_hairs(found, style, reference, form, is_plan)
 				)
 			local low, high = sample(shape, x)
 			local at = x
-			local _, bent_low, tilt = bend_brow(at, low)
+			local _, bent_low, tilt, steep = bend_brow(at, low)
 			x, high = bend_brow(at, high)
 			low = bent_low
 			-- hair that goes up starts lower
-			local y = mix(low, high, 0.04 + 0.78 * across)
+			local y = mix(low, high, 0.04 + mix(0.78, 0.92, trim) * across)
+
+			-- the start slants
+			if is_inside then
+				local low_before, high_before = sample(shape, at)
+				x = bend_brow(at, mix(low_before, high_before, min(max(across, 0), 1)))
+			end
+
 			local angle, bend
 			local bunch = 0
 
@@ -900,7 +1258,13 @@ local function make_hairs(found, style, reference, form, is_plan)
 				angle = angle + (0.5 - across) * 2 * style.gather
 			end
 
-			angle = rad(angle + tilt + random(-1, 1) * style.wild)
+			-- those of a trimmed one lie more along it, but less so at the start
+			local lie = TRIM_LIE * trim * (0.45 + 0.55 * smoothstep(0, 0.3, along))
+			angle = rad(
+				mix(angle + tilt, (steep or 0) + (bend or 0) / 2, lie) + random(-1, 1) * style.wild * (
+						1 - TRIM_WILD * trim
+					)
+			)
 			local thin = min(1, (high - low) / 4)
 			local length = style.length * mix(0.55, 1, thin) * random(0.7, 1.1) * (
 					1 - 0.35 * loose
@@ -913,7 +1277,38 @@ local function make_hairs(found, style, reference, form, is_plan)
 			-- next to the nose they are fine and stand alone
 			local width = style.width * mix(0.6, 1, thin) * random(0.8, 1.15) * (1 - 0.5 * loose)
 			bend = rad(bend or random(-10, 22))
-			local lift = style.lift * random(0.35, 1)
+			local stub = 0
+
+			-- a hair that would leave the outline is cut, and grows from further back if it can
+			if trim > 0 then
+				local way = angle - bend / 2
+				local dx, dy = cos(way), sin(way)
+				local ahead, behind = 0, 0
+
+				while
+					ahead < length and
+					is_inside(x + dx * (ahead + TRIM_STEP), y + dy * (ahead + TRIM_STEP))
+				do
+					ahead = ahead + TRIM_STEP
+				end
+
+				while
+					ahead + behind < length and
+					is_inside(x - dx * (behind + TRIM_STEP), y - dy * (behind + TRIM_STEP))
+				do
+					behind = behind + TRIM_STEP
+				end
+
+				local cut = min(length, max(ahead + behind, TRIM_LEAST))
+				local back = min(max(cut - ahead, 0), behind) * trim
+				x, y = x - dx * back, y - dy * back
+				length = mix(length, cut + (i * GOLDEN * 3) % 1 * TRIM_UNEVEN, trim)
+				-- stubs would be as wide as they are long
+				width = width * mix(1, min(length / 4, 1), trim)
+				stub = trim * (1 - smoothstep(TRIM_LEAST, 3, length))
+			end
+
+			local lift = style.lift * random(0.35, 1) * (1 - 0.4 * trim)
 			local roll = random(-0.18, 0.18)
 			local cell = floor(random(0, CELLS - 0.001))
 
@@ -930,66 +1325,26 @@ local function make_hairs(found, style, reference, form, is_plan)
 				share = share * mix(0.2, 1, min((high - low) / 6.5, 1)) * mix(1, 0.72, along) * mix(0.35, 1, bunch * 7 % 1)
 			end
 
-			share = share * min(max(cover - more, 0), 1)
-			local places = (i * GOLDEN * 7) % 1 >= 1 - share and {}
-			local px, py = x, y
-
-			for j = 0, places and ROWS or -1 do
-				local v = j / ROWS
-				-- it bends down toward the outer end as it goes
-				local a = angle - bend * v
-				local dx, dy = cos(a), sin(a)
-
-				if j > 0 then px, py = px + dx * length / ROWS, py + dy * length / ROWS end
-
-				for k = 0, 1 do
-					local s = k - 0.5
-					local position, normal, by = project(surface, px - dy * s * width, py + dx * s * width)
-
-					if not position then
-						places = nil
-
-						break
-					end
-
-					local height = 0.12 + lift * sin(v * 2.1) + roll * s * width * v
-					places[#places + 1] = {by, max(height, 0.08) / 1000, position, normal}
-				end
-
-				if not places then break end
-			end
-
-			if not places and style.loose then
-				places = {}
-
-				for j = 0, ROWS * 2 + 1 do
-					places[j + 1] = {hidden[3], -HIDDEN - j / 100000, hidden[1], hidden[2]}
-				end
-			end
-
-			if places then
-				local vertices, n = {}, nil
-
-				for j, place in ipairs(places) do
-					vertices[j], n = out:Vertex(
-						place[1],
-						place[2],
-						place[3],
-						place[4],
-						(cell + 0.03 + 0.94 * ((j - 1) % 2)) / CELLS,
-						0.01 + 0.98 * floor((j - 1) / 2) / ROWS
-					)
-				end
-
-				if hairs then add_hairs(vertices[1], width, is_single) end
-
-				for j = 0, ROWS - 1 do
-					local a, b, c, d = vertices[j * 2 + 1], vertices[j * 2 + 2], vertices[j * 2 + 3], vertices[j * 2 + 4]
-					mesh:OrientedTriangle(a, b, d, n[1], n[2], n[3])
-					mesh:OrientedTriangle(a, d, c, n[1], n[2], n[3])
-				end
-			end
+			share = share * min(max(cover - more, 0), 1) * (1 - 0.8 * stub)
+			add_card(
+				surface,
+				hidden,
+				(i * GOLDEN * 7) % 1 >= 1 - share,
+				x,
+				y,
+				angle,
+				bend,
+				get_curl(i),
+				length,
+				width,
+				lift,
+				roll,
+				cell,
+				is_single and 2 or 3
+			)
 		end
+
+		if style.loose then add_fine_hairs(k, surface, hidden, shape, bend_brow) end
 	end
 
 	out.hairs = hairs

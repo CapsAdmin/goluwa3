@@ -829,6 +829,9 @@ function head_skin.GetHeadMaterial(build)
 
 	-- in pixels of the layers, as skin_get_brow_place of skin_layers.lua has them
 	local form, reach = eyebrows.GetForm(build), eyebrows.Reach
+	-- where it is trimmed it is narrower, and its middle goes away from that edge
+	local trimmed = 1 - (form.trim_lower + form.trim_upper) * reach.edge
+	local trimmed_up = (form.trim_lower - form.trim_upper) * reach.edge * reach.width / 2
 	data.brow_move = {
 		-form.inner_end * reach.inner * BROW_ACROSS,
 		form.outer_end * (
@@ -836,7 +839,9 @@ function head_skin.GetHeadMaterial(build)
 			reach.outer or
 			reach.shorter
 		) * BROW_ACROSS,
-		form.hair_height * reach.height * BROW_UP,
+		(
+			form.hair_height * reach.height + trimmed_up
+		) * BROW_UP,
 		form.arch * (
 			form.arch > 0 and
 			reach.arch or
@@ -844,11 +849,13 @@ function head_skin.GetHeadMaterial(build)
 		) * BROW_UP,
 	}
 	data.brow_form = {
-		form.thickness * (
-			form.thickness > 0 and
-			reach.thicker or
-			reach.thinner
-		),
+		(
+			1 + form.thickness * (
+				form.thickness > 0 and
+				reach.thicker or
+				reach.thinner
+			)
+		) * trimmed - 1,
 		form.taper * reach.taper,
 		form.tail * reach.tail * BROW_UP,
 		1 + form.density * (

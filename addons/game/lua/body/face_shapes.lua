@@ -57,6 +57,14 @@ brows_angle 0.25
 &brows_arch 0.28
 &brows_tail 0.25
 &brows_density 0.3
+&brows_fine 0.3
+&brows_curl 0
+&>brows_trim 0
+&brows_trim_lower 0
+&brows_trim_upper 0
+&brows_trim_arch 0
+&brows_trim_start 0
+&brows_trim_tail 0
 +eyes_size 0.3
 *+eyes_ball_size 0
 *eyes_lid_thickness 0
