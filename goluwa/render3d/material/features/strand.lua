@@ -93,10 +93,13 @@ return {
 
 		float3 strand_T;
 		float strand_back;
+		// how much hair lies above this place, as the light that is straight above has to go through it
+		float strand_depth;
 	]],
 	surface_default = [[
 		s.strand_T = float3(0.0, 1.0, 0.0);
 		s.strand_back = 0.0;
+		s.strand_depth = -1.0;
 	]],
 	gbuffer_write = [[
 		set_strand_angle(s.strand > 0.0 ? encode_strand_angle(s.N, s.strand_T) : 0.0);
@@ -118,6 +121,10 @@ return {
 
 		if (s.strand > 0.0) {
 			s.strand_back = s.transmission;
+
+			// what is not known is about at the top of the hair. The more light goes on among the hairs the more of them there are
+			if (s.strand_depth < 0.0) s.strand_depth = STRAND_TOP * s.strand_scatter;
+
 			s.transmission *= 1.0 - s.strand;
 		}
 	]],
@@ -127,6 +134,7 @@ return {
 		static const float STRAND_TILT = 0.3;
 		// how far into hair the light gets, in meters
 		static const float STRAND_FADE_DEPTH = 0.01;
+		static const float STRAND_TOP = 0.35;
 
 		// the side of a fiber that is seen
 		float3 strand_normal(float3 T, float3 V) {
@@ -193,9 +201,12 @@ return {
 		if (s.strand > 0.0) {
 			float3 strand_color = clamp(s.albedo, float3(1e-3), float3(1.0));
 			// the rest of the hair and the head are in the way of what comes from behind the lock. The shape of the hair knows that where the light grazes it and the texels of a shadow map are too coarse to
-			radiance *= lerp(1.0, smoothstep(-0.35, 0.25, dot(s.N, L)), s.strand);
-			specular += s.strand * strand_reflectance(s.strand_T, s.V, L, strand_color, s.perceptual_roughness, s.specular, s.strand_back) * radiance;
-			diffuse += s.strand * s.strand_scatter * strand_scattering(s.strand_T, s.V, s.N, L, strand_color, shadow_factor) * radiance;
+			float strand_NoL = dot(s.N, L);
+			radiance *= lerp(1.0, smoothstep(-0.35, 0.25, strand_NoL), s.strand);
+			// the lower the light the more hairs it goes through, or all of a side would shine alike
+			float strand_through = exp(-s.strand_depth / max((strand_NoL + 0.25) / 1.25, 0.05));
+			specular += s.strand * strand_reflectance(s.strand_T, s.V, L, strand_color, s.perceptual_roughness, s.specular, s.strand_back) * strand_through * radiance;
+			diffuse += s.strand * s.strand_scatter * strand_scattering(s.strand_T, s.V, s.N, L, strand_color, shadow_factor * strand_through) * sqrt(strand_through) * radiance;
 			Fd *= 1.0 - s.strand;
 			Fr *= 1.0 - s.strand;
 		}

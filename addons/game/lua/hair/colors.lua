@@ -18,6 +18,8 @@ local GREY = {0.56, 0.525, 0.47}
 local BROW_GREY = 0.55
 -- brows are darker than the hair on the head: this far to black along hair_dark, and less red
 local BROW_DARK, BROW_RED = 0.55, 0.7
+-- there are few hairs in a brow for the light to go around between
+local BROW_SCATTER = 0.6
 -- the settings are rounded to this, so that there are not too many materials
 local STEP = 0.05
 -- by how much of itself a lash is thicker at 1 and thinner at -1
@@ -92,7 +94,11 @@ function colors.AddKind(library)
 
 		if library.materials[data.base].material.Strand then
 			local most = math.max(color[1], color[2], color[3])
-			material:SetStrandScatter(0.45 + 0.55 * math.min(get_light(color) * 2, 1))
+			local scatter = 0.45 + 0.55 * math.min(get_light(color) * 2, 1)
+
+			if data.base:find("eyebrows", 1, true) then scatter = scatter * BROW_SCATTER end
+
+			material:SetStrandScatter(scatter)
 			material:SetTransmissionColor(
 				Color(
 					mix(0.45, 1, color[1] / most),

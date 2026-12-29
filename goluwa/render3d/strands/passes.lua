@@ -387,7 +387,6 @@ local POINTS_GLSL = [[
 		return m[0].xyz * p.x + m[1].xyz * p.y + m[2].xyz * p.z + m[3].xyz * w;
 	}
 
-	static const float STRAND_CLOSED_LIGHT = 0.15;
 	static const float STRAND_SKIN_FACING = 0.2;
 	static const float STRAND_SKIN_REACH = ]] .. strands.SKIN_REACH .. [[;
 
@@ -463,7 +462,7 @@ local POINTS_GLSL = [[
 		return float3(positions.v[i * 4u], positions.v[i * 4u + 1u], positions.v[i * 4u + 2u]);
 	}
 
-	float3 strand_light(float3 P, float3 N, float3 T, float3 V, float2 pixel, StrandObject object, float3 color, float open) {
+	float3 strand_light(float3 P, float3 N, float3 T, float3 V, float2 pixel, StrandObject object, float3 color, float open, int kind) {
 		float2 screen_uv = pixel / lighting_data.render_size;
 		tl_frag_coord = pixel;
 		Surface s;
@@ -485,21 +484,23 @@ local POINTS_GLSL = [[
 		s.strand_scatter = object.look.y;
 		s.transmission = object.look.z;
 		s.strand_T = T;
+		// the shadow of the hair is that of its cards, which are not as fine as it is. Down on the skin there is no hair above
+		s.strand_depth = kind == STRAND_ON_SKIN ? 0.0 : STRAND_TOP * s.strand_scatter - log(max(open, 0.1));
 		s.F0 = float3(0.04 * s.specular);
 		s.NdotV = max(dot(s.N, V), 0.001);
 		finish_surface_features(s);
 		float3 specular;
 		float3 light = get_direct_light(s, specular);
 		light += specular;
-		// the shadow of the hair is that of its cards, which are not as fine as it is
-		light *= lerp(STRAND_CLOSED_LIGHT, 1.0, open);
 		// as get_indirect_light of the lighting pass
 		float sky_visibility;
 		// what a rough hair mirrors is mostly the skin and the hairs next to it, and not the sky behind them
 		float3 irradiance = get_gi_irradiance(screen_uv, P, N, V, true, sky_visibility);
 		// and gets into it through more of the hair, whose color it takes on
 		irradiance *= open * pow(color / max(luminance(color), 1e-4), float3(0.5 - 0.5 * open));
-		float2 env_brdf = sample_texture(TEXTURE(lighting_data.brdf_lut_tex), float2(s.NdotV, s.perceptual_roughness)).rg;
+		// of a round hair, in the middle between what faces the camera and its edges
+		float round_NdotV = 0.7 * sqrt(saturate(1.0 - dot(T, V) * dot(T, V)));
+		float2 env_brdf = sample_texture(TEXTURE(lighting_data.brdf_lut_tex), float2(round_NdotV, s.perceptual_roughness)).rg;
 		float3 specular_albedo = (s.F0 * env_brdf.x + F90(s.F0) * env_brdf.y) * GGXEnergyCompensation(s.F0, env_brdf);
 		light += (1.0 - specular_albedo) * irradiance * color * lerp(1.0, s.strand_scatter, s.strand) + irradiance * specular_albedo;
 
@@ -636,7 +637,7 @@ local POINTS_GLSL = [[
 		float scene = fetch_texel(TEXTURE(strand_data.depth_tex), clamp(int2(point.pixel), int2(0), int2(strand_data.size) - 1), 0).r;
 
 		// not for what is well behind the head
-		if (scene <= 0.0 || clip.w - clip.z / scene < 0.025 * scale) light = strand_light(P, N, normalize(T + N * (tone - 0.5) * STRAND_TILT), V, point.pixel, object, clamp(color, float3(1e-3), float3(1.0)), open);
+		if (scene <= 0.0 || clip.w - clip.z / scene < 0.025 * scale) light = strand_light(P, N, normalize(T + N * (tone - 0.5) * STRAND_TILT), V, point.pixel, object, clamp(color, float3(1e-3), float3(1.0)), open, kind);
 
 		light = min(light, float3(65504.0));
 		point.color = uint2(packHalf2x16(light.xy), packHalf2x16(float2(light.z, 0.0)));

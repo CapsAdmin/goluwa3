@@ -178,7 +178,8 @@ local function add_material(name, config)
 			Strand = 1,
 			-- a long hair across a large lamp would be gray all along
 			SpecularMultiplier = 0.2,
-			StrandScatter = 0.3,
+			-- they stand on their own, no light goes around between them
+			StrandScatter = 0.05,
 		},
 	}
 	hair.AddMaterial(name, eyelashes.Materials[name])
