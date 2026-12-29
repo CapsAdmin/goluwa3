@@ -616,6 +616,7 @@ end
 local function get_rim_ways(plan, made, build)
 	-- thin lids are less round
 	local round = RIM_FULL * (1 + face_shapes.Get(build, "eyes_lid_thickness") * 0.7)
+	local sharp = math.max(face_shapes.Get(build, "eyes_corner_sharp"), 0)
 	local places, ways = {}, {}
 
 	for _ = 1, RIM_ROUNDS do
@@ -639,7 +640,11 @@ local function get_rim_ways(plan, made, build)
 	for _, entry in ipairs(plan.rim) do
 		local place, vertex = made[entry.vertex], entry.vertex
 		-- the corners are thin, and the inner one has a shape of its own
-		local there = smoothstep(49, 57, entry.x) * (1 - 0.7 * smoothstep(80, 88, entry.x))
+		local there = smoothstep(49, 57, entry.x) * (
+				1 - 0.7 * smoothstep(80, 88, entry.x)
+			) * (
+				1 - sharp * smoothstep(72, 82, entry.x)
+			)
 		local full = math.sin(entry.across * math.pi) * round * 0.001
 		ways[vertex] = ((places[vertex] - place[1]) + place[2] * full) * there
 	end

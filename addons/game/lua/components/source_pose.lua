@@ -1688,6 +1688,8 @@ function META:Drive(dt)
 		end
 	end
 
+	if owner.eyes then owner.eyes:SetRest(rest) end
+
 	if rest then
 		if self.face_rest_forward and not animator.clip then
 			self.face_rest_forward = nil

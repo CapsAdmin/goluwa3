@@ -4,6 +4,10 @@ local event = import("goluwa/event.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Eyes = objects.CreateTemplate("eyes")
 Eyes.Is3D = true
+Eyes:StartStorable()
+-- the eyes point straight ahead, whoever is near and whatever they are told to look at
+Eyes:GetSet("LookAhead", false)
+Eyes:EndStorable()
 Eyes:GetSet("LookYaw", 0)
 Eyes:GetSet("LookPitch", 0)
 Eyes:GetSet("LookTarget", nil)
@@ -71,8 +75,19 @@ function Eyes.GetTargetPosition(entity)
 	return entity.transform:GetWorldPosition() + up_offset
 end
 
+-- they look ahead for as long as the body is held in its rest pose, without LookAhead being changed by it
+function Eyes:SetRest(rest)
+	self.rest = rest
+end
+
+function Eyes:IsLookingAhead()
+	return self.LookAhead or self.rest or false
+end
+
 -- where the eyes are looking, in the world: the LookTarget, or what AutoLook found. nil when at nothing
 function Eyes:GetLookPosition()
+	if self:IsLookingAhead() then return end
+
 	if self.LookTarget then return self.LookTarget end
 
 	local entity = self:GetWatched()
@@ -132,6 +147,8 @@ end
 
 -- who AutoLook has them look at
 function Eyes:GetWatched()
+	if self:IsLookingAhead() then return end
+
 	local entity = self.LookEntity
 
 	if entity and entity:IsValid() then return entity end
@@ -359,11 +376,13 @@ function Eyes:Update(dt)
 	local first = eyes_info[1]
 	local head = rig.skeleton.parents[rig.bone_indices[first.name]]
 	local head_offset = head * 12
-	local manual = self.LookTarget
+	local ahead = self:IsLookingAhead()
+	local manual = not ahead and self.LookTarget or nil
+	local auto = self.AutoLook and not manual and not ahead
 	local target = manual
 	local face_point
 
-	if self.AutoLook and not manual then
+	if auto then
 		local f = first.forward
 		local fx = matrices[head_offset] * f[1] + matrices[head_offset + 1] * f[2] + matrices[head_offset + 2] * f[3]
 		local fy = matrices[head_offset + 4] * f[1] + matrices[head_offset + 5] * f[2] + matrices[head_offset + 6] * f[3]
@@ -391,9 +410,7 @@ function Eyes:Update(dt)
 	local follow = 1 - math.exp(-dt * FOLLOW_RATE)
 	local glance_yaw, glance_pitch = 0, 0
 
-	if self.AutoLook and not manual then
-		glance_yaw, glance_pitch = self.glance_yaw, self.glance_pitch
-	end
+	if auto then glance_yaw, glance_pitch = self.glance_yaw, self.glance_pitch end
 
 	local tx, ty, tz
 
@@ -403,7 +420,11 @@ function Eyes:Update(dt)
 
 	for index, eye in ipairs(eyes_info) do
 		local bone = rig.bone_indices[eye.name] * 12
-		local goal_yaw, goal_pitch = math.rad(self.LookYaw), math.rad(self.LookPitch)
+		local goal_yaw, goal_pitch = 0, 0
+
+		if not ahead then
+			goal_yaw, goal_pitch = math.rad(self.LookYaw), math.rad(self.LookPitch)
+		end
 
 		if target then
 			local dx, dy, dz = tx - bones[bone + 3], ty - bones[bone + 7], tz - bones[bone + 11]
