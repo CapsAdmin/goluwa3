@@ -432,6 +432,15 @@ function Rig:SimulateCloth(dt, matrix, owner)
 	self:Invalidate()
 end
 
+-- the weights of the flexes of one of its skins, two for each of them, or nil if it has none
+function Rig:GetMorphWeights(skin)
+	for _, skinned in ipairs(self.skinned) do
+		if skinned.skin == skin then
+			return skinned.morph and self.morph_weights + skinned.weight_offset or nil
+		end
+	end
+end
+
 function Rig:Skin()
 	self.needs_skin = false
 	self.version = self.version + 1

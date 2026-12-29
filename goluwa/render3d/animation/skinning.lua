@@ -362,12 +362,46 @@ function skinning.GetSlopeBuffer(skin, vertex_count)
 	return skin.GpuSlopes
 end
 
-function skinning.PosePositions(skin, matrices, polygon, count, out)
+-- how far the flexes move each vertex before the bones do, or nil if none does. morph_weights has two for each flex of the skin
+local function get_moved(skin, morph_weights, count)
+	local moved
+
+	for i, flex in ipairs(skin.Flexes or {}) do
+		local first, second = morph_weights[i * 2 - 2], morph_weights[i * 2 - 1]
+
+		if first ~= 0 or second ~= 0 then
+			moved = moved or ffi.new("float[?]", count * 3)
+			local indices, deltas, sides = flex.Indices, flex.Deltas, flex.Sides
+
+			for k = 0, flex.Count - 1 do
+				local vertex = indices[k]
+
+				if vertex < count then
+					local weight = first + (second - first) * sides[k] / 255
+					local o, d = vertex * 3, k * 6
+					moved[o] = moved[o] + deltas[d] * weight
+					moved[o + 1] = moved[o + 1] + deltas[d + 1] * weight
+					moved[o + 2] = moved[o + 2] + deltas[d + 2] * weight
+				end
+			end
+		end
+	end
+
+	return moved
+end
+
+function skinning.PosePositions(skin, matrices, polygon, count, out, morph_weights)
 	local indices, weights = skin.BoneIndices, skin.BoneWeights
+	local moved = morph_weights and get_moved(skin, morph_weights, count)
 
 	for i = 0, count - 1 do
 		local s = i * 4
 		local x, y, z = polygon:GetVertexPosition(i + 1)
+
+		if moved then
+			x, y, z = x + moved[i * 3], y + moved[i * 3 + 1], z + moved[i * 3 + 2]
+		end
+
 		local w = weights[s]
 		local o = indices[s] * 12
 		local px = (matrices[o] * x + matrices[o + 1] * y + matrices[o + 2] * z + matrices[o + 3]) * w

@@ -599,7 +599,14 @@ local function test_skinned_polygon(ray, poly3d, primitive_idx, entity, max_hit_
 	end
 
 	if posed.version ~= rig.version then
-		skinning.PosePositions(poly3d.Skin, rig.matrices, source, count, posed.positions)
+		skinning.PosePositions(
+			poly3d.Skin,
+			rig.matrices,
+			source,
+			count,
+			posed.positions,
+			rig:GetMorphWeights(poly3d.Skin)
+		)
 		posed.version = rig.version
 	end
 
@@ -670,6 +677,13 @@ local function test_skinned_polygon(ray, poly3d, primitive_idx, entity, max_hit_
 		triangle_index = best_tri,
 		-- its first corner, for GetVertexPosition of the SkinSource
 		vertex_index = indices[best_tri * 3 + 1],
+		-- all of them, from 0, and where it is among the vertices as they are posed (animation/flex_drag.lua)
+		corners = {
+			indices[best_tri * 3 + 1] - 1,
+			indices[best_tri * 3 + 2] - 1,
+			indices[best_tri * 3 + 3] - 1,
+		},
+		posed_position = origin + direction * best_t,
 		face_normal = face_normal,
 		normal = face_normal,
 	}
