@@ -129,7 +129,8 @@ eyelashes.Styles = {
 	},
 }
 -- what the sliders of the lashes do at 1 and at -1: how long they are and how many there are, compared to the style, and how many degrees
--- further their tips are bent. lower is how much of that those of the lower lid do
+-- further their tips are bent. lower is how much of that those of the lower lid do. raised and lowered are how many degrees those of the
+-- upper lid are turned as a whole, at their root
 eyelashes.Reach = {
 	longer = 1.6,
 	shorter = 0.5,
@@ -138,6 +139,8 @@ eyelashes.Reach = {
 	bent = 45,
 	straight = 85,
 	lower = 0.6,
+	raised = 35,
+	lowered = 45,
 }
 -- those that are not there are this long, so that a style always has the same vertices, which can be moved while the sliders are
 -- (live_face_job.lua)
@@ -234,6 +237,7 @@ function eyelashes.GetForm(build)
 		length = face_shapes.Get(build, "eyes_lash_length"),
 		density = face_shapes.Get(build, "eyes_lash_density"),
 		curl = face_shapes.Get(build, "eyes_lash_curl"),
+		angle = face_shapes.Get(build, "eyes_lash_angle"),
 	}
 end
 
@@ -282,7 +286,15 @@ local function get_curl(form, is_lower)
 		)
 end
 
--- what a form does to each lash of a mesh of BuildOn, in the order they are in: {rows, length, curl}. Each has ACROSS vertices for each
+-- how many degrees the lashes of a lid are turned at their root, up is more
+local function get_tilt(form, is_lower)
+	if is_lower then return 0 end
+
+	local reach = eyelashes.Reach
+	return form.angle * (form.angle > 0 and reach.raised or reach.lowered)
+end
+
+-- what a form does to each lash of a mesh of BuildOn, in the order they are in: {rows, length, curl, tilt}. Each has ACROSS vertices for each
 -- of its rows, from the root
 function eyelashes.GetLashes(style, form)
 	style = eyelashes.Styles[style]
@@ -291,13 +303,14 @@ function eyelashes.GetLashes(style, form)
 	for _ = 1, 2 do
 		for _, lid in ipairs{"upper", "lower"} do
 			local settings, is_lower = style[lid], lid == "lower"
-			local curl = get_curl(form, is_lower)
+			local curl, tilt = get_curl(form, is_lower), get_tilt(form, is_lower)
 
 			for i = 1, settings.count + get_extra(settings) do
 				out[#out + 1] = {
 					rows = (is_lower and LOWER_ROWS or UPPER_ROWS) + 1,
 					length = get_length(settings, form, i),
 					curl = curl,
+					tilt = tilt,
 				}
 			end
 		end
@@ -316,9 +329,9 @@ local function rotate(v, axis, angle)
 	}
 end
 
--- makes a lash longer and bends it. points has ACROSS of them for each row, from the root, which stays. out is the way from the eyeball to
+-- makes a lash longer, bends it and turns all of it by tilt degrees around its root. points has ACROSS of them for each row, from the root, which stays. out is the way from the eyeball to
 -- the root and normal that of the lash, which is turned from it the way that it bends
-function eyelashes.Reshape(points, rows, length, curl, out, normal)
+function eyelashes.Reshape(points, rows, length, curl, tilt, out, normal)
 	local axis = normalize(add(points[2], points[1], -1))
 
 	if dot(cross(out, normal), axis) < 0 then
@@ -334,11 +347,11 @@ function eyelashes.Reshape(points, rows, length, curl, out, normal)
 		if j == 0 then
 			center = old
 		else
-			local angle = math.rad(curl) * get_bend((get_along(j, rows - 1) + get_along(j - 1, rows - 1)) / 2)
+			local angle = math.rad(tilt + curl * get_bend((get_along(j, rows - 1) + get_along(j - 1, rows - 1)) / 2))
 			center = add(center, rotate(add(old, before, -1), axis, angle), length)
 		end
 
-		local angle = math.rad(curl) * get_bend(get_along(j, rows - 1))
+		local angle = math.rad(tilt + curl * get_bend(get_along(j, rows - 1)))
 
 		for i = at + 1, at + ACROSS do
 			points[i] = add(center, rotate(add(points[i], old, -1), axis, angle), 1)
@@ -502,7 +515,7 @@ function eyelashes.BuildOn(found, style, _, form)
 		return lash
 	end
 
-	local function add_lash(lash, count, length, curl)
+	local function add_lash(lash, count, length, curl, tilt)
 		local rows, points = {}, {}
 		local n = normalize(add(lash.out, lash.rise, 0.5))
 
@@ -521,7 +534,7 @@ function eyelashes.BuildOn(found, style, _, form)
 		end
 
 		if length then
-			eyelashes.Reshape(points, count + 1, length, curl, lash.out, n)
+			eyelashes.Reshape(points, count + 1, length, curl, tilt, lash.out, n)
 		end
 
 		for j = 0, count do
@@ -672,7 +685,8 @@ function eyelashes.BuildOn(found, style, _, form)
 				lash,
 				count,
 				form and get_length(settings, form, i),
-				form and get_curl(form, is_lower)
+				form and get_curl(form, is_lower),
+				form and get_tilt(form, is_lower)
 			)
 		end
 
@@ -687,7 +701,8 @@ function eyelashes.BuildOn(found, style, _, form)
 				grow(paths[math.floor(random() * #RIMS) + 1], info, up, settings, s, random, count),
 				count,
 				get_length(settings, form, settings.count + i),
-				get_curl(form, is_lower)
+				get_curl(form, is_lower),
+				get_tilt(form, is_lower)
 			)
 		end
 	end

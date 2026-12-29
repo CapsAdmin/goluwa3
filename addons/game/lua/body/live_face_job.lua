@@ -561,7 +561,15 @@ local function place_lashes(self, build, out)
 					vertex.position[2] - eye.z * scale,
 				}
 				local normal = {vertex.normal[0], vertex.normal[1], vertex.normal[2]}
-				eyelashes.Reshape(points, lash.rows, lash.length / old.length, lash.curl - old.curl, way, normal)
+				eyelashes.Reshape(
+					points,
+					lash.rows,
+					lash.length / old.length,
+					lash.curl - old.curl,
+					lash.tilt - old.tilt,
+					way,
+					normal
+				)
 
 				for k = 1, size do
 					local at = (first + k - 1) * WORDS + POSITION

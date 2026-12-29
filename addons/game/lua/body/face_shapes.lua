@@ -93,6 +93,7 @@ eyes_bags_height 0.3
 &eyes_lash_length 0.2
 &eyes_lash_density 0.25
 &eyes_lash_curl 0.25
+&eyes_lash_angle 0
 ~eyes_lash_thickness 0.2
 +nose_length 0.28
 +nose_width 0.28
