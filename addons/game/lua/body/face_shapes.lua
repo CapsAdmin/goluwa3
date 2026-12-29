@@ -30,6 +30,8 @@ hair_dark 0
 *>head_smooth 0
 +head_width
 +head_height 0.25
+*head_top_width 0
+*head_nape 0
 head_depth 0.35
 head_back 0.35
 head_angle
@@ -108,6 +110,8 @@ nose_height 0.2
 nose_forward 0.2
 nose_size 0.25
 nose_bridge_width
+*nose_root_forward 0
+*nose_root_width 0
 *nose_bridge_sharp 0
 nose_middle_width
 nose_lower_width
@@ -149,6 +153,7 @@ mouth_laugh_lines 0.3
 +chin_forward
 chin_cleft 0.35
 +chin_jaw_width
+*chin_jaw_taper 0
 *+chin_jaw_muscle 0.45
 chin_jaw_drop 0.3
 chin_underbite 0.25

@@ -56,6 +56,13 @@ local SMOOTH_ROUNDS, SMOOTH_IN, SMOOTH_OUT = 10, 0.5, -0.52
 -- from its edge, gets further off the middle of those next to it than it is without any shape and this much more, in shares of how far they are
 -- from each other. All of that is there as soon as those shapes are at FOLD_ALL
 local FOLD_ROWS, FOLD_ROOM, FOLD_ROUNDS, FOLD_ALL = 6, 0.04, 40, 0.3
+-- the sliders that move a part of the head as a whole. at says how far each vertex goes with all of it, in meters, forward, up and away from
+-- the middle, by where it is on the head without any shape, from between the eyes in meters: forward, up and how far off the middle. place is
+-- that on the texture of the head, as those of head_forms.lua
+local MOVES
+local EYES_APART = 0.064
+-- how much narrower the lowest of what is in the mouth gets with chin_jaw_taper, in shares
+local MOUTH_NARROW = 0.38
 local KEYS = {
 	"eyes_fold",
 	"eyes_fold_height",
@@ -80,6 +87,64 @@ local KEYS = {
 local function smoothstep(from, to, x)
 	local t = min(max((x - from) / (to - from), 0), 1)
 	return t * t * (3 - 2 * t)
+end
+
+-- 1 at the middle of a bump, which can be longer below it (or in front) than above it
+local function bump(x, before, after)
+	return exp(-(x / (x < 0 and before or after)) ^ 2)
+end
+
+-- how much of the root of the nose a place has, without the corners of the eyes
+local function get_root(place)
+	return bump(place[2] - 384, 34, 24) * (
+			1 - smoothstep(26, 44, place[1]) * smoothstep(384, 398, place[2])
+		)
+end
+
+MOVES = {
+	{
+		key = "nose_root_forward",
+		at = function(x, y, z, place)
+			if not place or place[1] > 90 then return end
+
+			return 0.008 * get_root(place) * bump(place[1], 1, 27)
+		end,
+	},
+	{
+		key = "nose_root_width",
+		at = function(x, y, z, place)
+			if not place or place[1] > 90 then return end
+
+			return 0.005 * get_root(place) * bump(place[1] - 24, 11, 12)
+		end,
+	},
+	{
+		key = "head_top_width",
+		at = function(x, y, z)
+			-- the same on all of the side, and nothing in the middle. It starts above the lids, and lower at the temples
+			local from = -0.005 + 0.017 * smoothstep(-0.05, -0.028, x)
+			return 0, 0, 0.012 * smoothstep(from, 0.07, y) * z / sqrt(z * z + 0.0009)
+		end,
+	},
+	{
+		key = "chin_jaw_taper",
+		at = function(x, y, z)
+			-- not the chin itself, which would get an edge in the middle. The inside of the mouth goes along
+			return 0,
+			0,
+			-0.013 * smoothstep(-0.045, -0.09, y) * smoothstep(-0.15, -0.12, y) * smoothstep(-0.095, -0.06, x) * smoothstep(0.006, 0.042, z)
+		end,
+	},
+	{
+		key = "head_nape",
+		at = function(x, y, z)
+			return -0.016 * smoothstep(-0.1, -0.135, x) * bump(y + 0.045, 0.04, 0.035) * bump(z, 1, 0.045)
+		end,
+	},
+}
+
+for _, move in ipairs(MOVES) do
+	table.insert(KEYS, move.key)
 end
 
 -- from -1 to 1 to a share that is added
@@ -129,6 +194,7 @@ function head_reshape.GetPlan(source, skins, head_bone, places)
 		smooth = {},
 		nostrils = {},
 		lids = {},
+		moves = {},
 		first_mouth = source.face.header.body_vertices,
 	}
 
@@ -281,6 +347,43 @@ function head_reshape.GetPlan(source, skins, head_bone, places)
 				end
 			end
 		end
+	end
+
+	-- from between the eyes, by how far those are from each other
+	local middle_x, middle_y, apart = 0, 0, 0
+
+	for _, ball in ipairs(plan.balls) do
+		local side, up, forward, n = 0, 0, 0, ball.last - ball.first + 1
+
+		for i = ball.first, ball.last do
+			side, up, forward = side + base[i] / n, up + base[count + i] / n, forward + base[count * 2 + i] / n
+		end
+
+		middle_x, middle_y, apart = middle_x + forward / 2, middle_y + up / 2, apart + abs(side)
+	end
+
+	local unit = EYES_APART / apart
+
+	for k, move in ipairs(MOVES) do
+		local list = {}
+
+		for i = 0, plan.first_mouth - 1 do
+			local x, y, z = (base[count * 2 + i] - middle_x) * unit,
+			(base[count + i] - middle_y) * unit,
+			base[i] * unit
+
+			if y > -0.2 and abs(z) < 0.12 then
+				local forward, up, out = move.at(x, y, abs(z), places[i])
+				forward, up, out = forward or 0, up or 0, out or 0
+
+				if abs(forward) + abs(up) + abs(out) > 0.00002 then
+					-- the left of the file is on the other side
+					table.insert(list, {i, forward, up, z > 0 and -out or out})
+				end
+			end
+		end
+
+		plan.moves[k] = {move.key, list}
 	end
 
 	for i = 0, plan.first_mouth - 1 do
@@ -925,6 +1028,23 @@ local function resize_head(plan, points, growth, build, share, total)
 	end
 end
 
+-- the gums and the teeth are narrower too where the jaw is, or they would come out of it
+local function narrow_mouth(plan, points, share, total)
+	local low, high = math.huge, -math.huge
+
+	for i = plan.first_mouth, total - 1 do
+		local y = points[i * 3 + 1]
+		low, high = min(low, y), max(high, y)
+	end
+
+	for i = plan.first_mouth, total - 1 do
+		local at = i * 3
+		points[at + 2] = points[at + 2] * (
+				1 - max(share, 0) * MOUTH_NARROW * smoothstep(high, low, points[at + 1])
+			)
+	end
+end
+
 -- points has x, y and z of each vertex of the body and then of the mouth, total of them, in meters. growth is how much larger what is around
 -- each of them became, for how far expressions go there, and can be missing
 function head_reshape.Apply(plan, points, total, build, growth)
@@ -937,6 +1057,23 @@ function head_reshape.Apply(plan, points, total, build, growth)
 	if fold > 0 then straighten_lids(plan, points, smoothstep(0, FOLD_ALL, fold)) end
 
 	if get("head_smooth") > 0 then smooth(plan, points, get("head_smooth")) end
+
+	for _, move in ipairs(plan.moves) do
+		local share = get(move[1])
+
+		if share ~= 0 then
+			for _, entry in ipairs(move[2]) do
+				local at = entry[1] * 3
+				points[at] = points[at] + entry[2] * share
+				points[at + 1] = points[at + 1] + entry[3] * share
+				points[at + 2] = points[at + 2] + entry[4] * share
+			end
+		end
+	end
+
+	if get("chin_jaw_taper") > 0 then
+		narrow_mouth(plan, points, get("chin_jaw_taper"), total)
+	end
 
 	if get("nose_nostrils_size") ~= 0 then
 		resize_nostrils(plan, points, get_share(get("nose_nostrils_size"), NOSTRIL_MORE, NOSTRIL_LESS))
