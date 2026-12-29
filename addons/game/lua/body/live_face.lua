@@ -46,7 +46,7 @@ end
 
 -- works out what goes along with what, so that the first Set is as quick as the others
 function META:Prepare()
-	self.wanted = self.input.build
+	self.wanted, self.input.is_first = self.input.build, true
 	self:Run()
 end
 
@@ -63,6 +63,7 @@ function META:Run()
 	self.wanted = nil
 	self.job = lane:Run(self.input, function(result, err, blob)
 		self.job = nil
+		self.input.is_first = nil
 
 		if err then
 			logf("[live face] %s\n", err)

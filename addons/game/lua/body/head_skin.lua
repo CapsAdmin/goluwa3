@@ -13,6 +13,7 @@ local head_forms = import("lua/body/head_forms.lua")
 local hair_colors = import("lua/hair/colors.lua")
 local beard = import("lua/hair/beard.lua")
 local fuzz = import("lua/hair/fuzz.lua")
+local eyebrows = import("lua/hair/eyebrows.lua")
 -- the skin of the makehuman bodies by the sliders of a build (face_shapes.lua): one color for the head and the body, and
 -- layers for the head, which all heads share and the gpu mixes with a few numbers of each (render3d/material/skin_layers.lua). They are
 -- made out of those of models/body/source/head_skins.lua of goluwa-assets: what is uneven in skin, the lips, freckles, moles and
@@ -135,56 +136,56 @@ add_outline(
 add_outline(
 	"BROW_LOW_MAN",
 	{
-		{32.5, 381},
-		{41.5, 379},
-		{57.5, 375},
-		{71.5, 373},
-		{83.5, 373},
-		{96.5, 376},
-		{110.5, 381},
-		{122.5, 385},
+		{23.9, 394},
+		{35.6, 397},
+		{50.5, 390},
+		{64.0, 384},
+		{75.9, 377},
+		{89.0, 375},
+		{103.5, 380},
+		{121.9, 387},
 	},
 	1
 )
 add_outline(
 	"BROW_HIGH_MAN",
 	{
-		{32.5, 371},
-		{39.5, 363},
-		{54.5, 360},
-		{68.5, 359},
-		{83.5, 361},
-		{98.5, 366},
-		{110.5, 374},
-		{121.5, 381},
+		{21.4, 381},
+		{30.7, 378},
+		{45.2, 372},
+		{59.0, 369},
+		{72.6, 367},
+		{88.7, 368},
+		{102.9, 374},
+		{120.1, 384},
 	},
 	1
 )
 add_outline(
 	"BROW_LOW_WOMAN",
 	{
-		{31.5, 381},
-		{44.5, 379},
-		{57.5, 376},
-		{68.5, 374},
-		{80.5, 373},
-		{93.5, 375},
-		{110.5, 379},
-		{124.5, 384},
+		{29.1, 393},
+		{42.2, 390},
+		{54.3, 382},
+		{65.1, 377},
+		{76.9, 374},
+		{90.4, 375},
+		{108.8, 381},
+		{127.1, 386},
 	},
 	1
 )
 add_outline(
 	"BROW_HIGH_WOMAN",
 	{
-		{30.5, 375},
-		{42.5, 369},
-		{55.5, 366},
-		{67.5, 365},
-		{81.5, 365},
-		{95.5, 368},
-		{111.5, 373},
-		{125.5, 380},
+		{27.4, 386},
+		{39.5, 379},
+		{51.9, 374},
+		{63.1, 370},
+		{76.6, 368},
+		{92.1, 368},
+		{110.8, 375},
+		{128.3, 383},
 	},
 	1
 )
@@ -459,8 +460,8 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 		// lashes are close to each other where they come out
 		float roots = smoothstep(-5.0, -0.5, inside) * smoothstep(46.0, 58.0, place.x);
 		color *= lerp(float3(1.0), float3(0.3, 0.22, 0.2), roots * lerp(0.18, 0.55, 1.0 - smoothstep(400.0, 412.0, place.y)));
-		// how open the skin is: brows stand on it, and keep light from what is below them more than above
-		float open = (1.0 - 0.42 * max(get_brow(place), get_brow(place - float2(0.0, 2.5)))) * (1.0 - 0.3 * crease);
+		// how open the skin is. What brows do to it comes later, as they are not at the same place on all faces
+		float open = 1.0 - 0.3 * crease;
 		open *= (1.0 - 0.97 * in_nose) * (1.0 - 0.3 * exp(-nostril * nostril * 0.35));
 		return float4(from_linear(saturate(color * 0.5)), open);
 		#elif LAYER == 1
@@ -726,6 +727,8 @@ function head_skin.UpdateHead(material, data)
 	material:SetSkinWear(Color(data.wrinkles, data.dark, data.sockets, data.stubble))
 	material:SetSkinGrown(Color(data.moustache, data.below_lip, data.whole, data.scalp))
 	material:SetSkinHair(Color(data.hair[1], data.hair[2], data.hair[3], 1))
+	material:SetSkinBrowMove(Color(unpack(data.brow_move)))
+	material:SetSkinBrowForm(Color(unpack(data.brow_form)))
 	material:SetNormalTexture(data.wrinkles > 0 and made.normal or nil)
 	material:SetNormalMapMultiplier(data.wrinkles > 0 and data.wrinkles or 1)
 	-- the skin of the old folds deeper, see components/face_skin.lua
@@ -778,6 +781,8 @@ function head_skin.GetBodyMaterial(build)
 	}
 end
 
+-- how many pixels of the layers a millimeter of a brow is, along and up
+local BROW_ACROSS, BROW_UP = 2.8, 2.25
 -- how much hair each beard has on the upper lip, below the lower lip and on the whole jaw
 local BEARDS = {
 	none = {0, 0, 0},
@@ -822,6 +827,36 @@ function head_skin.GetHeadMaterial(build)
 		data.hair[i] = math.min(value / tone[i], 1.6)
 	end
 
+	-- in pixels of the layers, as skin_get_brow_place of skin_layers.lua has them
+	local form, reach = eyebrows.GetForm(build), eyebrows.Reach
+	data.brow_move = {
+		-form.inner_end * reach.inner * BROW_ACROSS,
+		form.outer_end * (
+			form.outer_end > 0 and
+			reach.outer or
+			reach.shorter
+		) * BROW_ACROSS,
+		form.hair_height * reach.height * BROW_UP,
+		form.arch * (
+			form.arch > 0 and
+			reach.arch or
+			reach.flatter
+		) * BROW_UP,
+	}
+	data.brow_form = {
+		form.thickness * (
+			form.thickness > 0 and
+			reach.thicker or
+			reach.thinner
+		),
+		form.taper * reach.taper,
+		form.tail * reach.tail * BROW_UP,
+		1 + form.density * (
+			form.density > 0 and
+			0.3 or
+			0.7
+		),
+	}
 	return {kind = "head_skin", data = data}
 end
 

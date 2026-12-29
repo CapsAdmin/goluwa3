@@ -5,7 +5,8 @@ local face_shapes = {}
 -- what a random face has of each slider in most cases is up to about this much, from 0
 local SPREAD = 0.36
 -- the part a slider is of is the first word. A number after a name is its own SPREAD. + is for those that are listed first,
--- and > for those that only go up from 0. head_forms.lua makes the shape of those with *, they are not in the file. Those with ~ have no shape either
+-- and > for those that only go up from 0. head_forms.lua makes the shape of those with *, they are not in the file. Those with ~ have no shape either,
+-- and those with & only change the hairs of the brows (hair/eyebrows.lua)
 local LIST = [[
 +>age 0
 +>african 0
@@ -45,6 +46,14 @@ forehead_temples
 +brows_forward
 brows_angle 0.25
 *+brows_ridge 0.45
+&brows_thickness 0.32
+&brows_taper 0.28
+&brows_inner_end 0.25
+&brows_outer_end 0.25
+&brows_hair_height 0.12
+&brows_arch 0.28
+&brows_tail 0.25
+&brows_density 0.3
 +eyes_size 0.3
 +~eyes_color 0
 +eyes_apart
@@ -165,13 +174,13 @@ uneven_skull_2 0.25
 face_shapes.Seed, face_shapes.MostSeed = "face_seed", 9999
 -- how much further one side goes than the other in an expression of a random face, at most
 local BIAS = 0.16
--- {key, part, name, is_main, is_skin, is_drawn, lowest, spread}, is_skin for those without a shape, in the order they are listed
+-- {key, part, name, is_main, is_skin, is_drawn, is_brow, lowest, spread}, is_skin for those without a shape, in the order they are listed
 face_shapes.Sliders = {}
 -- by key
 local by_key = {}
 
 for line in LIST:gmatch("[^\n]+") do
-	local flags, key, spread = line:match("^([+>*~]*)(%S+)%s*(%S*)$")
+	local flags, key, spread = line:match("^([+>*~&]*)(%S+)%s*(%S*)$")
 	local part, name = key:match("^(%a+)_(.+)$")
 	local info = {
 		key = key,
@@ -179,6 +188,7 @@ for line in LIST:gmatch("[^\n]+") do
 		name = (name or key):gsub("_", " "),
 		is_skin = part == "skin" or part == "hair" or flags:find("~", 1, true) ~= nil,
 		is_drawn = flags:find("*", 1, true) ~= nil,
+		is_brow = flags:find("&", 1, true) ~= nil,
 		is_main = flags:find("+", 1, true) ~= nil,
 		lowest = flags:find(">", 1, true) and 0 or -1,
 		spread = tonumber(spread) or SPREAD,

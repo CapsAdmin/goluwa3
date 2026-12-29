@@ -169,7 +169,10 @@ function dressing.GetHair(build)
 	}
 
 	for _, info in ipairs(face_shapes.Sliders) do
-		if not info.is_skin then head[info.key] = build[info.key] end
+		-- the hair on the head does not mind the brows
+		if not (info.is_skin or info.is_brow) then
+			head[info.key] = build[info.key]
+		end
 	end
 
 	return {
@@ -452,20 +455,43 @@ end
 
 local head_layouts = {}
 
+local function get_head_layout(body)
+	if not head_layouts[body] then
+		head_layouts[body] = {
+			head = makehuman.GetLayout(bodies.GetSource(), bodies.Get(body).Base, {}).head,
+		}
+	end
+
+	return head_layouts[body]
+end
+
+local references = {}
+
+-- what holds the vertices of the brows of a build, for eyebrows.Place: those of the hairs and of the sheet below them, by the names of
+-- their meshes. nil if there are none
+function dressing.GetBrowPlaces(build)
+	local name = build.body
+	references[name] = references[name] or {layout = get_head_layout(name)}
+	local reference = get_reference(references[name], name, name)
+
+	if not reference then return end
+
+	local maker, style = FACE_HAIR_MAKERS.eyebrows, FACE_HAIR[name].eyebrows
+	local form = maker.GetForm(build)
+	return {
+		eyebrows = maker.GetPlaces(reference, style, form),
+		eyebrow_paint = maker.GetPlaces(reference, style, form, true),
+	}
+end
+
 -- the head of a build of makehuman as it is bound, in the size of the model: its mesh, the place between its eyes, and that of
 -- the bone it is on
 function dressing.GetHead(build)
 	local body = build.body
-	local base = bodies.Get(body).Base
-
-	if not head_layouts[body] then
-		head_layouts[body] = {head = makehuman.GetLayout(bodies.GetSource(), base, {}).head}
-	end
-
 	local shape = get_shape(dressing.GetBuild(build), body)
 	local a, b, scale = shape.eyes[1].position, shape.eyes[2].position, body_shape.Scale / 2
 	return {
-		mesh = makehuman.Build(head_layouts[body], shape).head,
+		mesh = makehuman.Build(get_head_layout(body), shape).head,
 		eyes = {(a.x + b.x) * scale, (a.y + b.y) * scale, (a.z + b.z) * scale},
 		origin = heads.GetBone(body_skeleton.GetModelBones(body)).position,
 	}
@@ -478,6 +504,8 @@ local function get_face_hair(head, shape, body, extra, reference, build)
 
 	if not found then return parts end
 
+	local form = FACE_HAIR_MAKERS.eyebrows.GetForm(build)
+
 	for _, kind in ipairs{"eyelashes", "eyebrows", "beard"} do
 		local style = FACE_HAIR[shape.body][kind] or build[kind]
 
@@ -488,14 +516,14 @@ local function get_face_hair(head, shape, body, extra, reference, build)
 			if kind == "eyebrows" and maker.Styles[style].paint then
 				parts[#parts + 1] = {
 					id = "eyebrow_paint",
-					mesh = maker.BuildPaintOn(found, style, reference),
+					mesh = maker.BuildPaintOn(found, style, reference, form),
 					material = hair_colors.GetMaterial(maker.Styles[style].paint, build),
 				}
 			end
 
 			parts[#parts + 1] = {
 				id = kind,
-				mesh = maker.BuildOn(found, style, reference),
+				mesh = maker.BuildOn(found, style, reference, form),
 				material = kind == "eyelashes" and material or hair_colors.GetMaterial(material, build),
 			}
 		end

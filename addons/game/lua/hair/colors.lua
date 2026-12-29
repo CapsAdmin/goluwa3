@@ -82,7 +82,7 @@ local TEXTURES = {
 function colors.AddKind(library)
 	local function update(material, data)
 		local color = data.color
-		material:SetColorMultiplier(Color(color[1], color[2], color[3], 1))
+		material:SetColorMultiplier(Color(color[1], color[2], color[3], data.cover or 1))
 
 		if library.materials[data.base].material.Strand then
 			local most = math.max(color[1], color[2], color[3])
@@ -123,11 +123,20 @@ end
 
 -- the name of a material with a color, for GetMaterial of a library
 function colors.GetMaterial(base, build)
+	local cover
+
+	-- the hairs that are painted below the brows. The less opaque they are the fewer are left
+	if base:find("eyebrows_%a+_paint") then
+		local density = math.floor(face_shapes.Get(build, "brows_density") / STEP + 0.5) * STEP
+		cover = 1 + density * (density > 0 and 0.4 or 0.6)
+	end
+
 	return {
 		kind = "colored_hair",
 		data = {
 			base = base,
 			color = colors.Get(build, base:find("eyebrows", 1, true) ~= nil),
+			cover = cover,
 		},
 	}
 end

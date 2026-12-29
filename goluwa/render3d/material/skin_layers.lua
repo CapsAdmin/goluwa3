@@ -58,6 +58,23 @@ function skin_layers.GetGLSL()
 		// how much of the edge of a lid it is
 		static float skin_painted_lid = 0.0;
 
+		// where on the layers the brow is that is at this place on the face, both how far down it and how far off its middle in pixels of the
+		// layers. SkinBrowMove is how far off the middle its inner and its outer end are moved, and how far up the whole and the middle of it are. SkinBrowForm
+		// is how much thicker it is, how much thinner at its outer end, how far up that is and how dense it is. As get_bend of
+		// addons/game/lua/hair/eyebrows.lua
+		float2 skin_get_brow_place(float2 at) {
+			const float first = 25.0, last = 124.0;
+			float4 by = skin_detail_model.SkinBrowMove;
+			float4 form = skin_detail_model.SkinBrowForm;
+			float t = (at.y - first - by.x) / (last - first + by.y - by.x);
+			float along = saturate(t);
+			float outer = smoothstep(0.4, 1.0, along);
+			float middle = 371.0 + 60.0 * (along - 0.57) * (along - 0.57);
+			float up = by.z + by.w * sin(PI * pow(along, 1.36)) + form.z * outer;
+			float scale = (1.0 + form.x) * (1.0 - form.y * (along - 0.4));
+			return float2(middle + (at.x + up - middle) / scale, first + t * (last - first));
+		}
+
 		void apply_skin_layers(inout Surface s, float2 uv) {
 			if (skin_detail_model.SkinBaseTexture == -1) return;
 
@@ -75,16 +92,23 @@ function skin_layers.GetGLSL()
 				looks.wear = skin_detail_model.SkinWear;
 				looks.grown = skin_detail_model.SkinGrown;
 				looks.hair = skin_detail_model.SkinHair.rgb;
+				float size = skin_detail_model.SkinSize;
+				float across = uv.y * size - skin_detail_model.SkinMiddle;
+				float4 places = sample_texture(TEXTURE(skin_detail_model.SkinPlacesTexture), at);
+				float2 brow = skin_get_brow_place(float2(uv.x * size, abs(across)));
+				float2 brow_uv = float2(brow.x / share, (brow.y * (across < 0.0 ? -1.0 : 1.0) + skin_detail_model.SkinMiddle)) / size;
+				places.r = sample_texture(TEXTURE(skin_detail_model.SkinPlacesTexture), brow_uv).r * skin_detail_model.SkinBrowForm.w;
 				color = mix_skin(
 					base.rgb,
 					marks,
-					sample_texture(TEXTURE(skin_detail_model.SkinPlacesTexture), at),
+					places,
 					sample_texture(TEXTURE(skin_detail_model.SkinHairsTexture), at),
 					uv.x * skin_detail_model.SkinSize,
 					abs(uv.y * skin_detail_model.SkinSize - skin_detail_model.SkinMiddle),
 					looks
 				);
-				s.occlusion = max(s.occlusion, 1.0 - base.a);
+				// brows stand on the skin and keep light from it
+				s.occlusion = max(s.occlusion, 1.0 - base.a * (1.0 - 0.42 * saturate(places.r * 2.0)));
 			} else {
 				color = uv.y > 0.81 ? float3(0.3, 0.12, 0.12) : float3(0.5, 0.4, 0.4);
 			}

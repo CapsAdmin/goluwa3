@@ -189,6 +189,7 @@ T.Test("every slider of the face is in the file and a seed always makes the same
 		if
 			not info.is_skin and
 			not info.is_drawn and
+			not info.is_brow and
 			(
 				not found[info.key .. "1"] or
 				found[info.key .. "-1"] ~= (

@@ -41,6 +41,9 @@ return {
 		{name = "SkinWear", kind = "vec4", default = Color(0, 0, 0, 0)},
 		{name = "SkinGrown", kind = "vec4", default = Color(0, 0, 0, 0)},
 		{name = "SkinHair", kind = "vec4", default = Color(1, 1, 1, 1)},
+		-- how the brows are bent, see skin_get_brow_place
+		{name = "SkinBrowMove", kind = "vec4", default = Color(0, 0, 0, 0)},
+		{name = "SkinBrowForm", kind = "vec4", default = Color(0, 0, 0, 1)},
 		-- how much of the width the textures have, how many pixels all of it is and where the middle of the face is
 		{name = "SkinShare", default = 1.0},
 		{name = "SkinSize", default = 1.0},

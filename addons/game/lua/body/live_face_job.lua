@@ -9,6 +9,8 @@ local heads = import("lua/body/heads.lua")
 local makehuman = import("lua/body/makehuman.lua")
 local head_forms = import("lua/body/head_forms.lua")
 local teeth = import("lua/body/teeth.lua")
+local face_shapes = import("lua/body/face_shapes.lua")
+local eyebrows = import("lua/hair/eyebrows.lua")
 -- the side of live_face.lua on its thread: moves the vertices of a model that is there to where they are on another face. What moves is
 -- the vertices of makehuman, and those of the meshes go along with the ones closest to them
 local live_face_job = {}
@@ -41,9 +43,22 @@ local STAYS = {
 }
 -- hair is fitted to the skull this far above the eyes, where there are no ears
 local ABOVE_EARS = 0.045
+-- the vertices of the head, as far as eyebrows.Place needs them
+local HeadVertices = ffi.typeof("struct { float position[3]; float normal[3]; }[?]")
 local state
 -- what the vertices of those that stay follow: {key, parts by their index}
 local followed
+
+-- all that the brows of a build are made by, as a string
+local function get_brows_key(build)
+	local values = {build.body}
+
+	for _, info in ipairs(face_shapes.Sliders) do
+		if info.is_brow then values[#values + 1] = face_shapes.Get(build, info.key) end
+	end
+
+	return table.concat(values, " ")
+end
 
 local function get_key(x, y, z)
 	return (x + 512) * 1048576 + (y + 512) * 1024 + z + 512
@@ -431,7 +446,14 @@ local function start(input)
 				followed.parts[index] = {count = count, ids = ids, shares = shares}
 			end
 
+			-- the finest one is the first
+			local is_finest = part.mesh:GetName() == "makehuman_head" and not self.head
+
+			if is_finest then self.head = HeadVertices(count) end
+
 			self.parts[#self.parts + 1] = {
+				name = part.mesh:GetName(),
+				is_finest = is_finest,
 				index = index,
 				count = count,
 				offset = size,
@@ -448,6 +470,31 @@ local function start(input)
 	body.cache = {}
 	self.size = size
 	return self
+end
+
+-- the hairs of the brows are at exact places on the skin. Along with the vertices next to them, it came through where a slider moves it a lot
+local function place_brows(self, build, out)
+	local key = get_brows_key(build)
+
+	if not self.brows or self.brows.key ~= key then
+		self.brows = {key = key, places = dressing.GetBrowPlaces(build)}
+	end
+
+	for _, part in ipairs(self.parts) do
+		local places = self.brows.places and self.brows.places[part.name]
+
+		if places and self.head and #places.held == part.count then
+			local floats = ffi.cast("float *", out + part.offset)
+			local words = ffi.cast("uint32_t *", out + part.offset)
+
+			for i = 0, part.count - 1 do
+				local position, normal = eyebrows.Place(places, self.head, i + 1)
+				local at = i * WORDS
+				floats[at + POSITION], floats[at + POSITION + 1], floats[at + POSITION + 2] = position[1], position[2], position[3]
+				words[at + NORMAL] = vertex_layout.EncodeNormal(normal[1], normal[2], normal[3])
+			end
+		end
+	end
 end
 
 local function move(self, build)
@@ -489,6 +536,7 @@ local function move(self, build)
 	local encode = vertex_layout.EncodeNormal
 
 	for _, part in ipairs(self.parts) do
+		local head = part.is_finest and self.head
 		ffi.copy(out + part.offset, part.core, part.count * STRIDE)
 		local floats = ffi.cast("float *", out + part.offset)
 		local words = ffi.cast("uint32_t *", out + part.offset)
@@ -522,6 +570,12 @@ local function move(self, build)
 
 			if part.is_stiff then nx, ny, nz = 0, 0, 0 end
 
+			if head then
+				local vertex, to = part.vertices[i], head[i]
+				to.position[0], to.position[1], to.position[2] = vertex.position[0] + x * scale, vertex.position[1] + y * scale, vertex.position[2] + z * scale
+				to.normal[0], to.normal[1], to.normal[2] = vertex.normal[0] + nx, vertex.normal[1] + ny, vertex.normal[2] + nz
+			end
+
 			if x ~= 0 or y ~= 0 or z ~= 0 or nx ~= 0 or ny ~= 0 or nz ~= 0 then
 				local at, vertex = i * WORDS, part.vertices[i]
 				floats[at + POSITION] = vertex.position[0] + x * scale
@@ -537,6 +591,7 @@ local function move(self, build)
 		end
 	end
 
+	place_brows(self, build, out)
 	return out
 end
 
@@ -560,7 +615,7 @@ local function fit_hair(self, body)
 end
 
 -- input: key, generator, config, version and build are of the model that is there, same is the same for all that differ from it
--- only in the face, and to is the build it is to look like
+-- only in the face, and to is the build it is to look like. With is_first nobody waits for it
 function live_face_job.Run(input)
 	if not state or state.key ~= input.key then
 		state = nil
@@ -568,6 +623,9 @@ function live_face_job.Run(input)
 	end
 
 	if not state then return {is_old = true} end
+
+	-- nothing is moved yet, so there is time for what the brows need the first time
+	if input.is_first then dressing.GetBrowPlaces(dressing.GetBuild(input.to)) end
 
 	local out = move(state, dressing.GetBuild(input.to))
 	local parts = {}
