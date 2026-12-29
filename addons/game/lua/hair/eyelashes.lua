@@ -3,6 +3,8 @@ local hair = import("lua/hair/hair.lua")
 local face = import("goluwa/render3d/animation/face.lua")
 local strands = import("goluwa/render3d/strands/strands.lua")
 local face_shapes = import("lua/body/face_shapes.lua")
+local head_reshape = import("lua/body/head_reshape.lua")
+local body_shape = import("lua/body/shape.lua")
 local add, dot, cross, normalize = face.Add, face.Dot, face.Cross, face.Normalize
 local sqrt, min, max = math.sqrt, math.min, math.max
 local eyelashes = {}
@@ -231,13 +233,14 @@ local function turn(v, a, b)
 	}
 end
 
--- the sliders of a build, {[name] = value}
+-- the sliders of a build, {[name] = value}, and how far apart they moved the eyeballs
 function eyelashes.GetForm(build)
 	return {
 		length = face_shapes.Get(build, "eyes_lash_length"),
 		density = face_shapes.Get(build, "eyes_lash_density"),
 		curl = face_shapes.Get(build, "eyes_lash_curl"),
 		angle = face_shapes.Get(build, "eyes_lash_angle"),
+		apart = head_reshape.GetBallShift(build) * body_shape.Scale,
 	}
 end
 
@@ -463,7 +466,7 @@ function eyelashes.BuildOn(found, style, _, form)
 		local t = (s * width - path.lengths[k]) / max(path.lengths[k + 1] - path.lengths[k], 1e-9)
 		t = min(max(t, 0), 1)
 		local root = add(add({0, 0, 0}, a.position, 1 - t), b.position, t)
-		local out = normalize(add(root, eye, -1))
+		local out = normalize(add(root, info.middle, -1))
 		local rise = normalize(add(up, out, -dot(up, out)))
 		local across = normalize(add(add(side, out, -dot(side, out)), rise, -dot(side, rise)))
 		local small = random() < settings.short
@@ -639,7 +642,7 @@ function eyelashes.BuildOn(found, style, _, form)
 					path,
 					face.GetLips(path, 0.999),
 					near,
-					info.position,
+					info.middle,
 					{-up[1], -up[2], -up[3]}
 				)
 			end
@@ -709,6 +712,9 @@ function eyelashes.BuildOn(found, style, _, form)
 
 	for index, info in ipairs(found.eyes) do
 		local upper, lower = face.GetLidPaths(info)
+		local x, y, z = unpack(info.position)
+		-- the lids stay where they are when an eyeball moves behind them, so their lashes go on pointing away from where it was
+		info.middle = {x, y, z - (form and form.apart or 0) * (z > 0 and 1 or -1)}
 		add_lid(upper, info, info.up, style.upper, index * 7919, UPPER_ROWS)
 		add_lid(lower, info, {0, -1, 0}, style.lower, index * 104729, LOWER_ROWS, true)
 	end

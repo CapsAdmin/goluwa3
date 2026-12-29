@@ -582,7 +582,7 @@ end
 function eye.WriteLook(material)
 	local look = material.eye_config.look
 	local floats = ffi.cast("float *", material.eye_params:Map())
-	floats[1], floats[2] = look.pupil, look.seed
+	floats[0], floats[1], floats[2] = material.eye_config.iris_size, look.pupil, look.seed
 
 	for i, row in ipairs{
 		{look.color, look.contrast},

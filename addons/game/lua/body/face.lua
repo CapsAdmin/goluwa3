@@ -4,6 +4,7 @@ local packed_file = import("lua/body/packed_file.lua")
 local teeth = import("lua/body/teeth.lua")
 local face_shapes = import("lua/body/face_shapes.lua")
 local head_reshape = import("lua/body/head_reshape.lua")
+local eyes = import("lua/body/eyes.lua")
 local flex_rules = import("goluwa/render3d/animation/flex_rules.lua")
 local max, min, abs = math.max, math.min, math.abs
 -- what moves in the face of the makehuman bodies: its expressions, which are flexes as those of source models, its teeth and tongue,
@@ -734,6 +735,8 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 			-- from side to side, as the front of it bulges
 			radius = (high.z - low.z) / 2,
 			reach = 0,
+			-- how large its iris is, in radii of it
+			iris = eyes.GetIrisSize(build),
 			first = body_source.faces[corner],
 			last = body_source.faces[corner],
 			-- where the lids lie on it and where their edges are, as vertices from the inner corner over the upper lid

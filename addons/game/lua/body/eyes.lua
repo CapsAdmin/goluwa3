@@ -8,8 +8,9 @@ local eyes = {}
 eyes.Kind = "eyes"
 -- has the shape of an eyeball, so models with one are made again when it changes
 eyes.ShapeSource = "goluwa/render3d/material/eye.lua"
--- the radius of an iris in radii of the eyeball
+-- the radius of an iris in radii of the eyeball, and how much larger and smaller its slider makes it, in shares
 eyes.IrisSize = 0.36
+local IRIS_MORE, IRIS_LESS = 0.4, 0.25
 eyes.Textures = {
 	fibers = "textures/body/eye_iris.dds",
 	veins = "textures/body/eye_veins.dds",
@@ -34,6 +35,12 @@ local function mix(a, b, t)
 	if type(a) == "number" then return a + (b - a) * t end
 
 	return {mix(a[1], b[1], t), mix(a[2], b[2], t), mix(a[3], b[3], t)}
+end
+
+-- in steps, as the material and the shape of the ball have it
+function eyes.GetIrisSize(build)
+	local value = math.round(math.clamp(face_shapes.Get(build, "eyes_iris_size"), -1, 1) * 20) / 20
+	return eyes.IrisSize * (1 + value * (value > 0 and IRIS_MORE or IRIS_LESS))
 end
 
 local function get_look(data)
@@ -69,6 +76,10 @@ local function get_look(data)
 end
 
 function eyes.Update(material, data)
+	if material.eye_config then
+		material.eye_config.iris_size = data.iris or eyes.IrisSize
+	end
+
 	eye.SetLook(material, get_look(data))
 end
 
@@ -83,7 +94,7 @@ function eyes.New(data)
 			{
 				fibers = assets.GetTexture(eyes.Textures.fibers),
 				veins = assets.GetTexture(eyes.Textures.veins),
-				iris_size = eyes.IrisSize,
+				iris_size = data.iris or eyes.IrisSize,
 				opening = 0.75,
 				wet_roughness = 0.05,
 				look = get_look(data),
@@ -102,6 +113,7 @@ function eyes.GetMaterial(build)
 			color = math.round(math.clamp(face_shapes.Get(build, "eyes_color"), -1, 1) * 20) / 20,
 			age = math.round(math.clamp(face_shapes.Get(build, "age"), 0, 1) * 8) / 8,
 			seed = math.floor(tonumber(build[face_shapes.Seed]) or 0) % 8,
+			iris = eyes.GetIrisSize(build),
 		},
 	}
 end

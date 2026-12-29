@@ -1234,7 +1234,7 @@ local function build_eyes(build, eye_bone)
 
 	for index, info in ipairs(build.eyes) do
 		local p, first = info.position * shape.Scale, (index - 1) * count
-		local size = eyes.IrisSize
+		local size = info.iris
 		local ball, _, triangles = eye.BuildSphere(
 			vertex_math,
 			{origin = {p.x, p.y, p.z}, forward = {1, 0, 0}, up = {0, 1, 0}},

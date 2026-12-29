@@ -15,6 +15,8 @@ local BALL_NEAR, BALL_FAR = 1.15, 2.05
 -- how much further off the eye the edges of the lids are, in shares, the least that they are, how much of it counts, as they are far off it
 -- at the inner corner, and how far around them the skin comes along, in meters
 local LID_MORE, LID_LESS, LID_LEAST, LID_MOST, LID_REACH = 1.3, 0.8, 0.0003, 0.0017, 0.008
+-- how far an eyeball goes away from the nose behind its lids, or towards it, where it soon no longer fills the outer corner, in meters
+local BALL_APART, BALL_TOGETHER = 0.004, 0.0012
 -- the outline of the eyes. The outer corner gets long and narrow: how far out and up it goes, in meters, from where on between the corners,
 -- and how much closer the lids are next to it, in shares
 local TAPER_OUT, TAPER_UP, TAPER_FROM, TAPER_NARROW = 0.003, 0.0018, 0.5, 0.6
@@ -24,14 +26,19 @@ local SHARP_COUNT, SHARP_ROUND, SHARP_OUT, SHARP_UP = 5, 0.04, 0.0014, -0.0004
 -- how full the curve of a lid is towards the corners, as a power of how high it is there, and how far around the outline the skin comes
 -- along, in meters
 local ROUND, OUTLINE_REACH = 2.8, 0.011
+-- how far down the outer half of the lower lid is pulled, and how far up, in meters, how much rounder it then is next to a sharp corner, as
+-- SHARP_ROUND. The opening goes along with the lashes, or what is between them would turn to the front and look thick
+local PULL_DOWN, PULL_UP, PULL_ROUND = 0.0014, 0.002, 0.25
 -- a lid with such a corner would hang between it and the middle. It curves at least this much everywhere, in shares of an even arch as high as it
 local ARCH, ARCH_ROUNDS = 0.8, 150
--- how much wider the strip between the lashes and the eye gets, in meters: all of it at the outer corner, and that share of it along the
--- lower lid. It gets narrower by a share of what it is
+-- how much wider the strip between the lashes and the eye gets, in meters: all of it at the outer corner, and less and less along the
+-- outer half of the lower lid. It gets narrower by a share of what it is
 -- And how far it comes off the eye there, or it would only go further around it
-local RIM_MORE, RIM_LESS, RIM_LOWER, RIM_OFF = 0.0028, 0.6, 0.35, 0.0028
+local RIM_MORE, RIM_LESS, RIM_OFF = 0.0028, 0.6, 0.0028
 -- the same strip along the upper lid, which is how thick that looks: how much wider, in meters, and how much narrower, in shares
 local UPPER_MORE, UPPER_LESS = 0.0014, 0.85
+-- and along the lower one
+local LOWER_MORE, LOWER_LESS = 0.0014, 0.75
 -- how much of the upper lid is seen, from the lashes to the fold: how much more and less, in shares of that. The skin above the fold goes
 -- along, up to this many times as far off the lashes as the fold, which is at least so many pixels. It ends past the outer corner, in widths
 -- of the eye from the inner one
@@ -56,6 +63,7 @@ local KEYS = {
 	"head_size",
 	"head_smooth",
 	"eyes_ball_size",
+	"eyes_ball_apart",
 	"eyes_lid_thickness",
 	"eyes_corner_taper",
 	"eyes_corner_sharp",
@@ -63,6 +71,8 @@ local KEYS = {
 	"eyes_lower_round",
 	"eyes_rim_width",
 	"eyes_upper_rim",
+	"eyes_lower_rim",
+	"eyes_lower_outer",
 	"eyes_lid_height",
 	"nose_nostrils_size",
 }
@@ -75,6 +85,11 @@ end
 -- from -1 to 1 to a share that is added
 local function get_share(value, more, less)
 	return value > 0 and value * more or value * less
+end
+
+-- how far the slider moves the eyeballs apart, in meters
+function head_reshape.GetBallShift(build)
+	return get_share(face_shapes.Get(build, "eyes_ball_apart"), BALL_APART, BALL_TOGETHER)
 end
 
 function head_reshape.IsNeeded(build)
@@ -511,8 +526,76 @@ local function resize_lids(plan, points, ball, share)
 	end
 end
 
+-- moves a ball sideways behind its lids. Those stay where they are as seen from the front, and lie on it as they did
+local function shift_ball(ball, plan, points, by)
+	local x, y, z = get_ball(points, ball)
+	by = z > 0 and by or -by
+	local ways, back = {}, 0
+
+	for _, ring in ipairs{ball.edge, ball.inner} do
+		for _, i in ipairs(ring) do
+			local at = i * 3
+			local dx, dy, dz = points[at] - x, points[at + 1] - y, points[at + 2] - z
+			local forward = sqrt(max(dx * dx + dz * dz - (dz - by) ^ 2, 0)) - dx
+			ways[#ways + 1] = {points[at], points[at + 1], points[at + 2], forward}
+			back = back + forward
+		end
+	end
+
+	-- the ball goes back instead of all of them forward
+	back = back / #ways
+
+	for _, entry in ipairs(plan.heads) do
+		local i = entry[1]
+		local at = i * 3
+		local px, py, pz = points[at], points[at + 1], points[at + 2]
+
+		if
+			(
+				i < ball.first or
+				i > ball.last
+			)
+			and
+			px > x and
+			(
+				px - x
+			) ^ 2 + (
+				py - y
+			) ^ 2 + (
+				pz - z
+			) ^ 2 < 0.0016
+		then
+			local nearest, sum, forward = math.huge, 0, 0
+
+			for _, way in ipairs(ways) do
+				local d = (px - way[1]) ^ 2 + (py - way[2]) ^ 2 + (pz - way[3]) ^ 2
+				local weight = 1 / (d + 1e-9) ^ 2
+				nearest, sum, forward = min(nearest, d), sum + weight, forward + (way[4] - back) * weight
+			end
+
+			points[at] = px + forward / sum * (1 - smoothstep(0, OUTLINE_REACH, sqrt(nearest)))
+		end
+	end
+
+	for i = ball.first, ball.last do
+		points[i * 3], points[i * 3 + 2] = points[i * 3] - back, points[i * 3 + 2] + by
+	end
+end
+
 -- the lids slide over the ball
-local function shape_outline(plan, points, ball, taper, sharp, upper_round, lower_round, rim, upper_rim)
+local function shape_outline(
+	plan,
+	points,
+	ball,
+	taper,
+	sharp,
+	upper_round,
+	lower_round,
+	rim,
+	upper_rim,
+	lower_rim,
+	lower_outer
+)
 	local x, y, z, _, reach = get_ball(points, ball)
 	local side = z > 0 and 1 or -1
 	local ways = {}
@@ -558,6 +641,14 @@ local function shape_outline(plan, points, ball, taper, sharp, upper_round, lowe
 			local new = most * share ^ (ROUND ^ -round)
 			local near = smoothstep(TAPER_FROM, 1, t)
 			new = new * (1 - TAPER_NARROW * taper * near)
+			local pull = 0
+
+			if height < 0 then
+				pull = -get_share(lower_outer, PULL_DOWN, PULL_UP) * smoothstep(0.25, 0.7, t) * (
+						1 - smoothstep(0.85, 1, t)
+					)
+			end
+
 			local at = ring[k] * 3
 			table.insert(
 				ways,
@@ -565,7 +656,7 @@ local function shape_outline(plan, points, ball, taper, sharp, upper_round, lowe
 					points[at],
 					points[at + 1],
 					points[at + 2],
-					new - height + taper * near * near * TAPER_UP,
+					new - height + taper * near * near * TAPER_UP + pull,
 					taper * near * near * TAPER_OUT * side,
 					0,
 					0,
@@ -591,6 +682,23 @@ local function shape_outline(plan, points, ball, taper, sharp, upper_round, lowe
 		end
 	end
 
+	if lower_rim ~= 0 then
+		local count, last = #ball.edge, ball.upper + 1
+
+		for k = last + 1, count do
+			local edge, inner = ways[k], ways[count + k]
+			local up, out = edge[2] - inner[2], edge[3] - inner[3]
+			local by = lower_rim > 0 and
+				lower_rim * LOWER_MORE / max(sqrt(up * up + out * out), 1e-6)
+				or
+				lower_rim * LOWER_LESS
+			-- from the outer corner to the inner one
+			local t = (k - last) / (count + 1 - last)
+			by = by * smoothstep(0, 0.35, t) * (1 - smoothstep(0.85, 1, t))
+			edge[4], edge[5] = edge[4] + up * by, edge[5] + out * by
+		end
+	end
+
 	-- the lashes go away from where the lids touch the eye
 	if rim ~= 0 then
 		local count = #ball.edge
@@ -609,10 +717,7 @@ local function shape_outline(plan, points, ball, taper, sharp, upper_round, lowe
 			local share = smoothstep(0.7, 1, t)
 
 			if k > ball.upper + 1 then
-				share = max(
-					share,
-					RIM_LOWER * smoothstep(0, 0.3, t) + (1 - RIM_LOWER) * smoothstep(0.45, 0.95, t)
-				)
+				share = max(share, smoothstep(0.45, 0.95, t))
 			end
 
 			local by = rim > 0 and rim * RIM_MORE / max(length, 1e-6) or rim * RIM_LESS
@@ -677,8 +782,14 @@ local function shape_outline(plan, points, ball, taper, sharp, upper_round, lowe
 				local along_out, along_up = tip_out - from[1], tip_up - from[2]
 				local t = place[4]
 				local round = 4 * t * (1 - t) * SHARP_ROUND
+				-- only down, or it would get past the corner
+				local pull = direction > 0 and
+					4 * t * (
+						1 - t
+					) * max(lower_outer, 0) * PULL_ROUND or
+					0
 				local out = from[1] + along_out * t + abs(along_up) * round
-				local up = from[2] + along_up * t - along_out * round * direction
+				local up = from[2] + along_up * t - along_out * (round + pull) * direction
 				out, up = place[1] + (out - place[1]) * sharp, place[2] + (up - place[2]) * sharp
 				local forward = sqrt(max(place[3] ^ 2 - out * out - up * up, 0))
 				way[4], way[5], way[7] = up - (way[2] - y), (out - (way[3] - z) * side) * side, forward - (way[1] - x)
@@ -686,44 +797,72 @@ local function shape_outline(plan, points, ball, taper, sharp, upper_round, lowe
 		end
 	end
 
-	local arch = min(max(taper, sharp, 0), 1)
+	local arch = min(max(taper, sharp, abs(lower_outer)), 1)
 
-	if arch > 0 then
-		for first = 0, #ball.edge, #ball.edge do
-			local last, places, highest = ball.upper + 1, {}, 0
+	-- down is -1 for the lower lid, which curves the other way. list has the points of a lid from corner to corner
+	local function curve(list, down)
+		local places, last, highest = {}, #list, 0
 
-			for k = 1, last do
-				local way = ways[first + k]
-				places[k] = {(way[3] + way[5]) * side, way[2] + way[4]}
-			end
+		for k, i in ipairs(list) do
+			local way = ways[i]
+			places[k] = {(way[3] + way[5]) * side, (way[2] + way[4]) * down}
+		end
 
-			local from, to = places[1], places[last]
-			local width = to[1] - from[1]
-			local direction = width > 0 and 1 or -1
+		local from, to = places[1], places[last]
+		local width = to[1] - from[1]
+		local direction = width > 0 and 1 or -1
 
+		for k = 2, last - 1 do
+			local line = from[2] + (to[2] - from[2]) * (places[k][1] - from[1]) / width
+			highest = max(highest, places[k][2] - line)
+		end
+
+		local bend = 4 * highest / width ^ 2 * ARCH
+
+		for _ = 1, ARCH_ROUNDS do
 			for k = 2, last - 1 do
-				local line = from[2] + (to[2] - from[2]) * (places[k][1] - from[1]) / width
-				highest = max(highest, places[k][2] - line)
-			end
+				local a, b, c = places[k - 1], places[k], places[k + 1]
+				local before, after = (b[1] - a[1]) * direction, (c[1] - b[1]) * direction
 
-			local bend = 4 * highest / width ^ 2 * ARCH
-
-			for _ = 1, ARCH_ROUNDS do
-				for k = 2, last - 1 do
-					local a, b, c = places[k - 1], places[k], places[k + 1]
-					local before, after = (b[1] - a[1]) * direction, (c[1] - b[1]) * direction
-
-					if before > 0 and after > 0 then
-						local up = (a[2] * after + c[2] * before) / (before + after) + bend * before * after
-						b[2] = max(b[2], up)
-					end
+				if before > 0 and after > 0 then
+					local up = (a[2] * after + c[2] * before) / (before + after) + bend * before * after
+					b[2] = max(b[2], up)
 				end
 			end
+		end
 
-			for k = 2, last - 1 do
-				local way = ways[first + k]
-				way[4] = way[4] + (places[k][2] - way[2] - way[4]) * arch
+		for k = 2, last - 1 do
+			local way = ways[list[k]]
+			way[4] = way[4] + (places[k][2] * down - way[2] - way[4]) * arch
+		end
+	end
+
+	if arch > 0 then
+		local count, last = #ball.edge, ball.upper + 1
+
+		for first = 0, count, count do
+			local upper, lower = {}, {}
+
+			for k = 1, last do
+				upper[k] = first + k
 			end
+
+			for k = last, count do
+				lower[#lower + 1] = first + k
+			end
+
+			lower[#lower + 1] = first + 1
+			curve(upper, 1)
+			curve(lower, -1)
+		end
+
+		-- they stay as far off the middle of the ball, which has to come from how far forward they are, or those that moved far would end up
+		-- inside of the curve
+		for _, way in ipairs(ways) do
+			local dx, dy, dz = way[1] - x, way[2] - y, way[3] - z
+			local far = sqrt(dx * dx + dy * dy + dz * dz) + way[6]
+			local forward = sqrt(max(far ^ 2 - (dy + way[4]) ^ 2 - (dz + way[5]) ^ 2, 0)) - dx
+			way[7] = way[7] + (forward - way[7]) * arch
 		end
 	end
 
@@ -805,17 +944,36 @@ function head_reshape.Apply(plan, points, total, build, growth)
 
 	local taper, upper_round, lower_round = get("eyes_corner_taper"), get("eyes_upper_round"), get("eyes_lower_round")
 	local rim, sharp, upper_rim = get("eyes_rim_width"), get("eyes_corner_sharp"), get("eyes_upper_rim")
+	local lower_rim, lower_outer = get("eyes_lower_rim"), get("eyes_lower_outer")
 
 	for _, ball in ipairs(plan.balls) do
+		if get("eyes_ball_apart") ~= 0 then
+			shift_ball(ball, plan, points, head_reshape.GetBallShift(build))
+		end
+
 		if
 			rim ~= 0 or
 			upper_rim ~= 0 or
+			lower_rim ~= 0 or
+			lower_outer ~= 0 or
 			sharp ~= 0 or
 			taper ~= 0 or
 			upper_round ~= 0 or
 			lower_round ~= 0
 		then
-			shape_outline(plan, points, ball, taper, sharp, upper_round, lower_round, rim, upper_rim)
+			shape_outline(
+				plan,
+				points,
+				ball,
+				taper,
+				sharp,
+				upper_round,
+				lower_round,
+				rim,
+				upper_rim,
+				lower_rim,
+				lower_outer
+			)
 		end
 
 		if get("eyes_lid_thickness") ~= 0 then

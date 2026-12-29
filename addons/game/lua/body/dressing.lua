@@ -279,7 +279,7 @@ end
 
 -- the radius of an eyeball as it is drawn, whose cornea stands as far out as that of makehuman
 local function get_ball(info)
-	return info.reach / (1 + eye.GetCornea(0, eyes.IrisSize)) * body_shape.Scale
+	return info.reach / (1 + eye.GetCornea(0, info.iris)) * body_shape.Scale
 end
 
 -- extra, and the eyes and flexes of a face that is its own, if it has one

@@ -67,13 +67,17 @@ brows_angle 0.25
 &brows_trim_tail 0
 +eyes_size 0.3
 *+eyes_ball_size 0
+*eyes_ball_apart 0
+*eyes_iris_size 0
 *eyes_lid_thickness 0
 *eyes_corner_taper 0
 *>eyes_corner_sharp 0
 *eyes_upper_round 0
 *eyes_lower_round 0
+*eyes_lower_outer 0
 *eyes_rim_width 0
 *eyes_upper_rim 0
+*eyes_lower_rim 0
 *eyes_lid_height 0
 +~eyes_color 0
 +eyes_apart
