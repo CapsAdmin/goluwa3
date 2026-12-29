@@ -131,6 +131,14 @@ function FaceSkin:Update()
 		end
 	end
 
+	local eyes = self.Owner.eyes
+
+	-- not next to eyes that stay dry, as those that do not know their lids do
+	if eyes and self.skeleton.Eyes[1].ball then
+		local _, red, lids = eyes:GetWetness()
+		self.floats[54], self.floats[55] = lids, red
+	end
+
 	local animator = self.Owner.animator
 	local rig = animator and animator.rig
 

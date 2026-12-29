@@ -51,6 +51,8 @@ function skin_detail.GetGLSL()
 			float4 lips;
 			float lips_corner; // how far down the corners are
 			float lips_apart; // in millimeters, in the middle of the mouth
+			float wet; // how wet the lids are and how red what is around the eyes is, from 0 to 1
+			float cried;
 			bool drawn; // whether most creases are on a texture (skin_drawn_folds)
 		};
 
@@ -85,6 +87,8 @@ function skin_detail.GetGLSL()
 			f.lips = p.v[12];
 			f.lips_corner = p.v[13].x;
 			f.lips_apart = p.v[13].y;
+			f.wet = p.v[13].z;
+			f.cried = p.v[13].w;
 			f.drawn = skin_detail_model.SkinFoldsTexture != -1;
 			return f;
 		}
@@ -468,6 +472,20 @@ function skin_detail.GetGLSL()
 			lid_creases *= 1.0 - max(skin_painted_lid, 0.0);
 			detail *= (1.0 - 0.95 * moist) * (1.0 - 0.9 * lid_creases.w);
 			slope += skin_noise(P / 1.1 + 5.0).xyz / 1.1 * 0.09 * moist;
+			// tears on the lids and next to them. They lie thicker below the eye and end here and there, and fill what is fine
+			float2 from_eye = float2((a - 0.5 * (f.lid.x + f.lid.y)) / max(0.5 * (f.lid.y - f.lid.x), 0.05), q.x - f.lid.z);
+			float wet_skin = 0.0;
+
+			if (f.wet > 0.0) {
+				float reach = 0.03 + 0.07 * f.wet + 0.02 * patches.w;
+				float2 off = float2(from_eye.x / 1.2, (from_eye.y + 0.02) / (0.09 + reach));
+				float some = skin_noise(P / 2.4 + 61.0).w * 0.22 + skin_noise(P / 0.9 + 67.0).w * 0.08;
+				wet_skin = smoothstep(1.05, 0.6, length(off) + some) * front * f.wet;
+				wet_skin = max(wet_skin, saturate(skin_painted_lid) * f.wet);
+				detail *= 1.0 - 0.7 * wet_skin;
+				// it stands in drops too flat to be seen one by one
+				slope += (skin_noise(P / 0.8 + 71.0).xyz / 0.8 * 0.02 + skin_noise(P / 2.0 + 73.0).xyz / 2.0 * 0.07) * wet_skin * (1.0 - smoothstep(0.4, 1.2, pixel));
+			}
 
 			// the skin is never quite even
 			slope += skin_noise(P / 3.1).xyz / 3.1 * 0.09 * detail * (1.0 - smoothstep(0.8, 2.0, pixel));
@@ -566,6 +584,22 @@ function skin_detail.GetGLSL()
 
 			roughness = clamp(roughness, 0.25, 1.0);
 			s.roughness_alpha = min(sqrt(pow(roughness, 4.0) + rough), 1.0);
+
+			if (f.cried > 0.0) {
+				// blood behind the thin skin of the lids, the most at their edges and in the corners
+				float2 off = float2(from_eye.x / 1.3, (from_eye.y + 0.01) / 0.17);
+				float flush = exp(-dot(off, off) * 1.2) * front * (0.75 + 0.15 * patches.w);
+				flush = max(flush, saturate(skin_painted_lid * 1.3));
+				s.albedo *= pow(float3(0.96, 0.66, 0.67), float3(flush * f.cried));
+			}
+
+			if (wet_skin > 0.0) {
+				// water on skin takes the edge between it and the air away, so that it is darker, and has a shine of its own
+				s.albedo *= lerp(float3(1.0), float3(0.93, 0.89, 0.88), wet_skin);
+				s.roughness_alpha = lerp(s.roughness_alpha, 0.08, wet_skin);
+				s.specular = lerp(s.specular, 1.2, wet_skin);
+				s.secondary_specular *= 1.0 - 0.7 * wet_skin;
+			}
 
 			// tears lie on it
 			s.roughness_alpha = lerp(s.roughness_alpha, 0.075, moist);

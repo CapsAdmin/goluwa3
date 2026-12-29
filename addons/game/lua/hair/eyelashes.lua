@@ -196,6 +196,9 @@ add_material(
 	{color = SHORT_COLOR, color_tip = SHORT_COLOR_TIP, doubles = DOUBLES}
 )
 
+-- wet lashes stick together in spikes, from this far apart on the lid to so much further
+local CLUMP, CLUMP_MORE = 0.03, 0.03
+
 -- where the end of piece j is along a lash, from 0 at its root to 1 at its tip
 local function get_along(j, count)
 	return 1 - (1 - j / count) ^ SHORTER
@@ -499,6 +502,8 @@ function eyelashes.BuildOn(found, style, _, form)
 			by = {{a.vertices[1], 1 - t}, {b.vertices[1], t}},
 			cell = math.floor(random() * CELLS) % CELLS,
 			points = {},
+			s = s,
+			small = small,
 		}
 		local bent = {0, 0, 0}
 
@@ -520,6 +525,7 @@ function eyelashes.BuildOn(found, style, _, form)
 
 	local function add_lash(lash, count, length, curl, tilt)
 		local rows, points = {}, {}
+		local first_point, last_point
 		local n = normalize(add(lash.out, lash.rise, 0.5))
 
 		for j = 0, count do
@@ -606,7 +612,7 @@ function eyelashes.BuildOn(found, style, _, form)
 					) * (
 						0.75 + 0.25 * smoothstep(0, 0.12, t)
 					)
-				hairs:Add(
+				last_point = hairs:Add(
 					rows[j][1],
 					4,
 					0.5 + (hair == 1 and 0 or side * (0.2 - 0.44 * t ^ 1.4)),
@@ -616,6 +622,7 @@ function eyelashes.BuildOn(found, style, _, form)
 					tone,
 					k == count
 				)
+				first_point = first_point or last_point
 			end
 		end
 
@@ -625,6 +632,36 @@ function eyelashes.BuildOn(found, style, _, form)
 				mesh:OrientedTriangle(a[i], a[i + 1], b[i + 1], n[1], n[2], n[3])
 				mesh:OrientedTriangle(a[i], b[i + 1], b[i], n[1], n[2], n[3])
 			end
+		end
+
+		return {first = first_point, last = last_point, own = rows[0][1], rows = count, s = lash.s}
+	end
+
+	-- lashes next to each other go to the one among them that is there with the fewest
+	local function add_clumps(lashes, seed)
+		local random = new_random(seed)
+
+		table.sort(lashes, function(a, b)
+			return a.s < b.s
+		end)
+
+		local i = 1
+
+		while i <= #lashes do
+			local to, leader, last = lashes[i].s + CLUMP + CLUMP_MORE * random(), lashes[i], i
+
+			while last < #lashes and lashes[last + 1].s < to do
+				last = last + 1
+
+				if lashes[last].rank < leader.rank then leader = lashes[last] end
+			end
+
+			for k = i, last do
+				local lash = lashes[k]
+				hairs:SetClump(lash.first, lash.last, lash.own, lash.rows, leader.own)
+			end
+
+			i = last + 1
 		end
 	end
 
@@ -657,6 +694,7 @@ function eyelashes.BuildOn(found, style, _, form)
 			paths[i].lengths = lengths
 		end
 
+		local made = {}
 		-- where the lashes that lean together meet, and how many are left of them
 		local tip, left, pull
 
@@ -684,30 +722,39 @@ function eyelashes.BuildOn(found, style, _, form)
 				pull = 0.35 + 0.5 * random()
 			end
 
-			add_lash(
+			made[i] = add_lash(
 				lash,
 				count,
 				form and get_length(settings, form, i),
 				form and get_curl(form, is_lower),
 				form and get_tilt(form, is_lower)
 			)
+			-- in the order they are left out in, see get_length
+			made[i].rank = i * GOLDEN % 1 + (lash.small and 1 or 0)
 		end
 
-		if not form then return end
+		if not form then
+			add_clumps(made, seed + 2)
+			return
+		end
 
 		-- with numbers of their own, so that the others stay the same
 		random = new_random(seed + 1)
 
 		for i = 1, get_extra(settings) do
 			local s = settings.from + (settings.to - settings.from) * (i * GOLDEN % 1)
-			add_lash(
+			local extra = add_lash(
 				grow(paths[math.floor(random() * #RIMS) + 1], info, up, settings, s, random, count),
 				count,
 				get_length(settings, form, settings.count + i),
 				get_curl(form, is_lower),
 				get_tilt(form, is_lower)
 			)
+			extra.rank = 2 + i
+			made[#made + 1] = extra
 		end
+
+		add_clumps(made, seed + 2)
 	end
 
 	for index, info in ipairs(found.eyes) do

@@ -11,7 +11,7 @@ local CORNEA_END = 1.7
 -- the lids of source models lie on a ball, so of the mesh of their eyes only this share stands out
 local FLAT_SHARE = 0.2
 -- in how many places from corner to corner the edge of each lid is given, and how many float4 there are for each eye
-eye.TEAR_SAMPLES = 16
+eye.TEAR_SAMPLES = 32
 local TEAR_ROWS = 4 + eye.TEAR_SAMPLES / 4 * 2
 -- where what SetLook changes begins, and how many float4 that is
 local LOOK_ROW, LOOK_ROWS = 1 + TEAR_ROWS * 2, 5
@@ -120,6 +120,7 @@ function eye.BuildSphere(
 end
 
 local SOURCE = [[
+static const int EYE_TEAR_ROWS = ]] .. TEAR_ROWS .. [[;
 static const float EYE_CORNEA_LIFT = ]] .. CORNEA_LIFT .. [[;
 static const float EYE_CORNEA_MOST = ]] .. CORNEA_MOST .. [[;
 static const float EYE_CORNEA_END = ]] .. CORNEA_END .. [[;
@@ -262,6 +263,11 @@ float3 eye_sclera(float2 uv, float2 place, float theta, float limbus, float seed
 }
 
 #ifdef EYE_MAPS
+// how red the white is, from 0 to 1
+float eye_redness(int which) {
+	return sp_param(1 + which * EYE_TEAR_ROWS + 2).w;
+}
+
 // the same out of the maps of eyes.ts of goluwa-assets, in the colors of SetLook
 static const int EYE_LOOK = ]] .. LOOK_ROW .. [[;
 static const float EYE_IRIS_MM = 5.9;
@@ -339,11 +345,16 @@ float3 eye_sclera_map(float2 place, float theta, float limbus, float seed, int w
 	color *= lerp(float3(1.0), float3(0.98, 0.88, 0.66), saturate(map.a * 1.6 - 0.45) * 0.6);
 	// what is below the edge of the iris shows through
 	color *= lerp(float3(0.74, 0.79, 0.84), float3(1.0), smoothstep(limbus * 0.98, limbus * 1.2, theta));
-	return color * exp(-(float3(0.3, 1.7, 1.75) * map.r * 1.3 + float3(0.2, 0.8, 0.8) * map.g + float3(0.3, 0.45, 0.28) * map.b) * white.w);
+	// when it is red the veins are full, the fine ones as well, and blood shows between them: the most far from the iris and in patches
+	float red = eye_redness(which);
+	float far = smoothstep(limbus * 1.02, limbus * 2.6, theta);
+	float clouds = eye_noise(float3(place * 3.5, seed + float(which) * 9.0)) * 0.6 + eye_noise(float3(place * 9.0, seed + 31.0)) * 0.4;
+	float full = white.w + red * (1.0 + 0.6 * clouds);
+	color *= exp(-float3(0.05, 0.55, 0.5) * red * lerp(0.3, 1.0, far) * lerp(0.55, 1.35, clouds));
+	return color * exp(-(float3(0.3, 1.7, 1.75) * map.r * 1.3 * full + float3(0.2, 0.8, 0.8) * map.g * (full + red * 0.8) + float3(0.3, 0.45, 0.28) * map.b * full));
 }
 #endif
 
-static const int EYE_TEAR_ROWS = ]] .. TEAR_ROWS .. [[;
 static const int EYE_TEAR_SAMPLES = ]] .. eye.TEAR_SAMPLES .. [[;
 // how wide the tears are along the lids: in the middle of the lower one, at its ends and along the upper one, in radii of the eyeball
 static const float EYE_SHADE_UPPER = 0.95;
@@ -351,6 +362,8 @@ static const float EYE_SHADE_LOWER = 0.6;
 static const float EYE_TEAR_LOWER = 0.036;
 static const float EYE_TEAR_END = 0.02;
 static const float EYE_TEAR_UPPER = 0.02;
+// and how much wider when somebody cries
+static const float3 EYE_TEAR_FULL = float3(0.12, 0.075, 0.03);
 // how much light it reflects: a bit more than water does, as it is thinner than what is seen of it
 static const float3 EYE_FLESH = float3(0.46, 0.25, 0.225);
 static const float EYE_TEAR_F0 = 0.07;
@@ -359,8 +372,16 @@ static const float EYE_LID_OUT = 1.13;
 static const float EYE_LASHES_DOWN = 0.16;
 
 float eye_lid_sample(int first, int i) {
-	i = clamp(i, 0, EYE_TEAR_SAMPLES - 1);
-	return sp_param(first + i / 4)[i % 4];
+	int k = clamp(i, 0, EYE_TEAR_SAMPLES - 1);
+	float height = sp_param(first + k / 4)[k % 4];
+
+	// past its ends it goes on straight, so that the curve gets all the way to those
+	if (k != i) {
+		k += i < 0 ? 1 : -1;
+		height = 2.0 * height - sp_param(first + k / 4)[k % 4];
+	}
+
+	return height;
 }
 
 // a smooth curve through the samples of a lid: how high it is, and its slope for a step from one sample to the next
@@ -402,20 +423,25 @@ float2 eye_tears(int which, float3 p, float pixel, out float3 away, out float fl
 	high.y *= per_step;
 	float middle = 4.0 * along * (1.0 - along);
 	// how far it is to the lids the shortest way, in shares of the width there
+	float film = sp_param(first + 1).w;
 	float width_low = lerp(EYE_TEAR_END, EYE_TEAR_LOWER, middle * middle);
+	// they run down and gather on the lower lid, and in the corners. The edge of so much of it is not even
+	float uneven = 0.12 * sin(h.x * 7.0 + 1.3 + float(which) * 2.0) + 0.07 * sin(h.x * 17.0 + 0.4);
+	width_low += film * lerp(EYE_TEAR_FULL.y, EYE_TEAR_FULL.x, middle) * (1.0 + uneven);
+	float width_high = EYE_TEAR_UPPER + film * EYE_TEAR_FULL.z;
 	float from_low = (h.y - low.x) / sqrt(1.0 + low.y * low.y) / width_low;
-	float from_high = (high.x - h.y) / sqrt(1.0 + high.y * high.y) / EYE_TEAR_UPPER;
+	float from_high = (high.x - h.y) / sqrt(1.0 + high.y * high.y) / width_high;
 	// the lids and the lashes keep light from what is near them, the upper ones much more. Closer than shadows of the scene reach
 	// It starts a bit off them, as they are thick and hang before the place where they touch the eyeball
-	float below = max(from_high, 0.0) * EYE_TEAR_UPPER;
+	float below = max(from_high, 0.0) * width_high;
 	float above = max(from_low, 0.0) * width_low;
 	shade = 1.0 - (1.0 - EYE_SHADE_UPPER * exp(-max(below - 0.09, 0.0) / 0.3)) * (1.0 - EYE_SHADE_LOWER * exp(-max(above - 0.03, 0.0) / 0.16));
 	bool lower = from_low < from_high;
 	float across = lower ? from_low : from_high;
-	float width = lower ? width_low : EYE_TEAR_UPPER;
+	float width = lower ? width_low : width_high;
 	float3 way = lower ? normalize(float3(-low.y, 1.0, 0.0)) : normalize(float3(high.y, -1.0, 0.0));
 	away = float3(dot(way, float3(a.x, a.y, a.z)), dot(way, b), dot(way, c));
-	return float2((1.0 - flesh) * saturate((1.0 - across) * width / max(pixel, 0.003) + 0.5), saturate(across));
+	return float2(max(1.0 - flesh, film) * saturate((1.0 - across) * width / max(pixel, 0.003) + 0.5), saturate(across));
 }
 
 // how much of what is seen in the mirror at p is lids and lashes. The lids are as far out as they are thick
@@ -495,11 +521,24 @@ void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 	float2 deep = q + ray.xy / max(-ray.z, 0.25) * EYE_PUPIL_DEPTH;
 	q /= max(length(q), 1.0);
 
+	// water between the eyeball and the lids. Its surface bends from that of the one to that of the other, so that somewhere in it
+	// what is bright is seen. The coat has the normal of the mesh, so it is the surface below that reflects
+	float3 tear_away;
+	float flesh, lid_shade;
+	float2 tears = eye_tears(which, from, max(length(ddx(place)), length(ddy(place))), tear_away, flesh, lid_shade);
+	float film = sp_param(1 + which * EYE_TEAR_ROWS + 1).w;
+	float bend = 1.0 - tears.y;
+	// a little of it only climbs the lid. More stands on it as a drop does, which bends one way all across it, or a lamp would be seen in it twice
+	float tilt = lerp(2.0 * bend * bend, 1.6 * tears.y * tears.y - 0.35 * bend, smoothstep(0.1, 0.6, film));
+	// what is below it is seen from another way
+	float2 moved = tear_away.xy * (tilt * tears.x * film * smoothstep(0.0, 0.3, bend) * 0.045);
+	q -= moved / iris_size;
+
 	float2 slope;
 	float open;
 #ifdef EYE_MAPS
 	float3 iris = eye_iris_map(q, deep, ray.xy / max(-ray.z, 0.25), s / iris_size, pupil, seed, which, pixel, slope, open);
-	float3 sclera = eye_sclera_map(place, theta, limbus, seed, which, max(length(ddx(place)), length(ddy(place))));
+	float3 sclera = eye_sclera_map(place - moved, theta, limbus, seed, which, max(length(ddx(place)), length(ddy(place))));
 #else
 	float3 iris = eye_iris(q, deep, s / iris_size, pupil, seed, pixel, slope, open);
 	float3 sclera = eye_sclera(uv, place, theta, limbus, seed, pixel) * EYE_TEXTURE_WHITE;
@@ -555,30 +594,23 @@ void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 	// more than a half is what the renderer has sharp reflections for, features/eye.lua takes that off again
 	r.clearcoat = 0.52 + 0.48 * EYE_REFLECTION * (1.0 - hidden);
 
-	// water between the eyeball and the lids. Its surface bends from that of the one to that of the other, so that somewhere in it
-	// what is bright is seen. The coat has the normal of the mesh, so it is the surface below that reflects
-	float3 tear_away;
-	float flesh, lid_shade;
-	float2 tears = eye_tears(which, from, max(length(ddx(place)), length(ddy(place))), tear_away, flesh, lid_shade);
-	r.albedo = lerp(r.albedo, EYE_FLESH, flesh * 0.9 * (1.0 - inside));
+	r.albedo = lerp(r.albedo, EYE_FLESH * lerp(float3(1.0), float3(0.95, 0.72, 0.72), sp_param(1 + which * EYE_TEAR_ROWS + 2).w), flesh * 0.9 * (1.0 - inside));
 
 	// where the lids are known there is no need to guess
 	if (sp_param(1 + which * EYE_TEAR_ROWS).z > 0.0) r.occlusion = lid_shade;
 
-
 	if (tears.x > 0.0) {
 		float3 out_of = normalize(from);
-		float bend = 1.0 - tears.y;
 		// it gets thicker toward the lid, so that it has no edge of its own
-		float thick = tears.x * smoothstep(0.0, 0.35, bend);
+		float thick = tears.x * smoothstep(0.0, lerp(0.35, 0.1, film), bend);
 		// it is not the same all along the lid, which breaks what is seen in it into pieces
-		float wave = sin(place.x * 9.0 + seed) + 0.6 * sin(place.x * 23.0 + seed * 2.3) + 0.35 * sin(place.x * 51.0 + seed * 4.1);
-		float3 tear_normal = normalize(out_of + tear_away * (2.0 + 0.5 * wave) * bend * bend + float3(0.2 * wave * bend, 0.0, 0.0));
+		float wave = sin(place.x * 9.0 + seed) + (0.6 * sin(place.x * 23.0 + seed * 2.3) + 0.35 * sin(place.x * 51.0 + seed * 4.1)) * (1.0 - 0.85 * film);
+		float3 tear_normal = normalize(out_of + tear_away * tilt * (1.0 + lerp(0.25, 0.1, film) * wave) + float3(lerp(0.2, 0.07, film) * wave * bend, 0.0, 0.0));
 		tear_normal = normalize(side * tear_normal.x + up * tear_normal.y + forward * tear_normal.z);
 		// it is flat at its edge, without the fibers of the iris, which would sparkle
 		float3 flat_normal = normalize(lerp(sclera_normal, float3(0.0, 0.0, 1.0), inside));
 		flat_normal = normalize(side * flat_normal.x + up * flat_normal.y + forward * flat_normal.z);
-		tear_normal = normalize(lerp(flat_normal, tear_normal, smoothstep(0.05, 0.5, bend)));
+		tear_normal = normalize(lerp(flat_normal, tear_normal, smoothstep(0.05, 0.5, bend + film * 0.45)));
 		float2 tear_along = float2(dot(tear_normal, side), dot(tear_normal, N));
 		r.normal = lerp(
 			r.normal,
@@ -589,9 +621,11 @@ void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 		float3 behind = r.albedo * lerp(float3(1.0), float3(0.95, 0.8, 0.77), thick);
 		// a share of metal that leaves the color below as it is and reflects as much as water. Not much of it, or a dark iris is lost
 		float below = luminance(behind);
-		float reflected = min(EYE_TEAR_F0 * thick * lerp(0.15, 1.0, smoothstep(-0.7, 0.6, wave)), max(below, 0.03));
+		float reflected = min(EYE_TEAR_F0 * thick * lerp(0.15 + 0.6 * film, 1.0, smoothstep(-0.7, 0.6, wave)), max(below, 0.03));
 		r.metallic = reflected / max(below + reflected, 1e-4);
 		r.albedo = behind + reflected;
+		// light goes along in it to where the lids keep it from
+		r.occlusion *= 1.0 - 0.35 * film * thick;
 		r.roughness = lerp(r.roughness, 0.08, thick);
 		// reflections go by the coat where there is one, which does not bend
 		r.clearcoat *= 1.0 - smoothstep(0.0, 0.5, thick);
@@ -645,6 +679,16 @@ function eye.Apply(material, config)
 	material:SetSubsurface(1)
 	material:SetSubsurfaceRadius(config.subsurface_radius or 0.65)
 	material:SetSubsurfaceColor(Color(1, 0.6, 0.45, 1))
+end
+
+-- how much of a film of tears there is along the lids and how red the white is, from 0 to 1, for the materials that know their lids
+function eye.WriteWetness(material, film, red)
+	local floats = ffi.cast("float *", material.eye_params:Map())
+
+	for index = 1, 2 do
+		local o = eye.GetTearOffset(index)
+		floats[o + 7], floats[o + 11] = film, red
+	end
 end
 
 -- writes the look of the config of a material to what its shader reads

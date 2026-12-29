@@ -103,6 +103,17 @@ end
 -- from 0 to 1, is how light this hair is, 0.5 for the color as it is
 function STRAND:Add(vertex, stride, across, along, radius, at, tone, is_last)
 	self.list[#self.list + 1] = {vertex, stride, across, along, radius, at, tone, is_last}
+	return #self.list
+end
+
+-- which hairs stick together when they are wet (StrandWetness of a primitive): the points from first to last are on a card that begins at the vertex
+-- own and has its last row of vertices `rows` further, and they go to the one of the same kind that begins at the vertex leader
+function STRAND:SetClump(first, last, own, rows, leader)
+	self.HasClumps = true
+
+	for i = first, last do
+		self.list[i][9], self.list[i][10] = own + rows * 2 ^ 24, leader
+	end
 end
 
 local function to_byte(value)
@@ -263,6 +274,14 @@ function STRAND:GetData()
 	local data = StaticPoints(count)
 	local order = 0
 
+	if self.HasClumps then
+		self.clumps = Uints(count * 2)
+
+		for i, point in ipairs(self.list) do
+			self.clumps[i * 2 - 2], self.clumps[i * 2 - 1] = point[9] or 0, point[10] or 0
+		end
+	end
+
 	for i, point in ipairs(self.list) do
 		local out = data[i - 1]
 		out.vertex, out.stride = point[1], point[2]
@@ -323,6 +342,28 @@ function STRAND:GetBoundBuffer()
 	}
 end
 
+-- the same for what they stick to, for those with HasClumps
+function STRAND:GetClumpBuffer()
+	if self.clump_buffer then return self.clump_buffer end
+
+	self:GetData()
+	local size = 8 * self.count
+	self.clump_buffer = render.CreateBuffer{
+		byte_size = size,
+		buffer_usage = {"storage_buffer", "shader_device_address", "transfer_dst"},
+		memory_property = {"device_local"},
+		label = "strand clumps",
+	}
+	return self.clump_buffer,
+	render.CreateBuffer{
+		byte_size = size,
+		buffer_usage = {"transfer_src"},
+		memory_property = {"host_visible", "host_coherent"},
+		data = self.clumps,
+		label = "strand clumps upload",
+	}
+end
+
 -- for model files (model/file.lua): what is said about the hairs, and add(pointer, bytes), which returns where it put the points
 function strands.Serialize(self, add)
 	local data = self:GetData()
@@ -336,6 +377,7 @@ function strands.Serialize(self, add)
 		offset = add(data, ffi.sizeof(StaticPoint) * self.count),
 		guides = self.Guides and self.Guides:Serialize(add) or nil,
 		bound = self.Guides and add(self.bound, 4 * self.count) or nil,
+		clumps = self.HasClumps and add(self.clumps, 8 * self.count) or nil,
 	}
 end
 
@@ -353,6 +395,12 @@ function strands.Deserialize(info, blob)
 	self.data, self.count, self.list = StaticPoints(info.count), info.count, nil
 	self.free = nil
 	ffi.copy(self.data, blob + info.offset, ffi.sizeof(StaticPoint) * info.count)
+
+	if info.clumps then
+		self.HasClumps = true
+		self.clumps = Uints(info.count * 2)
+		ffi.copy(self.clumps, blob + info.clumps, 8 * info.count)
+	end
 
 	if info.guides then
 		self.bound = Uints(info.count)

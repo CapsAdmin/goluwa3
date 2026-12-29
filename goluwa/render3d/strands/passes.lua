@@ -42,7 +42,7 @@ local Object = ffi.typeof([[struct {
 	uint64_t frames;
 	uint64_t previous_frames;
 	float thickness;
-	uint32_t unused;
+	float wetness;
 	float color[3];
 	float roughness;
 	float color_tip[3];
@@ -168,6 +168,21 @@ local function prepare(cmd)
 			else
 				object.bound = 0
 			end
+
+			local wetness = source.HasClumps and row.entry.primitive.StrandWetness or 0
+
+			if wetness > 0 then
+				local clumps, clump_upload = source:GetClumpBuffer()
+
+				if clump_upload then
+					cmd:CopyBuffer(clump_upload, clumps, BufferCopy{{0, 0, clump_upload.size}}, 1)
+					retire(clump_upload)
+				end
+
+				object.bound = clumps:GetDeviceAddress()
+			end
+
+			object.wetness = wetness
 
 			-- the shader fades the last tenth of them
 			local count = source:GetCountOf(share * 1.1)
@@ -351,12 +366,12 @@ local COMMON_GLSL = [[
 		uint2 previous_positions;
 		uint count;
 		uint first;
-		// what the points go along with, 0 for hair without guides, and how that has moved and turned
+		// what the points go along with, 0 for hair without guides, and how that has moved and turned. For wet hair on cards what it sticks to
 		uint2 bound;
 		uint2 frames;
 		uint2 previous_frames;
 		float thickness;
-		uint unused;
+		float wetness;
 		float4 color;
 		float4 color_tip;
 		float4 look;
@@ -428,6 +443,40 @@ local POINTS_GLSL = [[
 
 		uint4 c = strand_corners(s, kind);
 		return strand_place(s, kind, strand_weights(s, kind), strand_vertex_position(vertices, c.x), strand_vertex_position(vertices, c.y), strand_vertex_position(vertices, c.z), strand_vertex_position(vertices, c.w));
+	}
+
+	// how far wet hairs go to the one they stick to at their tips, and how much longer than straight that is
+	static const float STRAND_CLUMP = 0.88;
+	static const float STRAND_CLUMP_BEND = 0.75;
+
+	float3 strand_card_middle(StrandVertices vertices, uint i) {
+		return (strand_vertex_position(vertices, i) + strand_vertex_position(vertices, i + 1u)) * 0.5;
+	}
+
+	// where a point on a card is. Wet ones lean together to the tips, and stay as long as they are
+	float3 strand_wet_position(StrandVertices vertices, StrandSource s, StrandObject object, uint i, int kind) {
+		float3 p = strand_position(vertices, s, kind);
+
+		if (kind != STRAND_ON_CARD || object.wetness <= 0.0) return p;
+
+		StrandWords clumps = StrandWords(packUint2x32(object.bound));
+		uint own = clumps.w[i * 2u] & 0xFFFFFFu;
+		uint last_row = (clumps.w[i * 2u] >> 24u) * (s.packed & 0xFFu);
+		uint leader = clumps.w[i * 2u + 1u];
+
+		if (last_row == 0u || leader == own) return p;
+
+		float3 root = strand_card_middle(vertices, leader);
+		float size = distance(strand_card_middle(vertices, own), strand_card_middle(vertices, own + last_row));
+		float leader_size = distance(root, strand_card_middle(vertices, leader + last_row));
+		StrandSource there = s;
+		there.vertex = leader + (s.vertex - own);
+		there.across = 0.5;
+		float3 to = root + (strand_position(vertices, there, kind) - root) * min(size / max(leader_size, 1e-7), 1.0);
+		// short ones do not reach the others
+		float apart = distance(root, strand_card_middle(vertices, own));
+		float held = saturate(size / max(apart, 1e-7) * 0.7 - 0.25);
+		return lerp(p, to, object.wetness * STRAND_CLUMP * held * pow(s.at, STRAND_CLUMP_BEND));
 	}
 
 	struct StrandFrames_t { float4 v[]; }; typealias StrandFrames = Ptr<StrandFrames_t>;
@@ -534,12 +583,12 @@ local POINTS_GLSL = [[
 		StrandPoints points = StrandPoints(strand_data.screen_points);
 		uint to = object.first + i;
 		int kind = int(object.look.w + 0.5);
-		float3 rest = strand_position(vertices, s, kind);
+		float3 rest = strand_wet_position(vertices, s, object, i, kind);
 		float3 local = rest;
 		uint bound = 0xFFFFFFFFu;
 		float loose = 0.0;
 
-		if (any(object.bound != uint2(0u))) {
+		if (kind != STRAND_ON_CARD && any(object.bound != uint2(0u))) {
 			bound = StrandWords(packUint2x32(object.bound)).w[i];
 			loose = (frac(float(s.packed >> 24u) * 0.618034 + float((s.packed >> 16u) & 0xFFu) * 0.414214) - 0.5) * STRAND_LOOSE;
 			local = strand_guided(StrandFrames(packUint2x32(object.frames)), bound, rest, loose);
@@ -575,8 +624,8 @@ local POINTS_GLSL = [[
 		float3 V = to_camera / max(away, 1e-6);
 		float3 before = rest, after = rest;
 
-		if (i > 0u && ((sources.s[i - 1u].packed >> 8u) & 0xFFu) == 0u) before = strand_position(vertices, sources.s[i - 1u], kind);
-		if (!is_last) after = strand_position(vertices, sources.s[i + 1u], kind);
+		if (i > 0u && ((sources.s[i - 1u].packed >> 8u) & 0xFFu) == 0u) before = strand_wet_position(vertices, sources.s[i - 1u], object, i - 1u, kind);
+		if (!is_last) after = strand_wet_position(vertices, sources.s[i + 1u], object, i + 1u, kind);
 
 		float3 along = after - before;
 
@@ -618,6 +667,13 @@ local POINTS_GLSL = [[
 
 		float tone = float((s.packed >> 16u) & 0xFFu) / 255.0;
 		float3 color = lerp(object.color.rgb, object.color_tip.rgb, smoothstep(0.3, 1.0, at)) * (0.55 + 0.9 * tone);
+
+		// water makes them darker, and their shine narrower
+		if (object.wetness > 0.0) {
+			color *= lerp(1.0, 0.35, object.wetness);
+			object.color.w = lerp(object.color.w, 0.36, object.wetness);
+		}
+
 		float3 previous_local = local;
 
 		if (bound != 0xFFFFFFFFu) previous_local = strand_guided(StrandFrames(packUint2x32(object.previous_frames)), bound, rest, loose);
@@ -625,6 +681,8 @@ local POINTS_GLSL = [[
 		if (kind != STRAND_FREE && any(object.previous_positions != uint2(0u))) {
 			StrandVertices previous = StrandVertices(packUint2x32(object.previous_positions));
 			previous_local = strand_place(s, kind, w, strand_previous_at(previous, c.x), strand_previous_at(previous, c.y), strand_previous_at(previous, c.z), strand_previous_at(previous, c.w));
+
+			if (object.wetness > 0.0) previous_local += rest - strand_position(vertices, s, kind);
 		}
 
 		float4 previous_clip = mul(float4(strand_transform(object.previous, previous_local, 1.0), 1.0), mul(lighting_data.prev_view, lighting_data.prev_projection));

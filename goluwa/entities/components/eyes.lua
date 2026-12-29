@@ -7,6 +7,13 @@ Eyes.Is3D = true
 Eyes:StartStorable()
 -- the eyes point straight ahead, whoever is near and whatever they are told to look at
 Eyes:GetSet("LookAhead", false)
+-- how much somebody cries, 0 to 1: the eyes get red, then tears gather along the lids and then the lids and the lashes get wet. Tears that run
+-- down the face are not a part of it
+Eyes:GetSet("WetEyes", 0, {validate = "number"})
+-- what is added to each of those three, -1 to 1, so that there can be one without the others
+Eyes:GetSet("TearFilm", 0, {validate = "number"})
+Eyes:GetSet("Redness", 0, {validate = "number"})
+Eyes:GetSet("WetLids", 0, {validate = "number"})
 Eyes:EndStorable()
 Eyes:GetSet("LookYaw", 0)
 Eyes:GetSet("LookPitch", 0)
@@ -468,6 +475,31 @@ function Eyes:Update(dt)
 	end
 end
 
+local function smoothstep(low, high, x)
+	x = math.clamp((x - low) / (high - low), 0, 1)
+	return x * x * (3 - 2 * x)
+end
+
+-- how much of a film of tears there is, how red the eyes are and how wet the lids and the lashes, each from 0 to 1
+function Eyes:GetWetness()
+	local wet = self.WetEyes
+	return math.clamp(math.clamp(wet, 0, 1) + self.TearFilm, 0, 1),
+	math.clamp(smoothstep(-0.3, 0.7, wet) * (wet > 0 and 1 or 0) * math.min(wet * 4, 1) + self.Redness, 0, 1),
+	math.clamp(smoothstep(0.2, 1, wet) + self.WetLids, 0, 1)
+end
+
+function Eyes:UpdateLashes(visual, wet)
+	local strands = import("goluwa/render3d/strands/strands.lua")
+
+	for _, primitive in ipairs(visual.ModelPrimitives) do
+		local polygon = primitive:IsValid() and primitive:GetPolygon3D()
+
+		local hairs = polygon and strands.Get(polygon)
+
+		if hairs and hairs.HasClumps then primitive.StrandWetness = wet end
+	end
+end
+
 -- the eyes get a material of their own, with where their lids are now
 function Eyes:UpdateTears()
 	local owner = self.Owner
@@ -529,6 +561,21 @@ function Eyes:UpdateTears()
 	if self.tear_floats and self.eye_look ~= self.eye_material.eye_config.look then
 		self.eye_look = self.eye_material.eye_config.look
 		import("goluwa/render3d/material/eye.lua").WriteLook(self.eye_material)
+	end
+
+	local film, red, lids = self:GetWetness()
+	self:UpdateLashes(visual, lids)
+
+	if
+		self.tear_floats and
+		(
+			self.wet_floats ~= self.tear_floats or
+			self.wet_film ~= film or
+			self.wet_red ~= red
+		)
+	then
+		self.wet_floats, self.wet_film, self.wet_red = self.tear_floats, film, red
+		import("goluwa/render3d/material/eye.lua").WriteWetness(self.eye_material, film, red)
 	end
 
 	if self.tear_line and (self.tear_version ~= rig.version or self.eyes_moved) then
