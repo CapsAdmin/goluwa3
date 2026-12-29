@@ -296,6 +296,8 @@ local function add_face(extra, shape)
 			end
 		end
 
+		local lids = face.AddLids({}, i == 1 and "L" or "R")
+		lids.lid_rest = face.GetLidRest(edges.inner, {p.x * scale, p.y * scale, p.z * scale}, eye.radius * scale)
 		out[#out + 1] = {
 			"eye_" .. i,
 			heads.Bone,
@@ -304,7 +306,7 @@ local function add_face(extra, shape)
 			ball = get_ball(eye),
 			rim = head_forms.Rim * scale,
 			-- the left one is the first
-			lids = face.AddLids({}, i == 1 and "L" or "R"),
+			lids = lids,
 			edges = edges,
 		}
 	end

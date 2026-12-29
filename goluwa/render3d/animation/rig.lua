@@ -317,7 +317,8 @@ function Rig:ComputeFlex()
 	local descriptors = self.flex_descriptors
 
 	for index, eye in ipairs(self.skeleton.Eyes or {}) do
-		local pitch = self.eye_pitch[index] or 0
+		-- lids that stand too low on the eyeball at rest are where they would be if it looked that much further up
+		local pitch = (self.eye_pitch[index] or 0) + (eye.lid_rest or 0)
 
 		if eye.upper_lid_desc >= 0 then
 			descriptors[eye.upper_lid_desc] = lid_position(descriptors, eye.upper_descs, eye.upper_targets, pitch)

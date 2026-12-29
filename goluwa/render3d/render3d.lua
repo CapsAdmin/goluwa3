@@ -1606,6 +1606,10 @@ function render3d.RequestRefractionSource()
 	render3d.refraction_source_requested = true
 end
 
+-- nothing, until something asks for more each frame. Hairs that are there in the first one read it before that
+render3d.translucent_depth_near = math.huge
+render3d.translucent_depth_far = 0
+
 function render3d.ExtendTranslucentDepthRange(near, far)
 	render3d.translucent_depth_near = math.min(render3d.translucent_depth_near, near)
 	render3d.translucent_depth_far = math.max(render3d.translucent_depth_far, far)

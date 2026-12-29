@@ -35,6 +35,12 @@ local HALF = 0.007
 local REST_CLOSED = 0.15
 -- how far up or down the eyes look when their lids have followed them all the way, in radians
 local LID_FOLLOW = 0.5
+-- the shape makehuman has for looking up hardly takes the upper lid along, the one for eyes that are wide open does the rest. Both are all
+-- there when they look this far up
+local LID_WIDE = 0.35
+-- how far the middle of the opening between the lids is below where the eyes look, in radians, for eyes that look straight ahead in a
+-- face that is neither tired nor startled, and the most that lids are moved for that
+local LID_CENTER, LID_REST_MIN, LID_REST_MAX = 0.035, -0.05, 0.25
 -- and how far down they would have to look for the lids to be closed
 local LID_DOWN = 0.9
 -- the sliders, which have the names of those of source models so that the scenes of those can be played. These go further down
@@ -221,7 +227,15 @@ do
 			{
 				desc = face["LookUp" .. side[2]],
 				name = "eyeLookUp" .. side[3],
-				targets = {0, LID_FOLLOW, 10, 11},
+				targets = {0, LID_WIDE, 10, 11},
+			}
+		)
+		table.insert(
+			EXPRESSIONS,
+			{
+				desc = face["LookUp" .. side[2]],
+				name = "eyeWide" .. side[3],
+				targets = {0, LID_WIDE, 10, 11},
 			}
 		)
 		-- they hardly go down in what makehuman has for this, those of source models do as far as the pupil
@@ -251,6 +265,25 @@ function face.AddLids(eye, side)
 	eye.lower_descs = {closed, closed, closed}
 	eye.lower_targets = {2 * LID_FOLLOW, 0, 0}
 	return eye
+end
+
+-- how much further up the eyes would look if they were in the middle of their lids, which is not the same in all faces. points has the
+-- places of the edges of the lids and center that of the eye, x being forward and z to the side
+function face.GetLidRest(points, center, radius)
+	local low, high = math.huge, -math.huge
+
+	for _, point in ipairs(points) do
+		local x, y, z = point[1] - center[1], point[2] - center[2], point[3] - center[3]
+
+		if math.abs(z) < radius * 0.35 then
+			local angle = math.atan2(y, x)
+			low, high = min(low, angle), max(high, angle)
+		end
+	end
+
+	if low >= high then return 0 end
+
+	return max(min(-LID_CENTER - (low + high) / 2, LID_REST_MAX), LID_REST_MIN)
 end
 
 local function smoothstep(from, to, x)
