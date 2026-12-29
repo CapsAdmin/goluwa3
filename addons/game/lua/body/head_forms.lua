@@ -409,6 +409,8 @@ local function get_fold_place(vertex)
 	return x, (line - y) / math.sqrt(1 + slope * slope)
 end
 
+head_forms.GetFoldPlace = get_fold_place
+
 -- how far a place is from a ring, less than 0 outside of it
 local function get_depth(ring, x, y)
 	local nearest, is_inside = math.huge, false

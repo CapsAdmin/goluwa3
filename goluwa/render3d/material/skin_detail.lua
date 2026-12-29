@@ -377,8 +377,8 @@ function skin_detail.GetGLSL()
 		}
 
 		// how deep below the fold above the upper lid it is, which the mesh has: hardly any light gets there. The lid comes out of it as it
-		// closes, and a brow that is raised pulls it open: the skin that was in there is in the light then, and only a little of it is
-		// kept out around the crease. What else is dark there is a shadow, which depends on where the light is
+		// closes, and a brow that is raised pulls it open: the skin that was in there is in the light then, and lies on the
+		// eyeball (skin_around_ball)
 		float skin_below_fold(SkinFace f, float2 uv, float closed, float opened) {
 			float t = (abs(uv.y - f.corner.x) - f.fold_across.x) / (f.fold_across.y - f.fold_across.x);
 
@@ -393,9 +393,21 @@ function skin_detail.GetGLSL()
 			// the skin touches in a thin line, below what hangs over it, which goes on beside the eye
 			float touch = (above + lerp(1.4, 0.3, smoothstep(0.45, 0.75, t))) / lerp(1.2, 0.8, smoothstep(0.45, 0.75, t));
 			pit = max(pit, exp(-touch * touch) * (1.0 - smoothstep(0.55, 0.95, t)) * lerp(1.0, lerp(0.5, 1.0, saturate(skin_detail_model.SkinWear.x)), smoothstep(0.4, 0.6, t)));
-			float soft = exp(-above * above / 14.0) * 0.3 * (1.0 - smoothstep(0.5, 0.95, t));
-			pit = lerp(pit, soft, opened);
-			return pit * smoothstep(0.04, 0.22, t) * lerp(1.0, 0.1, smoothstep(0.05, 0.8, closed));
+			return pit * (1.0 - opened) * smoothstep(0.04, 0.22, t) * lerp(1.0, 0.1, smoothstep(0.05, 0.8, closed));
+		}
+
+		// how much light the dent around the eyeball keeps out, which is there when the fold is open: an arc from one corner of the eye to the
+		// other. This is where the skin is at rest, and what ends up at the edge of the eyeball is a little above the lid then. The rest of
+		// what is dark there is a shadow, which depends on where the light is
+		float skin_around_ball(SkinFace f, float a, float h) {
+			float2 size = float2(0.5 * (f.lid.y - f.lid.x), max(f.lid.w - f.lid.z, 0.0) + 0.05);
+			float2 at = float2(a - 0.5 * (f.lid.x + f.lid.y), h - f.lid.z) / max(size, float2(0.01));
+
+			if (at.y <= 0.0) return 0.0;
+
+			float off = length(at) - 1.0;
+			off /= off > 0.0 ? 0.7 : 0.4;
+			return exp(-off * off) * smoothstep(0.0, 0.5, at.y) * 0.3;
 		}
 
 		// the skin of the upper lid is thin and creased along the fold, as it slides below it. The slopes along u and v, how deep it is in a
@@ -477,6 +489,11 @@ function skin_detail.GetGLSL()
 			float moist = saturate(skin_painted_lid * 1.6) * smoothstep(403.0, 409.0, uv.x * skin_detail_model.SkinSize);
 			float4 lid_creases = f.fold_across.y > 0.0 ? skin_lid_creases(f, uv, pixel) : float4(0.0);
 			lid_creases *= 1.0 - max(skin_painted_lid, 0.0);
+			// a raised brow pulls them out, and even skin has hardly any
+			float brow_raised = q.y > 0.0 ? f.raise_inner.x + f.raise_outer.x : f.raise_inner.y + f.raise_outer.y;
+			float lid_opened = smoothstep(0.0, 1.0, brow_raised * 0.75);
+			lid_creases.xyz *= (1.0 - 0.85 * lid_opened) * (1.0 - 0.9 * saturate(skin_detail_model.SkinFinish.g));
+			lid_creases.w *= 1.0 - 0.7 * lid_opened;
 			detail *= (1.0 - 0.95 * moist) * (1.0 - 0.9 * lid_creases.w);
 			slope += skin_noise(P / 1.1 + 5.0).xyz / 1.1 * 0.09 * moist;
 			// tears on the lids and next to them. They lie thicker below the eye and end here and there, and fill what is fine
@@ -647,13 +664,16 @@ function skin_detail.GetGLSL()
 			}
 
 			if (f.fold_across.y > 0.0) {
-				float opened = smoothstep(0.0, 1.0, (q.y > 0.0 ? f.raise_inner.x + f.raise_outer.x : f.raise_inner.y + f.raise_outer.y) * 0.75);
-				float below = skin_below_fold(f, uv, q.y > 0.0 ? f.closed.x : f.closed.y, opened);
+				float below = skin_below_fold(f, uv, q.y > 0.0 ? f.closed.x : f.closed.y, lid_opened);
 				// what gets there is red from the skin around it, as long as it is closed
-				s.albedo *= lerp(float3(1.0), float3(0.52, 0.29, 0.24), below * (1.0 - opened));
+				s.albedo *= lerp(float3(1.0), float3(0.52, 0.29, 0.24), below * (1.0 - lid_opened));
 				open *= 1.0 - 0.8 * below;
+
+				if (lid_opened > 0.0 && q.z > -0.7) open *= 1.0 - skin_around_ball(f, a, q.x) * (1.0 - 0.4 * saturate(skin_detail_model.SkinFinish.g)) * lid_opened * (1.0 - smoothstep(0.05, 0.8, q.y > 0.0 ? f.closed.x : f.closed.y));
+
 				// its shine would be a pale strip there, also on what comes out of it as the lid goes down
-				float folded = saturate(skin_below_fold(f, uv, 0.0, 0.0) * 1.8);
+				// until the fold is all the way open
+				float folded = saturate(skin_below_fold(f, uv, 0.0, smoothstep(1.2, 2.0, brow_raised)) * 1.8);
 				s.specular *= 1.0 - 0.95 * folded;
 				s.secondary_specular *= 1.0 - 0.95 * folded;
 			}

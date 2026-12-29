@@ -5,6 +5,7 @@ local teeth = import("lua/body/teeth.lua")
 local face_shapes = import("lua/body/face_shapes.lua")
 local head_reshape = import("lua/body/head_reshape.lua")
 local eyes = import("lua/body/eyes.lua")
+local head_forms = import("lua/body/head_forms.lua")
 local eye_shader = import("goluwa/render3d/material/eye.lua")
 local flex_rules = import("goluwa/render3d/animation/flex_rules.lua")
 local max, min, abs = math.max, math.min, math.abs
@@ -79,7 +80,7 @@ AU9 = wrinkler
 closed$ = @lid_closer blink max @lid_droop 0.35 * max
 dropped$ = %gaze_down$ 1 %closed$ - *
 AU5$ = @lid_raiser 1 %closed$ - *
-lifted$ = %AU1$ %AU2$ + 0.15 * 1 %closed$ - * 1 %AU5$ - *
+lifted$ = %AU1$ %AU2$ + 0.15 * 1 %closed$ 4 * - 0 max * 1 %AU5$ - *
 AU7$ = @lid_tightener 1 %closed$ - *
 open$ = smile @part 1 smile - * + @puckerer + @funneler + @upper_raiser 0.5 * + lower_lip 0.5 * +
 free = 1 presser - 1 bite - *
@@ -108,6 +109,8 @@ parted = %AU12AU25R %AU12AU25L + %AU25R + %AU25L + %AU22R + %AU22L + %AU10R 0.5 
 local SHAPES = [[
 browInnerUp$ = %AU1$
 browOuterUp& = %AU2$
+browInnerTuck& = %AU1$ 1 %closed$ 3 * - 0 max * 1 %gaze_down$ 2 * - 0 max *
+browOuterTuck& = %AU2$ 1 %closed$ 3 * - 0 max * 1 %gaze_down$ 2 * - 0 max *
 browKnit& = %AU4$ %brow_down$ 0.2 * max
 browInnerDown& = %browKnit& 1 %AU1$ 0.9 * - *
 browOuterDown& = %browKnit& 1 %AU2$ 0.9 * - *
@@ -565,7 +568,9 @@ local function get_brows(source, body_source)
 					local back = 0.1 + 0.4 * smoothstep(20, 70, up) + 0.2 * smoothstep(35, 60, x)
 					list[#list + 1] = {
 						i,
-						raise * (1 - share),
+						raise * (
+							1 - share
+						),
 						raise * share,
 						lowered,
 						share,
@@ -746,6 +751,173 @@ local function fit_blink(lids, positions, ways)
 			ways[i] = way * share + rest * (near * min(way:GetLength() / max(length, 1e-6), 1))
 		end
 	end
+end
+
+-- how thick the lid is on the eyeball, in meters
+local LID_THICK = 0.0014
+-- the radius of an eyeball of usual size. The faces of the mesh are further apart on larger ones and need more room, as a share of what
+-- they are larger
+local USUAL_BALL, MORE_ROOM = 0.0122, 0.45
+
+-- how far from the middle of the eye the skin on it is
+local function get_lid_radius(eye)
+	local ball = face.GetBall(eye)
+	return ball + LID_THICK + max(ball - USUAL_BALL, 0) * MORE_ROOM
+end
+
+-- where the edge of the fold above the eye ends up when the brow is all the way up: on an arc around the eyeball, this wide to each side and
+-- this high in its radius with the lid on it
+local FOLD_ARC = {0.98, 0.64}
+-- how far above that edge the skin still goes along with it, and how far below, in pixels of the texture, which are 0.43 mm
+local FOLD_ABOVE, FOLD_BELOW, PIXEL = 18, 7, 0.00043
+-- how far to the side it is evened out, in meters
+local FOLD_EVEN = 0.003
+-- how much further than makehuman has it that edge goes at most, up or down, in meters: there is only so much skin
+local FOLD_MOST = 0.003
+
+-- raises is a list of the ways of the shapes that raise a brow together, and is changed so that the edge of the fold gets to that arc. places
+-- is where the vertices are on the texture, off the middle of the face and down it
+local function steer_fold(eye, positions, places, raises)
+	local radius = get_lid_radius(eye)
+	local width, height = radius * FOLD_ARC[1], radius * FOLD_ARC[2]
+	local above, all, off = {}, {}, {}
+
+	for _, ways in ipairs(raises) do
+		for i, way in pairs(ways) do
+			local place = places[i]
+
+			if place and place[1] > head_forms.FoldFrom - 8 and place[1] < head_forms.FoldTo then
+				local line = head_forms.GetFoldLine(max(place[1], head_forms.FoldFrom))
+				all[i] = (all[i] or 0) + way.y
+				above[i] = line - place[2]
+			end
+		end
+	end
+
+	-- how much is missing at those next to the edge
+	for i, raise in pairs(all) do
+		local from = positions[i] - eye.position
+
+		if abs(above[i]) < 6 and abs(from.z) < width then
+			local arc = height * math.sqrt(1 - (from.z / width) ^ 2)
+			off[#off + 1] = {
+				from.z,
+				arc + above[i] * PIXEL - from.y - raise,
+				1 - abs(above[i]) / 8,
+			}
+		end
+	end
+
+	for i, raise in pairs(all) do
+		local z = positions[i].z - eye.position.z
+		local share = above[i] > 0 and
+			1 - smoothstep(4, FOLD_ABOVE, above[i])
+			or
+			1 - smoothstep(0, FOLD_BELOW, -above[i])
+		share = share * (1 - smoothstep(width * 0.8, width * 1.1, abs(z)))
+
+		-- what hardly moves below it is next to the edge of the lid
+		if above[i] < -1.5 then share = share * smoothstep(0, 0.002, raise) end
+
+		local sum, weight = 0, 0
+
+		for _, at in ipairs(share > 0 and off or {}) do
+			local near = math.exp(-((z - at[1]) / FOLD_EVEN) ^ 2) * at[3]
+			sum, weight = sum + at[2] * near, weight + near
+		end
+
+		if weight > 1e-4 and raise > 1e-5 then
+			local more = max(raise + min(max(sum / weight, -FOLD_MOST), FOLD_MOST) * share, 0) / raise
+
+			for _, ways in ipairs(raises) do
+				if ways[i] then ways[i] = ways[i] * more end
+			end
+		end
+	end
+end
+
+-- the part of a raised brow that lays the skin it pulls out of the fold on the eyeball, and which shape it goes with. It is none of
+-- makehuman, and goes away as the lid closes over the eye
+local TUCKS = {browInnerTuck = "browInnerUp", browOuterTuck = "browOuterUp"}
+-- how far off the middle of the eyeball, seen from the front and in its radius, the skin still lies on it, and where it is that of the
+-- brow again. Between those is the dent around the eyeball
+local BALL_EDGE = {0.7, 1.9}
+-- how much of the way to the eyeball the skin goes, which has something below it there
+local TUCKED = 0.55
+-- how far around it the skin is evened out as it comes out of the fold, in pixels of the texture. What hung over the lid would stay a step
+-- in it
+local TUCK_EVEN = 7
+
+-- what the values of the points around a place are there, by the plane that fits them best: a list of {to the side, down, value, value},
+-- which all count less the further away they are
+local function fit_plane(points, u, v, reach)
+	local n, su, sv, uu, uv, vv = 0, 0, 0, 0, 0, 0
+	local a, b = {0, 0, 0}, {0, 0, 0}
+
+	for _, point in ipairs(points) do
+		local x, y = point[1] - u, point[2] - v
+		local near = math.exp(-(x * x + y * y) / (reach * reach))
+
+		if near > 1e-4 then
+			n, su, sv = n + near, su + near * x, sv + near * y
+			uu, uv, vv = uu + near * x * x, uv + near * x * y, vv + near * y * y
+
+			for k, sums in ipairs({a, b}) do
+				local value = near * point[2 + k]
+				sums[1], sums[2], sums[3] = sums[1] + value, sums[2] + value * x, sums[3] + value * y
+			end
+		end
+	end
+
+	-- the first row of the inverse
+	local c1, c2, c3 = uu * vv - uv * uv, uv * sv - su * vv, su * uv - uu * sv
+	local whole = n * c1 + su * c2 + sv * c3
+
+	-- too few around it
+	if whole < 1e-3 * n * reach ^ 4 then return end
+
+	return (a[1] * c1 + a[2] * c2 + a[3] * c3) / whole,
+	(b[1] * c1 + b[2] * c2 + b[3] * c3) / whole
+end
+
+-- under is how much of a vertex is of the lid and not of the brow, places is where they are on the texture
+local function tuck_lid(eye, positions, places, ways, all, under)
+	local radius = get_lid_radius(eye)
+	local points, skin, out = {}, {}, {}
+
+	for i, way in pairs(all) do
+		local offset = positions[i] + way - eye.position
+		local off = math.sqrt(offset.y * offset.y + offset.z * offset.z) / radius
+
+		if places[i] and offset.x > 0 and offset.y > 0 and off < BALL_EDGE[2] then
+			local surface = radius * math.sqrt(1 - min(off, BALL_EDGE[1]) ^ 2)
+			local share = smoothstep(0, 0.003, way.y) * smoothstep(0.2, 0.75, offset.y / (off * radius)) * (
+					under[i] or
+					0
+				)
+			local behind = max(offset.x - surface, 0) * (
+					1 - smoothstep(BALL_EDGE[1], BALL_EDGE[2], off)
+				) * share * TUCKED
+			points[#points + 1] = {places[i][1], places[i][2], offset.x - behind, offset.y}
+
+			if ways[i] and share > 0 then
+				skin[#skin + 1] = {i, points[#points], share, offset, surface}
+			end
+		end
+	end
+
+	for _, at in ipairs(skin) do
+		local i, point, share, offset, surface = at[1], at[2], at[3], at[4], at[5]
+		local x, y = fit_plane(points, point[1], point[2], TUCK_EVEN)
+		x = point[3] + ((x or point[3]) - point[3]) * share
+		y = point[4] + ((y or point[4]) - point[4]) * share
+		-- never into the eyeball, and as much of it as of the raise
+		out[i] = Vec3(max(x, min(point[3], surface)) - offset.x, y - offset.y, 0) * (
+				ways[i].y / max(all[i].y, 1e-6)
+			)
+	end
+
+	return out
 end
 
 -- those that open and close the upper lid
@@ -1039,7 +1211,33 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 		)
 	end
 
-	local looked_up = {}
+	local looked_up, raised = {}, {}
+
+	-- the ways of the shapes that raise the brow of a side
+	local function get_raised(side)
+		if raised[side] then return raised[side] end
+
+		local out, under = {}, get_brows(source, body_source).under
+
+		for _, name in pairs(TUCKS) do
+			out[name] = get_brow_ways(source, body_source, name, side, scale, positions)
+
+			for i, way in pairs(out[name]) do
+				way = way * (growth and growth[i] or 1)
+				-- not back into the eye. The tuck does that, as long as the lid is open
+				out[name][i] = Vec3(way.x * (1 - (under[i] or 0)), way.y, way.z)
+			end
+		end
+
+		steer_fold(
+			shape.eyes[side == "Left" and 1 or 2],
+			positions,
+			placement.places,
+			{out.browInnerUp, out.browOuterUp}
+		)
+		raised[side] = out
+		return out
+	end
 
 	for _, info in ipairs(EXPRESSIONS) do
 		local ways
@@ -1050,14 +1248,28 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 			for i, way in pairs(ways) do
 				ways[i] = way * -REST_CLOSED
 			end
-		elseif BROW_SHAPES[info.name] then
-			ways = get_brow_ways(
-				source,
-				body_source,
-				info.name,
-				info.half == "R" and "Right" or "Left",
-				scale,
-				positions
+		elseif info.name == "browInnerUp" then
+			ways = get_raised(info.half == "R" and "Right" or "Left").browInnerUp
+		elseif info.name:find("^browOuterUp") then
+			ways = get_raised(info.name:match("%u%l+$")).browOuterUp
+		elseif TUCKS[info.name:match("^(.-)%u%l+$")] then
+			local name, side = info.name:match("^(.-)(%u%l+)$")
+			local raised, all = get_raised(side), {}
+			ways = raised[TUCKS[name]]
+
+			for _, part in pairs(TUCKS) do
+				for i, way in pairs(raised[part]) do
+					all[i] = (all[i] or ZERO) + way
+				end
+			end
+
+			ways = tuck_lid(
+				shape.eyes[side == "Left" and 1 or 2],
+				positions,
+				placement.places,
+				ways,
+				all,
+				get_brows(source, body_source).under
 			)
 		elseif BROW_SHAPES[info.name:match("^(.-)%u%l+$")] then
 			local name, side = info.name:match("^(.-)(%u%l+)$")
@@ -1069,7 +1281,7 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 		local shape_name, side = info.name:match("^(.-)(%u%l+)$")
 		local middle
 
-		if growth then
+		if growth and not TUCKS[shape_name] and not info.name:find("^brow%u%l+Up") then
 			for i, way in pairs(ways) do
 				ways[i] = way * growth[i]
 			end
@@ -1104,20 +1316,29 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 			middle = clear_eye(around, positions, ways)
 		end
 
-		if IS_UNEVEN[shape_name or info.name] then
-			local name = shape_name or info.name
+		if IS_UNEVEN[shape_name or info.name] or TUCKS[shape_name] then
+			local name = TUCKS[shape_name] or shape_name or info.name
 
 			-- the parts of one
-			if name == "browKnit" or name == "browInnerDown" or name == "browOuterDown" then name = "browDown" end
+			if name == "browKnit" or name == "browInnerDown" or name == "browOuterDown" then
+				name = "browDown"
+			end
 
 			local bias = face_shapes.GetBias(build, name, info.half or side:sub(1, 1))
+			local biased = {}
 
 			for i, way in pairs(ways) do
-				ways[i] = way * bias
+				biased[i] = way * bias
 			end
+
+			ways = biased
 		end
 
 		add_flex(info.desc, ways, info.targets, OF_LIDS[shape_name])
+
+		if TUCKS[shape_name] then
+			shape.flexes[#shape.flexes].unfolds = shape.eyes[side == "Left" and 1 or 2].position.z
+		end
 
 		if shape_name == "eyeBlink" then
 			-- which side of the face it closes, for the fold above the lid
@@ -1210,6 +1431,8 @@ end
 
 -- how much of the fold above a lid is gone when the eye is closed
 local UNFOLDED = 0.85
+-- the same for when the inner or the outer end of the brow above it is up
+local RAISED_UNFOLDED = 0.48
 
 -- the Flexes of the skin of a mesh. order has its vertices, as those of a layout, and scale is that of the model. finer is what
 -- head_forms.Refine returned, if it is the head
@@ -1308,6 +1531,30 @@ function face.GetFlexes(shape, order, scale, finer)
 		add(flex.turns, 3, turned)
 
 		-- what was below the fold is pulled out of it
+		if flex.unfolds and finer then
+			for i, vertex in ipairs(order) do
+				local place, index = finer[vertex], i - 1
+				local _, above = head_forms.GetFoldPlace(vertex)
+
+				-- further down it is what makes the edge of the lid round
+				if above and place[3] and place[1].z * flex.unfolds > 0 then
+					local share = RAISED_UNFOLDED * smoothstep(-5.5, -3.5, above)
+
+					if share > 0 and not is_touched[index] then
+						is_touched[index] = true
+						touched[#touched + 1] = index
+					end
+
+					for k, way in ipairs{place[3], place[4] or ZERO} do
+						local at = index * 6 + (k - 1) * 3
+						sums[at] = sums[at] - way.x * share
+						sums[at + 1] = sums[at + 1] - way.y * share
+						sums[at + 2] = sums[at + 2] - way.z * share
+					end
+				end
+			end
+		end
+
 		if flex.closes and finer then
 			for i, vertex in ipairs(order) do
 				local place, index = finer[vertex], i - 1
