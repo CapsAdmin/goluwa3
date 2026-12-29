@@ -5,6 +5,7 @@ return {
 		muscle = 0.65,
 		weight = 0.3,
 		hair = "spikes",
+		chin_jaw_width = 0,
 		asian = 0.38,
 		head_fat = -0.6,
 		head_forms = -0.52,

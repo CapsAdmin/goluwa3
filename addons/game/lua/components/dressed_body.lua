@@ -731,7 +731,7 @@ function META:ChangeBuild(key, value)
 	local plain = self.look.plain_build[key]
 
 	if plain == nil and type(value) == "number" then
-		plain = face_shapes.GetDefault(key)
+		plain = face_shapes.GetDefault(key, self.look.build.body)
 	end
 
 	local is_other = value ~= plain
@@ -756,7 +756,11 @@ do
 			max = 1,
 			slider = true,
 			get = function(self)
-				return self.look and self.look.build[key] or face_shapes.GetDefault(key)
+				return self.look and
+					(
+						self.look.build[key] or
+						face_shapes.GetDefault(key, self.look.build.body)
+					)
 			end,
 			set = function(self, value)
 				self:ChangeBuild(key, value)

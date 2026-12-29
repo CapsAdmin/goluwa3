@@ -24,7 +24,7 @@ local ranges = {muscle = {0, 1}, weight = {0, 1}}
 local order = {"body", "outfit", "muscle", "weight", "beard"}
 
 local function add_slider(key, from)
-	defaults[key], ranges[key] = face_shapes.GetDefault(key), {from or -1, 1}
+	defaults[key], ranges[key] = face_shapes.GetDefault(key, defaults.body), {from or -1, 1}
 	order[#order + 1] = key
 end
 
@@ -146,5 +146,10 @@ for name, config in pairs{
 	makehuman_female = {body = "female", muscle = 0.5},
 	makehuman_female_dressed = {body = "female", muscle = 0.5, outfit = "t_shirt"},
 } do
+	-- the defaults are those of a man
+	for _, info in ipairs(config.body and face_shapes.Sliders or {}) do
+		config[info.key] = face_shapes.GetDefault(info.key, config.body)
+	end
+
 	body.AddPreset("characters", name, "makehuman", config)
 end

@@ -224,6 +224,26 @@ uneven_temples_2 0.25
 uneven_skull_1 0.25
 uneven_skull_2 0.25
 ]]
+-- what is after = in LIST for one of the bodies. The man of makehuman is as much of one as there can be, with a heavy brow bone low over the
+-- eyes, which its brows are placed on. These are halfway to somebody average
+local BODY_DEFAULTS = {
+	male = {
+		brows_height = 0.9,
+		brows_ridge = -0.6,
+		brows_forward = -0.4,
+		brows_angle = 0.45,
+		brows_thickness = -0.3,
+		brows_hair_height = 0.5,
+		brows_density = -0.1,
+		eyes_open = 0.2,
+		eyes_size = 0.15,
+		chin_jaw_width = -0.25,
+		cheeks_hollow = -0.2,
+		mouth_width = 0.1,
+		nose_width = -0.15,
+		head_width = -0.1,
+	},
+}
 -- the setting whose number picks a random face that the sliders are added to, 0 for none
 face_shapes.Seed, face_shapes.MostSeed = "face_seed", 9999
 -- how much further one side goes than the other in an expression of a random face, at most
@@ -283,15 +303,16 @@ local function get_seed(build)
 	return seed > 0 and seed or nil
 end
 
--- how much there is of a slider in a build that does not say it, 0 for what is no slider of the face
-function face_shapes.GetDefault(key)
-	return by_key[key] and by_key[key].default or 0
+-- how much there is of a slider in a build of a body that does not say it, 0 for what is no slider of the face
+function face_shapes.GetDefault(key, body)
+	local own = BODY_DEFAULTS[body]
+	return own and own[key] or by_key[key] and by_key[key].default or 0
 end
 
 -- how much there is of a slider in a build, with that of its random face
 function face_shapes.Get(build, key)
 	local info = assert(by_key[key], key)
-	local value, seed = build[key] or info.default, get_seed(build)
+	local value, seed = build[key] or face_shapes.GetDefault(key, build.body), get_seed(build)
 
 	if seed then
 		-- those that only go up are there in half of the faces
