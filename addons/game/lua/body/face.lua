@@ -544,6 +544,8 @@ local function fit_blink(lids, positions, ways)
 	end
 end
 
+-- those that open and close the upper lid
+local OF_LIDS = {eyeBlink = true, eyeWide = true, eyeLookUp = true}
 -- the shapes that lift what is around the eye and would go through it
 local AROUND_EYE = {
 	mouthSmile = true,
@@ -739,7 +741,7 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 	shape.flexes = {}
 	local ways_of = {}
 
-	local function add_flex(index, ways, targets)
+	local function add_flex(index, ways, targets, of_lids)
 		local corners = {}
 
 		for i in pairs(ways) do
@@ -758,7 +760,16 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 			if ways[i] then turns[i] = moved[i] - normals[i] end
 		end
 
-		table.insert(shape.flexes, {desc = index, ways = ways, turns = turns, targets = targets})
+		table.insert(
+			shape.flexes,
+			{
+				desc = index,
+				ways = ways,
+				turns = turns,
+				targets = targets,
+				of_lids = of_lids,
+			}
+		)
 	end
 
 	for _, info in ipairs(EXPRESSIONS) do
@@ -797,7 +808,7 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 			end
 		end
 
-		add_flex(info.desc, ways, info.targets)
+		add_flex(info.desc, ways, info.targets, OF_LIDS[shape_name])
 
 		if shape_name == "eyeBlink" then
 			-- which side of the face it closes, for the fold above the lid
@@ -807,7 +818,7 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 		if info.targets == WHOLE then ways_of[info.name] = ways end
 
 		if middle and next(middle) and (info.middle or info.targets == WHOLE) then
-			add_flex(info.desc, middle, info.middle or MIDDLE)
+			add_flex(info.desc, middle, info.middle or MIDDLE, OF_LIDS[shape_name])
 		end
 	end
 
@@ -1025,6 +1036,8 @@ function face.GetFlexes(shape, order, scale, finer)
 		if found[1] then
 			local new = {
 				Desc = flex.desc,
+				-- the skin slides below the brows for these
+				OfLids = flex.of_lids,
 				Pair = 0,
 				Targets = flex.targets,
 				Count = #found,

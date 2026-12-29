@@ -42,6 +42,7 @@ local function extract_flexes(flexes, ids)
 		if kept[1] then
 			local new = {
 				Desc = flex.Desc,
+				OfLids = flex.OfLids,
 				Pair = flex.Pair,
 				Targets = flex.Targets,
 				Count = #kept,

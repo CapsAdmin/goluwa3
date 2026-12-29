@@ -11,6 +11,7 @@ local head_forms = import("lua/body/head_forms.lua")
 local teeth = import("lua/body/teeth.lua")
 local face_shapes = import("lua/body/face_shapes.lua")
 local eyebrows = import("lua/hair/eyebrows.lua")
+local eyelashes = import("lua/hair/eyelashes.lua")
 -- the side of live_face.lua on its thread: moves the vertices of a model that is there to where they are on another face. What moves is
 -- the vertices of makehuman, and those of the meshes go along with the ones closest to them
 local live_face_job = {}
@@ -54,7 +55,9 @@ local function get_brows_key(build)
 	local values = {build.body}
 
 	for _, info in ipairs(face_shapes.Sliders) do
-		if info.is_brow then values[#values + 1] = face_shapes.Get(build, info.key) end
+		if info.is_hair and info.part == "brows" then
+			values[#values + 1] = face_shapes.Get(build, info.key)
+		end
 	end
 
 	return table.concat(values, " ")
@@ -319,6 +322,8 @@ local function start(input)
 	local total = header.body_vertices + header.vertices
 	local self = {
 		key = input.key,
+		build = build,
+		lashes = dressing.GetLashes(build),
 		source = source,
 		form_normals = shape.normals,
 		weights = shape.placement.weights,
@@ -497,6 +502,64 @@ local function place_brows(self, build, out)
 	end
 end
 
+-- they have moved along with the skin, and are now made as long and as bent as they are to be
+local function place_lashes(self, build, out)
+	local is_same = true
+
+	for _, info in ipairs(face_shapes.Sliders) do
+		if
+			info.is_hair and
+			info.part == "eyes" and
+			face_shapes.Get(build, info.key) ~= face_shapes.Get(self.build, info.key)
+		then
+			is_same = false
+		end
+	end
+
+	if is_same then return end
+
+	local lashes, count = dressing.GetLashes(build), 0
+
+	for _, lash in ipairs(lashes) do
+		count = count + lash.rows * 4
+	end
+
+	for _, part in ipairs(self.parts) do
+		if part.name == "eyelashes" and part.count == count then
+			local floats = ffi.cast("float *", out + part.offset)
+			local first = 0
+
+			for i, lash in ipairs(lashes) do
+				local old, points = self.lashes[i], {}
+				local size = lash.rows * 4
+
+				for k = 1, size do
+					local at = (first + k - 1) * WORDS + POSITION
+					points[k] = {floats[at], floats[at + 1], floats[at + 2]}
+				end
+
+				local vertex = part.vertices[first]
+				local eye = self.eyes[vertex.position[2] * self.eyes[1].position.z > 0 and 1 or 2].position
+				local scale = body_shape.Scale
+				local way = {
+					vertex.position[0] - eye.x * scale,
+					vertex.position[1] - eye.y * scale,
+					vertex.position[2] - eye.z * scale,
+				}
+				local normal = {vertex.normal[0], vertex.normal[1], vertex.normal[2]}
+				eyelashes.Reshape(points, lash.rows, lash.length / old.length, lash.curl - old.curl, way, normal)
+
+				for k = 1, size do
+					local at = (first + k - 1) * WORDS + POSITION
+					floats[at], floats[at + 1], floats[at + 2] = points[k][1], points[k][2], points[k][3]
+				end
+
+				first = first + size
+			end
+		end
+	end
+end
+
 local function move(self, build)
 	local points, moved, other, offsets = self.points, self.moved, self.other, self.offsets
 	get_offsets(self, build, other)
@@ -592,6 +655,7 @@ local function move(self, build)
 	end
 
 	place_brows(self, build, out)
+	place_lashes(self, build, out)
 	return out
 end
 

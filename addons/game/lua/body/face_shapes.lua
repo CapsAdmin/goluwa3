@@ -6,7 +6,7 @@ local face_shapes = {}
 local SPREAD = 0.36
 -- the part a slider is of is the first word. A number after a name is its own SPREAD. + is for those that are listed first,
 -- and > for those that only go up from 0. head_forms.lua makes the shape of those with *, they are not in the file. Those with ~ have no shape either,
--- and those with & only change the hairs of the brows (hair/eyebrows.lua)
+-- and those with & only change the hairs of the brows and the lashes (hair/eyebrows.lua, hair/eyelashes.lua)
 local LIST = [[
 +>age 0
 +>african 0
@@ -72,6 +72,10 @@ eyes_fold_angle 0.35
 eyes_bags 0.3
 eyes_bags_depth 0.3
 eyes_bags_height 0.3
+&eyes_lash_length 0.2
+&eyes_lash_density 0.25
+&eyes_lash_curl 0.25
+~eyes_lash_thickness 0.2
 +nose_length 0.28
 +nose_width 0.28
 +nose_depth 0.22
@@ -174,7 +178,7 @@ uneven_skull_2 0.25
 face_shapes.Seed, face_shapes.MostSeed = "face_seed", 9999
 -- how much further one side goes than the other in an expression of a random face, at most
 local BIAS = 0.16
--- {key, part, name, is_main, is_skin, is_drawn, is_brow, lowest, spread}, is_skin for those without a shape, in the order they are listed
+-- {key, part, name, is_main, is_skin, is_drawn, is_hair, lowest, spread}, is_skin for those without a shape, in the order they are listed
 face_shapes.Sliders = {}
 -- by key
 local by_key = {}
@@ -188,7 +192,7 @@ for line in LIST:gmatch("[^\n]+") do
 		name = (name or key):gsub("_", " "),
 		is_skin = part == "skin" or part == "hair" or flags:find("~", 1, true) ~= nil,
 		is_drawn = flags:find("*", 1, true) ~= nil,
-		is_brow = flags:find("&", 1, true) ~= nil,
+		is_hair = flags:find("&", 1, true) ~= nil,
 		is_main = flags:find("+", 1, true) ~= nil,
 		lowest = flags:find(">", 1, true) and 0 or -1,
 		spread = tonumber(spread) or SPREAD,

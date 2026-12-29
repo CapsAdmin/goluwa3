@@ -2,6 +2,7 @@ local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local hair = import("lua/hair/hair.lua")
 local face = import("goluwa/render3d/animation/face.lua")
 local strands = import("goluwa/render3d/strands/strands.lua")
+local face_shapes = import("lua/body/face_shapes.lua")
 local add, dot, cross, normalize = face.Add, face.Dot, face.Cross, face.Normalize
 local sqrt, min, max = math.sqrt, math.min, math.max
 local eyelashes = {}
@@ -10,36 +11,38 @@ local eyelashes = {}
 -- eyeball: above 0 is away from the opening. `uneven` is how much those differ. `count` is how many there are, `short` the share of them
 -- that still grow, `inner` how long those at the inner corner are compared to the others and `sweep` how far they go to the outer corner.
 -- `gather` is how many of them lean together at their tips. `from` and `to` are where on the lid they grow, from the inner corner to the
--- outer, `rim` how far across its thickness. `droop` is how much of the turn of the lid around the eyeball they follow as it closes: with
+-- outer, `rim` how far across its thickness, and those with `on_edge` come out of its rounded edge there and not of what is below it. `droop` is how much of the turn of the lid around the eyeball they follow as it closes: with
 -- all of it they would end up in the cheek
 eyelashes.Styles = {
 	natural = {
 		material = "eyelashes",
 		upper = {
 			count = 140,
-			rim = 0.5,
+			rim = 0.92,
+			on_edge = true,
 			length = 0.29,
 			width = 0.0125,
 			droop = 0.35,
 			inner = 0.5,
-			start = -22,
-			finish = 62,
+			start = -4,
+			finish = 98,
 			uneven = 9,
 			sweep = 0.4,
 			gather = 0.6,
 			short = 0.15,
 			from = 0.1,
-			to = 0.985,
+			to = 0.955,
 		},
 		lower = {
 			count = 56,
-			rim = 0.75,
+			rim = 0.6,
+			on_edge = true,
 			length = 0.17,
 			width = 0.0105,
 			droop = 1,
 			inner = 0.6,
-			start = 30,
-			finish = 2,
+			start = 8,
+			finish = 84,
 			uneven = 12,
 			sweep = 0.35,
 			gather = 0.6,
@@ -53,29 +56,31 @@ eyelashes.Styles = {
 		material = "eyelashes",
 		upper = {
 			count = 160,
-			rim = 0.45,
+			rim = 0.92,
+			on_edge = true,
 			length = 0.28,
 			width = 0.0125,
 			droop = 0.35,
 			inner = 0.5,
-			start = -24,
-			finish = 66,
+			start = -4,
+			finish = 105,
 			uneven = 9,
 			sweep = 0.42,
 			gather = 0.6,
 			short = 0.12,
 			from = 0.1,
-			to = 0.985,
+			to = 0.955,
 		},
 		lower = {
 			count = 60,
-			rim = 0.75,
+			rim = 0.6,
+			on_edge = true,
 			length = 0.17,
 			width = 0.01,
 			droop = 1,
 			inner = 0.6,
-			start = 32,
-			finish = 2,
+			start = 8,
+			finish = 88,
 			uneven = 12,
 			sweep = 0.35,
 			gather = 0.6,
@@ -89,29 +94,31 @@ eyelashes.Styles = {
 		material = "eyelashes_short",
 		upper = {
 			count = 125,
-			rim = 0.5,
+			rim = 0.92,
+			on_edge = true,
 			length = 0.235,
 			width = 0.0115,
 			droop = 0.35,
 			inner = 0.55,
-			start = -22,
-			finish = 48,
+			start = -6,
+			finish = 78,
 			uneven = 11,
 			sweep = 0.3,
 			gather = 0.65,
 			short = 0.2,
 			from = 0.12,
-			to = 0.97,
+			to = 0.94,
 		},
 		lower = {
 			count = 42,
-			rim = 0.8,
+			rim = 0.6,
+			on_edge = true,
 			length = 0.15,
 			width = 0.0095,
 			droop = 1,
 			inner = 0.65,
-			start = 28,
-			finish = -4,
+			start = 10,
+			finish = 74,
 			uneven = 14,
 			sweep = 0.3,
 			gather = 0.65,
@@ -121,8 +128,29 @@ eyelashes.Styles = {
 		},
 	},
 }
+-- what the sliders of the lashes do at 1 and at -1: how long they are and how many there are, compared to the style, and how many degrees
+-- further their tips are bent. lower is how much of that those of the lower lid do
+eyelashes.Reach = {
+	longer = 1.6,
+	shorter = 0.5,
+	denser = 1.8,
+	sparser = 0.35,
+	bent = 45,
+	straight = 85,
+	lower = 0.6,
+}
+-- those that are not there are this long, so that a style always has the same vertices, which can be moved while the sliders are
+-- (live_face_job.lua)
+local HIDDEN = 0.004
+local GOLDEN = 0.6180339887
+-- the vertices across a lash, two for each of its cards
+local ACROSS = 4
 -- how many pieces a lash of the upper and of the lower lid has along it
-local UPPER_ROWS, LOWER_ROWS = 7, 4
+local UPPER_ROWS, LOWER_ROWS = 9, 6
+-- the pieces are shorter to the tip, where it bends the most
+local SHORTER = 1.35
+-- they are nearly straight at the root and bend more and more to the tip
+local BEND = 2.1
 -- they do not all come out at the same place across the edge of the lid
 local RIMS = {-0.16, 0, 0.16}
 -- the cells of the texture
@@ -162,6 +190,16 @@ add_material(
 	{color = SHORT_COLOR, color_tip = SHORT_COLOR_TIP, doubles = DOUBLES}
 )
 
+-- where the end of piece j is along a lash, from 0 at its root to 1 at its tip
+local function get_along(j, count)
+	return 1 - (1 - j / count) ^ SHORTER
+end
+
+-- how much of its bend a lash has at t, from 0 at its root to 1 at its tip
+local function get_bend(t)
+	return (math.exp(BEND * t) - 1) / (math.exp(BEND) - 1)
+end
+
 local function smoothstep(low, high, x)
 	x = min(max((x - low) / (high - low), 0), 1)
 	return x * x * (3 - 2 * x)
@@ -189,8 +227,199 @@ local function turn(v, a, b)
 	}
 end
 
--- returns a mesh for a face (face.Find) with the skin and the flexes of the edge of the lids it grows from
-function eyelashes.BuildOn(found, style)
+-- the sliders of a build, {[name] = value}
+function eyelashes.GetForm(build)
+	return {
+		length = face_shapes.Get(build, "eyes_lash_length"),
+		density = face_shapes.Get(build, "eyes_lash_density"),
+		curl = face_shapes.Get(build, "eyes_lash_curl"),
+	}
+end
+
+local function get_extra(settings)
+	return math.ceil(settings.count * (eyelashes.Reach.denser - 1))
+end
+
+-- how long lash i of a lid is compared to the style. After those of the style come the ones that are only there when it is denser
+local function get_length(settings, form, i)
+	local reach, count = eyelashes.Reach, settings.count
+	local share = 1 + form.density * (
+			form.density > 0 and
+			reach.denser - 1 or
+			1 - reach.sparser
+		)
+	-- they go one after the other
+	local rank = i > count and i - 1 or i * GOLDEN % 1 * count
+	local there = min(max(share * (count + 1) - rank, 0), 1)
+
+	if i > count and share <= 1 then there = 0 end
+
+	return (
+			HIDDEN + (
+				1 - HIDDEN
+			) * there
+		) * (
+			1 + form.length * (
+				form.length > 0 and
+				reach.longer - 1 or
+				1 - reach.shorter
+			)
+		)
+end
+
+-- how many degrees further the tips of a lid are bent
+local function get_curl(form, is_lower)
+	local reach = eyelashes.Reach
+	return form.curl * (
+			form.curl > 0 and
+			reach.bent or
+			reach.straight
+		) * (
+			is_lower and
+			reach.lower or
+			1
+		)
+end
+
+-- what a form does to each lash of a mesh of BuildOn, in the order they are in: {rows, length, curl}. Each has ACROSS vertices for each
+-- of its rows, from the root
+function eyelashes.GetLashes(style, form)
+	style = eyelashes.Styles[style]
+	local out = {}
+
+	for _ = 1, 2 do
+		for _, lid in ipairs{"upper", "lower"} do
+			local settings, is_lower = style[lid], lid == "lower"
+			local curl = get_curl(form, is_lower)
+
+			for i = 1, settings.count + get_extra(settings) do
+				out[#out + 1] = {
+					rows = (is_lower and LOWER_ROWS or UPPER_ROWS) + 1,
+					length = get_length(settings, form, i),
+					curl = curl,
+				}
+			end
+		end
+	end
+
+	return out
+end
+
+local function rotate(v, axis, angle)
+	local c, s = math.cos(angle), math.sin(angle)
+	local side, along = cross(axis, v), dot(axis, v) * (1 - c)
+	return {
+		v[1] * c + side[1] * s + axis[1] * along,
+		v[2] * c + side[2] * s + axis[2] * along,
+		v[3] * c + side[3] * s + axis[3] * along,
+	}
+end
+
+-- makes a lash longer and bends it. points has ACROSS of them for each row, from the root, which stays. out is the way from the eyeball to
+-- the root and normal that of the lash, which is turned from it the way that it bends
+function eyelashes.Reshape(points, rows, length, curl, out, normal)
+	local axis = normalize(add(points[2], points[1], -1))
+
+	if dot(cross(out, normal), axis) < 0 then
+		axis = {-axis[1], -axis[2], -axis[3]}
+	end
+
+	local before, center
+
+	for j = 0, rows - 1 do
+		local at = j * ACROSS
+		local old = add(add({0, 0, 0}, points[at + 1], 0.5), points[at + 2], 0.5)
+
+		if j == 0 then
+			center = old
+		else
+			local angle = math.rad(curl) * get_bend((get_along(j, rows - 1) + get_along(j - 1, rows - 1)) / 2)
+			center = add(center, rotate(add(old, before, -1), axis, angle), length)
+		end
+
+		local angle = math.rad(curl) * get_bend(get_along(j, rows - 1))
+
+		for i = at + 1, at + ACROSS do
+			points[i] = add(center, rotate(add(points[i], old, -1), axis, angle), 1)
+		end
+
+		before = old
+	end
+
+	return points
+end
+
+-- how far the edge of a lid can be off the line across it, and how deep in the skin the lashes start, in meters
+local EDGE_REACH, EDGE_DEPTH = 0.002, 0.00005
+
+-- the triangles of a face that are close to an eye
+local function get_near(geometry, eye)
+	local out = {}
+
+	for i = 0, geometry.index_count - 3, 3 do
+		local corners = {}
+
+		for k = 0, 2 do
+			local p = geometry.vertices[geometry.indices[i + k]].position
+			corners[k + 1] = {p[0], p[1], p[2]}
+		end
+
+		local d = add(corners[1], eye, -1)
+
+		if dot(d, d) < 0.0009 then out[#out + 1] = corners end
+	end
+
+	return out
+end
+
+-- how far it is from a place to a triangle, nil if it is not in that direction
+local function get_hit(triangle, position, way)
+	local a = triangle[1]
+	local u, v = add(triangle[2], a, -1), add(triangle[3], a, -1)
+	local p = cross(way, v)
+	local det = dot(u, p)
+
+	if math.abs(det) < 1e-16 then return end
+
+	local d = add(position, a, -1)
+	local x = dot(d, p) / det
+
+	if x < -1e-6 or x > 1 + 1e-6 then return end
+
+	local q = cross(d, u)
+	local y = dot(way, q) / det
+
+	if y < -1e-6 or x + y > 1 + 1e-6 then return end
+
+	return dot(v, q) / det
+end
+
+-- moves a path of face.GetLips, which goes straight through the lid, to where the edge is. path is that of the hole and opening the way to the
+-- other lid
+local function put_on_edge(places, path, lips, near, eye, opening)
+	for i, place in ipairs(places) do
+		local across = normalize(add(lips[i].position, path[i].position, -1))
+		local way = add(normalize(add(place.position, eye, -1)), opening, 1)
+		way = normalize(add(way, across, -dot(way, across)))
+		local best
+
+		for _, triangle in ipairs(near) do
+			local distance = get_hit(triangle, place.position, way)
+
+			if distance and distance > 0 and distance < (best or EDGE_REACH) then
+				best = distance
+			end
+		end
+
+		if best then
+			place.position = add(place.position, way, best - EDGE_DEPTH)
+		end
+	end
+end
+
+-- returns a mesh for a face (face.Find) with the skin and the flexes of the edge of the lids it grows from. form is from GetForm, or nil for
+-- the style as it is
+function eyelashes.BuildOn(found, style, _, form)
 	style = eyelashes.Styles[style]
 	local mesh = MeshBuilder.New()
 	local grown = {}
@@ -257,12 +486,13 @@ function eyelashes.BuildOn(found, style)
 		local bent = {0, 0, 0}
 
 		for j = 0, count do
-			local v = j / count
+			local v = get_along(j, count)
 
 			if j > 0 then
-				local angle = start + (finish - start) * ((j - 0.5) / count) ^ 0.9
-				bent = add(bent, out, size * math.cos(angle) / count)
-				bent = add(bent, rise, size * math.sin(angle) / count)
+				local before = get_along(j - 1, count)
+				local angle = start + (finish - start) * get_bend((v + before) / 2)
+				bent = add(bent, out, size * math.cos(angle) * (v - before))
+				bent = add(bent, rise, size * math.sin(angle) * (v - before))
 			end
 
 			lash.points[j] = add(bent, across, size * (sweep * v ^ 1.1 + bow * v * v))
@@ -271,14 +501,32 @@ function eyelashes.BuildOn(found, style)
 		return lash
 	end
 
-	local function add_lash(lash, count)
-		local rows = {}
+	local function add_lash(lash, count, length, curl)
+		local rows, points = {}, {}
 		local n = normalize(add(lash.out, lash.rise, 0.5))
 
 		for j = 0, count do
-			local offset = lash.points[j]
 			local along = normalize(add(lash.points[min(j + 1, count)], lash.points[max(j - 1, 0)], -1))
 			local wide = normalize(add(lash.across, along, -dot(lash.across, along)))
+			local p = add(lash.root, lash.points[j], 1)
+			-- the second card stands across the first, for when they are seen from the side
+			local ways = {wide, normalize(cross(along, wide))}
+
+			for card = 1, 2 do
+				for i = 0, 1 do
+					points[#points + 1] = add(p, ways[card], lash.width * (i - 0.5))
+				end
+			end
+		end
+
+		if length then
+			eyelashes.Reshape(points, count + 1, length, curl, lash.out, n)
+		end
+
+		for j = 0, count do
+			local first = j * ACROSS
+			local center = add(add({0, 0, 0}, points[first + 1], 0.5), points[first + 2], 0.5)
+			local offset = add(center, lash.root, -1)
 			local held = {lash.by[1], lash.by[2]}
 
 			-- it turns around the eyeball as the lid slides over it
@@ -294,14 +542,11 @@ function eyelashes.BuildOn(found, style)
 				add(turn(n, from, to), n, -1)
 			end
 
-			local p = add(lash.root, offset, 1)
-			-- the second card stands across the first, for when they are seen from the side
-			local ways = {wide, normalize(cross(along, wide))}
 			rows[j] = {}
 
 			for card = 1, 2 do
 				for i = 0, 1 do
-					local q = add(p, ways[card], lash.width * (i - 0.5))
+					local q = points[first + card * 2 + i - 1]
 					rows[j][card * 2 + i - 1] = mesh:Vertex(
 						q[1],
 						q[2],
@@ -310,7 +555,7 @@ function eyelashes.BuildOn(found, style)
 						n[2],
 						n[3],
 						(lash.cell + 0.02 + 0.96 * i) / CELLS,
-						0.004 + 0.992 * j / count
+						0.004 + 0.992 * get_along(j, count)
 					)
 					grown[#grown + 1] = held
 				end
@@ -326,9 +571,15 @@ function eyelashes.BuildOn(found, style)
 			local side = lash.cell % 2 == 0 and 1 or -1
 
 			for k = 0, count do
-				local t = k / count
-				local at = min(t * reach * count, count - 1e-4)
-				local j = math.floor(at)
+				local t = get_along(k, count)
+				local at = t * reach
+				local j = 0
+
+				while j < count - 1 and get_along(j + 1, count) <= at do
+					j = j + 1
+				end
+
+				local low, high = get_along(j, count), get_along(j + 1, count)
 				local thick = (
 						hair == 1 and
 						1 or
@@ -342,7 +593,7 @@ function eyelashes.BuildOn(found, style)
 					rows[j][1],
 					4,
 					0.5 + (hair == 1 and 0 or side * (0.2 - 0.44 * t ^ 1.4)),
-					at - j,
+					min((at - low) / (high - low), 0.9999),
 					0.045 / 1000 * share * thick,
 					t * reach,
 					tone,
@@ -360,12 +611,25 @@ function eyelashes.BuildOn(found, style)
 		end
 	end
 
-	local function add_lid(path, info, up, settings, seed, count)
+	local function add_lid(path, info, up, settings, seed, count, is_lower)
 		local random = new_random(seed)
 		local paths = {}
+		local near = settings.on_edge and get_near(found.geometry, info.position)
 
 		for i, shift in ipairs(RIMS) do
-			paths[i] = face.GetLips(path, settings.rim + shift)
+			paths[i] = face.GetLips(path, min(settings.rim + shift, 0.999))
+
+			if settings.on_edge then
+				put_on_edge(
+					paths[i],
+					path,
+					face.GetLips(path, 0.999),
+					near,
+					info.position,
+					{-up[1], -up[2], -up[3]}
+				)
+			end
+
 			local lengths = {0}
 
 			for k = 2, #paths[i] do
@@ -395,7 +659,7 @@ function eyelashes.BuildOn(found, style)
 				local way = add(tip, last, -1)
 
 				for j = 1, count do
-					lash.points[j] = add(lash.points[j], way, pull * (j / count) ^ 1.6)
+					lash.points[j] = add(lash.points[j], way, pull * get_along(j, count) ^ 1.6)
 				end
 			else
 				tip = last
@@ -403,14 +667,34 @@ function eyelashes.BuildOn(found, style)
 				pull = 0.35 + 0.5 * random()
 			end
 
-			add_lash(lash, count)
+			add_lash(
+				lash,
+				count,
+				form and get_length(settings, form, i),
+				form and get_curl(form, is_lower)
+			)
+		end
+
+		if not form then return end
+
+		-- with numbers of their own, so that the others stay the same
+		random = new_random(seed + 1)
+
+		for i = 1, get_extra(settings) do
+			local s = settings.from + (settings.to - settings.from) * (i * GOLDEN % 1)
+			add_lash(
+				grow(paths[math.floor(random() * #RIMS) + 1], info, up, settings, s, random, count),
+				count,
+				get_length(settings, form, settings.count + i),
+				get_curl(form, is_lower)
+			)
 		end
 	end
 
 	for index, info in ipairs(found.eyes) do
 		local upper, lower = face.GetLidPaths(info)
 		add_lid(upper, info, info.up, style.upper, index * 7919, UPPER_ROWS)
-		add_lid(lower, info, {0, -1, 0}, style.lower, index * 104729, LOWER_ROWS)
+		add_lid(lower, info, {0, -1, 0}, style.lower, index * 104729, LOWER_ROWS, true)
 	end
 
 	local polygon = face.BuildPolygon("eyelashes", mesh, found.skin, grown)

@@ -602,6 +602,74 @@ local function move(vertices, by)
 	return position, normalize(normal)
 end
 
+-- for face.BuildPolygon: the skin slides along below the brows as the lids open and close, and does not take them with it
+local function get_lid_mover(found, held, heights)
+	local vertices = found.geometry.vertices
+	return function(flex)
+		if not flex.OfLids then return end
+
+		local moved = {}
+
+		for k = 0, flex.Count - 1 do
+			local v, d = vertices[flex.Indices[k]], flex.Deltas + k * 6
+			local p, n = v.position, v.normal
+			moved[flex.Indices[k]] = {
+				position = {[0] = p[0] + d[0], p[1] + d[1], p[2] + d[2]},
+				normal = {[0] = n[0] + d[3], n[1] + d[4], n[2] + d[5]},
+			}
+		end
+
+		local geometry = {
+			indices = found.geometry.indices,
+			index_count = found.geometry.index_count,
+			vertices = setmetatable(
+				{},
+				{
+					__index = function(_, i)
+						return moved[i] or vertices[i]
+					end,
+				}
+			),
+		}
+		local eyes = {}
+		return function(i)
+			local height = heights[i]
+
+			if height < 0 then return end
+
+			local position, normal = move(vertices, held[i])
+			local best, d, distance
+
+			for k, eye in ipairs(found.eyes) do
+				local way = add(position, eye.position, -1)
+				local length = dot(way, way)
+
+				if not distance or length < distance then
+					best, d, distance = k, way, length
+				end
+			end
+
+			local eye = found.eyes[best]
+
+			-- another table, as the surface of the eye is that of the face at rest
+			if not eyes[best] then
+				local copy = {position = eye.position, side = eye.side, out = eye.out}
+				eyes[best] = {
+					surface = get_surface(geometry, copy),
+					side = normalize{eye.side[1], 0, eye.side[3]},
+				}
+			end
+
+			local to, turned = project(eyes[best].surface, dot(d, eyes[best].side) * 1000, d[2] * 1000)
+
+			if not to then return end
+
+			local before, after = add(position, normal, height), add(to, turned, height)
+			return add(after, before, -1), add(turned, normal, -1)
+		end
+	end
+end
+
 -- for GetPlaces, which only needs to know what holds the vertices
 local NoMesh = {
 	OrientedTriangle = function() end,
@@ -698,7 +766,13 @@ function eyebrows.BuildPaintOn(found, style, reference, form)
 	if not style.paint then return end
 
 	local made = make_paint(found, style, reference, form)
-	return face.BuildPolygon("eyebrow_paint", made.mesh, found.skin, made.held)
+	return face.BuildPolygon(
+		"eyebrow_paint",
+		made.mesh,
+		found.skin,
+		made.held,
+		reference and get_lid_mover(found, made.held, made.heights)
+	)
 end
 
 local function make_hairs(found, style, reference, form, is_plan)
@@ -928,7 +1002,13 @@ end
 -- nil for the style as it is
 function eyebrows.BuildOn(found, style, reference, form)
 	local made = make_hairs(found, eyebrows.Styles[style], reference, form)
-	local polygon = face.BuildPolygon("eyebrows", made.mesh, found.skin, made.held)
+	local polygon = face.BuildPolygon(
+		"eyebrows",
+		made.mesh,
+		found.skin,
+		made.held,
+		reference and get_lid_mover(found, made.held, made.heights)
+	)
 	polygon.Strands = made.hairs
 	return polygon
 end

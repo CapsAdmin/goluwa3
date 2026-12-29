@@ -41,7 +41,8 @@ local Object = ffi.typeof([[struct {
 	uint64_t bound;
 	uint64_t frames;
 	uint64_t previous_frames;
-	uint64_t unused;
+	float thickness;
+	uint32_t unused;
 	float color[3];
 	float roughness;
 	float color_tip[3];
@@ -191,6 +192,7 @@ local function prepare(cmd)
 				vertex_buffer.previous_positions:GetDeviceAddress() or
 				0
 			object.count, object.first = count, points
+			object.thickness = 1
 			object.color[0], object.color[1], object.color[2] = color[1] * red, color[2] * green, color[3] * blue
 			object.color_tip[0], object.color_tip[1], object.color_tip[2] = tip[1] * red, tip[2] * green, tip[3] * blue
 
@@ -201,6 +203,7 @@ local function prepare(cmd)
 			else
 				object.roughness = source.Roughness * material:GetRoughnessMultiplier()
 				object.specular = material:GetSpecularMultiplier()
+				object.thickness = material:GetStrandThickness()
 				object.strand = material:GetStrand()
 				object.scatter = material:GetStrandScatter()
 				object.transmission = material:GetDiffuseTransmission()
@@ -352,7 +355,8 @@ local COMMON_GLSL = [[
 		uint2 bound;
 		uint2 frames;
 		uint2 previous_frames;
-		uint2 unused;
+		float thickness;
+		uint unused;
 		float4 color;
 		float4 color_tip;
 		float4 look;
@@ -553,7 +557,7 @@ local POINTS_GLSL = [[
 
 		float scale = length(object.world[1].xyz);
 		float to_pixels = abs(lighting_data.projection[1][1]) * 0.5 * lighting_data.render_size.y / clip.w;
-		float radius = s.radius * scale * to_pixels;
+		float radius = s.radius * object.thickness * scale * to_pixels;
 		// where they are far thinner than a pixel, fewer and wider ones look the same
 		float whole_share = ]] .. FULL_WIDTH .. [[ * scale * to_pixels;
 		float share = clamp(whole_share, kind != STRAND_ON_CARD ? ]] .. LEAST_FREE .. [[ : ]] .. LEAST .. [[, 1.0);

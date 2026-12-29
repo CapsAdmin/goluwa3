@@ -20,6 +20,8 @@ local BROW_GREY = 0.55
 local BROW_DARK, BROW_RED = 0.55, 0.7
 -- the settings are rounded to this, so that there are not too many materials
 local STEP = 0.05
+-- by how much of itself a lash is thicker at 1 and thinner at -1
+local LASH_THICKER, LASH_THINNER = 0.9, 0.5
 
 local function mix(a, b, t)
 	return a + (b - a) * t
@@ -78,10 +80,14 @@ local TEXTURES = {
 }
 
 -- a kind of material for a library (render3d/procedural/library.lua): as the one of the library that is called data.base, whose
--- texture is nearly white, in data.color
+-- texture is nearly white, in data.color, or in its own color without that. The hairs of it are data.thickness times as thick
 function colors.AddKind(library)
 	local function update(material, data)
 		local color = data.color
+		material:SetStrandThickness(data.thickness or 1)
+
+		if not color then return end
+
 		material:SetColorMultiplier(Color(color[1], color[2], color[3], data.cover or 1))
 
 		if library.materials[data.base].material.Strand then
@@ -123,6 +129,18 @@ end
 
 -- the name of a material with a color, for GetMaterial of a library
 function colors.GetMaterial(base, build)
+	-- lashes stay dark
+	if base:find("eyelashes", 1, true) then
+		local thickness = math.floor(face_shapes.Get(build, "eyes_lash_thickness") / STEP + 0.5) * STEP
+		return {
+			kind = "colored_hair",
+			data = {
+				base = base,
+				thickness = 1 + thickness * (thickness > 0 and LASH_THICKER or LASH_THINNER),
+			},
+		}
+	end
+
 	local cover
 
 	-- the hairs that are painted below the brows. The less opaque they are the fewer are left

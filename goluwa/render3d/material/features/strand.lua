@@ -14,6 +14,8 @@ return {
 			requires = "Strand",
 			getter = "get_strand_scatter",
 		},
+		-- of the hairs that are drawn one by one (strands/passes.lua), compared to what they were made with
+		{name = "StrandThickness", default = 1.0},
 	},
 	fields = {
 		{
