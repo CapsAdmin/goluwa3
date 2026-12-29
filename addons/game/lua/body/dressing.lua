@@ -297,7 +297,8 @@ local function add_face(extra, shape)
 		end
 
 		local lids = face.AddLids({}, i == 1 and "L" or "R")
-		lids.lid_rest = face.GetLidRest(edges.inner, {p.x * scale, p.y * scale, p.z * scale}, eye.radius * scale)
+		-- ours look straight ahead, so the lids go along from where those of makehuman look
+		lids.lid_rest = -eye.looks_up
 		out[#out + 1] = {
 			"eye_" .. i,
 			heads.Bone,

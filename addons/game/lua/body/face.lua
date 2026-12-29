@@ -38,9 +38,8 @@ local LID_FOLLOW = 0.5
 -- the shape makehuman has for looking up hardly takes the upper lid along, the one for eyes that are wide open does the rest. Both are all
 -- there when they look this far up
 local LID_WIDE = 0.35
--- how far the middle of the opening between the lids is below where the eyes look, in radians, for eyes that look straight ahead in a
--- face that is neither tired nor startled, and the most that lids are moved for that
-local LID_CENTER, LID_REST_MIN, LID_REST_MAX = 0.035, -0.05, 0.25
+-- and they go on like that until this many times as far, as some faces need a part of it when they look straight ahead
+local LID_MORE = 1.5
 -- and how far down they would have to look for the lids to be closed
 local LID_DOWN = 0.9
 -- the sliders, which have the names of those of source models so that the scenes of those can be played. These go further down
@@ -227,7 +226,8 @@ do
 			{
 				desc = face["LookUp" .. side[2]],
 				name = "eyeLookUp" .. side[3],
-				targets = {0, LID_WIDE, 10, 11},
+				targets = {0, LID_WIDE * LID_MORE, 10, 11},
+				more = LID_MORE,
 			}
 		)
 		table.insert(
@@ -235,7 +235,8 @@ do
 			{
 				desc = face["LookUp" .. side[2]],
 				name = "eyeWide" .. side[3],
-				targets = {0, LID_WIDE, 10, 11},
+				targets = {0, LID_WIDE * LID_MORE, 10, 11},
+				more = LID_MORE,
 			}
 		)
 		-- they hardly go down in what makehuman has for this, those of source models do as far as the pupil
@@ -267,25 +268,6 @@ function face.AddLids(eye, side)
 	return eye
 end
 
--- how much further up the eyes would look if they were in the middle of their lids, which is not the same in all faces. points has the
--- places of the edges of the lids and center that of the eye, x being forward and z to the side
-function face.GetLidRest(points, center, radius)
-	local low, high = math.huge, -math.huge
-
-	for _, point in ipairs(points) do
-		local x, y, z = point[1] - center[1], point[2] - center[2], point[3] - center[3]
-
-		if math.abs(z) < radius * 0.35 then
-			local angle = math.atan2(y, x)
-			low, high = min(low, angle), max(high, angle)
-		end
-	end
-
-	if low >= high then return 0 end
-
-	return max(min(-LID_CENTER - (low + high) / 2, LID_REST_MAX), LID_REST_MIN)
-end
-
 local function smoothstep(from, to, x)
 	local t = max(min((x - from) / (to - from), 1), 0)
 	return t * t * (3 - 2 * t)
@@ -293,7 +275,7 @@ end
 
 -- body is the header of the file of the body
 function face.Read(data, body)
-	local file = packed_file.Open(data, 2)
+	local file = packed_file.Open(data, 3)
 	local header = file.Header
 	assert(
 		header.body_vertices == body.vertices and #header.shapes == #body.shapes,
@@ -370,6 +352,11 @@ function face.AddShape(source, build, weights, values, is_mouth)
 			local amount = max(face_shapes.Get(build, info.slider) * info.side, 0)
 
 			if info.weight then amount = amount * weights[info.weight] end
+
+			-- what is only there with both
+			if info.second then
+				amount = amount * max(face_shapes.Get(build, info.second), 0)
+			end
 
 			if amount > 0 then add(source.face_shapes[i], amount) end
 		end
@@ -716,6 +703,14 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 			-- where the lids lie on it and where their edges are, as vertices from the inner corner over the upper lid
 			lids = header.lids[index == 1 and "left" or "right"],
 		}
+		local iris, front = header.iris[index == 1 and "left" or "right"], Vec3(0, 0, 0)
+
+		for _, i in ipairs(iris) do
+			front = front + positions[i] - shape.eyes[index].position
+		end
+
+		-- how far up the eye of makehuman looks, which its lids are for. That of the man looks down
+		shape.eyes[index].looks_up = math.atan2(front.y, front.x)
 
 		for k = corner, corner + body_source.header.faces[group] * 4 - 1 do
 			local eye = shape.eyes[index]
@@ -776,7 +771,7 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 				ways[i] = way * -REST_CLOSED
 			end
 		else
-			ways = get_ways(source, info.name, scale, positions, info.half)
+			ways = get_ways(source, info.name, scale * (info.more or 1), positions, info.half)
 		end
 
 		local shape_name, side = info.name:match("^(.-)(%u%l+)$")

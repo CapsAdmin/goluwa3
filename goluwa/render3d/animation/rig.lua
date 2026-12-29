@@ -317,7 +317,7 @@ function Rig:ComputeFlex()
 	local descriptors = self.flex_descriptors
 
 	for index, eye in ipairs(self.skeleton.Eyes or {}) do
-		-- lids that stand too low on the eyeball at rest are where they would be if it looked that much further up
+		-- the lids of an eye that did not look straight ahead when it was made are lid_rest away from where they belong
 		local pitch = (self.eye_pitch[index] or 0) + (eye.lid_rest or 0)
 
 		if eye.upper_lid_desc >= 0 then

@@ -218,13 +218,10 @@ local function get_seed(build)
 	return seed > 0 and seed or nil
 end
 
--- what a face without sliders has of some, by its body: the lids of the man of makehuman hang down to the pupils, which looks tired
-local REST = {male = {eyes_open = 0.35}, female = {eyes_open = 0.08}}
-
 -- how much there is of a slider in a build, with that of its random face
 function face_shapes.Get(build, key)
 	local info = assert(by_key[key], key)
-	local value, seed = (build[key] or 0) + (REST[build.body] and REST[build.body][key] or 0), get_seed(build)
+	local value, seed = build[key] or 0, get_seed(build)
 
 	if seed then
 		-- those that only go up are there in half of the faces
