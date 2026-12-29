@@ -940,7 +940,7 @@ table.insert(
 	{
 		Name = "gi_data",
 		Block = gi.GetBlockLayout(),
-		Write = scene_hits.WriteSharedProbeBlock,
+		Write = scene_hits.WriteSharedGIBlock,
 		UploadScope = "frame",
 	}
 )
