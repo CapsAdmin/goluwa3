@@ -2,6 +2,93 @@
 -- Source. A rule is {flex = descriptor from 0, ops = {operation, argument, ...}} for a small stack machine. A model with those can be
 -- written to a file (model/file.lua)
 local flex_rules = {}
+-- what the words of a rule that is written as text mean
+local OPERATIONS = {
+	["+"] = 4,
+	["-"] = 5,
+	["*"] = 6,
+	["/"] = 7,
+	neg = 8,
+	max = 13,
+	min = 14,
+}
+local SIDES = {{"right_", "R", "Right"}, {"left_", "L", "Left"}}
+
+-- calls add(name of what it is for, the rest of the rule) for each line "name = words" of a text. One with @, $ or & is there for both
+-- sides, as right_, R and Right and as left_, L and Left
+function flex_rules.EachRule(text, add)
+	for line in text:gmatch("[^\n]+") do
+		for _, side in ipairs(line:find("[@$&]") and SIDES or {SIDES[1]}) do
+			add(
+				line:gsub("@", side[1]):gsub("%$", side[2]):gsub("&", side[3]):match("^(%S+) = (.+)$")
+			)
+		end
+	end
+end
+
+local Rules = {}
+Rules.__index = Rules
+
+-- rules to add to, which are what a skeleton has as Flex
+function flex_rules.New()
+	return setmetatable(
+		{
+			ControllerNames = {},
+			ControllerMin = {},
+			ControllerMax = {},
+			DescNames = {},
+			DescCount = 0,
+			rules = {},
+			Compute = flex_rules.Run,
+			-- the index from 0 by name
+			descs = {},
+			controllers = {},
+		},
+		Rules
+	)
+end
+
+function Rules:AddController(name, min, max)
+	assert(not self.controllers[name], name)
+	self.controllers[name] = #self.ControllerNames
+	table.insert(self.ControllerNames, name)
+	table.insert(self.ControllerMin, min or 0)
+	table.insert(self.ControllerMax, max or 1)
+	return self.controllers[name]
+end
+
+function Rules:AddDesc(name)
+	assert(not self.descs[name], name)
+	self.descs[name] = self.DescCount
+	self.DescCount = self.DescCount + 1
+	self.DescNames[self.DescCount] = name
+	return self.descs[name]
+end
+
+-- text is worked out from left to right, on a stack: %name is a descriptor from before, another name a controller, which is added when it
+-- is not there yet
+function Rules:AddRule(name, text)
+	local ops = {}
+
+	for word in text:gmatch("%S+") do
+		local code, value = OPERATIONS[word], 0
+
+		if tonumber(word) then
+			code, value = 1, tonumber(word)
+		elseif word:sub(1, 1) == "%" then
+			code, value = 3, assert(self.descs[word:sub(2)], word)
+		elseif not code then
+			code, value = 2, self.controllers[word] or self:AddController(word)
+		end
+
+		table.insert(ops, code)
+		table.insert(ops, value)
+	end
+
+	local index = self:AddDesc(name)
+	table.insert(self.rules, {flex = index, ops = ops})
+	return index
+end
 
 local function remap_clamped(value, from_min, from_max, to_min, to_max)
 	if from_min == from_max then return value >= from_max and to_max or to_min end

@@ -366,6 +366,27 @@ function Rig:SetBrowGaze(index, amount)
 	self.dirty = true
 end
 
+-- how far the lids are closed over the eyes, 0 to 1, on top of what the face does. Source models have a slider for it
+function Rig:SetBlink(amount)
+	if self.held or not self.flex_controllers then return end
+
+	local is_input = false
+
+	for _, eye in ipairs(self.skeleton.Eyes or {}) do
+		if eye.gaze_descs then
+			self.flex_inputs[eye.gaze_descs.blink] = amount
+			is_input = true
+		end
+	end
+
+	if is_input then
+		self.flex_dirty = true
+		self.dirty = true
+	elseif self:HasFlex("blink") then
+		self:SetFlex("blink", amount)
+	end
+end
+
 function Rig:ComputeFlex()
 	self.flex_dirty = false
 	self.skeleton.Flex:Compute(self.flex_controllers, self.flex_descriptors, self.flex_inputs)

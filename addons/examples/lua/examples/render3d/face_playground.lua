@@ -50,16 +50,14 @@ local FACES = {
 	{"Aerith", {Outfit = "aerith", Head = "own", Build = {}}},
 }
 local LIGHTS = {"Front", "Above"}
--- the eyes component closes the eyes with this one, there is a slider of its own for that
-local SKIP = {blink = true}
 -- those that move both sides the same way, which is not what pulling at one of them means. In the middle of the face it is
-local SKIP_SIDES = {blink = true, jaw_sideways = true, mouth_sideways = true}
+local SKIP_SIDES = {jawLeft = true, jawRight = true, mouthLeft = true, mouthRight = true}
 local MIDDLE_WIDTH = 0.012
 -- which flexes are next to each other in the list, the first that fits
 local SECTIONS = {
-	{"Brows", {"inner_raiser", "outer_raiser", "lowerer"}},
-	{"Eyes and nose", {"^lid", "_lid", "cheek_raiser", "wrinkler"}},
-	{"Mouth", {""}},
+	{"Brows", {"^brow"}},
+	{"Eyes, cheeks and nose", {"^eye", "^cheek", "^nose"}},
+	{"Mouth and jaw", {""}},
 }
 local NAMED, LINE = 4, 18
 
@@ -150,6 +148,13 @@ local function get_rig()
 	return figure:IsValid() and figure.animator:GetRig() or nil
 end
 
+-- mouthUpperUp is mouth upper up
+local function get_label(name)
+	return (name:gsub("%u", function(letter)
+		return " " .. letter:lower()
+	end))
+end
+
 -- the panel
 do
 	local function add_slider(min, max, get, set)
@@ -227,16 +232,13 @@ do
 	end
 
 	for _, name in ipairs(flex.ControllerNames) do
-		local both = name:match("^right_(.+)")
-		local other = name:match("^left_(.+)")
+		local both, is_left = flex_drag.GetSide(name)
 
-		if not SKIP[name] and not (other and ranges["right_" .. other]) then
-			local row = {add_label(((both or name):gsub("_", " "))), add_flex_slider(name)}
+		-- both sides are in one row, the right one of the face first as that is where it is
+		if not is_left then
+			local row = {add_label(get_label(both or name)), add_flex_slider(name)}
 
-			-- the right side of the face is on the left
-			if both and ranges["left_" .. both] then
-				row[3] = add_flex_slider("left_" .. both)
-			end
+			if both then row[3] = add_flex_slider(both .. "Left") end
 
 			table.insert(rows[get_section(both or name)], add_row(row))
 		end
@@ -360,13 +362,9 @@ end
 playground.Pick = pick
 
 local function get_skip(hit, is_split)
-	return (
-			is_split or
-			math.abs(hit.position.x - EYES.x) < MIDDLE_WIDTH
-		)
-		and
-		SKIP or
-		SKIP_SIDES
+	if is_split or math.abs(hit.position.x - EYES.x) < MIDDLE_WIDTH then return end
+
+	return SKIP_SIDES
 end
 
 function playground.Press(position, config)
@@ -446,7 +444,7 @@ function playground.ResetAt(position)
 		figure.eyes:SetLookYaw(0)
 		figure.eyes:SetLookPitch(0)
 	elseif place then
-		for _, group in ipairs(place:GetGroups(input.IsKeyDown("left_shift"), SKIP)) do
+		for _, group in ipairs(place:GetGroups(input.IsKeyDown("left_shift"))) do
 			for _, name in ipairs(group.controllers) do
 				figure.flex:SetFlexByName(name, 0)
 			end
@@ -599,7 +597,7 @@ event.AddListener("Draw2D", "face_playground", function()
 			local value = figure.flex:GetFlexByName(group.controllers[1])
 
 			if math.abs(value) > 0.01 and #used < NAMED * 2 then
-				used[#used + 1] = {group.name:gsub("_", " ") .. (" %.2f"):format(value), math.abs(value)}
+				used[#used + 1] = {get_label(group.name) .. (" %.2f"):format(value), math.abs(value)}
 			end
 		end
 
@@ -635,7 +633,7 @@ event.AddListener("Draw2D", "face_playground", function()
 				i == 1 and 1 or 0.6
 			)
 			draw_text(
-				group.name:gsub("_", " ") .. (" %.1f mm"):format(group.far / 0.75),
+				get_label(group.name) .. (" %.1f mm"):format(group.far / 0.75),
 				at.x + 16,
 				at.y + 14 + (i - 1) * LINE,
 				i == 1

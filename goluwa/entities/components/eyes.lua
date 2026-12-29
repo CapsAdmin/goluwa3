@@ -374,8 +374,7 @@ function Eyes:Update(dt)
 
 	if blink ~= self.applied_blink then
 		self.applied_blink = blink
-
-		if rig.flex_indices then rig:SetFlex("blink", blink) end
+		rig:SetBlink(blink)
 	end
 
 	if not active then return end

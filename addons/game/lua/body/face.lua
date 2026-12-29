@@ -64,48 +64,38 @@ local LID_DOWN = 1.05
 local GAZE_PITCH, GAZE_YAW = math.rad(25), math.rad(35)
 -- how much of the shape that squints, which pushes the lower lid up, is taken back when they look all the way down
 local LOWER_LID_DOWN = 0.9
--- the sliders, which have the names of those of source models so that the scenes of those can be played. These go further down
--- than 0
-local LOWEST = {jaw_sideways = -1, mouth_sideways = -1}
--- How the sliders pull at the muscles of the face, which are numbered as in the facial action coding system: each line is a rule that
--- is worked out from left to right, on a stack. %name is what a rule before it came to, and a line with @ and $ is there for both
--- sides, as right_ and R and as left_ and L. Those that pull at the same place share it, in the same way as on source models, or
--- the same scene would look different
+-- The flexes are the shapes of makehuman, which have the names of ARKit: every one is a single thing that a face does, and none has to know
+-- about another. What it takes for them to get along is in the rules below. Those that ARKit has for both sides at once but which move
+-- on their own are split, as browInnerUpRight. Sliders of source models become these in source_flexes.lua.
+-- Each line is a rule that is worked out from left to right, on a stack. %name is what a rule before it came to, and a line with $ or &
+-- is there for both sides: as R and Right, and as L and Left. The numbers after AU are those of the facial action coding system, the
+-- creases of the skin come from them (goluwa/render3d/animation/face_map.lua)
 local UNITS = [[
-AU1$ = @inner_raiser %brow_up$ 0.4 * max 1 @lowerer 0.3 * - *
-AU2$ = @outer_raiser %brow_up$ 0.4 * max 1 @lowerer 0.3 * - *
-AU4$ = @lowerer
-AU6$ = @cheek_raiser
-AU9 = wrinkler
-closed$ = @lid_closer blink max @lid_droop 0.35 * max
+AU1$ = browInnerUp& %brow_up$ 0.4 * max 1 browDown& 0.3 * - *
+AU2$ = browOuterUp& %brow_up$ 0.4 * max 1 browDown& 0.3 * - *
+AU4$ = browDown&
+AU6$ = cheekSquint& 2 * 1.2 min
+AU9$ = noseSneer&
+AU10$ = mouthUpperUp& noseSneer& mouthSmile& + 0.4 * - 0 max
+AU12$ = mouthSmile&
+AU15$ = mouthFrown& 0.9 /
+AU17$ = mouthShrugLower&
+closed$ = eyeBlink& %blink$ max
 dropped$ = %gaze_down$ 1 %closed$ - *
-AU5$ = @lid_raiser 1 %closed$ - *
+AU5$ = eyeWide& 1 %closed$ - *
 lifted$ = %AU1$ %AU2$ + 0.15 * 1 %closed$ 4 * - 0 max * 1 %AU5$ - *
-AU7$ = @lid_tightener 1 %closed$ - *
-open$ = smile @part 1 smile - * + @puckerer + @funneler + @upper_raiser 0.5 * + lower_lip 0.5 * +
-free = 1 presser - 1 bite - *
-AU10$ = @upper_raiser @upper_raiser 0.5 * * %free * %open$ /
-AU25$ = @part @part * %free * %open$ / 1 smile - *
-AU12AU25$ = smile smile * %free * %open$ /
-AU18$ = @puckerer @puckerer * %free * %open$ /
-AU22$ = @funneler @funneler * %free * %open$ /
-AU17$ = chin_raiser 1 jaw_drop 0.5 * - * 1 bite - * 1 0.6 %AU25$ %AU18$ + %AU22$ + * - 0 max * 1 smile - *
-pulled$ = %AU18$ 0.8 * %AU22$ 0.8 * + %AU17$ + bite + @corner_puller + @stretcher + @corner_depressor +
-kept = 1 jaw_drop 0.5 * -
-AU12$ = @corner_puller @corner_puller * %pulled$ / %kept * 1 smile - *
-AU20$ = @stretcher @stretcher * %pulled$ / %kept * 1 smile - *
-AU15$ = @corner_depressor @corner_depressor * %pulled$ / %kept * 1 smile 0.5 * - *
-AU24 = presser 1 presser - tightener * +
-AU31 = jaw_clencher jaw_clencher * jaw_clencher jaw_drop + /
-AU26 = jaw_drop jaw_drop * jaw_clencher jaw_drop + /
-AU27$ = @mouth_drop @mouth_drop * 0.5 %open$ * @mouth_drop + / %free * %AU26 *
-AU27 = %AU27R %AU27L + 0.5 *
-AU16 = lower_lip lower_lip 0.5 * * %free * %openR %openL + 0.5 * / 1 %AU27 - *
-parted = %AU12AU25R %AU12AU25L + %AU25R + %AU25L + %AU22R + %AU22L + %AU10R 0.5 * + %AU10L 0.5 * + 0.5 * %AU16 + %AU27 + 1 min
+raised$ = cheekSquint& 2 * eyeSquint& min
+lips$ = 1 1 mouthPucker& mouthFunnel& + max /
+AU18$ = mouthPucker& %lips$ *
+AU22$ = mouthFunnel& %lips$ * 1.25 *
+corners$ = 1.5 1.5 mouthSmile& mouthFrown& + mouthStretch& + mouthPucker& + max /
+apart = jawOpen mouthClose jawOpen min -
+raise$ = mouthUpperUp& noseSneer& 0.4 * - 0 max
+parted = mouthLowerDownRight mouthLowerDownLeft + %raiseR %raiseL + 0.5 * + 0.5 * %apart 0.42 / + 1 min
 ]]
--- how much there is of each shape of makehuman, in the same way. One without a side that is made for one, with R or L after it, is
--- only half of it. How much of it is as far as a source model goes was measured on breen. restOpen is none of makehuman but takes back
--- REST_CLOSED, which would hold the middle of the lips together when they part
+-- how much there is of each shape, in the same way. One without a side that is made for one, with R or L after it, is only half of it.
+-- restOpen is none of makehuman but takes back REST_CLOSED, which would hold the middle of the lips together when they part.
+-- The lower lip takes the upper one along when it is pushed up far, or it would go through it
 local SHAPES = [[
 browInnerUp$ = %AU1$
 browOuterUp& = %AU2$
@@ -114,131 +104,72 @@ browOuterTuck& = %AU2$ 1 %closed$ 3 * - 0 max * 1 %gaze_down$ 2 * - 0 max *
 browKnit& = %AU4$ %brow_down$ 0.2 * max
 browInnerDown& = %browKnit& 1 %AU1$ 0.9 * - *
 browOuterDown& = %browKnit& 1 %AU2$ 0.9 * - *
-cheekSquint& = %AU6$ 0.5 *
-eyeSquint& = %AU6$ %AU7$ max
+cheekSquint& = cheekSquint&
+eyeSquint& = eyeSquint& 1 %closed$ - * %raised$ max
 eyeWide& = %AU5$ %lifted$ +
 eyeBlink& = %closed$
-noseSneer& = %AU9
+noseSneer& = noseSneer&
 restOpen = %parted
-mouthUpperUp& = %AU10$ %AU9 0.4 * + %AU12AU25$ 0.45 * + %AU25$ 0.15 * + %AU22$ 0.25 * +
-mouthLowerDown& = %AU25$ %AU16 + %AU12AU25$ 1.2 * + %AU22$ +
-mouthSmile& = %AU12$ 0.75 * %AU12AU25$ 1.1 * +
-mouthFrown& = %AU15$ 0.9 *
-mouthStretch& = %AU20$
-mouthPress& = %AU24 0.6 *
-mouthDimple& = @dimpler
-mouthPucker$ = %AU18$
-mouthFunnel$ = %AU22$ 0.8 *
-mouthShrugLower$ = %AU17$ %AU31 0.5 * +
-mouthShrugUpper$ = %AU17$ 0.5 * %AU12AU25$ 0.6 * + %AU10$ 0.35 * +
-mouthRollLower = bite %AU24 0.4 * max
-mouthRollUpper = %AU24 0.3 *
-jawOpen = %AU26 0.42 0.1 %AU27 * + *
-mouthClose = %AU26 %AU27 - 0.42 *
-jawForward = jaw_forward
-jawLeft = jaw_sideways neg 0 max
-jawRight = jaw_sideways 0 max
-mouthLeft = mouth_sideways neg 0 max
-mouthRight = mouth_sideways 0 max
-cheekPuff$ = @cheek_puffer
-tongueOut = tongue_out
+mouthUpperUp& = mouthUpperUp&
+mouthLowerDown& = mouthLowerDown&
+mouthSmile& = mouthSmile& %corners$ *
+mouthFrown& = mouthFrown& %corners$ *
+mouthStretch& = mouthStretch& %corners$ *
+mouthPress& = mouthPress&
+mouthDimple& = mouthDimple&
+mouthPucker$ = mouthPucker& %lips$ *
+mouthFunnel$ = mouthFunnel& %lips$ *
+mouthShrugLower$ = mouthShrugLower&
+mouthShrugUpper$ = mouthShrugUpper& mouthShrugLower& 0.5 - max
+mouthRollLower = mouthRollLower
+mouthRollUpper = mouthRollUpper
+jawOpen = jawOpen
+mouthClose = mouthClose jawOpen min
+jawForward = jawForward
+jawLeft = jawLeft
+jawRight = jawRight
+mouthLeft = mouthLeft
+mouthRight = mouthRight
+cheekPuff$ = cheekPuff&
+tongueOut = tongueOut
 ]]
 -- shapes that go through the eye when they are there together, though each of them alone does not: how much there is of each then, and
--- by which rule that is. What moves the skin back out for one is there for those after it too
+-- by which rule that is. What moves the skin back out for the first is there for the others too
 local TOGETHER = {
-	{rule = "raisedCheek& = %AU6$", shapes = {cheekSquint = 0.5, eyeSquint = 1}},
+	{rule = "raisedCheek& = %raised$", shapes = {cheekSquint = 0.5, eyeSquint = 1}},
 	{
-		rule = "raisedSmile& = %mouthSmile& 0.8 / 1 min %AU6$ min",
+		rule = "raisedSmile& = %mouthSmile& 0.8 / 1 min %raised$ min",
 		shapes = {cheekSquint = 0.5, eyeSquint = 1, mouthSmile = 0.8},
 	},
+	-- further than source models go
+	{
+		rule = "raisedFar& = cheekSquint& 2 * 1 - 0 max eyeSquint& min",
+		shapes = {cheekSquint = 1, eyeSquint = 1},
+	},
 }
-local OPERATIONS = {
-	["+"] = 4,
-	["-"] = 5,
-	["*"] = 6,
-	["/"] = 7,
-	neg = 8,
-	max = 13,
-	min = 14,
-}
-local SIDES = {{"right_", "R", "Right"}, {"left_", "L", "Left"}}
-
--- calls add(name of what it is for, the rest of the rule) for each rule of a text
-local function each_rule(text, add)
-	for line in text:gmatch("[^\n]+") do
-		for _, side in ipairs(line:find("[@$&]") and SIDES or {SIDES[1]}) do
-			add(
-				line:gsub("@", side[1]):gsub("%$", side[2]):gsub("&", side[3]):match("^(%S+) = (.+)$")
-			)
-		end
-	end
-end
-
+local SIDES = {{"R", "Right"}, {"L", "Left"}}
 -- the shapes that move: their index in the Flex of the skeleton from 0, the name in the file and which side of it is there
 local EXPRESSIONS = {}
 -- what a skeleton has as Flex, all have the same
-local flex = {
-	ControllerNames = {},
-	ControllerMin = {},
-	ControllerMax = {},
-	DescNames = {},
-	DescCount = 0,
-	rules = {},
-	Compute = flex_rules.Run,
-}
+local flex = flex_rules.New()
 
 do
-	local sliders, descs = {}, {}
+	local descs = flex.descs
 
-	local function add_desc(name)
-		assert(not descs[name], name)
-		descs[name] = flex.DescCount
-		flex.DescCount = flex.DescCount + 1
-		flex.DescNames[flex.DescCount] = name
-		return descs[name]
-	end
-
-	local function add_rule(name, text)
-		local ops = {}
-
-		for word in text:gmatch("%S+") do
-			local code, value = OPERATIONS[word], 0
-
-			if tonumber(word) then
-				code, value = 1, tonumber(word)
-			elseif word:sub(1, 1) == "%" then
-				code, value = 3, assert(descs[word:sub(2)], word)
-			elseif not code then
-				if not sliders[word] then
-					sliders[word] = #flex.ControllerNames
-					table.insert(flex.ControllerNames, word)
-					table.insert(flex.ControllerMin, LOWEST[word] or 0)
-					table.insert(flex.ControllerMax, 1)
-				end
-
-				code, value = 2, sliders[word]
-			end
-
-			table.insert(ops, code)
-			table.insert(ops, value)
-		end
-
-		local index = add_desc(name)
-		table.insert(flex.rules, {flex = index, ops = ops})
-		return index
-	end
-
-	-- where the eyes look and how far the brows have followed them, which the rig says
+	-- where the eyes look and how far the brows have followed them, which the rig says, as it does how far they
+	-- are closed for a blink
 	for _, side in ipairs(SIDES) do
-		for _, name in ipairs{"gaze_down", "gaze_left", "gaze_right", "brow_up", "brow_down"} do
-			face[name .. side[2]] = add_desc(name .. side[2])
+		for _, name in ipairs{"gaze_down", "gaze_left", "gaze_right", "brow_up", "brow_down", "blink"} do
+			face[name .. side[1]] = flex:AddDesc(name .. side[1])
 		end
 	end
 
-	each_rule(UNITS, add_rule)
+	flex_rules.EachRule(UNITS, function(name, text)
+		flex:AddRule(name, text)
+	end)
 
-	each_rule(SHAPES, function(name, text)
-		local index = add_rule(name, text)
+	flex_rules.EachRule(SHAPES, function(name, text)
+		local index = flex:AddRule(name, text)
 		local both, half = name:match("^(.-%l)([RL])$")
 		table.insert(EXPRESSIONS, {desc = index, name = both or name, half = half, targets = WHOLE})
 	end)
@@ -246,22 +177,22 @@ do
 	for _, info in ipairs(TOGETHER) do
 		info.descs = {}
 
-		each_rule(info.rule, function(name, text)
-			info.descs[name:match("%u%l+$")] = add_rule(name, text)
+		flex_rules.EachRule(info.rule, function(name, text)
+			info.descs[name:match("%u%l+$")] = flex:AddRule(name, text)
 		end)
 	end
 
 	-- the lids follow the eyes. The rig writes how far those look up to these after the rules
 	for _, side in ipairs(SIDES) do
-		face["LookUp" .. side[2]] = add_desc("look_up" .. side[2])
-		face["LookDown" .. side[2]] = add_desc("look_down" .. side[2])
-		face["Closed" .. side[2]] = descs["closed" .. side[2]]
-		face["Raised" .. side[2]] = descs["AU5" .. side[2]]
+		face["LookUp" .. side[1]] = flex:AddDesc("look_up" .. side[1])
+		face["LookDown" .. side[1]] = flex:AddDesc("look_down" .. side[1])
+		face["Closed" .. side[1]] = descs["closed" .. side[1]]
+		face["Raised" .. side[1]] = descs["AU5" .. side[1]]
 		table.insert(
 			EXPRESSIONS,
 			{
-				desc = face["LookUp" .. side[2]],
-				name = "eyeLookUp" .. side[3],
+				desc = face["LookUp" .. side[1]],
+				name = "eyeLookUp" .. side[2],
 				targets = {0, LID_WIDE * LID_MORE, 10, 11},
 				middle = {
 					0,
@@ -275,8 +206,8 @@ do
 		table.insert(
 			EXPRESSIONS,
 			{
-				desc = face["LookUp" .. side[2]],
-				name = "eyeWide" .. side[3],
+				desc = face["LookUp" .. side[1]],
+				name = "eyeWide" .. side[2],
 				targets = {0, LID_WIDE * LID_MORE, 10, 11},
 				middle = {
 					0,
@@ -291,8 +222,8 @@ do
 		table.insert(
 			EXPRESSIONS,
 			{
-				desc = face["LookDown" .. side[2]],
-				name = "eyeBlink" .. side[3],
+				desc = face["LookDown" .. side[1]],
+				name = "eyeBlink" .. side[2],
 				targets = {-11, -10, -LID_DOWN, 0},
 				middle = {-LID_DOWN, -LID_DOWN * LID_MIDDLE, -LID_DOWN * LID_MIDDLE, 0},
 			}
@@ -301,14 +232,14 @@ do
 		table.insert(
 			EXPRESSIONS,
 			{
-				desc = descs["dropped" .. side[2]],
-				name = "eyeSquint" .. side[3],
+				desc = descs["dropped" .. side[1]],
+				name = "eyeSquint" .. side[2],
 				targets = GAZE,
 				middle = MIDDLE,
 				more = -LOWER_LID_DOWN,
 			}
 		)
-		local is_left = side[2] == "L"
+		local is_left = side[1] == "L"
 
 		for _, info in ipairs{
 			{"eyeLookIn", is_left and
@@ -321,8 +252,8 @@ do
 			table.insert(
 				EXPRESSIONS,
 				{
-					desc = face["gaze_" .. info[2] .. side[2]],
-					name = info[1] .. side[3],
+					desc = face["gaze_" .. info[2] .. side[1]],
+					name = info[1] .. side[2],
 					targets = GAZE,
 				}
 			)
@@ -350,6 +281,7 @@ function face.AddLids(eye, side)
 		right = face["gaze_right" .. side],
 		brow_up = face["brow_up" .. side],
 		brow_down = face["brow_down" .. side],
+		blink = face["blink" .. side],
 		far_pitch = GAZE_PITCH,
 		far_yaw = GAZE_YAW,
 	}
@@ -1353,12 +1285,12 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 	end
 
 	for index, side in ipairs{"Left", "Right"} do
-		local before = {}
+		local first = {}
 
-		for _, info in ipairs(TOGETHER) do
+		for k, info in ipairs(TOGETHER) do
 			local sum, out = {}, {}
 
-			for i, way in pairs(before) do
+			for i, way in pairs(first) do
 				sum[i] = way
 			end
 
@@ -1372,11 +1304,10 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 			local middle = clear_eye(shape.eyes[index], positions, cleared)
 
 			for i, way in pairs(cleared) do
-				if way ~= sum[i] then
-					out[i] = way - sum[i]
-					before[i] = (before[i] or ZERO) + out[i]
-				end
+				if way ~= sum[i] then out[i] = way - sum[i] end
 			end
+
+			if k == 1 then first = out end
 
 			for targets, list in pairs{[WHOLE] = out, [MIDDLE] = middle} do
 				if next(list) then add_flex(info.descs[side], list, targets) end

@@ -51,18 +51,28 @@ function flex_drag.Solve(columns, x, y, z, now, low, high)
 	return amounts
 end
 
--- the sliders that go together: right_ and left_ ones as one if is_split is not true. {name, {controller, controller}}
+-- these move the whole of it to a side, they are not what is on that side
+local SIDEWAYS = {jaw = true, mouth = true}
+
+-- what a slider is called without its side, which is before the name on source models and after it on makehuman people, or nil if it has
+-- none. The second is whether it is the left one
+function flex_drag.GetSide(controller)
+	local side, name = controller:match("^(%l+)_(.+)$")
+
+	if side == "right" or side == "left" then return name, side == "left" end
+
+	name = controller:match("^(.+)Right$") or controller:match("^(.+)Left$")
+
+	if name and not SIDEWAYS[name] then return name, controller:ends_with("Left") end
+end
+
+-- the sliders that go together: those of both sides as one if is_split is not true. {name, {controller, controller}}
 function flex_drag.GetGroups(rig, is_split, skip)
 	local groups, by_name = {}, {}
 
 	for _, controller in ipairs(rig:GetFlexNames()) do
 		if not (skip and skip[controller]) then
-			local name = not is_split and
-				controller:match("^right_(.+)$") or
-				not is_split and
-				controller:match("^left_(.+)$")
-				or
-				controller
+			local name = not is_split and flex_drag.GetSide(controller) or controller
 			local group = by_name[name]
 
 			if not group then

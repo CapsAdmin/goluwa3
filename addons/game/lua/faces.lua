@@ -1,3 +1,4 @@
+local source_flexes = import("lua/body/source_flexes.lua")
 local faces = {}
 faces.Presets = {
 	neutral = {Scale = 1, Flex = {}},
@@ -496,7 +497,8 @@ do
 		if
 			state.shown_anger ~= anger or
 			state.shown_fear ~= fear or
-			state.shown_fond ~= fond or state.shown_glare ~= blinded
+			state.shown_fond ~= fond or
+			state.shown_glare ~= blinded
 		then
 			state.shown_anger, state.shown_fear, state.shown_fond, state.shown_glare = anger, fear, fond, blinded
 			local flexes
@@ -538,7 +540,7 @@ do
 		local state = states[rig]
 
 		if not state then
-			state = {shown = {}, next = {}}
+			state = {shown = {}, next = {}, sliders = {}}
 			states[rig] = state
 		end
 
@@ -572,6 +574,12 @@ do
 			for controller, value in pairs(mouth) do
 				flexes[controller] = value / scale
 			end
+		end
+
+		if source_flexes.IsFor(rig) then
+			flexes, state.sliders = state.sliders, flexes
+			table.clear(flexes)
+			source_flexes.Translate(state.sliders, flexes)
 		end
 
 		if rig:GetFlexScale() ~= scale then rig:SetFlexScale(scale) end
