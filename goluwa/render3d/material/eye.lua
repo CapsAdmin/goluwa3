@@ -38,6 +38,12 @@ function eye.GetCornea(theta, iris_size)
 	theta + math.atan(6 * height * x * rest * rest / (limbus * CORNEA_END) / (1 + lift))
 end
 
+-- how far out the cornea reaches, as the angle from where the eye looks, and how high it is there, as a share of the radius
+function eye.GetCorneaSize(iris_size)
+	return math.asin(math.min(iris_size, 0.95)) * CORNEA_END,
+	(eye.GetCornea(0, iris_size))
+end
+
 -- the mesh of an eyeball around info.origin that looks along info.forward, size being its radius: vertices, their count, indices and
 -- their count. With an iris_size it is the one the shader draws all of: bulged where the cornea is and with the side axis of the
 -- eye as its tangent. The cornea hardly stands out of it unless it is round

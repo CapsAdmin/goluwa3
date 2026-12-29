@@ -11,6 +11,8 @@ local skinning = {}
 skinning.MAX_JOBS = 4096
 skinning.MAX_MATRIX_FLOATS = 12 * 65536
 skinning.RING = 4
+-- what a rig has of its two eyes, see SkinEye in the shader
+skinning.EYE_FLOATS = 24
 -- how much cloth is pressed together, as a share of its length, before it shows, and the most that is drawn
 skinning.PRESSED_FROM = 0.04
 skinning.PRESSED_MOST = 0.3
@@ -26,6 +28,7 @@ local Job = ffi.typeof([[struct {
 	uint32_t morph_entries[2];
 	uint32_t morph_weights[2];
 	uint32_t slopes[2];
+	uint32_t eyes[2];
 	uint32_t count;
 	uint32_t group_start;
 	uint32_t first;
@@ -119,6 +122,14 @@ local skinning_pipeline = pipeline_registry.Register{
 			struct MorphWeights_t { float w[]; }; typealias MorphWeights = Ptr<MorphWeights_t>;
 			// four bones of 8 bits, how much it gives way as a half float, and three half floats for each bone (weight_slopes.lua)
 			struct WeightSlopes_t { uint w[]; }; typealias WeightSlopes = Ptr<WeightSlopes_t>;
+			// what is below the lids: where an eyeball is and its radius, where it looks and how high its cornea is, and where it looks
+			// at rest and how far its cornea reaches (Rig:SetEyeAngles)
+			struct SkinEye {
+				float4 ball;
+				float4 look;
+				float4 rest;
+			};
+			struct SkinEyes_t { SkinEye e[]; }; typealias SkinEyes = Ptr<SkinEyes_t>;
 			struct SkinJob {
 				uint2 bind;
 				uint2 destination;
@@ -129,6 +140,7 @@ local skinning_pipeline = pipeline_registry.Register{
 				uint2 morph_entries;
 				uint2 morph_weights;
 				uint2 slopes;
+				uint2 eyes;
 				uint count;
 				uint group_start;
 				uint first;
@@ -155,6 +167,40 @@ local skinning_pipeline = pipeline_registry.Register{
 				if (by < 0.0) return by;
 
 				return PRESSED_MOST * (1.0 - exp(-max(by - PRESSED_FROM, 0.0) / PRESSED_MOST));
+			}
+
+			// how much the cornea lifts the lids at a way out of the eye, in radii, and how that changes along the eyeball. The curve is
+			// that of eye.GetCornea
+			float4 get_lift(float3 way, float3 look, float height, float reach) {
+				float c = clamp(dot(way, look), -1.0, 1.0);
+				float x = acos(c) / reach;
+
+				if (x >= 1.0) return float4(0.0);
+
+				float rest = 1.0 - x * x;
+				float3 toward = look - way * c;
+				float size = length(toward);
+				float slope = 6.0 * height * x * rest * rest / reach;
+				return float4(size > 1e-4 ? toward / size * slope : float3(0.0), height * rest * rest * rest);
+			}
+
+			// the lids lie on the cornea, which goes along below them as the eye turns. They are made for one that looks straight ahead
+			void lift_lids(SkinEye eye, inout float3 position, inout float3 normal) {
+				float3 way = position - eye.ball.xyz;
+				float radius = eye.ball.w;
+				float far = length(way);
+
+				if (far > radius * 1.6 || far < radius * 0.5) return;
+
+				way /= far;
+				float4 lift = get_lift(way, eye.look.xyz, eye.look.w, eye.rest.w) - get_lift(way, eye.rest.xyz, eye.look.w, eye.rest.w);
+
+				if (lift.w <= 0.0) return;
+
+				// what is further out hardly gives way
+				lift *= 1.0 - smoothstep(0.12, 0.6, far / radius - 1.0);
+				position += way * lift.w * radius;
+				normal -= lift.xyz * max(dot(normal, way), 0.0);
 			}
 
 			void main() {
@@ -207,6 +253,12 @@ local skinning_pipeline = pipeline_registry.Register{
 						position += entry.delta * w;
 						normal += entry.normal_delta * w;
 					}
+				}
+
+				if (any(job.eyes != uint2(0u))) {
+					SkinEyes eyes = SkinEyes(packUint2x32(job.eyes));
+
+					for (uint k = 0u; k < 2u; k++) lift_lids(eyes.e[k], position, normal);
 				}
 
 				float3 rest = position;
@@ -465,9 +517,10 @@ function skinning.Dispatch(cmd)
 
 		local matrix_count = rig.skeleton.BoneCount * 12
 		local weight_count = rig.morph_weight_count
+		local eye_count = rig.eye_floats and skinning.EYE_FLOATS or 0
 
 		if
-			frame_floats + floats + matrix_count + weight_count > skinning.MAX_MATRIX_FLOATS or
+			frame_floats + floats + matrix_count + weight_count + eye_count > skinning.MAX_MATRIX_FLOATS or
 			frame_jobs + jobs + #rig.skinned > skinning.MAX_JOBS
 		then
 			if not skinning.warned then
@@ -493,6 +546,14 @@ function skinning.Dispatch(cmd)
 				)
 			end
 
+			if eye_count > 0 then
+				ffi.copy(
+					b.matrix_data + matrix_offset + floats + matrix_count + weight_count,
+					rig.eye_floats,
+					eye_count * 4
+				)
+			end
+
 			for _, skinned in ipairs(rig.skinned) do
 				local job = b.job_data[job_base + jobs]
 				ffi.cast(uint64_ptr, job.bind)[0] = skinned.bind_address
@@ -501,6 +562,11 @@ function skinning.Dispatch(cmd)
 				ffi.cast(uint64_ptr, job.bones)[0] = skinned.bones_address
 				ffi.cast(uint64_ptr, job.matrices)[0] = matrix_address
 				ffi.cast(uint64_ptr, job.slopes)[0] = skinned.slopes_address or 0
+				ffi.cast(uint64_ptr, job.eyes)[0] = skinned.morph and
+					eye_count > 0 and
+					rig.eyes_turned and
+					weights_address + weight_count * 4 or
+					0
 
 				if skinned.morph_active then
 					ffi.cast(uint64_ptr, job.morph_ranges)[0] = skinned.morph.ranges_address
@@ -520,7 +586,7 @@ function skinning.Dispatch(cmd)
 				jobs = jobs + 1
 			end
 
-			floats = floats + matrix_count + weight_count
+			floats = floats + matrix_count + weight_count + eye_count
 		end
 
 		::continue::

@@ -93,6 +93,29 @@ function Rig.New(skeleton, parts)
 
 	self.flex_scale = 1
 	self.eye_pitch = {}
+	-- what of the gaze the rules of the flexes start from, by descriptor
+	self.flex_inputs = {}
+	local eyes = skeleton.Eyes
+
+	-- how the lids are lifted by the cornea that is below them (skinning.lua)
+	if eyes and eyes[2] and not eyes[3] and eyes[1].cornea and eyes[2].cornea then
+		self.eye_floats = ffi.new("float[?]", skinning.EYE_FLOATS)
+
+		for index, eye in ipairs(eyes) do
+			local o = (index - 1) * 12
+
+			for c = 1, 3 do
+				self.eye_floats[o + c - 1] = eye.position[c]
+				self.eye_floats[o + c + 3] = eye.forward[c]
+				self.eye_floats[o + c + 7] = eye.forward[c]
+			end
+
+			self.eye_floats[o + 3] = eye.ball
+			self.eye_floats[o + 7] = eye.cornea.height
+			self.eye_floats[o + 11] = eye.cornea.reach
+		end
+	end
+
 	return self
 end
 
@@ -304,6 +327,25 @@ do
 		self:SetBone(eye.name, eye_matrix:SetRotation(yaw_rotation), "local")
 		self.eye_pitch[index] = pitch
 
+		if self.eye_floats then
+			local o = (index - 1) * 12 + 4
+			local side, up, forward = math.sin(yaw) * math.cos(pitch), math.sin(pitch), math.cos(yaw) * math.cos(pitch)
+			self.eyes_turned = true
+			self.eye_floats[o] = (u[2] * f[3] - u[3] * f[2]) * side + u[1] * up + f[1] * forward
+			self.eye_floats[o + 1] = (u[3] * f[1] - u[1] * f[3]) * side + u[2] * up + f[2] * forward
+			self.eye_floats[o + 2] = (u[1] * f[2] - u[2] * f[1]) * side + u[3] * up + f[3] * forward
+		end
+
+		local gaze = eye.gaze_descs
+
+		-- how far it looks each way, as a share of as far as it can
+		if gaze then
+			local inputs = self.flex_inputs
+			inputs[gaze.down] = math.min(math.max(-pitch / gaze.far_pitch, 0), 1)
+			inputs[gaze.left] = math.min(math.max(yaw / gaze.far_yaw, 0), 1)
+			inputs[gaze.right] = math.min(math.max(-yaw / gaze.far_yaw, 0), 1)
+		end
+
 		if self.skeleton.Flex then
 			self.flex_dirty = true
 			self.dirty = true
@@ -311,9 +353,22 @@ do
 	end
 end
 
+-- how far the brow above an eye has followed it up, 0 to 1, or down, below 0. It is slower than the eye, so this is not a part of
+-- SetEyeAngles
+function Rig:SetBrowGaze(index, amount)
+	local gaze = self.skeleton.Eyes[index].gaze_descs
+
+	if self.held or not gaze then return end
+
+	self.flex_inputs[gaze.brow_up] = math.max(amount, 0)
+	self.flex_inputs[gaze.brow_down] = math.max(-amount, 0)
+	self.flex_dirty = true
+	self.dirty = true
+end
+
 function Rig:ComputeFlex()
 	self.flex_dirty = false
-	self.skeleton.Flex:Compute(self.flex_controllers, self.flex_descriptors)
+	self.skeleton.Flex:Compute(self.flex_controllers, self.flex_descriptors, self.flex_inputs)
 	local descriptors = self.flex_descriptors
 
 	for index, eye in ipairs(self.skeleton.Eyes or {}) do

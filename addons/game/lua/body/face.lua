@@ -19,6 +19,10 @@ local MOUTH = {upper_teeth = "teeth", lower_teeth = "teeth", tongue = "tongue"}
 local LEAST_BLINK, MOST_BLINK = 0.3, 1.9
 -- from what is above the edge of the upper lid to what is far from it, in meters: how far around it is moved with it
 local LID_NEAR, LID_FAR = 0.004, 0.016
+-- how far down a place of the lids goes when it is one that closes, in meters
+local LID_CLOSES = 0.0015
+-- how far off the eyeball the skin is that slides around it as the lids open
+local LID_SLIDES = 0.014
 -- how far the lids stay off the eye as they close over it, in meters, and how far through the blink they get a shape for that, as
 -- they go straight from open to closed and the eye is round
 local LID_ROOM, LID_MIDDLE = 0.0005, 0.5
@@ -27,6 +31,8 @@ local LID_ROOM_MIDDLE = 0.0008
 -- when a shape is there, by the amount of the expression: from the first number to the second it comes, from the third to the fourth it
 -- goes
 local WHOLE, MIDDLE = {0, 1, 10, 11}, {0, LID_MIDDLE, LID_MIDDLE, 1}
+-- the same as the first, for what only goes along with the eyes
+local GAZE = {0, 1, 10, 11}
 -- what an expression moves less than this is left out, in meters
 local LEAST_MOVE = 2e-5
 local ZERO = Vec3()
@@ -45,8 +51,14 @@ local LID_FOLLOW = 0.5
 local LID_WIDE = 0.35
 -- and they go on like that until this many times as far, as some faces need a part of it when they look straight ahead
 local LID_MORE = 1.5
+-- how far up the eyes look before lids that are raised all the way go along, in radians
+local LID_RAISED = 0.15
 -- and how far down they would have to look for the lids to be closed
-local LID_DOWN = 0.9
+local LID_DOWN = 1.05
+-- as far as the eyes turn up or down and to a side, in radians
+local GAZE_PITCH, GAZE_YAW = math.rad(25), math.rad(35)
+-- how much of the shape that squints, which pushes the lower lid up, is taken back when they look all the way down
+local LOWER_LID_DOWN = 0.9
 -- the sliders, which have the names of those of source models so that the scenes of those can be played. These go further down
 -- than 0
 local LOWEST = {jaw_sideways = -1, mouth_sideways = -1}
@@ -55,12 +67,13 @@ local LOWEST = {jaw_sideways = -1, mouth_sideways = -1}
 -- sides, as right_ and R and as left_ and L. Those that pull at the same place share it, in the same way as on source models, or
 -- the same scene would look different
 local UNITS = [[
-AU1$ = @inner_raiser 1 @lowerer - *
-AU2$ = @outer_raiser 1 @lowerer - *
+AU1$ = @inner_raiser %brow_up$ 0.4 * max 1 @lowerer - *
+AU2$ = @outer_raiser %brow_up$ 0.45 * max 1 @lowerer - *
 AU4$ = @lowerer
 AU6$ = @cheek_raiser
 AU9 = wrinkler
 closed$ = @lid_closer blink max @lid_droop 0.35 * max
+dropped$ = %gaze_down$ 1 %closed$ - *
 AU5$ = @lid_raiser 1 %closed$ - *
 AU7$ = @lid_tightener 1 %closed$ - *
 open$ = smile @part 1 smile - * + @puckerer + @funneler + @upper_raiser 0.5 * + lower_lip 0.5 * +
@@ -90,7 +103,7 @@ parted = %AU12AU25R %AU12AU25L + %AU25R + %AU25L + %AU22R + %AU22L + %AU10R 0.5 
 local SHAPES = [[
 browInnerUp$ = %AU1$
 browOuterUp& = %AU2$ 0.9 *
-browDown& = %AU4$
+browDown& = %AU4$ %brow_down$ 0.2 * max
 cheekSquint& = %AU6$ 0.5 *
 eyeSquint& = %AU6$ %AU7$ max
 eyeWide& = %AU5$
@@ -205,6 +218,13 @@ do
 		return index
 	end
 
+	-- where the eyes look and how far the brows have followed them, which the rig says
+	for _, side in ipairs(SIDES) do
+		for _, name in ipairs{"gaze_down", "gaze_left", "gaze_right", "brow_up", "brow_down"} do
+			face[name .. side[2]] = add_desc(name .. side[2])
+		end
+	end
+
 	each_rule(UNITS, add_rule)
 
 	each_rule(SHAPES, function(name, text)
@@ -226,12 +246,19 @@ do
 		face["LookUp" .. side[2]] = add_desc("look_up" .. side[2])
 		face["LookDown" .. side[2]] = add_desc("look_down" .. side[2])
 		face["Closed" .. side[2]] = descs["closed" .. side[2]]
+		face["Raised" .. side[2]] = descs["AU5" .. side[2]]
 		table.insert(
 			EXPRESSIONS,
 			{
 				desc = face["LookUp" .. side[2]],
 				name = "eyeLookUp" .. side[3],
 				targets = {0, LID_WIDE * LID_MORE, 10, 11},
+				middle = {
+					0,
+					LID_WIDE * LID_MORE * LID_MIDDLE,
+					LID_WIDE * LID_MORE * LID_MIDDLE,
+					LID_WIDE * LID_MORE,
+				},
 				more = LID_MORE,
 			}
 		)
@@ -241,6 +268,12 @@ do
 				desc = face["LookUp" .. side[2]],
 				name = "eyeWide" .. side[3],
 				targets = {0, LID_WIDE * LID_MORE, 10, 11},
+				middle = {
+					0,
+					LID_WIDE * LID_MORE * LID_MIDDLE,
+					LID_WIDE * LID_MORE * LID_MIDDLE,
+					LID_WIDE * LID_MORE,
+				},
 				more = LID_MORE,
 			}
 		)
@@ -254,6 +287,36 @@ do
 				middle = {-LID_DOWN, -LID_DOWN * LID_MIDDLE, -LID_DOWN * LID_MIDDLE, 0},
 			}
 		)
+		-- the lower lid makes room for the eye, which makehuman does not have
+		table.insert(
+			EXPRESSIONS,
+			{
+				desc = descs["dropped" .. side[2]],
+				name = "eyeSquint" .. side[3],
+				targets = GAZE,
+				middle = MIDDLE,
+				more = -LOWER_LID_DOWN,
+			}
+		)
+		local is_left = side[2] == "L"
+
+		for _, info in ipairs{
+			{"eyeLookIn", is_left and
+			"right" or
+			"left"},
+			{"eyeLookOut", is_left and
+			"left" or
+			"right"},
+		} do
+			table.insert(
+				EXPRESSIONS,
+				{
+					desc = face["gaze_" .. info[2] .. side[2]],
+					name = info[1] .. side[3],
+					targets = GAZE,
+				}
+			)
+		end
 	end
 end
 
@@ -265,11 +328,21 @@ end
 function face.AddLids(eye, side)
 	local closed = face["Closed" .. side]
 	eye.upper_lid_desc = face["LookUp" .. side]
-	eye.upper_descs = {closed, closed, closed}
-	eye.upper_targets = {-2 * LID_FOLLOW, 0, 0}
+	-- lids that are raised already do not go up as far again
+	eye.upper_descs = {closed, face["Raised" .. side], closed}
+	eye.upper_targets = {-2 * LID_FOLLOW, -LID_RAISED, 0}
 	eye.lower_lid_desc = face["LookDown" .. side]
 	eye.lower_descs = {closed, closed, closed}
 	eye.lower_targets = {2 * LID_FOLLOW, 0, 0}
+	eye.gaze_descs = {
+		down = face["gaze_down" .. side],
+		left = face["gaze_left" .. side],
+		right = face["gaze_right" .. side],
+		brow_up = face["brow_up" .. side],
+		brow_down = face["brow_down" .. side],
+		far_pitch = GAZE_PITCH,
+		far_yaw = GAZE_YAW,
+	}
 	return eye
 end
 
@@ -572,7 +645,6 @@ local IS_UNEVEN = {
 	mouthUpperUp = true,
 	mouthLowerDown = true,
 }
-
 -- how far that of makehuman reaches out of the eyeball that is drawn, on which the lids lie
 local BALL_SHARE = 1.012
 
@@ -595,7 +667,8 @@ local function clear_eye(eye, positions, ways)
 
 	for i, way in pairs(ways) do
 		local position = positions[i]
-		local allowed = way.y < 0 and 0 or max(get_depth(position), 0)
+		-- the lids can stay as deep as they are, but for what comes down over the eye
+		local allowed = max(get_depth(position), 0) * (1 - smoothstep(0, LID_CLOSES, -way.y))
 
 		local function get_push(share, room)
 			local depth, offset = get_depth(position + ways[i] * share)
@@ -612,6 +685,25 @@ local function clear_eye(eye, positions, ways)
 	end
 
 	return middle
+end
+
+-- an upper lid that opens goes back around the eyeball and in below the skin under the brow, but makehuman moves it straight up, which would
+-- take it out through that skin. before has what another shape does that is there at the same time
+local function slide_lid(eye, positions, ways, before)
+	local radius = face.GetBall(eye)
+
+	for i, way in pairs(ways) do
+		local from = positions[i] - eye.position
+		local distance = from:GetLength()
+		local near = 1 - smoothstep(LID_SLIDES * 0.5, LID_SLIDES, distance - radius)
+
+		if way.y > 0 and from.x > 0 and near > 0 then
+			local to = from + way + (before and before[i] or ZERO)
+			local out = to:GetLength() - distance
+
+			if out > 0 then ways[i] = way - to:GetNormalized() * (out * near) end
+		end
+	end
 end
 
 -- adds the face to a shape (makehuman.GetShape): the mouth to its positions, normals and skins, eyes, and flexes, the expressions
@@ -819,6 +911,8 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 		)
 	end
 
+	local looked_up = {}
+
 	for _, info in ipairs(EXPRESSIONS) do
 		local ways
 
@@ -850,7 +944,16 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 				fit_blink(header.lids[side:lower()], positions, ways)
 			end
 
-			middle = clear_eye(shape.eyes[side == "Left" and 1 or 2], positions, ways)
+			local around = shape.eyes[side == "Left" and 1 or 2]
+
+			if shape_name == "eyeLookUp" then
+				looked_up[side] = ways
+				slide_lid(around, positions, ways)
+			elseif shape_name == "eyeWide" then
+				slide_lid(around, positions, ways, info.targets ~= WHOLE and looked_up[side])
+			end
+
+			middle = clear_eye(around, positions, ways)
 		end
 
 		if IS_UNEVEN[shape_name or info.name] then

@@ -27,7 +27,7 @@ local UNITS = {
 }
 -- the same for flexes that are not made of any, by their name without the side
 -- of the eyes that look down, whose lids go along, it is how far in radians
-local NAMED = {closed = {{"closed", 1}}, look_down = {{"closed", -1 / 0.9}}}
+local NAMED = {closed = {{"closed", 1}}, look_down = {{"closed", -1 / 1.05}}}
 -- where the floats of a group are, see material/skin_detail.lua
 local SLOTS = {
 	raise_inner = {8, 9},

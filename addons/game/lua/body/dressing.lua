@@ -15,6 +15,7 @@ local head_forms = import("lua/body/head_forms.lua")
 local head_skin = import("lua/body/head_skin.lua")
 local teeth = import("lua/body/teeth.lua")
 local eyes = import("lua/body/eyes.lua")
+local eye_shader = import("goluwa/render3d/material/eye.lua")
 local hair_colors = import("lua/hair/colors.lua")
 local hair_styles = import("lua/hair/styles.lua")
 local body_skeleton = import("lua/body/skeleton.lua")
@@ -301,12 +302,14 @@ local function add_face(extra, shape)
 		local lids = face.AddLids({}, i == 1 and "L" or "R")
 		-- ours look straight ahead, so the lids go along from where those of makehuman look
 		lids.lid_rest = -eye.looks_up
+		local reach, height = eye_shader.GetCorneaSize(eye.iris)
 		out[#out + 1] = {
 			"eye_" .. i,
 			heads.Bone,
 			position = {p.x * scale, p.y * scale, p.z * scale},
 			radius = eye.radius * scale,
 			ball = get_ball(eye),
+			cornea = {reach = reach, height = height},
 			rim = head_forms.Rim * scale,
 			-- the left one is the first
 			lids = lids,

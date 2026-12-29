@@ -194,6 +194,11 @@ local function pose_rig(rig, source)
 		ffi.copy(rig.morph_weights, source.morph_weights, ffi.sizeof(rig.morph_weights))
 	end
 
+	if rig.eye_floats and source.eye_floats then
+		ffi.copy(rig.eye_floats, source.eye_floats, ffi.sizeof(rig.eye_floats))
+		rig.eyes_turned = source.eyes_turned
+	end
+
 	for _, skinned in ipairs(rig.skinned) do
 		skinned.skinned_once = false
 

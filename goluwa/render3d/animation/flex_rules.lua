@@ -13,13 +13,17 @@ end
 
 local stack = {}
 
--- src has the controllers and gets read, dest gets the descriptors
-function flex_rules.Run(flex, src, dest)
+-- src has the controllers and gets read, dest gets the descriptors. inputs, if any, has those that no rule makes, by descriptor
+function flex_rules.Run(flex, src, dest, inputs)
 	local min, max = flex.ControllerMin, flex.ControllerMax
 
 	for i = 0, flex.DescCount - 1 do
 		dest[i] = 0
 	end
+
+	if inputs then for i, value in pairs(inputs) do
+		dest[i] = value
+	end end
 
 	for _, rule in ipairs(flex.rules) do
 		local k = 0

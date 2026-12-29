@@ -246,7 +246,7 @@ local function get_placed(body, name, parent, position)
 end
 
 -- the bones of a body ("male" or "female"), and what it has on top of them: a list of {name, the bone it is a copy of}, or for an eye
--- {name, the bone it is on, position = {x, y, z}, radius, ball = that of the eyeball that is drawn, rim = see animation/tear_line.lua, lids = see face.AddLids, edges = where the lids are (render3d/animation/face.lua)}, both in the model. extra.flex is the Flex of the skeleton
+-- {name, the bone it is on, position = {x, y, z}, radius, ball = that of the eyeball that is drawn, cornea = its height and reach (eye.GetCorneaSize), rim = see animation/tear_line.lua, lids = see face.AddLids, edges = where the lids are (render3d/animation/face.lua)}, both in the model. extra.flex is the Flex of the skeleton
 function body_skeleton.GetBones(body, extra)
 	local out = {unpack(bones[body])}
 
@@ -334,6 +334,7 @@ function body_skeleton.New(body, extra)
 			skeleton.Eyes = skeleton.Eyes or {}
 			local eye = table.copy(info.lids)
 			eye.name, eye.radius, eye.ball, eye.rim = info[1], info.radius, info.ball, info.rim
+			eye.position, eye.cornea = info.position, info.cornea
 			eye.up, eye.forward = {0, 1, 0}, {1, 0, 0}
 			eye.lids = info.edges
 			table.insert(skeleton.Eyes, eye)

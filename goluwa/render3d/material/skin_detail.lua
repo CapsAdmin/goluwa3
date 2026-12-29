@@ -644,9 +644,10 @@ function skin_detail.GetGLSL()
 				// what gets there is red from the skin around it
 				s.albedo *= lerp(float3(1.0), float3(0.52, 0.29, 0.24), below);
 				open *= 1.0 - 0.8 * below;
-				// its shine would be a pale strip there
-				s.specular *= 1.0 - 0.95 * below;
-				s.secondary_specular *= 1.0 - 0.95 * below;
+				// its shine would be a pale strip there, also on what comes out of it as the lid goes down
+				float folded = saturate(skin_below_fold(f, uv, 0.0) * 1.8);
+				s.specular *= 1.0 - 0.95 * folded;
+				s.secondary_specular *= 1.0 - 0.95 * folded;
 			}
 
 			if (f.lips.y > 0.0) open *= 1.0 - skin_lips_occlusion(f, uv, float2(length(along_u), length(along_v)) * size);

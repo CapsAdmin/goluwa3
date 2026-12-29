@@ -38,6 +38,10 @@ local MAX_YAW = math.rad(35)
 local MAX_PITCH = math.rad(25)
 -- the eyes jump, they do not glide: a jump is over in a few hundredths of a second
 local FOLLOW_RATE = 45
+-- the brows follow the eyes when they look further up than this, all the way at the most they do, and are much slower than them,
+-- so a short look does not move them. They also sink a little when the eyes look down
+local BROW_FROM = math.rad(6)
+local BROW_RATE = 5
 local GLANCE_YAW = math.rad(22)
 local GLANCE_PITCH = math.rad(8)
 -- who is looked at is looked at in one eye, the other and the mouth in turn: right and up from between the
@@ -360,9 +364,10 @@ function Eyes:Update(dt)
 	if rig ~= self.applied_rig then
 		self.applied_rig = rig
 		self.applied_blink = nil
-		self.angles = {}
+		self.angles, self.brows = {}, {}
 
 		for index in ipairs(eyes_info) do
+			self.brows[index] = 0
 			self.angles[index] = {0, 0}
 		end
 	end
@@ -463,6 +468,18 @@ function Eyes:Update(dt)
 		local angles = self.angles[index]
 		local yaw = angles[1] + (goal_yaw - angles[1]) * follow
 		local pitch = angles[2] + (goal_pitch - angles[2]) * follow
+		local brow = self.brows[index]
+		local goal_brow = goal_pitch > 0 and
+			math.max(goal_pitch - BROW_FROM, 0) / (
+				MAX_PITCH - BROW_FROM
+			)
+			or
+			goal_pitch / MAX_PITCH
+
+		if math.abs(goal_brow - brow) > 0.002 then
+			self.brows[index] = brow + (goal_brow - brow) * (1 - math.exp(-dt * BROW_RATE))
+			rig:SetBrowGaze(index, self.brows[index])
+		end
 
 		if
 			math.abs(yaw - angles[1]) > MOVE_EPSILON or
@@ -484,7 +501,15 @@ end
 function Eyes:GetWetness()
 	local wet = self.WetEyes
 	return math.clamp(math.clamp(wet, 0, 1) + self.TearFilm, 0, 1),
-	math.clamp(smoothstep(-0.3, 0.7, wet) * (wet > 0 and 1 or 0) * math.min(wet * 4, 1) + self.Redness, 0, 1),
+	math.clamp(
+		smoothstep(-0.3, 0.7, wet) * (
+				wet > 0 and
+				1 or
+				0
+			) * math.min(wet * 4, 1) + self.Redness,
+		0,
+		1
+	),
 	math.clamp(smoothstep(0.2, 1, wet) + self.WetLids, 0, 1)
 end
 
@@ -493,7 +518,6 @@ function Eyes:UpdateLashes(visual, wet)
 
 	for _, primitive in ipairs(visual.ModelPrimitives) do
 		local polygon = primitive:IsValid() and primitive:GetPolygon3D()
-
 		local hairs = polygon and strands.Get(polygon)
 
 		if hairs and hairs.HasClumps then primitive.StrandWetness = wet end
