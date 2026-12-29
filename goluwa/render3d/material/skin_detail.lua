@@ -181,11 +181,13 @@ function skin_detail.GetGLSL()
 			float raise = lerp(SKIN_PULL(f.raise_inner), SKIN_PULL(f.raise_outer), smoothstep(0.15, 0.6, a));
 			float above = h - f.brow;
 
-			if (raise > 0.0 && above > 0.0 && !f.drawn) {
-				float x = (above - 0.05 * cos(a * 4.0) + wander.x * 0.05) / 0.165;
-				float shape = skin_band(above, 0.1, 0.72, 0.09) * (1.0 - smoothstep(0.55, 1.0, a + wander.y * 0.12));
+			if (raise > 0.0 && above > 0.0) {
+				// they are the highest above the outer half of a brow and bend down around its end
+				float arch = above - 0.05 * smoothstep(0.05, 0.45, a) + 0.3 * smoothstep(0.55, 1.1, a) + wander.x * 0.05;
+				float x = arch / 0.165;
+				float shape = skin_band(arch, 0.1, 0.72, 0.09) * (1.0 - smoothstep(0.75, 1.05, a + wander.y * 0.12));
 				shape *= saturate(0.75 + 0.5 * sin(floor(x + 0.5) * 2.4 + f.seed + wander.z * 1.5));
-				height += (skin_fold(x) - 0.6) * raise * shape * 0.75;
+				height += (skin_fold(x) - 0.6) * raise * shape * 1.5;
 			}
 
 			// between the brows: two upright lines, and some lying ones at the root of the nose
@@ -197,6 +199,8 @@ function skin_detail.GetGLSL()
 				height += skin_crease(a - line, 0.03) * skin_band(above, -0.08, 0.15, 0.1) * frown * (1.05 + 0.35 * wander.z);
 				height += skin_crease(a - line - 0.11, 0.025) * skin_band(above, 0.02, 0.12, 0.1) * frown * 0.35;
 				float root = (h - f.brow * 0.35 + wander.x * 0.02 - a * 0.15) / 0.085;
+				// the brows that come together fold the skin between their lower ends
+				height += skin_crease(h - f.brow * 0.55 + wander.x * 0.02, 0.028) * (1.0 - smoothstep(0.08, 0.2, a)) * frown * 0.8;
 				float bare = f.drawn ? 0.0 : 1.0;
 				height += bare * (skin_fold(root) - 0.6) * skin_band(h, f.brow * 0.35 - 0.14, f.brow * 0.35 + 0.08, 0.05) * (1.0 - smoothstep(0.08, 0.17, a)) * max(frown * 0.4, sneer) * 0.35;
 				// the sides of the nose
@@ -373,8 +377,9 @@ function skin_detail.GetGLSL()
 		}
 
 		// how deep below the fold above the upper lid it is, which the mesh has: hardly any light gets there. The lid comes out of it as it
-		// closes
-		float skin_below_fold(SkinFace f, float2 uv, float closed) {
+		// closes, and a brow that is raised pulls it open: the skin that was in there is in the light then, and only a little of it is
+		// kept out around the crease. What else is dark there is a shadow, which depends on where the light is
+		float skin_below_fold(SkinFace f, float2 uv, float closed, float opened) {
 			float t = (abs(uv.y - f.corner.x) - f.fold_across.x) / (f.fold_across.y - f.fold_across.x);
 
 			if (t <= 0.0 || t >= 1.0) return 0.0;
@@ -388,6 +393,8 @@ function skin_detail.GetGLSL()
 			// the skin touches in a thin line, below what hangs over it, which goes on beside the eye
 			float touch = (above + lerp(1.4, 0.3, smoothstep(0.45, 0.75, t))) / lerp(1.2, 0.8, smoothstep(0.45, 0.75, t));
 			pit = max(pit, exp(-touch * touch) * (1.0 - smoothstep(0.55, 0.95, t)) * lerp(1.0, lerp(0.5, 1.0, saturate(skin_detail_model.SkinWear.x)), smoothstep(0.4, 0.6, t)));
+			float soft = exp(-above * above / 14.0) * 0.3 * (1.0 - smoothstep(0.5, 0.95, t));
+			pit = lerp(pit, soft, opened);
 			return pit * smoothstep(0.04, 0.22, t) * lerp(1.0, 0.1, smoothstep(0.05, 0.8, closed));
 		}
 
@@ -640,12 +647,13 @@ function skin_detail.GetGLSL()
 			}
 
 			if (f.fold_across.y > 0.0) {
-				float below = skin_below_fold(f, uv, q.y > 0.0 ? f.closed.x : f.closed.y);
-				// what gets there is red from the skin around it
-				s.albedo *= lerp(float3(1.0), float3(0.52, 0.29, 0.24), below);
+				float opened = smoothstep(0.0, 1.0, (q.y > 0.0 ? f.raise_inner.x + f.raise_outer.x : f.raise_inner.y + f.raise_outer.y) * 0.75);
+				float below = skin_below_fold(f, uv, q.y > 0.0 ? f.closed.x : f.closed.y, opened);
+				// what gets there is red from the skin around it, as long as it is closed
+				s.albedo *= lerp(float3(1.0), float3(0.52, 0.29, 0.24), below * (1.0 - opened));
 				open *= 1.0 - 0.8 * below;
 				// its shine would be a pale strip there, also on what comes out of it as the lid goes down
-				float folded = saturate(skin_below_fold(f, uv, 0.0) * 1.8);
+				float folded = saturate(skin_below_fold(f, uv, 0.0, 0.0) * 1.8);
 				s.specular *= 1.0 - 0.95 * folded;
 				s.secondary_specular *= 1.0 - 0.95 * folded;
 			}

@@ -36,6 +36,10 @@ local GAZE = {0, 1, 10, 11}
 -- what an expression moves less than this is left out, in meters
 local LEAST_MOVE = 2e-5
 local ZERO = Vec3()
+-- how far up the brows go, in decimeters as the file is
+local BROW_RAISE = 0.105
+-- from where to where the skin above the eye goes over into that of the brow, in millimeters above the middle of the eye
+local BROW_SKIN = {9, 16}
 -- the lips lie on the teeth in a smile, which they do not in makehuman: how far back its shape for both sides pulls the lower and the
 -- upper one, in the middle and towards the corners, in meters. The vertices are where they meet in the middle
 local LOWER_BACK, UPPER_BACK = {0.0036, 0.003}, {0.0005, 0.0024}
@@ -67,14 +71,15 @@ local LOWEST = {jaw_sideways = -1, mouth_sideways = -1}
 -- sides, as right_ and R and as left_ and L. Those that pull at the same place share it, in the same way as on source models, or
 -- the same scene would look different
 local UNITS = [[
-AU1$ = @inner_raiser %brow_up$ 0.4 * max 1 @lowerer - *
-AU2$ = @outer_raiser %brow_up$ 0.45 * max 1 @lowerer - *
+AU1$ = @inner_raiser %brow_up$ 0.4 * max 1 @lowerer 0.3 * - *
+AU2$ = @outer_raiser %brow_up$ 0.4 * max 1 @lowerer 0.3 * - *
 AU4$ = @lowerer
 AU6$ = @cheek_raiser
 AU9 = wrinkler
 closed$ = @lid_closer blink max @lid_droop 0.35 * max
 dropped$ = %gaze_down$ 1 %closed$ - *
 AU5$ = @lid_raiser 1 %closed$ - *
+lifted$ = %AU1$ %AU2$ + 0.15 * 1 %closed$ - * 1 %AU5$ - *
 AU7$ = @lid_tightener 1 %closed$ - *
 open$ = smile @part 1 smile - * + @puckerer + @funneler + @upper_raiser 0.5 * + lower_lip 0.5 * +
 free = 1 presser - 1 bite - *
@@ -102,11 +107,13 @@ parted = %AU12AU25R %AU12AU25L + %AU25R + %AU25L + %AU22R + %AU22L + %AU10R 0.5 
 -- REST_CLOSED, which would hold the middle of the lips together when they part
 local SHAPES = [[
 browInnerUp$ = %AU1$
-browOuterUp& = %AU2$ 0.9 *
-browDown& = %AU4$ %brow_down$ 0.2 * max
+browOuterUp& = %AU2$
+browKnit& = %AU4$ %brow_down$ 0.2 * max
+browInnerDown& = %browKnit& 1 %AU1$ 0.9 * - *
+browOuterDown& = %browKnit& 1 %AU2$ 0.9 * - *
 cheekSquint& = %AU6$ 0.5 *
 eyeSquint& = %AU6$ %AU7$ max
-eyeWide& = %AU5$
+eyeWide& = %AU5$ %lifted$ +
 eyeBlink& = %closed$
 noseSneer& = %AU9
 restOpen = %parted
@@ -493,6 +500,125 @@ local function get_ways(source, name, scale, positions, half)
 	return ways
 end
 
+-- How the brows move. The shapes of makehuman that raise them pull at their two ends, with a step before the outer one, and leave
+-- the forehead as it is a little above them. Both are parts of one that lifts all of the brow evenly here, and the skin above it gathers up to the hair. The one that
+-- lowers them is taken apart, as somebody who is worried pulls them together and their inner ends up. A list of {vertex, how far the inner
+-- and the outer part of it go up, x, y and z of the one that lowers them, how much of it is of the outer end, which way is up there} for each side, in the units of the file
+local function get_brows(source, body_source)
+	if source.brows then return source.brows end
+
+	local header, out = source.header, {}
+	local values, count = body_source.positions.male, body_source.point_count
+	-- to millimeters
+	local size, scale = body_source.header.position_scale * 100, header.shape_scale
+
+	local function get_vectors(name)
+		local shape, vectors = source.expressions[name], {}
+
+		for k = 0, shape.count - 1 do
+			vectors[shape.points[k]] = Vec3(shape.vectors[k], shape.vectors[shape.count + k], shape.vectors[shape.count * 2 + k]) * scale
+		end
+
+		return vectors
+	end
+
+	local inner = get_vectors("browInnerUp")
+	-- how much of each vertex the lids take along as they open: they slide in below the skin of the brows
+	out.under = {}
+
+	for _, side in ipairs{"Left", "Right"} do
+		local outer, down = get_vectors("browOuterUp" .. side), get_vectors("browDown" .. side)
+		local points, middle, list = header.lids[side:lower()].edge.points, 0, {}
+
+		for _, i in ipairs(points) do
+			middle = middle + values[count + i] * size / #points
+		end
+
+		for i = 0, header.body_vertices - 1 do
+			local x, up, front = values[i] * size, values[count + i] * size - middle, values[count * 2 + i] * size
+			local is_side = side == "Left" and x > -8 or side == "Right" and x < 8
+			x = abs(x)
+
+			if is_side then out.under[i] = 1 - smoothstep(BROW_SKIN[1], BROW_SKIN[2], up) end
+
+			if is_side and up > -12 and up < 80 and x < 84 and (front > 60 or down[i]) then
+				-- as makehuman has it at the fold above the eye, where the skin is laid in
+				local fold = (inner[i] and inner[i].y or 0) + (outer[i] and outer[i].y or 0)
+				local beside = smoothstep(46, 58, x)
+				-- beside the nose there is no lid, and the skin goes along further down, but not the corner of the eye
+				local inside = 1 - smoothstep(13, 26, x)
+				local above = smoothstep(7 - 11 * beside - 6 * inside, 14 + beside - 5 * inside, up)
+				local even = BROW_RAISE * (
+						0.8 + 0.2 * smoothstep(0, 14, x)
+					) * (
+						1 - smoothstep(50, 88, x)
+					) * (
+						1 - smoothstep(18, 68, up)
+					)
+				local raise = max(fold * (1 - above) * 1.2 + even * above, 0)
+				local share = smoothstep(12, 54, x)
+				local lowered = down[i]
+
+				if raise > 1e-5 or lowered then
+					-- it slides over the skull, which goes back above the brows and beside them. What is laid in at the fold goes the same
+					-- way as what lies over it
+					local back = 0.1 + 0.4 * smoothstep(20, 70, up) + 0.2 * smoothstep(35, 60, x)
+					list[#list + 1] = {
+						i,
+						raise * (1 - share),
+						raise * share,
+						lowered,
+						share,
+						Vec3(-back, 1, 0):GetNormalized(),
+					}
+				end
+			end
+		end
+
+		out[side] = list
+	end
+
+	source.brows = out
+	return out
+end
+
+local BROW_SHAPES = {
+	browInnerUp = function(entry)
+		return entry[6] * entry[2]
+	end,
+	browOuterUp = function(entry)
+		return entry[6] * entry[3]
+	end,
+	browKnit = function(entry)
+		return entry[4] and Vec3(0, 0, -entry[4].x)
+	end,
+	browInnerDown = function(entry)
+		return entry[4] and Vec3(entry[4].z, entry[4].y, 0) * (1 - entry[5])
+	end,
+	browOuterDown = function(entry)
+		return entry[4] and Vec3(entry[4].z, entry[4].y, 0) * entry[5]
+	end,
+}
+
+-- the ways of one of those for a side of the face
+local function get_brow_ways(source, body_source, name, side, scale, positions)
+	local ways, shape = {}, BROW_SHAPES[name]
+
+	for _, entry in ipairs(get_brows(source, body_source)[side]) do
+		local i = entry[1]
+		local way = shape(entry)
+
+		if way then
+			local z = positions[i].z
+			way = way * (scale * smoothstep(-HALF, HALF, side == "Right" and z or -z))
+
+			if way:GetLength() > 0 then ways[i] = way end
+		end
+	end
+
+	return ways
+end
+
 -- adds how far back a smile pulls the lips to the ways of one side of it. count is how many vertices there are without the mouth
 local function pull_lips(positions, count, ways, side)
 	local middle = (positions[UPPER_MIDDLE] + positions[LOWER_MIDDLE]) / 2
@@ -637,7 +763,9 @@ local AROUND_EYE = {
 local IS_UNEVEN = {
 	browInnerUp = true,
 	browOuterUp = true,
-	browDown = true,
+	browKnit = true,
+	browInnerDown = true,
+	browOuterDown = true,
 	noseSneer = true,
 	mouthSmile = true,
 	mouthFrown = true,
@@ -922,6 +1050,18 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 			for i, way in pairs(ways) do
 				ways[i] = way * -REST_CLOSED
 			end
+		elseif BROW_SHAPES[info.name] then
+			ways = get_brow_ways(
+				source,
+				body_source,
+				info.name,
+				info.half == "R" and "Right" or "Left",
+				scale,
+				positions
+			)
+		elseif BROW_SHAPES[info.name:match("^(.-)%u%l+$")] then
+			local name, side = info.name:match("^(.-)(%u%l+)$")
+			ways = get_brow_ways(source, body_source, name, side, scale, positions)
 		else
 			ways = get_ways(source, info.name, scale * (info.more or 1), positions, info.half)
 		end
@@ -946,6 +1086,14 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 
 			local around = shape.eyes[side == "Left" and 1 or 2]
 
+			if shape_name == "eyeLookUp" or shape_name == "eyeWide" then
+				local under = get_brows(source, body_source).under
+
+				for i, way in pairs(ways) do
+					if way.y > 0 and under[i] then ways[i] = way * under[i] end
+				end
+			end
+
 			if shape_name == "eyeLookUp" then
 				looked_up[side] = ways
 				slide_lid(around, positions, ways)
@@ -957,7 +1105,12 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 		end
 
 		if IS_UNEVEN[shape_name or info.name] then
-			local bias = face_shapes.GetBias(build, shape_name or info.name, info.half or side:sub(1, 1))
+			local name = shape_name or info.name
+
+			-- the parts of one
+			if name == "browKnit" or name == "browInnerDown" or name == "browOuterDown" then name = "browDown" end
+
+			local bias = face_shapes.GetBias(build, name, info.half or side:sub(1, 1))
 
 			for i, way in pairs(ways) do
 				ways[i] = way * bias

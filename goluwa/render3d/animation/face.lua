@@ -424,7 +424,7 @@ end
 -- the skin of a mesh that is held by the face. For every vertex `held` has the vertices of the face it is held by as
 -- {vertex, share} and, when it does more than move along with them, `Move(delta)`, which returns the change of its
 -- position and of its normal for a move of the face. get_mover(flex) returns nil, or a function that has the last word on those changes, for
--- the number of a vertex, or nil
+-- the number of a vertex, how it would move and whether it does, or nil
 function face.BuildSkin(skin, held, get_mover)
 	local count = #held
 	local bones, weights = ffi.new("uint8_t[?]", count * 4), ffi.new("float[?]", count * 4)
@@ -508,18 +508,26 @@ function face.BuildSkin(skin, held, get_mover)
 				end
 			end
 
-			if share > 0 then
-				if vertex.Move and not same then delta, normal = vertex.Move(delta) end
+			local is_moved = share > 0
 
-				if mover then
-					local other, turned = mover(i)
+			if is_moved and vertex.Move and not same then
+				delta, normal = vertex.Move(delta)
+			end
 
-					if other then delta, normal = other, turned end
+			if mover then
+				local other, turned = mover(i, delta, is_moved)
+
+				if other then
+					delta, normal = other, turned
+					is_moved = true
 				end
+			end
+
+			if is_moved then
 
 				moved[#moved + 1] = {
 					index = i - 1,
-					side = math.floor(side / share + 0.5),
+					side = share > 0 and math.floor(side / share + 0.5) or 0,
 					delta = delta,
 					normal = normal,
 				}

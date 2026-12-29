@@ -771,17 +771,27 @@ local function move(vertices, by)
 	return position, normalize(normal)
 end
 
--- for face.BuildPolygon: the skin slides along below the brows as the lids open and close, and does not take them with it
-local function get_lid_mover(found, held, heights)
+-- a hair is only taken along by the end of it that goes up more than this, in meters
+local LEAST_RAISE = 0.0005
+-- how far above a hair the skin is that takes it along as well, in millimeters
+local ABOVE_HAIR = 7
+-- and goes back no more than this
+local MOST_BEHIND = 0.002
+
+-- for face.BuildPolygon: the skin slides along below the brows as the lids open and close, and does not take them with it. hairs
+-- has the places of the tuft a vertex is of. The lowest ones start on the skin that is laid in below the brow, which stays behind as that goes
+-- up: all of the tuft goes as far as the highest of it, and lies on the skin that is there then
+local function get_mover(found, held, heights, hairs)
 	local vertices = found.geometry.vertices
 	return function(flex)
-		if not flex.OfLids then return end
+		if not flex.OfLids and not hairs then return end
 
-		local moved = {}
+		local moved, deltas = {}, {}
 
 		for k = 0, flex.Count - 1 do
 			local v, d = vertices[flex.Indices[k]], flex.Deltas + k * 6
 			local p, n = v.position, v.normal
+			deltas[flex.Indices[k]] = d
 			moved[flex.Indices[k]] = {
 				position = {[0] = p[0] + d[0], p[1] + d[1], p[2] + d[2]},
 				normal = {[0] = n[0] + d[3], n[1] + d[4], n[2] + d[5]},
@@ -800,25 +810,78 @@ local function get_lid_mover(found, held, heights)
 				}
 			),
 		}
-		local eyes = {}
-		return function(i)
-			local height = heights[i]
+		local eyes, highest = {}, {}
 
-			if height < 0 then return end
-
-			local position, normal = move(vertices, held[i])
-			local best, d, distance
+		-- the one that is the closest
+		local function get_eye(position)
+			local best, distance
 
 			for k, eye in ipairs(found.eyes) do
 				local way = add(position, eye.position, -1)
 				local length = dot(way, way)
 
-				if not distance or length < distance then
-					best, d, distance = k, way, length
-				end
+				if not distance or length < distance then best, distance = k, length end
 			end
 
-			local eye = found.eyes[best]
+			return found.eyes[best], best
+		end
+
+		return function(i, delta, is_moved)
+			local height = heights[i]
+
+			if height < 0 then return end
+
+			local way = {0, 0, 0}
+
+			if flex.OfLids then
+				if not is_moved then return end
+			else
+				local hair = hairs[i]
+
+				if not hair then return end
+
+				if not highest[hair] then
+					local held_by = {}
+
+					for k, place in ipairs(hair) do
+						held_by[k] = place[1]
+					end
+
+					-- and as the skin a little above it, for those that are all below the brow
+					local top = move(vertices, hair[#hair][1])
+					local eye = get_eye(top)
+					local d = add(top, eye.position, -1)
+					local _, _, by = project(
+						get_surface(found.geometry, eye),
+						dot(d, normalize{eye.side[1], 0, eye.side[3]}) * 1000,
+						d[2] * 1000 + ABOVE_HAIR
+					)
+					held_by[#held_by + 1] = by
+
+					for _, held in ipairs(held_by) do
+						local sum = {0, 0, 0}
+
+						for _, by in ipairs(held) do
+							local d = deltas[by[1]]
+
+							if d then sum = add(sum, {d[0], d[1], d[2]}, by[2]) end
+						end
+
+						if sum[2] > way[2] then way = sum end
+					end
+
+					highest[hair] = way
+				end
+
+				way = highest[hair]
+
+				if way[2] < LEAST_RAISE or way[2] <= delta[2] then return end
+			end
+
+			local position, normal = move(vertices, held[i])
+			local at = add(position, way, 1)
+			local eye, best = get_eye(at)
+			local d = add(at, eye.position, -1)
 
 			-- another table, as the surface of the eye is that of the face at rest
 			if not eyes[best] then
@@ -834,6 +897,12 @@ local function get_lid_mover(found, held, heights)
 			if not to then return end
 
 			local before, after = add(position, normal, height), add(to, turned, height)
+			-- where the lid slid away there is only the inside of the fold, far behind the hairs
+			local behind = dot(add(after, before, -1), eye.out)
+			local most = flex.OfLids and 0 or -MOST_BEHIND
+
+			if behind < most then after = add(after, eye.out, most - behind) end
+
 			return add(after, before, -1), add(turned, normal, -1)
 		end
 	end
@@ -846,7 +915,7 @@ local NoMesh = {
 
 -- a mesh whose vertices are each held by a place on the face, so many meters above it
 local function new_held_mesh(found, reference, is_plan)
-	local self = {mesh = is_plan and NoMesh or MeshBuilder.New(), held = {}, heights = {}}
+	local self = {mesh = is_plan and NoMesh or MeshBuilder.New(), held = {}, heights = {}, tufts = {}}
 	local vertices = reference and found.geometry.vertices
 
 	-- position and normal are those of the place on the face it was looked up on. Returns the vertex and the normal
@@ -943,7 +1012,7 @@ function eyebrows.BuildPaintOn(found, style, reference, form)
 		made.mesh,
 		found.skin,
 		made.held,
-		reference and get_lid_mover(found, made.held, made.heights)
+		reference and get_mover(found, made.held, made.heights)
 	)
 end
 
@@ -1077,6 +1146,8 @@ local function make_hairs(found, style, reference, form, is_plan)
 					(cell + 0.03 + 0.94 * ((j - 1) % 2)) / CELLS,
 					0.01 + 0.98 * floor((j - 1) / 2) / ROWS
 				)
+
+				if place[2] > 0 then out.tufts[#out.held] = places end
 			end
 
 			if hairs then add_hairs(vertices[1], width, count) end
@@ -1362,7 +1433,7 @@ function eyebrows.BuildOn(found, style, reference, form)
 		made.mesh,
 		found.skin,
 		made.held,
-		reference and get_lid_mover(found, made.held, made.heights)
+		reference and get_mover(found, made.held, made.heights, made.tufts)
 	)
 	polygon.Strands = made.hairs
 	return polygon
