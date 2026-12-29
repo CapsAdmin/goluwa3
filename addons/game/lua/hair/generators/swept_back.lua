@@ -1,6 +1,7 @@
 local Random = import("goluwa/math/random.lua")
 local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local hair = import("lua/hair/hair.lua")
+local strips = import("lua/hair/strips.lua")
 local skull = import("lua/hair/skull.lua")
 local sin, cos, rad, exp, floor, sqrt, abs = math.sin, math.cos, math.rad, math.exp, math.floor, math.sqrt, math.abs
 -- Breen's skull without the ears, in millimeters from CENTER. A row per 10 degrees of `side` from -80 (his left
@@ -699,7 +700,7 @@ hair.AddGenerator(
 			wisps = true,
 			material = "white",
 		},
-		build = function(config)
+		build = function(config, record)
 			local rng = Random.New(config.seed)
 			local mesh = MeshBuilder.New()
 			local strands = rng:Fork("strands")
@@ -777,6 +778,7 @@ hair.AddGenerator(
 					local roll = strands:Range(-0.25, 0.25) * card.loose
 					local tone = card.tone * lock_tone * strands:Range(0.93, 1)
 					local previous
+					local strip = record and {cell = cell}
 
 					for i = 0, steps do
 						local t = i / steps
@@ -813,8 +815,14 @@ hair.AddGenerator(
 							end
 						end
 
+						if strip then
+							strip[i + 1] = strips.GetRow(mesh, current[0], current[ACROSS / 2], current[ACROSS], t)
+						end
+
 						previous = current
 					end
+
+					if strip then record[#record + 1] = strip end
 				end
 			end
 
@@ -859,6 +867,8 @@ hair.AddGenerator(
 						mesh:Quad(rows[i][j], rows[i][j + 1], rows[i + 1][j + 1], rows[i + 1][j])
 					end
 				end
+
+				if record then strips.AddSheet(record, mesh, rows, 36, 0, 48) end
 
 				mesh:BuildNormals()
 			end
@@ -1094,3 +1104,8 @@ hair.AddGenerator(
 	}
 )
 hair.AddPreset("breen", "swept_back", "swept_back", {})
+hair.Strips.swept_back = function(config)
+	local record = {}
+	hair.generators.swept_back.build(config, record)
+	return record
+end

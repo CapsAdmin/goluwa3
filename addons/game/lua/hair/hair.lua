@@ -38,6 +38,9 @@ hair.AddMaterial(
 )
 -- the heads the haircuts are made around, by generator, see skull.lua
 hair.Skulls = {}
+-- by generator too, of those whose cut can be made of single hairs: what gives the strips (strips.lua) for its settings, which are around its own
+-- head unless they are on the one it is given
+hair.Strips = {}
 import("lua/hair/colors.lua").AddKind(hair)
 import("lua/hair/generators/swept_back.lua")
 import("lua/hair/generators/hair_bun.lua")

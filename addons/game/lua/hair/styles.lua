@@ -1,6 +1,6 @@
 -- the haircuts a head of makehuman can have: the generator each is made by and what is different of its settings, body is for whom
 -- a random one is picked (lua/body/people.lua), age from and to when, often how often it is, 0 for never. under are the settings of a crop below it, for a cut that leaves the scalp bare where the
--- head it was made for has hair on its texture
+-- head it was made for has hair on its texture. strands are what is different for its single hairs (generators/fitted.lua)
 return {
 	{
 		name = "buzz cut",
@@ -27,6 +27,7 @@ return {
 		name = "messy",
 		generator = "crop",
 		options = {top = 48, sides = 26, stand = 0.55, wild = 1},
+		strands = {gather = 0.7, scatter = 0.004},
 		body = "male",
 		age = {0, 0.4},
 		often = 2,
@@ -51,6 +52,8 @@ return {
 		name = "short curls",
 		generator = "crop",
 		options = {top = 20, sides = 12, curl = 1, stand = 0.8},
+		strands = {gather = 0.8, scatter = 0.0025, hairs = 40, budget = 1300000},
+		under = {top = 7, sides = 7},
 		curly = true,
 		often = 4,
 	},
@@ -58,6 +61,8 @@ return {
 		name = "afro",
 		generator = "crop",
 		options = {top = 75, sides = 62, curl = 1, stand = 1},
+		strands = {gather = 0.8, scatter = 0.0025, hairs = 40, budget = 1600000},
+		under = {top = 7, sides = 7},
 		curly = true,
 		often = 2,
 	},
@@ -88,6 +93,7 @@ return {
 		name = "bun",
 		generator = "hair_bun",
 		options = {ornaments = false, detail = 0.5},
+		strands = {stray = 0.1, scatter = 0.005},
 		under = {top = 5, sides = 5},
 		body = "female",
 		often = 4,

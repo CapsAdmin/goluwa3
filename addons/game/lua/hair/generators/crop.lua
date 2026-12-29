@@ -1,6 +1,7 @@
 local Random = import("goluwa/math/random.lua")
 local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local hair = import("lua/hair/hair.lua")
+local strips = import("lua/hair/strips.lua")
 local sin, cos, rad, floor, sqrt, abs = math.sin, math.cos, math.rad, math.floor, math.sqrt, math.abs
 local min, max = math.min, math.max
 -- short hair: tufts all over the scalp that grow away from the crown and lie on the head as far as they do not stand up. It is made on
@@ -75,7 +76,8 @@ local LEVELS = {
 }
 local crown_x, crown_y, crown_z = get_direction(CROWN.yaw, CROWN.pitch)
 
-local function build_level(config, head, level)
+-- record is a list that gets the strips (strips.lua) that the tufts are
+local function build_level(config, head, level, record)
 	local rng = Random.New(config.seed)
 	local mesh = MeshBuilder.New()
 	local center = head.center
@@ -121,6 +123,13 @@ local function build_level(config, head, level)
 		local last = cell < THIN and 0.86 or 1
 		local first = last - clamp(length / 0.045 + config.curl, 0.2, last - 0.04)
 		local previous
+		local strip = record and
+			{
+				cell = cell,
+				placed = true,
+				is_fixed = true,
+				curl = config.curl > 0 and config.curl or nil,
+			}
 		local height = start
 
 		for i = 0, steps do
@@ -157,6 +166,10 @@ local function build_level(config, head, level)
 
 			if previous then mesh:Quad(previous[0], previous[1], current[1], current[0]) end
 
+			if strip then
+				strip[i + 1] = strips.GetRow(mesh, current[0], nil, current[1], t)
+			end
+
 			previous = current
 			-- the next place along it
 			local radius = sqrt((px - center[1]) ^ 2 + (py - center[2]) ^ 2 + (pz - center[3]) ^ 2)
@@ -167,6 +180,8 @@ local function build_level(config, head, level)
 			wx, wy, wz = get_way(dx, dy, dz)
 			turn = turn + bend
 		end
+
+		if strip then record[#record + 1] = strip end
 	end
 
 	do
@@ -332,3 +347,8 @@ hair.AddPreset("short", "crop", "crop", {})
 -- on a head of its own instead of being moved to it
 hair.OnHead = hair.OnHead or {}
 hair.OnHead.crop = build
+hair.Strips.crop = function(config, head)
+	local record = {}
+	build_level(config, head, LEVELS[1], record)
+	return record
+end

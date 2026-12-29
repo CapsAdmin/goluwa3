@@ -232,6 +232,25 @@ local function get_bound(guides, chain, at)
 	return guides:At(chain[1], lerp(rows[row + 1], rows[row + 2], at - row))
 end
 
+local function stay(x, y, z)
+	return x, y, z
+end
+
+-- of a curl, in meters: how long one turn of it is and how far it goes out
+local CURL_LENGTH, CURL_RADIUS = 0.0095, 0.0021
+
+-- how many hairs a strip gets, and how many points along each. length and wide are in meters
+local function get_amount(strip, length, wide, painting, density)
+	local steps = min(max(floor(length / 0.013) + 2, length < 0.02 and 2 or 4), max(#strip - 1, 12))
+
+	-- one that turns around something has to have all its corners
+	if strip.is_wound then steps = max(steps, #strip - 1) end
+
+	if strip.curl then steps = max(steps, floor(length / CURL_LENGTH * 7) + 1) end
+
+	return wide * 100 * density * painting.most * (strip.density or 1), steps
+end
+
 -- puts the hairs of all strips of a model (Load) into hairs (strands.New with IsFree). move(x, y, z) is where a point of them is on this
 -- head, and each goes along with what `chains` (AddGuides) has for its strip. config: hairs is how many there are in a centimeter of a strip that is all covered, radius, stray as in generators/spikes.lua
 function strips.Grow(hairs, model, move, head, rng, config, chains)
@@ -240,10 +259,28 @@ function strips.Grow(hairs, model, move, head, rng, config, chains)
 	for index, from in ipairs(model.strips) do
 		local painting = model.paintings[from.painting]
 		local rows, length, wide = {}, 0, 0
+		local move = from.placed and stay or move
 
 		for i, row in ipairs(from) do
 			local left, right = {move(row[1][1], row[1][2], row[1][3])}, {move(row[2][1], row[2][2], row[2][3])}
 			rows[i] = {left, right}
+
+			-- it is round across: how far its middle is off the line between the edges
+			if row[3] then
+				local x, y, z = move(row[3][1], row[3][2], row[3][3])
+				rows[i][3] = {
+					x - (
+						left[1] + right[1]
+					) / 2,
+					y - (
+						left[2] + right[2]
+					) / 2,
+					z - (
+						left[3] + right[3]
+					) / 2,
+				}
+			end
+
 			wide = max(
 				wide,
 				sqrt((left[1] - right[1]) ^ 2 + (left[2] - right[2]) ^ 2 + (left[3] - right[3]) ^ 2)
@@ -263,13 +300,34 @@ function strips.Grow(hairs, model, move, head, rng, config, chains)
 			end
 		end
 
-		local count = max(floor(wide * 100 * config.hairs * painting.most + rng:Range(0, 1)), 1)
-		local steps = min(max(floor(length / 0.013) + 2, 4), max(#rows, 12))
+		local count, steps = get_amount(from, length, wide, painting, config.hairs)
+		count = max(floor(count + rng:Range(0, 1)), 1)
 		-- those that end where the painted hairs go on are tucked in there, and have no tip
 		local has_tip = 1 - smoothstep(0.1, 0.5, painting.cover[ROWS])
-		local strip_tone = 0.5 + rng:Range(-0.1, 0.1)
+		local strip_tone = 0.5 + rng:Range(-0.1, 0.1) * (config.uneven or 1) + (from.tone or 0)
+		-- the hairs of a tuft curl together
+		local curl_phase, curl_way = rng:Range(0, 6.28), rng:Sign()
+		local curl_turns = length / CURL_LENGTH * rng:Range(0.75, 1.3) * 6.28
+		-- it is not seen where one strip ends and the next one starts when its hairs come out of the skin around it
+		local scatter = {}
+
+		if config.scatter then
+			local a, b = rows[1], rows[2]
+			local ax, ay, az = normalize(a[2][1] - a[1][1], a[2][2] - a[1][2], a[2][3] - a[1][3])
+			local bx, by, bz = normalize(b[1][1] - a[1][1], b[1][2] - a[1][2], b[1][3] - a[1][3])
+			scatter = {ax, ay, az, bx, by, bz}
+		end
 
 		for i = 1, count do
+			local off_x, off_y, off_z = 0, 0, 0
+
+			if config.scatter then
+				local s, d = rng:Range(-1, 1) * config.scatter, rng:Range(-1, 1) * config.scatter
+				off_x = scatter[1] * s + scatter[4] * d
+				off_y = scatter[2] * s + scatter[5] * d
+				off_z = scatter[3] * s + scatter[6] * d
+			end
+
 			local q = (i - 1 + rng:Range(0, 1)) / count
 			-- as many end as there are fewer painted
 			local ends, share = 1, rng:Range(0, 0.96)
@@ -291,8 +349,10 @@ function strips.Grow(hairs, model, move, head, rng, config, chains)
 			local tone = min(max(strip_tone + rng:Gaussian() * 0.13, 0), 1)
 			local radius = config.radius * rng:Range(0.75, 1.2)
 			-- a strip has no thickness, a lock does
-			local depth = rng:Range(-1, 1) * 0.0009
+			local depth = rng:Range(-1, 1) * (config.depth or 0.0009)
 			local wave, phase, speed = rng:Range(0.0001, 0.0005) * (1 + stray * 3), rng:Range(0, 6.28), rng:Range(3, 8)
+			local curl_from = curl_phase + rng:Range(-0.7, 0.7)
+			local curl_radius = (from.curl or 0) * CURL_RADIUS * rng:Range(0.7, 1.2)
 			local side, up = rng:Range(-1, 1) * stray * 0.006, rng:Range(-1, 1) * stray * 0.006
 
 			for k = 0, steps do
@@ -308,7 +368,7 @@ function strips.Grow(hairs, model, move, head, rng, config, chains)
 					painted = (v - from[1][1][5]) / (from[#from][1][5] - from[1][1][5])
 				end
 
-				local together = max((t - 0.3) / 0.7, 0) ^ 1.2 * has_tip
+				local together = max((t - 0.3) / 0.7, 0) ^ 1.2 * has_tip * (config.gather or 1)
 				-- a few painted ones cross each other, and are not followed
 				local f = painting.most > 0.22 and get_place(painting, painted, q) or lerp(0.1, 0.9, q)
 				-- and the tips come together
@@ -326,12 +386,28 @@ function strips.Grow(hairs, model, move, head, rng, config, chains)
 				local nx, ny, nz = normalize(dy * wz - dz * wy, dz * wx - dx * wz, dx * wy - dy * wx)
 				local x, y, z = lerp(lx, rx, f), lerp(ly, ry, f), lerp(lz, rz, f)
 
+				if rows[1][3] then
+					local round = 4 * f * (1 - f)
+					x = x + sample(rows, 3, at, 1) * round
+					y = y + sample(rows, 3, at, 2) * round
+					z = z + sample(rows, 3, at, 3) * round
+				end
+
+				local off = lerp(1, config.scatter_tip or 0, t)
+				x, y, z = x + off_x * off, y + off_y * off, z + off_z * off
+
 				if nx * (x - center[1]) + ny * (y - center[2]) + nz * (z - center[3]) < 0 then
 					nx, ny, nz = -nx, -ny, -nz
 				end
 
 				local w = side * t * t + wave * sin(phase + t * speed) * t * (1 - together)
 				local d = (depth + wave * cos(phase * 1.7 + t * speed) * t) * (1 - together) + up * t * t
+
+				if from.curl then
+					local angle, size = curl_from + curl_way * curl_turns * t, curl_radius * min(t * 5, 1)
+					w, d = w + cos(angle) * size, d + sin(angle) * size
+				end
+
 				hairs:AddFree(
 					x + wx * w + nx * d,
 					y + wy * w + ny * d,
@@ -346,7 +422,9 @@ function strips.Grow(hairs, model, move, head, rng, config, chains)
 					k == steps
 				)
 
-				if chains then hairs:Bind(get_bound(hairs.Guides, chains[index], at)) end
+				if chains and chains[index] then
+					hairs:Bind(get_bound(hairs.Guides, chains[index], at))
+				end
 			end
 		end
 	end
@@ -354,13 +432,16 @@ end
 
 -- chains for what moves the hairs (render3d/strands/guides.lua) through the middle of strips that lie next to each other, at most count. Those that
 -- do not come out of the head are a braid, which is one thick chain, or it would fall apart. Returns for each strip which chain it goes along
--- with and where on it each of its rows is
+-- with and where on it each of its rows is, nil for those that do not move (is_fixed). options are those of GUIDES:Add, and no_braid
 function strips.AddGuides(guides, model, move, head, count, options)
 	local lines, braid, others, index_of = {}, {}, {}, {}
 	local BRAID_POINTS = 16
+	local has_braid = not (options and options.no_braid)
 
 	for i, from in ipairs(model.strips) do
 		local line = {}
+
+		if from.is_fixed then goto continue end
 
 		for k, row in ipairs(from) do
 			local ax, ay, az = move(row[1][1], row[1][2], row[1][3])
@@ -370,9 +451,11 @@ function strips.AddGuides(guides, model, move, head, count, options)
 
 		lines[i] = line
 
-		if head:GetHeight(line[1][1], line[1][2], line[1][3], 1) > 0.025 then
+		if has_braid and head:GetHeight(line[1][1], line[1][2], line[1][3], 1) > 0.025 then
 			braid[#braid + 1] = i
 		end
+
+		::continue::
 	end
 
 	local rope, top, bottom = nil, -math.huge, math.huge
@@ -419,7 +502,7 @@ function strips.AddGuides(guides, model, move, head, count, options)
 		is_braid[i] = rope ~= nil
 	end
 
-	for i, line in ipairs(lines) do
+	for i, line in pairs(lines) do
 		if rope and not is_braid[i] then
 			-- one that ends in it
 			local tip = line[#line]
@@ -505,13 +588,18 @@ function strips.GrowGround(hairs, head, rng, count, radius)
 end
 
 -- what casts the shadows: narrower strips that lie a little deeper, for the texture of the generators
-function strips.BuildCards(mesh, model, move, head, rng, guides, chains)
+-- options: every, which of them get one, and wide, how much wider those are for it
+function strips.BuildCards(mesh, model, move, head, rng, guides, chains, options)
 	local WIDTH, DEEPER, CELLS = 0.75, 0.0015, 8
 	local center = head.center
 	local bound, count = {}, 0
+	local every, wide = options and options.every or 1, options and options.wide or 1
 
 	for index, from in ipairs(model.strips) do
-		local cell = rng:Int(0, 3)
+		if index % every ~= 0 or from.has_no_card then goto continue end
+
+		local cell = from.cell and from.cell >= 4 and from.cell < 7 and from.cell or rng:Int(0, 3)
+		local move = from.placed and stay or move
 		local before
 
 		for i, row in ipairs(from) do
@@ -523,7 +611,7 @@ function strips.BuildCards(mesh, model, move, head, rng, guides, chains)
 			local ids = {}
 
 			for k = 0, 1 do
-				local f = 0.5 + (k - 0.5) * WIDTH * (1 - 0.5 * t)
+				local f = 0.5 + (k - 0.5) * WIDTH * wide * (1 - 0.5 * t)
 				local x, y, z = lerp(ax, bx, f), lerp(ay, by, f), lerp(az, bz, f)
 				local ox, oy, oz = normalize(x - center[1], y - center[2], z - center[3])
 				ids[k] = mesh:Vertex(
@@ -537,19 +625,189 @@ function strips.BuildCards(mesh, model, move, head, rng, guides, chains)
 					lerp(0.25, 0.9, t)
 				)
 
-				if guides then
+				if guides and chains[index] then
 					bound[ids[k]] = get_bound(guides, chains[index], i - 1)
-					count = max(count, ids[k] + 1)
 				end
+
+				count = max(count, ids[k] + 1)
 			end
 
 			if before then mesh:Quad(before[0], before[1], ids[1], ids[0]) end
 
 			before = ids
 		end
+
+		::continue::
 	end
 
 	if guides then guides:SetCards(bound, count) end
+end
+
+do
+	local PAINTINGS
+
+	-- the cells of the texture hair_strands (textures.lua) as those of read_painting. The last one is for strips that are tucked in at
+	-- their ends
+	local function get_paintings()
+		if PAINTINGS then return PAINTINGS end
+
+		PAINTINGS = {}
+
+		for cell = 0, 8 do
+			local is_closed = cell >= 7
+			local cover, places = {}, {}
+
+			for r = 0, ROWS do
+				local y = r / ROWS
+				local there = 0
+
+				-- the hairs of the texture end anywhere from here on
+				for a = 0, 9 do
+					for b = 0, 9 do
+						local ends = 1 - 0.6 * ((a + 0.5) / 10) ^ 2 - 0.6 * abs(0.07 + 0.86 * (b + 0.5) / 10 - 0.5)
+
+						if y <= ends then there = there + 0.01 end
+					end
+				end
+
+				cover[r] = is_closed and 1 or there
+				places[r] = {}
+				local gather = is_closed and 1.12 or lerp(1, 0.45, smoothstep(0.25, 1, y))
+
+				for q = 0, PLACES do
+					places[r][q] = 0.5 + 0.88 * (q / PLACES - 0.5) * gather
+				end
+			end
+
+			PAINTINGS[cell + 1] = {
+				most = cell < 4 and 0.75 or cell < 6 and 0.32 or cell == 6 and 0.1 or 0.8,
+				cover = cover,
+				places = places,
+			}
+		end
+
+		return PAINTINGS
+	end
+
+	-- a row of a strip out of the vertices of a card, the ones at its edges and the one between them, if there is one. t is how far it is from
+	-- the root
+	function strips.GetRow(mesh, left, middle, right, t)
+		local a, b = mesh.vertices[left].position, mesh.vertices[right].position
+		local row = {{a[0], a[1], a[2], 0, t}, {b[0], b[1], b[2], 1, t}}
+
+		if middle then
+			local m = mesh.vertices[middle].position
+			row[3] = {m[0], m[1], m[2]}
+		end
+
+		return row
+	end
+
+	-- one out of the columns of a closed sheet, along the hairs on it from the root. columns[i][j] are the vertices, from and to are the first
+	-- and last j. Adds a strip between each two of them
+	function strips.AddSheet(list, mesh, columns, count, from, to, options)
+		local steps = min(abs(to - from), options and options.is_wound and 70 or 14)
+
+		for i = 0, count - 1 do
+			local strip = table.merge({cell = 8, is_fixed = true}, options or {})
+
+			for k = 0, steps do
+				local j = from + floor((to - from) * k / steps + 0.5)
+				strip[k + 1] = strips.GetRow(mesh, columns[i][j], nil, columns[i + 1][j], k / steps)
+			end
+
+			list[#list + 1] = strip
+		end
+	end
+
+	-- a mesh of single hairs with guides out of a list of strips that a generator has made around the head `from`, on another head. Each strip has a cell
+	-- of the texture, and can have density, tone, is_fixed (it does not move) and placed (it is on this head already). config: hairs, radius,
+	-- stray, gather and depth as for Grow, budget is about how many points there are at most, cards as for BuildCards, stiffness and
+	-- held, up to how far from the skin hair lies still, or no stiffness for hair that is too short to move
+	function strips.Build(list, from, head, rng, config)
+		local model = {strips = list, paintings = get_paintings()}
+		local move = from and from ~= head and head:GetMove(from) or stay
+		local total = 0
+
+		for _, strip in ipairs(list) do
+			strip.painting = strip.cell + 1
+			local length, wide = 0, 0
+
+			for i, row in ipairs(strip) do
+				local a, b = row[1], row[2]
+				wide = max(wide, sqrt((a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 + (a[3] - b[3]) ^ 2))
+
+				if i > 1 then
+					local c = strip[i - 1][1]
+					length = length + sqrt((a[1] - c[1]) ^ 2 + (a[2] - c[2]) ^ 2 + (a[3] - c[3]) ^ 2)
+				end
+			end
+
+			local count, steps = get_amount(strip, length, wide, model.paintings[strip.painting], config.hairs)
+			total = total + count * (steps + 1)
+		end
+
+		-- fewer of them are thicker for it
+		local share = min(config.budget / total, 1)
+		local guided = config.stiffness and
+			import("goluwa/render3d/strands/guides.lua").New({head:GetCapsule()}, 6)
+		local chains = guided and
+			strips.AddGuides(
+				guided,
+				model,
+				move,
+				head,
+				170,
+				{
+					stiffness = config.stiffness,
+					no_braid = true,
+					is_held = function(x, y, z)
+						return head:GetHeight(x, y, z, 1) < config.held
+					end,
+				}
+			)
+		local hairs = import("goluwa/render3d/strands/strands.lua").New{
+			Color = {0.5, 0.46, 0.41},
+			ColorTip = {0.68, 0.65, 0.6},
+			Roughness = 0.36,
+			IsFree = true,
+			Guides = guided,
+		}
+		strips.Grow(
+			hairs,
+			model,
+			move,
+			head,
+			rng:Fork("hairs"),
+			{
+				hairs = config.hairs * share,
+				radius = config.radius * min(share ^ -0.5, 1.8),
+				stray = config.stray,
+				gather = config.gather,
+				depth = config.depth,
+				scatter = config.scatter,
+				scatter_tip = config.scatter_tip,
+				uneven = config.uneven,
+			},
+			chains
+		)
+
+		hairs:BakeOpenness(
+			function(x, y, z)
+				return head:GetHeight(x, y, z, 1)
+			end,
+			0.45,
+			config.dense or 0.5
+		)
+
+		hairs:RemoveHidden(0.1)
+		local mesh = import("goluwa/render3d/model/mesh_builder.lua").New()
+		strips.BuildCards(mesh, model, move, head, rng:Fork("cards"), guided, chains, config.cards)
+		local polygon = mesh:Build{static = true}
+		polygon:SetKeepDetail(true)
+		polygon.Strands = hairs
+		return polygon
+	end
 end
 
 -- writes what is needed of the hair of a collada model to a file for Load, in meters with the face to -z. info: path, unit is how many meters

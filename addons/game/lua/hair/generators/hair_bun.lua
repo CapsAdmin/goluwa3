@@ -2,6 +2,7 @@ local Color = import("goluwa/structs/color.lua")
 local Random = import("goluwa/math/random.lua")
 local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local hair = import("lua/hair/hair.lua")
+local strips = import("lua/hair/strips.lua")
 local skull = import("lua/hair/skull.lua")
 local sin, cos, rad, exp, floor, sqrt, abs, pi = math.sin, math.cos, math.rad, math.exp, math.floor, math.sqrt, math.abs, math.pi
 local min, max = math.min, math.max
@@ -786,7 +787,7 @@ hair.AddGenerator(
 			detail = 1,
 			material = "chestnut",
 		},
-		build = function(config)
+		build = function(config, record)
 			local rng = Random.New(config.seed)
 			local mesh = MeshBuilder.New()
 			local strands = rng:Fork("strands")
@@ -839,6 +840,13 @@ hair.AddGenerator(
 					local rise = strands:Range(0, 0.6) * thickness * card.loose * (options.spread or 1)
 					local tone = card.tone * strands:Range(0.93, 1)
 					local previous
+					local strip = record and
+						{
+							cell = not options.is_loose and card.cell < 4 and 8 or cell,
+							is_fixed = not options.is_loose,
+							is_wound = steps > 30,
+							tone = (options.streak or 0) * 0.35,
+						}
 
 					for i = 0, steps do
 						local t = i / steps
@@ -875,8 +883,14 @@ hair.AddGenerator(
 							end
 						end
 
+						if strip then
+							strip[i + 1] = strips.GetRow(mesh, current[0], current[across / 2], current[across], t)
+						end
+
 						previous = current
 					end
+
+					if strip then record[#record + 1] = strip end
 				end
 			end
 
@@ -890,6 +904,11 @@ hair.AddGenerator(
 				local tone = options.tone or 0.8
 				local length = 0
 				local previous
+				local columns = {}
+
+				for j = 0, sides do
+					columns[j] = {}
+				end
 
 				for i = 0, steps do
 					local row = rows[i]
@@ -941,7 +960,23 @@ hair.AddGenerator(
 						end
 					end
 
+					for j = 0, sides do
+						columns[j][i] = current[j]
+					end
+
 					previous = current
+				end
+
+				if record then
+					strips.AddSheet(
+						record,
+						mesh,
+						columns,
+						sides,
+						0,
+						steps,
+						{tone = (options.streak or 0) * 0.35, is_wound = true}
+					)
 				end
 			end
 
@@ -961,6 +996,7 @@ hair.AddGenerator(
 			local function add_sheet(side, columns, rows, volume)
 				local tint = BROWN
 				local previous
+				local sheet = {}
 
 				for i = 0, columns do
 					local across = i / columns
@@ -997,8 +1033,10 @@ hair.AddGenerator(
 						end
 					end
 
-					previous = current
+					previous, sheet[i] = current, current
 				end
+
+				if record then strips.AddSheet(record, mesh, sheet, columns, 0, rows) end
 			end
 
 			add_sheet(RIGHT, 40, 28)
@@ -1231,7 +1269,13 @@ hair.AddGenerator(
 					end,
 					width,
 					width * 0.35,
-					{steps = 24, shape = pointed, cards = cards or WISP, streak = streak}
+					{
+						steps = 24,
+						shape = pointed,
+						cards = cards or WISP,
+						streak = streak,
+						is_loose = true,
+					}
 				)
 			end
 
@@ -1488,6 +1532,7 @@ hair.AddGenerator(
 						v1 = 0.85,
 						streak = bun:Range(0, 0.4),
 						spread = 2.2,
+						is_loose = true,
 					}
 				)
 			end
@@ -1509,7 +1554,7 @@ hair.AddGenerator(
 					end,
 					loose:Range(0.01, 0.022),
 					0.002,
-					{steps = 12, cards = FLYAWAY, streak = loose:Range(0.1, 0.5)}
+					{steps = 12, cards = FLYAWAY, streak = loose:Range(0.1, 0.5), is_loose = true}
 				)
 			end
 
@@ -1561,3 +1606,8 @@ hair.AddGenerator(
 	}
 )
 hair.AddPreset("mossman", "hair_bun", "hair_bun", {})
+hair.Strips.hair_bun = function(config)
+	local record = {}
+	hair.generators.hair_bun.build(config, record)
+	return record
+end

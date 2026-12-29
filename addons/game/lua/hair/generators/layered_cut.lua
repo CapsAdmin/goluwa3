@@ -2,6 +2,7 @@ local Color = import("goluwa/structs/color.lua")
 local Random = import("goluwa/math/random.lua")
 local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local hair = import("lua/hair/hair.lua")
+local strips = import("lua/hair/strips.lua")
 local skull = import("lua/hair/skull.lua")
 local sin, cos, rad, deg, atan2, floor, sqrt, abs = math.sin, math.cos, math.rad, math.deg, math.atan2, math.floor, math.sqrt, math.abs
 local min, max = math.min, math.max
@@ -704,7 +705,7 @@ hair.AddGenerator(
 			detail = 1,
 			material = "salt_and_pepper",
 		},
-		build = function(config)
+		build = function(config, record)
 			local rng = Random.New(config.seed)
 			local mesh = MeshBuilder.New()
 			local strands = rng:Fork("strands")
@@ -766,6 +767,7 @@ hair.AddGenerator(
 					local roll = strands:Range(-0.25, 0.25) * card.loose
 					local shade = card.tone * tone * strands:Range(0.92, 1)
 					local previous
+					local strip = record and {cell = cell}
 
 					for i = 0, steps do
 						local t = i / steps
@@ -804,8 +806,14 @@ hair.AddGenerator(
 							end
 						end
 
+						if strip then
+							strip[i + 1] = strips.GetRow(mesh, current[0], current[ACROSS / 2], current[ACROSS], t)
+						end
+
 						previous = current
 					end
+
+					if strip then record[#record + 1] = strip end
 				end
 			end
 
@@ -854,6 +862,8 @@ hair.AddGenerator(
 						)
 					end
 				end
+
+				if record then strips.AddSheet(record, mesh, rows, AROUND, UP, 0) end
 
 				for i = 0, AROUND - 1 do
 					for j = 0, UP - 1 do
@@ -1062,3 +1072,8 @@ hair.AddGenerator(
 	}
 )
 hair.AddPreset("kleiner", "layered_cut", "layered_cut", {})
+hair.Strips.layered_cut = function(config)
+	local record = {}
+	hair.generators.layered_cut.build(config, record)
+	return record
+end
