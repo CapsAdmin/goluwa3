@@ -153,6 +153,49 @@ function head_forms.Sculpt(positions, normals, places, build)
 	end
 end
 
+-- the lips of makehuman are flat where they lie on each other: the upper one goes on down towards the teeth and ends in a corner there, and
+-- the lower one is a shelf up behind it. They are round here, which is how far up each place of them goes, by how far down it is on the
+-- texture, in millimeters
+local LIPS_ROUND = {
+	{530.5, 0},
+	{533.5, 0.5},
+	{537.5, 1.6},
+	{541.5, 2.7},
+	{544.8, 3.4},
+	{547, 3.4},
+	{551, 0},
+	{553, -2.2},
+	{555, -1.8},
+	{559.3, -0.6},
+	{561.8, -0.2},
+	{564.8, 0},
+}
+-- it fades out towards the corners of the mouth
+local LIPS_ROUND_TO = {6, 24}
+
+local function smoothstep(from, to, x)
+	local t = math.max(math.min((x - from) / (to - from), 1), 0)
+	return t * t * (3 - 2 * t)
+end
+
+function head_forms.RoundLips(positions, places)
+	for vertex, place in pairs(places) do
+		local off, down = place[1], place[2]
+
+		if off < LIPS_ROUND_TO[2] then
+			for i = 2, #LIPS_ROUND do
+				local a, b = LIPS_ROUND[i - 1], LIPS_ROUND[i]
+
+				if down >= a[1] and down < b[1] then
+					local up = a[2] + (b[2] - a[2]) * (down - a[1]) / (b[1] - a[1])
+					up = up * (1 - smoothstep(LIPS_ROUND_TO[1], LIPS_ROUND_TO[2], off))
+					positions[vertex] = positions[vertex] + Vec3(0, up * 0.001, 0)
+				end
+			end
+		end
+	end
+end
+
 -- the edges of the lips next to the corner of the mouth as places like those of FORMS, from the middle outwards
 local LIP_EDGES = {
 	upper = {{30.4, 546.4}, {33, 548.3}, {34, 549.9}, {35.1, 548.9}},
@@ -370,11 +413,6 @@ local FOLD_LEVELS = {{15, 9}, {8.5, 5}}
 -- the texture of the head (HEAD_SIZE of makehuman.lua) and its middle
 local SIZE, MIDDLE = 1372, 685.5
 
-local function smoothstep(from, to, x)
-	local t = math.min(math.max((x - from) / (to - from), 0), 1)
-	return t * t * (3 - 2 * t)
-end
-
 -- how far down a line is at x
 local function get_line(points, x)
 	for i = 2, #points do
@@ -558,9 +596,31 @@ local function mix_again(...)
 	return vertex
 end
 
--- divides the faces of a plan that are next to the fold of the lids
+-- how often what the lips lie on each other with is smoothed, and from where to where that is, as in LIPS_ROUND: from nothing to all of it
+-- and back
+local LIP_ROUNDS = 5
+local LIP_RIMS = {{522, 530, 541, 545}, {555, 558.5, 568, 576}}
+
+-- how much of the smoothing there is at a vertex, nothing if it is not on the lips
+local function get_lip_share(vertex)
+	local down, off = vertex.u * SIZE, math.abs(vertex.v * SIZE - MIDDLE)
+
+	if off > 34 then return end
+
+	for _, rim in ipairs(LIP_RIMS) do
+		if down > rim[1] and down < rim[4] then
+			return smoothstep(rim[1], rim[2], down) * (
+					1 - smoothstep(rim[3], rim[4], down)
+				) * (
+					1 - smoothstep(26, 34, off)
+				)
+		end
+	end
+end
+
+-- divides the faces of a plan that are next to the fold of the lids or on the lips
 local function divide_fold(plan)
-	plan.steps, plan.folded, plan.rim = {}, {}, {}
+	plan.steps, plan.folded, plan.rim, plan.lips = {}, {}, {}, {}
 
 	for level, reach in ipairs(FOLD_LEVELS) do
 		local step, faces, chosen, middles = {edges = {}, centers = {}}, {}, {}, {}
@@ -576,7 +636,10 @@ local function divide_fold(plan)
 						above < reach[1] and
 						above > -reach[2] or
 						level == 1 and
-						get_rim_place(vertex)
+						(
+							get_rim_place(vertex) or
+							get_lip_share(vertex)
+						)
 					)
 				then
 					chosen[i] = true
@@ -651,7 +714,13 @@ local function divide_fold(plan)
 		for _, vertex in ipairs(face) do
 			local x, above = get_fold_place(vertex)
 
-			if x and above < 20 and above > -9 or get_rim_place(vertex) then
+			if
+				x and
+				above < 20 and
+				above > -9 or
+				get_rim_place(vertex) or
+				get_lip_share(vertex)
+			then
 				table.insert(plan.folded, face)
 
 				break
@@ -667,10 +736,19 @@ local function divide_fold(plan)
 
 			if entry == nil then
 				local x, across = get_rim_place(vertex)
-				entry = across and {vertex = vertex, near = {}, x = x, across = across} or false
-				is_known[vertex] = entry
+				local share = not across and get_lip_share(vertex)
 
-				if entry then table.insert(plan.rim, entry) end
+				if across then
+					entry = {vertex = vertex, near = {}, x = x, across = across}
+					table.insert(plan.rim, entry)
+				elseif share then
+					entry = {vertex = vertex, near = {}, share = share}
+					table.insert(plan.lips, entry)
+				else
+					entry = false
+				end
+
+				is_known[vertex] = entry
 			end
 
 			if entry then
@@ -699,17 +777,14 @@ local function get_sums(faces, made)
 	return sums
 end
 
--- how far each vertex of the edges of the lids goes to make them round: {[vertex] = way}
-local function get_rim_ways(plan, made, build)
-	-- thin lids are less round
-	local round = RIM_FULL * (1 + face_shapes.Get(build, "eyes_lid_thickness") * 0.7)
-	local sharp = math.max(face_shapes.Get(build, "eyes_corner_sharp"), 0)
-	local places, ways = {}, {}
+-- where the vertices of entries are after they became the middle of themselves and those next to them so many times: {[vertex] = place}
+local function get_smooth(entries, made, rounds)
+	local places = {}
 
-	for _ = 1, RIM_ROUNDS do
+	for _ = 1, rounds do
 		local new = {}
 
-		for i, entry in ipairs(plan.rim) do
+		for i, entry in ipairs(entries) do
 			local sum = Vec3()
 
 			for _, vertex in ipairs(entry.near) do
@@ -719,10 +794,20 @@ local function get_rim_ways(plan, made, build)
 			new[i] = (places[entry.vertex] or made[entry.vertex][1]) * 0.5 + sum * (0.5 / #entry.near)
 		end
 
-		for i, entry in ipairs(plan.rim) do
+		for i, entry in ipairs(entries) do
 			places[entry.vertex] = new[i]
 		end
 	end
+
+	return places
+end
+
+-- how far each vertex of the edges of the lids and of the lips goes to make them round: {[vertex] = way}
+local function get_rim_ways(plan, made, build)
+	-- thin lids are less round
+	local round = RIM_FULL * (1 + face_shapes.Get(build, "eyes_lid_thickness") * 0.7)
+	local sharp = math.max(face_shapes.Get(build, "eyes_corner_sharp"), 0)
+	local places, ways = get_smooth(plan.rim, made, RIM_ROUNDS), {}
 
 	for _, entry in ipairs(plan.rim) do
 		local place, vertex = made[entry.vertex], entry.vertex
@@ -734,6 +819,12 @@ local function get_rim_ways(plan, made, build)
 			)
 		local full = math.sin(entry.across * math.pi) * round * 0.001
 		ways[vertex] = ((places[vertex] - place[1]) + place[2] * full) * there
+	end
+
+	places = get_smooth(plan.lips, made, LIP_ROUNDS)
+
+	for _, entry in ipairs(plan.lips) do
+		ways[entry.vertex] = (places[entry.vertex] - made[entry.vertex][1]) * entry.share
 	end
 
 	return ways

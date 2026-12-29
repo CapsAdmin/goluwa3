@@ -360,7 +360,8 @@ function skin_detail.GetGLSL()
 			float apart = f.lips_apart * (1.0 - t * t);
 			float edge = 0.95 / (1.0 + apart * apart * 0.5);
 
-			if (off.x < 0.0 && off.y <= 0.0) return lerp(edge, 0.97, 1.0 - exp(off.x / (1.0 + apart)));
+			// the inside of the lips is seen when they are apart, and light gets there
+			if (off.x < 0.0 && off.y <= 0.0) return lerp(edge, 0.97, 1.0 - exp(off.x / (1.0 + apart * 3.0)));
 
 			float away = length(max(off, float2(0.0)));
 			return edge * (0.8 * exp(-away / 0.5) + 0.2 * exp(-away / 2.0));

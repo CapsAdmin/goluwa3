@@ -1399,6 +1399,7 @@ function makehuman.GetShape(source, build, is_still)
 
 	if source.face then
 		head_forms.Sculpt(positions, normals, makehuman.GetFacePlaces(source), build)
+		head_forms.RoundLips(positions, makehuman.GetFacePlaces(source))
 		head_forms.CloseLips(positions, makehuman.GetFacePlaces(source))
 		normals = get_normals(source, positions)
 	end

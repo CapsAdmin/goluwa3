@@ -212,7 +212,7 @@ local ARCH_POWER = 2.05
 local UPPER_ARCH = {half = 22.8, depth = 40}
 local LOWER_ARCH = {half = 20.6, depth = 37.4}
 -- how much larger the mouths of makehuman are than that, whose bands are this far apart at the back, in meters
-local SIZE, BAND = 1.06, 0.0714
+local SIZE, BAND = 0.99, 0.0714
 -- how far in front of the bands the line is on which they touch, in meters
 local FORWARD = 0.0036
 -- the upper teeth are in front of the lower ones and go over their edges, less so at the back

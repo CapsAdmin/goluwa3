@@ -38,6 +38,8 @@ local GAZE = {0, 1, 10, 11}
 local LEAST_MOVE = 2e-5
 -- how often the stretch of the skin is made even with what is around it
 local STRETCH_EVEN = 2
+-- the same for how far the shapes of the mouth move the middle of the lips
+local LIPS_EVEN = 4
 -- lips that are pressed together have the blood pushed out of them and of what is around them, as if they were stretched by this much
 local PRESSED = 0.5
 local ZERO = Vec3()
@@ -63,7 +65,9 @@ local HALF = 0.007
 local REST_CLOSED = 0.15
 -- how far down the teeth and the tongue go from where they are in makehuman, in meters. Those would hide the upper teeth behind the lip, however
 -- far it is up. The edge of the upper ones is about where the lip ends
-local TEETH_DOWN = 0.004
+local TEETH_DOWN = 0.0022
+-- the tongue of makehuman goes from cheek to cheek. How much of its width is left, and how far up it lies, in meters
+local TONGUE_WIDE, TONGUE_UP = 0.72, 0.001
 -- how far up or down the eyes look when their lids have followed them all the way, in radians
 local LID_FOLLOW = 0.5
 -- the shape makehuman has for looking up hardly takes the upper lid along, the one for eyes that are wide open does the rest. Both are all
@@ -1015,6 +1019,29 @@ local function slide_lid(eye, positions, ways, before)
 	end
 end
 
+local tongues = setmetatable({}, {__mode = "k"})
+
+-- which vertices of the mouth are those of the tongue
+local function get_tongue(source)
+	if not tongues[source] then
+		local found, corner = {}, 0
+
+		for _, part in ipairs(source.header.parts) do
+			if part.name == "tongue" then
+				for k = corner, corner + part.faces * 4 - 1 do
+					found[source.faces[k]] = true
+				end
+			end
+
+			corner = corner + part.faces * 4
+		end
+
+		tongues[source] = found
+	end
+
+	return tongues[source]
+end
+
 -- adds the face to a shape (makehuman.GetShape): the mouth to its positions, normals and skins, eyes, and flexes, the expressions
 -- as a list of {desc, ways, turns, targets}, where turns are what is added to the normals. placement has amounts, low and scale of the body
 -- places (makehuman.GetFacePlaces) and the function head, which moves its head, faces are those of the body, and head_bone is the index of that.
@@ -1024,13 +1051,20 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 	local build = placement.build
 	local values, count = get_mouth(source, build, placement.amounts, placement.weights), header.vertices
 	local positions, normals, scale = shape.positions, shape.normals, placement.scale
+	local is_tongue = get_tongue(source)
 
 	for i = 0, count - 1 do
 		positions[first + i] = placement.head(
 			Vec3(
 				values[count * 2 + i] * scale,
-				(values[count + i] - placement.low) * scale - TEETH_DOWN,
-				-values[i] * scale
+				(
+						values[count + i] - placement.low
+					) * scale - TEETH_DOWN + (
+						is_tongue[i] and
+						TONGUE_UP or
+						0
+					),
+				-values[i] * scale * (is_tongue[i] and TONGUE_WIDE or 1)
 			)
 		)
 		shape.skins[first + i] = {{head_bone, 1}}
@@ -1216,6 +1250,41 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 
 		neighbors[i], lengths[i] = found, length
 		return found
+	end
+
+	-- the shapes of makehuman move the middle of the lips further than what is next to it, which makes a corner there
+	local function get_even(ways)
+		for _ = 1, LIPS_EVEN do
+			local new = {}
+
+			for i, way in pairs(ways) do
+				local place = i < header.body_vertices and placement.places[i]
+				local share = place and
+					smoothstep(505, 520, place[2]) * (
+						1 - smoothstep(575, 595, place[2])
+					) * (
+						1 - smoothstep(12, 26, place[1])
+					)
+					or
+					0
+
+				if share > 0 then
+					local around, sum = get_neighbors(i), way
+
+					for _, k in ipairs(around) do
+						sum = sum + (ways[k] or ZERO)
+					end
+
+					way = way + (sum / (#around + 1) - way) * share
+				end
+
+				new[i] = way
+			end
+
+			ways = new
+		end
+
+		return ways
 	end
 
 	local function get_stretch(ways, pressed)
@@ -1451,6 +1520,10 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 			end
 
 			ways = biased
+		end
+
+		if info.name:find("^mouth") or info.name == "jawOpen" or info.name == "restOpen" then
+			ways = get_even(ways)
 		end
 
 		add_flex(

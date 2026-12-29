@@ -13,8 +13,8 @@ local LIST = [[
 +>age 0
 +>african 0
 +>asian 0
-+skin_tone 0
-+skin_warmth 0.25
++skin_tone 0 =0.3
++skin_warmth 0.25 =0.15
 +skin_redness 0.35
 +skin_lips 0.35
 +>skin_blush 0
