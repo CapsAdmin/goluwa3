@@ -14,29 +14,28 @@ outfit_source.Models = {
 	"models/characters/alyx/alyx.vmdl_c",
 }
 outfit_source.Model = outfit_source.Models[3]
--- made of parts that can be changed, see the component dressed_body: the outfit and the model its head is from
+-- made of parts that can be changed, see the component dressed_body: the outfit and the head it is worn with, which can be that of
+-- the body itself
 outfit_source.Dressed = {
+	{Name = "outfits/builtin/breen_dressed", Outfit = "tweed_suit", Head = "breen"},
 	{
-		Name = "outfits/dressed/breen",
-		Outfit = "tweed_suit",
-		Model = "models/player/breen.mdl",
-	},
-	{
-		Name = "outfits/dressed/kleiner",
+		Name = "outfits/builtin/kleiner_dressed",
 		Outfit = "scientist",
-		Model = "models/player/kleiner.mdl",
+		Head = "kleiner",
 	},
 	{
-		Name = "outfits/dressed/mossman",
+		Name = "outfits/builtin/mossman_dressed",
 		Outfit = "sweater_jeans",
-		Model = "models/player/mossman.mdl",
+		Head = "mossman",
 	},
+	-- the body of makehuman with its own head
+	{Name = "outfits/builtin/human", Outfit = "t_shirt", Head = heads.Own},
 }
 
--- the name of the outfit of a model: outfits/source/kleiner, outfits/alyx/eli
+-- the name of the outfit of a model: outfits/builtin/kleiner, outfits/alyx/eli
 function outfit_source.GetName(model)
 	local name = model:match("([^/]+)%.[^.]+$"):gsub("[^%w_%-%. ]", "_")
-	return (model:find("%.vmdl_c$") and "outfits/alyx/" or "outfits/source/") .. name
+	return (model:find("%.vmdl_c$") and "outfits/alyx/" or "outfits/builtin/") .. name
 end
 
 function outfit_source.IsAvailable()
@@ -79,7 +78,9 @@ end
 
 -- the model input is left out, as the model comes with the head
 local function get_dressed_definition(info)
-	local definition = outfit_source.GetDefinition(info.Model)
+	local head = heads.List[info.Head]
+	-- without one the component makes the whole model
+	local definition = outfit_source.GetDefinition(head and head.model or "")
 	definition.inputs = {}
 	definition.entities[2].components.dressed_body = {Outfit = info.Outfit}
 	-- its body has a chest where the eye point of the capsule is
@@ -89,7 +90,7 @@ local function get_dressed_definition(info)
 		properties = {Name = "first person view"},
 		components = {transform = {Attachment = "eyes"}, first_person_view = {}},
 	}
-	definition.entities[4] = heads.GetGlasses(info.Name:match("[^/]+$"), "model")
+	definition.entities[4] = heads.GetGlasses(info.Head, "model")
 	return definition
 end
 
@@ -119,10 +120,24 @@ function outfit_source.Register()
 
 	for _, info in ipairs(outfit_source.Dressed) do
 		if not prefab.definitions[info.Name] then
-			register(info.Name, info.Model, get_dressed_definition(info))
+			register(info.Name, "", get_dressed_definition(info))
 		end
 	end
 end
 
 outfit_source.Register()
+
+-- those of the player models and the dressed ones used to be in folders of their own
+for _, model in ipairs(outfit_source.Models) do
+	local name = outfit_source.GetName(model)
+
+	if name:find("^outfits/builtin/") then
+		prefab.Rename((name:gsub("^outfits/builtin/", "outfits/source/")), name)
+	end
+end
+
+for _, name in ipairs({"breen", "kleiner", "mossman"}) do
+	prefab.Rename("outfits/dressed/" .. name, "outfits/builtin/" .. name .. "_dressed")
+end
+
 return outfit_source

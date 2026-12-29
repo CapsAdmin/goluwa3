@@ -1107,7 +1107,7 @@ register(
 		derived(
 			"Outfit",
 			"string",
-			"'outfits/dressed/' .. input.Character",
+			"'outfits/builtin/' .. input.Character .. '_dressed'",
 			{property("body", "prefab", "Path")}
 		),
 		derived(

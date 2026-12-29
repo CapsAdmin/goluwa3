@@ -228,8 +228,10 @@ function outfit.GetEditable(name, fresh)
 
 	if not fresh and outfit.Exists(outfit.DraftName) then
 		local ok, draft = pcall(prefab.Get, outfit.DraftName)
+		local base = ok and draft.info.Base
 
-		if ok and draft.info.Base == name then return outfit.DraftName end
+		-- it can know it by the name it used to have
+		if ok and (prefab.renamed[base] or base) == name then return outfit.DraftName end
 	end
 
 	return outfit.Copy(name, outfit.DraftName)

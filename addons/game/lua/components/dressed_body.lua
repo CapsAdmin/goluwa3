@@ -1,4 +1,7 @@
 local Vec3 = import("goluwa/structs/vec3.lua")
+local Quat = import("goluwa/structs/quat.lua")
+local Matrix44 = import("goluwa/structs/matrix44.lua")
+local Skeleton = import("goluwa/render3d/animation/skeleton.lua")
 local objects = import("goluwa/objects/objects.lua")
 local data_files = import("goluwa/data_files.lua")
 local Entity = import("goluwa/entities/entity.lua")
@@ -613,9 +616,38 @@ function META:IsReady()
 	return not (self.due or self.waiting)
 end
 
+-- the point between the eyes, which the models of others have as an attachment and a body with its own head does not. The view of
+-- an outfit is on it, whichever head is worn
+local function add_eye_point(skeleton)
+	local eyes = skeleton.Eyes
+
+	if skeleton.Attachments or not eyes then return end
+
+	local x, y, z = 0, 0, 0
+	local index
+
+	for _, eye in ipairs(eyes) do
+		index = skeleton:GetBoneIndex(eye.name)
+		local bind = skeleton.BindLocal + index * Skeleton.PoseSize
+		x, y, z = x + bind[0] / #eyes, y + bind[1] / #eyes, z + bind[2] / #eyes
+	end
+
+	-- both are on the same bone, and turned like the model
+	local bind = skeleton.BindLocal + index * Skeleton.PoseSize
+	local matrix = Matrix44():Identity()
+	matrix:SetRotation(Quat(bind[3], bind[4], bind[5], bind[6]))
+	matrix:SetTranslation(x, y, z)
+	skeleton.Attachments = {
+		eyes = {bone = skeleton.BoneNames[skeleton.parents[index] + 1], matrix = matrix},
+	}
+end
+
 -- before the skeleton takes the meshes of the model
 function META:OnAnimatorBind(skeleton)
 	local head = self.head
+
+	if skeleton then add_eye_point(skeleton) end
+
 	local face_skin = self.Owner.face_skin
 	self:ApplyLooks(self.Owner.visual)
 
