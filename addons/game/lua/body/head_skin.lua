@@ -874,7 +874,12 @@ function head_skin.UpdateHead(material, data)
 	material:SetNormalTexture(data.wrinkles > 0 and made.normal or nil)
 	material:SetNormalMapMultiplier(data.wrinkles > 0 and data.wrinkles or 1)
 	-- the skin of the old folds deeper, see components/face_skin.lua
-	material.skin_wrinkles = 1 + data.wrinkles * 0.6
+	-- those of an expression are faint on young skin, and even more so where it is even
+	material.skin_wrinkles = (
+			0.55 + math.min(data.wrinkles, 1) * 1.05
+		) * (
+			1 - 0.55 * math.clamp(data.smooth, 0, 1)
+		)
 	-- fine hairs, paler than those of the head and hardly there on even skin
 	local dark = 1 - math.clamp(data.tone, 0, 1) * 0.75
 	material.skin_fuzz = {
