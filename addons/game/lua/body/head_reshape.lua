@@ -60,6 +60,8 @@ local FOLD_ROWS, FOLD_ROOM, FOLD_ROUNDS, FOLD_ALL = 6, 0.04, 40, 0.3
 -- the middle, by where it is on the head without any shape, from between the eyes in meters: forward, up and how far off the middle. place is
 -- that on the texture of the head, as those of head_forms.lua
 local MOVES
+-- how far off the middle the corners of the mouth are, there
+local LIPS_SIDE = 36
 local EYES_APART = 0.064
 -- how much narrower the lowest of what is in the mouth gets with chin_jaw_taper, in shares
 local MOUTH_NARROW = 0.38
@@ -133,6 +135,100 @@ MOVES = {
 			return 0,
 			0,
 			-0.013 * smoothstep(-0.045, -0.09, y) * smoothstep(-0.15, -0.12, y) * smoothstep(-0.095, -0.06, x) * smoothstep(0.006, 0.042, z)
+		end,
+	},
+	{
+		-- the line where the lips meet goes up in the middle or down, between edges and corners that stay where they are
+		key = "mouth_line",
+		at = function(x, y, z, place)
+			if not place or place[1] > LIPS_SIDE then return end
+
+			return 0,
+			0.0035 * smoothstep(515, 531, place[2]) * (
+					1 - smoothstep(567, 583, place[2])
+				) * (
+					1 - smoothstep(12, LIPS_SIDE, place[1])
+				)
+		end,
+	},
+	{
+		-- the upper lip stands out at its edge and goes back to where it meets the lower one. The other way would open the mouth
+		key = "mouth_upper_slant",
+		at = function(x, y, z, place)
+			if not place or place[1] > LIPS_SIDE + 12 or place[2] > 551 then return end
+
+			return (
+					0.003 * bump(place[2] - 517, 13, 9) - 0.003 * smoothstep(524, 535, place[2])
+				) * (
+					1 - smoothstep(20, LIPS_SIDE + 12, place[1])
+				)
+		end,
+	},
+	{
+		-- the edge of the upper lip turns up and to the front, or down, around what is behind it. Where it meets the lower one stays
+		key = "mouth_upper_turn",
+		at = function(x, y, z, place)
+			if not place or place[1] > LIPS_SIDE then return end
+
+			local share = 0.3 * smoothstep(503, 519, place[2]) * (
+					1 - smoothstep(525, 537, place[2])
+				) * (
+					1 - smoothstep(12, LIPS_SIDE, place[1])
+				)
+			return share * (-0.054 - y), share * (x - 0.029)
+		end,
+	},
+	{
+		-- the tip of the nose turns up or down, around the middle of the nose between the nostrils and without them
+		key = "nose_tip_turn",
+		at = function(x, y, z, place)
+			if not place or place[2] > 500 or place[1] > 34 then return end
+
+			local share = 0.28 * smoothstep(0.037, 0.051, x) * smoothstep(-0.008, -0.024, y)
+			return share * (-0.027 - y), share * (x - 0.036)
+		end,
+	},
+	{
+		-- between the chin and the side of the jaw
+		key = "chin_sides",
+		at = function(x, y, z, place)
+			if not place then return end
+
+			return 0.006 * bump(y + 0.088, 0.016, 0.015) * bump(z - 0.034, 0.01, 0.014)
+		end,
+	},
+	{
+		-- how flat the chin is below, where it hangs down behind its front
+		key = "chin_flat",
+		at = function(x, y, z)
+			return 0,
+			0.004 * bump(x + 0.0055, 0.0065, 0.009) * bump(z, 1, 0.022) * smoothstep(-0.08, -0.098, y) * smoothstep(-0.125, -0.112, y)
+		end,
+	},
+	{
+		-- how sharply the jaw is set off from the neck: the skin below it goes up on both sides of the middle, right before the neck
+		key = "chin_jaw_edge",
+		at = function(x, y, z)
+			return 0,
+			0.01 * bump(x + 0.044, 0.014, 0.014) * bump(z - 0.021, 0.013, 0.015) * bump(y + 0.108, 0.022, 0.016)
+		end,
+	},
+	{
+		-- how wide the neck is at its top, behind the jaw and below the ears
+		key = "head_neck_top",
+		at = function(x, y, z)
+			return 0,
+			0,
+			0.008 * smoothstep(-0.05, -0.095, x) * bump(y + 0.066, 0.042, 0.026) * bump(x + 0.105, 0.035, 0.04) * smoothstep(0.02, 0.045, z)
+		end,
+	},
+	{
+		-- how broad the front of the neck is, from a round one to a flat one
+		key = "head_neck_front",
+		at = function(x, y, z)
+			return 0,
+			0,
+			0.016 * smoothstep(-0.104, -0.122, y) * smoothstep(-0.195, -0.15, y) * bump(x + 0.068, 0.024, 0.015) * smoothstep(0.004, 0.024, z)
 		end,
 	},
 	{

@@ -34,6 +34,8 @@ hair_dark 0
 +head_height 0.25
 *head_top_width 0
 *head_nape 0
+*head_neck_top 0
+*head_neck_front 0
 head_depth 0.35
 head_back 0.35
 head_angle
@@ -125,6 +127,7 @@ nose_middle_width
 nose_lower_width
 nose_tip_width 0.28
 +nose_tip_height 0.3
+*+nose_tip_turn 0
 nose_base 0.22
 +nose_curve 0.28
 nose_hump 0.25
@@ -141,6 +144,9 @@ mouth_depth 0.3
 +mouth_height 0.35
 mouth_forward 0.3
 mouth_corners 0.3
+*+mouth_line 0
+*>mouth_upper_slant 0
+*+mouth_upper_turn 0
 +mouth_upper_height
 mouth_upper_width 0.3
 mouth_upper_volume
@@ -158,10 +164,13 @@ mouth_dimples 0.35
 mouth_laugh_lines 0.3
 +chin_height
 +chin_width
+*chin_sides 0
+*chin_flat 0
 +chin_forward
 chin_cleft 0.35
 +chin_jaw_width
 *chin_jaw_taper 0
+*chin_jaw_edge 0
 *+chin_jaw_muscle 0.45
 chin_jaw_drop 0.3
 chin_underbite 0.25

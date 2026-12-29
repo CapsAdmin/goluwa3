@@ -24,10 +24,10 @@ function skin_layers.GetMixGLSL()
 		float3 mix_skin(float3 base, float4 marks, float4 places, float4 hairs, float down, float across, SkinLooks looks) {
 			float dark = looks.wear.y;
 			float3 color = max(base * 2.0, float3(1e-4));
-			// what is only a little off the color of the body goes, but not the nostrils, where the lashes come out and the lips
-			float3 off = abs(color - 1.0);
+			// what is off the color of the body goes, but not the lips and what is dark in red as well: the nostrils and where the lashes come out.
+			// Red skin is not, which would be spotted if only some of it went
 			float even = saturate(looks.finish.y) * (1.0 - smoothstep(0.02, 0.3, marks.b));
-			color = lerp(color, float3(1.0), even * 0.9 * (1.0 - smoothstep(0.25, 0.6, max(off.r, max(off.g, off.b)))));
+			color = lerp(color, float3(1.0), even * 0.9 * (1.0 - smoothstep(0.25, 0.6, 1.0 - color.r)));
 			// blood shows less through dark skin
 			float light = max(dot(color, float3(0.3, 0.6, 0.1)), 1e-3);
 			float3 hue = color / light;
