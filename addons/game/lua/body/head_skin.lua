@@ -191,31 +191,31 @@ add_outline(
 )
 
 do
-	-- the edge of the lips and where they meet, off the middle and down as above. The upper one has two peaks with a dip between them and is
-	-- nearly straight from there to the corner
+	-- the edge of the lips and where they meet, off the middle and down as above. The upper one has two peaks with a dip between them and
+	-- both stay full until shortly before the corner, or they end in a thin line
 	local UPPER = {
 		{0, 521.6},
 		{4, 520.4},
 		{8, 518.6},
-		{12, 519.4},
-		{16, 522.4},
-		{20, 526.2},
-		{25, 531},
-		{30, 536.2},
-		{35, 542},
-		{39, 547},
+		{12, 518.6},
+		{16, 519.6},
+		{20, 522},
+		{25, 525.6},
+		{30, 530.4},
+		{35, 537},
+		{39, 543.6},
 		{42.5, 550.5},
 	}
 	local LOWER = {
 		{0, 583},
 		{6, 583},
 		{12, 581.6},
-		{18, 578},
-		{24, 572.4},
-		{30, 565.6},
-		{35, 559.6},
-		{39, 555},
-		{42.5, 551},
+		{18, 579.6},
+		{24, 576},
+		{30, 571.4},
+		{35, 565.6},
+		{39, 559.4},
+		{42.5, 551.6},
 	}
 
 	-- a round line through points, which goes on the same way on the other side of the face
@@ -486,6 +486,20 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 		return height;
 	}
 
+	// around the eyes the photos have shadows and redness of their own, which are taken out of the skin and are a part of what skin_sockets
+	// makes. x is how much of a place that is about, y how light the photo is there without what is small, 1 is the color of the body
+	float2 get_eye_shadow(float2 at, float2 place) {
+		float share = 1.0 - smoothstep(0.75, 1.25, length((place - float2(68.0, 402.0)) / float2(58.0, 38.0)));
+		if (share <= 0.0) return float2(0.0, 1.0);
+		float light = 0.0;
+
+		for (int y = -3; y <= 3; y++) {
+			for (int x = -3; x <= 3; x++) light += dot(to_linear(fetch(0, clamp(int2(at) + int2(x, y) * 3, int2(0), int2(WIDTH - 1, 1371))).rgb), float3(0.3, 0.6, 0.1)) * 2.0 / 49.0;
+		}
+
+		return float2(share, max(light, 0.05));
+	}
+
 	float4 edit(int2 position, int2 size, float4 texel) {
 		float2 at = (float2(position) + 0.5) / SCALE;
 
@@ -539,6 +553,8 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 
 		wide /= max(dot(wide, float3(0.3, 0.6, 0.1)), 1e-3);
 		color *= pow(max(wide, float3(1e-3)), float3(-0.8 * (1.0 - smoothstep(0.99, 1.06, wide.r))));
+		float2 shadow = get_eye_shadow(at, place);
+		color = lerp(color, PLAIN * clamp(light / shadow.y, 0.8, 1.2), shadow.x * 0.9);
 		// the lips of the photos are ragged and grey with something pale around them, so there is plain skin instead
 		float2 mouth = float2(place.x / 54.0, (place.y - 551.0) / 37.0);
 		color = lerp(color, PLAIN * (1.0 + 0.02 * get_waves(at / 6.0, 37u)), 1.0 - smoothstep(0.9, 1.3, length(mouth)));
@@ -609,8 +625,11 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 		float socket = get_spot(place, float2(41.0, 404.0), float2(11.0, 15.0));
 		socket += get_spot(place, float2(62.0, 425.0), float2(26.0, 10.0)) * 0.75;
 		socket += get_spot(place, float2(72.0, 388.0), float2(28.0, 9.0)) * 0.4;
+		// as dark as it is on the photos where skin_sockets is 0
+		float2 shadow = get_eye_shadow(at, place);
+		socket += clamp(-log(shadow.y / PLAIN.x) * 6.0, 0.0, 1.6) * shadow.x * smoothstep(-2.0, 2.0, -get_lid_depth(place));
 		float height = lerp(get_height(whole), get_height(int2(at + 0.5)), 0.5);
-		return float4(saturate(get_brow(place) * 0.5 * lerp(0.7, 1.3, noise)), socket / 2.0, flush / 1.5, height + 0.5);
+		return float4(saturate(get_brow(place) * 0.5 * lerp(0.7, 1.3, noise)), saturate(socket / 3.5), flush / 1.5, height + 0.5);
 		#else
 		float moustache = get_moustache_depth(place);
 		float whole_depth = get_whole_depth(place);
@@ -659,6 +678,7 @@ local EDIT_PLAIN = "\t#define WIDTH " .. WIDTH * SCALE .. "\n\t#define SMALLER "
 		looks.grown = float4(0.0, 0.0, 0.0, 0.6);
 		looks.hair = float3(0.2, 0.15, 0.1);
 		looks.lid = 1.0;
+		looks.finish = float2(0.0);
 		float2 place = (float2(position) + 0.5) * 4.0;
 		return float4(from_linear(mix_skin(base.rgb * share, marks * share, places * share, hairs * share, place.x, abs(place.y - 685.5), looks)), 1.0);
 	}
@@ -848,15 +868,20 @@ function head_skin.UpdateHead(material, data)
 	material:SetSkinWear(Color(data.wrinkles, data.dark, data.sockets, data.stubble))
 	material:SetSkinGrown(Color(data.moustache, data.below_lip, data.whole, data.scalp))
 	material:SetSkinHair(Color(data.hair[1], data.hair[2], data.hair[3], data.lid))
+	material:SetSkinFinish(Color(data.blush, data.smooth, 0, 0))
 	material:SetSkinBrowMove(Color(unpack(data.brow_move)))
 	material:SetSkinBrowForm(Color(unpack(data.brow_form)))
 	material:SetNormalTexture(data.wrinkles > 0 and made.normal or nil)
 	material:SetNormalMapMultiplier(data.wrinkles > 0 and data.wrinkles or 1)
 	-- the skin of the old folds deeper, see components/face_skin.lua
 	material.skin_wrinkles = 1 + data.wrinkles * 0.6
-	-- fine hairs, paler than those of the head
+	-- fine hairs, paler than those of the head and hardly there on even skin
 	local dark = 1 - math.clamp(data.tone, 0, 1) * 0.75
-	material.skin_fuzz = {Get = fuzz.Get, Color = {0.8 * dark, 0.62 * dark, 0.44 * dark}}
+	material.skin_fuzz = {
+		Get = fuzz.Get,
+		Color = {0.8 * dark, 0.62 * dark, 0.44 * dark},
+		Thickness = 1 - math.clamp(data.smooth, 0, 1) * 0.85,
+	}
 	-- on some more is seen in the inner corners of the eyes
 	material.skin_corner_flesh = data.corner
 end
@@ -918,7 +943,7 @@ head_skin.Scalps = {none = 0.07, balding = 0.07, receding = 0.3}
 function head_skin.GetHeadMaterial(build)
 	local data = head_skin.GetBodyMaterial(build).data
 
-	for _, name in ipairs{"redness", "lips", "freckles", "moles", "sockets", "stubble"} do
+	for _, name in ipairs{"redness", "lips", "freckles", "moles", "sockets", "stubble", "blush", "smooth"} do
 		data[name] = face_shapes.Get(build, "skin_" .. name)
 	end
 

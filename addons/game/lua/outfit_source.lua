@@ -31,6 +31,7 @@ outfit_source.Dressed = {
 	-- the body of makehuman with its own head
 	{Name = "outfits/builtin/human", Outfit = "t_shirt", Head = heads.Own},
 	{Name = "outfits/builtin/cloud", Outfit = "cloud", Head = heads.Own},
+	{Name = "outfits/builtin/aerith", Outfit = "aerith", Head = heads.Own},
 }
 
 -- the name of the outfit of a model: outfits/builtin/kleiner, outfits/alyx/eli

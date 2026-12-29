@@ -153,6 +153,84 @@ function head_forms.Sculpt(positions, normals, places, build)
 	end
 end
 
+-- the edges of the lips next to the corner of the mouth as places like those of FORMS, from the middle outwards
+local LIP_EDGES = {
+	upper = {{30.4, 546.4}, {33, 548.3}, {34, 549.9}, {35.1, 548.9}},
+	lower = {{31.2, 556.8}, {31.5, 553.9}, {33.7, 554.2}, {35.1, 551.7}},
+}
+-- in meters
+local LIPS_OVERLAP = 0.0002
+local lip_edges = setmetatable({}, {__mode = "k"})
+
+-- the vertices of both edges on both sides of the face, and what goes along when they are moved: {{vertex, by}, ...}
+local function get_lip_edges(positions, places)
+	if lip_edges[places] then return lip_edges[places] end
+
+	local out = {}
+
+	for side = -1, 1, 2 do
+		local found = {upper = {}, lower = {}, moved = {}}
+
+		for name, edge in pairs(LIP_EDGES) do
+			for i, place in ipairs(edge) do
+				local best = math.huge
+
+				for vertex, at in pairs(places) do
+					local d = (at[1] - place[1]) ^ 2 + (at[2] - place[2]) ^ 2
+
+					if d < best and positions[vertex].z * side > 0 then
+						best, found[name][i] = d, vertex
+					end
+				end
+			end
+		end
+
+		for vertex, at in pairs(places) do
+			if positions[vertex].z * side > 0 then
+				local across = (at[1] - 33.5) / 3.5
+				local down = (at[2] - 551) / 6
+				local by = math.exp(-across * across - down * down)
+
+				if by > 0.02 then
+					table.insert(found.moved, {vertex, at[2] < 551 and -by or by})
+				end
+			end
+		end
+
+		table.insert(out, found)
+	end
+
+	lip_edges[places] = out
+	return out
+end
+
+-- shapes that come together pull the lips apart next to the corners of the mouth, where the teeth are seen then
+function head_forms.CloseLips(positions, places)
+	for _, edges in ipairs(get_lip_edges(positions, places)) do
+		local gap = 0
+
+		for _, vertex in ipairs(edges.upper) do
+			local p = positions[vertex]
+
+			for i = 1, #edges.lower - 1 do
+				local a, b = positions[edges.lower[i]], positions[edges.lower[i + 1]]
+				local t = (p.z - a.z) / (b.z - a.z)
+
+				if t >= 0 and t <= 1 then
+					gap = math.max(gap, p.y - (a.y + (b.y - a.y) * t) + LIPS_OVERLAP)
+				end
+			end
+		end
+
+		if gap > 0 then
+			for _, entry in ipairs(edges.moved) do
+				local p = positions[entry[1]]
+				positions[entry[1]] = Vec3(p.x, p.y + entry[2] * gap * 0.55, p.z)
+			end
+		end
+	end
+end
+
 -- the fold above the upper lid, where the skin above it hangs over what slides below it when the eye opens. Where it is from the inner
 -- to the outer corner, as places like those of FORMS: it is at the same place of the skin on all faces
 local FOLD = {

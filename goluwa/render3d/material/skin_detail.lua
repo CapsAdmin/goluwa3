@@ -461,7 +461,7 @@ function skin_detail.GetGLSL()
 			float2 head = float2(uv.x, abs(uv.y - 0.5)) * 1372.0;
 			float neck = head.x + max(head.y - 80.0, 0.0) * 0.55;
 			float on_head = 1.0 - smoothstep(590.0, 690.0, neck);
-			float detail = f.pores * on_head;
+			float detail = f.pores * on_head * (1.0 - 0.75 * saturate(skin_detail_model.SkinFinish.g));
 			// the edge of the lower lid is smooth and wet, that of the upper one is seen from below
 			float moist = saturate(skin_painted_lid * 1.6) * smoothstep(403.0, 409.0, uv.x * skin_detail_model.SkinSize);
 			float4 lid_creases = f.fold_across.y > 0.0 ? skin_lid_creases(f, uv, pixel) : float4(0.0);

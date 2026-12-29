@@ -16,6 +16,8 @@ local LIST = [[
 +skin_warmth 0.25
 +skin_redness 0.35
 +skin_lips 0.35
++>skin_blush 0
++>skin_smooth 0
 +>skin_freckles 0.3
 +>skin_moles 0.35
 +skin_wrinkles 0.12
@@ -84,6 +86,7 @@ brows_angle 0.25
 *eyes_lid_height 0
 +~eyes_color 0
 ~eyes_vivid 0
+~eyes_dark 0
 ~eyes_ring_color 0
 ~eyes_pupil_size 0
 ~eyes_lid_redness 0

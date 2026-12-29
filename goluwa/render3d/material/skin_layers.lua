@@ -11,6 +11,7 @@ function skin_layers.GetMixGLSL()
 			float4 grown; // the hair on the upper lip, below the lower lip, on the whole jaw and on the head
 			float3 hair; // its color, the skin is 1
 			float lid; // how red the edge of the lids is, 1 for most
+			float2 finish; // how much blush is on the cheeks and how even the skin is
 		};
 
 		float3 skin_add_hair(float3 color, float3 hair, float amount) {
@@ -23,6 +24,10 @@ function skin_layers.GetMixGLSL()
 		float3 mix_skin(float3 base, float4 marks, float4 places, float4 hairs, float down, float across, SkinLooks looks) {
 			float dark = looks.wear.y;
 			float3 color = max(base * 2.0, float3(1e-4));
+			// what is only a little off the color of the body goes, but not the nostrils, where the lashes come out and the lips
+			float3 off = abs(color - 1.0);
+			float even = saturate(looks.finish.y) * (1.0 - smoothstep(0.02, 0.3, marks.b));
+			color = lerp(color, float3(1.0), even * 0.9 * (1.0 - smoothstep(0.25, 0.6, max(off.r, max(off.g, off.b)))));
 			// blood shows less through dark skin
 			float light = max(dot(color, float3(0.3, 0.6, 0.1)), 1e-3);
 			float3 hue = color / light;
@@ -36,8 +41,11 @@ function skin_layers.GetMixGLSL()
 			// less blood in them with the years, and it is darker
 			red = lerp(red, lerp(float3(0.78, 0.61, 0.67), float3(0.8, 0.7, 0.76), dark), saturate(looks.wear.x));
 			color *= lerp(float3(1.0), pow(red, float3(max(1.0 + looks.tint.y * 0.9, 0.0))), marks.b);
-			color *= pow(float3(0.92, 0.79, 0.825), float3(places.b * 1.5 * max(0.7 + looks.tint.x, 0.0) * lerp(1.0, 0.4, dark)));
-			color *= pow(float3(0.8, 0.72, 0.73), float3(places.g * 2.0 * looks.wear.z));
+			color *= pow(float3(0.92, 0.79, 0.825), float3(places.b * 1.5 * (1.0 - 0.5 * even) * max(0.7 + looks.tint.x, 0.0) * lerp(1.0, 0.4, dark)));
+			// on the cheekbones below the outer half of the eyes, and it fades towards the ears
+			float2 cheek = float2(across - 100.0, down - 463.0) / float2(across < 100.0 ? 34.0 : 52.0, down < 463.0 ? 24.0 : 36.0);
+			color *= pow(float3(0.97, 0.66, 0.7), float3(exp(-dot(cheek, cheek)) * looks.finish.x * lerp(1.0, 0.7, dark)));
+			color *= pow(float3(0.8, 0.72, 0.73), float3(places.g * 3.5 * looks.wear.z));
 			color = skin_add_hair(color, looks.hair, places.r);
 			// in the shade of the lashes above, below it is thin and wet with blood behind it
 			float upper = (1.0 - smoothstep(400.0, 412.0, down)) * smoothstep(47.0, 56.0, across);
@@ -97,6 +105,7 @@ function skin_layers.GetGLSL()
 				looks.grown = skin_detail_model.SkinGrown;
 				looks.hair = skin_detail_model.SkinHair.rgb;
 				looks.lid = skin_detail_model.SkinHair.a;
+				looks.finish = skin_detail_model.SkinFinish.rg;
 				float size = skin_detail_model.SkinSize;
 				float across = uv.y * size - skin_detail_model.SkinMiddle;
 				float4 places = sample_texture(TEXTURE(skin_detail_model.SkinPlacesTexture), at);

@@ -2,7 +2,7 @@
 -- ray traced scene and as what moves the hairs: every point of a hair lies somewhere on a card, so it follows the skin and the flexes of it.
 -- Hair that only goes along with its entity, as that on a head, has points of its own instead (config.IsFree), and moves on its own when it has
 -- config.Guides (guides.lua). Hair with config.OnSkin grows out of
--- the triangles of a mesh that is drawn as well, whose material has it as skin_fuzz = {Get = function(polygon), Color = {r, g, b}}
+-- the triangles of a mesh that is drawn as well, whose material has it as skin_fuzz = {Get = function(polygon), Color = {r, g, b}, Thickness = 1}
 local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
 local pvars = import("goluwa/cli/pvars.lua")

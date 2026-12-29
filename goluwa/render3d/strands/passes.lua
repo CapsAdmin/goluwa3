@@ -192,7 +192,7 @@ local function prepare(cmd)
 				vertex_buffer.previous_positions:GetDeviceAddress() or
 				0
 			object.count, object.first = count, points
-			object.thickness = 1
+			object.thickness = row.fuzz and row.fuzz.Thickness or 1
 			object.color[0], object.color[1], object.color[2] = color[1] * red, color[2] * green, color[3] * blue
 			object.color_tip[0], object.color_tip[1], object.color_tip[2] = tip[1] * red, tip[2] * green, tip[3] * blue
 
