@@ -66,6 +66,13 @@ local FORMS = {
 		by = -0.5,
 	},
 }
+-- the ones that are only there with their slider, whatever there is of the others
+local OWN = {
+	{"ridge of the nose", 0, 440, 6, 34, 0, slider = "nose_bridge_sharp", by = 1.7},
+	{"side of the ridge", 17, 440, 9, 34, 0, slider = "nose_bridge_sharp", by = -2.2},
+	{"tip of the nose", 0, 469, 6, 7, 0, slider = "nose_bridge_sharp", by = 1.7},
+	{"side of the tip", 15, 471, 7, 9, 0, slider = "nose_bridge_sharp", by = -1.8},
+}
 -- how much of them there is
 local STRENGTH = 2.5
 -- how much each differs between people, on top of its slider
@@ -78,7 +85,11 @@ local function get_forms(build)
 		weight = math.max((build.weight or 0.5) - 0.5, 0) * 2,
 		old = face_shapes.Get(build, "age"),
 	}
-	local strength = STRENGTH * (1 + face_shapes.Get(build, "head_forms") * 0.8)
+	local strength = STRENGTH * (
+			1 + face_shapes.Get(build, "head_forms") * 0.8
+		) * (
+			1 - face_shapes.Get(build, "head_smooth") * 0.75
+		)
 	local out = {}
 
 	for i, form in ipairs(FORMS) do
@@ -94,6 +105,12 @@ local function get_forms(build)
 
 		amount = amount * (1 + face_shapes.GetVariation(build, form[1]) * VARIATION)
 		out[i] = {form, amount * strength, math.cos(form.turn or 0), math.sin(form.turn or 0)}
+	end
+
+	for _, form in ipairs(OWN) do
+		local amount = face_shapes.Get(build, form.slider) * form.by
+
+		if amount ~= 0 then table.insert(out, {form, amount, 1, 0}) end
 	end
 
 	return out
@@ -596,7 +613,9 @@ local function get_sums(faces, made)
 end
 
 -- how far each vertex of the edges of the lids goes to make them round: {[vertex] = way}
-local function get_rim_ways(plan, made)
+local function get_rim_ways(plan, made, build)
+	-- thin lids are less round
+	local round = RIM_FULL * (1 + face_shapes.Get(build, "eyes_lid_thickness") * 0.7)
 	local places, ways = {}, {}
 
 	for _ = 1, RIM_ROUNDS do
@@ -621,7 +640,7 @@ local function get_rim_ways(plan, made)
 		local place, vertex = made[entry.vertex], entry.vertex
 		-- the corners are thin, and the inner one has a shape of its own
 		local there = smoothstep(49, 57, entry.x) * (1 - 0.7 * smoothstep(80, 88, entry.x))
-		local full = math.sin(entry.across * math.pi) * RIM_FULL * 0.001
+		local full = math.sin(entry.across * math.pi) * round * 0.001
 		ways[vertex] = ((places[vertex] - place[1]) + place[2] * full) * there
 	end
 
@@ -631,7 +650,7 @@ end
 -- made[vertex] gets a third and a fourth value where there is a fold or an edge of a lid: how far it moved the vertex and turned its normal
 local function add_fold(plan, made, build)
 	local looks = get_fold_looks(build)
-	local before, ways = get_sums(plan.folded, made), get_rim_ways(plan, made)
+	local before, ways = get_sums(plan.folded, made), get_rim_ways(plan, made, build)
 
 	for vertex in pairs(before) do
 		local x, above = get_fold_place(vertex)

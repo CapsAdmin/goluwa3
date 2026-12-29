@@ -8,6 +8,7 @@ local dressing = import("lua/body/dressing.lua")
 local heads = import("lua/body/heads.lua")
 local makehuman = import("lua/body/makehuman.lua")
 local head_forms = import("lua/body/head_forms.lua")
+local head_reshape = import("lua/body/head_reshape.lua")
 local teeth = import("lua/body/teeth.lua")
 local face_shapes = import("lua/body/face_shapes.lua")
 local eyebrows = import("lua/hair/eyebrows.lua")
@@ -329,7 +330,14 @@ local function start(input)
 		weights = shape.placement.weights,
 		scale = shape.placement.scale,
 		eyes = shape.eyes,
-		lids_before = shape.lids_before,
+		-- without what head_reshape.lua does to it
+		before = shape.before,
+		reshape = head_reshape.GetPlan(
+			source,
+			shape.skins,
+			body_skeleton.GetIndices().Head1,
+			makehuman.GetFacePlaces(source)
+		),
 		total = total,
 		points = ffi.new("double[?]", total * 3),
 		moved = ffi.new("double[?]", total * 3),
@@ -364,6 +372,12 @@ local function start(input)
 				end
 			end
 		end
+	end
+
+	-- and those that the size of the head moves
+	for _, entry in ipairs(self.reshape.heads) do
+		is_moved[entry[1]] = true
+		low = math.min(low, self.points[entry[1] * 3 + 1])
 	end
 
 	local corners = {}
@@ -562,16 +576,15 @@ end
 
 local function move(self, build)
 	local points, moved, other, offsets = self.points, self.moved, self.other, self.offsets
+	local first = self.before
 	get_offsets(self, build, other)
 
 	for i = 0, self.total * 3 - 1 do
-		moved[i] = points[i] + other[i] - offsets[i]
+		moved[i] = first[i] + other[i] - offsets[i]
 	end
 
-	for i, p in pairs(self.lids_before) do
-		moved[i * 3] = p.x + other[i * 3] - offsets[i * 3]
-		moved[i * 3 + 1] = p.y + other[i * 3 + 1] - offsets[i * 3 + 1]
-		moved[i * 3 + 2] = p.z + other[i * 3 + 2] - offsets[i * 3 + 2]
+	if head_reshape.IsNeeded(build) then
+		head_reshape.Apply(self.reshape, moved, self.total, build)
 	end
 
 	local balls = {}

@@ -1411,6 +1411,7 @@ function makehuman.GetShape(source, build, is_still)
 
 	if source.face then
 		placement.head = head
+		placement.places = makehuman.GetFacePlaces(source)
 		made.placement = placement
 		body_face.AddTo(made, source.face, source, placement, body_skeleton.GetIndices().Head1, is_still)
 	end

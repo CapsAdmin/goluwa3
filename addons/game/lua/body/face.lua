@@ -3,6 +3,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local packed_file = import("lua/body/packed_file.lua")
 local teeth = import("lua/body/teeth.lua")
 local face_shapes = import("lua/body/face_shapes.lua")
+local head_reshape = import("lua/body/head_reshape.lua")
 local flex_rules = import("goluwa/render3d/animation/flex_rules.lua")
 local max, min, abs = math.max, math.min, math.abs
 -- what moves in the face of the makehuman bodies: its expressions, which are flexes as those of source models, its teeth and tongue,
@@ -601,7 +602,7 @@ end
 
 -- adds the face to a shape (makehuman.GetShape): the mouth to its positions, normals and skins, eyes, and flexes, the expressions
 -- as a list of {desc, ways, turns, targets}, where turns are what is added to the normals. placement has amounts, low and scale of the body
--- and the function head, which moves its head, faces are those of the body, and head_bone is the index of that.
+-- places (makehuman.GetFacePlaces) and the function head, which moves its head, faces are those of the body, and head_bone is the index of that.
 -- is_still is without flexes
 function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 	local header, first = source.header, source.header.body_vertices
@@ -618,6 +619,39 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 			)
 		)
 		shape.skins[first + i] = {{head_bone, 1}}
+	end
+
+	-- where all of them are without head_reshape.lua and what is done to the lids below, as x, y and z
+	local before, total = ffi.new("double[?]", (first + count) * 3), first + count
+	shape.before = before
+
+	for i = 0, total - 1 do
+		local p = positions[i]
+		before[i * 3], before[i * 3 + 1], before[i * 3 + 2] = p.x, p.y, p.z
+	end
+
+	local growth
+
+	if head_reshape.IsNeeded(build) then
+		local points = ffi.new("double[?]", total * 3)
+		ffi.copy(points, before, ffi.sizeof(before))
+		growth = ffi.new("double[?]", total)
+
+		for i = 0, total - 1 do
+			growth[i] = 1
+		end
+
+		head_reshape.Apply(
+			head_reshape.GetPlan(body_source, shape.skins, head_bone, placement.places),
+			points,
+			total,
+			build,
+			growth
+		)
+
+		for i = 0, total - 1 do
+			positions[i] = Vec3(points[i * 3], points[i * 3 + 1], points[i * 3 + 2])
+		end
 	end
 
 	-- every face there is, by the vertices it has
@@ -658,10 +692,10 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 		return sums
 	end
 
-	local corners_of, of_mouth = {}, {}
+	local corners_of, changed = {}, {}
 
 	for corner = 0, body_corners + mouth_corners - 1, 4 do
-		if corner >= body_corners then of_mouth[corner] = true end
+		if growth or corner >= body_corners then changed[corner] = true end
 
 		for _, i in ipairs{get_corners(corner)} do
 			corners_of[i] = corners_of[i] or {}
@@ -669,7 +703,7 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 		end
 	end
 
-	for i, normal in pairs(get_normals(of_mouth, function(i)
+	for i, normal in pairs(get_normals(changed, function(i)
 		return positions[i]
 	end)) do
 		normals[i] = normal
@@ -721,16 +755,13 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 		end
 	end
 
-	-- some shapes of the face have the edges of the lids a little in the eye. lids_before has where those were
-	shape.lids_before = {}
-
+	-- some shapes of the face have the edges of the lids a little in the eye
 	for _, eye in ipairs(shape.eyes) do
 		for _, i in ipairs(eye.lids.edge.points) do
 			local offset = positions[i] - eye.position
 			local depth = eye.reach - offset:GetLength()
 
 			if depth > 0 then
-				shape.lids_before[i] = positions[i]
 				positions[i] = positions[i] + offset:GetNormalized() * depth
 			end
 		end
@@ -787,6 +818,12 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 
 		local shape_name, side = info.name:match("^(.-)(%u%l+)$")
 		local middle
+
+		if growth then
+			for i, way in pairs(ways) do
+				ways[i] = way * growth[i]
+			end
+		end
 
 		if shape_name == "mouthSmile" then
 			pull_lips(positions, header.body_vertices, ways, side)

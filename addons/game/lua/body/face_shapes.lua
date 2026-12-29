@@ -5,7 +5,8 @@ local face_shapes = {}
 -- what a random face has of each slider in most cases is up to about this much, from 0
 local SPREAD = 0.36
 -- the part a slider is of is the first word. A number after a name is its own SPREAD. + is for those that are listed first,
--- and > for those that only go up from 0. head_forms.lua makes the shape of those with *, they are not in the file. Those with ~ have no shape either,
+-- and > for those that only go up from 0. head_forms.lua and
+-- head_reshape.lua make the shape of those with *, they are not in the file. Those with ~ have no shape either,
 -- and those with & only change the hairs of the brows and the lashes (hair/eyebrows.lua, hair/eyelashes.lua)
 local LIST = [[
 +>age 0
@@ -25,6 +26,8 @@ hair_dark 0
 >hair_grey 0
 +head_fat 0.35
 *+head_forms 0.35
+*+head_size 0
+*>head_smooth 0
 +head_width
 +head_height 0.25
 head_depth 0.35
@@ -55,6 +58,8 @@ brows_angle 0.25
 &brows_tail 0.25
 &brows_density 0.3
 +eyes_size 0.3
+*+eyes_ball_size 0
+*eyes_lid_thickness 0
 +~eyes_color 0
 +eyes_apart
 eyes_height 0.3
@@ -83,6 +88,7 @@ nose_height 0.2
 nose_forward 0.2
 nose_size 0.25
 nose_bridge_width
+*nose_bridge_sharp 0
 nose_middle_width
 nose_lower_width
 nose_tip_width 0.28
@@ -94,6 +100,7 @@ nose_greek 0.25
 nose_compression 0.25
 nose_nostrils_width 0.35
 nose_nostrils_angle 0.25
+*nose_nostrils_size 0
 nose_flaring 0.35
 nose_septum 0.2
 +mouth_width
