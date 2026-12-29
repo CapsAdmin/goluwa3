@@ -6,6 +6,7 @@ local blob = import("goluwa/codecs/internal/blob.lua")
 local resource = import("lua/source_loader/source2/resource.lua")
 local vbib = import("lua/source_loader/source2/vbib.lua")
 local animation = import("lua/source_loader/source2/animation.lua")
+local morph = import("lua/source_loader/source2/morph.lua")
 local units = import("goluwa/static_world/units.lua")
 local SCALE = units.meters
 local mesh_pack = {}
@@ -222,15 +223,35 @@ do
 	end
 end
 
-function mesh_pack.PackMeshes(builder, entries, data, buffers, name, bone_map)
+-- shapes has those of each draw call, see morph.ReadShapes
+function mesh_pack.PackMeshes(builder, entries, data, buffers, name, bone_map, shapes)
+	local draw_index = 0
+
 	for _, object in ipairs(data.m_sceneObjects) do
 		for _, draw_call in ipairs(object.m_drawCalls) do
+			draw_index = draw_index + 1
+
 			if
 				draw_call.m_nPrimitiveType == "RENDER_PRIM_TRIANGLES" and
 				draw_call.m_nIndexCount > 0 and
 				not draw_call.m_bIsOccluder
 			then
-				entries[#entries + 1] = mesh_pack.PackDrawCall(builder, buffers, draw_call, name, bone_map)
+				local entry = mesh_pack.PackDrawCall(builder, buffers, draw_call, name, bone_map)
+				entries[#entries + 1] = entry
+
+				if shapes and shapes[draw_index][1] and entry.bone_ids_offset then
+					entry.flexes = {}
+
+					for i, shape in ipairs(shapes[draw_index]) do
+						entry.flexes[i] = {
+							desc = shape.desc,
+							count = shape.count,
+							indices_offset = builder:Add(shape.indices),
+							deltas_offset = builder:Add(shape.deltas),
+							wrinkles_offset = shape.wrinkles and builder:Add(shape.wrinkles),
+						}
+					end
+				end
 			end
 		end
 	end
@@ -284,6 +305,8 @@ function mesh_pack.PackModel(input)
 					data = resource.ReadKV3(res, embedded.data_block),
 					buffers = vbib.Parse(res.data, res.list[embedded.vbib_block].offset),
 					bones = model_data and animation.GetMeshBones(model_data, embedded.mesh_index),
+					morph_block = embedded.morph_block,
+					atlas = input.morph_atlases and input.morph_atlases[embedded.mesh_index],
 				}
 			end
 		end
@@ -347,7 +370,23 @@ function mesh_pack.PackModel(input)
 
 		for _, mesh in ipairs(meshes) do
 			local bone_map = new_index and {bones = mesh.bones, new_index = new_index}
-			mesh_pack.PackMeshes(builder, entries, mesh.data, mesh.buffers, input.path, bone_map)
+			local shapes
+
+			if meta.skeleton and mesh.atlas then
+				local data = resource.ReadKV3(res, mesh.morph_block)
+				local starts = {0}
+
+				for _, object in ipairs(mesh.data.m_sceneObjects) do
+					for _, draw_call in ipairs(object.m_drawCalls) do
+						starts[#starts + 1] = starts[#starts] + draw_call.m_nVertexCount
+					end
+				end
+
+				meta.skeleton.flex = meta.skeleton.flex or morph.New()
+				shapes = morph.ReadShapes(data, mesh.atlas, starts, morph.AddRules(meta.skeleton.flex, data))
+			end
+
+			mesh_pack.PackMeshes(builder, entries, mesh.data, mesh.buffers, input.path, bone_map, shapes)
 		end
 	end
 

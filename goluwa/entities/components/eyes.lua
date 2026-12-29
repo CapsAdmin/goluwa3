@@ -206,6 +206,9 @@ function Eyes:OnAnimatorBind(skeleton)
 		return
 	end
 
+	-- the mesh of its face goes on behind the lids
+	if skeleton.Eyes[1].is_closed then return end
+
 	local visual = self.Owner.visual
 	local polygon, face = import("goluwa/render3d/animation/eye_socket.lua").Get(visual, skeleton)
 

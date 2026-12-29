@@ -10,6 +10,8 @@ local resource = import("lua/source_loader/source2/resource.lua")
 local vtex_c = import("lua/codecs/vtex_c.lua")
 local legacy_material = import("lua/source_loader/source2/legacy_material.lua")
 local texture_convert = import("lua/source_loader/source2/texture_convert.lua")
+local families = import("goluwa/render3d/material/families.lua")
+local wrinkle_maps = import("goluwa/render3d/material/wrinkle_maps.lua")
 import("goluwa/render3d/model/texture_streaming.lua")
 local material = {}
 local infos = {}
@@ -131,8 +133,79 @@ local function get_plan(info)
 		conversions[#conversions + 1] = {"tint_mask", {plan.albedo_path, textures.g_tTintMask}}
 	end
 
-	if plan.normal_path then
+	if info.shader == "vr_eyeball.vfx" then
+		plan.eye_paths = {textures.g_tNormal, textures.g_tIris, textures.g_tIrisMask}
+		plan.eye_strengths = {
+			info.floats.g_flCorneaScleraBumpStrength or
+			1,
+			info.floats.g_flIrisBumpStrength or
+			1,
+		}
+		plan.normal_path = nil
+		conversions[#conversions + 1] = {"eye", plan.eye_paths, plan.eye_strengths}
+	elseif
+		ints.F_ANISOTROPIC_GLOSS == 1 and
+		(
+			info.alpha_test or
+			info.translucent
+		)
+		and
+		textures.g_tAnisoGloss and
+		plan.normal_path
+	then
+		plan.hair_paths = {plan.normal_path, textures.g_tAnisoGloss}
+		plan.normal_path = nil
+		conversions[#conversions + 1] = {"hair", plan.hair_paths}
+	elseif plan.normal_path then
 		conversions[#conversions + 1] = {"normal", {plan.normal_path}}
+	end
+
+	if info.shader == "vr_skin.vfx" then
+		plan.is_skin = true
+
+		if
+			textures.g_tCombinedMasks and
+			plan.albedo_path and
+			not (
+				info.alpha_test or
+				info.translucent
+			)
+		then
+			local bleed = info.vectors.g_vAmbientOcclusionColorBleed or {0.4, 0.15, 0.13}
+			plan.skin_paths = {plan.albedo_path, textures.g_tCombinedMasks}
+			plan.skin_numbers = {
+				info.floats.g_flAmbientOcclusionDirectDiffuse or
+				1,
+				1 - math.srgb_to_linear(bleed[1]),
+				1 - math.srgb_to_linear(bleed[2]),
+				1 - math.srgb_to_linear(bleed[3]),
+			}
+			conversions[#conversions + 1] = {"skin", plan.skin_paths, plan.skin_numbers}
+
+			-- how it looks where the shapes of a face press it together (squish) and where they stretch it
+			if
+				ints.F_WRINKLE == 1 and
+				plan.normal_path and
+				textures.g_tSquishColor and
+				textures.g_tSquishNormal and
+				textures.g_tSquishAmbientOcclusion and
+				textures.g_tStretchColor and
+				textures.g_tStretchNormal and
+				textures.g_tStretchAmbientOcclusion
+			then
+				plan.wrinkles = {}
+
+				for i, name in ipairs{"g_tSquish", "g_tStretch"} do
+					local side = {
+						albedo = {textures[name .. "Color"], textures[name .. "AmbientOcclusion"]},
+						normal = textures[name .. "Normal"],
+					}
+					plan.wrinkles[i] = side
+					conversions[#conversions + 1] = {"skin_wrinkled", side.albedo, plan.skin_numbers}
+					conversions[#conversions + 1] = {"normal", {side.normal}}
+				end
+			end
+		end
 	end
 
 	if ints.F_METALNESS_TEXTURE == 1 then
@@ -260,6 +333,61 @@ function material.ApplyLiquid(self, info)
 	self:SetNormalTextureAlphaIsRoughness(false)
 end
 
+-- vr_eyeball is a wet cornea over the iris. The iris reflects as much as the alpha of the color says, between two ends, which is about
+-- IRIS_ALPHA everywhere. Its parallax and the shadow of the lids, which the game projects on it, are not there
+local CORNEA_ROUGHNESS = 0.05
+local IRIS_ALPHA = 0.3
+local DIELECTRIC = 0.04
+
+function material.ApplyEyeball(self, info, plan)
+	self:SetNormalTexture(texture_convert.GetEyeNormal(plan.eye_paths, plan.eye_strengths))
+	self:SetNormalTextureAlphaIsRoughness(true)
+	self:SetMetallicMultiplier(0)
+	local range = info.vectors.g_vReflectanceRange or {0, 0}
+	self:SetSpecularMultiplier(math.lerp(IRIS_ALPHA, range[1], range[2]) / DIELECTRIC)
+	self:SetClearcoat(1)
+	self:SetClearcoatRoughness(CORNEA_ROUGHNESS)
+end
+
+-- vr_skin has the light that scatters in a texture by curvature, and g_flCurvatureScale is how far it goes, for people of real size. Ours are
+-- 3/4 of that. Of its second lobe, which is as rough as the first but for a share, only one roughness is here: that of the texture is about
+-- SKIN_ROUGHNESS. What is not there: the light that goes through the ears (the alpha of the color), bent normals and the shadow inside the
+-- mouth that the game projects
+local PERSON_SIZE = 0.75
+local SKIN_ROUGHNESS = 0.6
+
+function material.ApplySkin(self, info, plan)
+	local floats = info.floats
+	self:SetSubsurface(families.SKIN.Subsurface)
+	self:SetSubsurfaceColor(families.SKIN.SubsurfaceColor)
+	self:SetSubsurfaceRadius((floats.g_flCurvatureScale or 1) * PERSON_SIZE)
+	local ratio = floats.g_flSecondSpecularLobeRatio or 0.15
+	self:SetSpecularMultiplier(1 - ratio)
+	self:SetSecondarySpecular(ratio)
+	self:SetSecondarySpecularRoughness(SKIN_ROUGHNESS * (1 - (floats.g_flSecondSpecularLobeGlossiness or 0.5)))
+
+	if plan.wrinkles then
+		local maps = {}
+
+		for i, side in ipairs(plan.wrinkles) do
+			maps[i] = {
+				albedo = texture_convert.GetWrinkledSkinAlbedo(side.albedo, plan.skin_numbers),
+				normal = texture_convert.Get(side.normal, "normal"),
+			}
+		end
+
+		wrinkle_maps.Apply(self, maps[1], maps[2])
+	end
+end
+
+-- F_ANISOTROPIC_GLOSS with holes is hair, which runs along the v of its texture. The game knows of no light that goes from hair to hair
+function material.ApplyHair(self, plan)
+	self:SetNormalTexture(texture_convert.GetHairNormal(plan.hair_paths))
+	self:SetNormalTextureAlphaIsRoughness(true)
+	self:SetStrand(1)
+	self:SetStrandScatter(0)
+end
+
 local MEAN_COLOR_PREFIX = 65536
 local texture_means = {}
 
@@ -295,7 +423,7 @@ function material.Prefetch(path)
 	if materials[info.path] or info.no_draw or info.unreadable then return end
 
 	for _, conversion in ipairs(get_plan(info).conversions) do
-		texture_convert.Prefetch(conversion[2], conversion[1])
+		texture_convert.Prefetch(conversion[2], conversion[1], conversion[3])
 	end
 end
 
@@ -328,12 +456,14 @@ function material.FromVMAT(path)
 	local albedo_path, normal_path = plan.albedo_path, plan.normal_path
 
 	for _, conversion in ipairs(plan.conversions) do
-		texture_convert.Prefetch(conversion[2], conversion[1])
+		texture_convert.Prefetch(conversion[2], conversion[1], conversion[3])
 	end
 
 	if plan.tinted then
 		self:SetAlbedoTexture(texture_convert.GetTintedAlbedo(albedo_path, textures.g_tTintMask))
 		self:SetBlendTintByBaseAlpha(true)
+	elseif plan.skin_paths then
+		self:SetAlbedoTexture(texture_convert.GetSkinAlbedo(plan.skin_paths, plan.skin_numbers))
 	elseif albedo_path then
 		self:SetAlbedoTexture(Material.SRGBTexture(albedo_path, {stream = true}))
 	end
@@ -472,7 +602,13 @@ function material.FromVMAT(path)
 		end
 	end
 
-	if info.glass then
+	if plan.eye_paths then
+		material.ApplyEyeball(self, info, plan)
+	elseif plan.is_skin then
+		material.ApplySkin(self, info, plan)
+	elseif plan.hair_paths then
+		material.ApplyHair(self, plan)
+	elseif info.glass then
 		material.ApplyGlass(self, info)
 	elseif info.bottle then
 		material.ApplyBottle(self, info)

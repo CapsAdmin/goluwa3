@@ -136,6 +136,31 @@ local function build_channels(decode_key, bones)
 	return channels
 end
 
+-- the same for the sliders of the face, which are not bones: names has those of the skeleton
+local function build_flex_channels(decode_key, names)
+	local indices, channels = {}, {}
+
+	for i, name in ipairs(names) do
+		indices[name] = i
+	end
+
+	for i, channel in ipairs(decode_key.m_dataChannelArray) do
+		local remap = {}
+
+		if channel.m_szChannelClass == "MorphChannel" then
+			for j, name in ipairs(channel.m_szElementNameArray) do
+				if indices[name] then
+					remap[indices[name]] = channel.m_nElementIndexArray[j]
+				end
+			end
+		end
+
+		channels[i] = {attribute = next(remap) and "value", remap = remap}
+	end
+
+	return channels
+end
+
 local function read_segment(segment, decoder_names, channels, pose, frame)
 	local container = segment.m_container
 	local words = ffi.cast(u16_ptr_t, container)
@@ -372,7 +397,8 @@ end
 local Decoder = {}
 Decoder.__index = Decoder
 
-function animation.NewDecoder(res, bones, kept)
+-- flex_names has the sliders of the face, if any
+function animation.NewDecoder(res, bones, kept, flex_names)
 	local anim_data = resource.ReadKV3(res, "ANIM")
 	local decoder_names = {}
 	local pose = {}
@@ -385,17 +411,42 @@ function animation.NewDecoder(res, bones, kept)
 		pose[i] = {}
 	end
 
+	local decode_key = resource.ReadKV3(res, "AGRP").m_decodeKey
+	local flexes = {}
+
+	for i in ipairs(flex_names or {}) do
+		flexes[i] = {}
+	end
+
 	return setmetatable(
 		{
 			bones = bones,
 			kept = kept,
 			anim_data = anim_data,
 			decoder_names = decoder_names,
-			channels = build_channels(resource.ReadKV3(res, "AGRP").m_decodeKey, bones),
+			channels = build_channels(decode_key, bones),
 			pose = pose,
+			flex_channels = build_flex_channels(decode_key, flex_names or {}),
+			flexes = flexes,
 		},
 		Decoder
 	)
+end
+
+local function read_channels(self, animation_index, frame, channels, out)
+	for _, block in ipairs(self.anim_data.m_animArray[animation_index].m_pData.m_frameblockArray) do
+		if frame >= block.m_nStartFrame and frame <= block.m_nEndFrame then
+			for _, segment_index in ipairs(block.m_segmentIndexArray) do
+				read_segment(
+					self.anim_data.m_segmentArray[segment_index + 1],
+					self.decoder_names,
+					channels,
+					out,
+					frame - block.m_nStartFrame
+				)
+			end
+		end
+	end
 end
 
 function Decoder:ReadFrame(animation_index, frame, out)
@@ -406,25 +457,24 @@ function Decoder:ReadFrame(animation_index, frame, out)
 		p.position, p.rotation, p.scale = bone.position, bone.rotation, bone.scale
 	end
 
-	local anim = self.anim_data.m_animArray[animation_index]
-
-	for _, block in ipairs(anim.m_pData.m_frameblockArray) do
-		if frame >= block.m_nStartFrame and frame <= block.m_nEndFrame then
-			for _, segment_index in ipairs(block.m_segmentIndexArray) do
-				read_segment(
-					self.anim_data.m_segmentArray[segment_index + 1],
-					self.decoder_names,
-					self.channels,
-					pose,
-					frame - block.m_nStartFrame
-				)
-			end
-		end
-	end
+	read_channels(self, animation_index, frame, self.channels, pose)
 
 	for k, bone_index in ipairs(self.kept) do
 		local p = pose[bone_index + 1]
 		write_engine_pose(p.position, p.rotation, out, (k - 1) * 7)
+	end
+end
+
+-- the sliders of the face, in the order of flex_names
+function Decoder:ReadFlexes(animation_index, frame, out)
+	for _, flex in ipairs(self.flexes) do
+		flex.value = 0
+	end
+
+	read_channels(self, animation_index, frame, self.flex_channels, self.flexes)
+
+	for i, flex in ipairs(self.flexes) do
+		out[i - 1] = flex.value
 	end
 end
 

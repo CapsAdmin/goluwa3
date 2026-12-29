@@ -522,6 +522,77 @@ T.Test("source 2 skinned models pack a skeleton, weights and clips", function()
 	end
 end)
 
+-- one head has the same place several times, on its seams, and the shapes are not to tear it open
+T.Test("source 2 face morphs", function()
+	local info = steam.FindSourceGame(546560)
+
+	if not info then return T.Unavailable("half-life: alyx is not installed") end
+
+	steam.MountSourceGame(info)
+	local mesh_pack = import("lua/source_loader/source2/mesh_pack.lua")
+	local packed_mesh = import("goluwa/render3d/model/packed_mesh.lua")
+	local flex_rules = import("goluwa/render3d/animation/flex_rules.lua")
+	local path = "models/characters/alyx/alyx.vmdl_c"
+	local res = resource.Load(vfs, path)
+	local input = {
+		path = path,
+		model = res.data,
+		masks = {},
+		external = 0,
+		meshes = {},
+		morph_atlases = {},
+	}
+
+	for i, mask in ipairs(resource.ReadKV3(res).m_refLODGroupMasks) do
+		input.masks[i] = bit.band(mask, 1)
+	end
+
+	for _, embedded in ipairs(resource.ReadKV3(res, "CTRL").embedded_meshes) do
+		local atlas = embedded.morph_texture and vfs.Read(embedded.morph_texture .. "_c")
+		input.morph_atlases[embedded.mesh_index] = atlas or nil
+	end
+
+	local meta, blob = mesh_pack.PackModel(input)
+	local flex = meta.skeleton.flex
+	local controllers, amounts = ffi.new("float[?]", #flex.ControllerNames), ffi.new("float[?]", flex.DescCount)
+
+	for i, name in ipairs(flex.ControllerNames) do
+		if name == "jawDrop" then controllers[i - 1] = 1 end
+	end
+
+	flex_rules.Run(flex, controllers, amounts)
+	local head
+
+	for _, entry in ipairs(meta.entries) do
+		if entry.material:find("alyx_head_02", 1, true) then head = entry end
+	end
+
+	local down = ffi.new("float[?]", head.vertex_count)
+
+	for _, shape in ipairs(head.flexes) do
+		local indices = ffi.cast("const uint32_t *", blob + shape.indices_offset)
+		local deltas = ffi.cast("const float *", blob + shape.deltas_offset)
+
+		for k = 0, shape.count - 1 do
+			down[indices[k]] = down[indices[k]] - deltas[k * 6 + 1] * amounts[shape.desc]
+		end
+	end
+
+	local vertices = packed_mesh.Unpack(head, {ptr = blob})
+	local most, torn, places = 0, 0, {}
+
+	for i = 0, head.vertex_count - 1 do
+		local p = vertices[i].position
+		local key = string.format("%.6f %.6f %.6f", p[0], p[1], p[2])
+		places[key] = places[key] or down[i]
+		torn = math.max(torn, math.abs(places[key] - down[i]))
+		most = math.max(most, down[i])
+	end
+
+	T(most > 0.02 and most < 0.05)["=="](true)
+	T(torn < 2e-4)["=="](true)
+end)
+
 T.Test("source 2 material info", function()
 	local info = steam.FindSourceGame(546560)
 

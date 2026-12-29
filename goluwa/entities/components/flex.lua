@@ -108,8 +108,32 @@ function Flex:OnDeserialize(data)
 	end
 end
 
+-- the face of the animation that plays, of models whose clips have one (SampleFlexes), is the lowest layer
+function Flex:UpdateClip(animator)
+	local clip = animator and not animator:IsRest() and animator:GetClip()
+
+	if not clip or not clip.SampleFlexes then
+		if self.clip then
+			self.clip = nil
+			self:RemoveLayer("clip")
+		end
+
+		return
+	end
+
+	local time = animator:GetTime()
+
+	if clip == self.clip and time == self.clip_time then return end
+
+	self.clip, self.clip_time = clip, time
+	self.clip_values = self.clip_values or {}
+	clip:SampleFlexes(clip.Duration > 0 and time / clip.Duration or 0, self.clip_values)
+	self:GetLayer("clip", {Order = -100}):SetValues(self.clip_values)
+end
+
 function Flex:Update(dt)
 	local animator = self.Owner.animator
+	self:UpdateClip(animator)
 	local rig = animator and animator.rig
 	local is_new = rig ~= self.rig
 	self.rig = rig

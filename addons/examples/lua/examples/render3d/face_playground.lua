@@ -29,6 +29,7 @@ local Text = import("goluwa/render2d/ui/elements/text.lua")
 local desktop = import("goluwa/render2d/ui/desktop.lua")
 local MouseInput = import("goluwa/render2d/ui/components/mouse_input.lua")
 import("lua/examples/render3d/photo_studio.lua")
+import("lua/studio/face_lights.lua")
 local studio = import("lua/studio/studio.lua")
 local face = import("lua/body/face.lua")
 local expressions = import("lua/expressions.lua")
@@ -76,47 +77,6 @@ local ACTORS = {
 -- the games with the scenes and the voices, garry's mod has those of half-life 2 as well
 local GAMES = {{"gmod", 220}, {380}, {420}}
 local CAPTION_WIDTH, MESSAGE_TIME = 700, 6
-
-local function piece(prefab, name, position, target, inputs)
-	return {
-		Prefab = prefab,
-		Name = name,
-		Position = position,
-		Target = target,
-		Inputs = inputs,
-	}
-end
-
-local function add_preset(name, key)
-	for _, preset in ipairs(studio.presets) do
-		if preset.Name == name then return end
-	end
-
-	studio.AddPreset{
-		Name = name,
-		Exposure = {ISO = 500, Aperture = 4, Shutter = 1 / 60, WhiteBalance = 5600},
-		Pieces = {
-			piece("backdrop", "Sweep", Vec3(0, 0, -2.2), nil, {Color = Color(0.18, 0.18, 0.18, 1)}),
-			key,
-			piece("softbox", "Fill", Vec3(1.9, 0, 2), EYES, {Height = 1.7, Lumens = 2600}),
-		},
-	}
-end
-
-add_preset(
-	"Face Front",
-	piece(
-		"softbox",
-		"Key",
-		Vec3(-0.7, 0, 1.9),
-		EYES,
-		{Height = 1.9, Lumens = 6000, Shape = "octagon", Width = 0.9, Length = 0.9}
-	)
-)
-add_preset(
-	"Face Above",
-	piece("hard_light", "Key", Vec3(-0.4, 0, 2.5), EYES, {Height = 2.5, Lumens = 6000})
-)
 local view = View.New{Priority = 100, FOV = 2 * math.atan(12 / 85)}:Activate()
 local camera = {yaw = 0, pitch = 0, distance = 1.1}
 local sliders = {}

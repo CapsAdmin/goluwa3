@@ -99,6 +99,7 @@ return {
 		mouth_height = -0.03,
 		mouth_forward = -0.1,
 		mouth_corners = 0.3,
+		mouth_line = 0,
 		mouth_upper_width = -0.07,
 		mouth_upper_middle = 0.05,
 		mouth_lower_height = 0.13,

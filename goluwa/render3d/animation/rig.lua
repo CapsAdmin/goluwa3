@@ -116,6 +116,16 @@ function Rig.New(skeleton, parts)
 		end
 	end
 
+	for index, eye in ipairs(eyes or {}) do
+		if eye.sliders and not self.moved_controllers then
+			self.moved_controllers = ffi.new("float[?]", #flex.ControllerNames)
+			self.eye_yaw = {}
+			self.blink = 0
+		end
+
+		if eye.unturn then self:SetEyeAngles(index, 0, 0) end
+	end
+
 	return self
 end
 
@@ -309,6 +319,7 @@ end
 do
 	local yaw_rotation = Quat()
 	local pitch_rotation = Quat()
+	local unturn = Quat()
 	local eye_matrix = Matrix44()
 
 	function Rig:SetEyeAngles(index, yaw, pitch)
@@ -324,8 +335,18 @@ do
 		pitch_rotation.z = (f[1] * u[2] - f[2] * u[1]) * s
 		pitch_rotation.w = math.cos(pitch * 0.5)
 		Quat.SetMul(yaw_rotation, yaw_rotation, pitch_rotation)
+
+		-- the axes of its bone are not those of the model
+		if eye.unturn then
+			local q = eye.unturn
+			unturn.x, unturn.y, unturn.z, unturn.w = q[1], q[2], q[3], q[4]
+			Quat.SetMul(yaw_rotation, unturn, yaw_rotation)
+		end
+
 		self:SetBone(eye.name, eye_matrix:SetRotation(yaw_rotation), "local")
 		self.eye_pitch[index] = pitch
+
+		if self.eye_yaw then self.eye_yaw[index] = yaw end
 
 		if self.eye_floats then
 			local o = (index - 1) * 12 + 4
@@ -379,6 +400,11 @@ function Rig:SetBlink(amount)
 		end
 	end
 
+	if self.moved_controllers then
+		self.blink = amount
+		is_input = true
+	end
+
 	if is_input then
 		self.flex_dirty = true
 		self.dirty = true
@@ -387,9 +413,31 @@ function Rig:SetBlink(amount)
 	end
 end
 
+-- the sliders with what the gaze and a blink do to them, for faces whose lids are moved by those: `sliders` of an eye has which they are,
+-- and how far they go for a radian to a side, up and down. They go from -1 to 1, and -1 of `lid` is closed
+local function move_controllers(self)
+	local out = self.moved_controllers
+	ffi.copy(out, self.flex_controllers, #self.skeleton.Flex.ControllerNames * 4)
+
+	for index, eye in ipairs(self.skeleton.Eyes) do
+		local sliders = eye.sliders
+		local pitch, yaw = self.eye_pitch[index] or 0, self.eye_yaw[index] or 0
+		pitch = out[sliders.pitch] + pitch * (pitch > 0 and sliders.up or sliders.down)
+		out[sliders.pitch] = math.min(math.max(pitch, -1), 1)
+		out[sliders.yaw] = math.min(math.max(out[sliders.yaw] + yaw * sliders.side, -1), 1)
+		out[sliders.lid] = out[sliders.lid] + (-1 - out[sliders.lid]) * self.blink
+	end
+
+	return out
+end
+
 function Rig:ComputeFlex()
 	self.flex_dirty = false
-	self.skeleton.Flex:Compute(self.flex_controllers, self.flex_descriptors, self.flex_inputs)
+	self.skeleton.Flex:Compute(
+		self.moved_controllers and move_controllers(self) or self.flex_controllers,
+		self.flex_descriptors,
+		self.flex_inputs
+	)
 	local descriptors = self.flex_descriptors
 
 	for index, eye in ipairs(self.skeleton.Eyes or {}) do

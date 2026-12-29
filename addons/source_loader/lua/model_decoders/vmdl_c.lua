@@ -12,6 +12,8 @@ local resource = import("lua/source_loader/source2/resource.lua")
 local animation = import("lua/source_loader/source2/animation.lua")
 local vphys = import("lua/source_loader/source2/vphys.lua")
 local s2_material = import("lua/source_loader/source2/material.lua")
+local morph = import("lua/source_loader/source2/morph.lua")
+local flex_rules = import("goluwa/render3d/animation/flex_rules.lua")
 local render = import("goluwa/render/render.lua")
 local f32_ptr_t = ffi.typeof("const float *")
 local DECAL_LIFT = 0.03
@@ -22,19 +24,27 @@ local job = [=[
 local MAX_CACHED_FRAMES = 64
 local pose_stride = Skeleton.PoseSize
 
+local function get_decoder(state)
+	if not state.decoder then
+		local res = resource.Parse(state.model)
+		state.decoder = animation.NewDecoder(
+			res,
+			animation.ReadBones(resource.ReadKV3(res), state.cloth_parents),
+			state.kept,
+			state.flex_names
+		)
+	end
+
+	return state.decoder
+end
+
 local function read_frame(state, animation_index, frame)
 	local key = animation_index * 1000000 + frame
 	local pose = state.cache[key]
 
 	if pose then return pose end
 
-	local decoder = state.decoder
-
-	if not decoder then
-		local res = resource.Parse(state.model)
-		decoder = animation.NewDecoder(res, animation.ReadBones(resource.ReadKV3(res), state.cloth_parents), state.kept)
-		state.decoder = decoder
-	end
+	local decoder = get_decoder(state)
 
 	if state.cached == MAX_CACHED_FRAMES then
 		state.cache = {}
@@ -48,8 +58,8 @@ local function read_frame(state, animation_index, frame)
 	return pose
 end
 
-local function sample_clip(clip, cycle, pose_parameters, out)
-	local state, source = clip.state, clip.source
+-- the frame that a clip is at and how far it is from there to the next one
+local function get_frame(source, cycle)
 	local frames = source.frame_count
 	local x = math.clamp(cycle, 0, 1) * (source.loop and frames or frames - 1)
 	local frame = math.floor(x)
@@ -58,6 +68,32 @@ local function sample_clip(clip, cycle, pose_parameters, out)
 		frame = math.max(frames - 2, 0)
 	end
 
+	return frame, x - frame
+end
+
+-- how far the sliders of the face are, by name, in values. Those at 0 are left out
+local function sample_flexes(clip, cycle, values)
+	local state, source = clip.state, clip.source
+	local decoder = get_decoder(state)
+	local names, frames = state.flex_names, source.frame_count
+	local frame, share = get_frame(source, cycle)
+	state.flexes = state.flexes or {ffi.new("float[?]", #names), ffi.new("float[?]", #names)}
+	local a, b = state.flexes[1], state.flexes[2]
+	decoder:ReadFlexes(source.animation, frame % frames, a)
+	decoder:ReadFlexes(source.animation, (frame + 1) % frames, b)
+	table.clear(values)
+
+	for i, name in ipairs(names) do
+		local value = a[i - 1] + (b[i - 1] - a[i - 1]) * share
+
+		if value ~= 0 then values[name] = value end
+	end
+end
+
+local function sample_clip(clip, cycle, pose_parameters, out)
+	local state, source = clip.state, clip.source
+	local frames = source.frame_count
+	local frame, share = get_frame(source, cycle)
 	local a = read_frame(state, source.animation, frame % frames)
 
 	if frames == 1 then
@@ -65,13 +101,62 @@ local function sample_clip(clip, cycle, pose_parameters, out)
 		return
 	end
 
-	clip.skeleton:BlendPoses(a, read_frame(state, source.animation, (frame + 1) % frames), x - frame, out)
+	clip.skeleton:BlendPoses(a, read_frame(state, source.animation, (frame + 1) % frames), share, out)
 end
 
 local function copy_array(blob_table, offset, ctype, size)
 	local array = ffi.new(ctype .. "[?]", size)
 	ffi.copy(array, blob_table.ptr + offset, size * ffi.sizeof(ctype))
 	return array
+end
+
+-- the bones of the eyes and how far away from the middle of the eyeball its surface is, in meters. All characters have about the same
+local EYE_BONES, EYE_RADIUS = {{"eye_r", "right_"}, {"eye_l", "left_"}}, 0.0115
+-- how much of the sliders that move the lids along there is for a radian of the eyes, from the eyes_lookat_matrix clips
+local GAZE_SIDE, GAZE_UP, GAZE_DOWN = 1, 1.6, 1.2
+
+-- what a skeleton has as Eyes. Their bones look out of the head a bit to the side at rest, each its own way, and unturn takes that back.
+-- The model looks along -z and so do its eyes when nothing turns them. Gordon lies in his bind pose, his eyes are left as they are
+local function get_eyes(skeleton)
+	if not skeleton:GetBoneIndex(EYE_BONES[1][1]) then return end
+
+	local controllers = {}
+
+	for i, name in ipairs(skeleton.Flex and skeleton.Flex.ControllerNames or {}) do
+		controllers[name] = i - 1
+	end
+
+	local eyes = {}
+
+	for i, info in ipairs(EYE_BONES) do
+		local m = skeleton.InverseBind + skeleton:GetBoneIndex(info[1]) * Skeleton.MatrixSize
+
+		if m[10] < 0.5 then return end
+
+		local w = math.sqrt(1 + m[0] + m[5] + m[10]) / 2
+		local side = info[2]
+		eyes[i] = {
+			name = info[1],
+			radius = EYE_RADIUS,
+			forward = {0, 0, -1},
+			up = {0, 1, 0},
+			upper_lid_desc = -1,
+			lower_lid_desc = -1,
+			is_closed = true,
+			unturn = {(m[9] - m[6]) / (4 * w), (m[2] - m[8]) / (4 * w), (m[4] - m[1]) / (4 * w), w},
+			sliders = controllers[side .. "eyeDownAndUp"] and
+				{
+					pitch = controllers[side .. "eyeDownAndUp"],
+					yaw = controllers[side .. "eyeRightAndLeft"],
+					lid = controllers[side .. "eyeClosedAndLidRaiser"],
+					side = GAZE_SIDE,
+					up = GAZE_UP,
+					down = GAZE_DOWN,
+				},
+		}
+	end
+
+	return eyes
 end
 
 local function build_skeleton(input, info, blob_table)
@@ -90,6 +175,7 @@ local function build_skeleton(input, info, blob_table)
 		model = input.model,
 		kept = info.kept,
 		cloth_parents = info.cloth_parents,
+		flex_names = info.flex and info.flex.ControllerNames,
 		cache = {},
 		cached = 0,
 	}
@@ -120,12 +206,20 @@ local function build_skeleton(input, info, blob_table)
 		}
 	end
 
+	if info.flex then
+		skeleton.Flex = info.flex
+		skeleton.Flex.Compute = flex_rules.Run
+	end
+
+	skeleton.Eyes = get_eyes(skeleton)
+
 	for _, source in ipairs(info.clips) do
 		skeleton:AddClip{
 			Name = source.name,
 			Duration = (source.loop and source.frame_count or source.frame_count - 1) / source.fps,
 			Loop = source.loop,
 			Sample = sample_clip,
+			SampleFlexes = info.flex and sample_flexes,
 			skeleton = skeleton,
 			source = source,
 			state = state,
@@ -252,7 +346,20 @@ local function finish(
 			local bone_weights = ffi.new("float[?]", entry.vertex_count * 4)
 			ffi.copy(bone_ids, blob_table.ptr + entry.bone_ids_offset, entry.vertex_count * 8)
 			ffi.copy(bone_weights, blob_table.ptr + entry.bone_weights_offset, entry.vertex_count * 16)
-			polygon.Skin = {BoneIndices = bone_ids, BoneWeights = bone_weights, Flexes = {}}
+			local flexes = {}
+
+			for i, flex in ipairs(entry.flexes or {}) do
+				flexes[i] = morph.NewFlex(
+					flex.desc,
+					flex.count,
+					copy_array(blob_table, flex.indices_offset, "uint32_t", flex.count),
+					copy_array(blob_table, flex.deltas_offset, "float", flex.count * 6),
+					flex.wrinkles_offset and
+						copy_array(blob_table, flex.wrinkles_offset, "float", flex.count)
+				)
+			end
+
+			polygon.Skin = {BoneIndices = bone_ids, BoneWeights = bone_weights, Flexes = flexes}
 		end
 
 		local material = s2_material.FromVMAT(entry.material)
@@ -302,8 +409,19 @@ function mdl_decoder.Gather(path, full_path)
 		external = external,
 		physics_refs = data.m_refPhysicsData,
 		meshes = {},
+		morph_atlases = {},
 	}
 	local size = #res.data
+
+	for _, embedded in ipairs(res.blocks.CTRL and resource.ReadKV3(res, "CTRL").embedded_meshes or {}) do
+		-- the names of some end in a path without a texture, for a mesh that has shapes but none that move anything
+		local atlas = embedded.morph_texture and vfs.Read(embedded.morph_texture .. "_c")
+
+		if atlas and bit.band(masks[external + embedded.mesh_index + 1] or 1, 1) ~= 0 then
+			input.morph_atlases[embedded.mesh_index] = atlas
+			size = size + #atlas
+		end
+	end
 
 	for i, mesh in ipairs(data.m_refMeshes) do
 		if bit.band(masks[i] or 1, 1) ~= 0 then

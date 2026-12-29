@@ -17,6 +17,7 @@ vbib.FORMAT = {
 	R16G16_FLOAT = 34,
 	R16G16_UNORM = 35,
 	R16G16_SNORM = 37,
+	R32_FLOAT = 41,
 	R32_UINT = 42,
 }
 
@@ -139,6 +140,8 @@ function vbib.Read(buffer, field, vertex)
 		return v[0], v[1], v[2], v[3]
 	elseif f == F.R32_UINT then
 		return ffi.cast(u32_t, p)[0]
+	elseif f == F.R32_FLOAT then
+		return ffi.cast(f32_t, p)[0]
 	end
 
 	error("unsupported vertex format " .. f)

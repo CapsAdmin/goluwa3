@@ -729,10 +729,15 @@ end
 function META:ChangeBuild(key, value)
 	local build = table.copy(self.Build or {})
 	local plain = self.look.plain_build[key]
+
+	if plain == nil and type(value) == "number" then
+		plain = face_shapes.GetDefault(key)
+	end
+
 	local is_other = value ~= plain
 
 	if type(value) == "number" then
-		is_other = math.abs(value - (plain or 0)) > 0.0001
+		is_other = math.abs(value - plain) > 0.0001
 	end
 
 	build[key] = is_other and value or nil
@@ -751,7 +756,7 @@ do
 			max = 1,
 			slider = true,
 			get = function(self)
-				return self.look and self.look.build[key] or 0
+				return self.look and self.look.build[key] or face_shapes.GetDefault(key)
 			end,
 			set = function(self, value)
 				self:ChangeBuild(key, value)

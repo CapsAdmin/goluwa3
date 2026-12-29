@@ -117,6 +117,8 @@ local skinning_pipeline = pipeline_registry.Register{
 				float3 delta;
 				float3 normal_delta;
 				uint entry_side;
+				// how far the skin is stretched there, or pressed together below 0
+				float wrinkle;
 			};
 			struct MorphEntries_t { MorphEntry e[]; }; typealias MorphEntries = Ptr<MorphEntries_t>;
 			struct MorphWeights_t { float w[]; }; typealias MorphWeights = Ptr<MorphWeights_t>;
@@ -239,6 +241,8 @@ local skinning_pipeline = pipeline_registry.Register{
 				float3 normal = skin_bind_normal(bind, i);
 				float3 tangent = skin_bind_tangent(bind, i).xyz;
 
+				float wrinkle = 0.0;
+
 				if (job.morph_ranges.x != 0u || job.morph_ranges.y != 0u) {
 					uint2 range = MorphRanges(packUint2x32(job.morph_ranges)).r[i];
 					MorphEntries entries = MorphEntries(packUint2x32(job.morph_entries));
@@ -252,6 +256,7 @@ local skinning_pipeline = pipeline_registry.Register{
 						float w = w1 + (w2 - w1) * float(entry.entry_side & 255u) / 255.0;
 						position += entry.delta * w;
 						normal += entry.normal_delta * w;
+						wrinkle += entry.wrinkle * w;
 					}
 				}
 
@@ -263,7 +268,8 @@ local skinning_pipeline = pipeline_registry.Register{
 
 				float3 rest = position;
 				position = mul(float4(position, 1.0), m);
-				uint pressed = 0u;
+				// one minus the other is what material/wrinkle_maps.lua takes, whatever the vertex color is
+				uint pressed = packSnorm4x8(float4(wrinkle, -wrinkle, 0.0, 0.0));
 
 				if (any(job.slopes != uint2(0u))) {
 					WeightSlopes slopes = WeightSlopes(packUint2x32(job.slopes));
@@ -467,7 +473,7 @@ function skinning.GetMorphData(skin, vertex_count)
 		first = first + counts[i]
 	end
 
-	local entries = ffi.new("float[?]", total * 7)
+	local entries = ffi.new("float[?]", total * 8)
 	local entry_words = ffi.cast("uint32_t *", entries)
 
 	for entry_index, flex in ipairs(flexes) do
@@ -475,7 +481,7 @@ function skinning.GetMorphData(skin, vertex_count)
 			local vertex = flex.Indices[k]
 
 			if vertex < vertex_count then
-				local o = cursors[vertex] * 7
+				local o = cursors[vertex] * 8
 				cursors[vertex] = cursors[vertex] + 1
 
 				for c = 0, 5 do
@@ -483,6 +489,7 @@ function skinning.GetMorphData(skin, vertex_count)
 				end
 
 				entry_words[o + 6] = bit.bor(bit.lshift(entry_index - 1, 8), flex.Sides[k])
+				entries[o + 7] = flex.Wrinkles and flex.Wrinkles[k] or 0
 			end
 		end
 	end
@@ -495,7 +502,7 @@ function skinning.GetMorphData(skin, vertex_count)
 		label = "skin morph ranges",
 	}
 	local entries_buffer = render.CreateBuffer{
-		byte_size = total * 28,
+		byte_size = total * 32,
 		buffer_usage = {"storage_buffer", "shader_device_address"},
 		memory_property = {"host_visible", "host_coherent"},
 		data = entries,

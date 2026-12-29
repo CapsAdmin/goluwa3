@@ -5,7 +5,8 @@ local face_shapes = {}
 -- what a random face has of each slider in most cases is up to about this much, from 0
 local SPREAD = 0.36
 -- the part a slider is of is the first word. A number after a name is its own SPREAD. + is for those that are listed first,
--- and > for those that only go up from 0. head_forms.lua and
+-- and > for those that only go up from 0. What is after = is how much there is of it when a build does not say it: the face of makehuman looks
+-- angry with the corners of its mouth hanging down and thin brows with a high arch. head_forms.lua and
 -- head_reshape.lua make the shape of those with *, they are not in the file. Those with ~ have no shape either,
 -- and those with & only change the hairs of the brows and the lashes (hair/eyebrows.lua, hair/eyelashes.lua)
 local LIST = [[
@@ -57,11 +58,11 @@ brows_angle 0.25
 *+brows_ridge 0.45
 ~brows_dark 0
 &brows_thickness 0.32
-&brows_taper 0.28
-&brows_inner_end 0.25
+&brows_taper 0.28 =-0.4
+&brows_inner_end 0.25 =-0.3
 &brows_outer_end 0.25
 &brows_hair_height 0.12
-&brows_arch 0.28
+&brows_arch 0.28 =-0.4
 &brows_tail 0.25
 &brows_density 0.3
 &brows_fine 0.3
@@ -143,8 +144,8 @@ mouth_thickness 0.3
 mouth_depth 0.3
 +mouth_height 0.35
 mouth_forward 0.3
-mouth_corners 0.3
-*+mouth_line 0
+mouth_corners 0.3 =0.5
+*+mouth_line 0 =-0.4
 *>mouth_upper_slant 0
 *+mouth_upper_turn 0
 +mouth_upper_height
@@ -227,13 +228,13 @@ uneven_skull_2 0.25
 face_shapes.Seed, face_shapes.MostSeed = "face_seed", 9999
 -- how much further one side goes than the other in an expression of a random face, at most
 local BIAS = 0.16
--- {key, part, name, is_main, is_skin, is_drawn, is_hair, lowest, spread}, is_skin for those without a shape, in the order they are listed
+-- {key, part, name, is_main, is_skin, is_drawn, is_hair, lowest, spread, default}, is_skin for those without a shape, in the order they are listed
 face_shapes.Sliders = {}
 -- by key
 local by_key = {}
 
 for line in LIST:gmatch("[^\n]+") do
-	local flags, key, spread = line:match("^([+>*~&]*)(%S+)%s*(%S*)$")
+	local flags, key, spread, default = line:match("^([+>*~&]*)(%S+)%s*([^%s=]*)%s*=?(%S*)$")
 	local part, name = key:match("^(%a+)_(.+)$")
 	local info = {
 		key = key,
@@ -245,6 +246,7 @@ for line in LIST:gmatch("[^\n]+") do
 		is_main = flags:find("+", 1, true) ~= nil,
 		lowest = flags:find(">", 1, true) and 0 or -1,
 		spread = tonumber(spread) or SPREAD,
+		default = tonumber(default) or 0,
 	}
 	table.insert(face_shapes.Sliders, info)
 	by_key[key] = info
@@ -281,10 +283,15 @@ local function get_seed(build)
 	return seed > 0 and seed or nil
 end
 
+-- how much there is of a slider in a build that does not say it, 0 for what is no slider of the face
+function face_shapes.GetDefault(key)
+	return by_key[key] and by_key[key].default or 0
+end
+
 -- how much there is of a slider in a build, with that of its random face
 function face_shapes.Get(build, key)
 	local info = assert(by_key[key], key)
-	local value, seed = build[key] or 0, get_seed(build)
+	local value, seed = build[key] or info.default, get_seed(build)
 
 	if seed then
 		-- those that only go up are there in half of the faces

@@ -24,7 +24,7 @@ local ranges = {muscle = {0, 1}, weight = {0, 1}}
 local order = {"body", "outfit", "muscle", "weight", "beard"}
 
 local function add_slider(key, from)
-	defaults[key], ranges[key] = 0, {from or -1, 1}
+	defaults[key], ranges[key] = face_shapes.GetDefault(key), {from or -1, 1}
 	order[#order + 1] = key
 end
 

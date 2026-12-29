@@ -142,6 +142,7 @@ function model_file.Serialize(model)
 				indices_offset = add(flex.Indices, flex.Count * 4),
 				deltas_offset = add(flex.Deltas, flex.Count * 24),
 				sides_offset = add(flex.Sides, flex.Count),
+				wrinkles_offset = flex.Wrinkles and add(flex.Wrinkles, flex.Count * 4),
 			}
 		end
 
@@ -395,6 +396,7 @@ function model_file.Read(data)
 				Indices = copy("uint32_t", flex.indices_offset, flex.count),
 				Deltas = copy("float", flex.deltas_offset, flex.count * 6),
 				Sides = copy("uint8_t", flex.sides_offset, flex.count),
+				Wrinkles = flex.wrinkles_offset and copy("float", flex.wrinkles_offset, flex.count),
 			}
 		end
 
