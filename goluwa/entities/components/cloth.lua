@@ -85,11 +85,6 @@ function Cloth:BindStrands(primitive)
 	end
 
 	self.followers = guides.NewWearer(source, self.Owner)
-	self.wearer = self.Owner
-
-	while not self.wearer.rigid_body and self.wearer:GetParent():IsValid() do
-		self.wearer = self.wearer:GetParent()
-	end
 end
 
 -- primitives[part] is the visual primitive of each model part the spec names
@@ -147,6 +142,18 @@ function Cloth:OnRemove()
 	self:Unbind()
 end
 
+-- the body of who wears it does not push it, the capsules do that. It is asked for each time as what is worn can be made
+-- before it is put on someone
+function Cloth:GetWearer()
+	local wearer = self.Owner
+
+	while not wearer.rigid_body and wearer:GetParent():IsValid() do
+		wearer = wearer:GetParent()
+	end
+
+	return wearer
+end
+
 -- one that is worn goes with the bones of the model it is a part of. Returns false as long as there are none
 function Cloth:FindBones()
 	if not self.instance.description.capsules then return true end
@@ -160,14 +167,6 @@ function Cloth:FindBones()
 	if not self.followers or self.followers.rig ~= rig then
 		self.followers = Followers.New(self.instance.description, rig)
 		self.instance.reset = true
-		-- the body of who wears it does not push it, the capsules do that
-		local wearer = self.Owner
-
-		while not wearer.rigid_body and wearer:GetParent():IsValid() do
-			wearer = wearer:GetParent()
-		end
-
-		self.wearer = wearer
 	end
 
 	return true
@@ -198,7 +197,7 @@ function Cloth:Step()
 	local bounds = self.bounds
 	bounds.min_x, bounds.min_y, bounds.min_z = wx - reach, wy - reach, wz - reach
 	bounds.max_x, bounds.max_y, bounds.max_z = wx + reach, wy + reach, wz + reach
-	instance:SetColliderCount(solver.CollectBodies(instance, count, bounds, self.wearer or self.Owner))
+	instance:SetColliderCount(solver.CollectBodies(instance, count, bounds, self:GetWearer()))
 	-- the ground under the cloth, for how much the wind is slowed at its height: probed again once it has moved
 	local probe = self.ground_probe
 
