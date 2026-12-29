@@ -779,8 +779,8 @@ local ABOVE_HAIR = 7
 local MOST_BEHIND = 0.002
 
 -- for face.BuildPolygon: the skin slides along below the brows as the lids open and close, and does not take them with it. hairs
--- has the places of the tuft a vertex is of. The lowest ones start on the skin that is laid in below the brow, which stays behind as that goes
--- up: all of the tuft goes as far as the highest of it, and lies on the skin that is there then
+-- has the places of the tuft a vertex is of, or only its own on the painted sheet. The lowest ones start on the skin that is laid in below
+-- the brow, which stays behind as that goes up: all of the tuft goes as far as the highest of it, and lies on the skin that is there then
 local function get_mover(found, held, heights, hairs)
 	local vertices = found.geometry.vertices
 	return function(flex)
@@ -915,7 +915,12 @@ local NoMesh = {
 
 -- a mesh whose vertices are each held by a place on the face, so many meters above it
 local function new_held_mesh(found, reference, is_plan)
-	local self = {mesh = is_plan and NoMesh or MeshBuilder.New(), held = {}, heights = {}, tufts = {}}
+	local self = {
+		mesh = is_plan and NoMesh or MeshBuilder.New(),
+		held = {},
+		heights = {},
+		tufts = {},
+	}
 	local vertices = reference and found.geometry.vertices
 
 	-- position and normal are those of the place on the face it was looked up on. Returns the vertex and the normal
@@ -971,6 +976,8 @@ local function make_paint(found, style, reference, form, is_plan)
 			vertices[at] = {
 				out:Vertex(by, height, position, normal, (u + eye.index - 1) / 2, v),
 			}
+			-- it goes up with the brow as the tufts do, or what is painted low on it is drawn out into the fold
+			out.tufts[#out.held] = {{by}}
 			return vertices[at]
 		end
 
@@ -1012,7 +1019,7 @@ function eyebrows.BuildPaintOn(found, style, reference, form)
 		made.mesh,
 		found.skin,
 		made.held,
-		reference and get_mover(found, made.held, made.heights)
+		reference and get_mover(found, made.held, made.heights, made.tufts)
 	)
 end
 

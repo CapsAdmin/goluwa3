@@ -127,37 +127,6 @@ cutscenes.mossman = {
 	{Scene = "citadel/breenoffice05", Title = "there's no time, alyx", From = 3.1, To = 24.75},
 }
 
--- the ones below have more in the face than anything before them, and are for a face alone (components/scene_face.lua)
-cutscenes.mossman2 = {
-	{Scene = "episode_1/core/core_mossman_scene", Title = "the message from the borealis"},
-}
-cutscenes.alyx = {
-	-- half-life 2
-	{Scene = "eli_lab/labtalk03", Title = "you made it so quickly!", From = 4, To = 25},
-	{Scene = "eli_lab/labtalk04", Title = "are you blaming me?", From = 14, To = 26.5},
-	{Scene = "citadel/breenoffice03", Title = "held in front of her father", From = 32, To = 43.5},
-	{Scene = "citadel/breenoffice03", Title = "how dare you even mention her!", From = 55, To = 77.5},
-	{Scene = "citadel/breenoffice05", Title = "i'm not saying goodbye"},
-	-- episode one
-	{Scene = "episode_1/intro/ep1_intro_01", Title = "finds gordon alive", From = 24, To = 38.5},
-	{Scene = "episode_1/intro/ep1_intro_03b", Title = "trying to reach her dad"},
-	{Scene = "episode_1/al_citadel_corecomplete", Title = "at the window of the core", From = 4, To = 28},
-	{Scene = "episode_1/al_stalkertrain_02", Title = "stalkers", From = 14.5, To = 39},
-	{Scene = "episode_1/al_stalkertrain_02", Title = "the worst is over, or not", From = 54, To = 81},
-	{Scene = "episode_1/c17/al_tunnel_01", Title = "catches her breath"},
-	{Scene = "episode_1/c17/al_gship_holyterror", Title = "holy terror"},
-	-- episode two
-	{Scene = "outland_01/intro_alyx_hunter", Title = "the hunter"},
-	{Scene = "outland_11/silo_entry_01", Title = "in her father's arms", From = 5.5, To = 25},
-	{Scene = "outland_11/silo_entry_01", Title = "dad!", From = 33, To = 55},
-	{Scene = "outland_11/silo_entry_04", Title = "the borealis is real?", From = 46.5, To = 56},
-	{Scene = "outland_11/silo_entry_04", Title = "lean into me, dad", From = 179.5, To = 204},
-	{Scene = "outtro/alyx_eli_goodbye", Title = "we did it", From = 16.5, To = 37},
-	{Scene = "outtro/hangar", Title = "the advisors", From = 53, To = 78},
-	{Scene = "outtro/hangar", Title = "loses her father", From = 79, To = 117.5},
-	{Scene = "outtro/hangar", Title = "holds him", From = 124.5, To = 154.5},
-}
-
 for actor, scenes in pairs(cutscenes) do
 	for _, scene in ipairs(scenes) do
 		scene.Actor = actor

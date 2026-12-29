@@ -1,5 +1,6 @@
 -- two heads next to each other in the light of a photo studio, doing the same thing: ours and one to tune it by.
--- face_compare.Show(name) is a feeling of expressions.lua or a flex of ARKit, with or without a side
+-- face_compare.Show(name) is a feeling of expressions.lua or a flex of ARKit, with or without a side.
+-- face_compare.Play(performance) is one of performances.lua on all of them, and Hold(time) stops it there
 local event = import("goluwa/event.lua")
 local readiness = import("goluwa/readiness.lua")
 local View = import("goluwa/render3d/core/view.lua")
@@ -12,6 +13,7 @@ local steam = import("goluwa/steam/steam.lua")
 local studio = import("lua/studio/studio.lua")
 local face = import("lua/body/face.lua")
 local expressions = import("lua/expressions.lua")
+import("lua/components/face_performance.lua")
 
 if _G.face_compare then _G.face_compare.Remove() end
 
@@ -41,6 +43,7 @@ function compare.AddOwn(side, build, outfit)
 		face_skin = {},
 		flex = {},
 		eyes = {AutoBlink = false, AutoLook = false},
+		face_performance = {},
 		dressed_body = {Outfit = outfit or "t_shirt", Head = "own", Build = build},
 	}
 	entity.transform:SetRotation(QuatDeg3(0, -90, 0))
@@ -71,6 +74,7 @@ function compare.AddSource2(side, name, flexes)
 		animator = {},
 		flex = {},
 		eyes = {AutoBlink = false, AutoLook = false},
+		face_performance = {},
 	}
 	entity.transform:SetRotation(QuatDeg3(0, 180, 0))
 	-- its idle animation walks away and has a face of its own
@@ -128,6 +132,24 @@ function compare.Show(name, amount)
 
 	for _, head in ipairs(compare.heads) do
 		head.SetFlexes(values)
+	end
+end
+
+-- only the first head is heard
+function compare.Play(performance)
+	for i, head in ipairs(compare.heads) do
+		head.entity.face_performance:SetMuted(i > 1)
+		head.entity.face_performance:SetPaused(false)
+		head.entity.face_performance:Play(performance)
+	end
+end
+
+-- time is in the clip, as those in performances.lua
+function compare.Hold(time)
+	for _, head in ipairs(compare.heads) do
+		local player = head.entity.face_performance
+		player:SetPaused(true)
+		player:Seek(time - (player:GetPerformance().From or 0))
 	end
 end
 

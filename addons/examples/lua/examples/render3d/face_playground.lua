@@ -1,5 +1,5 @@
 -- a head to try flexes on: drag the skin and the face follows, with a slider for each flex, each feeling and for how wet the eyes are.
--- It also plays scenes of half-life 2 and its episodes with their voices, whoever they are of.
+-- It also plays the recorded acting of the characters of half-life alyx with their voices.
 -- The flexes show what is there of all that, and what is done to them goes on top of the feelings.
 -- Drag: both sides. Shift: only that side. Control: only the flex that gets the closest. Right click: resets what moves that place.
 -- An eyeball turns the gaze, next to the head it turns the camera and the wheel zooms
@@ -34,9 +34,9 @@ local studio = import("lua/studio/studio.lua")
 local face = import("lua/body/face.lua")
 local expressions = import("lua/expressions.lua")
 import("lua/components/expression.lua")
-import("lua/components/scene_face.lua")
+import("lua/components/face_performance.lua")
 local steam = import("goluwa/steam/steam.lua")
-local cutscenes = import("lua/npc_cutscenes.lua")
+local performances = import("lua/performances.lua")
 
 if _G.face_playground then _G.face_playground.Remove() end
 
@@ -68,14 +68,9 @@ local SECTIONS = {
 	{"Mouth and jaw", {""}},
 }
 local NAMED, LINE = 4, 18
--- whose scenes can be played, by their names in npc_cutscenes.lua
-local ACTORS = {
-	{"Alyx", {"alyx"}},
-	{"Dr. Breen", {"breen"}},
-	{"Dr. Mossman", {"mossman", "mossman2"}},
-}
--- the games with the scenes and the voices, garry's mod has those of half-life 2 as well
-local GAMES = {{"gmod", 220}, {380}, {420}}
+-- whose acting can be played, by their names in performances.lua
+local ACTORS = {{"The G-Man", "gman"}, {"Eli", "eli"}, {"Olga", "olga"}, {"Larry", "larry"}}
+local ALYX = 546560
 local CAPTION_WIDTH, MESSAGE_TIME = 700, 6
 local view = View.New{Priority = 100, FOV = 2 * math.atan(12 / 85)}:Activate()
 local camera = {yaw = 0, pitch = 0, distance = 1.1}
@@ -117,7 +112,7 @@ function playground.SetFace(name)
 				flex = {},
 				eyes = {AutoBlink = false, AutoLook = false},
 				expression = {},
-				scene_face = {},
+				face_performance = {},
 				dressed_body = table.copy(entry[2]),
 			}
 			figure.transform:SetRotation(QuatDeg3(0, -90, 0))
@@ -127,44 +122,28 @@ function playground.SetFace(name)
 	end
 end
 
-do
-	local is_mounted = false
+-- one of performances.lua
+function playground.Play(performance)
+	if not figure:IsValid() then return false end
 
-	local function mount_games()
-		if is_mounted then return end
+	local game = steam.FindSourceGame(ALYX)
 
-		is_mounted = true
-
-		for _, names in ipairs(GAMES) do
-			for _, name in ipairs(names) do
-				if steam.MountSourceGame(name) then break end
-			end
-		end
+	if not game then
+		message = {"half-life alyx is not installed", system.GetElapsedTime() + MESSAGE_TIME}
+		return false
 	end
 
-	-- one of npc_cutscenes.lua
-	function playground.Play(scene)
-		if not figure:IsValid() then return end
+	steam.MountSourceGame(game)
+	message = nil
+	figure.eyes:SetLookEntity(nil)
+	figure.face_performance:Play(performance)
+	return true
+end
 
-		mount_games()
-		local ok, why = figure.scene_face:Play(scene)
-		message = not ok and {why, system.GetElapsedTime() + MESSAGE_TIME} or nil
+function playground.Stop()
+	if figure:IsValid() then figure.face_performance:Stop() end
 
-		if ok and not figure.scene_face:HasVoice() then
-			message = {
-				"the voice is in a game that is not installed",
-				system.GetElapsedTime() + MESSAGE_TIME,
-			}
-		end
-
-		return ok
-	end
-
-	function playground.Stop()
-		if figure:IsValid() then figure.scene_face:Stop() end
-
-		playground.SetWatched(is_watched)
-	end
+	playground.SetWatched(is_watched)
 end
 
 function playground.Reset()
@@ -341,19 +320,19 @@ do
 			if name == "Stop" then
 				playground.Stop()
 			elseif figure:IsValid() then
-				figure.scene_face:SetPaused(not figure.scene_face:GetPaused())
+				figure.face_performance:SetPaused(not figure.face_performance:GetPaused())
 			end
 		end),
 		add_slider(
 			0,
 			1,
 			function()
-				local player = figure:IsValid() and figure.scene_face
+				local player = figure:IsValid() and figure.face_performance
 				return player and player:IsPlaying() and player:GetTime() / player:GetDuration() or 0
 			end,
 			function(value)
 				if figure:IsValid() then
-					figure.scene_face:Seek(value * figure.scene_face:GetDuration())
+					figure.face_performance:Seek(value * figure.face_performance:GetDuration())
 				end
 			end
 		),
@@ -362,12 +341,10 @@ do
 	for _, actor in ipairs(ACTORS) do
 		local buttons = {}
 
-		for _, name in ipairs(actor[2]) do
-			for _, scene in ipairs(cutscenes[name]) do
-				buttons[#buttons + 1] = add_buttons({scene.Title}, function()
-					playground.Play(scene)
-				end)
-			end
+		for i, performance in ipairs(performances[actor[2]]) do
+			buttons[i] = add_buttons({performance.Title}, function()
+				playground.Play(performance)
+			end)
 		end
 
 		scenes[#scenes + 1] = add_section(actor[1], buttons, actor ~= ACTORS[1])
@@ -383,7 +360,7 @@ do
 				playground.SetWatched(name == "Look at me")
 			end
 		end),
-		add_section("Half-Life 2 scenes", scenes),
+		add_section("Acting of Half-Life: Alyx", scenes),
 		add_section("Feelings", feelings),
 		add_section(
 			"Wet eyes and gaze",
@@ -620,8 +597,8 @@ end
 event.AddListener("Update", "face_playground", function()
 	local rig = get_rig()
 
-	-- a scene turns the head, which the camera does not follow
-	if rig and rig.skeleton.Eyes and figure.scene_face:GetAmount() == 0 then
+	-- acting turns the head, which the camera does not follow
+	if rig and rig.skeleton.Eyes and figure.face_performance:GetAmount() == 0 then
 		local at = Vec3()
 
 		for _, eye in ipairs(rig.skeleton.Eyes) do
@@ -641,10 +618,6 @@ event.AddListener("Update", "face_playground", function()
 	view:SetPosition(MIDDLE + away * camera.distance)
 	view:SetRotation(Quat():SetLookDirection(away * -1))
 	viewer.transform:SetPosition(MIDDLE + away * camera.distance - Vec3(0, VIEWER_HEIGHT, 0))
-
-	if figure:IsValid() then
-		figure.scene_face:SetViewer(MIDDLE + away * camera.distance)
-	end
 
 	for _, entry in ipairs(sliders) do
 		local value = entry.get()
@@ -692,7 +665,7 @@ local function draw_text(text, x, y, bright)
 end
 
 local function draw_caption()
-	local text = figure:IsValid() and figure.scene_face:GetText()
+	local text = figure:IsValid() and figure.face_performance:GetText()
 
 	if message then
 		if system.GetElapsedTime() < message[2] then

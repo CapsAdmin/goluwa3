@@ -37,8 +37,9 @@ local GAZE = {0, 1, 10, 11}
 -- what an expression moves less than this is left out, in meters
 local LEAST_MOVE = 2e-5
 local ZERO = Vec3()
--- how far up the brows go, in decimeters as the file is
-local BROW_RAISE = 0.105
+-- how far up the inner and the outer end of the brows go, in decimeters as the file is. Those of the people of half-life alyx go up by 13
+-- to 19 millimeters at the inner end and 10 to 15 at the outer one
+local BROW_RAISE = {0.165, 0.12}
 -- from where to where the skin above the eye goes over into that of the brow, in millimeters above the middle of the eye
 local BROW_SKIN = {9, 16}
 -- the lips lie on the teeth in a smile, which they do not in makehuman: how far back its shape for both sides pulls the lower and the
@@ -488,8 +489,12 @@ local function get_brows(source, body_source)
 				-- beside the nose there is no lid, and the skin goes along further down, but not the corner of the eye
 				local inside = 1 - smoothstep(13, 26, x)
 				local above = smoothstep(7 - 11 * beside - 6 * inside, 14 + beside - 5 * inside, up)
-				local even = BROW_RAISE * (
-						0.8 + 0.2 * smoothstep(0, 14, x)
+				local even = (
+						BROW_RAISE[1] + (
+							BROW_RAISE[2] - BROW_RAISE[1]
+						) * smoothstep(20, 54, x)
+					) * (
+						0.9 + 0.1 * smoothstep(0, 14, x)
 					) * (
 						1 - smoothstep(50, 88, x)
 					) * (
