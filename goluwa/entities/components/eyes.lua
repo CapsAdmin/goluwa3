@@ -59,6 +59,9 @@ local JUMP_BLINK_CHANCE = 0.4
 -- how many seconds earlier than they would somebody who is blinded blinks, and looks away
 local GLARE_BLINK = 2.5
 local GLARE_HOLD = 3
+-- the same for a mood in which they blink more, and how many times longer somebody holds a look who stares, or looks away who avoids it
+local MOOD_BLINK = 2
+local MOOD_AWAY = 4
 local MOVE_EPSILON = 1e-4
 local candidates = {}
 local up_offset = Vec3(0, 1.6, 0)
@@ -93,6 +96,21 @@ end
 
 function Eyes:IsLookingAhead()
 	return self.LookAhead or self.rest or false
+end
+
+-- what somebody feels shows in how they look at things. mood is a table or nil, and all in it is 0 when left out:
+--	Wet, Red	added to WetEyes and Redness
+--	Away		-1 to 1: stares and hardly looks away, or avoids to look at who is there
+--	Down		how far down they look when at nobody, in degrees
+--	Blink		-1 to 1: blinks less or more often
+function Eyes:SetMood(mood)
+	self.mood = mood
+end
+
+local NO_MOOD = {}
+
+local function get_mood(self, name)
+	return (self.mood or NO_MOOD)[name] or 0
 end
 
 -- where the eyes are looking, in the world: the LookTarget, or what AutoLook found. nil when at nothing
@@ -226,7 +244,9 @@ function Eyes:GetAutoBlinkAmount(dt)
 		return math.sin(self.blink_time / BLINK_DURATION * math.pi)
 	end
 
-	if self.clock >= self.next_blink - self.Glare * GLARE_BLINK then
+	if
+		self.clock >= self.next_blink - self.Glare * GLARE_BLINK - get_mood(self, "Blink") * MOOD_BLINK
+	then
 		self.blink_time = 0
 	end
 
@@ -312,6 +332,7 @@ function Eyes:UpdateGlance(watched)
 	end
 
 	local meant = watched == self.LookEntity
+	local longer_away = MOOD_AWAY ^ get_mood(self, "Away")
 
 	if self.away then
 		-- an idle look away is long enough to look at several things
@@ -326,14 +347,14 @@ function Eyes:UpdateGlance(watched)
 				meant and
 				between(HOLD_MIN, HOLD_MAX) or
 				between(IDLE_HOLD_MIN, IDLE_HOLD_MAX)
-			)
+			) / longer_away
 	elseif self.clock >= self.hold_until - (meant and 0 or self.Glare * GLARE_HOLD) then
 		self.away = true
 		self.away_until = self.clock + (
 				meant and
 				between(AWAY_MIN, AWAY_MAX) or
 				between(IDLE_AWAY_MIN, IDLE_AWAY_MAX)
-			)
+			) * longer_away
 		self:Glance(math.min(between(0.4, 1.6), self.away_until - self.clock))
 		return
 	end
@@ -423,6 +444,11 @@ function Eyes:Update(dt)
 
 	if auto then glance_yaw, glance_pitch = self.glance_yaw, self.glance_pitch end
 
+	-- who they look at is where they are, whatever the mood
+	if not target and not ahead then
+		glance_pitch = glance_pitch - math.rad(get_mood(self, "Down"))
+	end
+
 	local tx, ty, tz
 
 	if target then
@@ -498,14 +524,14 @@ end
 
 -- how much of a film of tears there is, how red the eyes are and how wet the lids and the lashes, each from 0 to 1
 function Eyes:GetWetness()
-	local wet = self.WetEyes
+	local wet = math.min(self.WetEyes + get_mood(self, "Wet"), 1)
 	return math.clamp(math.clamp(wet, 0, 1) + self.TearFilm, 0, 1),
 	math.clamp(
 		smoothstep(-0.3, 0.7, wet) * (
 				wet > 0 and
 				1 or
 				0
-			) * math.min(wet * 4, 1) + self.Redness,
+			) * math.min(wet * 4, 1) + self.Redness + get_mood(self, "Red"),
 		0,
 		1
 	),

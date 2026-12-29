@@ -11,6 +11,7 @@ local Quat = import("goluwa/structs/quat.lua")
 local gaze = import("lua/gaze.lua")
 local vital_pose = import("lua/vital_pose.lua")
 local scene_image = import("lua/source_loader/scene_image.lua")
+local scene_acting = import("lua/scene_acting.lua")
 local NO_SCENES = {}
 local FACE_FADE = 0.3
 -- it goes back to its place first when it is this far from it
@@ -18,8 +19,6 @@ local HOME_RADIUS = 0.35
 local HOME_YAW = math.rad(8)
 local APPROACH_TIMEOUT = 8
 local WALK_INTERVAL = 1.5
--- how long a scene goes on after its last event
-local TAIL = 0.3
 local LOOK_DISTANCE = 4
 -- where the head and spine tracks turn which bones, and how much of it
 local TURNS = {
@@ -72,51 +71,7 @@ function META:GetTime()
 end
 
 do
-	local function is_null(name)
-		return name == "" or name:lower():starts_with("null")
-	end
-
-	local function find_actor(scene, name)
-		for _, actor in ipairs(scene.Actors) do
-			if actor.Name == name then return actor end
-		end
-	end
-
-	-- the events of the part of the scene that is played. Valve puts events that do nothing at the start of a channel
-	local function get_events(definition)
-		local path = "scenes/" .. definition.Scene .. ".vcd"
-		local scene = scene_image.Load(path)
-
-		if not scene then return nil, path .. " is not in any mounted game" end
-
-		local actor = assert(find_actor(scene, definition.Actor), path .. " has no actor " .. definition.Actor)
-		local from, to = definition.From or 0, definition.To or math.huge
-		local events, last = {}, from
-
-		for _, event in ipairs(actor.Events) do
-			if
-				event.Start < to and
-				(
-					event.End > from or
-					event.Start >= from
-				)
-				and
-				(
-					event.Type == "flex" or
-					not is_null(event.Parameter)
-				)
-			then
-				events[#events + 1] = event
-				last = math.max(last, event.End)
-			end
-		end
-
-		return events, math.min(to, last + TAIL)
-	end
-
-	local function get_voice(event)
-		return "vo/" .. event.Parameter:lower():gsub("%.", "/", 1) .. ".wav"
-	end
+	local get_events, get_voice = scene_acting.GetEvents, scene_acting.GetVoice
 
 	function META:Begin(index, user)
 		self:End()
@@ -402,28 +357,6 @@ function META:AddGesture(skeleton, event)
 	self.gestures[index] = gesture
 end
 
-function META:AddFlexes(event)
-	local time = self.time
-	local weight = scene_image.GetIntensity(event, time)
-
-	for _, track in ipairs(event.Tracks) do
-		if track.Active then
-			local value, left = scene_image.GetTrackValue(event, track, time)
-
-			if TURNS[track.Name] then
-				self.turns[track.Name] = math.lerp(weight, self.turns[track.Name] or 0, value)
-			elseif left then
-				local flexes = self.next_flexes
-				local right_name, left_name = "right_" .. track.Name, "left_" .. track.Name
-				flexes[right_name] = math.lerp(weight, flexes[right_name] or 0, value)
-				flexes[left_name] = math.lerp(weight, flexes[left_name] or 0, left)
-			else
-				self.next_flexes[track.Name] = math.lerp(weight, self.next_flexes[track.Name] or 0, value)
-			end
-		end
-	end
-end
-
 -- who or what the npc looks at and turns to
 function META:UpdateAttention(look, face)
 	local target = look and look.Parameter:lower()
@@ -529,7 +462,7 @@ function META:UpdateScene(dt)
 				if kind == "gesture" then
 					self:AddGesture(skeleton, event)
 				elseif kind == "flex" then
-					self:AddFlexes(event)
+					scene_acting.AddFlexes(event, time, self.next_flexes, self.turns)
 				elseif kind == "sequence" then
 					if not sequence or event.Start > sequence.Start then sequence = event end
 				elseif kind == "look" then
@@ -548,11 +481,7 @@ function META:UpdateScene(dt)
 	local flexes = self.next_flexes
 	local mouth = self.Owner.speech:GetMouth()
 
-	if mouth then
-		for name, value in pairs(mouth) do
-			flexes[name] = math.min((flexes[name] or 0) + value, 1)
-		end
-	end
+	if mouth then scene_acting.AddMouth(flexes, mouth) end
 
 	self.next_flexes, self.flexes = self.flexes, flexes
 end

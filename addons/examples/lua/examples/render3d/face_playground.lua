@@ -1,4 +1,6 @@
--- a head to try flexes on: drag the skin and the face follows, with a slider for each flex and for how wet the eyes are.
+-- a head to try flexes on: drag the skin and the face follows, with a slider for each flex, each feeling and for how wet the eyes are.
+-- It also plays scenes of half-life 2 and its episodes with their voices, whoever they are of.
+-- The flexes show what is there of all that, and what is done to them goes on top of the feelings.
 -- Drag: both sides. Shift: only that side. Control: only the flex that gets the closest. Right click: resets what moves that place.
 -- An eyeball turns the gaze, next to the head it turns the camera and the wheel zooms
 local event = import("goluwa/event.lua")
@@ -29,6 +31,11 @@ local MouseInput = import("goluwa/render2d/ui/components/mouse_input.lua")
 import("lua/examples/render3d/photo_studio.lua")
 local studio = import("lua/studio/studio.lua")
 local face = import("lua/body/face.lua")
+local expressions = import("lua/expressions.lua")
+import("lua/components/expression.lua")
+import("lua/components/scene_face.lua")
+local steam = import("goluwa/steam/steam.lua")
+local cutscenes = import("lua/npc_cutscenes.lua")
 
 if _G.face_playground then _G.face_playground.Remove() end
 
@@ -60,6 +67,15 @@ local SECTIONS = {
 	{"Mouth and jaw", {""}},
 }
 local NAMED, LINE = 4, 18
+-- whose scenes can be played, by their names in npc_cutscenes.lua
+local ACTORS = {
+	{"Alyx", {"alyx"}},
+	{"Dr. Breen", {"breen"}},
+	{"Dr. Mossman", {"mossman", "mossman2"}},
+}
+-- the games with the scenes and the voices, garry's mod has those of half-life 2 as well
+local GAMES = {{"gmod", 220}, {380}, {420}}
+local CAPTION_WIDTH, MESSAGE_TIME = 700, 6
 
 local function piece(prefab, name, position, target, inputs)
 	return {
@@ -104,10 +120,24 @@ add_preset(
 local view = View.New{Priority = 100, FOV = 2 * math.atan(12 / 85)}:Activate()
 local camera = {yaw = 0, pitch = 0, distance = 1.1}
 local sliders = {}
+-- who the face looks at when it looks at the camera, and how long it takes to go over to another feeling
+local viewer = Entity.New{Name = "face playground viewer", Parent = Entity.World, transform = {}}
+local VIEWER_HEIGHT, BLEND = 1.6, 0.6
+local is_watched = false
 local figure, window, hovered, drag, orbit, gaze = NULL, NULL, nil, nil, nil, nil
+-- a text and until when it is there
+local message
 
 function playground.SetLight(name)
 	studio.Apply("Face " .. name)
+end
+
+-- the face looks at the camera as somebody would, with looks away and blinks, or straight ahead
+function playground.SetWatched(watched)
+	is_watched = watched
+	figure.eyes:SetAutoLook(watched)
+	figure.eyes:SetAutoBlink(watched)
+	figure.eyes:SetLookEntity(watched and viewer or nil)
 end
 
 function playground.SetFace(name)
@@ -126,18 +156,63 @@ function playground.SetFace(name)
 				face_skin = {},
 				flex = {},
 				eyes = {AutoBlink = false, AutoLook = false},
+				expression = {},
+				scene_face = {},
 				dressed_body = table.copy(entry[2]),
 			}
 			figure.transform:SetRotation(QuatDeg3(0, -90, 0))
 			playground.figure = figure
+			playground.SetWatched(is_watched)
 		end
+	end
+end
+
+do
+	local is_mounted = false
+
+	local function mount_games()
+		if is_mounted then return end
+
+		is_mounted = true
+
+		for _, names in ipairs(GAMES) do
+			for _, name in ipairs(names) do
+				if steam.MountSourceGame(name) then break end
+			end
+		end
+	end
+
+	-- one of npc_cutscenes.lua
+	function playground.Play(scene)
+		if not figure:IsValid() then return end
+
+		mount_games()
+		local ok, why = figure.scene_face:Play(scene)
+		message = not ok and {why, system.GetElapsedTime() + MESSAGE_TIME} or nil
+
+		if ok and not figure.scene_face:HasVoice() then
+			message = {
+				"the voice is in a game that is not installed",
+				system.GetElapsedTime() + MESSAGE_TIME,
+			}
+		end
+
+		return ok
+	end
+
+	function playground.Stop()
+		if figure:IsValid() then figure.scene_face:Stop() end
+
+		playground.SetWatched(is_watched)
 	end
 end
 
 function playground.Reset()
 	if not figure:IsValid() then return end
 
+	playground.Stop()
 	figure.flex:ClearFlexes()
+	figure.expression:Clear(0)
 
 	for _, name in ipairs{"WetEyes", "TearFilm", "Redness", "WetLids", "Blink", "LookYaw", "LookPitch"} do
 		figure.eyes["Set" .. name](figure.eyes, 0)
@@ -209,10 +284,10 @@ do
 			ranges[name][1],
 			ranges[name][2],
 			function()
-				return figure:IsValid() and figure.flex:GetFlexByName(name) or 0
+				return figure:IsValid() and figure.flex:GetShownFlex(name) or 0
 			end,
 			function(value)
-				if figure:IsValid() then figure.flex:SetFlexByName(name, value) end
+				if figure:IsValid() then figure.flex:SetShownFlex(name, value) end
 			end
 		)
 	end
@@ -261,8 +336,8 @@ do
 		return add_row(out)
 	end
 
-	local function add_section(title, children)
-		return Collapsible{Title = title, HeaderMode = "text"}{
+	local function add_section(title, children, is_collapsed)
+		return Collapsible{Title = title, HeaderMode = "text", Collapsed = is_collapsed}{
 			Column{
 				layout = {ChildGap = "XS", Padding = "S", GrowWidth = 1, AlignmentX = "stretch"},
 			}(children),
@@ -275,10 +350,81 @@ do
 		names[i] = entry[1]
 	end
 
+	local feelings = {}
+
+	-- a click goes over to only that one, the sliders mix them
+	for i, name in ipairs(expressions.Names) do
+		feelings[i] = add_row{
+			Button{
+				Text = name,
+				Mode = "outline",
+				layout = {MinSize = Vec2(130, 0), MaxSize = Vec2(130, 0)},
+				OnClick = function()
+					if figure:IsValid() then figure.expression:Show(name, 1, BLEND) end
+				end,
+			},
+			add_slider(
+				0,
+				1,
+				function()
+					return figure:IsValid() and figure.expression:GetAmount(name) or 0
+				end,
+				function(value)
+					if figure:IsValid() then figure.expression:SetAmount(name, value, 0) end
+				end
+			),
+		}
+	end
+
+	local scenes = {
+		add_buttons({"Stop", "Pause"}, function(name)
+			if name == "Stop" then
+				playground.Stop()
+			elseif figure:IsValid() then
+				figure.scene_face:SetPaused(not figure.scene_face:GetPaused())
+			end
+		end),
+		add_slider(
+			0,
+			1,
+			function()
+				local player = figure:IsValid() and figure.scene_face
+				return player and player:IsPlaying() and player:GetTime() / player:GetDuration() or 0
+			end,
+			function(value)
+				if figure:IsValid() then
+					figure.scene_face:Seek(value * figure.scene_face:GetDuration())
+				end
+			end
+		),
+	}
+
+	for _, actor in ipairs(ACTORS) do
+		local buttons = {}
+
+		for _, name in ipairs(actor[2]) do
+			for _, scene in ipairs(cutscenes[name]) do
+				buttons[#buttons + 1] = add_buttons({scene.Title}, function()
+					playground.Play(scene)
+				end)
+			end
+		end
+
+		scenes[#scenes + 1] = add_section(actor[1], buttons, actor ~= ACTORS[1])
+	end
+
 	local children = {
 		add_buttons(names, playground.SetFace),
 		add_buttons({"Front", "Above"}, playground.SetLight),
-		add_buttons({"Reset"}, playground.Reset),
+		add_buttons({"Look at me", "Look ahead", "Reset"}, function(name)
+			if name == "Reset" then
+				playground.Reset()
+			elseif figure:IsValid() then
+				playground.SetWatched(name == "Look at me")
+			end
+		end),
+		add_section("Half-Life 2 scenes", scenes),
+		add_section("Feelings", feelings),
 		add_section(
 			"Wet eyes and gaze",
 			{
@@ -298,7 +444,7 @@ do
 	end
 
 	children[#children + 1] = Text{
-		Text = "drag the skin or an eye, shift: one side, control: one flex\nright click: reset there, wheel: zoom",
+		Text = "click a feeling to go over to it, or mix them\ndrag the skin or an eye, shift: one side, control: one flex\nright click: reset there, wheel: zoom",
 		Color = "text_disabled",
 		IgnoreMouseInput = true,
 	}
@@ -412,8 +558,8 @@ function playground.Move(position)
 		local values, x, y, z = drag.pull:Pull(to.x, to.y, to.z, along.x, along.y, along.z)
 
 		for name, value in pairs(values) do
-			if math.abs(value - figure.flex:GetFlexByName(name)) > 1e-4 then
-				figure.flex:SetFlexByName(name, math.abs(value) < 1e-3 and 0 or value)
+			if math.abs(value - figure.flex:GetShownFlex(name)) > 1e-4 then
+				figure.flex:SetShownFlex(name, math.abs(value) < 1e-3 and 0 or value)
 			end
 		end
 
@@ -514,7 +660,8 @@ end
 event.AddListener("Update", "face_playground", function()
 	local rig = get_rig()
 
-	if rig and rig.skeleton.Eyes then
+	-- a scene turns the head, which the camera does not follow
+	if rig and rig.skeleton.Eyes and figure.scene_face:GetAmount() == 0 then
 		local at = Vec3()
 
 		for _, eye in ipairs(rig.skeleton.Eyes) do
@@ -533,6 +680,11 @@ event.AddListener("Update", "face_playground", function()
 	local away = Vec3(math.sin(yaw) * math.cos(pitch), math.sin(pitch), math.cos(yaw) * math.cos(pitch))
 	view:SetPosition(MIDDLE + away * camera.distance)
 	view:SetRotation(Quat():SetLookDirection(away * -1))
+	viewer.transform:SetPosition(MIDDLE + away * camera.distance - Vec3(0, VIEWER_HEIGHT, 0))
+
+	if figure:IsValid() then
+		figure.scene_face:SetViewer(MIDDLE + away * camera.distance)
+	end
 
 	for _, entry in ipairs(sliders) do
 		local value = entry.get()
@@ -579,7 +731,29 @@ local function draw_text(text, x, y, bright)
 	font:DrawText(text, x, y)
 end
 
+local function draw_caption()
+	local text = figure:IsValid() and figure.scene_face:GetText()
+
+	if message then
+		if system.GetElapsedTime() < message[2] then
+			text = message[1]
+		else
+			message = nil
+		end
+	end
+
+	if not text then return end
+
+	local font = theme.active:GetFont("body", "M")
+	local width, height = render2d.GetSize()
+	text = font:WrapString(text, CAPTION_WIDTH)
+	local size = Vec2(font:GetTextSize(text))
+	draw_text(text, (width - size.x) / 2, height * 0.9 - size.y, true)
+end
+
 event.AddListener("Draw2D", "face_playground", function()
+	draw_caption()
+
 	if drag then
 		local at = to_screen(drag.at)
 
@@ -594,7 +768,7 @@ event.AddListener("Draw2D", "face_playground", function()
 		local used = {}
 
 		for _, group in ipairs(drag.pull.groups) do
-			local value = figure.flex:GetFlexByName(group.controllers[1])
+			local value = figure.flex:GetShownFlex(group.controllers[1])
 
 			if math.abs(value) > 0.01 and #used < NAMED * 2 then
 				used[#used + 1] = {get_label(group.name) .. (" %.2f"):format(value), math.abs(value)}
@@ -659,6 +833,7 @@ function playground.Remove()
 
 	if figure:IsValid() then figure:Remove() end
 
+	viewer:Remove()
 	view:Remove()
 	_G.face_playground = nil
 end

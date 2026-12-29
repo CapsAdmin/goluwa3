@@ -1,5 +1,8 @@
 local objects = import("goluwa/objects/objects.lua")
 local event = import("goluwa/event.lua")
+local flex_layers = import("goluwa/render3d/animation/flex_layers.lua")
+-- the flexes of a model that are set by hand, one by one. What else moves the face, as a mood or an animation, has a layer below them, see
+-- flex_layers.lua: they are added to what those come to
 local Flex = objects.CreateTemplate("flex")
 Flex.Is3D = true
 
@@ -19,11 +22,46 @@ function Flex:GetFlexByName(name)
 	return self.values[name] or 0
 end
 
+-- the layer of a name, which is made with config if there is none yet
+function Flex:GetLayer(name, config)
+	if not self.layers and config then self.layers = flex_layers.New() end
+
+	return self.layers and self.layers:GetLayer(name, config)
+end
+
+function Flex:RemoveLayer(name)
+	if self.layers then self.layers:RemoveLayer(name) end
+end
+
+-- how much of it is there without what is set by hand
+function Flex:GetLayeredFlex(name)
+	return self.layers and self.layers.values[name] or 0
+end
+
+-- with both. The sum stays in the range of the flex
+function Flex:GetShownFlex(name)
+	local value = self:GetFlexByName(name)
+
+	if not self.layers then return value end
+
+	value = value + self:GetLayeredFlex(name)
+
+	if not self.rig or not self.rig:HasFlex(name) then return value end
+
+	local min, max = self:GetFlexRange(name)
+	return math.clamp(value, min, max)
+end
+
+-- sets the one by hand so that this much is there
+function Flex:SetShownFlex(name, value)
+	self:SetFlexByName(name, value - self:GetLayeredFlex(name))
+end
+
 function Flex:SetFlexByName(name, value)
 	local old = self.values[name]
 	self.values[name] = value ~= 0 and value or nil
 
-	if self.rig then self.rig:SetFlex(name, value) end
+	if self.rig then self.rig:SetFlex(name, self:GetShownFlex(name)) end
 
 	if self.property_change_listeners then
 		objects.NotifyPropertyListeners(self, {var_name = "flex " .. name}, old or 0, value)
@@ -70,15 +108,27 @@ function Flex:OnDeserialize(data)
 	end
 end
 
-function Flex:Update()
+function Flex:Update(dt)
 	local animator = self.Owner.animator
 	local rig = animator and animator.rig
-
-	if rig == self.rig then return end
-
+	local is_new = rig ~= self.rig
 	self.rig = rig
 
-	if rig and rig.skeleton.Flex then
+	if self.layers then
+		local _, is_changed = self.layers:Update(dt or 0)
+
+		if (is_changed or is_new) and rig then
+			for _, name in ipairs(rig:GetFlexNames()) do
+				local value = self:GetShownFlex(name)
+
+				if value ~= rig:GetFlex(name) then rig:SetFlex(name, value) end
+			end
+		end
+	end
+
+	if not is_new then return end
+
+	if rig and rig.skeleton.Flex and not self.layers then
 		for name, value in pairs(self.values) do
 			rig:SetFlex(name, value)
 		end
@@ -101,9 +151,9 @@ function Flex:Update()
 end
 
 function Flex:OnFirstCreated()
-	event.AddListener("Update", "flex", function()
+	event.AddListener("Update", "flex", function(dt)
 		for _, flex in ipairs(Flex.Instances) do
-			flex:Update()
+			flex:Update(dt)
 		end
 	end)
 end

@@ -45,6 +45,7 @@ local BROW_SKIN = {9, 16}
 -- upper one, in the middle and towards the corners, in meters. The vertices are where they meet in the middle
 local LOWER_BACK, UPPER_BACK = {0.0036, 0.003}, {0.0005, 0.0024}
 local UPPER_MIDDLE, LOWER_MIDDLE = 399, 678
+local LIP_FRONT = 0.0045
 -- how far from the middle of the face a shape of both sides goes over into the half of a side, in meters
 local HALF = 0.007
 -- how much of the shape that closes the lips over an open jaw a face at rest has, as they are a little apart in makehuman
@@ -94,7 +95,9 @@ raise$ = mouthUpperUp& noseSneer& 0.4 * - 0 max
 parted = mouthLowerDownRight mouthLowerDownLeft + %raiseR %raiseL + 0.5 * + 0.5 * %apart 0.42 / + 1 min
 ]]
 -- how much there is of each shape, in the same way. One without a side that is made for one, with R or L after it, is only half of it.
--- restOpen is none of makehuman but takes back REST_CLOSED, which would hold the middle of the lips together when they part.
+-- lipBack is what a smile does to the lower lip, which is on the teeth then but not when those go down with the jaw,
+-- and lipFront keeps it before them when it does.
+-- restOpen is none of makehuman either but takes back REST_CLOSED, which would hold the middle of the lips together when they part.
 -- The lower lip takes the upper one along when it is pushed up far, or it would go through it
 local SHAPES = [[
 browInnerUp$ = %AU1$
@@ -113,6 +116,8 @@ restOpen = %parted
 mouthUpperUp& = mouthUpperUp&
 mouthLowerDown& = mouthLowerDown&
 mouthSmile& = mouthSmile& %corners$ *
+lipBack& = %mouthSmile& 1 jawOpen 4 * - 0 max *
+lipFront& = %mouthSmile& jawOpen 0.2 - 2 * 0 max 1 min *
 mouthFrown& = mouthFrown& %corners$ *
 mouthStretch& = mouthStretch& %corners$ *
 mouthPress& = mouthPress&
@@ -556,8 +561,9 @@ local function get_brow_ways(source, body_source, name, side, scale, positions)
 	return ways
 end
 
--- adds how far back a smile pulls the lips to the ways of one side of it. count is how many vertices there are without the mouth
-local function pull_lips(positions, count, ways, side)
+-- adds how far back a smile pulls the upper or the lower lip to the ways of one side of it. count is how many vertices there are without
+-- the mouth
+local function pull_lip(positions, count, ways, side, is_lower)
 	local middle = (positions[UPPER_MIDDLE] + positions[LOWER_MIDDLE]) / 2
 
 	for i = 0, count - 1 do
@@ -568,7 +574,8 @@ local function pull_lips(positions, count, ways, side)
 			local corner = smoothstep(0.006, 0.016, far)
 			local lower = LOWER_BACK[1] + (LOWER_BACK[2] - LOWER_BACK[1]) * corner
 			local upper = UPPER_BACK[1] + (UPPER_BACK[2] - UPPER_BACK[1]) * corner
-			local back = lower + (upper - lower) * smoothstep(-0.0008, 0.0004, up)
+			local share = smoothstep(-0.0008, 0.0004, up)
+			local back = is_lower and lower * (1 - share) or upper * share
 			back = back * smoothstep(-0.024, -0.012, up) * (
 					1 - smoothstep(0.007, 0.018, up)
 				) * (
@@ -577,6 +584,26 @@ local function pull_lips(positions, count, ways, side)
 			back = back * smoothstep(-0.02, 0.02, side == "Right" and p.z or -p.z)
 
 			if back > 0 then ways[i] = (ways[i] or ZERO) - Vec3(back, 0, 0) end
+		end
+	end
+end
+
+-- the lower lip and what is below it come out as far as LIP_FRONT, on one side of the face
+local function push_lip(positions, count, ways, side)
+	local middle = (positions[UPPER_MIDDLE] + positions[LOWER_MIDDLE]) / 2
+
+	for i = 0, count - 1 do
+		local p = positions[i]
+		local up, far = p.y - middle.y, abs(p.z)
+
+		if far < 0.036 and up > -0.04 and up < 0.0004 and p.x > middle.x - 0.035 then
+			local front = LIP_FRONT * smoothstep(-0.04, -0.022, up) * (
+					1 - smoothstep(-0.0008, 0.0004, up)
+				) * (
+					1 - smoothstep(0.014, 0.036, far)
+				) * smoothstep(-0.02, 0.02, side == "Right" and p.z or -p.z)
+
+			if front > 0 then ways[i] = (ways[i] or ZERO) + Vec3(front, 0, 0) end
 		end
 	end
 end
@@ -1180,6 +1207,12 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 			for i, way in pairs(ways) do
 				ways[i] = way * -REST_CLOSED
 			end
+		elseif info.name:find("^lipBack") then
+			ways = {}
+			pull_lip(positions, header.body_vertices, ways, info.name:match("%u%l+$"), true)
+		elseif info.name:find("^lipFront") then
+			ways = {}
+			push_lip(positions, header.body_vertices, ways, info.name:match("Front(%u%l+)$"))
 		elseif info.name == "browInnerUp" then
 			ways = get_raised(info.half == "R" and "Right" or "Left").browInnerUp
 		elseif info.name:find("^browOuterUp") then
@@ -1220,7 +1253,7 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 		end
 
 		if shape_name == "mouthSmile" then
-			pull_lips(positions, header.body_vertices, ways, side)
+			pull_lip(positions, header.body_vertices, ways, side, false)
 		end
 
 		if AROUND_EYE[shape_name] then
