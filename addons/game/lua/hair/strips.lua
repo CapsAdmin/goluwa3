@@ -1,0 +1,641 @@
+local ffi = require("ffi")
+local codec = import("goluwa/codec.lua")
+local vfs = import("goluwa/vfs.lua")
+local skull = import("lua/hair/skull.lua")
+local min, max, abs, floor, sqrt = math.min, math.max, math.abs, math.floor, math.sqrt
+local sin, cos = math.sin, math.cos
+-- single hairs (render3d/strands) out of a haircut that is made of cards: each of them is a strip of quads from the root to the tip with
+-- hairs painted on it. The hairs go along its two edges, and to where the painted ones are, so they gather to the same points
+local strips = {}
+-- how finely the painting is looked at, along a strip and across it, and how many places a hair can have between its edges
+local ROWS, COLUMNS, PLACES = 32, 40, 32
+
+local function lerp(a, b, t)
+	return a + (b - a) * t
+end
+
+local function smoothstep(low, high, x)
+	x = min(max((x - low) / (high - low), 0), 1)
+	return x * x * (3 - 2 * x)
+end
+
+local function normalize(x, y, z)
+	local length = max(sqrt(x * x + y * y + z * z), 1e-9)
+	return x / length, y / length, z / length
+end
+
+-- the strips of a mesh, whose triangles are between the vertices at positions x, y, z and u, v ({x, y, z, u, v} each, from 0). Each is a list of
+-- rows {left, right} from the root to the tip, which are at the lower and the higher v
+function strips.Split(vertices, count, indices, index_count)
+	local parent = {}
+
+	for i = 0, count - 1 do
+		parent[i] = i
+	end
+
+	local function find(i)
+		while parent[i] ~= i do
+			parent[i] = parent[parent[i]]
+			i = parent[i]
+		end
+
+		return i
+	end
+
+	local same = {}
+
+	for i = 0, count - 1 do
+		local key = ("%.5f %.5f %.5f %.5f %.5f"):format(unpack(vertices[i]))
+
+		if same[key] then parent[find(i)] = find(same[key]) else same[key] = i end
+	end
+
+	for i = 0, index_count - 3, 3 do
+		parent[find(indices[i])] = find(indices[i + 1])
+		parent[find(indices[i + 1])] = find(indices[i + 2])
+	end
+
+	local groups, order = {}, {}
+
+	for i = 0, count - 1 do
+		local root = find(i)
+
+		if not groups[root] then
+			groups[root] = {}
+			order[#order + 1] = groups[root]
+		end
+
+		table.insert(groups[root], vertices[i])
+	end
+
+	local out = {}
+
+	for _, group in ipairs(order) do
+		local first, last = math.huge, -math.huge
+
+		for _, vertex in ipairs(group) do
+			first, last = min(first, vertex[4]), max(last, vertex[4])
+		end
+
+		table.sort(group, function(a, b)
+			return a[5] < b[5]
+		end)
+
+		-- the edges on their own, as they are not always cut at the same heights
+		local left, right, rows = {}, {}, {}
+
+		for _, vertex in ipairs(group) do
+			local edge = vertex[4] < (first + last) / 2 and left or right
+			local before = edge[#edge]
+
+			-- where the normal is another one there are two
+			if not before or abs(before[5] - vertex[5]) > 1e-5 then
+				edge[#edge + 1] = vertex
+			end
+		end
+
+		for i = 1, max(#left, #right) do
+			rows[i] = {left[i] or left[#left] or right[i], right[i] or right[#right] or left[i]}
+		end
+
+		if rows[2] then out[#out + 1] = rows end
+	end
+
+	return out
+end
+
+-- where hairs are painted between two edges: places[t][q] is how far one is to the right edge at t along it when a share q of them is
+-- left of it (get_place), and cover[t] how much of it they cover, never more than before it
+local function read_painting(image, rows)
+	local first, last = rows[1], rows[#rows]
+	local pixels = ffi.cast("const uint8_t *", image.buffer:GetBuffer())
+	local width, height = image.width, image.height
+	local across = {}
+	-- it is repeated along long ones
+	local repeats = min(first[1][5], last[1][5]) < -0.01 or max(first[1][5], last[1][5]) > 1.01
+
+	for r = 0, ROWS do
+		across[r] = {}
+		local t = r / ROWS
+		local v = lerp(first[1][5], last[1][5], t)
+
+		for c = 0, COLUMNS - 1 do
+			local u = lerp(first[1][4], first[2][4], (c + 0.5) / COLUMNS)
+			local x = floor(u % 1 * width)
+			local sum = 0
+
+			for dy = -4, 4, 2 do
+				local y = floor((1 - v) * height + dy)
+				y = repeats and y % height or min(max(y, 0), height - 1)
+
+				for dx = -1, 1 do
+					sum = sum + pixels[(y * width + (x + dx) % width) * 4]
+				end
+			end
+
+			across[r][c] = sum / 15 / 255
+		end
+	end
+
+	-- hairs do not jump from one row to the next
+	for _ = 1, 3 do
+		local even = {}
+
+		for r = 0, ROWS do
+			even[r] = {}
+			local a, b, c = across[max(r - 1, 0)], across[r], across[min(r + 1, ROWS)]
+
+			for i = 0, COLUMNS - 1 do
+				even[r][i] = (a[i] + b[i] * 2 + c[i]) / 4
+			end
+		end
+
+		across = even
+	end
+
+	local cover, places = {}, {}
+	local most = 0
+
+	for r = 0, ROWS do
+		local sum = 0
+
+		for c = 0, COLUMNS - 1 do
+			sum = sum + across[r][c]
+		end
+
+		cover[r] = sum / COLUMNS
+		most = max(most, cover[r])
+		places[r] = {}
+		local at, c = 0, -1
+
+		for q = 0, PLACES do
+			local wanted = q / PLACES * (sum + 0.04)
+
+			while c < COLUMNS - 1 and at < wanted do
+				c = c + 1
+				at = at + across[r][c] + 0.04 / COLUMNS
+			end
+
+			local over = c >= 0 and (at - wanted) / (across[r][c] + 0.04 / COLUMNS) or 0
+			places[r][q] = min(max((c + 1 - over) / COLUMNS, 0), 1)
+		end
+	end
+
+	-- where it starts again the hairs do not end
+	if repeats then for r = 0, ROWS do
+		cover[r] = most
+	end end
+
+	-- the root is faded in on some
+	local least = most
+
+	for r = 0, ROWS do
+		if r / ROWS > 0.12 then least = min(least, cover[r]) end
+
+		cover[r] = least / max(most, 1e-6)
+	end
+
+	return {most = most, cover = cover, places = places}
+end
+
+local function get_place(painting, t, q)
+	local places = painting.places
+	local r, p = min(max(t, 0), 0.9999) * ROWS, min(max(q, 0), 0.9999) * PLACES
+	local a, b = floor(r), floor(p)
+	local low = lerp(places[a][b], places[a][b + 1], p - b)
+	return lerp(low, lerp(places[a + 1][b], places[a + 1][b + 1], p - b), r - a)
+end
+
+-- a place between the points of a list, smooth (Catmull-Rom). list[i] is {x, y, z}
+local function sample(list, side, at, k)
+	local count = #list
+	local i = min(floor(at), count - 2)
+	local t = at - i
+	local b, c = list[i + 1][side][k], list[i + 2][side][k]
+	local a = i > 0 and list[i][side][k] or b * 2 - c
+	local d = list[i + 3] and list[i + 3][side][k] or c * 2 - b
+	return b + 0.5 * t * (
+			c - a + t * (
+				2 * a - 5 * b + 4 * c - d + t * (
+					3 * (
+						b - c
+					) + d - a
+				)
+			)
+		)
+end
+
+-- what a point at a row of a strip is bound to, from 0
+local function get_bound(guides, chain, at)
+	local rows = chain[2]
+	local row = min(floor(at), #rows - 2)
+	return guides:At(chain[1], lerp(rows[row + 1], rows[row + 2], at - row))
+end
+
+-- puts the hairs of all strips of a model (Load) into hairs (strands.New with IsFree). move(x, y, z) is where a point of them is on this
+-- head, and each goes along with what `chains` (AddGuides) has for its strip. config: hairs is how many there are in a centimeter of a strip that is all covered, radius, stray as in generators/spikes.lua
+function strips.Grow(hairs, model, move, head, rng, config, chains)
+	local center = head.center
+
+	for index, from in ipairs(model.strips) do
+		local painting = model.paintings[from.painting]
+		local rows, length, wide = {}, 0, 0
+
+		for i, row in ipairs(from) do
+			local left, right = {move(row[1][1], row[1][2], row[1][3])}, {move(row[2][1], row[2][2], row[2][3])}
+			rows[i] = {left, right}
+			wide = max(
+				wide,
+				sqrt((left[1] - right[1]) ^ 2 + (left[2] - right[2]) ^ 2 + (left[3] - right[3]) ^ 2)
+			)
+
+			if i > 1 then
+				local before = rows[i - 1]
+				length = length + sqrt(
+						(
+								left[1] + right[1] - before[1][1] - before[2][1]
+							) ^ 2 + (
+								left[2] + right[2] - before[1][2] - before[2][2]
+							) ^ 2 + (
+								left[3] + right[3] - before[1][3] - before[2][3]
+							) ^ 2
+					) / 2
+			end
+		end
+
+		local count = max(floor(wide * 100 * config.hairs * painting.most + rng:Range(0, 1)), 1)
+		local steps = min(max(floor(length / 0.013) + 2, 4), max(#rows, 12))
+		-- those that end where the painted hairs go on are tucked in there, and have no tip
+		local has_tip = 1 - smoothstep(0.1, 0.5, painting.cover[ROWS])
+		local strip_tone = 0.5 + rng:Range(-0.1, 0.1)
+
+		for i = 1, count do
+			local q = (i - 1 + rng:Range(0, 1)) / count
+			-- as many end as there are fewer painted
+			local ends, share = 1, rng:Range(0, 0.96)
+
+			for r = 1, ROWS do
+				if painting.cover[r] < share then
+					ends = max((r - rng:Range(0, 1)) / ROWS, 0.15)
+
+					break
+				end
+			end
+
+			-- and they end one after the other towards the tip, where there is only one left
+			ends = min(
+				ends,
+				i == floor(count / 2) + 1 and 1 or 1 - 0.3 * has_tip * rng:Range(0, 1) ^ 1.8
+			)
+			local stray = rng:Range(0, 1) < config.stray and rng:Range(0.4, 1.6) or 0
+			local tone = min(max(strip_tone + rng:Gaussian() * 0.13, 0), 1)
+			local radius = config.radius * rng:Range(0.75, 1.2)
+			-- a strip has no thickness, a lock does
+			local depth = rng:Range(-1, 1) * 0.0009
+			local wave, phase, speed = rng:Range(0.0001, 0.0005) * (1 + stray * 3), rng:Range(0, 6.28), rng:Range(3, 8)
+			local side, up = rng:Range(-1, 1) * stray * 0.006, rng:Range(-1, 1) * stray * 0.006
+
+			for k = 0, steps do
+				local s = k / steps
+				local t = s * ends
+				local at = t * (#rows - 1)
+				-- the rows are not evenly apart on the painting
+				local painted = t
+
+				do
+					local row = min(floor(at), #rows - 2)
+					local v = lerp(from[row + 1][1][5], from[row + 2][1][5], at - row)
+					painted = (v - from[1][1][5]) / (from[#from][1][5] - from[1][1][5])
+				end
+
+				local together = max((t - 0.3) / 0.7, 0) ^ 1.2 * has_tip
+				-- a few painted ones cross each other, and are not followed
+				local f = painting.most > 0.22 and get_place(painting, painted, q) or lerp(0.1, 0.9, q)
+				-- and the tips come together
+				f = lerp(f, get_place(painting, painted, 0.5), together)
+				local lx, ly, lz = sample(rows, 1, at, 1), sample(rows, 1, at, 2), sample(rows, 1, at, 3)
+				local rx, ry, rz = sample(rows, 2, at, 1), sample(rows, 2, at, 2), sample(rows, 2, at, 3)
+				local row = min(floor(at), #rows - 2)
+				local a, b = rows[row + 1], rows[row + 2]
+				local dx, dy, dz = normalize(
+					b[1][1] + b[2][1] - a[1][1] - a[2][1],
+					b[1][2] + b[2][2] - a[1][2] - a[2][2],
+					b[1][3] + b[2][3] - a[1][3] - a[2][3]
+				)
+				local wx, wy, wz = normalize(a[2][1] - a[1][1], a[2][2] - a[1][2], a[2][3] - a[1][3])
+				local nx, ny, nz = normalize(dy * wz - dz * wy, dz * wx - dx * wz, dx * wy - dy * wx)
+				local x, y, z = lerp(lx, rx, f), lerp(ly, ry, f), lerp(lz, rz, f)
+
+				if nx * (x - center[1]) + ny * (y - center[2]) + nz * (z - center[3]) < 0 then
+					nx, ny, nz = -nx, -ny, -nz
+				end
+
+				local w = side * t * t + wave * sin(phase + t * speed) * t * (1 - together)
+				local d = (depth + wave * cos(phase * 1.7 + t * speed) * t) * (1 - together) + up * t * t
+				hairs:AddFree(
+					x + wx * w + nx * d,
+					y + wy * w + ny * d,
+					z + wz * w + nz * d,
+					nx,
+					ny,
+					nz,
+					1,
+					radius * (1 - 0.9 * smoothstep(0.7, 1, s)),
+					t,
+					tone,
+					k == steps
+				)
+
+				if chains then hairs:Bind(get_bound(hairs.Guides, chains[index], at)) end
+			end
+		end
+	end
+end
+
+-- chains for what moves the hairs (render3d/strands/guides.lua) through the middle of strips that lie next to each other, at most count. Those that
+-- do not come out of the head are a braid, which is one thick chain, or it would fall apart. Returns for each strip which chain it goes along
+-- with and where on it each of its rows is
+function strips.AddGuides(guides, model, move, head, count, options)
+	local lines, braid, others, index_of = {}, {}, {}, {}
+	local BRAID_POINTS = 16
+
+	for i, from in ipairs(model.strips) do
+		local line = {}
+
+		for k, row in ipairs(from) do
+			local ax, ay, az = move(row[1][1], row[1][2], row[1][3])
+			local bx, by, bz = move(row[2][1], row[2][2], row[2][3])
+			line[k] = {(ax + bx) / 2, (ay + by) / 2, (az + bz) / 2}
+		end
+
+		lines[i] = line
+
+		if head:GetHeight(line[1][1], line[1][2], line[1][3], 1) > 0.025 then
+			braid[#braid + 1] = i
+		end
+	end
+
+	local rope, top, bottom = nil, -math.huge, math.huge
+
+	for _, i in ipairs(braid) do
+		for _, point in ipairs(lines[i]) do
+			top, bottom = max(top, point[2]), min(bottom, point[2])
+		end
+	end
+
+	if #braid > 40 and top - bottom > 0.1 then
+		-- it hangs, so it is in order by height
+		local sums, path = {}, {}
+
+		for _, i in ipairs(braid) do
+			for _, point in ipairs(lines[i]) do
+				local at = floor((top - point[2]) / (top - bottom) * (BRAID_POINTS - 0.001)) + 1
+				local sum = sums[at] or {0, 0, 0, 0}
+				sums[at] = sum
+
+				for k = 1, 3 do
+					sum[k] = sum[k] + point[k]
+				end
+
+				sum[4] = sum[4] + 1
+			end
+		end
+
+		for at = 1, BRAID_POINTS do
+			local sum = sums[at]
+
+			if sum then
+				path[#path + 1] = {sum[1] / sum[4], sum[2] / sum[4], sum[3] / sum[4]}
+			end
+		end
+
+		rope = guides:Add(path, {stiffness = 0.5, radius = 0.016})
+	end
+
+	local out = {}
+	local is_braid = {}
+
+	for _, i in ipairs(braid) do
+		is_braid[i] = rope ~= nil
+	end
+
+	for i, line in ipairs(lines) do
+		if rope and not is_braid[i] then
+			-- one that ends in it
+			local tip = line[#line]
+			local t, distance = guides:FindNearest(rope, tip[1], tip[2], tip[3])
+			is_braid[i] = t > 0.3 and distance < 0.03
+		end
+
+		local rows = {}
+
+		if is_braid[i] then
+			for k, point in ipairs(line) do
+				rows[k] = guides:FindNearest(rope, point[1], point[2], point[3])
+			end
+
+			out[i] = {rope, rows}
+		else
+			local along = 0
+			rows[1] = 0
+
+			for k = 2, #line do
+				local a, b = line[k - 1], line[k]
+				along = along + sqrt((a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 + (a[3] - b[3]) ^ 2)
+				rows[k] = along
+			end
+
+			for k = 2, #line do
+				rows[k] = rows[k] / max(along, 1e-9)
+			end
+
+			others[#others + 1] = line
+			index_of[#others] = i
+			out[i] = {nil, rows}
+		end
+	end
+
+	for k, chain in ipairs(guides:AddLines(others, count, 8, options)) do
+		out[index_of[k]][1] = chain
+	end
+
+	return out
+end
+
+-- short ones on the skin next to where those of Grow come out of it, count of them, so that it is not seen between them
+function strips.GrowGround(hairs, head, rng, count, radius)
+	local points, most = hairs.free, hairs.free_count
+	local center = head.center
+	local STEP, HEIGHT = 0.006, 0.001
+	local from = {}
+
+	for i = 0, most - 2 do
+		local p = points[i]
+
+		if p.last == 0 and p.at < 0.35 * 255 then
+			local height = head:GetHeight(p.x, p.y, p.z, 1)
+
+			if height > -0.004 and height < 0.008 then
+				local q = points[i + 1]
+				from[#from + 1] = {p.x, p.y, p.z, normalize(q.x - p.x, q.y - p.y, q.z - p.z)}
+			end
+		end
+	end
+
+	if not from[1] then return end
+
+	for _ = 1, count do
+		local start = from[rng:Int(1, #from)]
+		local x = start[1] + rng:Range(-0.004, 0.004)
+		local y = start[2] + rng:Range(-0.004, 0.004)
+		local z = start[3] + rng:Range(-0.004, 0.004)
+		local dx = start[4] + rng:Range(-0.25, 0.25)
+		local dy = start[5] + rng:Range(-0.25, 0.25)
+		local dz = start[6] + rng:Range(-0.25, 0.25)
+		local tone = min(max(0.42 + rng:Gaussian() * 0.12, 0), 1)
+
+		for k = 0, 2 do
+			local nx, ny, nz = normalize(x - center[1], y - center[2], z - center[3])
+			local down = HEIGHT * (0.3 + k * 0.7) - head:GetHeight(x, y, z, 1)
+			x, y, z = x + nx * down, y + ny * down, z + nz * down
+			hairs:AddFree(x, y, z, nx, ny, nz, 1, radius * (1 - k * 0.3), k * 0.1, tone, k == 2)
+			x, y, z = x + dx * STEP, y + dy * STEP, z + dz * STEP
+		end
+	end
+end
+
+-- what casts the shadows: narrower strips that lie a little deeper, for the texture of the generators
+function strips.BuildCards(mesh, model, move, head, rng, guides, chains)
+	local WIDTH, DEEPER, CELLS = 0.75, 0.0015, 8
+	local center = head.center
+	local bound, count = {}, 0
+
+	for index, from in ipairs(model.strips) do
+		local cell = rng:Int(0, 3)
+		local before
+
+		for i, row in ipairs(from) do
+			local t = (i - 1) / (#from - 1)
+			local shade = lerp(0.6, 1, t)
+			mesh:SetColor(shade, shade, shade)
+			local ax, ay, az = move(row[1][1], row[1][2], row[1][3])
+			local bx, by, bz = move(row[2][1], row[2][2], row[2][3])
+			local ids = {}
+
+			for k = 0, 1 do
+				local f = 0.5 + (k - 0.5) * WIDTH * (1 - 0.5 * t)
+				local x, y, z = lerp(ax, bx, f), lerp(ay, by, f), lerp(az, bz, f)
+				local ox, oy, oz = normalize(x - center[1], y - center[2], z - center[3])
+				ids[k] = mesh:Vertex(
+					x - ox * DEEPER,
+					y - oy * DEEPER,
+					z - oz * DEEPER,
+					ox,
+					oy,
+					oz,
+					(cell + 0.1 + 0.8 * k) / CELLS,
+					lerp(0.25, 0.9, t)
+				)
+
+				if guides then
+					bound[ids[k]] = get_bound(guides, chains[index], i - 1)
+					count = max(count, ids[k] + 1)
+				end
+			end
+
+			if before then mesh:Quad(before[0], before[1], ids[1], ids[0]) end
+
+			before = ids
+		end
+	end
+
+	if guides then guides:SetCards(bound, count) end
+end
+
+-- writes what is needed of the hair of a collada model to a file for Load, in meters with the face to -z. info: path, unit is how many meters
+-- one of the model is, hair, head and eyes are the names of the materials, painting is the path of the picture of the hairs and like another head
+-- (skull.lua). It has to be where there is a gpu, and is done once
+function strips.Convert(info, to)
+	local unit = info.unit
+	local found = {}
+
+	import("lua/model_decoders/dae.lua").Decode(
+		info.path,
+		vfs.GetAbsolutePath(info.path),
+		function(polygon, material)
+			local name = material:GetName()
+
+			for _, key in ipairs{"hair", "head", "eyes"} do
+				if info[key] == name then
+					local from, index = polygon.mesh.vertex_buffer, polygon.mesh.index_buffer
+					local vertices, low, high = {}, {math.huge, math.huge, math.huge}, {-math.huge, -math.huge, -math.huge}
+
+					for i = 0, from:GetVertexCount() - 1 do
+						local v = ffi.cast("const float *", from.data + i * from.stride)
+						-- they look to z
+						local vertex = {-v[0] * unit, v[1] * unit, -v[2] * unit, v[4], v[5]}
+						vertices[i] = vertex
+
+						for k = 1, 3 do
+							low[k], high[k] = min(low[k], vertex[k]), max(high[k], vertex[k])
+						end
+					end
+
+					found[key] = {
+						vertices = vertices,
+						count = from:GetVertexCount(),
+						indices = index.indices,
+						index_count = index.index_count,
+						middle = {(low[1] + high[1]) / 2, (low[2] + high[2]) / 2, (low[3] + high[3]) / 2},
+					}
+				end
+			end
+		end,
+		nil,
+		function() end
+	)
+
+	local points = ffi.new("double[?]", found.head.count * 3)
+
+	for i = 0, found.head.count - 1 do
+		local vertex = found.head.vertices[i]
+		points[i * 3], points[i * 3 + 1], points[i * 3 + 2] = vertex[1], vertex[2], vertex[3]
+	end
+
+	local image = codec.DecodeFile(info.painting)
+	local list = strips.Split(found.hair.vertices, found.hair.count, found.hair.indices, found.hair.index_count)
+	local paintings, ids = {}, {}
+
+	for _, rows in ipairs(list) do
+		local a, b = rows[1], rows[#rows]
+		local key = ("%.3f %.3f %.3f %.3f"):format(a[1][4] % 1, a[1][5], a[2][4] % 1, b[1][5])
+
+		if not ids[key] then
+			paintings[#paintings + 1] = read_painting(image, rows)
+			ids[key] = #paintings
+		end
+
+		rows.painting = ids[key]
+	end
+
+	local head = skull.FromPoints(points, found.head, found.eyes.middle, info.like)
+	vfs.Write(
+		to,
+		codec.Encode("luadata", {strips = list, paintings = paintings, head = head:GetData()})
+	)
+end
+
+local loaded = {}
+
+-- what Convert has written, nil when it is not there
+function strips.Load(path)
+	if not loaded[path] and vfs.IsFile(path) then
+		local model = assert(codec.Decode("luadata", vfs.Read(path)))
+		model.head = skull.FromData(model.head)
+		loaded[path] = model
+	end
+
+	return loaded[path]
+end
+
+return strips

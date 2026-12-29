@@ -33,6 +33,10 @@ local MESH_WORDS = 8
 local NONE = 0xFFFFFFFF
 local FLAG_RESET = 1
 local FLAG_TOWARD_TARGET = 2
+-- what is drawn to its shape, and how it is slowed down, go along with the owner
+local FLAG_GOES_ALONG = 4
+-- a rotation and an offset for each particle
+local FRAME_BYTES = 32
 local Job = ffi.typeof([[struct {
 	uint32_t particles[2];
 	uint32_t constraints[2];
@@ -67,6 +71,8 @@ local Job = ffi.typeof([[struct {
 	uint32_t steps;
 	uint32_t iterations;
 	uint32_t flags;
+	uint32_t neighbours[2];
+	uint32_t frames[2];
 }]])
 local JobPtr = ffi.typeof("$ *", Job)
 local uint64_ptr = ffi.typeof("uint64_t *")
@@ -190,6 +196,7 @@ local pipeline_entry = pipeline_registry.Register{
 			struct ClothOutputs_t { ClothOutput o[]; }; typealias ClothOutputs = Ptr<ClothOutputs_t>;
 			struct ClothColliders_t { ClothCollider c[]; }; typealias ClothColliders = Ptr<ClothColliders_t>;
 			struct ClothMeshes_t { ClothMesh m[]; }; typealias ClothMeshes = Ptr<ClothMeshes_t>;
+			struct ClothFrames_t { float4 v[]; }; typealias ClothFrames = Ptr<ClothFrames_t>;
 			struct ClothFloats_t { float v[]; }; typealias ClothFloats = Ptr<ClothFloats_t>;
 			struct ClothBind_t { float v[]; }; typealias ClothBind = Ptr<ClothBind_t>;
 			struct ClothDestination_t { float v[]; }; typealias ClothDestination = Ptr<ClothDestination_t>;
@@ -227,6 +234,8 @@ local pipeline_entry = pipeline_registry.Register{
 				uint steps;
 				uint iterations;
 				uint flags;
+				uint2 neighbours;
+				uint2 frames;
 			};
 			[vk::binding(0, 0)] StructuredBuffer<ClothJob, ScalarDataLayout> jobs;
 
@@ -263,6 +272,15 @@ local pipeline_entry = pipeline_registry.Register{
 				return v * c + cross(axis, v) + axis * (dot(axis, v) / max(1.0 + c, 1e-4));
 			}
 
+			float4 rotation_between(float3 from, float3 to) {
+				float w = 1.0 + dot(from, to);
+				return w > 1e-4 ? normalize(float4(cross(from, to), w)) : float4(normalize(cross(from, abs(from.x) < 0.9 ? float3(1.0, 0.0, 0.0) : float3(0.0, 1.0, 0.0))), 0.0);
+			}
+
+			float3 rotate(float4 q, float3 v) {
+				return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + v * q.w);
+			}
+
 			float3 surface_normal(ClothPairs adjacency, ClothParticle particle, uint index) {
 				float3 p = get_position(index);
 				float3 n = float3(0.0);
@@ -280,6 +298,10 @@ local pipeline_entry = pipeline_registry.Register{
 
 				ClothFloats targets = ClothFloats(packUint2x32(job.targets));
 				return lerp(load_vec3(targets, i), load_vec3(targets, job.particle_count + i), blend);
+			}
+
+			float3 get_shape(ClothJob job, ClothParticle particle, uint i, float blend, bool goes_along, float3 start, float3 moved, uint step) {
+				return goes_along ? start + moved * float(step) : get_target(job, particle, i, blend);
 			}
 
 			float3 get_wind(ClothJob job, float3 p, float time) {
@@ -415,11 +437,17 @@ local pipeline_entry = pipeline_registry.Register{
 				float3 wind[PER_THREAD];
 				// where the last step left it, what is pinned goes on from there
 				float3 start[PER_THREAD];
+				bool goes_along = (job.flags & 4u) != 0u;
+				// the same for the shape that it is drawn to
+				float3 shape_start[PER_THREAD];
+				float3 shape_step[PER_THREAD];
 
 				for (int j = 0; j < PER_THREAD; j++) {
 					uint i = tid + uint(j) * LOCAL_SIZE;
 					previous[j] = float3(0.0);
 					start[j] = float3(0.0);
+					shape_start[j] = float3(0.0);
+					shape_step[j] = float3(0.0);
 
 					if (i >= n) continue;
 
@@ -444,6 +472,24 @@ local pipeline_entry = pipeline_registry.Register{
 					}
 
 					start[j] = x;
+
+					if (goes_along) {
+						float3 shape = get_target(job, particles.p[i], i, 1.0);
+						shape_start[j] = shape;
+
+						if (!reset) {
+							float3 s = load_vec3(state, n * 2u + i);
+							shape_start[j] = float3(
+								job.frame[0] * s.x + job.frame[1] * s.y + job.frame[2] * s.z + job.frame[3],
+								job.frame[4] * s.x + job.frame[5] * s.y + job.frame[6] * s.z + job.frame[7],
+								job.frame[8] * s.x + job.frame[9] * s.y + job.frame[10] * s.z + job.frame[11]
+							);
+						}
+
+						shape_step[j] = (shape - shape_start[j]) * job.blend_scale;
+						store_vec3(state, n * 2u + i, shape_start[j] + shape_step[j] * float(job.steps));
+					}
+
 					set_position(i, x);
 					shared_inv_mass[i] = particles.p[i].inv_mass;
 					wind[j] = get_wind(job, x, job.wind_time);
@@ -502,10 +548,10 @@ local pipeline_entry = pipeline_registry.Register{
 						}
 
 						float3 x = get_position(i);
-						float3 next = x + (x - previous[j]) * job.damping + acceleration[j] * (h * h);
+						float3 next = x + shape_step[j] + (x - previous[j] - shape_step[j]) * job.damping + acceleration[j] * (h * h);
 						previous[j] = x;
 
-						if (particle.pull > 0.0) next += (get_target(job, particle, i, blend) - next) * particle.pull;
+						if (particle.pull > 0.0) next += (get_shape(job, particle, i, blend, goes_along, shape_start[j], shape_step[j], step) - next) * particle.pull;
 
 						set_position(i, next);
 					}
@@ -523,7 +569,7 @@ local pipeline_entry = pipeline_registry.Register{
 
 								if (particle.inv_mass <= 0.0) continue;
 
-								set_position(i, collide(job, colliders, get_position(i), previous[j], get_target(job, particle, i, blend), blend, previous_blend, iteration == 0u));
+								set_position(i, collide(job, colliders, get_position(i), previous[j], get_shape(job, particle, i, blend, goes_along, shape_start[j], shape_step[j], step), blend, previous_blend, iteration == 0u));
 							}
 
 							GroupMemoryBarrierWithGroupSync();
@@ -572,7 +618,7 @@ local pipeline_entry = pipeline_registry.Register{
 
 							if (particle.inv_mass <= 0.0) continue;
 
-							set_position(i, collide(job, colliders, get_position(i), previous[j], get_target(job, particle, i, blend), blend, previous_blend, false));
+							set_position(i, collide(job, colliders, get_position(i), previous[j], get_shape(job, particle, i, blend, goes_along, shape_start[j], shape_step[j], step), blend, previous_blend, false));
 						}
 
 						GroupMemoryBarrierWithGroupSync();
@@ -626,6 +672,25 @@ local pipeline_entry = pipeline_registry.Register{
 					}
 				}
 
+				if (any(job.frames != uint2(0u))) {
+					ClothFrames frames = ClothFrames(packUint2x32(job.frames));
+					ClothPairs neighbours = ClothPairs(packUint2x32(job.neighbours));
+
+					for (int j = 0; j < PER_THREAD; j++) {
+						uint i = tid + uint(j) * LOCAL_SIZE;
+
+						if (i >= n) continue;
+
+						uint2 pair = neighbours.v[i];
+						float4 q = rotation_between(
+							normalize(particles.p[pair.y].rest - particles.p[pair.x].rest),
+							normalize(get_position(pair.y) - get_position(pair.x) + 1e-20)
+						);
+						frames.v[i * 2u] = q;
+						frames.v[i * 2u + 1u] = float4(rendered[j] - rotate(q, particles.p[i].rest), 0.0);
+					}
+				}
+
 				ClothOutputs outputs = ClothOutputs(packUint2x32(job.outputs));
 				ClothMeshes meshes = ClothMeshes(packUint2x32(job.meshes));
 
@@ -653,6 +718,13 @@ local pipeline_entry = pipeline_registry.Register{
 							float3 rest_direction = normalize(particles.p[output_vertex.after].rest - particles.p[output_vertex.before].rest);
 							float3 direction = normalize(get_position(output_vertex.after) - get_position(output_vertex.before) + 1e-20);
 							position = get_position(output_vertex.particle) + rotate_between(rest_direction, direction, cloth_bind_position(bind, v) - particles.p[output_vertex.particle].rest);
+
+							// it is this much of the way to the particle after it
+							if (output_vertex.sign > 0.0) {
+								float3 other = get_position(output_vertex.after) + rotate_between(rest_direction, direction, cloth_bind_position(bind, v) - particles.p[output_vertex.after].rest);
+								position = lerp(position, other, output_vertex.sign);
+							}
+
 							normal = rotate_between(rest_direction, direction, bind_normal);
 							tangent = rotate_between(rest_direction, direction, bind_tangent.xyz);
 						}
@@ -721,8 +793,11 @@ do
 	-- desc: particles = n, rest = {x, y, z, ...}, inv_mass, attraction, gravity, bone, drag (n each, all but inv_mass optional; drag scales the
 	-- pressure and the skin),
 	-- constraints = {a, b, min, max, compliance, ...}, triangles = {a, b, c, ...} (optional, makes surface normals),
-	-- outputs = {{particle, before, after, sign, ...}, ...} one list per output mesh (sheet vertices have before = -1),
-	-- substep, iterations, damping, pressure, skin, thickness, friction, turbulence, toward_target
+	-- outputs = {{particle, before, after, sign, ...}, ...} one list per output mesh (sheet vertices have before = -1, and for others sign is how much of
+	-- the way to after they are), substep, iterations, damping, pressure, skin, thickness, friction, turbulence, toward_target,
+	-- neighbours = {before, after, ...} (optional, n of them: an instance has frames then, how each particle has moved and turned from how it was at rest),
+	-- goes_along (attraction and damping are seen from the owner, and not from the world), rest_down (which way down was for the shape that attraction
+	-- draws it to, that already hangs)
 	function solver.NewDescription(desc)
 		local n = desc.particles
 		assert(
@@ -767,7 +842,8 @@ do
 		local color_offset = align(constraint_offset + constraint_count * CONSTRAINT_WORDS)
 		local adjacency_offset = align(color_offset + color_count + 1)
 		local output_offset = align(adjacency_offset + pair_count)
-		local words = output_offset + output_count * 4
+		local neighbour_offset = align(output_offset + output_count * 4)
+		local words = neighbour_offset + (desc.neighbours and n * 2 or 0)
 		local data = Uints(words)
 		local floats = ffi.cast(FloatPtr, data)
 		local pair_at = 0
@@ -827,6 +903,10 @@ do
 			first = first + #list / 4
 		end
 
+		for i, other in ipairs(desc.neighbours or {}) do
+			data[neighbour_offset + i - 1] = other
+		end
+
 		local buffer = render.CreateBuffer{
 			byte_size = words * 4,
 			buffer_usage = {"storage_buffer", "shader_device_address"},
@@ -846,6 +926,9 @@ do
 			colors_address = address + color_offset * 4,
 			adjacency_address = address + adjacency_offset * 4,
 			outputs_address = address + output_offset * 4,
+			neighbours_address = desc.neighbours and address + neighbour_offset * 4 or nil,
+			goes_along = desc.goes_along or false,
+			rest_down = desc.rest_down,
 			substep = substep,
 			iterations = desc.iterations,
 			damping = math.exp(-desc.damping * substep),
@@ -867,16 +950,26 @@ do
 	function solver.NewInstance(description)
 		local n = description.particles
 		local state = render.CreateBuffer{
-			byte_size = n * 24,
+			byte_size = n * (description.goes_along and 36 or 24),
 			buffer_usage = {"storage_buffer", "shader_device_address"},
 			memory_property = {"host_visible", "host_coherent"},
 			label = "cloth state",
 		}
+		-- those of the last two frames it was simulated in
+		local frames = description.neighbours_address and
+			render.CreateBuffer{
+				byte_size = n * FRAME_BYTES * 2,
+				buffer_usage = {"storage_buffer", "shader_device_address"},
+				memory_property = {"device_local"},
+				label = "cloth frames",
+			}
 		return setmetatable(
 			{
 				description = description,
 				state = state,
 				state_address = state:GetDeviceAddress(),
+				frames = frames or nil,
+				frames_at = 0,
 				current_matrix = Doubles(12),
 				next_matrix = Doubles(12),
 				frame = Doubles(12),
@@ -1010,6 +1103,16 @@ do
 
 	function Instance:Prewarm(seconds)
 		self.prewarm = math.floor(seconds / self.description.substep)
+	end
+
+	-- the addresses of the frames of now and of the frame before it, nil until there are any
+	function Instance:GetFrames()
+		if not self.frames_serial then return end
+
+		local address, size = self.frames:GetDeviceAddress(), self.description.particles * FRAME_BYTES
+		local now = address + self.frames_at * size
+		local moved = self.frames_serial == system.GetFrameNumber() and self.frames_follow
+		return now, moved and address + (1 - self.frames_at) * size or now
 	end
 
 	function Instance:SetColliderCount(count)
@@ -1303,7 +1406,17 @@ function solver.Dispatch(cmd, updated)
 				job.to_model[k] = instance.to_model[k]
 			end
 
-			job.gravity[0], job.gravity[1], job.gravity[2] = instance.down[0], instance.down[1], instance.down[2]
+			local down, rest_down = instance.down, description.rest_down
+
+			if rest_down then
+				local size = math.sqrt(down[0] * down[0] + down[1] * down[1] + down[2] * down[2])
+				job.gravity[0] = down[0] - rest_down[1] * size
+				job.gravity[1] = down[1] - rest_down[2] * size
+				job.gravity[2] = down[2] - rest_down[3] * size
+			else
+				job.gravity[0], job.gravity[1], job.gravity[2] = down[0], down[1], down[2]
+			end
+
 			job.wind[0], job.wind[1], job.wind[2] = wind.x, wind.y, wind.z
 			job.wind_time = wind_time
 			-- the ground under the cloth, or else its owner's origin
@@ -1339,7 +1452,22 @@ function solver.Dispatch(cmd, updated)
 					description.toward_target and
 					FLAG_TOWARD_TARGET or
 					0
+				) + (
+					description.goes_along and
+					FLAG_GOES_ALONG or
+					0
 				)
+			ffi.cast(uint64_ptr, job.neighbours)[0] = description.neighbours_address or 0
+
+			if instance.frames then
+				local serial = system.GetFrameNumber()
+				instance.frames_follow = not instance.reset and instance.frames_serial == serial - 1
+				instance.frames_serial, instance.frames_at = serial, 1 - instance.frames_at
+				ffi.cast(uint64_ptr, job.frames)[0] = instance.frames:GetDeviceAddress() + instance.frames_at * n * FRAME_BYTES
+			else
+				ffi.cast(uint64_ptr, job.frames)[0] = 0
+			end
+
 			instance.reset = false
 			jobs = jobs + 1
 		end

@@ -373,7 +373,7 @@ function mesh_cloth.Build(spec, polygons)
 			list[#list + 1] = chain[best]
 			list[#list + 1] = chain[math.max(best - 1, 1)]
 			list[#list + 1] = chain[math.min(best + 1, #chain)]
-			list[#list + 1] = 1
+			list[#list + 1] = 0
 		end
 
 		outputs[#outputs + 1] = list

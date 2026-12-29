@@ -1601,6 +1601,17 @@ function Visual:SetModelPath(path)
 			if data.cloth then
 				local cloth = self.Owner.cloth or self.Owner:AddComponent("cloth")
 				cloth:Bind(data.cloth, self.ModelPrimitives)
+			else
+				for _, primitive in ipairs(self.ModelPrimitives) do
+					local polygon = primitive:GetPolygon3D()
+
+					if polygon.Strands and polygon.Strands.Guides then
+						local cloth = self.Owner.cloth or self.Owner:AddComponent("cloth")
+						cloth:BindStrands(primitive)
+
+						break
+					end
+				end
 			end
 
 			if self.ModelWeathering ~= data.weathering then

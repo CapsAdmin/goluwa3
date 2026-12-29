@@ -2,12 +2,19 @@ local Color = import("goluwa/structs/color.lua")
 local Random = import("goluwa/math/random.lua")
 local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local strands = import("goluwa/render3d/strands/strands.lua")
+local guides = import("goluwa/render3d/strands/guides.lua")
+local vfs = import("goluwa/vfs.lua")
 local hair = import("lua/hair/hair.lua")
+local strips = import("lua/hair/strips.lua")
 local sin, cos, rad, floor, sqrt, abs = math.sin, math.cos, math.rad, math.floor, math.sqrt, math.abs
 local min, max = math.min, math.max
 -- long hair in thick pointed locks that stand up and out all around, from a parting above the forehead. It is made on any head (skull.lua) out of
 -- single hairs (render3d/strands), and its mesh is a thinner tube in each lock, for the shadows
 local CELLS = 8
+-- when this is there, written by strips.Convert, its locks are taken over instead of LOCKS
+local MODEL = "local_stuff/cloud_strife/hair_strips.lua"
+-- so that what is in the cache is made again when it comes or goes
+hair.SpikesData = vfs.IsFile(MODEL) and {MODEL} or {}
 -- the locks that the look depends on: the yaw from the face, to its right, and the pitch that one grows at, the way it goes there and at its
 -- tip (to its right, up, back), in centimeters how long and how wide it is, and how early it has turned from
 -- the one way to the other, 1 for at the tip
@@ -386,8 +393,8 @@ local function add_hairs(hairs, head, path, rng, config)
 	end
 end
 
-local function build(config, head)
-	local rng = Random.New(config.seed)
+-- the locks of LOCKS and those that fill the rest
+local function grow_locks(hairs, mesh, head, rng, config)
 	local locks = {}
 	local beside = rng:Fork("beside")
 
@@ -417,13 +424,6 @@ local function build(config, head)
 	end
 
 	add_fill(locks, rng:Fork("fill"), config)
-	local mesh = MeshBuilder.New()
-	local hairs = strands.New{
-		Color = {0.8, 0.74, 0.66},
-		ColorTip = {1, 0.97, 0.92},
-		Roughness = 0.36,
-		IsFree = true,
-	}
 	local tubes, single = rng:Fork("tubes"), rng:Fork("hairs")
 
 	for _, lock in ipairs(locks) do
@@ -431,15 +431,70 @@ local function build(config, head)
 		add_tube(mesh, path, tubes)
 		add_hairs(hairs, head, path, single, config)
 	end
+end
+
+local function build(config, head)
+	local rng = Random.New(config.seed)
+	local mesh = MeshBuilder.New()
+	local model = strips.Load(MODEL)
+	-- without a head it is on that of the model
+	local on = head or model and model.head or hair.Skulls.layered_cut
+	local own = model and guides.New({on:GetCapsule()}, 7)
+	local hairs = strands.New{
+		Color = {0.8, 0.74, 0.66},
+		ColorTip = {1, 0.97, 0.92},
+		Roughness = 0.36,
+		IsFree = true,
+		Guides = own,
+	}
+	head = on
+
+	if model then
+		local move = head:GetMove(model.head)
+		-- it is held in shape, and mostly its tips move
+		local chains = strips.AddGuides(
+			own,
+			model,
+			move,
+			head,
+			170,
+			{
+				stiffness = 2.6,
+				is_held = function(x, y, z)
+					return head:GetHeight(x, y, z, 1) < 0.006
+				end,
+			}
+		)
+		strips.Grow(
+			hairs,
+			model,
+			move,
+			head,
+			rng:Fork("hairs"),
+			{
+				hairs = config.hairs * config.density * 0.7,
+				radius = config.radius * 0.8,
+				stray = config.stray,
+			},
+			chains
+		)
+		strips.GrowGround(hairs, head, rng:Fork("ground"), 30000, config.radius * 1.6)
+		strips.BuildCards(mesh, model, move, head, rng:Fork("cards"), own, chains)
+	else
+		grow_locks(hairs, mesh, head, rng, config)
+	end
 
 	hairs:BakeOpenness(function(x, y, z)
 		return head:GetHeight(x, y, z, 1)
-	end, 0.45)
+	end, 0.45, model and 0.5)
 
+	hairs:RemoveHidden(0.1)
 	local polygon = mesh:Build{static = true}
 	polygon:SetKeepDetail(true)
 	polygon.Strands = hairs
-	return {{mesh = polygon, material = hair.GetMaterial(config.material)}}
+	-- and if it covers the head on its own
+	return {{mesh = polygon, material = hair.GetMaterial(config.material)}},
+	model ~= nil
 end
 
 hair.AddMaterial(
@@ -457,8 +512,9 @@ hair.AddGenerator(
 	"spikes",
 	{
 		category = "long",
+		data = hair.SpikesData,
 		defaults = {
-			-- how long the locks are, 1 for as they are listed
+			-- how long the locks of LOCKS are, 1 for as they are listed
 			length = 1,
 			density = 1,
 			-- how many hairs there are in a lock for each centimeter that it is wide, their radius in meters, and the share that leaves it
@@ -468,7 +524,7 @@ hair.AddGenerator(
 			material = "locks",
 		},
 		build = function(config)
-			return build(config, hair.Skulls.layered_cut)
+			return build(config)
 		end,
 	}
 )

@@ -1,10 +1,12 @@
 -- the hairs of a mesh that are drawn one by one, see passes.lua. A mesh with polygon.Strands (strands.New) keeps its cards for shadows, the
 -- ray traced scene and as what moves the hairs: every point of a hair lies somewhere on a card, so it follows the skin and the flexes of it.
--- Hair that only goes along with its entity, as that on a head, has points of its own instead (config.IsFree). Hair with config.OnSkin grows out of
+-- Hair that only goes along with its entity, as that on a head, has points of its own instead (config.IsFree), and moves on its own when it has
+-- config.Guides (guides.lua). Hair with config.OnSkin grows out of
 -- the triangles of a mesh that is drawn as well, whose material has it as skin_fuzz = {Get = function(polygon), Color = {r, g, b}}
 local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
 local pvars = import("goluwa/cli/pvars.lua")
+local guides = import("goluwa/render3d/strands/guides.lua")
 local strands = {}
 pvars.StartGroup("Rendering", "Strands", {store = false})
 strands.enabled = pvars.Setup2{
@@ -62,6 +64,7 @@ local SkinPoint = ffi.typeof([[struct {
 	int8_t z;
 	int8_t unused;
 }]])
+local Uints = ffi.typeof("uint32_t[?]")
 local SkinPointer = ffi.typeof("$ *", SkinPoint)
 assert(ffi.sizeof(SkinPoint) == ffi.sizeof(StaticPoint))
 strands.SKIN_REACH = 0.005
@@ -84,6 +87,8 @@ function strands.New(config)
 			Strand = config.Strand or 1,
 			Scatter = config.Scatter or 1,
 			Transmission = config.Transmission or 0,
+			Guides = config.Guides,
+			bound = config.Guides and Uints(4096) or nil,
 			list = {},
 			free = (config.IsFree or config.OnSkin) and FreePoints(4096) or nil,
 			free_capacity = 4096,
@@ -109,7 +114,15 @@ local function get_room(self)
 		local free = FreePoints(self.free_capacity * 2)
 		ffi.copy(free, self.free, ffi.sizeof(FreePoint) * self.free_count)
 		self.free, self.free_capacity = free, self.free_capacity * 2
+
+		if self.bound then
+			local bound = Uints(self.free_capacity)
+			ffi.copy(bound, self.bound, 4 * self.free_count)
+			self.bound = bound
+		end
 	end
+
+	if self.bound then self.bound[self.free_count] = guides.NONE end
 
 	self.free_count = self.free_count + 1
 	return self.free[self.free_count - 1]
@@ -122,6 +135,11 @@ function STRAND:AddFree(x, y, z, nx, ny, nz, open, radius, at, tone, is_last)
 	out.x, out.y, out.z, out.radius = x, y, z, radius
 	out.normal[0], out.normal[1], out.normal[2] = to_byte(nx * 0.5 + 0.5), to_byte(ny * 0.5 + 0.5), to_byte(nz * 0.5 + 0.5)
 	out.open, out.at, out.tone, out.last = to_byte(open), to_byte(at), to_byte(tone), is_last and 1 or 0
+end
+
+-- what the last one that was added goes along with, from GUIDES:At
+function STRAND:Bind(at)
+	self.bound[self.free_count - 1] = at
 end
 
 -- a point of a hair with OnSkin. It grows out of the triangle between the vertices a, b and c, `to_b` and `to_c` of the way to those. x is how far
@@ -138,8 +156,33 @@ function STRAND:AddOnSkin(a, b, c, to_b, to_c, x, y, z, radius, at, tone, is_las
 end
 
 -- sets the normals and `open` of what there is by the hairs around it, see openness.lua
-function STRAND:BakeOpenness(get_height, own)
-	import("goluwa/render3d/strands/openness.lua")(self.free, self.free_count, get_height, own)
+function STRAND:BakeOpenness(get_height, own, dense)
+	import("goluwa/render3d/strands/openness.lua")(self.free, self.free_count, get_height, own, dense)
+end
+
+-- after BakeOpenness: leaves out the hairs that are nowhere as open as this, which others cover from all sides
+function STRAND:RemoveHidden(open)
+	local points, to, first, most = self.free, 0, 0, 0
+
+	for i = 0, self.free_count - 1 do
+		most = math.max(most, points[i].open)
+
+		if points[i].last == 1 then
+			if most > open * 255 then
+				for k = first, i do
+					points[to] = points[k]
+
+					if self.bound then self.bound[to] = self.bound[k] end
+
+					to = to + 1
+				end
+			end
+
+			first, most = i + 1, 0
+		end
+	end
+
+	self.free_count = to
 end
 
 -- mixed, so that any number of the first of them are spread over all of the hair
@@ -165,11 +208,14 @@ local function mix_free(self)
 	end
 
 	local data = FreePoints(count)
+	local bound = self.bound and Uints(count)
 	local at = 0
 
 	for i = 1, hairs do
 		local from, points = starts[i][1], starts[i][2]
 		ffi.copy(data + at, self.free + from, ffi.sizeof(FreePoint) * points)
+
+		if bound then ffi.copy(bound + at, self.bound + from, 4 * points) end
 
 		for k = at, at + points - 1 do
 			data[k].order = math.floor((i - 1) / hairs * 256)
@@ -178,6 +224,7 @@ local function mix_free(self)
 		at = at + points
 	end
 
+	self.bound = bound or nil
 	return ffi.cast(ffi.typeof("$ *", StaticPoint), data), at, data
 end
 
@@ -254,6 +301,28 @@ function STRAND:GetBuffer()
 	}
 end
 
+-- the same for what the points go along with, for those with Guides
+function STRAND:GetBoundBuffer()
+	if self.bound_buffer then return self.bound_buffer end
+
+	self:GetData()
+	local size = 4 * self.count
+	self.bound_buffer = render.CreateBuffer{
+		byte_size = size,
+		buffer_usage = {"storage_buffer", "shader_device_address", "transfer_dst"},
+		memory_property = {"device_local"},
+		label = "strand guides",
+	}
+	return self.bound_buffer,
+	render.CreateBuffer{
+		byte_size = size,
+		buffer_usage = {"transfer_src"},
+		memory_property = {"host_visible", "host_coherent"},
+		data = self.bound,
+		label = "strand guides upload",
+	}
+end
+
 -- for model files (model/file.lua): what is said about the hairs, and add(pointer, bytes), which returns where it put the points
 function strands.Serialize(self, add)
 	local data = self:GetData()
@@ -265,6 +334,8 @@ function strands.Serialize(self, add)
 		is_free = self.IsFree or nil,
 		point_size = ffi.sizeof(StaticPoint),
 		offset = add(data, ffi.sizeof(StaticPoint) * self.count),
+		guides = self.Guides and self.Guides:Serialize(add) or nil,
+		bound = self.Guides and add(self.bound, 4 * self.count) or nil,
 	}
 end
 
@@ -277,10 +348,17 @@ function strands.Deserialize(info, blob)
 		ColorTip = info.color_tip,
 		Roughness = info.roughness,
 		IsFree = info.is_free,
+		Guides = info.guides and guides.Deserialize(info.guides, blob) or nil,
 	}
 	self.data, self.count, self.list = StaticPoints(info.count), info.count, nil
 	self.free = nil
 	ffi.copy(self.data, blob + info.offset, ffi.sizeof(StaticPoint) * info.count)
+
+	if info.guides then
+		self.bound = Uints(info.count)
+		ffi.copy(self.bound, blob + info.bound, 4 * info.count)
+	end
+
 	return self
 end
 

@@ -5,6 +5,7 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local solver = import("goluwa/render3d/cloth/solver.lua")
 local mesh_cloth = import("goluwa/render3d/cloth/mesh_cloth.lua")
 local Followers = import("goluwa/render3d/cloth/followers.lua")
+local guides = import("goluwa/render3d/strands/guides.lua")
 local physics = import("goluwa/physics.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local GROUND_PROBE_MOVE = 1
@@ -15,6 +16,8 @@ local GROUND_PROBE_OPTIONS = {IncludeRigidBodies = true}
 local Cloth = objects.CreateTemplate("cloth")
 Cloth.Is3D = true
 Cloth.MAX_DISTANCE = 150
+-- hair, which only goes along with the head from further away
+Cloth.MAX_STRAND_DISTANCE = 20
 local descriptions = setmetatable({}, {__mode = "k"})
 
 function Cloth:Initialize()
@@ -38,6 +41,55 @@ function Cloth:Unbind()
 	self.targets = {}
 	self.instance = nil
 	self.followers = nil
+	self.max_distance = nil
+end
+
+-- the hairs of a primitive whose guides are simulated, and the cards that cast their shadow
+function Cloth:BindStrands(primitive)
+	self:Unbind()
+	local polygon = primitive:GetPolygon3D()
+	local source = polygon.Strands.Guides
+	local description = source:GetDescription()
+	local b = description.rest_bounds
+	self.center_x, self.center_y, self.center_z = (b[1] + b[4]) * 0.5, (b[2] + b[5]) * 0.5, (b[3] + b[6]) * 0.5
+	self.reach = math.sqrt((b[4] - b[1]) ^ 2 + (b[5] - b[2]) ^ 2 + (b[6] - b[3]) ^ 2)
+	self.max_distance = Cloth.MAX_STRAND_DISTANCE
+	local clone = polygon:CloneDynamic()
+	local box = polygon:GetAABB()
+	local low, high = box:GetMin(), box:GetMax()
+	local more = (high - low):GetLength() * 0.15
+	clone:SetAABB(
+		AABB(
+			low.x - more,
+			low.y - more,
+			low.z - more,
+			high.x + more,
+			high.y + more,
+			high.z + more
+		)
+	)
+	primitive:SetPolygon3D(clone)
+	self.targets[1] = {primitive = primitive, original = polygon}
+	self.instance = solver.NewInstance(description)
+	clone.StrandMotion = self.instance
+
+	if description.meshes[1] then
+		local vertex_buffer = clone.mesh.vertex_buffer
+		self.instance:SetMeshes{
+			{
+				bind_address = polygon.mesh.vertex_buffer:GetBuffer():GetDeviceAddress(),
+				destination_address = vertex_buffer:GetBuffer():GetDeviceAddress(),
+				previous_address = vertex_buffer.previous_positions:GetDeviceAddress(),
+			},
+		}
+	end
+
+	self.followers = guides.NewWearer(source, self.Owner)
+	self.wearer = self.Owner
+
+	while not self.wearer.rigid_body and self.wearer:GetParent():IsValid() do
+		self.wearer = self.wearer:GetParent()
+	end
 end
 
 -- primitives[part] is the visual primitive of each model part the spec names
@@ -182,7 +234,7 @@ function Cloth:OnFirstCreated()
 		"cloth",
 		function()
 			local camera = render3d.GetCamera():GetPosition()
-			local max_distance = Cloth.MAX_DISTANCE * render3d.GetViewScale()
+			local scale = render3d.GetViewScale()
 
 			for _, cloth in ipairs(Cloth.Instances) do
 				local visual = cloth.Owner.visual
@@ -190,6 +242,7 @@ function Cloth:OnFirstCreated()
 				if cloth.instance and visual and visual.Visible and visual:IsWithinCullDistance() then
 					local m = cloth.Owner.transform:GetWorldMatrix()
 					local dx, dy, dz = m.m30 - camera.x, m.m31 - camera.y, m.m32 - camera.z
+					local max_distance = (cloth.max_distance or Cloth.MAX_DISTANCE) * scale
 
 					if dx * dx + dy * dy + dz * dz < max_distance * max_distance then
 						cloth:Step()

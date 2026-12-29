@@ -62,6 +62,27 @@ local function new(center, eyes, surface)
 	return setmetatable({center = center, eyes = eyes, surface = surface, plain = plain}, META)
 end
 
+-- the one that GetData was called on
+function skull.FromData(data)
+	local surface = ffi.new("double[?]", ROWS * COLUMNS)
+
+	for i = 0, ROWS * COLUMNS - 1 do
+		surface[i] = data.surface[i + 1]
+	end
+
+	return new(data.center, data.eyes, surface)
+end
+
+function META:GetData()
+	local surface = {}
+
+	for i = 0, ROWS * COLUMNS - 1 do
+		surface[i + 1] = self.surface[i]
+	end
+
+	return {center = self.center, eyes = self.eyes, surface = surface}
+end
+
 -- the head that a generator has its hair around: center is the point inside, eyes is between the eyes of that head, and
 -- get_radius(x, y, z) how far the surface is in a direction
 function skull.New(center, eyes, get_radius)
@@ -159,21 +180,8 @@ local function get_size(surface)
 	return sum / ((ROWS - 1 - first) * COLUMNS)
 end
 
--- the head of dressing.GetHead, with the point inside of it that corresponds to that of another
-function skull.FromHead(head, other)
-	local geometry = assert(model_file.GetGeometry(head.mesh))
-	local points = ffi.new("double[?]", geometry.vertex_count * 3)
-
-	local function place(x, y, z)
-		return z - head.origin[3], y - head.origin[2], head.origin[1] - x
-	end
-
-	for i = 0, geometry.vertex_count - 1 do
-		local p = geometry.vertices[i].position
-		points[i * 3], points[i * 3 + 1], points[i * 3 + 2] = place(p[0], p[1], p[2])
-	end
-
-	local eyes = {place(unpack(head.eyes))}
+-- the head that these triangles are, with the point inside of it that corresponds to that of another
+function skull.FromPoints(points, geometry, eyes, other)
 	local center, surface
 	local size = 1
 
@@ -191,6 +199,23 @@ function skull.FromHead(head, other)
 	return new(center, eyes, surface)
 end
 
+-- the head of dressing.GetHead, the same way
+function skull.FromHead(head, other)
+	local geometry = assert(model_file.GetGeometry(head.mesh))
+	local points = ffi.new("double[?]", geometry.vertex_count * 3)
+
+	local function place(x, y, z)
+		return z - head.origin[3], y - head.origin[2], head.origin[1] - x
+	end
+
+	for i = 0, geometry.vertex_count - 1 do
+		local p = geometry.vertices[i].position
+		points[i * 3], points[i * 3 + 1], points[i * 3 + 2] = place(p[0], p[1], p[2])
+	end
+
+	return skull.FromPoints(points, geometry, {place(unpack(head.eyes))}, other)
+end
+
 -- a point on it in a direction, height above the skin
 function META:Place(x, y, z, height)
 	local length = sqrt(x * x + y * y + z * z)
@@ -199,6 +224,29 @@ function META:Place(x, y, z, height)
 	return self.center[1] + x * radius,
 	self.center[2] + y * radius,
 	self.center[3] + z * radius
+end
+
+-- a capsule in it from the front to the back, as {ax, ay, az, bx, by, bz, radius, radius}
+function META:GetCapsule()
+	local center, plain = self.center, self.plain
+	local back, front = look_up(plain, 0, 0, 1), look_up(plain, 0, 0, -1)
+	local radius = math.min(
+		look_up(plain, 0, 1, 0),
+		look_up(plain, 1, 0, 0),
+		look_up(plain, -1, 0, 0),
+		back,
+		front
+	)
+	return {
+		center[1],
+		center[2],
+		center[3] - front + radius,
+		center[1],
+		center[2],
+		center[3] + back - radius,
+		radius,
+		radius,
+	}
 end
 
 -- how far a point is above the skin, with as much of the ears as ears, from 0 to 1
@@ -253,21 +301,15 @@ local function get_difference(from, to)
 	return out
 end
 
--- a mesh that was made around the head `from` as it lies on this one
-function META:Fit(polygon, from)
+-- where a point that is next to the head `from` is on this one, as a function of it
+function META:GetMove(from)
 	self.differences = self.differences or {}
 	self.differences[from] = self.differences[from] or get_difference(from, self)
 	local difference = self.differences[from]
-	local geometry = assert(model_file.GetGeometry(polygon))
-	local count = geometry.vertex_count
-	local vertices = vertex_layout.ArrayType(count)
-	ffi.copy(vertices, geometry.vertices, count * vertex_layout.Stride)
 	local fx, fy, fz = unpack(from.center)
 	local cx, cy, cz = unpack(self.center)
-
-	for i = 0, count - 1 do
-		local p = vertices[i].position
-		local x, y, z = p[0] - fx, p[1] - fy, p[2] - fz
+	return function(x, y, z)
+		x, y, z = x - fx, y - fy, z - fz
 		local radius = max(sqrt(x * x + y * y + z * z), 1e-6)
 		x, y, z = x / radius, y / radius, z / radius
 		-- how high it was, which it is at least as high as again
@@ -278,7 +320,21 @@ function META:Fit(polygon, from)
 			radius = max(radius, look_up(self.surface, x, y, z) + min(height, ROOM))
 		end
 
-		p[0], p[1], p[2] = cx + x * radius, cy + y * radius, cz + z * radius
+		return cx + x * radius, cy + y * radius, cz + z * radius
+	end
+end
+
+-- a mesh that was made around the head `from` as it lies on this one
+function META:Fit(polygon, from)
+	local move = self:GetMove(from)
+	local geometry = assert(model_file.GetGeometry(polygon))
+	local count = geometry.vertex_count
+	local vertices = vertex_layout.ArrayType(count)
+	ffi.copy(vertices, geometry.vertices, count * vertex_layout.Stride)
+
+	for i = 0, count - 1 do
+		local p = vertices[i].position
+		p[0], p[1], p[2] = move(p[0], p[1], p[2])
 	end
 
 	local bytes = ffi.sizeof(geometry.index_type) * geometry.index_count

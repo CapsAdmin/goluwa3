@@ -28,6 +28,7 @@ hair.AddGenerator(
 		},
 		-- one for each change of a slider
 		keep = 32,
+		data = hair.SpikesData,
 		assets = {makehuman.Path, face.Path},
 		fallback = "crop",
 		build = function(config)
@@ -35,11 +36,11 @@ hair.AddGenerator(
 			local own = hair.OnHead[style.generator]
 			local from = hair.Skulls[own and "layered_cut" or style.generator]
 			local head = skull.FromHead(import("lua/body/dressing.lua").GetHead(config.build), from)
-			local parts
+			local parts, covers
 
 			if own then
 				local resolved = hair.Resolve(style.generator, style.options)
-				parts = own(resolved, head)
+				parts, covers = own(resolved, head)
 			else
 				parts = {}
 
@@ -48,7 +49,7 @@ hair.AddGenerator(
 				end
 			end
 
-			if style.under then
+			if style.under and not covers then
 				-- which has meshes for further away, that do not take the place of the cut
 				for _, part in ipairs(parts) do
 					part.mesh:SetLODKeep(true)

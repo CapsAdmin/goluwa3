@@ -22,8 +22,8 @@ for x = -1, 1 do
 end
 
 -- points is an array of {x, y, z, radius, last, normal, open} structs. get_height(x, y, z) is how far a place is from the skin. own is how much of the
--- normal that a point has is kept
-return function(points, count, get_height, own)
+-- normal that a point has is kept, and dense how much light the hair takes, 1 for what is usual
+return function(points, count, get_height, own, dense)
 	local low, high = {math.huge, math.huge, math.huge}, {-math.huge, -math.huge, -math.huge}
 
 	for i = 0, count - 1 do
@@ -41,7 +41,7 @@ return function(points, count, get_height, own)
 	-- how open and the direction, for the cells that have hair in them or next to them
 	local result = ffi.new("float[?]", total * 4)
 	local filled = ffi.new("uint8_t[?]", total)
-	local scale = DENSITY * 2 * 0.8 / CELL ^ 2
+	local scale = DENSITY * (dense or 1) * 2 * 0.8 / CELL ^ 2
 
 	for i = 0, count - 2 do
 		local a, b = points[i], points[i + 1]

@@ -38,6 +38,10 @@ local Object = ffi.typeof([[struct {
 	uint64_t previous_positions;
 	uint32_t count;
 	uint32_t first;
+	uint64_t bound;
+	uint64_t frames;
+	uint64_t previous_frames;
+	uint64_t unused;
 	float color[3];
 	float roughness;
 	float color_tip[3];
@@ -143,6 +147,25 @@ local function prepare(cmd)
 			if upload then
 				cmd:CopyBuffer(upload, buffer, BufferCopy{{0, 0, upload.size}}, 1)
 				retire(upload)
+			end
+
+			-- the one that is worn has a simulation of its own (components/cloth.lua)
+			local motion = source.Guides and row.polygon3d.StrandMotion
+			local frames, previous_frames
+
+			if motion then frames, previous_frames = motion:GetFrames() end
+
+			if frames then
+				local bound, bound_upload = source:GetBoundBuffer()
+
+				if bound_upload then
+					cmd:CopyBuffer(bound_upload, bound, BufferCopy{{0, 0, bound_upload.size}}, 1)
+					retire(bound_upload)
+				end
+
+				object.bound, object.frames, object.previous_frames = bound:GetDeviceAddress(), frames, previous_frames
+			else
+				object.bound = 0
 			end
 
 			-- the shader fades the last tenth of them
@@ -325,6 +348,11 @@ local COMMON_GLSL = [[
 		uint2 previous_positions;
 		uint count;
 		uint first;
+		// what the points go along with, 0 for hair without guides, and how that has moved and turned
+		uint2 bound;
+		uint2 frames;
+		uint2 previous_frames;
+		uint2 unused;
 		float4 color;
 		float4 color_tip;
 		float4 look;
@@ -397,6 +425,34 @@ local POINTS_GLSL = [[
 
 		uint4 c = strand_corners(s, kind);
 		return strand_place(s, kind, strand_weights(s, kind), strand_vertex_position(vertices, c.x), strand_vertex_position(vertices, c.y), strand_vertex_position(vertices, c.z), strand_vertex_position(vertices, c.w));
+	}
+
+	struct StrandFrames_t { float4 v[]; }; typealias StrandFrames = Ptr<StrandFrames_t>;
+	// how much further one hair goes than the next, and at most in meters
+	static const float STRAND_LOOSE = 0.3;
+	static const float STRAND_LOOSE_MOST = 0.006;
+
+	float3 strand_rotate(float4 q, float3 v) {
+		return v + 2.0 * cross(q.xyz, cross(q.xyz, v) + v * q.w);
+	}
+
+	// where the guide takes a point that is at p when it is at rest
+	float3 strand_guided(StrandFrames frames, uint at, float3 p, float loose) {
+		if (at == 0xFFFFFFFFu) return p;
+
+		uint i = (at & 0xFFFFu) * 2u;
+		float3 a = strand_rotate(frames.v[i], p) + frames.v[i + 1u].xyz;
+		float3 b = strand_rotate(frames.v[i + 2u], p) + frames.v[i + 3u].xyz;
+		float3 moved = lerp(a, b, float(at >> 16u) / 65535.0) - p;
+		float far = length(moved);
+		return p + moved * (1.0 + loose * min(1.0, STRAND_LOOSE_MOST / max(far * STRAND_LOOSE, 1e-6)));
+	}
+
+	float3 strand_guided_direction(StrandFrames frames, uint at, float3 v) {
+		if (at == 0xFFFFFFFFu) return v;
+
+		uint i = (at & 0xFFFFu) * 2u;
+		return lerp(strand_rotate(frames.v[i], v), strand_rotate(frames.v[i + 2u], v), float(at >> 16u) / 65535.0);
 	}
 
 	float3 strand_previous_at(StrandVertices positions, uint i) {
@@ -473,7 +529,17 @@ local POINTS_GLSL = [[
 		StrandPoints points = StrandPoints(strand_data.screen_points);
 		uint to = object.first + i;
 		int kind = int(object.look.w + 0.5);
-		float3 local = strand_position(vertices, s, kind);
+		float3 rest = strand_position(vertices, s, kind);
+		float3 local = rest;
+		uint bound = 0xFFFFFFFFu;
+		float loose = 0.0;
+
+		if (any(object.bound != uint2(0u))) {
+			bound = StrandWords(packUint2x32(object.bound)).w[i];
+			loose = (frac(float(s.packed >> 24u) * 0.618034 + float((s.packed >> 16u) & 0xFFu) * 0.414214) - 0.5) * STRAND_LOOSE;
+			local = strand_guided(StrandFrames(packUint2x32(object.frames)), bound, rest, loose);
+		}
+
 		float3 P = strand_transform(object.world, local, 1.0);
 		float4 clip = mul(float4(P, 1.0), mul(lighting_data.view, lighting_data.projection));
 		float3 to_camera = lighting_data.camera_position.xyz - P;
@@ -502,12 +568,16 @@ local POINTS_GLSL = [[
 		}
 
 		float3 V = to_camera / max(away, 1e-6);
-		float3 before = local, after = local;
+		float3 before = rest, after = rest;
 
 		if (i > 0u && ((sources.s[i - 1u].packed >> 8u) & 0xFFu) == 0u) before = strand_position(vertices, sources.s[i - 1u], kind);
 		if (!is_last) after = strand_position(vertices, sources.s[i + 1u], kind);
 
-		float3 T = strand_transform(object.world, after - before, 0.0);
+		float3 along = after - before;
+
+		if (bound != 0xFFFFFFFFu) along = strand_guided_direction(StrandFrames(packUint2x32(object.frames)), bound, along);
+
+		float3 T = strand_transform(object.world, along, 0.0);
 		T = dot(T, T) > 0.0 ? normalize(T) : float3(0.0, 1.0, 0.0);
 		uint4 c = strand_corners(s, kind);
 		float4 w = strand_weights(s, kind);
@@ -519,6 +589,9 @@ local POINTS_GLSL = [[
 		if (kind == STRAND_FREE) {
 			float4 own = unpackUnorm4x8ToFloat(asuint(s.at));
 			N = own.xyz * 2.0 - 1.0;
+
+			if (bound != 0xFFFFFFFFu) N = strand_guided_direction(StrandFrames(packUint2x32(object.frames)), bound, N);
+
 			open = own.w;
 			at = float(s.packed & 0xFFu) / 255.0;
 		} else {
@@ -541,6 +614,8 @@ local POINTS_GLSL = [[
 		float tone = float((s.packed >> 16u) & 0xFFu) / 255.0;
 		float3 color = lerp(object.color.rgb, object.color_tip.rgb, smoothstep(0.3, 1.0, at)) * (0.55 + 0.9 * tone);
 		float3 previous_local = local;
+
+		if (bound != 0xFFFFFFFFu) previous_local = strand_guided(StrandFrames(packUint2x32(object.previous_frames)), bound, rest, loose);
 
 		if (kind != STRAND_FREE && any(object.previous_positions != uint2(0u))) {
 			StrandVertices previous = StrandVertices(packUint2x32(object.previous_positions));
