@@ -4,12 +4,12 @@
 -- which bulges at the cornea, while what is below it has its own normal
 local ffi = require("ffi")
 local eye = {}
--- how strongly the cornea is curved compared to the eyeball, and how far it stands out, in shares of the radius
-local CORNEA_CURVATURE = 0.55
-local CORNEA_LIFT = 0.012
--- from where to where the cornea goes over into the eyeball, in shares of the angle of its edge. Any shorter and the normal goes back on
--- the way, which shows a lamp three times next to each other
-local CORNEA_FROM, CORNEA_TO = 0.8, 1.75
+-- how far the cornea stands out of the eyeball, in radii of that for an iris of one radian and at most, and where it has gone over into it, in
+-- shares of the angle of its edge. Any shorter and the normal goes back on the way, which shows a lamp three times next to each other
+local CORNEA_LIFT, CORNEA_MOST = 0.4, 0.07
+local CORNEA_END = 1.7
+-- the lids of source models lie on a ball, so of the mesh of their eyes only this share stands out
+local FLAT_SHARE = 0.2
 -- in how many places from corner to corner the edge of each lid is given, and how many float4 there are for each eye
 eye.TEAR_SAMPLES = 16
 local TEAR_ROWS = 4 + eye.TEAR_SAMPLES / 4 * 2
@@ -25,28 +25,22 @@ function eye.GetTearOffset(index)
 	return 4 + (index - 1) * TEAR_ROWS * 4
 end
 
-local function smoothstep(low, high, x)
-	x = math.min(math.max((x - low) / (high - low), 0), 1)
-	return x * x * (3 - 2 * x)
-end
-
 -- the shape of an eyeball at an angle from where it looks: how much further out than a sphere it is, as a share of the
 -- radius, and the angle of its normal. iris_size is the radius of the iris in radii of the eyeball. The shader has the
--- same in eye_normal_angle. No imports: model decoders run it on their threads
+-- same in eye_cornea. No imports: model decoders run it on their threads
 function eye.GetCornea(theta, iris_size)
 	local limbus = math.asin(math.min(iris_size, 0.95))
-	local x = theta / (limbus * 1.1)
-	return CORNEA_LIFT * math.max(1 - x * x, 0),
-	theta * (
-			1 + CORNEA_CURVATURE * (
-				1 - smoothstep(CORNEA_FROM, CORNEA_TO, theta / limbus)
-			)
-		)
+	local x = math.min(theta / (limbus * CORNEA_END), 1)
+	local height = math.min(CORNEA_LIFT * limbus * limbus, CORNEA_MOST)
+	local rest = 1 - x * x
+	local lift = height * rest ^ 3
+	return lift,
+	theta + math.atan(6 * height * x * rest * rest / (limbus * CORNEA_END) / (1 + lift))
 end
 
 -- the mesh of an eyeball around info.origin that looks along info.forward, size being its radius: vertices, their count, indices and
 -- their count. With an iris_size it is the one the shader draws all of: bulged where the cornea is and with the side axis of the
--- eye as its tangent
+-- eye as its tangent. The cornea hardly stands out of it unless it is round
 function eye.BuildSphere(
 	vertex_math,
 	info,
@@ -56,7 +50,8 @@ function eye.BuildSphere(
 	max_angle,
 	radius_scale,
 	uv_scale,
-	iris_size
+	iris_size,
+	round
 )
 	local ox, oy, oz = info.origin[1], info.origin[2], info.origin[3]
 	local fx, fy, fz = info.forward[1], info.forward[2], info.forward[3]
@@ -73,7 +68,7 @@ function eye.BuildSphere(
 
 		if iris_size then
 			local lift, angle = eye.GetCornea(theta, iris_size)
-			radius = radius * (1 + lift)
+			radius = radius * (1 + lift * (round and 1 or FLAT_SHARE))
 			normal_s, normal_c = math.sin(angle), math.cos(angle)
 		end
 
@@ -125,19 +120,17 @@ function eye.BuildSphere(
 end
 
 local SOURCE = [[
-static const float EYE_CORNEA_CURVATURE = ]] .. CORNEA_CURVATURE .. [[;
-static const float EYE_CORNEA_FROM = ]] .. CORNEA_FROM .. [[;
-static const float EYE_CORNEA_TO = ]] .. CORNEA_TO .. [[;
 static const float EYE_CORNEA_LIFT = ]] .. CORNEA_LIFT .. [[;
+static const float EYE_CORNEA_MOST = ]] .. CORNEA_MOST .. [[;
+static const float EYE_CORNEA_END = ]] .. CORNEA_END .. [[;
 // how far the iris lies behind the edge of the cornea, in radii of the eyeball: a bit more than in a real eye
-static const float EYE_IRIS_DEPTH = 0.15;
+static const float EYE_IRIS_DEPTH = 0.11;
 // how far the bottom of the pupil lies behind the iris, and how high the fibers stand out of it, in radii of the iris
 static const float EYE_PUPIL_DEPTH = 0.16;
 static const float EYE_FIBER_HEIGHT = 0.04;
 // the radius of the iris in an iris texture, short of the rim painted around some, and of the pupil within the iris
 // what is reflected is mostly the lids, the lashes and the face, which the reflection of the scene does not know of. The
 // sun is so bright that its highlight stays white
-// Above 0.5, below which the renderer only has blurred reflections
 #ifdef EYE_MAPS
 static const float EYE_REFLECTION = 0.9;
 #else
@@ -150,8 +143,13 @@ static const float EYE_TEXTURE_WHITE = 0.72;
 static const float EYE_TEXTURE_IRIS = 0.375;
 static const float EYE_TEXTURE_PUPIL = 0.36;
 
-float eye_normal_angle(float theta, float limbus) {
-	return theta * (1.0 + EYE_CORNEA_CURVATURE * (1.0 - smoothstep(EYE_CORNEA_FROM, EYE_CORNEA_TO, theta / limbus)));
+// how far the cornea stands out there, and the angle of its normal
+float2 eye_cornea(float theta, float limbus) {
+	float x = min(theta / (limbus * EYE_CORNEA_END), 1.0);
+	float height = min(EYE_CORNEA_LIFT * limbus * limbus, EYE_CORNEA_MOST);
+	float rest = 1.0 - x * x;
+	float lift = height * rest * rest * rest;
+	return float2(lift, theta + atan(6.0 * height * x * rest * rest / (limbus * EYE_CORNEA_END) / (1.0 + lift)));
 }
 
 float eye_hash(int3 p) {
@@ -356,6 +354,9 @@ static const float EYE_TEAR_UPPER = 0.02;
 // how much light it reflects: a bit more than water does, as it is thinner than what is seen of it
 static const float3 EYE_FLESH = float3(0.46, 0.25, 0.225);
 static const float EYE_TEAR_F0 = 0.07;
+// how far out the edges of the lids are, and how far down the upper lashes reach in what is mirrored, in radii of the eyeball
+static const float EYE_LID_OUT = 1.13;
+static const float EYE_LASHES_DOWN = 0.16;
 
 float eye_lid_sample(int first, int i) {
 	i = clamp(i, 0, EYE_TEAR_SAMPLES - 1);
@@ -417,6 +418,47 @@ float2 eye_tears(int which, float3 p, float pixel, out float3 away, out float fl
 	return float2((1.0 - flesh) * saturate((1.0 - across) * width / max(pixel, 0.003) + 0.5), saturate(across));
 }
 
+// how much of what is seen in the mirror at p is lids and lashes. The lids are as far out as they are thick
+float eye_hidden(int which, float3 p, float3 way, float pixel, float seed) {
+	int first = 1 + which * EYE_TEAR_ROWS;
+	float4 range = sp_param(first);
+	float b = dot(p, way);
+	float3 at = p + way * (-b + sqrt(max(b * b - dot(p, p) + EYE_LID_OUT * EYE_LID_OUT, 0.0)));
+	float3 h = float3(
+		dot(float3(sp_param(first + 1).x, sp_param(first + 2).x, sp_param(first + 3).x), at),
+		dot(float3(sp_param(first + 1).y, sp_param(first + 2).y, sp_param(first + 3).y), at),
+		dot(float3(sp_param(first + 1).z, sp_param(first + 2).z, sp_param(first + 3).z), at)
+	);
+	float along = (h.x - range.x) / (range.y - range.x);
+	float low = eye_lid(first + 4, along).x;
+	float high = eye_lid(first + 4 + EYE_TEAR_SAMPLES / 4, along).x;
+	float soft = 0.02 + pixel;
+	float lids = max(smoothstep(-soft, soft, h.y - high), smoothstep(-soft, soft, low - h.y));
+	lids = max(lids, max(smoothstep(0.0, 0.06, -along), smoothstep(0.0, 0.06, along - 1.0)));
+	// the upper lashes hang in front of the light from above, as stripes that get thinner towards their tips
+	float down = (high - h.y) / EYE_LASHES_DOWN;
+	float lashes = 0.0;
+
+	if (down < 1.0) {
+		// no two are as long, as thick or lean as much
+		float at_lash = h.x * 24.0;
+		float blur = clamp(pixel * 48.0, 0.15, 1.0);
+
+		for (int i = -1; i <= 1; i++) {
+			int3 id = int3(int(floor(at_lash)) + i, int(seed), which);
+			float grown = 0.35 + 0.65 * eye_hash(id);
+			float share = saturate(down / grown);
+			float middle = floor(at_lash) + float(i) + 0.5 + (eye_hash(id + int3(0, 0, 7)) - 0.5) * 0.9 + (eye_hash(id + int3(0, 0, 11)) - 0.5) * 1.4 * share;
+			float wide = lerp(0.14, 0.32, eye_hash(id + int3(0, 0, 17))) * (1.0 - share);
+			lashes = max(lashes, smoothstep(wide + blur, max(wide - blur, 0.0), abs(at_lash - middle)) * smoothstep(1.0, 0.8, share) * min(wide / 0.15, 1.0));
+		}
+
+		lashes *= 0.7;
+	}
+
+	return max(lids * 0.92, lashes);
+}
+
 void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 	// the second eye of a mesh has its uv moved
 	int which = uv.x > 1.5 ? 1 : 0;
@@ -429,7 +471,8 @@ void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 	float2 way = place / max(s, 1e-5);
 	float theta = asin(s);
 	float limbus = asin(iris_size);
-	float angle = eye_normal_angle(theta, limbus);
+	float2 cornea = eye_cornea(theta, limbus);
+	float angle = cornea.y;
 	float3 local_normal = float3(way * sin(angle), cos(angle));
 
 	// the axes of the eye in the world: the tangent is the one to the side, the others follow from the normal
@@ -444,8 +487,7 @@ void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 	float3 view = normalize(float3(dot(V, side), dot(V, up), dot(V, forward)));
 
 	// through the cornea down to the iris
-	float lift = 1.0 + EYE_CORNEA_LIFT * max(1.0 - pow(theta / (limbus * 1.1), 2.0), 0.0);
-	float3 from = float3(place, cos(theta)) * lift;
+	float3 from = float3(place, cos(theta)) * (1.0 + cornea.x);
 	float3 ray = refract(-view, local_normal, 1.0 / 1.336);
 	float iris_plane = cos(limbus) - EYE_IRIS_DEPTH;
 	float2 q = (from.xy + ray.xy * max(from.z - iris_plane, 0.0) / max(-ray.z, 0.25)) / iris_size;
@@ -506,11 +548,12 @@ void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 	float3 mirror = reflect(-view, local_normal);
 	float2 ahead = place + mirror.xy * (mirror.y > 0.0 ? 0.3 : 0.2);
 	float hidden = smoothstep(0.7, 1.25, length(ahead / float2(1.02, (ahead.y > 0.0 ? 0.44 : 0.62) * sp_param(0).w)));
-#ifdef EYE_MAPS
-	r.clearcoat = max(EYE_REFLECTION * (1.0 - 0.7 * hidden), 0.52);
-#else
-	r.clearcoat = EYE_REFLECTION * (1.0 - 0.7 * hidden);
-#endif
+	hidden *= 0.7;
+
+	if (sp_param(1 + which * EYE_TEAR_ROWS).z > 0.0) hidden = eye_hidden(which, from, mirror, pixel * iris_size, seed);
+
+	// more than a half is what the renderer has sharp reflections for, features/eye.lua takes that off again
+	r.clearcoat = 0.52 + 0.48 * EYE_REFLECTION * (1.0 - hidden);
 
 	// water between the eyeball and the lids. Its surface bends from that of the one to that of the other, so that somewhere in it
 	// what is bright is seen. The coat has the normal of the mesh, so it is the surface below that reflects

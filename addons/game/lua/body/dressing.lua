@@ -18,7 +18,6 @@ local eyes = import("lua/body/eyes.lua")
 local hair_colors = import("lua/hair/colors.lua")
 local hair_styles = import("lua/hair/styles.lua")
 local body_skeleton = import("lua/body/skeleton.lua")
-local eye = import("goluwa/render3d/material/eye.lua")
 local eye_edge = import("lua/body/eye_edge.lua")
 -- a build of a body with an outfit (lua/body/outfits). What takes long is only done once for an outfit, after that any build
 -- gets the same meshes with their vertices somewhere else
@@ -277,9 +276,9 @@ function META:GetShift(x, y, z)
 	return fitting.GetShift(self.body.Places, self.shape, x, y, z)
 end
 
--- the radius of an eyeball as it is drawn, whose cornea stands as far out as that of makehuman
+-- the radius of an eyeball as it is drawn
 local function get_ball(info)
-	return info.reach / (1 + eye.GetCornea(0, info.iris)) * body_shape.Scale
+	return face.GetBall(info) * body_shape.Scale
 end
 
 -- extra, and the eyes and flexes of a face that is its own, if it has one

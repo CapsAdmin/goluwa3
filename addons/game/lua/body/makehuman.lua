@@ -1238,14 +1238,14 @@ local function build_eyes(build, eye_bone)
 		local ball, _, triangles = eye.BuildSphere(
 			vertex_math,
 			{origin = {p.x, p.y, p.z}, forward = {1, 0, 0}, up = {0, 1, 0}},
-			-- the cornea stands as far out as theirs
-			info.reach / (1 + eye.GetCornea(0, size)) * shape.Scale,
+			body_face.GetBall(info) * shape.Scale,
 			EYE_RINGS,
 			EYE_SEGMENTS,
 			EYE_ANGLE,
 			1,
 			0.5,
-			size
+			size,
+			true
 		)
 
 		-- how the shader knows which of them it is

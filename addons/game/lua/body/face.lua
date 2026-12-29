@@ -5,6 +5,7 @@ local teeth = import("lua/body/teeth.lua")
 local face_shapes = import("lua/body/face_shapes.lua")
 local head_reshape = import("lua/body/head_reshape.lua")
 local eyes = import("lua/body/eyes.lua")
+local eye_shader = import("goluwa/render3d/material/eye.lua")
 local flex_rules = import("goluwa/render3d/animation/flex_rules.lua")
 local max, min, abs = math.max, math.min, math.abs
 -- what moves in the face of the makehuman bodies: its expressions, which are flexes as those of source models, its teeth and tongue,
@@ -21,6 +22,8 @@ local LID_NEAR, LID_FAR = 0.004, 0.016
 -- how far the lids stay off the eye as they close over it, in meters, and how far through the blink they get a shape for that, as
 -- they go straight from open to closed and the eye is round
 local LID_ROOM, LID_MIDDLE = 0.0005, 0.5
+-- and how much further in the middle of that, where the cornea is below them and other shapes are there as well
+local LID_ROOM_MIDDLE = 0.0008
 -- when a shape is there, by the amount of the expression: from the first number to the second it comes, from the third to the fourth it
 -- goes
 local WHOLE, MIDDLE = {0, 1, 10, 11}, {0, LID_MIDDLE, LID_MIDDLE, 1}
@@ -570,32 +573,42 @@ local IS_UNEVEN = {
 	mouthLowerDown = true,
 }
 
+-- how far that of makehuman reaches out of the eyeball that is drawn, on which the lids lie
+local BALL_SHARE = 1.012
+
+-- the radius of the eyeball that is drawn, without its cornea, which stands further out than that of makehuman
+function face.GetBall(eye)
+	return eye.reach / BALL_SHARE
+end
+
 -- moves the skin off the eye where a shape would have it in there at its end, and returns the ways for what is still in it in the
 -- middle of that. What is in it from the start is never seen, and gets no further in
 local function clear_eye(eye, positions, ways)
 	local middle = {}
+	local reach = max(eye.reach, face.GetBall(eye) * (1 + eye_shader.GetCornea(0, eye.iris))) + LID_ROOM
 
 	local function get_depth(position)
 		local offset = position - eye.position
 		-- the eye turns, so all of it is as large as where it bulges. Only what is in front of it counts
-		return offset.x > 0 and eye.reach + LID_ROOM - offset:GetLength() or -1, offset
+		return offset.x > 0 and reach - offset:GetLength() or -1, offset
 	end
 
 	for i, way in pairs(ways) do
 		local position = positions[i]
 		local allowed = way.y < 0 and 0 or max(get_depth(position), 0)
 
-		local function get_push(share)
+		local function get_push(share, room)
 			local depth, offset = get_depth(position + ways[i] * share)
+			depth = depth + room
 
 			if depth > allowed then return offset:GetNormalized() * (depth - allowed) end
 		end
 
-		local push = get_push(1)
+		local push = get_push(1, 0)
 
 		if push then ways[i] = way + push end
 
-		middle[i] = get_push(LID_MIDDLE)
+		middle[i] = get_push(LID_MIDDLE, way.y < 0 and LID_ROOM_MIDDLE or 0)
 	end
 
 	return middle

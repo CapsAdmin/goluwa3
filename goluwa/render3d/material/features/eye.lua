@@ -69,6 +69,8 @@ return {
 	]],
 	surface_decode = [[
 		if (s.eye > 0.0) {
+			// see material/eye.lua
+			s.clearcoat = saturate((s.clearcoat - 0.52) / 0.48);
 			s.eye_axis = gbuffer_eye_axis(uv);
 			float3 eye_side = normalize(abs(s.eye_axis.y) < 0.9 ? float3(s.eye_axis.z, 0.0, -s.eye_axis.x) : float3(0.0, -s.eye_axis.z, s.eye_axis.y));
 			float2 eye_at = float2(gbuffer_strand_angle(uv), (s.strand_scatter * 15.0 * 16.0 + s.strand_tilt * 15.0) / 255.0) * 2.0 - 1.0;
@@ -117,6 +119,8 @@ return {
 			return lerp(light.x, light.y, wide) * fade;
 		}
 	]],
+	lit_from_behind = "s.eye > 0.0",
+	gbuffer_lit_from_behind = "gbuffer_eye(c) > 0.0",
 	-- what is in the way of the light on the iris is so where that comes in through the cornea, not where the iris is seen
 	direct_shadow = [[
 
@@ -128,7 +132,7 @@ return {
 				eye_iris_light(s, L, 0.0, lamp_entry);
 				eye_iris_light(s, s.V, 0.0, seen_entry);
 				float3 seen = s.eye_place + seen_entry, lit = s.eye_place + lamp_entry;
-				float lower = 0.18 * (dot(lit, lit) - dot(seen, seen));
+				float lower = 0.34 * (dot(lit, lit) - dot(seen, seen));
 				s.world_pos += (lit - seen - s.eye_axis * lower) * EYE_IRIS_RADIUS * eye_iris_share(s);
 			}
 		}
