@@ -611,6 +611,7 @@ end
 local RENDER_TEXTURES = {
 	"blue_noise",
 	"brdf_lut",
+	"eye_light",
 	"glow_line",
 	"glow_linear",
 	"glow_point",

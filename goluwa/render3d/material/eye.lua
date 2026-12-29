@@ -143,6 +143,8 @@ static const float EYE_REFLECTION = 0.9;
 #else
 static const float EYE_REFLECTION = 0.55;
 #endif
+// the colors are those that an iris is seen in, with the light that the cornea gathers on it, which the lighting adds
+static const float EYE_IRIS_SEEN = 0.78;
 static const float EYE_TEXTURE_IRIS = 0.375;
 static const float EYE_TEXTURE_PUPIL = 0.36;
 
@@ -454,15 +456,19 @@ void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 	float ring_deep = 0.62 + 0.3 * (eye_noise(float3(way * 2.7, seed + float(which) * 5.0 + 23.0)) - 0.5);
 	iris *= lerp(float3(1.0), float3(0.85, 0.92, 1.0) * (1.0 - ring_deep), smoothstep(0.7, 0.96, edge_at));
 #endif
-	r.albedo = lerp(sclera, iris, inside);
+	r.albedo = lerp(sclera, iris * EYE_IRIS_SEEN, inside);
 	// the lids leave an opening about this wide and high, and shade what is near them, most below the upper one
 	float2 opening = place / float2(1.02, (place.y > 0.0 ? 0.44 : 0.62) * sp_param(0).w);
-	float shade = smoothstep(0.45, 1.1, length(opening));
-	r.occlusion = shade * lerp(0.75, 0.55, inside);
+	float shade = smoothstep(0.35, 1.1, length(opening));
+	r.occlusion = shade * lerp(0.95, 0.75, inside);
 
-	// the iris is a shallow bowl, so light from one side falls on the other. The white is soft inside, which its light
+	r.eye = 0.02 + 0.98 * inside;
+	r.eye_axis = forward;
+	r.eye_place = side * q.x + up * q.y;
+
+	// only the fibers stand out of the iris, what the cornea does to the light is in features/eye.lua. The white is soft inside, which its light
 	// shows by reaching around it
-	float3 iris_normal = normalize(float3(-q * 0.45 - slope, 1.0));
+	float3 iris_normal = normalize(float3(-slope, 1.0));
 	float3 sclera_normal = normalize(lerp(float3(way * s, cos(theta)), float3(0.0, 0.0, 1.0), 0.3));
 	float3 wanted = normalize(lerp(sclera_normal, iris_normal, inside));
 	wanted = normalize(side * wanted.x + up * wanted.y + forward * wanted.z);
@@ -474,7 +480,8 @@ void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 	float scale = max(1.0 - k * k, 1e-3);
 	r.normal = float3((along.x - k * along.y) / scale, dot(wanted, bitangent) / scale, (along.y - k * along.x) / scale);
 	r.roughness = lerp(0.5, 0.6, inside);
-	r.subsurface = 1.0 - inside;
+	// a bit of light goes on below the iris as well, which softens the shadows on it
+	r.subsurface = 1.0 - 0.5 * inside;
 
 	// the lids and the lashes hide what is seen in the mirror a bit further along the way of the reflection
 	float3 mirror = reflect(-view, local_normal);

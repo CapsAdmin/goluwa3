@@ -895,6 +895,9 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 			surface.clearcoat *= surface_program_eval(displacement.uv).clearcoat;
 			surface.subsurface *= surface_program_eval(displacement.uv).subsurface;
 			surface.occlusion = max(surface.occlusion, surface_program_eval(displacement.uv).occlusion);
+			surface.eye = surface_program_eval(displacement.uv).eye;
+			surface.eye_axis = surface_program_eval(displacement.uv).eye_axis;
+			surface.eye_place = surface_program_eval(displacement.uv).eye_place;
 			]] or
 			""
 		) .. [[

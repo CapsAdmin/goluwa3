@@ -7,6 +7,7 @@ local scene_lights = import("goluwa/render3d/lighting/scene_lights.lua")
 local ibl = import("goluwa/render3d/lighting/ibl.lua")
 local envprobe = import("goluwa/render3d/lighting/envprobe.lua")
 local light_occlusion = import("goluwa/render3d/lighting/light_occlusion.lua")
+local eye_light = import("goluwa/render3d/lighting/eye_light.lua")
 local light_grid = import("goluwa/render3d/lighting/light_grid.lua")
 local post_source = import("goluwa/render3d/core/post_source.lua")
 local gi = import("goluwa/render3d/lighting/gi.lua")
@@ -54,6 +55,7 @@ surface_lighting.block = {
 	{"shadows", scene_lights.BuildShadowsBlockLayout()},
 	{"env_tex", "int"},
 	{"brdf_lut_tex", "int"},
+	{"eye_light_tex", "int"},
 	render3d.common_block,
 	light_occlusion.GetBlockLayout(),
 	{"primary_sun_illuminance", "float"},
@@ -104,6 +106,12 @@ function surface_lighting.WriteBlock(self, block)
 		assert(
 			assets.GetTexture("textures/render/brdf_lut.lua"),
 			"the brdf lut texture is not registered"
+		)
+	)
+	block.eye_light_tex = self:GetTextureIndex(
+		assert(
+			assets.GetTexture("textures/render/eye_light.lua"),
+			"the eye light texture is not registered"
 		)
 	)
 	light_occlusion.WriteOcclusionBlock(block)
@@ -481,6 +489,12 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 			return normalize(sunDir);
 		}
 
+		]] .. eye_light.GetConstantsGLSL() .. [[
+
+		float4 sample_eye_light(float2 uv) {
+			return TEXTURE(]] .. block_name .. [[.eye_light_tex).SampleLevel(uv, 0.0);
+		}
+
 		]] .. surface_features.GetCommonGLSL() .. [[
 
 		]] .. surface_features.GetSurfaceGLSL() .. [[
@@ -719,8 +733,8 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 				float diffuse_weight = 1.0;
 				]] .. surface_features.GetDirectLayerGLSL() .. [[
 
-				// below the coat, which lies over what is small enough to be in the occlusion of a surface
-				if (s.occlusion > 0.0) radiance *= occluded_direct(1.0 - s.occlusion, NoL);
+				// below the coat, which lies over what is small enough to be in the occlusion of a surface. That of an eye is its lids, which have shadows
+				if (s.occlusion > 0.0 && s.eye <= 0.0) radiance *= occluded_direct(1.0 - s.occlusion, NoL);
 
 				diffuse += Fd * radiance * NoL * diffuse_weight;
 				specular += Fr * radiance * NoL;

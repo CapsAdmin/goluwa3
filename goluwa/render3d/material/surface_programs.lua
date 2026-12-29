@@ -10,7 +10,7 @@ surface_programs.by_key = surface_programs.by_key or {}
 -- each program is drawn by its own lean gbuffer pipeline variant (the program slots in scene/draw.lua). A layered one
 -- keeps the surface features of its material (clearcoat, subsurface...) on top of what it writes, with another it is
 -- not used when its material has any. What it writes to clearcoat and subsurface scales those of the material, occlusion is
--- added to that of the surface (features/occlusion.lua)
+-- added to that of the surface (features/occlusion.lua), and eye, eye_axis and eye_place are those of features/eye.lua
 function surface_programs.Register(key, source, name, layered)
 	local id = surface_programs.by_key[key]
 
@@ -61,7 +61,7 @@ struct SurfaceProgramResult {
 	float3 emissive;
 ]],
 		source and
-		"\tfloat clearcoat;\n\tfloat subsurface;\n\tfloat occlusion;\n" or
+		"\tfloat clearcoat;\n\tfloat subsurface;\n\tfloat occlusion;\n\tfloat eye;\n\tfloat3 eye_axis;\n\tfloat3 eye_place;\n" or
 		"",
 		"};\n",
 	}
@@ -128,6 +128,9 @@ SurfaceProgramResult surface_program_eval(float2 uv) {
 	r.clearcoat = 1.0;
 	r.subsurface = 1.0;
 	r.occlusion = 0.0;
+	r.eye = 0.0;
+	r.eye_axis = float3(0.0, 0.0, 1.0);
+	r.eye_place = float3(0.0);
 	SP_MAIN(uv, r);
 	surface_program_cache = r;
 	surface_program_cache_uv = uv;
