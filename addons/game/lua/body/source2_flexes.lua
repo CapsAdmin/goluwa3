@@ -116,8 +116,8 @@ source2_flexes.Back = {
 	["@upperLipsTowardAndPart"] = {{["mouthUpperUp@"] = 0.6}, {mouthClose = 0.12}},
 	["@lowerLipsTowardAndPart"] = {{["mouthLowerDown@"] = 0.6}, {mouthClose = 0.25}},
 	["@cheekSuckAndPuff"] = {{["cheekPuff@"] = 1.2}},
-	-- their upper lip is higher over the teeth
-	jawDrop = {{jawOpen = 0.95, mouthUpperUpLeft = 0.4, mouthUpperUpRight = 0.4}},
+	-- their jaw goes further down, and their upper lip is higher over the teeth
+	jawDrop = {{jawOpen = 1.25, mouthUpperUpLeft = 0.4, mouthUpperUpRight = 0.4}},
 	jawSuckAndThrust = {{jawForward = 1}},
 	jawSideways = {{jawLeft = 1.2}, {jawRight = 1.2}},
 	lipSideways = {{mouthLeft = 1.5}, {mouthRight = 1.5}},
@@ -161,7 +161,12 @@ function source2_flexes.TranslateBack(values, out)
 		-- theirs are still quite open where ours are half shut
 		local blink = "eyeBlink" .. side[1]
 		out[blink] = (out[blink] or 0) ^ 1.5
-		out[outer] = (out[outer] or 0) * (1 - KNIT * math.min(values[side[2] .. "outerBrowLowerer"] or 0, 1))
+		out[outer] = (
+				out[outer] or
+				0
+			) * (
+				1 - KNIT * math.min(values[side[2] .. "outerBrowLowerer"] or 0, 1)
+			)
 	end
 
 	for flex, value in pairs(out) do

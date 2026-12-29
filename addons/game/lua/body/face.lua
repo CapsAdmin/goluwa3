@@ -51,6 +51,9 @@ local LIP_FRONT = 0.0045
 local HALF = 0.007
 -- how much of the shape that closes the lips over an open jaw a face at rest has, as they are a little apart in makehuman
 local REST_CLOSED = 0.15
+-- how far down the teeth and the tongue go from where they are in makehuman, in meters. Those would hide the upper teeth behind the lip, however
+-- far it is up. The edge of the upper ones is about where the lip ends
+local TEETH_DOWN = 0.004
 -- how far up or down the eyes look when their lids have followed them all the way, in radians
 local LID_FOLLOW = 0.5
 -- the shape makehuman has for looking up hardly takes the upper lid along, the one for eyes that are wide open does the rest. Both are all
@@ -91,14 +94,17 @@ lips$ = 1 1 mouthPucker& mouthFunnel& + max /
 AU18$ = mouthPucker& %lips$ *
 AU22$ = mouthFunnel& %lips$ * 1.25 *
 corners$ = 1.5 1.5 mouthSmile& mouthFrown& + mouthStretch& + mouthPucker& + max /
-apart = jawOpen mouthClose jawOpen min -
+shut = mouthClose jawOpen min
+apart = jawOpen %shut -
 raise$ = mouthUpperUp& noseSneer& 0.4 * - 0 max
-parted = mouthLowerDownRight mouthLowerDownLeft + %raiseR %raiseL + 0.5 * + 0.5 * %apart 0.42 / + 1 min
+parted = mouthLowerDownRight mouthLowerDownLeft + %raiseR %raiseL + 0.5 * + 0.5 * %apart 0.42 / + 3 * 1 min
 ]]
 -- how much there is of each shape, in the same way. One without a side that is made for one, with R or L after it, is only half of it.
 -- lipBack is what a smile does to the lower lip, which is on the teeth then but not when those go down with the jaw,
 -- and lipFront keeps it before them when it does.
--- restOpen is none of makehuman either but takes back REST_CLOSED, which would hold the middle of the lips together when they part.
+-- The lower lip of makehuman goes down further than the teeth behind it when the jaw opens, so a part of mouthClose keeps it on them.
+-- restOpen is none of makehuman either but takes back REST_CLOSED, which would hold the middle of the lips together when they part. All of
+-- it is gone as soon as they do, or they would stay closed for a while.
 -- The lower lip takes the upper one along when it is pushed up far, or it would go through it
 local SHAPES = [[
 browInnerUp$ = %AU1$
@@ -130,7 +136,7 @@ mouthShrugUpper$ = mouthShrugUpper& mouthShrugLower& 0.5 - max
 mouthRollLower = mouthRollLower
 mouthRollUpper = mouthRollUpper
 jawOpen = jawOpen
-mouthClose = mouthClose jawOpen min
+mouthClose = %shut 0.9 * jawOpen 0.1 * +
 jawForward = jawForward
 jawLeft = jawLeft
 jawRight = jawRight
@@ -984,7 +990,7 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 		positions[first + i] = placement.head(
 			Vec3(
 				values[count * 2 + i] * scale,
-				(values[count + i] - placement.low) * scale,
+				(values[count + i] - placement.low) * scale - TEETH_DOWN,
 				-values[i] * scale
 			)
 		)

@@ -123,7 +123,7 @@ function Rig.New(skeleton, parts)
 			self.blink = 0
 		end
 
-		if eye.unturn then self:SetEyeAngles(index, 0, 0) end
+		if eye.unturn or eye.outward then self:SetEyeAngles(index, 0, 0) end
 	end
 
 	return self
@@ -327,6 +327,9 @@ do
 
 		local eye = self.skeleton.Eyes[index]
 		local f, u = eye.forward, eye.up
+		-- where it is seen to look and where its middle points are not the same
+		local looks = yaw
+		yaw = yaw + (eye.outward or 0)
 		local s = math.sin(yaw * 0.5)
 		yaw_rotation.x, yaw_rotation.y, yaw_rotation.z, yaw_rotation.w = u[1] * s, u[2] * s, u[3] * s, math.cos(yaw * 0.5)
 		s = math.sin(pitch * 0.5)
@@ -346,7 +349,7 @@ do
 		self:SetBone(eye.name, eye_matrix:SetRotation(yaw_rotation), "local")
 		self.eye_pitch[index] = pitch
 
-		if self.eye_yaw then self.eye_yaw[index] = yaw end
+		if self.eye_yaw then self.eye_yaw[index] = looks end
 
 		if self.eye_floats then
 			local o = (index - 1) * 12 + 4
@@ -363,8 +366,8 @@ do
 		if gaze then
 			local inputs = self.flex_inputs
 			inputs[gaze.down] = math.min(math.max(-pitch / gaze.far_pitch, 0), 1)
-			inputs[gaze.left] = math.min(math.max(yaw / gaze.far_yaw, 0), 1)
-			inputs[gaze.right] = math.min(math.max(-yaw / gaze.far_yaw, 0), 1)
+			inputs[gaze.left] = math.min(math.max(looks / gaze.far_yaw, 0), 1)
+			inputs[gaze.right] = math.min(math.max(-looks / gaze.far_yaw, 0), 1)
 		end
 
 		if self.skeleton.Flex then

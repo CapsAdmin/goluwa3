@@ -1,5 +1,5 @@
 -- a head to try flexes on: drag the skin and the face follows, with a slider for each flex, each feeling and for how wet the eyes are.
--- It also plays the recorded acting of the characters of half-life alyx with their voices.
+-- It also plays the recorded acting of the characters of half-life alyx with their voices, and one of them can be next to it who does the same.
 -- The flexes show what is there of all that, and what is done to them goes on top of the feelings.
 -- Drag: both sides. Shift: only that side. Control: only the flex that gets the closest. Right click: resets what moves that place.
 -- An eyeball turns the gaze, next to the head it turns the camera and the wheel zooms
@@ -37,6 +37,7 @@ import("lua/components/expression.lua")
 import("lua/components/face_performance.lua")
 local steam = import("goluwa/steam/steam.lua")
 local performances = import("lua/performances.lua")
+local source2_flexes = import("lua/body/source2_flexes.lua")
 
 if _G.face_playground then _G.face_playground.Remove() end
 
@@ -71,15 +72,28 @@ local NAMED, LINE = 4, 18
 -- whose acting can be played, by their names in performances.lua
 local ACTORS = {{"The G-Man", "gman"}, {"Eli", "eli"}, {"Olga", "olga"}, {"Larry", "larry"}}
 local ALYX = 546560
+-- who can be next to the face, by the names of their models, how far to the side, and from how far away the camera looks at one and at both
+local RIVALS = {
+	{"Nobody"},
+	{"G-Man", "gman"},
+	{"Eli", "eli"},
+	{"Olga", "olga"},
+	{"Larry", "larry"},
+}
+local APART, ALONE_DISTANCE, BOTH_DISTANCE = 0.27, 1.1, 1.75
+-- how far the acting of the one next to it may be from that of the face, in seconds
+local RIVAL_DRIFT = 0.04
 local CAPTION_WIDTH, MESSAGE_TIME = 700, 6
 local view = View.New{Priority = 100, FOV = 2 * math.atan(12 / 85)}:Activate()
-local camera = {yaw = 0, pitch = 0, distance = 1.1}
+local camera = {yaw = 0, pitch = 0, distance = ALONE_DISTANCE}
 local sliders = {}
 -- who the face looks at when it looks at the camera, and how long it takes to go over to another feeling
 local viewer = Entity.New{Name = "face playground viewer", Parent = Entity.World, transform = {}}
 local VIEWER_HEIGHT, BLEND = 1.6, 0.6
 local is_watched = false
 local figure, window, hovered, drag, orbit, gaze = NULL, NULL, nil, nil, nil, nil
+-- the one next to it, and what of performances.lua it was last told to play
+local rival, rival_performance = NULL, nil
 -- a text and until when it is there
 local message
 
@@ -122,10 +136,7 @@ function playground.SetFace(name)
 	end
 end
 
--- one of performances.lua
-function playground.Play(performance)
-	if not figure:IsValid() then return false end
-
+local function mount_alyx()
 	local game = steam.FindSourceGame(ALYX)
 
 	if not game then
@@ -135,6 +146,112 @@ function playground.Play(performance)
 
 	steam.MountSourceGame(game)
 	message = nil
+	return true
+end
+
+-- somebody of half-life alyx next to the face, by the name of the model, or nobody without one
+function playground.SetRival(name)
+	if name and not mount_alyx() then return false end
+
+	local was = rival:IsValid()
+
+	if was then rival:Remove() end
+
+	rival, rival_performance = NULL, nil
+
+	if name then
+		rival = Entity.New{
+			Name = "face playground " .. name,
+			Parent = Entity.World,
+			-- 3/4 of its size as well
+			transform = {Scale = Vec3(1, 1, 1) / 0.75, Position = Vec3(APART, 0, 0)},
+			model = {ModelPath = "models/characters/" .. name .. "/" .. name .. ".vmdl_c"},
+			animator = {},
+			flex = {},
+			eyes = {AutoBlink = false, AutoLook = false},
+			face_performance = {Muted = true},
+		}
+		rival.transform:SetRotation(QuatDeg3(0, 180, 0))
+		-- its idle animation walks away and has a face of its own
+		rival.animator:SetRest(true)
+	end
+
+	playground.rival = rival
+
+	if was ~= (name ~= nil) then
+		camera.distance = name and BOTH_DISTANCE or ALONE_DISTANCE
+	end
+
+	return true
+end
+
+do
+	local function set_layer(rig, name, order, values)
+		local out = source2_flexes.Translate(values)
+
+		-- not everybody has all of them
+		for key in pairs(out) do
+			if not rig:HasFlex(key) then out[key] = nil end
+		end
+
+		rival.flex:GetLayer(name, {Order = order}):SetValues(out)
+	end
+
+	-- it does what the face does, with its own flexes
+	function playground.UpdateRival()
+		local from = figure:IsValid() and figure.animator:GetRig()
+		local rig = rival:IsValid() and rival.animator:GetRig()
+
+		if not from or not rig or not rival.flex.rig then return end
+
+		local player, other = figure.face_performance, rival.face_performance
+		local performance = player:GetPerformance()
+
+		if performance ~= rival_performance then
+			rival_performance = performance
+
+			if performance then other:Play(performance) else other:Stop() end
+		end
+
+		other:SetPaused(player:GetPaused())
+
+		if
+			other:GetDuration() > 0 and
+			math.abs(other:GetTime() - player:GetTime()) > RIVAL_DRIFT
+		then
+			other:Seek(player:GetTime())
+		end
+
+		local is_acting = player:GetAmount() > 0
+		local by_hand, below = {}, {}
+
+		for _, name in ipairs(from:GetFlexNames()) do
+			by_hand[name] = figure.flex:GetFlexByName(name)
+			below[name] = figure.flex:GetLayeredFlex(name)
+		end
+
+		-- what is done by hand goes on top of the acting, which is a layer in between
+		set_layer(rig, "by hand", 10, by_hand)
+
+		-- the acting is in there too, and it has that of its own
+		if is_acting then return end
+
+		set_layer(rig, "feelings", 0, below)
+		local angles = figure.eyes.angles[1]
+
+		if angles then
+			rival.eyes:SetLookYaw(math.deg(angles[1]))
+			rival.eyes:SetLookPitch(math.deg(angles[2]))
+		end
+
+		rival.eyes:SetBlink(figure.eyes.applied_blink or 0)
+	end
+end
+
+-- one of performances.lua
+function playground.Play(performance)
+	if not figure:IsValid() or not mount_alyx() then return false end
+
 	figure.eyes:SetLookEntity(nil)
 	figure.face_performance:Play(performance)
 	return true
@@ -350,8 +467,22 @@ do
 		scenes[#scenes + 1] = add_section(actor[1], buttons, actor ~= ACTORS[1])
 	end
 
+	local rivals, rival_models = {}, {}
+
+	for i, entry in ipairs(RIVALS) do
+		rivals[i], rival_models[entry[1]] = entry[1], entry[2]
+	end
+
 	local children = {
 		add_buttons(names, playground.SetFace),
+		add_section(
+			"Next to it, from Half-Life: Alyx",
+			{
+				add_buttons(rivals, function(name)
+					playground.SetRival(rival_models[name])
+				end),
+			}
+		),
 		add_buttons({"Front", "Above"}, playground.SetLight),
 		add_buttons({"Look at me", "Look ahead", "Reset"}, function(name)
 			if name == "Reset" then
@@ -594,30 +725,39 @@ function playground.Hover(position)
 	}
 end
 
-event.AddListener("Update", "face_playground", function()
-	local rig = get_rig()
+-- keeps the middle between the eyes of an entity where it should be
+local function hold_eyes(entity, goal)
+	local rig = entity:IsValid() and entity.animator:GetRig()
 
 	-- acting turns the head, which the camera does not follow
-	if rig and rig.skeleton.Eyes and figure.face_performance:GetAmount() == 0 then
-		local at = Vec3()
-
-		for _, eye in ipairs(rig.skeleton.Eyes) do
-			local o = rig.bone_indices[eye.name] * 12
-			at = at + Vec3(rig.world[o + 3], rig.world[o + 7], rig.world[o + 11]) / #rig.skeleton.Eyes
-		end
-
-		local off = EYES - figure.transform:GetWorldMatrix():TransformVector(at)
-
-		if off:GetLength() > 0.0005 then
-			figure.transform:SetPosition(figure.transform:GetPosition() + off)
-		end
+	if not rig or not rig.skeleton.Eyes or entity.face_performance:GetAmount() > 0 then
+		return
 	end
 
+	local at = Vec3()
+
+	for _, eye in ipairs(rig.skeleton.Eyes) do
+		local o = rig.bone_indices[eye.name] * 12
+		at = at + Vec3(rig.world[o + 3], rig.world[o + 7], rig.world[o + 11]) / #rig.skeleton.Eyes
+	end
+
+	local off = goal - entity.transform:GetWorldMatrix():TransformVector(at)
+
+	if off:GetLength() > 0.0005 then
+		entity.transform:SetPosition(entity.transform:GetPosition() + off)
+	end
+end
+
+event.AddListener("Update", "face_playground", function()
+	hold_eyes(figure, EYES)
+	hold_eyes(rival, EYES + Vec3(APART, 0, 0))
+	playground.UpdateRival()
+	local middle = rival:IsValid() and MIDDLE + Vec3(APART / 2, 0, 0) or MIDDLE
 	local yaw, pitch = math.rad(camera.yaw), math.rad(camera.pitch)
 	local away = Vec3(math.sin(yaw) * math.cos(pitch), math.sin(pitch), math.cos(yaw) * math.cos(pitch))
-	view:SetPosition(MIDDLE + away * camera.distance)
+	view:SetPosition(middle + away * camera.distance)
 	view:SetRotation(Quat():SetLookDirection(away * -1))
-	viewer.transform:SetPosition(MIDDLE + away * camera.distance - Vec3(0, VIEWER_HEIGHT, 0))
+	viewer.transform:SetPosition(middle + away * camera.distance - Vec3(0, VIEWER_HEIGHT, 0))
 
 	for _, entry in ipairs(sliders) do
 		local value = entry.get()
@@ -765,6 +905,8 @@ function playground.Remove()
 	if window:IsValid() then window:Remove() end
 
 	if figure:IsValid() then figure:Remove() end
+
+	if rival:IsValid() then rival:Remove() end
 
 	viewer:Remove()
 	view:Remove()

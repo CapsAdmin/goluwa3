@@ -179,6 +179,8 @@ local BOUND = {
 	0 0 -0.020955 0.006497 -0.142913 0.000938 0.989714
 ]],
 }
+-- how far to the outside the middle of an eye points from where it looks, in radians. Eyes without it look a little crossed
+local EYE_OUTWARD = math.rad(5)
 local PREFIX = "^ValveBiped%.Bip01_"
 local body_skeleton = {}
 local bones = {}
@@ -336,6 +338,7 @@ function body_skeleton.New(body, extra)
 			eye.name, eye.radius, eye.ball, eye.rim = info[1], info.radius, info.ball, info.rim
 			eye.position, eye.cornea = info.position, info.cornea
 			eye.up, eye.forward = {0, 1, 0}, {1, 0, 0}
+			eye.outward = info.position[3] < 0 and EYE_OUTWARD or -EYE_OUTWARD
 			eye.lids = info.edges
 			table.insert(skeleton.Eyes, eye)
 		end
