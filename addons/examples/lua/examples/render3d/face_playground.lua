@@ -275,6 +275,20 @@ function playground.Reset()
 	end
 end
 
+-- sets a flex by hand so that this much is there. What takes away from the acting would stay after it was put there and hide what the
+-- recorded face does from then on, so that only adds to it
+function playground.SetFlex(name, value)
+	if
+		figure.face_performance:GetAmount() > 0 and
+		figure.flex.rig and
+		figure.flex:GetFlexRange(name) == 0
+	then
+		value = math.max(value, figure.flex:GetLayeredFlex(name))
+	end
+
+	figure.flex:SetShownFlex(name, value)
+end
+
 local function get_rig()
 	return figure:IsValid() and figure.animator:GetRig() or nil
 end
@@ -343,7 +357,7 @@ do
 				return figure:IsValid() and figure.flex:GetShownFlex(name) or 0
 			end,
 			function(value)
-				if figure:IsValid() then figure.flex:SetShownFlex(name, value) end
+				if figure:IsValid() then playground.SetFlex(name, value) end
 			end
 		)
 	end
@@ -627,7 +641,7 @@ function playground.Move(position)
 
 		for name, value in pairs(values) do
 			if math.abs(value - figure.flex:GetShownFlex(name)) > 1e-4 then
-				figure.flex:SetShownFlex(name, math.abs(value) < 1e-3 and 0 or value)
+				playground.SetFlex(name, math.abs(value) < 1e-3 and 0 or value)
 			end
 		end
 

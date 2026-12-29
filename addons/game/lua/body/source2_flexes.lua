@@ -8,6 +8,8 @@ source2_flexes.Map = {
 	["browInnerUp@"] = {["@innerBrowRaiser"] = 1},
 	["browOuterUp@"] = {["@outerBrowRaiser"] = 0.9},
 	["browDown@"] = {["@innerBrowLowerer"] = 0.5, ["@outerBrowLowerer"] = 0.7},
+	-- only this lowers the outer end alone
+	["browOuterDown@"] = {["@squint"] = 0.7},
 	["cheekSquint@"] = {["@cheekRaiser"] = 1},
 	["cheekPuff@"] = {["@cheekSuckAndPuff"] = 0.75},
 	["eyeSquint@"] = {["@lidTightener"] = 1},
@@ -45,8 +47,9 @@ source2_flexes.Map = {
 -- what is a poor match, and why
 source2_flexes.Poor = {
 	["browDown@"] = "pulls the brows together more than down, ours go down",
+	["browOuterDown@"] = "squints as well",
 	["cheekSquint@"] = "moves the skin below the eye, ours the whole cheek and four times as far",
-	["mouthPress@"] = "goes up at the corners like a smirk, ours is pulled to the side",
+	["mouthPress@"] = "one for the outer half of the lips and one for the inner",
 	["mouthDimple@"] = "pulls the corner back into the cheek, ours to the side",
 	["mouthStretch@"] = "pulls the corner back more than to the side",
 	["mouthShrugUpper@"] = "there is none, this is the upper lip that parts from the lower one",
@@ -97,11 +100,14 @@ source2_flexes.Back = {
 	-- it mostly pulls the brows together
 	["@innerBrowLowerer"] = {{["browDown@"] = 0.35}},
 	["@outerBrowLowerer"] = {{["browDown@"] = 0.55}},
-	["@cheekRaiser"] = {{["cheekSquint@"] = 0.4}},
-	["@lidTightener"] = {{["eyeSquint@"] = 0.4}},
-	["@squint"] = {{["eyeSquint@"] = 0.2, ["cheekSquint@"] = 0.2}},
+	-- these push the cheek up and out as well as the lower lid, by as many millimeters as ours do then
+	["@cheekRaiser"] = {{["cheekSquint@"] = 0.45, ["eyeSquint@"] = 0.3}},
+	["@lidTightener"] = {{["eyeSquint@"] = 0.6}},
+	-- and this the outer end of the brow down
+	["@squint"] = {{["cheekSquint@"] = 0.38, ["eyeSquint@"] = 0.5, ["browOuterDown@"] = 0.9}},
+	["@upperCheekDownAndUp"] = {{["cheekSquint@"] = 0.5}},
 	["@eyeClosedAndLidRaiser"] = {{["eyeWide@"] = 1}, {["eyeBlink@"] = 1}},
-	["@noseWrinkler"] = {{["noseSneer@"] = 1}},
+	["@noseWrinkler"] = {{["noseSneer@"] = 1, ["cheekSquint@"] = 0.4}},
 	["@upperLipRaiser"] = {{["mouthUpperUp@"] = 1.5}},
 	["@lowerLipDepressorAndChinRaiser"] = {{["mouthShrugLower@"] = 0.8}, {["mouthLowerDown@"] = 1.1}},
 	["@lipCornerPuller"] = {{["mouthSmile@"] = 0.9}},
@@ -127,6 +133,8 @@ source2_flexes.Back = {
 local back = {}
 -- how much of what lowers a brow is gone when something else raises it all the way, and the other way around
 local KNIT = 0.85
+-- how fast a squint of the lids goes away as the upper ones go down
+local SQUINT_HANGING = 2
 
 for name, ways in pairs(source2_flexes.Back) do
 	for _, side in ipairs(name:find("@", 1, true) and sides or {{"", ""}}) do
@@ -161,6 +169,11 @@ function source2_flexes.TranslateBack(values, out)
 		-- theirs are still quite open where ours are half shut
 		local blink = "eyeBlink" .. side[1]
 		out[blink] = (out[blink] or 0) ^ 1.5
+		-- lids that hang are close to the lower ones already, which a squint pushes up. Ours would shut
+		local squint = "eyeSquint" .. side[1]
+		out[squint] = math.min(out[squint] or 0, 1) * (
+				1 - math.clamp((values[side[2] .. "eyeClosedAndLidRaiser"] or 0) * -SQUINT_HANGING, 0, 1)
+			)
 		out[outer] = (
 				out[outer] or
 				0

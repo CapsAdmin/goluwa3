@@ -450,7 +450,9 @@ function skin_detail.GetGLSL()
 			return float4(float2(rise.x, middle > 0.0 ? rise.y : -rise.y) * seen, crease * seen, 1.0) * there;
 		}
 
-		void apply_skin_detail(inout Surface s, float2 uv, float3x3 tbn) {
+		// stretch is how much longer the skin has become by the flexes of the face, less than 0 where it is pressed together (Wrinkles of
+		// Polygon3D.Skin.Flexes)
+		void apply_skin_detail(inout Surface s, float2 uv, float3x3 tbn, float stretch) {
 			if (skin_detail_model.SkinFaceMap == -1) return;
 
 			float2 texel = 1.0 / float2(texture_size(TEXTURE(skin_detail_model.SkinFaceMap), 0));
@@ -578,6 +580,12 @@ function skin_detail.GetGLSL()
 			float open = 1.0 - 0.85 * valley;
 			s.albedo *= lerp(float3(1.0), float3(0.9, 0.78, 0.76), lid_creases.z);
 			s.albedo *= 1.0 - dents * float3(0.1, 0.13, 0.14) + high * float3(0.2, 0.3, 0.3);
+			// stretched skin has the blood pushed out of it, and it gathers where the skin is pressed together. About what the maps of the g-man have
+			float tight = smoothstep(0.02, 0.6, stretch);
+			float slack = smoothstep(0.02, 0.35, -stretch);
+			// lips are red by nothing but blood
+			float3 pale = lerp(float3(1.05, 1.1, 1.04), float3(1.12, 1.4, 1.28), saturate(skin_painted_lips));
+			s.albedo *= lerp(float3(1.0), pale, tight * front) * lerp(float3(1.0), float3(0.97, 0.88, 0.88), slack * front);
 			// blood lies unevenly below it
 			s.albedo *= 1.0 + float3(0.07, 0.15, 0.14) * tone * detail;
 			float roughness = sqrt(s.roughness_alpha);

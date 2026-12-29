@@ -49,11 +49,15 @@ local function extract_flexes(flexes, ids)
 				Indices = ffi.new("uint32_t[?]", #kept),
 				Deltas = ffi.new("float[?]", #kept * 6),
 				Sides = ffi.new("uint8_t[?]", #kept),
+				Wrinkles = flex.Wrinkles and ffi.new("float[?]", #kept),
 			}
 
 			for i, k in ipairs(kept) do
 				new.Indices[i - 1] = ids[flex.Indices[k]]
 				new.Sides[i - 1] = flex.Sides[k]
+
+				if flex.Wrinkles then new.Wrinkles[i - 1] = flex.Wrinkles[k] end
+
 				ffi.copy(new.Deltas + (i - 1) * 6, flex.Deltas + k * 6, 24)
 			end
 

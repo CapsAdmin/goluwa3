@@ -226,6 +226,8 @@ local FRONT_CORNERS = {0, 7, 16, 26, 38, 52, 70, 90, 110, 128, 142, 154, 164, 17
 local GUM_ROWS = {{0.2, -1}, {0, 0}, {0.8, 0.45}, {2.8, 0.8}, {6.5, 1}, {11, 1}}
 -- how far back those of the lower jaw go in each of the rows. The skin below the lip is stretched over them when the mouth is wide open
 local GUM_BACK = {0, 0, 0, 0.6, 3.6, 7.5}
+-- how high over the edges of the teeth the upper ones end, in one line that does not go up and down with the teeth
+local GUM_TOP = 20.5
 local GUM_COLUMNS = 8
 -- u of the gums, that of a tooth is below
 local GUMS = 30
@@ -505,7 +507,11 @@ local function add_jaw(faces, kinds, arch, anchors, place)
 						out = out + (root - out) * share + math.sin(math.min(row[1] / 2.8, 1) * math.pi) * 0.3
 					end
 
-					if kinds == LOWER then out = out - GUM_BACK[r] end
+					if kinds == LOWER then
+						out = out - GUM_BACK[r]
+					elseif r == #GUM_ROWS then
+						high = GUM_TOP - info.short
+					end
 
 					column[r] = new(across * half, out, high, GUMS + across, row[1])
 				end

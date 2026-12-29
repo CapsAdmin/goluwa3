@@ -36,6 +36,10 @@ local WHOLE, MIDDLE = {0, 1, 10, 11}, {0, LID_MIDDLE, LID_MIDDLE, 1}
 local GAZE = {0, 1, 10, 11}
 -- what an expression moves less than this is left out, in meters
 local LEAST_MOVE = 2e-5
+-- how often the stretch of the skin is made even with what is around it
+local STRETCH_EVEN = 2
+-- lips that are pressed together have the blood pushed out of them and of what is around them, as if they were stretched by this much
+local PRESSED = 0.5
 local ZERO = Vec3()
 -- how far up the inner and the outer end of the brows go, in decimeters as the file is. Those of the people of half-life alyx go up by 13
 -- to 19 millimeters at the inner end and 10 to 15 at the outer one
@@ -47,6 +51,12 @@ local BROW_SKIN = {9, 16}
 local LOWER_BACK, UPPER_BACK = {0.0036, 0.003}, {0.0005, 0.0024}
 local UPPER_MIDDLE, LOWER_MIDDLE = 399, 678
 local LIP_FRONT = 0.0045
+-- the cheeks of makehuman only slide up, but there is more of them where they are pushed together, and they bulge. For each shape, how far
+-- out and below the eye the middle of that is, how wide it is around it and how far it comes out, in meters
+local CHEEK_BULGES = {
+	cheekSquint = {out = 0.008, down = 0.028, size = 0.04, front = 0.003},
+	mouthSmile = {out = 0.005, down = 0.038, size = 0.034, front = 0.0025},
+}
 -- how far from the middle of the face a shape of both sides goes over into the half of a side, in meters
 local HALF = 0.007
 -- how much of the shape that closes the lips over an open jaw a face at rest has, as they are a little apart in makehuman
@@ -71,20 +81,26 @@ local GAZE_PITCH, GAZE_YAW = math.rad(25), math.rad(35)
 local LOWER_LID_DOWN = 0.9
 -- The flexes are the shapes of makehuman, which have the names of ARKit: every one is a single thing that a face does, and none has to know
 -- about another. What it takes for them to get along is in the rules below. Those that ARKit has for both sides at once but which move
--- on their own are split, as browInnerUpRight. Sliders of source models become these in source_flexes.lua.
+-- on their own are split, as browInnerUpRight, and browOuterDown is one that it does not have. Sliders of source models become these in source_flexes.lua.
 -- Each line is a rule that is worked out from left to right, on a stack. %name is what a rule before it came to, and a line with $ or &
 -- is there for both sides: as R and Right, and as L and Left. The numbers after AU are those of the facial action coding system, the
 -- creases of the skin come from them (goluwa/render3d/animation/face_map.lua)
+-- A mouth only goes so far. What pulls its corners apart shares spread, of which there is less the further the jaw is down as the skin is
+-- stretched by that already, and what lifts the upper lip shares lift
 local UNITS = [[
+wide$ = mouthSmile& mouthDimple& 0.7 * + mouthPress& 0.1 * + mouthStretch& 0.7 * +
+room = 1.25 jawOpen 0.45 * -
+spread$ = %room %room %wide$ max /
+lift$ = 1.2 1.2 mouthUpperUp& mouthShrugUpper& + max /
 AU1$ = browInnerUp& %brow_up$ 0.4 * max 1 browDown& 0.3 * - *
 AU2$ = browOuterUp& %brow_up$ 0.4 * max 1 browDown& 0.3 * - *
 AU4$ = browDown&
 AU6$ = cheekSquint& 2 * 1.2 min
 AU9$ = noseSneer&
 AU10$ = mouthUpperUp& noseSneer& mouthSmile& + 0.4 * - 0 max
-AU12$ = mouthSmile&
+AU12$ = mouthSmile& %spread$ *
 AU15$ = mouthFrown& 0.9 /
-AU17$ = mouthShrugLower&
+AU17$ = mouthShrugLower& mouthPress& 0.6 * max
 closed$ = eyeBlink& %blink$ max
 dropped$ = %gaze_down$ 1 %closed$ - *
 AU5$ = eyeWide& 1 %closed$ - *
@@ -105,6 +121,8 @@ parted = mouthLowerDownRight mouthLowerDownLeft + %raiseR %raiseL + 0.5 * + 0.5 
 -- The lower lip of makehuman goes down further than the teeth behind it when the jaw opens, so a part of mouthClose keeps it on them.
 -- restOpen is none of makehuman either but takes back REST_CLOSED, which would hold the middle of the lips together when they part. All of
 -- it is gone as soon as they do, or they would stay closed for a while.
+-- That of makehuman for pressed lips is a smirk: it pulls the corners out and up and leaves the lips as full as they are. Pressed ones
+-- are thin as they are rolled in, and the chin pushes against them.
 -- The lower lip takes the upper one along when it is pushed up far, or it would go through it
 local SHAPES = [[
 browInnerUp$ = %AU1$
@@ -113,28 +131,28 @@ browInnerTuck& = %AU1$ 1 %closed$ 3 * - 0 max * 1 %gaze_down$ 2 * - 0 max *
 browOuterTuck& = %AU2$ 1 %closed$ 3 * - 0 max * 1 %gaze_down$ 2 * - 0 max *
 browKnit& = %AU4$ %brow_down$ 0.2 * max
 browInnerDown& = %browKnit& 1 %AU1$ 0.9 * - *
-browOuterDown& = %browKnit& 1 %AU2$ 0.9 * - *
+browOuterDown& = %browKnit& browOuterDown& + 1.4 min 1 %AU2$ 0.9 * - *
 cheekSquint& = cheekSquint&
 eyeSquint& = eyeSquint& 1 %closed$ - * %raised$ max
 eyeWide& = %AU5$ %lifted$ +
 eyeBlink& = %closed$
 noseSneer& = noseSneer&
 restOpen = %parted
-mouthUpperUp& = mouthUpperUp&
+mouthUpperUp& = mouthUpperUp& %lift$ *
 mouthLowerDown& = mouthLowerDown&
-mouthSmile& = mouthSmile& %corners$ *
+mouthSmile& = mouthSmile& %corners$ * %spread$ *
 lipBack& = %mouthSmile& 1 jawOpen 4 * - 0 max *
 lipFront& = %mouthSmile& jawOpen 0.2 - 2 * 0 max 1 min *
 mouthFrown& = mouthFrown& %corners$ *
-mouthStretch& = mouthStretch& %corners$ *
-mouthPress& = mouthPress&
-mouthDimple& = mouthDimple&
+mouthStretch& = mouthStretch& %corners$ * %spread$ *
+mouthPress& = mouthPress& 0.1 * %spread$ *
+mouthDimple& = mouthDimple& %spread$ *
 mouthPucker$ = mouthPucker& %lips$ *
 mouthFunnel$ = mouthFunnel& %lips$ *
-mouthShrugLower$ = mouthShrugLower&
-mouthShrugUpper$ = mouthShrugUpper& mouthShrugLower& 0.5 - max
-mouthRollLower = mouthRollLower
-mouthRollUpper = mouthRollUpper
+mouthShrugLower$ = mouthShrugLower& mouthPress& 0.12 * + 1 min
+mouthShrugUpper$ = mouthShrugUpper& %lift$ * mouthShrugLower& 0.5 - max
+mouthRollLower$ = mouthRollLower mouthPress& 0.6 * + 1 min
+mouthRollUpper$ = mouthRollUpper mouthPress& 0.55 * + 1 min
 jawOpen = jawOpen
 mouthClose = %shut 0.9 * jawOpen 0.1 * +
 jawForward = jawForward
@@ -615,6 +633,27 @@ local function push_lip(positions, count, ways, side)
 				) * smoothstep(-0.02, 0.02, side == "Right" and p.z or -p.z)
 
 			if front > 0 then ways[i] = (ways[i] or ZERO) + Vec3(front, 0, 0) end
+		end
+	end
+end
+
+-- the cheek below an eye comes out, see CHEEK_BULGES
+local function push_cheek(eye, positions, normals, count, ways, bulge)
+	local sign = eye.position.z < 0 and -1 or 1
+
+	for i = 0, count - 1 do
+		local p = positions[i]
+		local out = (p.z - eye.position.z) * sign - bulge.out
+		local down = eye.position.y - p.y
+
+		if p.x > eye.position.x - 0.03 then
+			local far = math.sqrt(out ^ 2 + (down - bulge.down) ^ 2)
+			-- the lids stay on the eye
+			local amount = bulge.front * (
+					1 - smoothstep(0, bulge.size, far)
+				) * smoothstep(0.004, 0.012, down)
+
+			if amount > 0 then ways[i] = (ways[i] or ZERO) + normals[i] * amount end
 		end
 	end
 end
@@ -1149,8 +1188,100 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 
 	shape.flexes = {}
 	local ways_of = {}
+	-- how much longer or shorter the edges around each vertex get, for the blood in the skin (skin_detail.lua). It is even over a few of
+	-- them, as skin is
+	local neighbors, lengths = {}, {}
 
-	local function add_flex(index, ways, targets, of_lids)
+	-- the vertices at the other ends of the edges of one
+	local function get_neighbors(i)
+		local found = neighbors[i]
+
+		if found then return found end
+
+		local is_there, length = {[i] = true}, 0
+		found = {}
+
+		for _, corner in ipairs(corners_of[i] or {}) do
+			local a, b, c, d = get_corners(corner)
+
+			for _, vertex in ipairs{a, b, c, d} do
+				-- not the one across the face
+				if (vertex == a or vertex == c) ~= (i == a or i == c) and not is_there[vertex] then
+					is_there[vertex] = true
+					found[#found + 1] = vertex
+					length = length + (positions[vertex] - positions[i]):GetLengthSquared()
+				end
+			end
+		end
+
+		neighbors[i], lengths[i] = found, length
+		return found
+	end
+
+	local function get_stretch(ways, pressed)
+		local places, stretch, most = {}, {}, 0
+
+		for i, way in pairs(ways) do
+			if i < header.body_vertices then
+				places[i] = true
+
+				for _, k in ipairs(get_neighbors(i)) do
+					places[k] = true
+				end
+
+				if pressed then most = max(most, way:GetLength()) end
+			end
+		end
+
+		for i in pairs(places) do
+			local from, way, longer = positions[i], ways[i] or ZERO, 0
+
+			for _, k in ipairs(get_neighbors(i)) do
+				local to, other = positions[k], ways[k] or ZERO
+				longer = longer + (
+						to.x - from.x
+					) * (
+						other.x - way.x
+					) + (
+						to.y - from.y
+					) * (
+						other.y - way.y
+					) + (
+						to.z - from.z
+					) * (
+						other.z - way.z
+					)
+			end
+
+			local amount = lengths[i] > 0 and max(min(longer / lengths[i], 1), -1) or 0
+
+			if most > 0 and ways[i] then
+				amount = amount + pressed * min(way:GetLength() / most * 2, 1)
+			end
+
+			stretch[i] = amount
+		end
+
+		for _ = 1, STRETCH_EVEN do
+			local even = {}
+
+			for i, amount in pairs(stretch) do
+				local sum, around = amount * 2, neighbors[i]
+
+				for _, k in ipairs(around) do
+					sum = sum + (stretch[k] or 0)
+				end
+
+				even[i] = sum / (#around + 2)
+			end
+
+			stretch = even
+		end
+
+		return stretch
+	end
+
+	local function add_flex(index, ways, targets, of_lids, pressed)
 		local corners = {}
 
 		for i in pairs(ways) do
@@ -1175,6 +1306,7 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 				desc = index,
 				ways = ways,
 				turns = turns,
+				stretch = get_stretch(ways, pressed),
 				targets = targets,
 				of_lids = of_lids,
 			}
@@ -1267,6 +1399,17 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 			pull_lip(positions, header.body_vertices, ways, side, false)
 		end
 
+		if CHEEK_BULGES[shape_name] then
+			push_cheek(
+				shape.eyes[side == "Left" and 1 or 2],
+				positions,
+				normals,
+				header.body_vertices,
+				ways,
+				CHEEK_BULGES[shape_name]
+			)
+		end
+
 		if AROUND_EYE[shape_name] then
 			if shape_name == "eyeBlink" then
 				fit_blink(header.lids[side:lower()], positions, ways)
@@ -1310,7 +1453,13 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 			ways = biased
 		end
 
-		add_flex(info.desc, ways, info.targets, OF_LIDS[shape_name])
+		add_flex(
+			info.desc,
+			ways,
+			info.targets,
+			OF_LIDS[shape_name],
+			info.name:find("^mouthRoll") and PRESSED
+		)
 
 		if TUCKS[shape_name] then
 			shape.flexes[#shape.flexes].unfolds = shape.eyes[side == "Left" and 1 or 2].position.z
@@ -1474,6 +1623,7 @@ function face.GetFlexes(shape, order, scale, finer)
 	end
 
 	local sums, is_touched = ffi.new("double[?]", count * 6), ffi.new("bool[?]", count)
+	local stretched = ffi.new("double[?]", count)
 
 	for _, flex in ipairs(shape.flexes) do
 		local touched, found = {}, {}
@@ -1504,6 +1654,16 @@ function face.GetFlexes(shape, order, scale, finer)
 
 		add(flex.ways, 0, followers)
 		add(flex.turns, 3, turned)
+
+		for id, amount in pairs(flex.stretch) do
+			local followers = followers[id] or {}
+
+			for k = 1, #followers, 2 do
+				if is_touched[followers[k]] then
+					stretched[followers[k]] = stretched[followers[k]] + amount * followers[k + 1]
+				end
+			end
+		end
 
 		-- what was below the fold is pulled out of it
 		if flex.unfolds and finer then
@@ -1557,11 +1717,17 @@ function face.GetFlexes(shape, order, scale, finer)
 			local way = Vec3(sums[at], sums[at + 1], sums[at + 2])
 
 			if way:GetLength() > LEAST_MOVE then
-				found[#found + 1] = {index, way * scale, Vec3(sums[at + 3], sums[at + 4], sums[at + 5])}
+				found[#found + 1] = {
+					index,
+					way * scale,
+					Vec3(sums[at + 3], sums[at + 4], sums[at + 5]),
+					stretched[index],
+				}
 			end
 
 			is_touched[index] = false
 			ffi.fill(sums + at, 48)
+			stretched[index] = 0
 		end
 
 		if found[1] then
@@ -1575,11 +1741,13 @@ function face.GetFlexes(shape, order, scale, finer)
 				Indices = ffi.new("uint32_t[?]", #found),
 				Deltas = ffi.new("float[?]", #found * 6),
 				Sides = ffi.new("uint8_t[?]", #found),
+				Wrinkles = ffi.new("float[?]", #found),
 			}
 
 			for k, entry in ipairs(found) do
 				local way, turn, o = entry[2], entry[3], (k - 1) * 6
 				new.Indices[k - 1] = entry[1]
+				new.Wrinkles[k - 1] = entry[4]
 				new.Deltas[o], new.Deltas[o + 1], new.Deltas[o + 2] = way.x, way.y, way.z
 				new.Deltas[o + 3], new.Deltas[o + 4], new.Deltas[o + 5] = turn.x, turn.y, turn.z
 			end
