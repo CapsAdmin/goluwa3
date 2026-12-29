@@ -145,6 +145,8 @@ static const float EYE_REFLECTION = 0.55;
 #endif
 // the colors are those that an iris is seen in, with the light that the cornea gathers on it, which the lighting adds
 static const float EYE_IRIS_SEEN = 0.78;
+// the whites of the textures were made for eyes without shadows
+static const float EYE_TEXTURE_WHITE = 0.72;
 static const float EYE_TEXTURE_IRIS = 0.375;
 static const float EYE_TEXTURE_PUPIL = 0.36;
 
@@ -193,7 +195,7 @@ float2 eye_fibers(float2 way, float across, float seed, float pixel) {
 
 // q is the place on the iris, in radii of it, deep the one on the bottom of the pupil and surface how far out it is on
 // the cornea. slope is that of the fibers
-float3 eye_iris(float2 q, float2 deep, float surface, float pupil, float seed, float pixel, out float2 slope) {
+float3 eye_iris(float2 q, float2 deep, float surface, float pupil, float seed, float pixel, out float2 slope, out float open) {
 	float radius = length(q);
 	float2 way = q / max(radius, 1e-4);
 	float across = saturate((radius - pupil) / (1.0 - pupil));
@@ -225,7 +227,7 @@ float3 eye_iris(float2 q, float2 deep, float surface, float pupil, float seed, f
 	color *= 1.0 - 0.6 * smoothstep(0.74, 1.02, surface);
 	// the pupil is a hole: on the far side its wall is seen, in the dark
 	float soft = max(0.035, pixel);
-	float open = smoothstep(pupil + soft, pupil - soft, radius + (coarse - 0.5) * 0.02 * detail);
+	open = smoothstep(pupil + soft, pupil - soft, radius + (coarse - 0.5) * 0.02 * detail);
 	float wall = smoothstep(pupil - soft, pupil + soft * 2.0, length(deep));
 	color *= lerp(1.0, wall * 0.3, open);
 	return color;
@@ -265,14 +267,15 @@ float3 eye_sclera(float2 uv, float2 place, float theta, float limbus, float seed
 // the same out of the maps of eyes.ts of goluwa-assets, in the colors of SetLook
 static const int EYE_LOOK = ]] .. LOOK_ROW .. [[;
 static const float EYE_IRIS_MM = 5.9;
-// how much of the height of the fibers there is
-static const float EYE_RELIEF = 0.45;
+// how much of the height of the fibers there is in their light, and from the bottom of the pits to the top of them, in radii of the iris
+static const float EYE_RELIEF = 0.75;
+static const float EYE_FIBER_DEPTH = 0.09;
 
 float4 eye_fiber_map(float2 uv, float lod) {
 	return TEXTURE(sp_texture(2)).SampleLevel(float2(uv.x, clamp(uv.y, 0.002, 0.998)), lod);
 }
 
-float3 eye_iris_map(float2 q, float2 deep, float surface, float pupil, float seed, int which, float pixel, out float2 slope) {
+float3 eye_iris_map(float2 q, float2 deep, float2 ahead, float surface, float pupil, float seed, int which, float pixel, out float2 slope, out float open) {
 	float4 main = sp_param(EYE_LOOK);
 	float4 ring = sp_param(EYE_LOOK + 1);
 	float4 edge = sp_param(EYE_LOOK + 2);
@@ -285,14 +288,27 @@ float3 eye_iris_map(float2 q, float2 deep, float surface, float pupil, float see
 	float2 texels = float2(2048.0 / (6.2831853 * max(radius, 0.2)), 512.0 / (1.0 - pupil));
 	float lod = clamp(log2(max(max(texels.x, texels.y) * pixel, 1e-3)) - 0.5, 0.0, 8.0);
 	float4 map = eye_fiber_map(uv, lod);
+
+	// what lies deeper is seen further along the way the view goes, so the fibers move over the pits between them
+	for (int i = 0; i < 3; i++) {
+		float2 at = q + ahead * ((0.43 - map.g) * EYE_FIBER_DEPTH * smoothstep(0.0, 0.06, across) * smoothstep(1.0, 0.9, radius));
+		float at_radius = length(at);
+		uv.y = saturate((at_radius - pupil) / (1.0 - pupil));
+		uv.x += mirror * (at.x * way.y - at.y * way.x) / max(at_radius, 1e-3) / -6.2831853;
+		way = at / max(at_radius, 1e-4);
+		map = eye_fiber_map(uv, lod);
+	}
+
 	float light = pow(map.r * map.r * 3.96, main.w);
 	float uneven = eye_noise(float3(way * 1.6, seed * 5.0)) - 0.5;
 	float fine = eye_noise(float3(way * 9.0, seed * 3.0)) - 0.5;
 
 	float3 color = lerp(main.rgb, ring.rgb, ring.w * (1.0 - smoothstep(0.16, 0.56, across + uneven * 0.3 + fine * 0.12)));
-	color *= light * (1.0 + 0.4 * uneven) * lerp(1.0, map.b, 0.4);
+	color *= light * (1.0 + 0.4 * uneven) * lerp(1.0, map.b, 0.7);
 	color = lerp(color, float3(0.07, 0.03, 0.012) * (0.5 + 0.5 * light), map.a * edge.z);
 	color *= 1.0 - edge.w * (1.0 - smoothstep(0.03, 0.26, across));
+	// the dark back of the iris comes around the edge of the pupil, a little further here than there
+	color = lerp(color, float3(0.022, 0.011, 0.006), 0.85 * (1.0 - smoothstep(0.012, 0.05 + 0.02 * fine + 0.02 * uneven, across)));
 	// the dark ring at the edge lies partly on the iris and partly on the surface, so they part when seen from the side
 	color *= 1.0 - edge.x * (1.0 - smoothstep(0.0, edge.y, 1.0 - radius + fine * edge.y * 0.5));
 	color *= 1.0 - 0.45 * edge.x * smoothstep(0.88, 1.03, surface);
@@ -307,7 +323,7 @@ float3 eye_iris_map(float2 q, float2 deep, float surface, float pupil, float see
 
 	// the pupil is a hole: on the far side its wall is seen, in the dark
 	float soft = max(0.02, pixel);
-	float open = smoothstep(pupil + soft, pupil - soft, radius + fine * 0.012);
+	open = smoothstep(pupil + soft, pupil - soft, radius + fine * 0.012);
 	float wall = smoothstep(pupil - soft, pupil + soft * 2.0, length(deep));
 	return color * lerp(1.0, wall * 0.3, open);
 }
@@ -438,12 +454,13 @@ void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 	q /= max(length(q), 1.0);
 
 	float2 slope;
+	float open;
 #ifdef EYE_MAPS
-	float3 iris = eye_iris_map(q, deep, s / iris_size, pupil, seed, which, pixel, slope);
+	float3 iris = eye_iris_map(q, deep, ray.xy / max(-ray.z, 0.25), s / iris_size, pupil, seed, which, pixel, slope, open);
 	float3 sclera = eye_sclera_map(place, theta, limbus, seed, which, max(length(ddx(place)), length(ddy(place))));
 #else
-	float3 iris = eye_iris(q, deep, s / iris_size, pupil, seed, pixel, slope);
-	float3 sclera = eye_sclera(uv, place, theta, limbus, seed, pixel);
+	float3 iris = eye_iris(q, deep, s / iris_size, pupil, seed, pixel, slope, open);
+	float3 sclera = eye_sclera(uv, place, theta, limbus, seed, pixel) * EYE_TEXTURE_WHITE;
 #endif
 	// the iris goes over into the white slowly, a little further here than there, and in the way of its fibers
 	float edge_wide = 0.135 + 0.07 * (eye_noise(float3(way * 2.3, seed + float(which) * 5.0 + 3.0)) - 0.5);
@@ -469,7 +486,7 @@ void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 	// only the fibers stand out of the iris, what the cornea does to the light is in features/eye.lua. The white is soft inside, which its light
 	// shows by reaching around it
 	float3 iris_normal = normalize(float3(-slope, 1.0));
-	float3 sclera_normal = normalize(lerp(float3(way * s, cos(theta)), float3(0.0, 0.0, 1.0), 0.3));
+	float3 sclera_normal = normalize(lerp(float3(way * s, cos(theta)), float3(0.0, 0.0, 1.0), 0.12));
 	float3 wanted = normalize(lerp(sclera_normal, iris_normal, inside));
 	wanted = normalize(side * wanted.x + up * wanted.y + forward * wanted.z);
 
@@ -481,7 +498,9 @@ void SP_MAIN(float2 uv, inout SurfaceProgramResult r) {
 	r.normal = float3((along.x - k * along.y) / scale, dot(wanted, bitangent) / scale, (along.y - k * along.x) / scale);
 	r.roughness = lerp(0.5, 0.6, inside);
 	// a bit of light goes on below the iris as well, which softens the shadows on it
-	r.subsurface = 1.0 - 0.5 * inside;
+	r.subsurface = 1.0 - 0.6 * inside;
+	// nothing comes back out of the pupil and little out of a dark iris, which it would make gray
+	r.subsurface *= 1.0 - inside * (1.0 - (1.0 - open) * smoothstep(0.02, 0.1, luminance(iris)));
 
 	// the lids and the lashes hide what is seen in the mirror a bit further along the way of the reflection
 	float3 mirror = reflect(-view, local_normal);
@@ -581,7 +600,7 @@ function eye.Apply(material, config)
 	material:SetClearcoatRoughness(config.wet_roughness or 0.12)
 	-- the white lets light through, which softens the shadows on it
 	material:SetSubsurface(1)
-	material:SetSubsurfaceRadius(config.subsurface_radius or 0.5)
+	material:SetSubsurfaceRadius(config.subsurface_radius or 0.65)
 	material:SetSubsurfaceColor(Color(1, 0.6, 0.45, 1))
 end
 

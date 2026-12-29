@@ -139,6 +139,15 @@ return {
 			radiance *= pow(1.0 - s.occlusion, lerp(EYE_LID_SIDE, EYE_LID_FRONT, saturate(dot(L, s.eye_axis))));
 		}
 
+		if (s.eye > 0.0) {
+			// light goes on in the white, red the furthest, and so around the edge of its shade
+			float3 wrap = float3(0.2, 0.12, 0.1);
+			float3 around = saturate((dot(s.N, L) + wrap) / ((1.0 + wrap) * (1.0 + wrap)));
+			float white = (1.0 - eye_iris_share(s)) * (1.0 - s.metallic);
+			diffuse += white * s.albedo * 0.31830989 * around * radiance;
+			Fd = float3(0.0);
+		}
+
 		if (s.eye > 0.02) {
 			float iris = eye_iris_share(s);
 			float3 entry;
@@ -148,11 +157,15 @@ return {
 			float3 below = normalize(L - s.eye_axis * dot(L, s.eye_axis) + s.eye_axis * 1.336);
 			float relief = clamp(dot(s.N, below) / max(dot(s.eye_axis, below), 0.1), 0.0, 2.0);
 			diffuse += iris * s.albedo * (1.0 - s.metallic) * 0.31830989 * iris_light * relief * radiance;
-			Fd *= 1.0 - iris;
+			// it lies in water, so only the tears on it shine
+			Fr *= 1.0 - iris * (1.0 - s.metallic);
 		}
 	]],
 	-- the cornea gathers what comes from everywhere as well
 	indirect = [[
-		if (s.eye > 0.02) ambient_diffuse *= lerp(1.0, 1.35, eye_iris_share(s));
+		if (s.eye > 0.02) {
+			ambient_diffuse *= lerp(1.0, 1.35, eye_iris_share(s));
+			ambient_specular *= 1.0 - eye_iris_share(s) * (1.0 - s.metallic);
+		}
 	]],
 }

@@ -701,7 +701,7 @@ return RenderPass.RegisterPass{
 				// what is occluded is smaller than the way light goes below the skin, which would blur it away: it keeps its own light
 				if (surface.subsurface > 0.0) {
 					float3 diffuse_albedo = max(surface.albedo, float3(]] .. string.format("%.3f", render3d.SUBSURFACE_MIN_ALBEDO) .. [[));
-					subsurface_diffuse_out = float4(min((direct_diffuse + indirect_diffuse_light) * get_pre_exposure() / diffuse_albedo, float3(65504.0)), surface.subsurface * (surface.eye > 0.0 ? 1.0 : 1.0 - surface.occlusion));
+					subsurface_diffuse_out = float4(min((direct_diffuse + indirect_diffuse_light) * get_pre_exposure() / diffuse_albedo, float3(65504.0)), surface.subsurface * (1.0 - surface.occlusion * (surface.eye > 0.0 ? 0.7 : 1.0)));
 				}
 
 				if (lighting_data.gi_debug != 0) {

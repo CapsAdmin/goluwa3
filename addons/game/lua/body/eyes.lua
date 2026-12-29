@@ -36,8 +36,8 @@ local DARK = 1.3
 -- the radius of the pupil in radii of the iris, and how much larger and smaller its slider makes it, in shares
 local PUPIL, PUPIL_MORE, PUPIL_LESS = 0.32, 0.5, 0.45
 -- the white in front and to the sides, of the young and of the old
-local YOUNG, YOUNG_SIDE = {0.62, 0.565, 0.53}, {0.58, 0.47, 0.41}
-local OLD, OLD_SIDE = {0.56, 0.475, 0.395}, {0.46, 0.33, 0.24}
+local YOUNG, YOUNG_SIDE = {0.52, 0.495, 0.485}, {0.47, 0.395, 0.355}
+local OLD, OLD_SIDE = {0.48, 0.42, 0.36}, {0.4, 0.295, 0.22}
 
 local function mix(a, b, t)
 	if type(a) == "number" then return a + (b - a) * t end
