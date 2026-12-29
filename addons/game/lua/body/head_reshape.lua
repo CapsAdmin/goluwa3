@@ -1,6 +1,7 @@
 local ffi = require("ffi")
 local body_shape = import("lua/body/shape.lua")
 local face_shapes = import("lua/body/face_shapes.lua")
+local head_forms = import("lua/body/head_forms.lua")
 local min, max, sqrt, exp, abs = math.min, math.max, math.sqrt, math.exp, math.abs
 -- the sliders of a face that are no shape to add, but change what all others came to: how large the head and the eyeballs are, how thick the
 -- lids are, how large the nostrils are, and how smooth it is. It works on plain lists of points, so that live_face_job.lua does the same
@@ -23,10 +24,18 @@ local SHARP_COUNT, SHARP_ROUND, SHARP_OUT, SHARP_UP = 5, 0.04, 0.0014, -0.0004
 -- how full the curve of a lid is towards the corners, as a power of how high it is there, and how far around the outline the skin comes
 -- along, in meters
 local ROUND, OUTLINE_REACH = 2.8, 0.011
+-- a lid with such a corner would hang between it and the middle. It curves at least this much everywhere, in shares of an even arch as high as it
+local ARCH, ARCH_ROUNDS = 0.8, 150
 -- how much wider the strip between the lashes and the eye gets, in meters: all of it at the outer corner, and that share of it along the
 -- lower lid. It gets narrower by a share of what it is
 -- And how far it comes off the eye there, or it would only go further around it
 local RIM_MORE, RIM_LESS, RIM_LOWER, RIM_OFF = 0.0028, 0.6, 0.35, 0.0028
+-- the same strip along the upper lid, which is how thick that looks: how much wider, in meters, and how much narrower, in shares
+local UPPER_MORE, UPPER_LESS = 0.0014, 0.85
+-- how much of the upper lid is seen, from the lashes to the fold: how much more and less, in shares of that. The skin above the fold goes
+-- along, up to this many times as far off the lashes as the fold, which is at least so many pixels. It ends past the outer corner, in widths
+-- of the eye from the inner one
+local SEEN_MORE, SEEN_LESS, SEEN_REACH, SEEN_LEAST, SEEN_OUTER = 0.6, 0.65, 2.2, 6, 1.6
 -- the nostrils on the texture of the head, as the forms of head_forms.lua: how far off the middle, how far down, how wide and how high
 local NOSTRIL = {17, 486.5, 9, 7}
 local NOSTRIL_MORE, NOSTRIL_LESS = 0.4, 0.5
@@ -36,7 +45,14 @@ local KEPT = {{70, 405, 40, 26}, {0, 552, 64, 26}, {17, 488, 20, 14}}
 local FACE_SIDE, FACE_TOP, FACE_BOTTOM, FACE_EDGE = 165, 200, 660, 30
 -- it is made smooth and then the other way a little further, which keeps how large it is
 local SMOOTH_ROUNDS, SMOOTH_IN, SMOOTH_OUT = 10, 0.5, -0.52
+-- the shapes of the fold of the lids pull one row of points so far in that the skin goes through itself. None of the rows around an eye, this many
+-- from its edge, gets further off the middle of those next to it than it is without any shape and this much more, in shares of how far they are
+-- from each other. All of that is there as soon as those shapes are at FOLD_ALL
+local FOLD_ROWS, FOLD_ROOM, FOLD_ROUNDS, FOLD_ALL = 6, 0.04, 40, 0.3
 local KEYS = {
+	"eyes_fold",
+	"eyes_fold_height",
+	"eyes_fold_angle",
 	"head_size",
 	"head_smooth",
 	"eyes_ball_size",
@@ -46,6 +62,8 @@ local KEYS = {
 	"eyes_upper_round",
 	"eyes_lower_round",
 	"eyes_rim_width",
+	"eyes_upper_rim",
+	"eyes_lid_height",
 	"nose_nostrils_size",
 }
 
@@ -95,6 +113,7 @@ function head_reshape.GetPlan(source, skins, head_bone, places)
 		balls = {},
 		smooth = {},
 		nostrils = {},
+		lids = {},
 		first_mouth = source.face.header.body_vertices,
 	}
 
@@ -140,6 +159,112 @@ function head_reshape.GetPlan(source, skins, head_bone, places)
 			local a, b = source.faces[corner + k], source.faces[corner + (k + 1) % 4]
 			near[a], near[b] = near[a] or {}, near[b] or {}
 			near[a][b], near[b][a] = true, true
+		end
+	end
+
+	-- the skin around the eyes, without what is between the edge and the ball
+	local base, count = source.positions.female, source.point_count
+	local is_known, rows = {}, {}
+
+	for _, ball in ipairs(plan.balls) do
+		for _, i in ipairs(ball.inner) do
+			is_known[i] = true
+		end
+
+		for _, i in ipairs(ball.edge) do
+			is_known[i] = true
+			rows[#rows + 1] = i
+		end
+	end
+
+	for _ = 1, FOLD_ROWS do
+		local new = {}
+
+		for _, i in ipairs(rows) do
+			for other in pairs(near[i]) do
+				if not is_known[other] then
+					is_known[other] = true
+					new[#new + 1] = other
+				end
+			end
+		end
+
+		-- in the same order each time
+		table.sort(new)
+		rows = new
+
+		for _, i in ipairs(new) do
+			local list = {}
+
+			for other in pairs(near[i]) do
+				list[#list + 1] = other
+			end
+
+			table.sort(list)
+			local x, y, z, length = 0, 0, 0, 0
+
+			for _, other in ipairs(list) do
+				local dx, dy, dz = base[other] - base[i],
+				base[count + other] - base[count + i],
+				base[count * 2 + other] - base[count * 2 + i]
+				x, y, z = x + dx, y + dy, z + dz
+				length = length + sqrt(dx * dx + dy * dy + dz * dz)
+			end
+
+			table.insert(plan.lids, {i, sqrt(x * x + y * y + z * z) / length + FOLD_ROOM, list})
+		end
+	end
+
+	-- what is above the lashes of each eye: between which two points of the edge, how much of what the fold moves it does, and how much of that
+	-- is not only up and down
+	for _, ball in ipairs(plan.balls) do
+		local inner, outer = places[ball.edge[1]], places[ball.edge[ball.upper + 1]]
+		local first, last = 1, ball.upper + 1
+
+		if inner[1] > outer[1] then
+			inner, outer, first, last = outer, inner, last, first
+		end
+
+		local direction = last > first and 1 or -1
+		ball.above = {}
+
+		for i = 0, plan.first_mouth - 1 do
+			local place = places[i]
+
+			if
+				place and
+				near[i] and
+				base[i] * base[ball.first] > 0 and
+				place[2] > 330 and
+				place[2] < 425
+			then
+				local along = (place[1] - inner[1]) / (outer[1] - inner[1])
+
+				if along > 0 and along < SEEN_OUTER then
+					local a, b, share = ball.edge[last], ball.edge[last], 0
+
+					for k = first, last - direction, direction do
+						local from, to = places[ball.edge[k]], places[ball.edge[k + direction]]
+
+						if place[1] >= from[1] and place[1] < to[1] then
+							a, b = ball.edge[k], ball.edge[k + direction]
+							share = (place[1] - from[1]) / (to[1] - from[1])
+
+							break
+						end
+					end
+
+					local edge = places[a][2] + (places[b][2] - places[a][2]) * share
+					local room = max(edge - (head_forms.GetFoldLine(place[1])), SEEN_LEAST)
+					local t = (edge - place[2]) / room
+
+					if t > 0.01 and t < SEEN_REACH then
+						local weight = smoothstep(0, 0.3, along) * (1 - smoothstep(0.75, SEEN_OUTER, along))
+						weight = weight * (1 - smoothstep(1, SEEN_REACH, t)) / max(t, 1)
+						table.insert(ball.above, {i, a, b, share, weight, 1 - smoothstep(0.7, 1, along)})
+					end
+				end
+			end
 		end
 	end
 
@@ -192,6 +317,47 @@ local function get_ball(points, ball)
 	end
 
 	return x, y, z, (high[3] - low[3]) / 2, reach
+end
+
+local function straighten_lids(plan, points, amount)
+	local before = {}
+
+	for k, entry in ipairs(plan.lids) do
+		local at = entry[1] * 3
+		before[k] = {points[at], points[at + 1], points[at + 2]}
+	end
+
+	for _ = 1, FOLD_ROUNDS do
+		for _, entry in ipairs(plan.lids) do
+			local at, list = entry[1] * 3, entry[3]
+			local px, py, pz = points[at], points[at + 1], points[at + 2]
+			local x, y, z, length = 0, 0, 0, 0
+
+			for n = 1, #list do
+				local other = list[n] * 3
+				local dx, dy, dz = points[other] - px, points[other + 1] - py, points[other + 2] - pz
+				x, y, z = x + dx, y + dy, z + dz
+				length = length + sqrt(dx * dx + dy * dy + dz * dz)
+			end
+
+			local off = sqrt(x * x + y * y + z * z)
+			local most = length * entry[2]
+
+			if off > most then
+				local by = (1 - most / off) / #list
+				points[at], points[at + 1], points[at + 2] = px + x * by, py + y * by, pz + z * by
+			end
+		end
+	end
+
+	for k, entry in ipairs(plan.lids) do
+		local at, old = entry[1] * 3, before[k]
+
+		for axis = 1, 3 do
+			local i = at + axis - 1
+			points[i] = old[axis] + (points[i] - old[axis]) * amount
+		end
+	end
 end
 
 local function smooth(plan, points, amount)
@@ -286,6 +452,24 @@ local function resize_ball(plan, points, growth, ball, share)
 	end
 end
 
+-- brings the fold of the lid closer to the lashes or further off them
+local function move_fold(plan, points, ball, share)
+	local x, y, z, _, reach = get_ball(points, ball)
+
+	for _, entry in ipairs(ball.above) do
+		local at, a, b, t, by = entry[1] * 3, entry[2] * 3, entry[3] * 3, entry[4], entry[5] * share
+		local level = by * entry[6]
+		local px, py, pz = points[at], points[at + 1], points[at + 2]
+		px = px + (px - (points[a] + (points[b] - points[a]) * t)) * level
+		py = py + (py - (points[a + 1] + (points[b + 1] - points[a + 1]) * t)) * by
+		pz = pz + (pz - (points[a + 2] + (points[b + 2] - points[a + 2]) * t)) * level
+		-- not into the eye
+		local dx, dy, dz = px - x, py - y, pz - z
+		local out = max((reach + LID_LEAST) / sqrt(dx * dx + dy * dy + dz * dz), 1)
+		points[at], points[at + 1], points[at + 2] = x + dx * out, y + dy * out, z + dz * out
+	end
+end
+
 local function resize_lids(plan, points, ball, share)
 	local x, y, z, _, reach = get_ball(points, ball)
 	local edge = {}
@@ -328,7 +512,7 @@ local function resize_lids(plan, points, ball, share)
 end
 
 -- the lids slide over the ball
-local function shape_outline(plan, points, ball, taper, sharp, upper_round, lower_round, rim)
+local function shape_outline(plan, points, ball, taper, sharp, upper_round, lower_round, rim, upper_rim)
 	local x, y, z, _, reach = get_ball(points, ball)
 	local side = z > 0 and 1 or -1
 	local ways = {}
@@ -387,6 +571,23 @@ local function shape_outline(plan, points, ball, taper, sharp, upper_round, lowe
 					0,
 				}
 			)
+		end
+	end
+
+	if upper_rim ~= 0 then
+		local count, last = #ball.edge, ball.upper + 1
+
+		for k = 1, last do
+			local edge, inner = ways[k], ways[count + k]
+			local up, out = edge[2] - inner[2], edge[3] - inner[3]
+			local by = upper_rim > 0 and
+				upper_rim * UPPER_MORE / max(sqrt(up * up + out * out), 1e-6)
+				or
+				upper_rim * UPPER_LESS
+			-- the corners stay
+			local t = (k - 1) / (last - 1)
+			by = by * smoothstep(0, 0.2, t) * (1 - smoothstep(0.8, 1, t))
+			edge[4], edge[5] = edge[4] + up * by, edge[5] + out * by
 		end
 	end
 
@@ -485,6 +686,47 @@ local function shape_outline(plan, points, ball, taper, sharp, upper_round, lowe
 		end
 	end
 
+	local arch = min(max(taper, sharp, 0), 1)
+
+	if arch > 0 then
+		for first = 0, #ball.edge, #ball.edge do
+			local last, places, highest = ball.upper + 1, {}, 0
+
+			for k = 1, last do
+				local way = ways[first + k]
+				places[k] = {(way[3] + way[5]) * side, way[2] + way[4]}
+			end
+
+			local from, to = places[1], places[last]
+			local width = to[1] - from[1]
+			local direction = width > 0 and 1 or -1
+
+			for k = 2, last - 1 do
+				local line = from[2] + (to[2] - from[2]) * (places[k][1] - from[1]) / width
+				highest = max(highest, places[k][2] - line)
+			end
+
+			local bend = 4 * highest / width ^ 2 * ARCH
+
+			for _ = 1, ARCH_ROUNDS do
+				for k = 2, last - 1 do
+					local a, b, c = places[k - 1], places[k], places[k + 1]
+					local before, after = (b[1] - a[1]) * direction, (c[1] - b[1]) * direction
+
+					if before > 0 and after > 0 then
+						local up = (a[2] * after + c[2] * before) / (before + after) + bend * before * after
+						b[2] = max(b[2], up)
+					end
+				end
+			end
+
+			for k = 2, last - 1 do
+				local way = ways[first + k]
+				way[4] = way[4] + (places[k][2] - way[2] - way[4]) * arch
+			end
+		end
+	end
+
 	for _, entry in ipairs(plan.heads) do
 		local i = entry[1]
 		local at = i * 3
@@ -551,6 +793,10 @@ function head_reshape.Apply(plan, points, total, build, growth)
 		return face_shapes.Get(build, key)
 	end
 
+	local fold = max(abs(get("eyes_fold")), abs(get("eyes_fold_height")), abs(get("eyes_fold_angle")))
+
+	if fold > 0 then straighten_lids(plan, points, smoothstep(0, FOLD_ALL, fold)) end
+
 	if get("head_smooth") > 0 then smooth(plan, points, get("head_smooth")) end
 
 	if get("nose_nostrils_size") ~= 0 then
@@ -558,15 +804,26 @@ function head_reshape.Apply(plan, points, total, build, growth)
 	end
 
 	local taper, upper_round, lower_round = get("eyes_corner_taper"), get("eyes_upper_round"), get("eyes_lower_round")
-	local rim, sharp = get("eyes_rim_width"), get("eyes_corner_sharp")
+	local rim, sharp, upper_rim = get("eyes_rim_width"), get("eyes_corner_sharp"), get("eyes_upper_rim")
 
 	for _, ball in ipairs(plan.balls) do
-		if rim ~= 0 or sharp ~= 0 or taper ~= 0 or upper_round ~= 0 or lower_round ~= 0 then
-			shape_outline(plan, points, ball, taper, sharp, upper_round, lower_round, rim)
+		if
+			rim ~= 0 or
+			upper_rim ~= 0 or
+			sharp ~= 0 or
+			taper ~= 0 or
+			upper_round ~= 0 or
+			lower_round ~= 0
+		then
+			shape_outline(plan, points, ball, taper, sharp, upper_round, lower_round, rim, upper_rim)
 		end
 
 		if get("eyes_lid_thickness") ~= 0 then
 			resize_lids(plan, points, ball, get_share(get("eyes_lid_thickness"), LID_MORE, LID_LESS))
+		end
+
+		if get("eyes_lid_height") ~= 0 then
+			move_fold(plan, points, ball, get_share(get("eyes_lid_height"), SEEN_MORE, SEEN_LESS))
 		end
 
 		if get("eyes_ball_size") ~= 0 then
