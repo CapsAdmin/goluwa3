@@ -27,6 +27,12 @@ local COLORS = {
 	{0.75, {0.15, 0.205, 0.25}, {0.24, 0.22, 0.165}, 0.5, 1.05, 0.72, 0.18, 0.2},
 	{1, {0.23, 0.27, 0.295}, {0.27, 0.27, 0.23}, 0.4, 1.05, 0.7, 0.17, 0.2},
 }
+-- the color that the ring around the pupil goes to at -1 and at 1 of eyes_ring_color, for as light as it is there, and how much of it there is then
+local RING_AMBER, RING_GREEN, RING_SHARE = {1.9, 0.85, 0.22}, {0.55, 1.3, 0.85}, 0.95
+-- how much stronger the colors get with eyes_vivid, as a power of how far they are off gray, and how much lighter, in shares
+local VIVID, VIVID_LIGHT = 1.1, 0.6
+-- the radius of the pupil in radii of the iris, and how much larger and smaller its slider makes it, in shares
+local PUPIL, PUPIL_MORE, PUPIL_LESS = 0.32, 0.5, 0.45
 -- the white in front and to the sides, of the young and of the old
 local YOUNG, YOUNG_SIDE = {0.62, 0.565, 0.53}, {0.58, 0.47, 0.41}
 local OLD, OLD_SIDE = {0.56, 0.475, 0.395}, {0.46, 0.33, 0.24}
@@ -43,6 +49,22 @@ function eyes.GetIrisSize(build)
 	return eyes.IrisSize * (1 + value * (value > 0 and IRIS_MORE or IRIS_LESS))
 end
 
+local function get_light(color)
+	return color[1] * 0.3 + color[2] * 0.6 + color[3] * 0.1
+end
+
+local function get_vivid(color, vivid)
+	local light, out = get_light(color), {}
+
+	for i = 1, 3 do
+		out[i] = light * (color[i] / light) ^ (1 + vivid * VIVID * (vivid > 0 and 1 or 0.8))
+	end
+
+	-- as light as it was, and lighter for that
+	local share = light / get_light(out) * (1 + math.max(vivid, 0) * VIVID_LIGHT)
+	return mix({0, 0, 0}, out, share)
+end
+
 local function get_look(data)
 	local from, to = COLORS[1], COLORS[2]
 
@@ -54,13 +76,21 @@ local function get_look(data)
 
 	local t = (data.color - from[1]) / (to[1] - from[1])
 	local age = data.age
+	local ring_color = data.ring or 0
+	local ring = mix(from[3], to[3], t)
+	ring = mix(
+		ring,
+		mix({0, 0, 0}, ring_color > 0 and RING_GREEN or RING_AMBER, get_light(ring) * 1.15),
+		math.abs(ring_color)
+	)
+	local size = data.pupil or 0
 	return {
-		pupil = 0.32 - 0.06 * age,
+		pupil = PUPIL * (1 + size * (size > 0 and PUPIL_MORE or PUPIL_LESS)) - 0.06 * age,
 		-- which way around the fibers are
 		seed = data.seed,
-		color = mix(from[2], to[2], t),
-		ring = mix(from[3], to[3], t),
-		ring_share = mix(from[4], to[4], t),
+		color = get_vivid(mix(from[2], to[2], t), data.vivid or 0),
+		ring = get_vivid(ring, data.vivid or 0),
+		ring_share = mix(mix(from[4], to[4], t), RING_SHARE, math.abs(ring_color)),
 		contrast = mix(from[5], to[5], t),
 		edge = mix(from[6], to[6], t) * (1 - 0.35 * age),
 		edge_width = mix(from[7], to[7], t),
@@ -106,11 +136,18 @@ function eyes.New(data)
 end
 
 -- in steps, so that people share them
+local function get_step(build, name)
+	return math.round(math.clamp(face_shapes.Get(build, name), -1, 1) * 20) / 20
+end
+
 function eyes.GetMaterial(build)
 	return {
 		kind = eyes.Kind,
 		data = {
-			color = math.round(math.clamp(face_shapes.Get(build, "eyes_color"), -1, 1) * 20) / 20,
+			color = get_step(build, "eyes_color"),
+			vivid = get_step(build, "eyes_vivid"),
+			ring = get_step(build, "eyes_ring_color"),
+			pupil = get_step(build, "eyes_pupil_size"),
 			age = math.round(math.clamp(face_shapes.Get(build, "age"), 0, 1) * 8) / 8,
 			seed = math.floor(tonumber(build[face_shapes.Seed]) or 0) % 8,
 			iris = eyes.GetIrisSize(build),

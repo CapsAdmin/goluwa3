@@ -7,7 +7,7 @@ local makehuman = import("lua/body/makehuman.lua")
 local face = import("lua/body/face.lua")
 -- called through hair.OnHead, the import is what makes a change of it remake the hair
 import("lua/hair/generators/crop.lua")
-import("lua/hair/generators/spikes.lua")
+import("lua/hair/generators/modeled.lua")
 local styles = {}
 local names = {}
 
@@ -71,8 +71,7 @@ hair.AddGenerator(
 		},
 		-- one for each change of a slider
 		keep = 32,
-		data = hair.SpikesData,
-		assets = {makehuman.Path, face.Path},
+		assets = {makehuman.Path, face.Path, unpack(hair.ModeledPaths)},
 		fallback = "crop",
 		build = function(config)
 			local style = styles[config.style] or styles[names[1]]

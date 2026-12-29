@@ -76,9 +76,14 @@ return {
 	},
 	{
 		name = "spikes",
-		generator = "spikes",
-		options = {},
-		under = {top = 6, sides = 6},
+		generator = "modeled",
+		options = {model = "spikes"},
+		often = 0,
+	},
+	{
+		name = "braid",
+		generator = "modeled",
+		options = {model = "braid", stray = 0.03, stiffness = 1.5, damping = 3, held = 0.012, dense = 0.3},
 		often = 0,
 	},
 	{

@@ -10,6 +10,7 @@ function skin_layers.GetMixGLSL()
 			float4 wear; // how old it is, how dark, how deep the sockets of the eyes are and the shadow of a beard
 			float4 grown; // the hair on the upper lip, below the lower lip, on the whole jaw and on the head
 			float3 hair; // its color, the skin is 1
+			float lid; // how red the edge of the lids is, 1 for most
 		};
 
 		float3 skin_add_hair(float3 color, float3 hair, float amount) {
@@ -40,7 +41,10 @@ function skin_layers.GetMixGLSL()
 			color = skin_add_hair(color, looks.hair, places.r);
 			// in the shade of the lashes above, below it is thin and wet with blood behind it
 			float upper = (1.0 - smoothstep(400.0, 412.0, down)) * smoothstep(47.0, 56.0, across);
-			color = lerp(color, lerp(lerp(float3(0.95, 0.58, 0.63), float3(1.0, 0.68, 0.7), dark), float3(0.12, 0.06, 0.055) * lerp(1.0, 0.6, dark), upper), marks.a);
+			float3 lid = pow(lerp(float3(0.95, 0.58, 0.63), float3(1.0, 0.68, 0.7), dark), float3(looks.lid));
+			// a pale one is less in the shade too
+			float3 shaded = float3(0.12, 0.06, 0.055) * lerp(1.0, 0.6, dark) * lerp(2.5, 1.0, saturate(looks.lid));
+			color = lerp(color, lerp(lid, shaded, upper), marks.a);
 			float beard = max(hairs.r * (down < 550.0 ? looks.grown.x : looks.grown.y), hairs.g * looks.grown.z);
 			color = skin_add_hair(color, looks.hair, max(beard, hairs.a * looks.wear.w) * 1.3);
 			color = skin_add_hair(color, looks.hair, hairs.b * looks.grown.w * 1.3);
@@ -92,6 +96,7 @@ function skin_layers.GetGLSL()
 				looks.wear = skin_detail_model.SkinWear;
 				looks.grown = skin_detail_model.SkinGrown;
 				looks.hair = skin_detail_model.SkinHair.rgb;
+				looks.lid = skin_detail_model.SkinHair.a;
 				float size = skin_detail_model.SkinSize;
 				float across = uv.y * size - skin_detail_model.SkinMiddle;
 				float4 places = sample_texture(TEXTURE(skin_detail_model.SkinPlacesTexture), at);

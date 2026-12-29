@@ -538,6 +538,7 @@ local EDIT_PLAIN = "\t#define WIDTH " .. WIDTH * SCALE .. "\n\t#define SMALLER "
 		looks.wear = float4(0.0, 0.0, 0.55, edit_params[0]);
 		looks.grown = float4(0.0, 0.0, 0.0, 0.6);
 		looks.hair = float3(0.2, 0.15, 0.1);
+		looks.lid = 1.0;
 		float2 place = (float2(position) + 0.5) * 4.0;
 		return float4(from_linear(mix_skin(base.rgb * share, marks * share, places * share, hairs * share, place.x, abs(place.y - 685.5), looks)), 1.0);
 	}
@@ -726,7 +727,7 @@ function head_skin.UpdateHead(material, data)
 	material:SetSkinTint(Color(data.redness, data.lips, data.freckles, data.moles))
 	material:SetSkinWear(Color(data.wrinkles, data.dark, data.sockets, data.stubble))
 	material:SetSkinGrown(Color(data.moustache, data.below_lip, data.whole, data.scalp))
-	material:SetSkinHair(Color(data.hair[1], data.hair[2], data.hair[3], 1))
+	material:SetSkinHair(Color(data.hair[1], data.hair[2], data.hair[3], data.lid))
 	material:SetSkinBrowMove(Color(unpack(data.brow_move)))
 	material:SetSkinBrowForm(Color(unpack(data.brow_form)))
 	material:SetNormalTexture(data.wrinkles > 0 and made.normal or nil)
@@ -806,6 +807,8 @@ function head_skin.GetHeadMaterial(build)
 	data.corner = math.round(
 			math.clamp(0.4 + face_shapes.GetVariation(build, "corner of the eye") * 0.6, 0, 1) * 10
 		) / 10
+	-- how red the edge of the lids is, 1 for most
+	data.lid = 1 + face_shapes.Get(build, "eyes_lid_redness") * 0.9
 	-- they get deeper with the years
 	data.sockets = math.max(0.55 + data.sockets + face_shapes.Get(build, "age") * 0.4, 0)
 

@@ -18,6 +18,8 @@ local GREY = {0.56, 0.525, 0.47}
 local BROW_GREY = 0.55
 -- brows are darker than the hair on the head: this far to black along hair_dark, and less red
 local BROW_DARK, BROW_RED = 0.55, 0.7
+-- and this much further than that with all of brows_dark. At -1 they are as light as it
+local BROW_DARKER = 0.6
 -- there are few hairs in a brow for the light to go around between
 local BROW_SCATTER = 0.6
 -- the settings are rounded to this, so that there are not too many materials
@@ -43,7 +45,9 @@ function colors.Get(build, is_brow)
 	local dark, red, grey = get("hair_dark"), get("hair_red"), get("hair_grey")
 
 	if is_brow then
-		dark = dark + BROW_DARK * (1 - math.max(dark, 0))
+		local more = get("brows_dark")
+		dark = dark + BROW_DARK * (1 - math.max(dark, 0)) * (1 + math.min(more, 0))
+		dark = math.min(dark + math.max(more, 0) * BROW_DARKER, 1)
 		red, grey = red * BROW_RED, grey * BROW_GREY
 	end
 
@@ -99,11 +103,13 @@ function colors.AddKind(library)
 			if data.base:find("eyebrows", 1, true) then scatter = scatter * BROW_SCATTER end
 
 			material:SetStrandScatter(scatter)
+			-- each layer colors the light that goes through it again, which made it orange on the skin next to blond hair
+			local least = mix(0.45, 0.82, math.min(get_light(color) * 2, 1))
 			material:SetTransmissionColor(
 				Color(
-					mix(0.45, 1, color[1] / most),
-					mix(0.45, 1, color[2] / most),
-					mix(0.45, 1, color[3] / most),
+					mix(least, 1, color[1] / most),
+					mix(least, 1, color[2] / most),
+					mix(least, 1, color[3] / most),
 					1
 				)
 			)

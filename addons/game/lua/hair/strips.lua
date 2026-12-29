@@ -1,7 +1,10 @@
 local ffi = require("ffi")
 local codec = import("goluwa/codec.lua")
+local json = import("goluwa/codecs/json.lua")
+local deflate = import("goluwa/codecs/deflate.lua")
 local vfs = import("goluwa/vfs.lua")
 local skull = import("lua/hair/skull.lua")
+local packed_file = import("lua/body/packed_file.lua")
 local min, max, abs, floor, sqrt = math.min, math.max, math.abs, math.floor, math.sqrt
 local sin, cos = math.sin, math.cos
 -- single hairs (render3d/strands) out of a haircut that is made of cards: each of them is a strip of quads from the root to the tip with
@@ -252,7 +255,7 @@ local function get_amount(strip, length, wide, painting, density)
 end
 
 -- puts the hairs of all strips of a model (Load) into hairs (strands.New with IsFree). move(x, y, z) is where a point of them is on this
--- head, and each goes along with what `chains` (AddGuides) has for its strip. config: hairs is how many there are in a centimeter of a strip that is all covered, radius, stray as in generators/spikes.lua
+-- head, and each goes along with what `chains` (AddGuides) has for its strip. config: hairs is how many there are in a centimeter of a strip that is all covered, radius, stray as in generators/modeled.lua
 function strips.Grow(hairs, model, move, head, rng, config, chains)
 	local center = head.center
 
@@ -877,23 +880,172 @@ function strips.Convert(info, to)
 	end
 
 	local head = skull.FromPoints(points, found.head, found.eyes.middle, info.like)
-	vfs.Write(
-		to,
-		codec.Encode("luadata", {strips = list, paintings = paintings, head = head:GetData()})
-	)
+	vfs.Write(to, strips.Encode({strips = list, paintings = paintings, head = head}))
+end
+
+-- a model as a file: a line of json and then arrays that are packed together (lua/body/packed_file.lua). First the surface of the head, then of
+-- each painting its cover and places, how many rows each strip has and which painting, and of each row its two edges, as shares
+-- of the box around all of it, and how far down the painting it is
+local VERSION = 1
+local ROW, FINE = 7, 65535
+
+local function get_painting_size()
+	return (ROWS + 1) * (PLACES + 2)
+end
+
+function strips.Encode(model)
+	local head = model.head:GetData()
+	local low, high = {math.huge, math.huge, math.huge, math.huge}, {-math.huge, -math.huge, -math.huge, -math.huge}
+	local total = 0
+
+	for _, strip in ipairs(model.strips) do
+		total = total + #strip
+
+		for _, row in ipairs(strip) do
+			for side = 1, 2 do
+				for k = 1, 3 do
+					low[k], high[k] = min(low[k], row[side][k]), max(high[k], row[side][k])
+				end
+			end
+
+			low[4], high[4] = min(low[4], row[1][5]), max(high[4], row[1][5])
+		end
+	end
+
+	local function pack(value, k)
+		return floor((value - low[k]) / (high[k] - low[k]) * FINE + 0.5)
+	end
+
+	local surface = ffi.new("float[?]", #head.surface, head.surface)
+	local size = get_painting_size()
+	local pictures = ffi.new("uint8_t[?]", #model.paintings * size)
+	local most = {}
+
+	for i, painting in ipairs(model.paintings) do
+		most[i] = painting.most
+		local at = (i - 1) * size
+
+		for r = 0, ROWS do
+			pictures[at] = floor(painting.cover[r] * 255 + 0.5)
+
+			for q = 0, PLACES do
+				pictures[at + 1 + q] = floor(painting.places[r][q] * 255 + 0.5)
+			end
+
+			at = at + PLACES + 2
+		end
+	end
+
+	local counts = ffi.new("uint16_t[?]", #model.strips * 2)
+	local rows = ffi.new("uint16_t[?]", total * ROW)
+	local at = 0
+
+	for i, strip in ipairs(model.strips) do
+		counts[i * 2 - 2], counts[i * 2 - 1] = #strip, strip.painting
+
+		for _, row in ipairs(strip) do
+			for k = 1, 3 do
+				rows[at + k - 1] = pack(row[1][k], k)
+				rows[at + k + 2] = pack(row[2][k], k)
+			end
+
+			rows[at + 6] = pack(row[1][5], 4)
+			at = at + ROW
+		end
+	end
+
+	local bytes = {}
+
+	for i, array in ipairs{surface, pictures, counts, rows} do
+		bytes[i] = ffi.string(array, ffi.sizeof(array))
+	end
+
+	bytes = table.concat(bytes)
+	return json.encode{
+		version = VERSION,
+		center = head.center,
+		eyes = head.eyes,
+		surface = #head.surface,
+		most = most,
+		strips = #model.strips,
+		rows = total,
+		low = low,
+		high = high,
+	} .. "\n" .. deflate.Encode(ffi.cast("const uint8_t *", bytes), #bytes, 4)
+end
+
+function strips.Decode(data)
+	local file = packed_file.Open(data, VERSION)
+	local header = file.Header
+	local low, high = header.low, header.high
+	local from, surface = file:Take("float", header.surface), {}
+
+	for i = 1, header.surface do
+		surface[i] = from[i - 1]
+	end
+
+	local model = {
+		head = skull.FromData{center = header.center, eyes = header.eyes, surface = surface},
+		paintings = {},
+		strips = {},
+	}
+	local size = get_painting_size()
+
+	for i, most in ipairs(header.most) do
+		local picture, at = file:Take("uint8_t", size), 0
+		local cover, places = {}, {}
+
+		for r = 0, ROWS do
+			cover[r], places[r] = picture[at] / 255, {}
+
+			for q = 0, PLACES do
+				places[r][q] = picture[at + 1 + q] / 255
+			end
+
+			at = at + PLACES + 2
+		end
+
+		model.paintings[i] = {most = most, cover = cover, places = places}
+	end
+
+	local counts = file:Take("uint16_t", header.strips * 2)
+	local rows, at = file:Take("uint16_t", header.rows * ROW), 0
+
+	local function unpack_at(i, k)
+		return low[k] + rows[at + i] / FINE * (high[k] - low[k])
+	end
+
+	for i = 1, header.strips do
+		local strip = {painting = counts[i * 2 - 1]}
+
+		for row = 1, counts[i * 2 - 2] do
+			local down = unpack_at(6, 4)
+			strip[row] = {
+				{unpack_at(0, 1), unpack_at(1, 2), unpack_at(2, 3), 0, down},
+				{unpack_at(3, 1), unpack_at(4, 2), unpack_at(5, 3), 1, down},
+			}
+			at = at + ROW
+		end
+
+		model.strips[i] = strip
+	end
+
+	file:Close()
+	return model
 end
 
 local loaded = {}
 
--- what Convert has written, nil when it is not there
+-- what Convert has written, by its path
 function strips.Load(path)
-	if not loaded[path] and vfs.IsFile(path) then
-		local model = assert(codec.Decode("luadata", vfs.Read(path)))
-		model.head = skull.FromData(model.head)
-		loaded[path] = model
+	local entry = loaded[path]
+
+	if not entry then
+		entry = strips.Decode(assert(vfs.Read(path)))
+		loaded[path] = entry
 	end
 
-	return loaded[path]
+	return entry
 end
 
 return strips

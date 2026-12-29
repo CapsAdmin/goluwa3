@@ -51,6 +51,7 @@ forehead_temples
 +brows_forward
 brows_angle 0.25
 *+brows_ridge 0.45
+~brows_dark 0
 &brows_thickness 0.32
 &brows_taper 0.28
 &brows_inner_end 0.25
@@ -82,6 +83,10 @@ brows_angle 0.25
 *eyes_lower_rim 0
 *eyes_lid_height 0
 +~eyes_color 0
+~eyes_vivid 0
+~eyes_ring_color 0
+~eyes_pupil_size 0
+~eyes_lid_redness 0
 +eyes_apart
 eyes_height 0.3
 eyes_open_inner 0.25
