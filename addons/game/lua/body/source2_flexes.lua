@@ -128,7 +128,7 @@ source2_flexes.Back = {
 	tongueInAndOut = {{tongueOut = 0.4}},
 }
 local back = {}
--- how much of what lowers a brow is gone when something else raises it all the way, and the other way around
+-- how much of what lowers a brow is gone when its inner end is raised all the way. The outer end goes up nearly as far on theirs with both
 local KNIT = 0.85
 -- how fast a squint of the lids goes away as the upper ones go down
 local SQUINT_HANGING = 2
@@ -161,7 +161,7 @@ function source2_flexes.TranslateBack(values, out)
 
 	-- what lowers their brows also pulls them together, which with the inner ends up is a worried look. Ours would be an angry one
 	for _, side in ipairs(sides) do
-		local down, inner, outer = "browDown" .. side[1], "browInnerUp" .. side[1], "browOuterUp" .. side[1]
+		local down, inner = "browDown" .. side[1], "browInnerUp" .. side[1]
 		out[down] = (out[down] or 0) * (1 - KNIT * math.min(out[inner] or 0, 1))
 		-- theirs are still quite open where ours are half shut
 		local blink = "eyeBlink" .. side[1]
@@ -170,12 +170,6 @@ function source2_flexes.TranslateBack(values, out)
 		local squint = "eyeSquint" .. side[1]
 		out[squint] = math.min(out[squint] or 0, 1) * (
 				1 - math.clamp((values[side[2] .. "eyeClosedAndLidRaiser"] or 0) * -SQUINT_HANGING, 0, 1)
-			)
-		out[outer] = (
-				out[outer] or
-				0
-			) * (
-				1 - KNIT * math.min(values[side[2] .. "outerBrowLowerer"] or 0, 1)
 			)
 	end
 
