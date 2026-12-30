@@ -364,6 +364,18 @@ function BonePose:Reapply()
 	self.reapply = true
 end
 
+local function has_same_bones(a, b)
+	if a == b then return true end
+
+	if not a or not b or a.BoneCount ~= b.BoneCount then return false end
+
+	for i = 1, a.BoneCount do
+		if a.BoneNames[i] ~= b.BoneNames[i] then return false end
+	end
+
+	return true
+end
+
 function BonePose:Update()
 	local animator = self.Owner.animator
 	local rig = animator and animator.rig
@@ -371,10 +383,10 @@ function BonePose:Update()
 
 	if not (changed or self.reapply) then return end
 
-	-- a model that is skinned anew (its clip planes changed) has a new rig with the bones it had
+	-- a model that is skinned anew (its clip planes changed) or made again has a new rig with the bones it had
 	local skeleton = rig and rig.skeleton or nil
-	local other_bones = skeleton ~= self.rig_skeleton
-	self.rig_skeleton = skeleton
+	local other_bones = skeleton ~= nil and not has_same_bones(skeleton, self.rig_skeleton)
+	self.rig_skeleton = skeleton or self.rig_skeleton
 	self.rig = rig
 	self.reapply = nil
 

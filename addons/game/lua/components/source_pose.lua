@@ -1600,6 +1600,18 @@ function face_bind_pose_forward(rig)
 	end
 end
 
+-- a model that is loaded again while it is worn goes on as the one before it: with the clips that are looked for in it next, or turned
+-- the way it is at rest
+function META:OnAnimatorBound(rig)
+	if self.Profile == "gmod_player" then self:AddDonorClips(rig.skeleton) end
+
+	if self.Owner.animator:IsRest() then
+		self.face_rest_forward = nil
+		rig:Compute()
+		face_bind_pose_forward(rig)
+	end
+end
+
 -- what it plays, how fast and where the eyes look is what the character is doing and not something that was set:
 -- none of it is written to the prefab the model is in
 function META:OnUpdate(dt)

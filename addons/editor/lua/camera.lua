@@ -5,6 +5,7 @@ local input = import("goluwa/input.lua")
 local system = import("goluwa/system.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local Gizmo = import("lua/gizmo.lua")
+local drag_tool = import("lua/drag_tool.lua")
 local camera = {}
 camera.position = Vec3()
 camera.rotation = Quat():Identity()
@@ -29,6 +30,7 @@ camera.dolly_fraction = 0.15
 camera.min_dolly_step = 0.1
 camera.dolly_smoothing = 14
 camera.dolly = 0
+camera.view_dragged_fov, camera.view_dragged_radius = math.rad(26), 0.17
 -- holding this button and moving the mouse up and down zooms by narrowing the field of view. The camera stays
 -- where it is, so it gets close to a part without going into it
 camera.zoom_button = "button_2"
@@ -113,8 +115,39 @@ function camera.ViewFromFront(center, distance, entity_rotation)
 	camera.velocity = Vec3()
 end
 
--- the point the camera orbits and steps toward: the selected entity's gizmo, or a point straight ahead
+-- goes in front of what is dragged with drag_tool.lua and zooms in, so that view_dragged_radius around it is seen without the stretched look it
+-- has from close up. Not if it is large enough already
+function camera.ViewDragged()
+	local place = drag_tool.GetFocus()
+
+	if
+		not place or
+		(
+			place - camera.position
+		):GetLength() * math.tan(camera.fov / 2) < camera.view_dragged_radius * 2
+	then
+		return
+	end
+
+	camera.fov = camera.view_dragged_fov
+	camera.ViewFromFront(
+		place,
+		camera.GetFramingDistance(camera.view_dragged_radius),
+		drag_tool.GetTarget().component.Owner.transform:GetWorldMatrix():GetRotation()
+	)
+end
+
+-- without the zoom of that, if it is still there
+function camera.LeaveDragged()
+	if camera.fov == camera.view_dragged_fov then camera.ResetZoom() end
+end
+
+-- the point the camera orbits and steps toward: what is dragged with drag_tool.lua, the selected entity's gizmo, or a point straight ahead
 function camera.GetFocusPoint()
+	local place = drag_tool.GetFocus()
+
+	if place then return place, true end
+
 	local entity = Gizmo.GetStatus().gizmo_entity
 
 	if entity then return Gizmo.GetPivotWorldPosition(entity), true end

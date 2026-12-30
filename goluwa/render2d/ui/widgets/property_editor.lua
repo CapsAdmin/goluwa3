@@ -1758,6 +1758,8 @@ do
 				Key = category_key .. "/" .. (info.key or info.var_name),
 				Text = info.var_name,
 				ButtonText = info.button_text,
+				-- one that turns something on stays lit as long as it is
+				Mode = info.is_active and info.is_active(target) and "filled" or nil,
 				OnAction = function()
 					info.action(target)
 				end,
@@ -2120,6 +2122,16 @@ do
 					if self._property_change_sync_blocked > 0 then return end
 
 					self:RefreshValueForKey(category.key .. "/" .. key)
+					-- rows for what is in a table, as "Build.weight" of a property Build
+					local start = category.key .. "/" .. key .. "."
+
+					for row_key, info in pairs(self._row_infos) do
+						if row_key:sub(1, #start) == start and info.node.GetValue then
+							local value = info.node.GetValue(info.node, row_key, info.path)
+
+							if value ~= info.node.Value then self:UpdateValueForKey(row_key, value) end
+						end
+					end
 				end)
 			end
 		end

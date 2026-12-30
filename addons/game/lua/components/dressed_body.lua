@@ -368,11 +368,8 @@ function META:KeepModel()
 	if not (wanted and model) then return end
 
 	if model.ModelPath ~= wanted.path or model.ModelOptions ~= wanted.config then
-		local is_same = model.ModelPath == wanted.path
-		model.ModelPath, model.ModelOptions = wanted.path, wanted.config
-
 		-- the visual stays, without which the editor would make all its rows again
-		if is_same then model:OnOptionsChanged() else model:Rebuild() end
+		model:SetGenerated(wanted.path, wanted.config)
 	end
 end
 
@@ -817,9 +814,45 @@ do
 		}
 	end
 
+	local function add_face_buttons(self, out)
+		if not (RENDER_3D and RENDER_2D) or not self.look or heads.List[self.look.head] then
+			return
+		end
+
+		local drag_tool = import("lua/drag_tool.lua")
+		local is_active = drag_tool.IsActive(self)
+		out[1] = {
+			var_name = "drag the face",
+			key = "EditFace",
+			type = "action",
+			button_text = is_active and "Stop editing" or "Edit face",
+			is_active = function(self)
+				return drag_tool.IsActive(self)
+			end,
+			action = function(self)
+				drag_tool.Toggle(self, import("lua/body/shape_target.lua").New)
+			end,
+		}
+
+		if is_active then
+			out[2] = {
+				var_name = "as it was before",
+				key = "ResetFace",
+				type = "action",
+				button_text = "Reset",
+				action = function()
+					drag_tool.Reset()
+				end,
+			}
+		end
+	end
+
 	function META:GetDynamicProperties()
 		self:PrepareLiveFace()
-		local out = {
+		local out = {}
+		add_face_buttons(self, out)
+		table.insert(
+			out,
 			{
 				var_name = "start from",
 				key = "WornOutfit",
@@ -836,9 +869,9 @@ do
 						import("lua/body/open_editor.lua")(self.look.outfit)
 					end)
 				end,
-			},
-		}
-		out[2] = {
+			}
+		)
+		out[#out + 1] = {
 			var_name = "random person",
 			key = "RandomPerson",
 			type = "number",
@@ -866,7 +899,7 @@ do
 
 		if not self.look then return out end
 
-		out[3] = {
+		out[#out + 1] = {
 			var_name = "head",
 			key = "WornHead",
 			type = "string",

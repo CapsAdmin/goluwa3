@@ -19,6 +19,7 @@ local brush_editor = import("lua/brush_editor.lua")
 local bone_editor = import("lua/bone_editor.lua")
 local clip_editor = import("lua/clip_editor.lua")
 local terrain_editor = import("lua/terrain_editor.lua")
+local drag_tool = import("lua/drag_tool.lua")
 local editor_history = import("lua/editor_history.lua")
 local gizmo = {}
 local listener_key = "gui_gizmo_service"
@@ -1775,6 +1776,7 @@ function gizmo.EnableGizmo(entity)
 
 	if state.gizmo_entity == next_entity then return next_entity end
 
+	drag_tool.SetEntity(next_entity)
 	brush_editor.SetEntity(next_entity)
 	terrain_editor.SetEntity(next_entity)
 
@@ -1962,6 +1964,7 @@ function gizmo.Clear(owner)
 	state.gizmo_entity = nil
 	state.hovered_handle = nil
 	gizmo.EndDrag()
+	drag_tool.SetEntity(nil)
 	brush_editor.SetEntity(nil)
 	terrain_editor.SetEntity(nil)
 

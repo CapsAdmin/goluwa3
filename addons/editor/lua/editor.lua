@@ -13,8 +13,12 @@ local render3d = import("goluwa/render3d/render3d.lua")
 local system = import("goluwa/system.lua")
 local Gizmo = import("lua/gizmo.lua")
 local highlight = import("lua/highlight.lua")
-local brush_editor = import("lua/brush_editor.lua")
-local terrain_editor = import("lua/terrain_editor.lua")
+-- those that take the mouse in the view. In one table as the function of the window is at the limit of 60 upvalues
+local tools = {
+	brush = import("lua/brush_editor.lua"),
+	terrain = import("lua/terrain_editor.lua"),
+	drag = import("lua/drag_tool.lua"),
+}
 local Brush = import("goluwa/entities/components/brush.lua")
 local static_world = import("goluwa/entities/components/static_world.lua")
 local units = import("goluwa/static_world/units.lua")
@@ -151,7 +155,7 @@ end
 local function get_spawn_position()
 	local position = camera.GetPosition()
 	local forward = camera.GetRotation():GetForward()
-	local hit = terrain_editor.CastSurface(position, forward)
+	local hit = tools.terrain.CastSurface(position, forward)
 
 	if hit and (hit - position):GetLength() < SPAWN_DISTANCE then return hit end
 
@@ -1400,9 +1404,9 @@ local Editor = react.Component(
 					h.sync_selection()
 				end
 
-				-- lets go of the selection. With a part of a brush selected (a face, an edge), that goes first
+				-- lets go of the selection. With something being dragged (drag_tool.lua) or a part of a brush selected (a face, an edge), that goes first
 				function h.deselect()
-					if brush_editor.ClearSelection() then return end
+					if tools.drag.Stop() or tools.brush.ClearSelection() then return end
 
 					local selected = tree.current:GetSelectedEntity()
 					local parent = selected and selected:IsValid() and selected:GetParent()
@@ -1432,8 +1436,9 @@ local Editor = react.Component(
 						status.hidden or
 						status.active_drag or
 						status.hovered_handle or
-						brush_editor.IsBusy() or
-						terrain_editor.IsBusy()
+						tools.brush.IsBusy() or
+						tools.terrain.IsBusy() or
+						tools.drag.IsActive()
 					)
 				end
 
@@ -2058,9 +2063,18 @@ local Editor = react.Component(
 						or
 						gizmo_status.active_drag or
 						gizmo_status.hovered_handle or
-						brush_editor.IsBusy() or
-						terrain_editor.IsBusy()
+						tools.brush.IsBusy() or
+						tools.terrain.IsBusy() or
+						tools.drag.IsBusy()
 				)
+
+				-- once it is held still, or it would not be posed yet
+				if f.look_at_dragged then
+					f.look_at_dragged = f.look_at_dragged > 1 and f.look_at_dragged - 1 or nil
+
+					if not f.look_at_dragged then camera.ViewDragged() end
+				end
+
 				camera.Update(dt)
 				view:SetPosition(camera.GetPosition():Copy())
 				view:SetRotation(camera.GetRotation():Copy())
@@ -2152,6 +2166,21 @@ local Editor = react.Component(
 		)
 		-- the player is let out of its rest pose when the editor goes away
 		react.UseEffect(||->||->h.set_rest_pose(false), {})
+		-- the player holds still while a part of it is dragged
+		react.UseEvent(
+			"DragToolChanged",
+			|active|-> do
+				if active then
+					f.rest_before_drag = f.rest_pose == true
+					f.look_at_dragged = 4
+					h.set_rest_pose(true)
+				elseif f.rest_before_drag ~= nil then
+					h.set_rest_pose(f.rest_before_drag)
+					f.rest_before_drag, f.look_at_dragged = nil, nil
+					camera.LeaveDragged()
+				end
+			end
+		)
 		react.UseEvent("PrefabInputsChanged", ||->sync_properties(|n|->n + 1))
 		react.UseEvent(
 			"EntityTreeReparent",
@@ -2246,7 +2275,7 @@ local Editor = react.Component(
 				if not pressed_at or (mouse_pos - pressed_at):GetLength() > 4 then return end
 
 				-- a click beside the brush being edited lets go of its face or points before anything else
-				if not brush_editor.IsHovering() and brush_editor.ClearSelection() then
+				if not tools.brush.IsHovering() and tools.brush.ClearSelection() then
 					return
 				end
 
@@ -2400,7 +2429,7 @@ local Editor = react.Component(
 								prefab_tools.Watch(selected_entity)
 
 								if name == "terrain" or name == "scatter_placements" then
-									terrain_editor.SetEntity(selected_entity)
+									tools.terrain.SetEntity(selected_entity)
 								end
 							end
 

@@ -165,6 +165,45 @@ do
 	end
 end
 
+local function get_row_keys(self)
+	local out = {}
+
+	for i, info in ipairs(self:GetDynamicProperties()) do
+		out[i] = info.key or info.var_name
+	end
+
+	return table.concat(out, "\n")
+end
+
+-- another generated model with its options, on the visual it has if that is of a generated one as well: whoever shows the entity does not
+-- see a component go and come
+function META:SetGenerated(path, options)
+	local visual = self.Owner.visual
+
+	if
+		not (
+			self.initialized and
+			visual and
+			self.material and
+			self:IsGenerated() and
+			path:ends_with(".lua")
+		)
+	then
+		self.ModelPath, self.ModelOptions = path, options
+		return self:Rebuild()
+	end
+
+	local rows = get_row_keys(self)
+	self.ModelPath, self.ModelOptions = path, options
+	self.rows_path = path
+	objects.CommitProperty(visual, "ModelConfig", options)
+	visual:SetModelPath(path)
+
+	if get_row_keys(self) ~= rows then
+		objects.NotifyPropertyListeners(self, {var_name = "DynamicProperties"})
+	end
+end
+
 -- the model is made anew from its options on the visual it has, which keeps what else was set on that
 function META:OnOptionsChanged()
 	local visual = self.Owner.visual

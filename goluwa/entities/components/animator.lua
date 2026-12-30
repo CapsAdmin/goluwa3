@@ -438,6 +438,8 @@ function Animator:Bind(skeleton)
 	end
 
 	self:ApplyViewHiddenBones()
+	-- before it is posed for the first time, whoever drives it can give it the clips and the bones it is to have
+	self.Owner:CallLocalEvent("OnAnimatorBound", self.rig)
 end
 
 function Animator:GetWorldAABB(out, core)
