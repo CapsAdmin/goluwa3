@@ -11,6 +11,7 @@ local character_scale = import("lua/character_scale.lua")
 local impacts = import("lua/impacts.lua")
 local footing_pose = import("lua/footing_pose.lua")
 local turn_pose = import("lua/turn_pose.lua")
+local aim_follow = import("lua/aim_follow.lua")
 -- metres that sliding feet go between two impacts, and how far ahead of the body they brake
 local SKID_SPACING = 0.18
 local SKID_LEAD = 0.35
@@ -118,6 +119,10 @@ local GUARD_MIN_STRENGTH = 0.75
 function META:Initialize()
 	self.pitch = Quat(0, 0, 0, 1)
 	self.aim = Quat(0, 0, 0, 1)
+	-- where the chest and what is in the hands are while they go after those two
+	self.torso_aim = Quat(0, 0, 0, 1)
+	self.hold_aim = Quat(0, 0, 0, 1)
+	self.follow = aim_follow.New()
 	self.head_rotation = Quat(0, 0, 0, 1)
 	self.aim_rotation = Quat(0, 0, 0, 1)
 	self.crouch_alpha = 0
@@ -584,6 +589,7 @@ function META:UpdateTurn(dt)
 			not self:GetActiveAction()
 			and
 			not animations.PosesWeapon(self),
+		aim_follow.IsEnabled(),
 		dt
 	)
 end
@@ -1130,6 +1136,15 @@ function META:OnUpdate(dt)
 	self.crouch_alpha = math.max(self.crouch_base, self.crouch_weight)
 	local _, entity_rotation = transform:GetRenderPositionRotation()
 	entity_rotation = entity_rotation or transform:GetRotation()
+	local body_forward = entity_rotation:GetForward()
+	local body_yaw = math.atan2(-body_forward.x, -body_forward.z)
+
+	-- the legs walk the way they are turned
+	if self.turn.offset ~= 0 then
+		turn_rotation:Identity():RotateYaw(self.turn.offset)
+		entity_rotation = turned_body:SetMul(turn_rotation, entity_rotation)
+	end
+
 	local body = owner.rigid_body
 	local preview_motion = self.preview_motion
 	local velocity = preview_motion and
@@ -1268,6 +1283,29 @@ function META:OnUpdate(dt)
 		head_to_aim:SetMul(head_conjugate, aim)
 		self.aim:SetMul(self.pitch, head_to_aim)
 	end
+
+	if dead then
+		self.torso_aim:CopyFrom(self.pitch)
+		self.hold_aim:CopyFrom(self.aim)
+		return
+	end
+
+	local view_forward, aim_forward = rotation:GetForward(), aim:GetForward()
+	local first_person = self:IsFirstPerson()
+	aim_follow.Update(
+		self.follow,
+		self,
+		body_yaw,
+		math.asin(math.clamp(view_forward.y, -1, 1)),
+		-- the body turns smoothly between ticks, the view of somebody else does not
+			body_yaw + math.atan2(-aim_forward.x, -aim_forward.z) - math.atan2(-view_forward.x, -view_forward.z),
+		math.asin(math.clamp(aim_forward.y, -1, 1)),
+		not seat and not footing.tilted,
+		dt
+	)
+	aim_follow.Apply(self.follow, "torso", self.pitch, self.torso_aim, first_person)
+	aim_follow.Apply(self.follow, "gun", self.aim, self.hold_aim, first_person)
+	aim_follow.Apply(self.follow, "head", self.pitch, self.pitch, first_person)
 end
 
 return META:Register()

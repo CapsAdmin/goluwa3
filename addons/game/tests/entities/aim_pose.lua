@@ -83,6 +83,8 @@ local function pose(pitch, recoil, flinch)
 	return {
 		pitch = pitch,
 		aim = pitch,
+		torso_aim = pitch,
+		hold_aim = pitch,
 		anims = anims,
 		lean_side = 0,
 		lean_forward = 0,

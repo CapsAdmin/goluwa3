@@ -11,6 +11,7 @@ hold_pose.Definitions = {}
 -- LowGrip = the same while the gun is lowered
 -- SupportTurn = how the left hand is turned on the gun, its fingers are those of the stance
 -- Support = where the left hand is on a gun that is not two handed, when it has nothing else to hold
+-- Weight = how it follows the aim: 1 is a pistol, what is heavier is slower and swings further (see aim_follow.lua)
 -- Head = {pitch, yaw, roll} that brings the eyes to the sights, not for whoever looks out of it
 function hold_pose.Register(name, def)
 	def.LowGrip = def.LowGrip or def.Grip
@@ -38,6 +39,7 @@ local UNDER = Quat(-0.372, -0.459, 0.587, 0.553)
 hold_pose.Register(
 	"pistol",
 	{
+		Weight = 1,
 		Grip = Vec3(-0.1, 0.02, -0.45),
 		LowGrip = Vec3(-0.1, 0.02, -0.38),
 		Support = Vec3(-0.012, -0.029, 0.016),
@@ -47,6 +49,7 @@ hold_pose.Register(
 hold_pose.Register(
 	"smg",
 	{
+		Weight = 2.2,
 		Grip = Vec3(-0.04, -0.14, -0.28),
 		SupportTurn = Quat(0.063, -0.398, 0.029, 0.915),
 		Head = {0.14, 0, -0.08},
@@ -55,6 +58,7 @@ hold_pose.Register(
 hold_pose.Register(
 	"rifle",
 	{
+		Weight = 3.2,
 		Grip = Vec3(-0.03, -0.15, -0.275),
 		SupportTurn = UNDER,
 		Head = {0.14, 0, -0.12},
@@ -63,6 +67,7 @@ hold_pose.Register(
 hold_pose.Register(
 	"crossbow",
 	{
+		Weight = 4,
 		Grip = Vec3(-0.03, -0.13, -0.275),
 		SupportTurn = Quat(-0.534, -0.402, 0.472, 0.575),
 		Head = {0.14, 0, -0.1},
@@ -72,6 +77,7 @@ hold_pose.Register(
 hold_pose.Register(
 	"shotgun",
 	{
+		Weight = 3.5,
 		Grip = Vec3(-0.02, -0.16, -0.24),
 		SupportTurn = UNDER,
 		Head = {0.14, 0, -0.06},
@@ -80,6 +86,7 @@ hold_pose.Register(
 hold_pose.Register(
 	"launcher",
 	{
+		Weight = 7,
 		Grip = Vec3(0.02, -0.1, -0.266),
 		SupportTurn = Quat(-0.22, -0.532, 0.514, 0.635),
 	}

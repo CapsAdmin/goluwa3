@@ -12,6 +12,9 @@ local TIME = 0.55
 local TURNED = 0.88
 -- who moves has its legs under it again this fast, per second
 local RELEASE = 12
+-- they go after the body while it turns, slower than that
+local TRAIL = 8
+local TRAIL_MAX = math.rad(35)
 local STILL_SPEED = 0.3
 local LEVEL = 1e-3
 
@@ -24,13 +27,30 @@ local function wrap(angle)
 	return (angle + math.pi) % (math.pi * 2) - math.pi
 end
 
-function turn_pose.Update(state, yaw, speed, allowed, dt)
+-- trails: whether the legs of who moves are behind while it turns, or right under it
+function turn_pose.Update(state, yaw, speed, allowed, trails, dt)
 	local turned = state.seen_yaw and wrap(yaw - state.seen_yaw) or 0
 	state.seen_yaw = yaw
 
 	if not allowed or speed > STILL_SPEED then
 		state.phase, state.side, state.rest = nil, nil, 0
-		state.offset = state.offset * math.exp(-RELEASE * dt)
+
+		if allowed and trails then
+			local offset = state.offset - turned
+
+			-- further than that is from standing and only gets less
+			if math.abs(offset) > TRAIL_MAX then
+				offset = math.clamp(
+					offset,
+					-math.max(math.abs(state.offset), TRAIL_MAX),
+					math.max(math.abs(state.offset), TRAIL_MAX)
+				)
+			end
+
+			state.offset = offset * math.exp(-TRAIL * dt)
+		else
+			state.offset = state.offset * math.exp(-RELEASE * dt)
+		end
 
 		if math.abs(state.offset) < LEVEL then state.offset = 0 end
 

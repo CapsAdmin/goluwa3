@@ -1302,7 +1302,7 @@ do
 		self:ApplyCarry(bones, pose, dt, weapon_r, weapon_l, carry_r, carry_l, carry)
 
 		if layer > 0 and not weapon then
-			aim_pose.AimArms(bones, aim_pose.GetAim(pose, pose.aim), layer)
+			aim_pose.AimArms(bones, aim_pose.GetAim(pose, pose.hold_aim), layer)
 		end
 
 		-- an arm solved onto a weapon has lost what the outfit does to it. It is put back, so the weapon, which
@@ -1332,7 +1332,7 @@ do
 			aim_pose.Apply(idle, pose, nil, nil)
 
 			if layer > 0 then
-				aim_pose.AimArms(idle, aim_pose.GetAim(pose, pose.aim), layer)
+				aim_pose.AimArms(idle, aim_pose.GetAim(pose, pose.hold_aim), layer)
 			end
 
 			for _, name in ipairs(ARM_BONES) do
@@ -1431,7 +1431,7 @@ do
 						matrix,
 						aim_pose.GetGripAim(
 							pose,
-							aim_pose.GetHoldAim(pose, aim_pose.GetAim(pose, pose.aim)),
+							aim_pose.GetHoldAim(pose, aim_pose.GetAim(pose, pose.hold_aim)),
 							is_right and 1 or -1
 						)
 					)

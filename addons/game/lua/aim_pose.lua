@@ -547,7 +547,16 @@ function aim_pose.GetHoldAim(pose, aim)
 
 	if ready >= 0.999 then return aim end
 
-	lowered:Identity():RotatePitch(aim_pose.LoweredPitch)
+	lowered:Identity()
+	local follow = pose.follow
+
+	-- it is lowered in front of the chest, not of the legs, which can be turned another way
+	if follow and follow.amount > 0.001 then
+		local forward = aim:GetForward()
+		lowered:RotateYaw(math.atan2(-forward.x, -forward.z) * follow.amount)
+	end
+
+	lowered:RotatePitch(aim_pose.LoweredPitch)
 	return lowered:GetLerped(ready, aim):Normalize()
 end
 
@@ -917,6 +926,9 @@ function aim_pose.Apply(bones, pose, right, left, free_left)
 
 	local armed = right or left
 	local pitch = aim_pose.GetAim(pose, pose.pitch)
+	local torso = aim_pose.GetAim(pose, pose.torso_aim)
+	local shares = aim_pose.Shares
+	local torso_share = shares.waist + shares.spine + shares.chest + shares.back
 	local flinch = 0
 
 	for i = 1, #pose.anims do
@@ -947,22 +959,38 @@ function aim_pose.Apply(bones, pose, right, left, free_left)
 	for _, joint in ipairs(JOINTS) do
 		local name = joint[1]
 		local share = aim_pose.Shares[name]
-		local angle_pitch = pitch
+		local angle_pitch = torso
 
 		if flinch ~= 0 and (name == "spine" or name == "chest") then
-			angle_pitch = pitch:Copy():RotatePitch(flinch / share)
+			angle_pitch = torso:Copy():RotatePitch(flinch / share)
 		end
 
-		if not (stabilize and (name == "neck" or name == "head")) then
+		if name ~= "neck" and name ~= "head" then
 			rotation:SetRotation(identity:GetLerped(share, angle_pitch):Normalize())
+			rotate_chain(bones, joint[2], #joint[2], bones[name], rotation)
+		elseif not stabilize then
+			-- what is left to where it looks, wherever the chest is
+			head_error:SetMul(pitch, identity:GetLerped(torso_share, torso):Normalize():Conjugate())
+			rotation:SetRotation(
+				scale_rotation(
+					neck_target,
+					head_error,
+					name == "neck" and
+						share / (
+							1 - torso_share
+						)
+						or
+						1 - shares.neck / (
+							1 - torso_share
+						)
+				)
+			)
 			rotate_chain(bones, joint[2], #joint[2], bones[name], rotation)
 		end
 	end
 
 	if not armed then
-		local shares = aim_pose.Shares
-		local torso_share = shares.waist + shares.spine + shares.chest + shares.back
-		rotation:SetRotation(identity:GetLerped(torso_share, pitch):Normalize():Conjugate())
+		rotation:SetRotation(identity:GetLerped(torso_share, torso):Normalize():Conjugate())
 		rotate_chain(bones, RIGHT.shoulder_chain, 4, bones.clavicle_r, rotation)
 		rotate_chain(bones, LEFT.shoulder_chain, 4, bones.clavicle_l, rotation)
 	end
@@ -985,7 +1013,9 @@ function aim_pose.Apply(bones, pose, right, left, free_left)
 		rotate_chain(bones, HEAD_ONLY, 1, bones.head, rotation)
 	end
 
-	local hold_aim = armed and aim_pose.GetHoldAim(pose, aim_pose.GetAim(pose, pose.aim)) or pitch
+	local hold_aim = armed and
+		aim_pose.GetHoldAim(pose, aim_pose.GetAim(pose, pose.hold_aim)) or
+		pitch
 	aim_pose.GetHand(pose, apply_hand)
 	shift_aim:Set(apply_hand[1], apply_hand[2], apply_hand[3])
 	Quat.SetVecMul(shift_right, hold_aim, shift_aim)
