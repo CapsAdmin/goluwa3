@@ -1,4 +1,5 @@
 local pvars = import("goluwa/cli/pvars.lua")
+local event = import("goluwa/event.lua")
 local tasks = import("goluwa/tasks.lua")
 local Texture = import("goluwa/render/texture.lua")
 local codec = import("goluwa/codec.lua")
@@ -557,6 +558,43 @@ function Material:Copy()
 	local copy = Material.New()
 	copy:CopyFrom(self)
 	return copy
+end
+
+do
+	local changed_copies = table.weak("k")
+
+	local function update(copy)
+		local source = copy.changed_from
+		copy.changed_version = source.property_version
+		copy:CopyFrom(source)
+		copy.baked = source.baked
+		copy:apply_changes()
+		copy:UpdateTinted()
+	end
+
+	-- a copy with something changed by apply(copy), which stays what this material is apart from that. This one
+	-- may still be loading, and is given other textures when it is baked, whose own are then never loaded
+	function Material:CopyChanged(apply)
+		local copy = Material.New()
+		copy.changed_from = self
+		copy.apply_changes = apply
+		update(copy)
+		changed_copies[copy] = true
+		return copy
+	end
+
+	-- for a copy that is no longer used, which is otherwise kept up to date until it is collected
+	function Material:StopFollowing()
+		changed_copies[self] = nil
+	end
+
+	event.AddListener("Update", "material_changed_copies", function()
+		for copy in pairs(changed_copies) do
+			if copy.changed_version ~= copy.changed_from.property_version then
+				update(copy)
+			end
+		end
+	end)
 end
 
 do

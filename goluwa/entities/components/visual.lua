@@ -1170,6 +1170,8 @@ function Visual:LoadMaterialOverride()
 
 	local config = self.MaterialConfig
 
+	if self.changed_material then self.changed_material:StopFollowing() end
+
 	if self.MaterialOverridePath == "" then
 		self:SetMaterialSlotOverrides(nil)
 
@@ -1191,14 +1193,12 @@ function Visual:LoadMaterialOverride()
 		self:SetMaterialSlotOverrides(slots)
 	elseif config or self.lens_light then
 		-- the material is shared with whatever else names it, so the changes are made to a copy
-		self.changed_material = material:Copy()
+		local light = self.lens_light
+		self.changed_material = material:CopyChanged(function(copy)
+			if config then copy:ApplyConfig(config) end
 
-		if config then self.changed_material:ApplyConfig(config) end
-
-		if self.lens_light then
-			self.changed_material:SetEmissiveLight(self.lens_light)
-		end
-
+			if light then copy:SetEmissiveLight(light) end
+		end)
 		self:SetMaterialOverride(self.changed_material)
 	else
 		self.changed_material = nil
