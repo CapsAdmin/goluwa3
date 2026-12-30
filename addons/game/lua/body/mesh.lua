@@ -244,8 +244,8 @@ local function merge(entries)
 
 		local first = found.mesh:Append(entry.mesh)
 		table.insert(found.skins, {first, entry.mesh:GetVertexCount(), entry.skin})
-		-- from which vertex on it is of which layer
-		table.insert(found.layers, {first, entry.layer})
+		-- from which vertex on it is of which layer, and of which piece of that
+		table.insert(found.layers, {first, entry.layer, entry.piece})
 	end
 
 	for _, found in ipairs(out) do
@@ -296,7 +296,7 @@ function body_mesh.Finish(get_pieces, get_material, name, body, extra, is_rough)
 						mesh = mesh:Build{static = true, name = name, lod_keep = true, tangents_by_area = true},
 						material = get_material(entry.material),
 						cloth = entry.cloth,
-						layers = {{0, entry.layer}},
+						layers = {{0, entry.layer, entry.piece}},
 					}
 				end
 			elseif not entry.mesh:IsEmpty() then

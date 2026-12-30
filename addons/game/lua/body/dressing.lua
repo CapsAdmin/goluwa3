@@ -230,7 +230,7 @@ local function get_skin(body, layers, head, margin)
 	return layout, sunk, joint
 end
 
--- for the clothes editor: a build (GetBuild), that wears what was made on a body. is_still is without the flexes of its face
+-- for the construction of clothes in the character editor: a build (GetBuild), that wears what was made on a body. is_still is without the flexes of its face
 function dressing.GetWearer(build, body, is_still)
 	return setmetatable(
 		{

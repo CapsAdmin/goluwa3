@@ -154,7 +154,8 @@ function garment_controls.Get(garment)
 	for _, info in ipairs(garment_controls.List) do
 		local first = places[info.key](base)[1]
 
-		if first then
+		-- it can have been taken away from this one (garment_construction.lua)
+		if first and places[info.key](files.GetGarment(garment))[1] then
 			local range = info.slots and info.slots[base.slot] or {info.low, info.high}
 			local low, high = range[1], range[2]
 			-- how far it can go until it is at its lowest
@@ -183,8 +184,9 @@ function garment_controls.GetValue(garment, key)
 	return (own[1][1][own[1][2]] - base[1][1][base[1][2]]) / own[1][3] * 100
 end
 
-local function finish(changed)
-	local name = changed.base
+-- a garment that was made out of one of that name, which is only the name if nothing is different
+function garment_controls.Make(name, data)
+	local changed = {base = name, data = data}
 
 	if
 		table.serialize_sorted(changed.data) == table.serialize_sorted(files.Garments:Read(name))
@@ -193,6 +195,10 @@ local function finish(changed)
 	end
 
 	return changed
+end
+
+local function finish(changed)
+	return garment_controls.Make(changed.base, changed.data)
 end
 
 -- the garment with another one of its shape's widths: get(limb, at) says how much wider it is than it was made, in centimeters, where limb is nil and
@@ -236,6 +242,63 @@ function garment_controls.GetStations(data)
 	end)
 
 	return out
+end
+
+local function get_hem(piece)
+	for _, step in ipairs(piece.steps or {}) do
+		if step.kind == "halves" and step.bottom then return step.bottom end
+	end
+
+	for _, step in ipairs(piece.steps or {}) do
+		if step.kind == "hem" and step.y then return step.y end
+	end
+end
+
+-- the hull around the trunk ends a bit below the hem, and has to go down with it
+local function lower_trunk(data, base)
+	for i, piece in ipairs(data.pieces) do
+		local plain = base.pieces[i]
+		local hem, plain_hem = get_hem(piece), plain and get_hem(plain)
+
+		for k, step in ipairs(hem and plain_hem and piece.trunk or {}) do
+			local plain_step = plain.trunk and plain.trunk[k]
+
+			if
+				step.kind == "profile" and
+				step.stations and
+				plain_step and
+				plain_step.kind == "profile"
+			then
+				local y = plain_step.stations[1][1]
+
+				if y <= plain_hem then
+					step.stations[1][1] = math.min(y, y + hem - plain_hem)
+				end
+			end
+		end
+	end
+end
+
+-- the garment with what a control moves as it was made
+function garment_controls.Reset(garment, key)
+	local changed = {
+		base = files.GetGarmentName(garment),
+		data = table.copy(files.GetGarment(garment)),
+	}
+	local own, base = get_places(changed, key)
+
+	-- with others in it there is nothing to go back to but the length that it was moved by
+	if #own ~= #base then return garment_controls.Change(garment, key, 0) end
+
+	for i, place in ipairs(own) do
+		place[1][place[2]] = base[i][1][base[i][2]]
+	end
+
+	if key == "length" then
+		lower_trunk(changed.data, files.Garments:Read(changed.base))
+	end
+
+	return finish(changed)
 end
 
 function garment_controls.HasControl(garment, key)
@@ -294,47 +357,30 @@ function garment_controls.GetWidth(garment, limb, at)
 	return width
 end
 
-local function get_hem(piece)
-	for _, step in ipairs(piece.steps or {}) do
-		if step.kind == "halves" and step.bottom then return step.bottom end
-	end
-
-	for _, step in ipairs(piece.steps or {}) do
-		if step.kind == "hem" and step.y then return step.y end
-	end
-end
-
--- the hull around the trunk ends a bit below the hem, and has to go down with it
-local function lower_trunk(data, base)
-	for i, piece in ipairs(data.pieces) do
-		local plain = base.pieces[i]
-		local hem, plain_hem = get_hem(piece), get_hem(plain)
-
-		for k, step in ipairs(hem and plain_hem and piece.trunk or {}) do
-			if step.kind == "profile" and step.stations then
-				local y = plain.trunk[k].stations[1][1]
-
-				if y <= plain_hem then
-					step.stations[1][1] = math.min(y, y + hem - plain_hem)
-				end
-			end
-		end
-	end
-end
-
 -- a garment (garment_files.GetGarment) that is like another one but for a control
 function garment_controls.Change(garment, key, value)
 	local name = files.GetGarmentName(garment)
 	local changed = {base = name, data = table.copy(files.GetGarment(garment))}
 	local own, base = get_places(changed, key)
+	local before = garment_controls.GetValue(garment, key)
+
+	-- where a number is that was only moved by this control
+	local function get_moved(place, plain, by)
+		-- one that starts lower than that stays there
+		return by == 0 and
+			plain or
+			math.max(plain + by * 0.01 * place[3], math.min(plain, place[4]))
+	end
 
 	for i, place in ipairs(own) do
-		if base[i] then
-			local plain = base[i][1][base[i][2]]
-			-- one that starts lower than that stays there
-			place[1][place[2]] = value == 0 and
-				plain or
-				math.max(plain + value * 0.01 * place[3], math.min(plain, place[4]))
+		local number = place[1][place[2]]
+		local plain = base[i] and base[i][1][base[i][2]]
+
+		if plain and math.abs(number - get_moved(place, plain, before)) < 1e-6 then
+			place[1][place[2]] = get_moved(place, plain, value)
+		else
+			-- it was changed by itself as well, which stays
+			place[1][place[2]] = get_moved(place, number, value - before)
 		end
 	end
 

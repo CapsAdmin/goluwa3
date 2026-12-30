@@ -42,6 +42,8 @@ local SPAN = 0.2
 local COLLAR, NAPE = -0.105, 0.035
 -- stiff is for what keeps its shape on any body, as a shoe does, see fitting.lua
 local GARMENT = {
+	-- the body that one of nobody's outfit was cut on, see wardrobe.GetChoices
+	body = {},
 	-- what it is worn as, see wardrobe.lua
 	slot = {},
 	material = false,
@@ -1753,9 +1755,8 @@ local function get_active(list)
 	return active
 end
 
--- outfit = {body, skin, layers, hidden}, where body is the name of one (bodies.lua), the layers are the tables of garments and
--- hidden has true for each table of a garment, a piece or the skin that is not worn, which leaves the ids of the others as they
--- are. Returns the pieces it is made of from the inside out, the bones it needs on top of those of the body, and the body itself.
+-- outfit = {body, skin, layers}, where body is the name of one (bodies.lua) and the layers are the tables of garments. Returns the
+-- pieces it is made of from the inside out, the bones it needs on top of those of the body, and the body itself.
 -- A piece has
 -- id: which one it is, the same when its numbers change
 -- own: its own numbers and those of the shell it is on, as a string
@@ -1768,7 +1769,6 @@ function garments.Plan(outfit)
 	local body = bodies.Get(outfit.body)
 	local worn = {trunk = body.Trunk, neck = body.Neck, arm = body.Arm, leg = body.Leg}
 	local layers, below, extra = {}, {}
-	local hidden = outfit.hidden or {}
 	local particles, simulated = 0, {}
 
 	for i, data in ipairs(outfit.layers) do
@@ -1776,8 +1776,6 @@ function garments.Plan(outfit)
 		local layer = {garment = garment, pieces = {}, shells = {}}
 		local shell
 		layers[i] = layer
-
-		if hidden[data] then goto continue end
 
 		if garment.follow.hang == true then extra = body_skeleton.SkirtBones end
 
@@ -1815,13 +1813,6 @@ function garments.Plan(outfit)
 			end
 
 			if piece.kind == "shell" then
-				-- what is on it goes with it
-				if hidden[piece] then
-					shell = false
-
-					goto continue
-				end
-
 				for _, name in ipairs(LISTS) do
 					resolved[name] = get_active(resolved[name])
 				end
@@ -1836,7 +1827,7 @@ function garments.Plan(outfit)
 
 			if on == nil then error("a garment starts with a shell", 0) end
 
-			if on and not hidden[piece] then
+			if on then
 				layer.pieces[#layer.pieces + 1] = {index = n, kind = piece.kind, data = resolved, shell = on}
 
 				if COUNTS[piece.kind] then
@@ -1853,16 +1844,12 @@ function garments.Plan(outfit)
 					}
 				end
 			end
-
-			::continue::
 		end
 
 		for _, made in ipairs(layer.shells) do
 			made.Cover()
 			below[#below + 1] = made
 		end
-
-		::continue::
 	end
 
 	-- coarser if it is too many together
@@ -1872,7 +1859,7 @@ function garments.Plan(outfit)
 
 	local pieces = {}
 
-	if outfit.skin and not hidden[outfit.skin] then
+	if outfit.skin then
 		local resolved = steps.Resolve("skin", outfit.skin, SKIN)
 		-- an error for one that there is not
 		heads.Get(resolved.head)
@@ -1915,6 +1902,8 @@ function garments.Plan(outfit)
 			pieces[#pieces + 1] = {
 				id = i .. "/" .. piece.index,
 				layer = i,
+				-- which one of the garment it is, or is sewn on with
+				piece = tonumber(tostring(piece.index):match("^%d+")),
 				own = table.concat({own, shell.own, lies}, "\n"),
 				key = table.concat({own, lies, shell.key, tostring(extra ~= nil), keys, body.Name}, "\n"),
 				material = material,
@@ -2012,7 +2001,7 @@ function garments.Build(outfit, name, wait, options)
 
 			if not made then
 				made = piece.build(detail)
-				made.stiff, made.layer = piece.stiff, piece.layer
+				made.stiff, made.layer, made.piece = piece.stiff, piece.layer, piece.piece
 
 				-- what hangs is changed when it is put together
 				if options.IsDraft and not made.cloth then remember(key, made) end

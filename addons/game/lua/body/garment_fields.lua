@@ -82,59 +82,8 @@ end
 fields.Note = field("note", "Note", "for whoever edits this, it does nothing", {unit = "text"})
 fields.Name = field("name", "Name", "what it is called in the list", {unit = "text"})
 -- by what is selected: name, icon, help and fields
--- who wears an outfit
-fields.Outfit = {
-	field(
-		"body",
-		"Made for",
-		"the body that the clothes are cut on. They are moved along with whoever wears them",
-		{unit = "body"}
-	),
-}
-fields.Build = {
-	{
-		key = "build",
-		name = "Worn by",
-		open = true,
-		fields = {
-			field(
-				"body",
-				"Body",
-				"the one that the clothes are made for, or the other one",
-				{unit = "wearer"}
-			),
-			field(
-				"muscle",
-				"Muscle",
-				"",
-				{unit = "plain", min = 0, max = 1, default = 0.65}
-			),
-			field("weight", "Weight", "", {unit = "plain", min = 0, max = 1, default = 0.5}),
-		},
-	},
-}
-fields.Skin = {
-	name = "Skin",
-	icon = "user",
-	help = "The body under the clothes. What is covered is left out.",
-	fields = {
-		field("material", "Material", "", {unit = "material"}),
-		field(
-			"head",
-			"Head",
-			"whose head the neck is made to fit. One of a character is not shown here",
-			{unit = "head"}
-		),
-	},
-}
 fields.Garment = {
 	fields = {
-		field(
-			"slot",
-			"Worn as",
-			"one of each can be worn at a time, from under to neck",
-			{unit = "slot", default = "top"}
-		),
 		field("material", "Material", "", {unit = "material"}),
 		field(
 			"tile",

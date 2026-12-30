@@ -196,7 +196,7 @@ end
 local function find_step(data, list, kind)
 	for _, piece in ipairs(data.pieces) do
 		for _, step in ipairs(piece.kind == "shell" and piece[list] or {}) do
-			if step.kind == kind then return step end
+			if step.kind == kind and not step.off then return step end
 		end
 	end
 end
@@ -220,8 +220,11 @@ local function get_widths(old, new)
 	local before, after = garment_controls.GetStations(old), garment_controls.GetStations(new)
 	local lists, any = {}, false
 
+	-- others were added or taken away, so there is nothing to tell which is which
+	if #before ~= #after then return end
+
 	for i, station in ipairs(after) do
-		if before[i] then
+		if before[i].limb == station.limb then
 			local sum = 0
 
 			for k = station.from, 5 do
@@ -562,7 +565,7 @@ function META:IsSeen(hit)
 end
 
 -- the slot of the garment that a hit of raycast.lua is on, where it is in the model as that was made and has been moved since, how it is skinned
--- there as the 12 numbers of a matrix, and the part of the body it goes along with. Nil if it is no garment
+-- there as the 12 numbers of a matrix, the part of the body it goes along with, and which piece of the garment it is. Nil if it is no garment
 function META:FindHit(hit)
 	local poly = hit.poly
 
@@ -570,10 +573,12 @@ function META:FindHit(hit)
 
 	for _, entry in ipairs(self.entries) do
 		if entry.skin == poly.Skin then
-			local slot
+			local slot, piece
 
 			for _, layer in ipairs(entry.layers) do
-				if hit.corners[1] >= layer[1] then slot = self.slots[layer[2]] end
+				if hit.corners[1] >= layer[1] then
+					slot, piece = self.slots[layer[2]], layer[3]
+				end
 			end
 
 			local posed, x, y, z, total = poly.raycast_posed.positions, 0, 0, 0, 0
@@ -609,7 +614,8 @@ function META:FindHit(hit)
 			y / total,
 			z / total,
 			matrix,
-			self:GetPart(entry.skin, nearest_corner)
+			self:GetPart(entry.skin, nearest_corner),
+			piece
 		end
 	end
 end

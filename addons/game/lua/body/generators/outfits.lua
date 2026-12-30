@@ -4,7 +4,6 @@ local files = import("lua/body/garment_files.lua")
 local dressing = import("lua/body/dressing.lua")
 local bodies = import("lua/body/bodies.lua")
 local head_skin = import("lua/body/head_skin.lua")
-local heads = import("lua/body/heads.lua")
 local makehuman = import("lua/body/makehuman.lua")
 local eyes = import("lua/body/eyes.lua")
 local face = import("lua/body/face.lua")
@@ -65,16 +64,6 @@ local function add_dressed()
 				defaults = {outfit = "tweed_suit", head = "", garments = {}, build = {}},
 				-- one for each change of a slider, and those of people.Crowd
 				keep = 28,
-				choices = {
-					outfit = function()
-						return files.GetNames(files.Outfits)
-					end,
-					head = function()
-						local names = heads.GetNames()
-						table.insert(names, 1, "")
-						return names
-					end,
-				},
 				data = data,
 				assets = get_assets("male", "female"),
 				fallback = "placeholder",
@@ -119,25 +108,26 @@ local function add(name)
 			build = function()
 				return build(files.Outfits:Read(name))
 			end,
-			preview = function()
-				return import("lua/body/garment_editor.lua")(name, function(names, written)
-					for _, changed in ipairs(names) do
-						add(changed)
-						body.RegisterModel(body.GetGeneratorPath(changed), changed, {})
-						body.RegisterModel(body.GetModelPath("clothes", changed), changed, {})
-						body.Refresh(changed)
-					end
-
-					add_dressed()
-					body.Refresh("makehuman")
-					body.Refresh("dressed")
-					body.Refresh("dressed_rough")
-					event.Call("GarmentsSaved", written)
-				end)
-			end,
 		}
 	)
 	body.AddPreset("clothes", name, name, {})
+end
+
+-- files of clothes were written while the game runs, {{files, name}, ...}: what is made with them from now on is as they are. names are the
+-- outfits that look different now
+function body.OnClothesWritten(names, written)
+	for _, changed in ipairs(names) do
+		add(changed)
+		body.RegisterModel(body.GetGeneratorPath(changed), changed, {})
+		body.RegisterModel(body.GetModelPath("clothes", changed), changed, {})
+		body.Refresh(changed)
+	end
+
+	add_dressed()
+	body.Refresh("makehuman")
+	body.Refresh("dressed")
+	body.Refresh("dressed_rough")
+	event.Call("GarmentsSaved", written)
 end
 
 for _, name in ipairs(files.GetNames(files.Outfits)) do

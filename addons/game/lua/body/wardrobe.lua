@@ -111,31 +111,6 @@ function wardrobe.GetOutfits()
 	return names
 end
 
--- an outfit that has a garment and is cut on a body, or on any if that does not matter for the garment, first if it does
-function wardrobe.FindWearer(garment, body, default_body, first)
-	local names = wardrobe.GetOutfits()
-	local any = fits_all(wardrobe.GetSlot(garment))
-	table.insert(names, 1, first)
-
-	for _, name in ipairs(names) do
-		local data = files.Outfits:Read(name)
-
-		if
-			(
-				any or
-				(
-					data.body or
-					default_body
-				) == body
-			)
-			and
-			table.has_value(data.layers, garment)
-		then
-			return name
-		end
-	end
-end
-
 -- what a slot can have for clothes that are cut on a body: the garments of all outfits that are. worn is what the others have,
 -- since something has to be worn around the chest, on the legs and the feet
 function wardrobe.GetChoices(slot, body, default_body, worn)
@@ -151,6 +126,27 @@ function wardrobe.GetChoices(slot, body, default_body, worn)
 					names[#names + 1] = garment
 				end
 			end
+		end
+	end
+
+	-- one that was saved in the character editor is of no outfit, and says what it was cut on
+	for _, name in ipairs(files.GetNames(files.Garments)) do
+		local data = not seen[name] and files.Garments:Read(name)
+
+		if
+			data and
+			data.body and
+			(
+				fits_all(slot) or
+				data.body == body
+			)
+			and
+			(
+				data.slot or
+				"top"
+			) == slot
+		then
+			names[#names + 1] = name
 		end
 	end
 

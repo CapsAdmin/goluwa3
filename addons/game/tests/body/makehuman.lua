@@ -153,17 +153,19 @@ end)
 
 T.Test("every outfit is made of what exists", function()
 	local body = import("lua/body/body.lua")
+	local dressing = import("lua/body/dressing.lua")
+	local garments = import("lua/body/garments.lua")
 	local files = import("lua/body/garment_files.lua")
 
 	for _, name in ipairs(files.GetNames(files.Outfits)) do
-		local preview = body.generators[name].preview()
-		preview:Update()
+		local outfit = dressing.Resolve(files.Outfits:Read(name))
+		garments.Plan(outfit)
 
-		for _, garment in ipairs(preview.Config.layers) do
+		for _, garment in ipairs(outfit.layers) do
 			T(body.GetMaterial(garment.material) ~= nil)["=="](true)
 		end
 
-		T(body.GetMaterial(preview.Config.skin.material) ~= nil)["=="](true)
+		T(body.GetMaterial(outfit.skin.material) ~= nil)["=="](true)
 	end
 end)
 

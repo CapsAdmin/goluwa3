@@ -3,10 +3,11 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local render2d = import("goluwa/render2d/render2d.lua")
 local theme = import("goluwa/render2d/ui/theme.lua")
 local MouseInput = import("goluwa/render2d/ui/components/mouse_input.lua")
--- draws where the numbers of what is selected in an outline are on the model. A number that the mouse is on is pointed
--- out on the model, and the other way around, and it can be dragged there.
--- outline:GetGuides(node, side) gives {lines = {{points, group, closed}}, handles = {{key, at, axis, group, rate}}} in
--- the space of the model. outline:GetNumber(key) gives {Text, Value, Unit} and outline:SetNumber(key, value) what the
+-- draws where the numbers of what is selected in the construction window are on the character. A number that the mouse is on is
+-- pointed out in the window, and the other way around, and it can be dragged on the character. state is that of
+-- construction_target.lua: view with GetCamera(), outline, node, settings_editor and IsOver(), whether the mouse is on the view.
+-- outline:GetGuides(node) gives {lines = {{points, group, closed}}, handles = {{key, at, axis, group, rate}}} in the world.
+-- outline:GetNumber(key) gives {Text, Value, Unit} and outline:SetNumber(key, value) what the
 -- number is after that
 local guides = {}
 local META = {}
@@ -15,9 +16,6 @@ META.__index = META
 local ARROW, HANDLE_REACH, LINE_REACH = 30, 9, 8
 local LABEL_WIDTH, LABEL_HEIGHT = 90, 15
 local AXES = {{0.95, 0.35, 0.3}, {0.45, 0.85, 0.35}, {0.35, 0.6, 1}}
-local BONE, JOINT_REACH = {1, 0.55, 0.85}, 10
--- for a step of the wheel
-local ROLL = math.rad(5)
 local LINE, ACTIVE_LINE = {0.35, 0.85, 0.95}, {1, 0.85, 0.35}
 
 function guides.New(state)
@@ -97,7 +95,7 @@ function META:highlight(slot, key)
 	self.highlighted[slot] = control
 end
 
--- gives where a place on the model is in a panel of that size
+-- gives where a place is in a panel of that size
 local function get_projection(camera, size)
 	local viewport = camera:GetViewport()
 	local scale_x, scale_y = size.x / viewport.w, size.y / viewport.h
@@ -114,7 +112,7 @@ function META:project(size)
 	local camera = state.view:GetCamera()
 	local eye = camera:GetPosition()
 	local to_screen = get_projection(camera, size)
-	local found = state.outline:GetGuides(state.node, eye.z >= 0 and 1 or -1)
+	local found = state.outline:GetGuides(state.node)
 	local lines, handles = {}, {}
 
 	for i, line in ipairs(found.lines) do
@@ -204,7 +202,7 @@ function META:update_hover(panel, lines, handles)
 		return
 	end
 
-	if hovered == panel then
+	if self.state.IsOver() then
 		local mouse = panel.transform:GlobalToLocal(panel:GetPointer():GetPosition())
 		local best = HANDLE_REACH
 		self.key = nil
@@ -293,111 +291,8 @@ local function draw_label(text, x, y, bright)
 	font:DrawText(text, x, y)
 end
 
--- a place on the screen as a ray into the scene
-local function get_ray(camera, panel, position)
-	local size, viewport = panel.transform:GetSize(), camera:GetViewport()
-	local spot = panel.transform:GlobalToLocal(position)
-	return camera:GetPosition(),
-	camera:ScreenToWorldDirection(
-		Vec2(spot.x / size.x * viewport.w, spot.y / size.y * viewport.h),
-		viewport.w,
-		viewport.h
-	)
-end
-
--- the bones of the Pose of a preview, seen through the model. The joint that the mouse is on says its name and can be
--- dragged
-function META:DrawBones(panel, pose)
-	self.panel = panel
-	local bones = pose:GetBones()
-	local to_screen = get_projection(self.state.view:GetCamera(), panel.transform:GetSize())
-	local spots = {}
-
-	for i, bone in ipairs(bones) do
-		spots[i] = to_screen(bone[3], bone[4], bone[5])
-	end
-
-	for i, bone in ipairs(bones) do
-		local parent = spots[bone[2] + 1]
-
-		if parent then draw_line(parent, spots[i], 2, BONE, 0.9) end
-	end
-
-	self.joint = self.joint_drag and self.joint_drag.index
-
-	if not self.drag and not self.joint and MouseInput.GetHoveredObject() == panel then
-		local mouse = panel.transform:GlobalToLocal(panel:GetPointer():GetPosition())
-		local best = JOINT_REACH
-
-		for i, spot in ipairs(spots) do
-			local distance = (spot - mouse):GetLength()
-
-			if distance < best then best, self.joint = distance, i end
-		end
-	end
-
-	render2d.SetTexture(nil)
-
-	for i, spot in ipairs(spots) do
-		local size = i == self.joint and 8 or 5
-		render2d.SetColor(0, 0, 0, 0.7)
-		render2d.DrawRect(spot.x - size / 2 - 1, spot.y - size / 2 - 1, size + 2, size + 2)
-		render2d.SetColor(1, 1, 1, 1)
-		render2d.DrawRect(spot.x - size / 2, spot.y - size / 2, size, size)
-	end
-
-	if self.joint then
-		local spot = spots[self.joint]
-		draw_label(bones[self.joint][1], spot.x + 10, spot.y + 6, true)
-	end
-end
-
-function META:HideBones()
-	self.joint = nil
-end
-
--- the joint goes along a plane that faces the eye
-function META:press_joint(position)
-	local pose, camera = self.state.preview.Pose, self.state.view:GetCamera()
-	local size = self.panel.transform:GetSize()
-	local eye, ray = get_ray(camera, self.panel, position)
-	local _, normal = get_ray(camera, self.panel, self.panel.transform:LocalToGlobal(size * 0.5))
-	local at = Vec3(pose:Grab(self.joint))
-	local depth = (at - eye):GetDot(normal)
-	self.joint_drag = {
-		index = self.joint,
-		normal = normal:Copy(),
-		depth = depth,
-		-- from where it was pressed to the joint
-		off = at - (eye + ray * (depth / ray:GetDot(normal))),
-	}
-	return true
-end
-
-function META:move_joint(position)
-	local drag = self.joint_drag
-	local eye, ray = get_ray(self.state.view:GetCamera(), self.panel, position)
-	local at = eye + ray * (drag.depth / ray:GetDot(drag.normal)) + drag.off
-	self.state.preview.Pose:Move(at.x, at.y, at.z)
-	self.state.pose_changed = true
-	return true
-end
-
--- turns the joint that is held, returns whether there is one
-function META:Roll(steps)
-	if not self.joint_drag then return false end
-
-	self.state.preview.Pose:Roll(steps * ROLL)
-	self.state.pose_changed = true
-	return true
-end
-
 function META:Draw(panel)
 	local state = self.state
-
-	if not (state.outline and state.outline.GetGuides and state.node and state.fitted) then
-		return
-	end
 
 	if self.node_key ~= state.node.Key then
 		self.node_key, self.group, self.key, self.drag, self.used = state.node.Key, nil, nil, nil, nil
@@ -491,7 +386,7 @@ end
 function META:Press(position)
 	local handle = self.hovered
 
-	if not handle then return self.joint ~= nil and self:press_joint(position) end
+	if not handle then return false end
 
 	local number = self.state.outline:GetNumber(handle.key)
 
@@ -510,8 +405,6 @@ function META:Press(position)
 end
 
 function META:Move(position)
-	if self.joint_drag then return self:move_joint(position) end
-
 	local drag = self.drag
 
 	if not drag then return false end
@@ -526,12 +419,7 @@ function META:Move(position)
 end
 
 function META:Release()
-	local dragging = self.drag ~= nil or self.joint_drag ~= nil
-
-	if self.joint_drag then self.state.preview.Pose:Release() end
-
-	self.drag, self.joint_drag = nil, nil
-	return dragging
+	self.drag = nil
 end
 
 return guides

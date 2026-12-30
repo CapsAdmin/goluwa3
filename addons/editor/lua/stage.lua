@@ -892,6 +892,11 @@ function stage.Begin(with_window)
 	if with_window then stage.Open() end
 end
 
+-- whether an editor is open
+function stage.IsEditing()
+	return is_open
+end
+
 -- the editor is closed
 function stage.Close()
 	if stage.IsOpen() then window:Remove() end

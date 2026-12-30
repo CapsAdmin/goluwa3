@@ -23,6 +23,7 @@ local START = 0.6
 local CENTIMETERS = 100 / shape.Scale
 local Target, Grab = {Name = "clothes", Property = "Garments", Radius = 0.8}, {}
 Target.__index, Grab.__index = Target, Grab
+garment_target.Target = Target
 
 function garment_target.New(dressed)
 	return setmetatable({component = dressed}, Target)
@@ -337,16 +338,8 @@ function Target:ResetAt(ray, options, done)
 	if not handle then return end
 
 	local garment = get_garment(self, handle.slot)
-
-	if handle.control == "width" or handle.control == "fit" then
-		garment = garment_controls.ChangeWidths(garment, function()
-			return 0
-		end)
-		garment = garment_controls.Change(garment, "fit", 0)
-	else
-		garment = garment_controls.Change(garment, handle.control, 0)
-	end
-
+	-- how wide it is around a place is what the fit moves as well
+	garment = garment_controls.Reset(garment, handle.control == "width" and "fit" or handle.control)
 	self.component:WearGarment(handle.slot, garment)
 	done(get_label(handle))
 end

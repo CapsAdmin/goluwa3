@@ -1,12 +1,10 @@
 local fields = import("lua/body/garment_fields.lua")
-local wardrobe = import("lua/body/wardrobe.lua")
 local garments = import("lua/body/garments.lua")
 local steps = import("lua/body/garment_steps.lua")
 local guides = import("lua/body/garment_guides.lua")
 local shape = import("lua/body/shape.lua")
 local bodies = import("lua/body/bodies.lua")
-local heads = import("lua/body/heads.lua")
--- what an outfit is made of as a tree, with the settings of whatever is selected in it, for the editor. It changes the
+-- what the clothes of a character are made of as a tree, with the settings of whatever is selected in it. It changes the
 -- tables of the garments in place. A row of the tree is known by its table, so it stays the same one when it is moved
 local outline = {}
 local META = {}
@@ -15,13 +13,11 @@ META.__index = META
 local TABLE_WIDTH = 310
 local GARMENT_ICON = "layers"
 
--- options: config = {detail, body, skin, layers}, names (of the garments by their tables), origin (what a table is in its
--- file), materials (names), get_available(), which gives names of garments, and document, see garment_document.lua
+-- options: config = {body, layers}, names (of the garments by their tables), origin (what a table is in its file), materials (names),
+-- preview with GetSurface(id), see garment_construction.lua
 function outline.New(options)
 	local self = setmetatable(options, META)
 	self.ids, self.id_count = setmetatable({}, {__mode = "k"}), 0
-	-- not shown and not worn, but still there
-	self.hidden = setmetatable({}, {__mode = "k"})
 	return self
 end
 
@@ -39,13 +35,6 @@ function META:get_key(object)
 	end
 
 	return self.ids[object]
-end
-
--- of the row of a garment
-function META:GetKey(name)
-	for _, garment in ipairs(self.config.layers) do
-		if self.names[garment] == name then return self:get_key(garment) end
-	end
 end
 
 function META:restructure(name, select)
@@ -339,11 +328,7 @@ local function add_field(self, out, prefix, info, data, defaults)
 		unit == "around" or
 		unit == "part" or
 		unit == "weave" or
-		unit == "stitched" or
-		unit == "body" or
-		unit == "wearer" or
-		unit == "head" or
-		unit == "slot"
+		unit == "stitched"
 	then
 		local options = unit == "limb" and
 			fields.Limbs or
@@ -353,24 +338,11 @@ local function add_field(self, out, prefix, info, data, defaults)
 			fields.Parts or
 			unit == "stitched" and
 			fields.Stitched or
-			unit == "head" and
-			heads.GetNames() or
-			unit == "slot" and
-			wardrobe.Slots
-			or
-			(
-				unit == "body" or
-				unit == "wearer"
-			)
-			and
-			shape.Bodies or
 			fields.Weaves
 
 		if unit == "weave" then
 			options = {NONE, unpack(options)}
 			value, default = value or NONE, NONE
-		elseif unit == "wearer" then
-			default = self.config.body
 		end
 
 		local labels, values = {}, {}
@@ -506,9 +478,7 @@ function META:GetSettings(node)
 		add_field(self, items[1].Children, prefix, fields.Name, data)
 	end
 
-	if not node.IsRoot then
-		add_field(self, items[1].Children, prefix, fields.Note, data)
-	end
+	add_field(self, items[1].Children, prefix, fields.Note, data)
 
 	for _, group in ipairs(info.groups or {}) do
 		local part = data[group.key]
@@ -617,16 +587,25 @@ function META:SetNumber(key, value)
 	return item.Value
 end
 
--- where the numbers of a row are on the model, for the guides.lua of the editor
+-- what a number was before it was changed, nil if there is none
+function META:GetDefault(key)
+	local item, index = self:find_number(key)
+
+	if not item then return end
+
+	if index then return item.Default and item.Default[index] end
+
+	return item.Default
+end
+
+-- where the numbers of a row are, in the meters of shape.lua on the body the clothes are cut on
 function META:GetGuides(node, side)
 	local data = node.Data
 	local kind = data and
 		(
 			data.kind or
 			node.ListKey == "outline" and
-			"rod" or
-			data == self.config.skin and
-			"skin"
+			"rod"
 		)
 	local surface
 
@@ -634,39 +613,7 @@ function META:GetGuides(node, side)
 		surface = surface or self.preview:GetSurface(id)
 	end
 
-	local found = guides.Get(kind, data, node.Defaults, node.Key, side, bodies.Get(self.config.body), surface)
-	local scale = shape.Scale
-
-	-- as the model is bent, before the lines, which may have the same points
-	for _, handle in ipairs(found.handles) do
-		local at, axis = handle.at, handle.axis
-		local x, y, z = at[1] * scale, at[2] * scale, at[3] * scale
-		local bend = self.preview:GetBend(at[1], at[2], at[3])
-
-		if bend then
-			x, y, z = bend(x, y, z, 1)
-			handle.axis = {bend(axis[1], axis[2], axis[3], 0)}
-		end
-
-		handle.at = {x, y, z}
-		handle.rate = handle.rate / scale
-	end
-
-	for _, line in ipairs(found.lines) do
-		for _, point in ipairs(line.points) do
-			if not point.scaled then
-				local x, y, z = point[1] * scale, point[2] * scale, point[3] * scale
-				local bend = self.preview:GetBend(point[1], point[2], point[3])
-
-				if bend then x, y, z = bend(x, y, z, 1) end
-
-				point[1], point[2], point[3] = x, y, z
-				point.scaled = true
-			end
-		end
-	end
-
-	return found
+	return guides.Get(kind, data, node.Defaults, node.Key, side, bodies.Get(self.config.body), surface)
 end
 
 -- the tree
@@ -776,9 +723,6 @@ function META:get_list_menu(list, object, info)
 			Icon = "copy",
 			OnClick = function()
 				local copy = table.copy(object)
-
-				if self.names[object] then self.document:NameCopy(copy, object) end
-
 				table.insert(list, index + 1, copy)
 				self:restructure("duplicate " .. name, copy)
 			end,
@@ -801,22 +745,6 @@ local function join(first, second)
 	end
 
 	return first
-end
-
--- hidden is not worn: what is under it is whole again. It is only about what is seen here, not a part of the data
-local function add_eye(self, node, object)
-	node.IsOff = function()
-		return self.hidden[object] == true
-	end
-	node.Switch = {
-		Icons = {"eye", "eye_off"},
-		Tooltip = "take off or put on, only in this view",
-		OnClick = function()
-			self.hidden[object] = not self.hidden[object] or nil
-			self:restructure("")
-		end,
-	}
-	return node
 end
 
 function META:step_node(piece, list_key, step, parts, accepts)
@@ -920,34 +848,30 @@ function META:piece_node(garment, piece, layer, index)
 	-- what is on a cloth comes after it
 	local fixed = index == 1
 	local name = prettify(piece.name or info.name)
-	return add_eye(
-		self,
-		{
-			Key = self:get_key(piece),
-			Text = name,
-			Icon = info.icon,
-			Tooltip = info.help,
-			Info = info,
-			Data = piece,
-			Defaults = garments.Pieces[piece.kind],
-			Parts = parts,
-			Children = children[1] and children or nil,
-			List = garment.pieces,
-			ListKey = "pieces",
-			Fixed = fixed,
-			Menu = function()
-				return join(
-					missing,
-					self:get_list_menu(
-						garment.pieces,
-						piece,
-						{first = 2 + (fixed and 1 or 0), fixed = fixed, parent = garment, name = name}
-					)
+	return {
+		Key = self:get_key(piece),
+		Text = name,
+		Icon = info.icon,
+		Tooltip = info.help,
+		Info = info,
+		Data = piece,
+		Defaults = garments.Pieces[piece.kind],
+		Parts = parts,
+		Children = children[1] and children or nil,
+		List = garment.pieces,
+		ListKey = "pieces",
+		Fixed = fixed,
+		Menu = function()
+			return join(
+				missing,
+				self:get_list_menu(
+					garment.pieces,
+					piece,
+					{first = 2 + (fixed and 1 or 0), fixed = fixed, parent = garment, name = name}
 				)
-			end,
-		},
-		piece
-	)
+			)
+		end,
+	}
 end
 
 function META:garment_node(garment, layer)
@@ -962,136 +886,39 @@ function META:garment_node(garment, layer)
 	end
 
 	local name = prettify(self.names[garment])
-	local help = "What is higher in the list is worn over what is lower."
-	local others = self.document:GetOtherWearers(garment)
+	return {
+		Key = self:get_key(garment),
+		Text = name,
+		Icon = GARMENT_ICON,
+		Help = "What is changed here is only for this character, until it is saved as a garment.",
+		Info = fields.Garment,
+		Data = garment,
+		Defaults = {tile = 0.11},
+		Parts = parts,
+		Expanded = true,
+		Children = children,
+		Add = function()
+			local items = {}
 
-	if others[1] then
-		help = help .. "\n\nAlso worn by " .. table.concat(others, ", ") .. ", which " .. (
-				others[2] and
-				"change" or
-				"changes"
-			) .. " with it. Right click it in the list to give this outfit its own."
-	end
-
-	return add_eye(
-		self,
-		{
-			Key = self:get_key(garment),
-			Text = name,
-			Icon = GARMENT_ICON,
-			Help = help,
-			Info = fields.Garment,
-			Data = garment,
-			Defaults = {tile = 0.11},
-			Parts = parts,
-			Expanded = true,
-			Children = children,
-			List = self.config.layers,
-			ListKey = "layers",
-			Add = function()
-				local items = {}
-
-				for _, kind in ipairs{"patch", "buttons", "buttonholes", "band", "loops", "fly", "stitches"} do
-					local info = fields.Pieces[kind]
-					items[#items + 1] = {
-						Text = info.name,
-						Icon = info.icon,
-						Tooltip = info.help,
-						OnClick = function()
-							local piece = table.copy(info.new)
-							piece.kind = kind
-							piece.name = info.name:lower()
-							table.insert(garment.pieces, piece)
-							self:restructure("add " .. piece.name, piece)
-						end,
-					}
-				end
-
-				return items
-			end,
-			Menu = function()
-				local layers = self.config.layers
-				local menu = self:get_list_menu(layers, garment, {name = name})
-				local up, down = menu[1], menu[2]
-				-- the outermost one is at the top
-				up.Text, down.Text = "Wear under the next one", "Wear over the next one"
-				up.Icon, down.Icon = "arrow_down", "arrow_up"
-				menu[1], menu[2] = down, up
-				table.insert(
-					menu,
-					3,
-					{
-						Text = "Save as another garment",
-						Icon = "edit",
-						Tooltip = "gives it a file of its own, so other outfits keep the one they have",
-						OnClick = function()
-							import("lua/name_prompt.lua"){
-								Title = "NAME OF THE GARMENT",
-								Text = self.names[garment] .. "_" .. self.name,
-								Validate = function(text)
-									return self.document:CheckGarmentName(text)
-								end,
-								OnSubmit = function(text)
-									self.document:Rename(garment, text)
-									self:restructure("name it " .. self.names[garment], garment)
-								end,
-							}
-						end,
-					}
-				)
-				return menu
-			end,
-		},
-		garment
-	)
-end
-
-local SKIN_PARTS = {["skin/skin"] = true, ["skin/eyes"] = true}
-
-function META:skin_node(skin)
-	local function wear(hidden)
-		for _, garment in ipairs(self.config.layers) do
-			self.hidden[garment] = hidden
-		end
-
-		self:restructure("")
-	end
-
-	local is_bare = not self.config.layers[1]
-	return add_eye(
-		self,
-		{
-			Key = self:get_key(skin),
-			Text = fields.Skin.name,
-			Icon = fields.Skin.icon,
-			Info = fields.Skin,
-			Data = skin,
-			Defaults = garments.Skin,
-			Parts = SKIN_PARTS,
-			Menu = function()
-				return {
-					{
-						Text = "Take off all clothes",
-						Icon = "eye_off",
-						Tooltip = "only in this view",
-						Disabled = is_bare,
-						OnClick = function()
-							wear(true)
-						end,
-					},
-					{
-						Text = "Put them on again",
-						Icon = "eye",
-						Disabled = is_bare,
-						OnClick = function()
-							wear(nil)
-						end,
-					},
+			for _, kind in ipairs{"patch", "buttons", "buttonholes", "band", "loops", "fly", "stitches"} do
+				local info = fields.Pieces[kind]
+				items[#items + 1] = {
+					Text = info.name,
+					Icon = info.icon,
+					Tooltip = info.help,
+					OnClick = function()
+						local piece = table.copy(info.new)
+						piece.kind = kind
+						piece.name = info.name:lower()
+						table.insert(garment.pieces, piece)
+						self:restructure("add " .. piece.name, piece)
+					end,
 				}
-			end,
-		},
-		skin
-	)
+			end
+
+			return items
+		end,
+	}
 end
 
 -- rows for a tree with one root, the outermost garment first. On top of what a tree takes, a row has
@@ -1105,57 +932,20 @@ function META:GetItems()
 		children[#children + 1] = self:garment_node(config.layers[i], i)
 	end
 
-	if config.skin then children[#children + 1] = self:skin_node(config.skin) end
-
 	return {
 		{
-			Key = "outfit",
-			Text = prettify(self.name),
+			Key = "worn",
+			Text = "Clothes",
 			Icon = "user",
-			Help = "All that is worn, the outermost first. Click something on the model to find it here.",
-			Info = {
-				help = "All that is worn, the outermost first. Click something on the model to find it here.",
-				fields = {
-					fields.Outfit[1],
-					{
-						key = "detail",
-						label = "Detail",
-						help = "of the whole model. Less is faster",
-						unit = "plain",
-						min = 0.2,
-						max = 1.5,
-					},
-				},
-				groups = fields.Build,
-			},
-			Data = config,
+			Help = "All that is worn, the outermost first. Click something on the character to find it here.",
 			Parts = {},
 			Expanded = true,
 			Children = children,
-			IsRoot = true,
-			Add = function()
-				local items = {}
-
-				for i, name in ipairs(self.get_available()) do
-					items[i] = {
-						Text = prettify(name),
-						Icon = GARMENT_ICON,
-						OnClick = function()
-							local garment = self.document:Load(name)
-							table.insert(config.layers, garment)
-							self:restructure("put on " .. prettify(name):lower(), garment)
-						end,
-					}
-				end
-
-				return items
-			end,
 		},
 	}
 end
 
--- can what is dragged go there: steps to a list that has a use for them, pieces within their garment, garments among
--- themselves
+-- can what is dragged go there: steps to a list that has a use for them, pieces within their garment
 function META:CanDrop(drop)
 	local from, to = drop.source_node, drop.target_node
 
@@ -1167,11 +957,11 @@ function META:CanDrop(drop)
 
 	if not to.List or to.IsList then return false end
 
-	if from.ListKey == "pieces" or from.ListKey == "layers" then
+	if from.ListKey == "pieces" then
 		return to.List == from.List and not (to.Fixed and drop.position == "before")
 	end
 
-	if to.ListKey == "pieces" or to.ListKey == "layers" then return false end
+	if to.ListKey == "pieces" then return false end
 
 	return get_step_info(from.ListKey, from.Data).lists[to.ListKey] == true
 end
@@ -1185,12 +975,8 @@ function META:Drop(drop)
 	if drop.position == "inside" then
 		table.insert(to.List, from.Data)
 	else
-		local after = drop.position == "after"
-
-		-- garments are shown the other way around
-		if from.ListKey == "layers" then after = not after end
-
-		table.insert(to.List, index_of(to.List, to.Data) + (after and 1 or 0), from.Data)
+		local place = index_of(to.List, to.Data) + (drop.position == "after" and 1 or 0)
+		table.insert(to.List, place, from.Data)
 	end
 
 	self:restructure("move " .. from.Text:lower())
@@ -1201,7 +987,7 @@ end
 function META:Find(id, where)
 	local layer, index = id:match("^(%d+)/(%d+)")
 
-	if not layer then return self:get_key(self.config.skin) end
+	if not layer then return end
 
 	local garment = self.config.layers[tonumber(layer)]
 	local piece = garment and garment.pieces[tonumber(index)]

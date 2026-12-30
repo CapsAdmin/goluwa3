@@ -975,13 +975,6 @@ do
 					return self.look and self.look.outfit or self.Outfit
 				end,
 				set = self.WearOutfit,
-				get_row_buttons = function(self)
-					if not self.look then return end
-
-					return edit_button("edit it in the clothes editor", function()
-						import("lua/body/open_editor.lua")(self.look.outfit)
-					end)
-				end,
 			}
 		)
 		out[#out + 1] = {
@@ -1043,10 +1036,8 @@ do
 				get_row_buttons = function(self)
 					if not self.look.worn[slot] then return end
 
-					local buttons = edit_button("edit what it is made from in the clothes editor", function()
-						local look = self.look
-						local garment = files.GetGarmentName(look.worn[slot])
-						import("lua/body/open_editor.lua")(wardrobe.FindWearer(garment, look.body, bodies.Default, look.outfit), garment)
+					local buttons = edit_button("edit what it is made of", function()
+						import("lua/body/construction_window.lua").Open(self, slot)
 					end)
 					table.insert(
 						buttons,

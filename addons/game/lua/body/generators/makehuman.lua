@@ -19,13 +19,9 @@ local defaults = {
 	outfit = NONE,
 	beard = dressing.None,
 }
-local ranges = {muscle = {0, 1}, weight = {0, 1}}
--- the settings as they are listed, by the part of the body they start with
-local order = {"body", "outfit", "muscle", "weight", "beard"}
 
-local function add_slider(key, from)
-	defaults[key], ranges[key] = face_shapes.GetDefault(key, defaults.body), {from or -1, 1}
-	order[#order + 1] = key
+local function add_slider(key)
+	defaults[key] = face_shapes.GetDefault(key, defaults.body)
 end
 
 for _, region in ipairs(makehuman.Regions) do
@@ -34,14 +30,13 @@ for _, region in ipairs(makehuman.Regions) do
 end
 
 for _, key in ipairs(makehuman.Sliders) do
-	add_slider(key, key == "torso_lift" and 0 or nil)
+	add_slider(key)
 end
 
-defaults[face_shapes.Seed], ranges[face_shapes.Seed] = 0, {0, face_shapes.MostSeed}
-order[#order + 1] = face_shapes.Seed
+defaults[face_shapes.Seed] = 0
 
 for _, info in ipairs(face_shapes.Sliders) do
-	add_slider(info.key, info.lowest)
+	add_slider(info.key)
 end
 
 local function get_is_suit(body)
@@ -58,14 +53,14 @@ local function get_is_suit(body)
 	end
 end
 
-local function build(config, finest)
+local function build(config)
 	local outfit = config.outfit ~= NONE and
 		dressing.Resolve(files.Outfits:Read(config.outfit)) or
 		nil
 	local parts, extra = dressing.Build(
 		config,
 		outfit,
-		{is_suit = get_is_suit(config.body), has_head = true, finest = finest}
+		{is_suit = get_is_suit(config.body), has_head = true}
 	)
 
 	for _, part in ipairs(parts) do
@@ -97,42 +92,19 @@ body.AddGenerator(
 	{
 		category = "characters",
 		defaults = defaults,
-		ranges = ranges,
-		order = order,
-		choices = {
-			body = function()
-				return shape.Bodies
-			end,
-			beard = function()
-				return dressing.BuildChoices.beard
-			end,
-			outfit = function()
-				local names = files.GetNames(files.Outfits)
-				table.insert(names, 1, NONE)
-				return names
-			end,
-		},
 		data = data,
 		assets = assets,
 		fallback = "placeholder",
 		build = function(config)
 			local parts, extra = build(config)
 
-			-- the id is only for the preview, a model with it could not be cached
+			-- a model with more than this in its parts could not be cached
 			for i, part in ipairs(parts) do
 				parts[i] = {mesh = part.mesh, material = part.material}
 			end
 
 			parts.skeleton = body_skeleton.New(config.body, extra)
 			return parts
-		end,
-		preview = function()
-			local config = table.copy(defaults)
-			-- nothing about it is random
-			config.seed = nil
-			return import("lua/body/build_preview.lua").New(config, function(config)
-				return build(config, true)
-			end)
 		end,
 	}
 )
