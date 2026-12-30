@@ -197,7 +197,7 @@ end
 
 function BonePose:SetBones(bones)
 	local old = self.entries or {}
-	self.Bones = bones or {}
+	objects.CommitProperty(self, "Bones", bones or {})
 	self.restore_names = nil
 	self.entries = {}
 
@@ -220,6 +220,8 @@ function BonePose:SetBones(bones)
 	for name in pairs(self.entries) do
 		self:Apply(name)
 	end
+
+	if self.Owner.animator then self.Owner.animator:InvalidateClips() end
 end
 
 -- sets one thing of a bone's entry, which is added when the bone has none
@@ -242,10 +244,6 @@ function BonePose:SetBoneValue(name, key, value)
 
 	entry[key] = value
 	self:SetBones(bones)
-
-	if self.property_change_listeners then
-		objects.NotifyPropertyListeners(self, {var_name = "Bones"})
-	end
 end
 
 function BonePose:SetBonePosition(name, position)

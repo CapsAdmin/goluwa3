@@ -918,7 +918,7 @@ end
 function Visual:SetUseOcclusionCulling(enabled)
 	if self.UseOcclusionCulling ~= enabled then mark_scene_component_dirty(self) end
 
-	self.UseOcclusionCulling = enabled
+	objects.CommitProperty(self, "UseOcclusionCulling", enabled)
 	refresh_occlusion_registries(self)
 end
 
@@ -1078,6 +1078,8 @@ function Visual:CutClipSource(source, skin_matrices, planes)
 		source.primitive = nil
 	elseif primitive then
 		if primitive:GetPolygon3D() ~= clipped then primitive:SetPolygon3D(clipped) end
+
+		primitive:SetHidden(false)
 	else
 		source.primitive = self:AddModelPrimitive(clipped, source.data)
 	end
@@ -1127,6 +1129,23 @@ function Visual:RecutClips()
 
 	self:BuildAABB()
 	self:InvalidateRenderEntries()
+end
+
+-- the bones are elsewhere than where the skinned meshes were cut
+function Visual:RecutSkinnedClips()
+	local skinned = {}
+
+	for _, source in ipairs(self.ClipSources or {}) do
+		if source.skinned then skinned[#skinned + 1] = source end
+	end
+
+	if not skinned[1] then return end
+
+	if self.HoldSkinnedClips then
+		self.HeldClips = skinned
+	else
+		self.PendingClips = skinned
+	end
 end
 
 -- the one material at MaterialOverridePath, nil without a path and for a path that is one material a slot
@@ -1675,7 +1694,7 @@ function Visual:SetModelPath(path)
 			if pending_clips[1] then
 				self.PendingClips = pending_clips
 
-				if not self.Owner.animator then self:CutPendingClips() end
+				if not (self.Owner.animator and data.skeleton) then self:CutPendingClips() end
 			end
 
 			if data.skins then
@@ -1752,7 +1771,11 @@ function Visual:SetModelPath(path)
 			if source then
 				source.primitive = primitive
 
-				if source.skinned then pending_clips[#pending_clips + 1] = source end
+				-- not seen before it is cut, which is some frames from now, or long ones while a map loads
+				if source.skinned then
+					primitive:SetHidden(true)
+					pending_clips[#pending_clips + 1] = source
+				end
 			end
 		end,
 		function(err)

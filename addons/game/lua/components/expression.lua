@@ -22,7 +22,7 @@ function META:Initialize()
 end
 
 function META:SetSeed(seed)
-	self.Seed = seed
+	objects.CommitProperty(self, "Seed", seed)
 	self.faces = {}
 	self.is_changed = true
 end

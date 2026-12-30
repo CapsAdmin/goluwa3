@@ -71,8 +71,12 @@ function Animator:GetSequenceNames()
 end
 
 function Animator:SetSequence(name)
+	local is_other = name ~= self.Sequence
 	objects.CommitProperty(self, "Sequence", name)
 	self.clip_dirty = true
+
+	-- one that plays is cut as it stood when it was loaded
+	if is_other and not self.Playing then self:InvalidateClips() end
 end
 
 -- at rest the rig is in its bind pose and no sequence plays, until it is turned off again
@@ -760,6 +764,18 @@ function Animator:CutClips()
 	self:Unbind()
 	visual:CutPendingClips(matrices, planes)
 	self:Bind(skeleton)
+end
+
+-- the model is held in another pose than the one its meshes were cut in: they are cut again once the bones have been left alone for
+-- an update, so not on every step of a drag
+function Animator:InvalidateClips()
+	local visual = self.Owner.visual
+
+	-- before it is posed the first cut is still to come
+	if not visual or visual.Loading or not self.posed then return end
+
+	visual:RecutSkinnedClips()
+	self.posed = true
 end
 
 function Animator:Refresh()

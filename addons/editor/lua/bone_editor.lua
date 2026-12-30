@@ -46,21 +46,18 @@ end
 -- the bone in the world as it is without its entry's move and turn: the space the entry's position and angles
 -- are in
 local function get_rest_world(component, name)
-	local bones = component:GetBones()
-	local rest = {}
+	local own = component.entries[name]
 
-	for i, entry in ipairs(bones) do
-		if entry.Bone == name then
-			entry = table.shallow_copy(entry)
-			entry.Position, entry.Angles = nil, nil
-		end
-
-		rest[i] = entry
+	if own then
+		local entry = table.shallow_copy(own)
+		entry.Position, entry.Angles = nil, nil
+		component.entries[name] = entry
+		component:Apply(name)
 	end
 
-	component:SetBones(rest)
 	local matrix = get_bone_world(component, name)
-	component:SetBones(bones)
+	component.entries[name] = own
+	component:Apply(name)
 	return matrix
 end
 

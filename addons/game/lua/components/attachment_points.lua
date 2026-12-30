@@ -17,7 +17,7 @@ function META:Apply(armature)
 end
 
 function META:SetProfile(name)
-	self.Profile = name
+	objects.CommitProperty(self, "Profile", name)
 
 	if self.Owner.armature then self:Apply(self.Owner.armature) end
 end

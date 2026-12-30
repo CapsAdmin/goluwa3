@@ -95,7 +95,7 @@ function Visibility:Initialize()
 end
 
 function Visibility:SetVisible(visible)
-	self.Visible = visible
+	objects.CommitProperty(self, "Visible", visible)
 	Visibility.Refresh(self.Owner)
 end
 
