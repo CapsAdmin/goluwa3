@@ -841,8 +841,8 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 
 			if (Decal && DecalBorder && (any((displacement.uv < float2(0.0))) || any((displacement.uv > float2(1.0))))) discard;
 
-			if (Decal && decal_model.DecalAlphaClean > 0.0) {
-				alpha = clamp((alpha - decal_model.DecalAlphaClean) / (1.0 - 2.0 * decal_model.DecalAlphaClean), 0.0, 1.0);
+			if (Decal && factor_model.DecalAlphaClean > 0.0) {
+				alpha = clamp((alpha - factor_model.DecalAlphaClean) / (1.0 - 2.0 * factor_model.DecalAlphaClean), 0.0, 1.0);
 			}
 
 			float snow_clump = 0.0;

@@ -38,7 +38,7 @@ How the 3D frame is put together and the invariants that are easy to break. `gol
 
 `goluwa/render3d/features/*.lua` holds surface features, listed in `surface_features.lua` (whose header documents every key and snippet scope); `surface_features.New(list)` makes a registry of any list (tests use it). A feature is one table:
 
-- `params` become `Material` GetSets, fields of the shared blocks (textures in `aux_model`, the rest in `factor_model`) and the default check; `block = "own"` with `active(material)` gives an own uniform block.
+- `params` become `Material` GetSets, fields of the shared blocks (textures in `aux_model`, the rest in `factor_model`) and the default check; `block = "own"` with `active(material)` gives an own uniform block. Each own block is one more dynamic uniform buffer of the gbuffer pipelines, which are at the 15 that NVIDIA allows (`maxDescriptorSetUniformBuffersDynamic`), so a new one needs another to go; params that are only floats and textures belong in the shared blocks.
 - `fields` are what the gbuffer stores; a field with a `member` gets its `Surface` member, default, decode and write generated.
 - Snippets that build a `Surface` are shared by the gbuffer, translucent and lighting passes; lobe snippets are spliced into `get_direct_light`/`get_indirect_light`.
 - **Stage order matters**: features run in list order within a stage, core must stay first, and a feature that adds ambient light must come before one that layers over it. Ray hits (reflections, probes) shade with the core lobes only (`ibl.GetHitBRDFGLSL`).
