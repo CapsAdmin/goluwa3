@@ -68,35 +68,44 @@ function wardrobe.Clean(layers, garments)
 	return out
 end
 
--- garments from the inside out with others in some of the slots: {[slot] = garment or wardrobe.Nothing}
-function wardrobe.Change(layers, garments)
-	if not next(garments) then return table.copy(layers) end
+-- garments from the inside out, by the slot of each, in whatever order they were listed. Those of one slot stay in the order they had
+function wardrobe.Sort(layers)
+	local entries, out = {}, {}
 
-	local out, places = {}, {}
-
-	local function add(garment, slot)
-		out[#out + 1] = garment
-		-- those of one slot stay in the order they had
-		places[garment] = PLACES[slot] + #out * 0.001
+	for i, garment in ipairs(layers) do
+		entries[i] = {garment = garment, place = PLACES[wardrobe.GetSlot(garment)], index = i}
 	end
 
-	for _, garment in ipairs(layers) do
-		local slot = wardrobe.GetSlot(garment)
+	table.sort(entries, function(a, b)
+		if a.place ~= b.place then return a.place < b.place end
 
-		if garments[slot] == nil then add(garment, slot) end
+		return a.index < b.index
+	end)
+
+	for i, entry in ipairs(entries) do
+		out[i] = entry.garment
+	end
+
+	return out
+end
+
+-- garments with others in some of the slots, from the inside out: {[slot] = garment or wardrobe.Nothing}
+function wardrobe.Change(layers, garments)
+	local out = {}
+
+	for _, garment in ipairs(layers) do
+		if garments[wardrobe.GetSlot(garment)] == nil then
+			out[#out + 1] = garment
+		end
 	end
 
 	for _, slot in ipairs(wardrobe.Slots) do
 		local garment = garments[slot]
 
-		if garment and garment ~= wardrobe.Nothing then add(garment, slot) end
+		if garment and garment ~= wardrobe.Nothing then out[#out + 1] = garment end
 	end
 
-	table.sort(out, function(a, b)
-		return places[a] < places[b]
-	end)
-
-	return out
+	return wardrobe.Sort(out)
 end
 
 -- the outfits that someone can be dressed in, not a body that wears nothing

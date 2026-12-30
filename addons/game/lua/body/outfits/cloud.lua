@@ -155,5 +155,5 @@ return {
 		nose_tip_turn = -0.3,
 	},
 	skin = {material = "skin"},
-	layers = {"leather_shoes", "charcoal_trousers", "turtleneck"},
+	layers = {"turtleneck", "leather_shoes", "charcoal_trousers"},
 }

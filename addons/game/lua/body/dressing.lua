@@ -160,7 +160,7 @@ function dressing.Resolve(data)
 	local body = data.body or bodies.Default
 	local layers, has_own = {}, false
 
-	for i, garment in ipairs(data.layers) do
+	for i, garment in ipairs(wardrobe.Sort(data.layers)) do
 		if type(garment) == "table" then
 			layers[i], has_own = garment_check.GetUsable(garment, body), true
 		else
