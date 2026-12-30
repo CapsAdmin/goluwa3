@@ -1710,7 +1710,7 @@ function META:Drive(dt)
 
 		if rest then
 			rig:ClearBones()
-			self.stage_turned = nil
+			self.stage_turned, self.stage_adjusted = nil, nil
 			-- once the rig is in its bind pose, which it is not before the animator has let go of it
 			self.face_rest_forward = true
 
@@ -1737,6 +1737,7 @@ function META:Drive(dt)
 			face_bind_pose_forward(rig)
 		end
 
+		stage_pose.Adjust(self, rig, stage)
 		self:TurnToLook(rig, pose, look)
 
 		if host then copy_to_armature(rig, host, owner.transform:GetScale().y) end
@@ -1790,6 +1791,7 @@ function META:Drive(dt)
 		)
 
 	if is_staged then
+		stage_pose.Adjust(self, rig, stage)
 		self:TurnToLook(rig, pose, look)
 
 		if host then copy_to_armature(rig, host, owner.transform:GetScale().y) end

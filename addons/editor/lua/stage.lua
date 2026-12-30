@@ -1,5 +1,6 @@
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
+local Quat = import("goluwa/structs/quat.lua")
 local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
 local input = import("goluwa/input.lua")
@@ -17,6 +18,8 @@ local players = import("goluwa/network/players.lua")
 local stage_set = import("lua/stage_set.lua")
 local camera = import("lua/camera.lua")
 local drag_tool = import("lua/drag_tool.lua")
+local pose_target = import("lua/pose_target.lua")
+local stage_measure = import("lua/stage_measure.lua")
 local name_prompt = import("lua/name_prompt.lua")
 local objects = import("goluwa/objects/objects.lua")
 local character_scale = import("lua/character_scale.lua")
@@ -53,6 +56,13 @@ local DEFAULTS = {
 	Balls = false,
 	Chart = false,
 	Ruler = false,
+	-- how large the character is
+	Measure = false,
+	-- how its bones are turned on top of the pose, see stage_pose.lua
+	Adjust = false,
+	-- "world" or one of stage_set.Winds, and from how many degrees to the side of the front it comes
+	Wind = "world",
+	WindFrom = 0,
 }
 -- those that come with the editor, with only what is not as in DEFAULTS. View is what the camera is put in front of when one is chosen, and from
 -- how many degrees to the side
@@ -95,9 +105,18 @@ local PRESETS = {
 	},
 }
 -- in place of the name of a preset when something was changed
+local WINDS = {
+	{Text = "The world's", Value = "world"},
+	{Text = "None", Value = "still"},
+	{Text = "Breeze", Value = "breeze"},
+	{Text = "Strong", Value = "strong"},
+	{Text = "Storm", Value = "storm"},
+}
 local CUSTOM = "custom"
 -- shows how the character was for as long as it is held
 local BEFORE_KEY = "b"
+-- not the one of camera.lua for what is dragged, which goes away with that
+local FACE_FOV = math.rad(25)
 -- the ones that are wanted the most, if the model has them
 local CLIPS = {
 	{"Standing", "idle_all_01"},
@@ -163,7 +182,11 @@ function stage.Set(key, value)
 	state[key] = value
 	preset_name = CUSTOM
 
-	if key == "Pose" then given.Cycle = 0 end
+	if key == "Pose" then
+		given.Cycle = 0
+		-- it was for the one before
+		state.Adjust = false
+	end
 
 	if key == "Look" and value == "point" then
 		local animator = get_animator()
@@ -198,6 +221,12 @@ local function get_own_presets()
 			preset.Color = Color(preset.Color[1], preset.Color[2], preset.Color[3], 1)
 		end
 
+		if type(preset.Adjust) == "table" then
+			for name, turn in pairs(preset.Adjust) do
+				preset.Adjust[name] = Quat(turn[1], turn[2], turn[3], turn[4])
+			end
+		end
+
 		own_presets[#own_presets + 1] = preset
 	end
 
@@ -212,6 +241,14 @@ local function write_own_presets()
 
 		if preset.Color then
 			data[i].Color = {preset.Color.r, preset.Color.g, preset.Color.b}
+		end
+
+		if preset.Adjust then
+			data[i].Adjust = {}
+
+			for name, turn in pairs(preset.Adjust) do
+				data[i].Adjust[name] = {turn.x, turn.y, turn.z, turn.w}
+			end
 		end
 	end
 
@@ -249,7 +286,7 @@ function stage.View(what, side)
 	local radius = 0.24 * scale
 
 	if center then
-		camera.fov = camera.view_dragged_fov
+		camera.fov = FACE_FOV
 	else
 		camera.ResetZoom()
 		center, radius = transform:GetWorldPosition() + Vec3(0, 0.95 * scale, 0), 1.1 * scale
@@ -260,12 +297,50 @@ function stage.View(what, side)
 	camera.ViewFromFront(center, camera.GetFramingDistance(radius), QuatDeg3(0, yaw, 0))
 end
 
+function stage.IsAdjusting()
+	return drag_tool.IsActive(nil, "pose")
+end
+
+function stage.StopAdjusting()
+	if stage.IsAdjusting() then drag_tool.Stop() end
+end
+
+-- the joints can be dragged from then on, on top of the pose it has
+function stage.StartAdjusting()
+	local pose = get_pose()
+	local driver = pose and pose.driver
+
+	if is_playing or not (driver and driver:IsValid()) then return end
+
+	-- the game goes on moving it otherwise
+	if state.Pose == "live" then stage.Set("Pose", "still") end
+
+	drag_tool.Start(
+		pose_target.New(
+			driver,
+			{
+				Get = function()
+					return state.Adjust or {}
+				end,
+				Set = function(turns)
+					stage.Set("Adjust", next(turns) and turns or false)
+				end,
+			}
+		),
+		{NoHistory = true}
+	)
+	changed()
+end
+
 function stage.ApplyPreset(name)
 	local preset = find_preset(name)
 
 	if not preset then return end
 
+	stage.StopAdjusting()
 	given.Spin = nil
+	-- what is adjusted goes with it
+	stage.Set("Pose", preset.Pose or DEFAULTS.Pose)
 
 	for key, default in pairs(DEFAULTS) do
 		local value = preset[key]
@@ -366,6 +441,8 @@ end
 
 -- while the game has the controls the character is the game's
 function stage.SetPlaying(playing)
+	if playing then stage.StopAdjusting() end
+
 	is_playing = playing
 	stage.Update()
 end
@@ -376,6 +453,7 @@ function stage.SetSelection(entity)
 end
 
 function stage.Reset()
+	stage.StopAdjusting()
 	stage.ShowBefore(false)
 	state = table.copy(DEFAULTS)
 	given = {}
@@ -394,6 +472,7 @@ function stage.Update()
 
 	given.Playing = state.Playing and not is_editing
 	given.Speed = state.Speed
+	given.Adjust = state.Adjust or nil
 	given.Look = state.Look == "camera" and
 		get_camera_position or
 		state.Look == "point" and
@@ -438,7 +517,8 @@ function stage.Update()
 				state.Turn ~= 0 or
 				state.Balls or
 				state.Chart or
-				state.Ruler
+				state.Ruler or
+				state.Wind ~= "world"
 			)
 			and
 			state or
@@ -563,6 +643,25 @@ local function get_items()
 		)
 	end
 
+	local is_adjusting = stage.IsAdjusting()
+	items[#items + 1] = {
+		Key = "Adjusting",
+		Text = "drag the joints",
+		Type = "action",
+		ButtonText = is_adjusting and "Stop adjusting" or "Adjust this pose",
+		OnAction = is_adjusting and stage.StopAdjusting or stage.StartAdjusting,
+	}
+
+	if state.Adjust then
+		items[#items + 1] = {
+			Key = "Unadjust",
+			Text = "without that",
+			Type = "action",
+			ButtonText = "Reset",
+			OnAction = ||->stage.Set("Adjust", false),
+		}
+	end
+
 	items[#items + 1] = row("Look", "looks at", "enum", {Options = LOOKS, Searchable = false})
 	local view = {row("Place", "place", "enum", {Options = PLACES, Searchable = false})}
 
@@ -587,6 +686,17 @@ local function get_items()
 		)
 	end
 
+	view[#view + 1] = row("Wind", "wind", "enum", {Options = WINDS, Searchable = false})
+
+	if state.Wind ~= "world" and state.Wind ~= "still" then
+		view[#view + 1] = row(
+			"WindFrom",
+			"wind from",
+			"number",
+			{Min = -180, Max = 180, Step = 1, Precision = 0, ShowSlider = true}
+		)
+	end
+
 	view[#view + 1] = row("Solo", "only the selected", "boolean")
 	view[#view + 1] = row(
 		"Turntable",
@@ -598,6 +708,7 @@ local function get_items()
 		row("Balls", "gray and mirror ball", "boolean"),
 		row("Chart", "color chart", "boolean"),
 		row("Ruler", "ruler", "boolean"),
+		row("Measure", "measures", "boolean"),
 	}
 	local presets = {{Text = "Own settings", Value = CUSTOM}}
 
@@ -697,7 +808,7 @@ local StageWindow = react.Component(
 			||-> do
 				local animator = get_animator()
 				local skeleton = animator and animator.skeleton
-				return tostring(get_clip() ~= nil) .. tostring(state.Place ~= "world") .. tostring(state.Light ~= "world") .. tostring(get_body() ~= nil) .. tostring(stage.IsOwnPreset(preset_name)) .. presets_version .. "/" .. (skeleton and #skeleton.Clips or 0)
+				return tostring(get_clip() ~= nil) .. tostring(stage.IsAdjusting()) .. tostring(state.Adjust ~= false) .. state.Wind .. tostring(state.Place ~= "world") .. tostring(state.Light ~= "world") .. tostring(get_body() ~= nil) .. tostring(stage.IsOwnPreset(preset_name)) .. presets_version .. "/" .. (skeleton and #skeleton.Clips or 0)
 			end,
 			0.2
 		)
@@ -723,6 +834,9 @@ local StageWindow = react.Component(
 					"Balls",
 					"Chart",
 					"Ruler",
+					"Measure",
+					"Wind",
+					"WindFrom",
 					"Preset",
 					"Before",
 				} do
@@ -924,6 +1038,69 @@ event.AddListener("KeyInput", LISTENER, function(key, press)
 	return true
 end)
 
+local function draw_measures(measures)
+	local font = theme.active:GetFont("body", "M")
+
+	local used = {}
+
+	for _, entry in ipairs(measures) do
+		local last, right, is_seen = nil, nil, true
+
+		for _, point in ipairs(entry.points) do
+			if not is_in_front(point) then
+				is_seen = false
+
+				break
+			end
+		end
+
+		if is_seen then
+			render2d.SetTexture(nil)
+
+			for _, point in ipairs(entry.points) do
+				local at = to_screen(point)
+
+				if last then
+					render2d.SetColor(0, 0, 0, 0.5)
+					render2d.DrawLine(last.x, last.y, at.x, at.y, 4)
+					render2d.SetColor(entry.is_tape and 1 or 0.4, 0.8, entry.is_tape and 0.3 or 1, 1)
+					render2d.DrawLine(last.x, last.y, at.x, at.y, 2)
+				end
+
+				last = at
+
+				if not right or at.x > right.x then right = at end
+			end
+
+			local text = ("%s %.0f cm"):format(entry.text, entry.centimeters)
+			local x, y = right.x + 8, right.y - 8
+			local width, height = font:GetTextSize(text)
+			local is_free
+
+			-- under those that are there already
+			repeat
+				is_free = true
+
+				for _, box in ipairs(used) do
+					if
+						x < box[1] + box[3] and
+						box[1] < x + width and
+						math.abs(y - box[2]) < height
+					then
+						y, is_free = box[2] + height + 1, false
+					end
+				end
+			until is_free
+
+			used[#used + 1] = {x, y, width}
+			render2d.SetColor(0, 0, 0, 0.8)
+			font:DrawText(text, x + 1, y + 1)
+			render2d.SetColor(1, 1, 1, 1)
+			font:DrawText(text, x, y)
+		end
+	end
+end
+
 event.AddListener("Draw2D", LISTENER, function()
 	if is_open and (is_before or state.Ruler) then
 		local small, large = theme.active:GetFont("body", "M"), theme.active:GetFont("body", "XL")
@@ -946,6 +1123,31 @@ event.AddListener("Draw2D", LISTENER, function()
 		end
 
 		if is_before then write("before", render2d.GetSize() / 2, 40, large) end
+	end
+
+	if is_open and state.Measure and not is_playing then
+		local animator = get_animator()
+
+		if animator then
+			draw_measures(stage_measure.Get(animator.Owner, stage_set.GetScale(players.GetLocal(), animator.Owner)))
+		end
+	end
+
+	if stage.IsAdjusting() then
+		local under = drag_tool.GetGrab() or drag_tool.GetHovered()
+
+		drag_tool.GetTarget():EachJoint(function(joint, position)
+			if is_in_front(position) then
+				local at = to_screen(position)
+				local is_lit = under and under.joint == joint
+				local size = is_lit and 6 or 4
+				render2d.SetTexture(nil)
+				render2d.SetColor(0, 0, 0, 0.7)
+				render2d.DrawRect(at.x - size - 1, at.y - size - 1, size * 2 + 2, size * 2 + 2)
+				render2d.SetColor(1, is_lit and 0.75 or 0.9, is_lit and 0.3 or 1, 1)
+				render2d.DrawRect(at.x - size, at.y - size, size * 2, size * 2)
+			end
+		end)
 	end
 
 	if not has_point() or not is_in_front(point) then return end

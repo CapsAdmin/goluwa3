@@ -1797,8 +1797,9 @@ end
 
 do
 	local REFERENCE_WIND_SPEED = 4
+	local held, given
 
-	function atmosphere.SetWind(velocity)
+	local function set_wind(velocity)
 		if atmosphere.wind_set ~= velocity then
 			atmosphere.wind_version = atmosphere.wind_version + 1
 			atmosphere.wind_set = velocity:Copy()
@@ -1806,6 +1807,30 @@ do
 
 		atmosphere.wind = velocity
 		water.SetClimateWind(velocity)
+	end
+
+	function atmosphere.SetWind(velocity)
+		if held then
+			given = velocity
+			return
+		end
+
+		set_wind(velocity)
+	end
+
+	-- another wind in place of the one that is set, only here, for as long as an editor wants it. nil for that one again
+	function atmosphere.HoldWind(velocity)
+		if velocity then
+			if held == velocity then return end
+
+			given = held and given or atmosphere.wind
+			held = velocity:Copy()
+			set_wind(held)
+		elseif held then
+			local back = given
+			held, given = nil, nil
+			set_wind(back)
+		end
 	end
 
 	function atmosphere.GetWindVersion()

@@ -584,7 +584,9 @@ local function get_skinned_source_indices(source)
 	return indices, math.floor(#indices / 3)
 end
 
-local function test_skinned_polygon(ray, poly3d, primitive_idx, entity, max_hit_distance, cull_back)
+-- where the vertices of a skinned mesh are in the model as its rig is posed, three numbers each, and the triangles as a list of indices from 1 with
+-- how many there are. nil for one without any
+function raycast.GetPosed(poly3d)
 	local source = poly3d.SkinSource
 	local count = source:GetVertexCount()
 
@@ -610,8 +612,14 @@ local function test_skinned_polygon(ray, poly3d, primitive_idx, entity, max_hit_
 		posed.version = rig.version
 	end
 
-	local indices, triangle_count = get_skinned_source_indices(source)
-	local positions = posed.positions
+	return posed.positions, get_skinned_source_indices(source)
+end
+
+local function test_skinned_polygon(ray, poly3d, primitive_idx, entity, max_hit_distance, cull_back)
+	local positions, indices, triangle_count = raycast.GetPosed(poly3d)
+
+	if not positions then return nil end
+
 	local origin, direction = ray.origin, ray.direction
 	local ox, oy, oz = origin.x, origin.y, origin.z
 	local dx, dy, dz = direction.x, direction.y, direction.z

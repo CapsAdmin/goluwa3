@@ -7,6 +7,7 @@ local biped = import("lua/biped.lua")
 --	Pose		"live" as the game has it, "still" as it was when that began, "rest" for the pose the model was made in, or "clip"
 --	Clip		the name of the animation for that, which goes on in place
 --	Playing, Speed, Cycle	whether it goes on, how fast, and where in it it is from 0 to 1, which is written here while it does
+--	Adjust		nil or how bones are turned on top of that, by name, each a Quat in the space of the bone. Not for "live"
 --	Look		nil for what the eyes do in the game, "ahead", or a function that returns the point in the world that the head and the eyes turn to
 local stage_pose = {}
 local MOST_YAW, MOST_PITCH = math.rad(75), math.rad(40)
@@ -15,6 +16,15 @@ local NECK = 0.4
 -- a body that has other bones is posed for some frames until its feet are on the ground
 local SETTLE_FRAMES = 12
 
+local function read_matrix(d, o)
+	local m = Matrix44()
+	m.m03, m.m13, m.m23, m.m33 = 0, 0, 0, 1
+	m.m00, m.m10, m.m20, m.m30 = d[o], d[o + 1], d[o + 2], d[o + 3]
+	m.m01, m.m11, m.m21, m.m31 = d[o + 4], d[o + 5], d[o + 6], d[o + 7]
+	m.m02, m.m12, m.m22, m.m32 = d[o + 8], d[o + 9], d[o + 10], d[o + 11]
+	return m
+end
+
 -- the bones that were put somewhere over the animation, by name
 local function read_bones(rig)
 	local out = {bones = {}, bind = rig.skeleton.InverseBind, count = rig.skeleton.BoneCount}
@@ -22,12 +32,7 @@ local function read_bones(rig)
 
 	for i, name in ipairs(rig.skeleton.BoneNames) do
 		if overrides.model_set[i - 1] ~= 0 then
-			local m, d, o = Matrix44(), overrides.model_data, (i - 1) * 12
-			m.m03, m.m13, m.m23, m.m33 = 0, 0, 0, 1
-			m.m00, m.m10, m.m20, m.m30 = d[o], d[o + 1], d[o + 2], d[o + 3]
-			m.m01, m.m11, m.m21, m.m31 = d[o + 4], d[o + 5], d[o + 6], d[o + 7]
-			m.m02, m.m12, m.m22, m.m32 = d[o + 8], d[o + 9], d[o + 10], d[o + 11]
-			out.bones[name] = m
+			out.bones[name] = read_matrix(overrides.model_data, (i - 1) * 12)
 		end
 	end
 
@@ -76,6 +81,11 @@ end
 -- pose_live(dt) poses it as the game would. Returns whether it is posed by this, so that nothing else is to
 function stage_pose.Drive(driver, animator, rig, stage, dt, pose_live)
 	local mode = stage and stage.Pose or "live"
+
+	if driver.stage_adjusted then
+		stage_pose.Unturn(driver, rig)
+		stage_pose.Unadjust(driver, rig)
+	end
 
 	if mode ~= "still" and driver.stage_still then
 		driver.stage_still = nil
@@ -188,6 +198,82 @@ local function turn(matrix, rotation, x, y, z)
 	local at = rotation:VecMul(Vec3(matrix.m30 - x, matrix.m31 - y, matrix.m32 - z))
 	out.m30, out.m31, out.m32 = at.x + x, at.y + y, at.z + z
 	return out
+end
+
+-- takes back what Adjust did
+function stage_pose.Unadjust(driver, rig)
+	local adjusted = driver.stage_adjusted
+	driver.stage_adjusted = nil
+
+	if not adjusted or adjusted.rig ~= rig then return end
+
+	for name, was in pairs(adjusted.bones) do
+		rig:ClearBone(name)
+
+		if was.from_parent then rig:SetBone(name, was.from_parent, "local") end
+
+		if was.model then rig:SetBone(name, was.model, "model") end
+	end
+end
+
+-- turns bones on top of how they are posed, with what is on them. After what poses the rig, and before the head is turned
+function stage_pose.Adjust(driver, rig, stage)
+	local turns = stage and stage.Pose ~= "live" and stage.Adjust
+
+	if not turns or not next(turns) then return end
+
+	local skeleton, overrides = rig.skeleton, rig.overrides
+	local parents = skeleton.parents
+	-- by the index of the bone: how far it is turned in the model, and where it was and is
+	local turned, from, to = {}, {}, {}
+	local placed = {}
+
+	for i, name in ipairs(skeleton.BoneNames) do
+		local index = i - 1
+		local parent = parents[index]
+		local whole, own = turned[parent], turns[name]
+
+		if whole or own then
+			local matrix = rig:GetBone(name)
+			local x, y, z = matrix.m30, matrix.m31, matrix.m32
+			local at = Vec3(x, y, z)
+
+			if whole then at = to[parent] + whole:VecMul(at - from[parent]) end
+
+			if own then
+				local rotation = matrix:GetRotation()
+				local part = rotation * own * rotation:GetConjugated()
+				whole = whole and whole * part or part
+			end
+
+			turned[index], from[index], to[index] = whole, Vec3(x, y, z), at
+
+			-- the others follow the bone they are on by themselves
+			if own or overrides.model_set[index] ~= 0 then
+				matrix = turn(matrix, whole, x, y, z)
+				matrix.m30, matrix.m31, matrix.m32 = at.x, at.y, at.z
+				placed[name] = matrix
+			end
+		end
+	end
+
+	local was = {}
+
+	for name, matrix in pairs(placed) do
+		local index = rig.bone_indices[name:lower()]
+		was[name] = {
+			from_parent = overrides.local_set[index] ~= 0 and
+				read_matrix(overrides.local_data, index * 12) or
+				nil,
+			model = overrides.model_set[index] ~= 0 and
+				read_matrix(overrides.model_data, index * 12) or
+				nil,
+		}
+		rig:SetBone(name, matrix, "model")
+	end
+
+	driver.stage_adjusted = {rig = rig, bones = was}
+	rig:Compute()
 end
 
 local function get_yaw_pitch(x, y, z)

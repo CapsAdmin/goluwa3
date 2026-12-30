@@ -4,7 +4,7 @@
 --
 -- A target has component, and
 --	IsValid(), GetFocus() where to look at in the world, Update() each frame. It can have Radius, how much around that is to be seen, that of a
---		face without it
+--		face without it. AnySelection for one that goes on when another entity is selected
 --	Press(ray, options) a grab or nil, options are {Split, Single}
 --	Hover(ray, last) nil or {at, text} or {at, ways = {{text, way}}}, last is what it returned before. It can have
 --		Update() and Cancel() if it takes a while to know
@@ -210,7 +210,14 @@ end
 
 -- another entity is edited
 function drag_tool.SetEntity(entity)
-	if target and (not target.component:IsValid() or target.component.Owner ~= entity) then
+	if
+		target and
+		(
+			not target.component:IsValid() or
+			not target.AnySelection and
+			target.component.Owner ~= entity
+		)
+	then
 		drag_tool.Stop()
 	end
 end

@@ -14,6 +14,8 @@ local HIDER = "stage"
 -- how far the paper of the backdrop is behind the character, in the size of the character
 local BEHIND = 2.8
 local RAIN = "r_feature_precipitation"
+-- meters a second, ten meters up as all wind is. It is slower where a character is
+stage_set.Winds = {still = 0, breeze = 5, strong = 12, storm = 22}
 -- what the camera is set to with the lights of the stage, so that a dark background does not make them brighter. The grays of the color chart come out
 -- as they are with it
 local EXPOSURE = {
@@ -389,8 +391,14 @@ local function make_lights(name, power, scale)
 	return entity
 end
 
+-- how large a meter of a person is in the world for this character
+function stage_set.GetScale(player, body)
+	return import("lua/character_scale.lua").Get(player) * body.transform:GetScale().y * 0.75
+end
+
 -- wanted is nil for the world as it is, or {Place = "world", "empty", "backdrop", "fitting" or "window", Light = "world" or a name of stage_set.Lights, Turn = in
--- degrees, Power, Color, Balls, Chart and Ruler for those things next to the character, Spin = how far all of it is turned around it}. body is the entity of the model of the character, player the one it belongs to
+-- degrees, Power, Color, Balls, Chart and Ruler for those things next to the character, Wind = "world" or a name of stage_set.Winds, WindFrom = how many degrees from the front it comes,
+-- Spin = how far all of it is turned around it}. body is the entity of the model of the character, player the one it belongs to
 function stage_set.Update(wanted, player, body)
 	if wanted and not (body and body:IsValid() and player and player:IsValid()) then
 		wanted = nil
@@ -405,7 +413,9 @@ function stage_set.Update(wanted, player, body)
 		has_references = has_references or wanted ~= nil and wanted[name]
 	end
 
-	if is_away or is_lit or has_references then
+	local wind = wanted and stage_set.Winds[wanted.Wind]
+
+	if is_away or is_lit or has_references or wind then
 		local position = body.transform:GetWorldPosition()
 
 		if not (root and root:IsValid()) then
@@ -423,7 +433,7 @@ function stage_set.Update(wanted, player, body)
 		end
 
 		root.transform:SetRotation(QuatDeg3(0, place_yaw + (wanted.Spin or 0), 0))
-		local scale = import("lua/character_scale.lua").Get(player) * body.transform:GetScale().y * 0.75
+		local scale = stage_set.GetScale(player, body)
 		local color = wanted.Color
 		local color_key = color.r .. " " .. color.g .. " " .. color.b
 		local backdrop_key = is_away and
@@ -497,6 +507,16 @@ function stage_set.Update(wanted, player, body)
 			wanted.Color * 0.1 or
 			nil
 	)
+
+	if wind then
+		-- as the lamps, but with the character and not with what turns around it
+		local turn = math.rad(wanted.WindFrom)
+		local from = QuatDeg3(0, place_yaw, 0):VecMul(Vec3(math.sin(turn), 0, -math.cos(turn)))
+		atmosphere.HoldWind(from * -wind)
+	else
+		atmosphere.HoldWind(nil)
+	end
+
 	change("exposure", is_lit, start_exposure)
 	change("dark", is_lit, start_dark)
 	change("ocean", is_away, start_no_ocean)
