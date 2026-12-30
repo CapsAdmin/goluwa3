@@ -19,6 +19,8 @@ VisualPrimitive:GetSet("Material", nil, {callback = "InvalidateVisual", type = "
 VisualPrimitive:EndStorable()
 VisualPrimitive:GetSet("LocalAABB", nil, {callback = "InvalidateVisual"})
 VisualPrimitive:GetSet("ViewHidden", false, {callback = "InvalidateVisual"})
+-- as if it was not there, also for shadows and rays
+VisualPrimitive:GetSet("Hidden", false, {callback = "InvalidateVisual"})
 
 function VisualPrimitive:InvalidateVisual()
 	local visual = self.Owner and find_visual_component(self.Owner) or nil

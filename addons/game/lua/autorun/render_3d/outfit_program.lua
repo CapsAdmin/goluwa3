@@ -9,7 +9,7 @@ local opening = false
 
 -- what is put on is made of new entities, which what was done before in the editor of it does not know
 event.AddListener("OutfitWorn", "outfit_editor_history", function()
-	if not opening and desktop.IsOpen("Outfit editor") then
+	if not opening and desktop.IsOpen("Character editor") then
 		import("lua/editor_history.lua").Barrier("an outfit was put on")
 	end
 end)
@@ -189,7 +189,7 @@ end
 
 local function edit(name)
 	outfit.Wear(name)
-	desktop.Open("Outfit editor")
+	desktop.Open("Character editor")
 end
 
 -- what can be done with an outfit: the built in ones are worn or copied, the player's own are also edited
@@ -293,7 +293,7 @@ desktop.RegisterProgram{
 -- the editor opened on the outfit the player wears, with nothing of the scene around it. One that is not the
 -- player's own is edited as their copy of it, which is made the first time
 desktop.RegisterProgram{
-	Name = "Outfit editor",
+	Name = "Character editor",
 	After = "Editor",
 	Icon = "edit",
 	Positioned = true,
@@ -304,7 +304,7 @@ desktop.RegisterProgram{
 			RequestMouse = true,
 			Document = {
 				Kind = "prefab",
-				Title = "OUTFIT EDITOR",
+				Title = "CHARACTER EDITOR",
 				GetFileItems = get_file_items,
 				SaveText = "Save",
 				GetUnsaved = outfit.GetUnsaved,

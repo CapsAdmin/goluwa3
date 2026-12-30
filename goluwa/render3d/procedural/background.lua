@@ -8,7 +8,7 @@ local system = import("goluwa/system.lua")
 local background = {}
 -- how long of a frame taking one in may last, in seconds
 local BUDGET = 0.003
-local lane = thread_lane.New[[
+local SOURCE = [[
 	local input = ...
 	local library = import(input.module)
 
@@ -19,6 +19,8 @@ local lane = thread_lane.New[[
 	library.cache = {}
 	return {}, data
 ]]
+-- the second one is for what has to be there soon, also while a model that takes long is made
+local lanes = {thread_lane.New(SOURCE), thread_lane.New(SOURCE)}
 
 function background.IsAvailable(library)
 	return library.module ~= nil and thread_lane.IsAvailable()
@@ -60,8 +62,9 @@ end
 
 -- calls done() once it is there, or if it cannot be made here, as then Build says what is wrong. Returns what Cancel takes, or
 -- nil when there is nothing to do. is_draft is for a model that is changed again soon: it is not written to the disk and only remembered
--- for a while. is_smooth reads one that is on the disk there too, which takes longer until it is seen, but no frame does
-function background.Build(library, name, config, done, is_draft, is_smooth)
+-- for a while. is_smooth reads one that is on the disk there too, which takes longer until it is seen, but no frame does. is_quick does not wait for those
+-- that are not
+function background.Build(library, name, config, done, is_draft, is_smooth, is_quick)
 	if
 		not background.IsAvailable(library) or
 		not library.HasAssets(name)
@@ -82,7 +85,8 @@ function background.Build(library, name, config, done, is_draft, is_smooth)
 		is_draft = is_draft,
 	}
 	local has_new_thread = false
-	local job = {}
+	local lane = lanes[is_quick and 2 or 1]
+	local job = {lane = lane}
 
 	local function run()
 		job.running = lane:Run(input, function(result, err, blob)
@@ -110,7 +114,7 @@ end
 
 function background.Cancel(job)
 	job.is_cancelled = true
-	lane:Cancel(job.running)
+	job.lane:Cancel(job.running)
 end
 
 return background

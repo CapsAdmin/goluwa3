@@ -1,5 +1,6 @@
 local data_files = import("goluwa/data_files.lua")
 local files = import("lua/body/garment_files.lua")
+local garment_check = import("lua/body/garment_check.lua")
 -- which garments go together: each is worn as one thing (slot in its file), one at a time, and that says what is over what
 local wardrobe = {}
 -- from the inside out
@@ -13,7 +14,7 @@ for i, slot in ipairs(wardrobe.Slots) do
 end
 
 function wardrobe.GetSlot(garment)
-	return files.Garments:Read(garment).slot or "top"
+	return files.GetGarment(garment).slot or "top"
 end
 
 -- does it lie on whatever is worn, on any body
@@ -21,7 +22,7 @@ local function fits_all(slot)
 	return slot == "neck" or slot == "tie"
 end
 
--- the garment for each slot out of the names of some
+-- the garment for each slot out of some
 function wardrobe.GetWorn(layers)
 	local worn = {}
 
@@ -45,6 +46,8 @@ function wardrobe.Clean(layers, garments)
 
 		if garment == wardrobe.Nothing then
 			if slot ~= "shoes" and slot ~= "legs" then out[slot] = garment end
+		elseif type(garment) == "table" then
+			if garment_check.IsValid(garment, slot) then out[slot] = garment end
 		elseif
 			data_files.IsName(garment) and
 			files.Garments:TryRead(garment) and
@@ -65,7 +68,7 @@ function wardrobe.Clean(layers, garments)
 	return out
 end
 
--- the names of garments from the inside out with others in some of the slots: {[slot] = name or wardrobe.Nothing}
+-- garments from the inside out with others in some of the slots: {[slot] = garment or wardrobe.Nothing}
 function wardrobe.Change(layers, garments)
 	if not next(garments) then return table.copy(layers) end
 

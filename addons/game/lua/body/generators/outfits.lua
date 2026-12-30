@@ -11,9 +11,9 @@ local face = import("lua/body/face.lua")
 local body_skeleton = import("lua/body/skeleton.lua")
 
 -- the meshes of the data of an outfit
-local function build(data)
+local function build(data, options)
 	local outfit = dressing.Resolve(data)
-	local parts, extra, cloth = dressing.Build(outfit.build, outfit, {})
+	local parts, extra, cloth = dressing.Build(outfit.build, outfit, options or {})
 
 	for i, part in ipairs(parts) do
 		parts[i] = {mesh = part.mesh, material = body.GetMaterial(part.material)}
@@ -38,7 +38,7 @@ local function get_assets(...)
 end
 
 -- an outfit that something was changed of (dressing.Change), for the component dressed_body: which garments that will be is only
--- known then, so it is made again when any of them is changed
+-- known then, so it is made again when any of them is changed. dressed_rough is only its clothes, for live_clothes.lua
 local function add_dressed()
 	local data = {eyes.ShapeSource}
 
@@ -48,41 +48,47 @@ local function add_dressed()
 		end
 	end
 
-	body.AddGenerator(
-		"dressed",
-		{
-			category = "clothes",
-			-- empty is as the outfit has it
-			defaults = {outfit = "tweed_suit", head = "", garments = {}, build = {}},
-			-- one for each change of a slider, and those of people.Crowd
-			keep = 28,
-			choices = {
-				outfit = function()
-					return files.GetNames(files.Outfits)
-				end,
-				head = function()
-					local names = heads.GetNames()
-					table.insert(names, 1, "")
-					return names
-				end,
-			},
-			data = data,
-			assets = get_assets("male", "female"),
-			fallback = "placeholder",
-			build = function(config)
-				return build(
-					dressing.Change(
-						files.Outfits:Read(config.outfit),
-						{
-							head = config.head ~= "" and config.head or nil,
-							garments = config.garments,
-							build = config.build,
-						}
+	local function add_one(name, options)
+		body.AddGenerator(
+			name,
+			{
+				category = "clothes",
+				-- empty is as the outfit has it
+				defaults = {outfit = "tweed_suit", head = "", garments = {}, build = {}},
+				-- one for each change of a slider, and those of people.Crowd
+				keep = 28,
+				choices = {
+					outfit = function()
+						return files.GetNames(files.Outfits)
+					end,
+					head = function()
+						local names = heads.GetNames()
+						table.insert(names, 1, "")
+						return names
+					end,
+				},
+				data = data,
+				assets = get_assets("male", "female"),
+				fallback = "placeholder",
+				build = function(config)
+					return build(
+						dressing.Change(
+							files.Outfits:Read(config.outfit),
+							{
+								head = config.head ~= "" and config.head or nil,
+								garments = config.garments,
+								build = config.build,
+							}
+						),
+						options
 					)
-				)
-			end,
-		}
-	)
+				end,
+			}
+		)
+	end
+
+	add_one("dressed")
+	add_one("dressed_rough", {is_rough = true})
 end
 
 -- a generator for every file in lua/body/outfits: models/body/clothes/<outfit>.lua, as it is worn by the build it has
@@ -117,6 +123,7 @@ local function add(name)
 					add_dressed()
 					body.Refresh("makehuman")
 					body.Refresh("dressed")
+					body.Refresh("dressed_rough")
 					event.Call("GarmentsSaved", written)
 				end)
 			end,

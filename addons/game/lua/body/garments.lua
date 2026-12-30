@@ -1966,17 +1966,42 @@ function garments.GetVisible(layers)
 	(get_visible(outer, EDGE, SKIN_SLACK))
 end
 
+-- the last pieces, as when one garment is changed most of the others stay as they are
+local remembered, remembered_order = {}, {}
+local MOST_REMEMBERED = 160
+
+local function remember(key, made)
+	remembered[key] = made
+	remembered_order[#remembered_order + 1] = key
+
+	if #remembered_order > MOST_REMEMBERED then
+		remembered[table.remove(remembered_order, 1)] = nil
+	end
+end
+
 -- what an outfit is made of as it is on the body it was made on, one mesh for each material (body_mesh.Finish), and the bones it needs on top of those
--- of the body. wait is called between the pieces, for one that is made while the game goes on
-function garments.Build(outfit, name, wait)
+-- of the body. wait is called between the pieces, for one that is made while the game goes on. options can have IsDraft, for
+-- one that is made again and again with something changed, and IsRough for only a look at it
+function garments.Build(outfit, name, wait, options)
+	options = options or {}
 	local plan, extra, body = garments.Plan{body = outfit.body, layers = outfit.layers}
 
 	local function get_pieces(detail)
 		local pieces = {}
 
 		for i, piece in ipairs(plan) do
-			pieces[i] = piece.build(detail)
-			pieces[i].stiff = piece.stiff
+			local key = piece.key .. "\n" .. detail .. (extra and "\nskirt" or "")
+			local made = remembered[key]
+
+			if not made then
+				made = piece.build(detail)
+				made.stiff = piece.stiff
+
+				-- what hangs is changed when it is put together
+				if options.IsDraft and not made.cloth then remember(key, made) end
+			end
+
+			pieces[i] = made
 
 			if wait then wait() end
 		end
@@ -1988,7 +2013,8 @@ function garments.Build(outfit, name, wait)
 		return name
 	end
 
-	return body_mesh.Finish(get_pieces, get_material, name, body, extra), extra
+	return body_mesh.Finish(get_pieces, get_material, name, body, extra, options.IsRough),
+	extra
 end
 
 return garments

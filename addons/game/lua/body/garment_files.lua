@@ -70,6 +70,17 @@ local ORDER = {
 garment_files.Garments = data_files.New("lua/body/garments/", ORDER)
 garment_files.Outfits = data_files.New("lua/body/outfits/", ORDER)
 
+-- a garment that is worn is the name of one, or one of the wearer's own that was made out of that: {base = name, data = what is in a file}
+function garment_files.GetGarment(garment)
+	if type(garment) == "table" then return garment.data end
+
+	return garment_files.Garments:Read(garment)
+end
+
+function garment_files.GetGarmentName(garment)
+	return type(garment) == "table" and garment.base or garment
+end
+
 function garment_files.GetNames(files)
 	local names = {}
 

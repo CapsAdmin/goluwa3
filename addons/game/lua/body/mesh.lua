@@ -211,6 +211,7 @@ local LEVELS = {
 	{detail = 0.5, distance = 5},
 	{detail = 0.3, distance = 13},
 }
+local ROUGH = {{detail = 0.35, distance = 0}}
 
 -- puts the pieces of one material into one mesh, {mesh, skin, material}. What is on top of the rest is one of its own
 local function merge(entries)
@@ -271,10 +272,10 @@ end
 -- get_pieces(detail) makes the pieces of a level, body is the one (bodies.lua) that wears it, extra has bones on top of
 -- those of the body. Returns one mesh for each material, and for what hangs and is simulated one of its own, which has cloth
 -- (scarf.lua) and is the same from everywhere
-function body_mesh.Finish(get_pieces, get_material, name, body, extra)
+function body_mesh.Finish(get_pieces, get_material, name, body, extra, is_rough)
 	local parts = {skeleton = body_skeleton.New(body.Name, extra)}
 
-	for level, info in ipairs(LEVELS) do
+	for level, info in ipairs(is_rough and ROUGH or LEVELS) do
 		local entries = {}
 
 		for _, entry in ipairs(get_pieces(info.detail)) do
@@ -295,7 +296,8 @@ function body_mesh.Finish(get_pieces, get_material, name, body, extra)
 				end
 			elseif not entry.mesh:IsEmpty() then
 				-- the corners are further apart, so the same evening out needs fewer steps
-				entry.skin = skin.Bind(entry, math.ceil(entry.smoothing * info.detail), extra, body)
+				entry.skin = entry.skin or
+					skin.Bind(entry, math.ceil(entry.smoothing * info.detail), extra, body)
 				entries[#entries + 1] = entry
 			end
 		end

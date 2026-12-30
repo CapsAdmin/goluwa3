@@ -532,7 +532,7 @@ function library.New(namespace, module)
 		return assert(serialize_model(namespace, parts, extra, true))
 	end
 
-	-- drafts are the models of someone who is still changing things. Only the last ones are remembered, as nobody goes back to the others
+	-- drafts are the models of someone who is still changing things. Only the last ones of a generator are remembered, as nobody goes back to the others
 	local drafts = {}
 	local MOST_DRAFTS = 4
 
@@ -579,9 +579,10 @@ function library.New(namespace, module)
 		self.cache[memory_key] = parts
 
 		if is_draft then
-			drafts[#drafts + 1] = memory_key
+			drafts[name] = drafts[name] or {}
+			table.insert(drafts[name], memory_key)
 
-			if #drafts > MOST_DRAFTS then forget(table.remove(drafts, 1)) end
+			if #drafts[name] > MOST_DRAFTS then forget(table.remove(drafts[name], 1)) end
 		else
 			local path = get_cache_path(name, key)
 

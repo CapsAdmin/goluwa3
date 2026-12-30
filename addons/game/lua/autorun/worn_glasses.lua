@@ -5,7 +5,7 @@ local heads = import("lua/body/heads.lua")
 local HEAD = Quat(0.4353, 0.4353, -0.5572, 0.5572)
 local glasses = heads.List.kleiner.glasses
 
--- glasses that are added in the outfit editor are put in front of the eyes, where kleiner has them
+-- glasses that are added in the character editor are put in front of the eyes, where kleiner has them
 event.AddListener("GetModelWornFit", "glasses", function(path)
 	if path ~= glasses.model then return end
 

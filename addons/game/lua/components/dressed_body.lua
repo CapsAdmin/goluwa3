@@ -10,6 +10,8 @@ local tasks = import("goluwa/tasks.lua")
 local background = import("goluwa/render3d/procedural/background.lua")
 local face_hair = import("lua/hair/face_hair.lua")
 local live_face = RENDER_3D and import("lua/body/live_face.lua")
+local live_clothes = RENDER_3D and import("lua/body/live_clothes.lua")
+local garment_controls = import("lua/body/garment_controls.lua")
 local heads = import("lua/body/heads.lua")
 local bodies = import("lua/body/bodies.lua")
 local files = import("lua/body/garment_files.lua")
@@ -35,7 +37,8 @@ META:StartStorable()
 META:GetSet("Outfit", "", {callback = "OnPartsChanged", Hidden = true})
 -- a name of heads.List, empty is that of the outfit
 META:GetSet("Head", "", {callback = "OnPartsChanged", Hidden = true})
--- the garments that are worn instead of those of the outfit, by slot, see wardrobe.Change
+-- the garments that are worn instead of those of the outfit, by slot, see wardrobe.Change. One that was changed here is not a name but has all
+-- of it, see garment_files.GetGarment
 META:GetSet("Garments", nil, {type = "table", callback = "OnPartsChanged", Hidden = true})
 -- what of the build is different, see makehuman.GetShape
 META:GetSet("Build", nil, {type = "table", callback = "Rebuild", Hidden = true})
@@ -95,11 +98,12 @@ local function get_look(self)
 	-- the haircut is a model of its own, and colors are of the materials (ApplyLooks), so the body stays the same with others
 	build = face_shapes.RemoveLooks(build)
 	build.hair = nil
+	look.parts = {outfit = outfit, head = head or "", garments = garments, build = build}
 
 	-- an outfit as it is has a model of its own, which is made only once
 	if head or next(garments) or next(build) then
 		look.path = "models/body/generators/dressed.lua"
-		look.config = {outfit = outfit, head = head or "", garments = garments, build = build}
+		look.config = look.parts
 	else
 		look.path = "models/body/clothes/" .. outfit .. ".lua"
 	end
@@ -297,6 +301,45 @@ function META:PrepareLiveFace()
 	end
 end
 
+-- the same for whoever sees the rows of the clothes
+function META:PrepareLiveClothes()
+	if RENDER_3D and self.worn and self.model and live_clothes.IsAvailable() then
+		self:GetLiveClothes():Prepare(self.worn.parts)
+	end
+end
+
+-- the clothes of a look on the model that is there, if they can go with the head that it has. Returns true if they do
+function META:ShowClothes(look)
+	local worn = self.worn
+
+	if
+		not live_clothes.IsAvailable() or
+		look.head ~= worn.head or
+		look.build.body ~= worn.build.body or
+		not self.model or
+		not look.is_whole and
+		not self.body
+	then
+		self:RemoveLiveClothes()
+		return false
+	end
+
+	self:GetLiveClothes():Set(look.parts, not look.is_whole and self.body or nil)
+	return true
+end
+
+function META:GetLiveClothes()
+	self.clothes = self.clothes or
+		live_clothes.New(self.Owner, function(visual)
+			self:ApplyLooks(visual)
+		end)
+	return self.clothes
+end
+
+function META:RemoveLiveClothes()
+	if self.clothes then self.clothes:Clear() end
+end
+
 function META:MakeLiveFace(look)
 	return live_face.New(
 		look.generator,
@@ -411,11 +454,25 @@ function META:OnGarmentsSaved(written)
 	self:OnPartsChanged()
 end
 
+-- which rows there are and what can be chosen in them
+local function get_rows_key(look)
+	if not look then return "" end
+
+	local names = {}
+
+	for slot, garment in pairs(look.worn) do
+		names[slot] = files.GetGarmentName(garment)
+	end
+
+	return table.serialize_sorted{look.outfit, look.head, look.build.body, names}
+end
+
 function META:OnPartsChanged()
+	local before = get_rows_key(self.look)
 	self:Rebuild()
 
-	-- what can be chosen depends on what is worn
-	if self.initialized then
+	-- not while one garment is changed
+	if self.initialized and get_rows_key(self.look) ~= before then
 		objects.NotifyPropertyListeners(self, {var_name = "DynamicProperties"})
 	end
 end
@@ -449,8 +506,12 @@ function META:Rebuild()
 			same[key] = value
 		end
 
+		if same == self.worn then self:RemoveLiveClothes() end
+
 		if same == self.worn or same.slider_key == self.worn.slider_key then
 			self:ShowFace(same)
+		elseif RENDER_3D then
+			self:ShowClothes(same)
 		end
 
 		return
@@ -458,6 +519,10 @@ function META:Rebuild()
 
 	if self.worn and look.slider_key == self.worn.slider_key then
 		-- what is loading would be a step back
+		self:StopWaiting()
+		self:RemoveLiveClothes()
+		self:ShowFace(look)
+	elseif self.worn and RENDER_3D and self:ShowClothes(look) then
 		self:StopWaiting()
 		self:ShowFace(look)
 	end
@@ -501,6 +566,7 @@ function META:RemoveParts()
 
 	if self.live then self.live:Remove() end
 
+	self:RemoveLiveClothes()
 	self.looks, self.materials, self.applied, self.live = nil, nil, nil, nil
 end
 
@@ -562,6 +628,8 @@ function META:OnUpdate()
 	self:ApplyLooks(self.Owner.visual)
 	self:ShowParts()
 
+	if self.clothes then self.clothes:Update() end
+
 	if self.is_held then return end
 
 	if self.due and system.GetElapsedTime() >= self.due then
@@ -597,6 +665,8 @@ function META:OnUpdate()
 	self.body = waiting.body
 
 	if self.body then self.body.visual:SetVisible(true) end
+
+	self:RemoveLiveClothes()
 
 	if waiting.look.head_key ~= self.worn.head_key then
 		self:PutOnHead(waiting.look)
@@ -739,6 +809,11 @@ function META:WearGarment(slot, name)
 	self:SetGarments(garments)
 end
 
+-- a control of garment_controls.List, for the garment that is worn in a slot. It is only different for whoever wears it here
+function META:ChangeGarment(slot, key, value)
+	self:WearGarment(slot, garment_controls.Change(self.look.worn[slot], key, value))
+end
+
 local function change_build(self, build, key, value)
 	local plain = self.look.plain_build[key]
 
@@ -833,6 +908,7 @@ do
 
 	function META:GetDynamicProperties()
 		self:PrepareLiveFace()
+		self:PrepareLiveClothes()
 		local out = {}
 		add_face_buttons(self, out)
 		table.insert(
@@ -906,7 +982,7 @@ do
 					return wardrobe.GetChoices(slot, self.look.body, bodies.Default, self.look.worn)
 				end,
 				get = function(self)
-					return self.look and self.look.worn[slot] or wardrobe.Nothing
+					return self.look and files.GetGarmentName(self.look.worn[slot]) or wardrobe.Nothing
 				end,
 				set = function(self, name)
 					self:WearGarment(slot, name)
@@ -914,13 +990,45 @@ do
 				get_row_buttons = function(self)
 					if not self.look.worn[slot] then return end
 
-					return edit_button("edit it in the clothes editor", function()
+					local buttons = edit_button("edit what it is made from in the clothes editor", function()
 						local look = self.look
-						local garment = look.worn[slot]
+						local garment = files.GetGarmentName(look.worn[slot])
 						import("lua/body/open_editor.lua")(wardrobe.FindWearer(garment, look.body, bodies.Default, look.outfit), garment)
 					end)
+					table.insert(
+						buttons,
+						1,
+						{
+							Icon = "undo",
+							Tooltip = "as it was before it was changed here",
+							OnClick = function()
+								self:WearGarment(slot, files.GetGarmentName(self.look.worn[slot]))
+								return true
+							end,
+						}
+					)
+					return buttons
 				end,
 			}
+
+			for _, control in ipairs(self.look.worn[slot] and garment_controls.Get(self.look.worn[slot]) or {}) do
+				out[#out + 1] = {
+					var_name = slot .. " " .. control.key,
+					key = "Garments." .. slot .. "." .. control.key,
+					category = "clothes",
+					type = "number",
+					min = control.low,
+					max = control.high,
+					slider = true,
+					get = function(self)
+						local garment = self.look and self.look.worn[slot]
+						return garment and garment_controls.GetValue(garment, control.key) or 0
+					end,
+					set = function(self, value)
+						if self.look.worn[slot] then self:ChangeGarment(slot, control.key, value) end
+					end,
+				}
+			end
 		end
 
 		add_slider(out, "body", "muscle", "muscle")

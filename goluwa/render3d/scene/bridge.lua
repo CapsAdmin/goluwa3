@@ -343,7 +343,7 @@ end
 local function set_raster(visual, item, entry, material, mesh, mesh_row, matrix, is_dynamic)
 	local flags = 0
 	local module = import("goluwa/entities/components/visual.lua").Library
-	local shown = not visual.RaysOnly and visual.Visible
+	local shown = not visual.RaysOnly and visual.Visible and not entry.primitive.Hidden
 	local in_view = shown and not visual.ViewHidden and not entry.primitive.ViewHidden
 	local drawn = in_view and module.MaterialDrawsInGBuffer(material)
 	local translucent = in_view and module.MaterialDrawsTranslucent(material)
@@ -700,7 +700,7 @@ function bridge.UpdateVisual(visual, is_dynamic)
 				count,
 				entry,
 				rt_row,
-				hidden,
+				hidden or entry.primitive.Hidden,
 				is_dynamic,
 				frame,
 				level,
@@ -746,7 +746,7 @@ function bridge.UpdateVisual(visual, is_dynamic)
 						count,
 						entry,
 						cut.row,
-						hidden,
+						hidden or entry.primitive.Hidden,
 						is_dynamic,
 						frame,
 						i,

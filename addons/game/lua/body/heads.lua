@@ -11,7 +11,7 @@ local UPRIGHT = Quat(-0.455, -0.455, 0.5413, 0.5413)
 -- body: whose bones it is made for, bones: how the edge is shared between them, skin: the color of the body it belongs to,
 -- model: the character it is from, body_mesh: what the material of the rest of that has in its name, which is not worn, skin_material:
 -- that of the body, outfit: the one that has the build that goes with it, hair, eyelashes, eyebrows, beard: what is put on it (lua/hair), wrinkles: Wrinkles of its face_skin,
--- glasses: what is worn as an entity of its own, which can be moved in the outfit editor (heads.GetGlasses), model_glasses: what the
+-- glasses: what is worn as an entity of its own, which can be moved in the character editor (heads.GetGlasses), model_glasses: what the
 -- materials of those of the model have in their names, which are not worn, face: the material of the head, whose tone the body gets too (lua/skin_tones.lua), edge: the
 -- vertices around it as the model is bound, from the front over the right side, as {x, y, z, the normal, the color of the face there}
 heads.List = {

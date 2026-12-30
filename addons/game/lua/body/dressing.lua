@@ -8,6 +8,7 @@ local face = import("lua/body/face.lua")
 local engine_face = import("goluwa/render3d/animation/face.lua")
 local body_shape = import("lua/body/shape.lua")
 local wardrobe = import("lua/body/wardrobe.lua")
+local garment_check = import("lua/body/garment_check.lua")
 local levels = import("lua/body/levels.lua")
 local colliders = import("lua/body/colliders.lua")
 local part_cache = import("lua/body/part_cache.lua")
@@ -147,18 +148,24 @@ end
 
 -- an outfit with its garments out of their files
 function dressing.Resolve(data)
-	local layers = {}
+	local body = data.body or bodies.Default
+	local layers, has_own = {}, false
 
 	for i, garment in ipairs(data.layers) do
-		layers[i] = files.Garments:Read(garment)
+		if type(garment) == "table" then
+			layers[i], has_own = garment_check.GetUsable(garment, body), true
+		else
+			layers[i] = files.Garments:Read(garment)
+		end
 	end
 
-	local body = data.body or bodies.Default
 	return {
 		body = body,
 		build = dressing.GetBuild(data.build, body),
 		skin = data.skin,
 		layers = layers,
+		-- one that somebody is still changing
+		has_own = has_own,
 	}
 end
 
@@ -375,8 +382,8 @@ local PLANS = {
 	},
 }
 
-local function make_clothes(body, worn, wait)
-	local parts, extra = garments.Build(worn, "clothes", wait)
+local function make_clothes(body, worn, wait, options)
+	local parts, extra = garments.Build(worn, "clothes", wait, options)
 	local clothes = {}
 
 	for i, part in ipairs(parts) do
@@ -430,6 +437,12 @@ local function make(name, outfit, options, wait)
 
 	if not outfit.layers[1] then return made end
 
+	if outfit.has_own then
+		local own = make_clothes(body, worn, wait, {IsDraft = true, IsRough = options.is_rough})
+		made.clothes, made.extra = own.clothes, own.extra
+		return made
+	end
+
 	local under = body.Places
 	local kept = part_cache.Get(
 		"clothes",
@@ -456,6 +469,10 @@ local function get_made(body, outfit, options, wait)
 				options.has_head and
 				"\nhead" or
 				""
+			) .. (
+				options.is_rough and
+				"\nrough" or
+				""
 			)
 			or
 			"suit"
@@ -481,7 +498,8 @@ end
 
 -- build is which body it is and its muscle, weight and so on, see makehuman.GetShape. outfit comes from Resolve, and may be
 -- made on the other body, or is nil for a body in its suit. options: is_suit(x, y, z) is above 0 where the suit is, has_head for one with a head whatever the outfit says,
--- finest leaves out the meshes for further away. Returns {mesh, material} for each, with the name of the material and an
+-- finest leaves out the meshes for further away, is_rough
+-- is only the clothes and the skin around them, for a look at them while they are changed (live_clothes.lua). Returns {mesh, material} for each, with the name of the material and an
 -- id, the bones it needs on top of those of the body, and what of it is simulated (mesh_cloth.lua), if anything is
 -- that of a head for one of the skin of a body: the same without the texture, as the head has another
 function dressing.GetHeadMaterial(skin_material, build)
@@ -725,15 +743,18 @@ function dressing.Build(build, outfit, options)
 	-- that of another model has a neck that goes with it
 	if made.joint then build = face_shapes.Remove(build) end
 
-	local wearer = dressing.GetWearer(build, body)
+	local wearer = dressing.GetWearer(build, body, options.is_rough)
 	local extra, eye_bone = made.extra, nil
+	local layout, finest = made.layout, options.finest or options.is_rough
 
-	if wearer.shape.eyes and not made.joint then
+	if options.is_rough then
+		layout = {skin = made.layout.skin}
+	elseif wearer.shape.eyes and not made.joint then
 		eye_bone = body_skeleton.Count + #(extra or {})
 		extra = add_face(extra, wearer.shape)
 	end
 
-	local meshes = makehuman.Build(made.layout, wearer.shape, made.sunk, made.joint, eye_bone)
+	local meshes = makehuman.Build(layout, wearer.shape, made.sunk, made.joint, eye_bone)
 	local parts, base = {}, nil
 
 	local function get_base(id)
@@ -758,7 +779,7 @@ function dressing.Build(build, outfit, options)
 				material = eyes.GetMaterial(build)
 			end
 
-			if options.finest then
+			if finest then
 				parts[#parts + 1] = {id = id, mesh = mesh, material = material}
 			else
 				made.plans[id] = made.plans[id] or get_plan(id, body, mesh, get_base)
@@ -790,7 +811,7 @@ function dressing.Build(build, outfit, options)
 	end
 
 	for i, piece in ipairs(made.clothes) do
-		if not piece.cloth and (not options.finest or piece.mesh:GetLODLevel() == 0) then
+		if not piece.cloth and (not finest or piece.mesh:GetLODLevel() == 0) then
 			moved[i] = piece.attached and wearer:Move(piece.attached) or wearer:MoveStiff(piece.mesh)
 		end
 	end
