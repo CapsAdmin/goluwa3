@@ -14,6 +14,7 @@ local footing_pose = import("lua/footing_pose.lua")
 local SKID_SPACING = 0.18
 local SKID_LEAD = 0.35
 local SKID_MIN_SPEED = 1.5
+local stage_pose = import("lua/stage_pose.lua")
 local META = objects.CreateTemplate("character_pose")
 META.Network = {
 	Crouching = {"boolean", 0.1, "reliable"},
@@ -378,6 +379,16 @@ end
 -- animated, which is what an editor wants under the parts it places. Local, not replicated
 function META:SetRestPose(rest)
 	self.rest = rest or false
+end
+
+-- how it is held while it is edited, see stage_pose.lua, or nil
+function META:SetStage(stage)
+	self.stage = stage
+	self:SetRestPose(stage_pose.IsRest(stage))
+end
+
+function META:GetStage()
+	return self.stage
 end
 
 function META:IsRestPose()
@@ -981,6 +992,9 @@ function META:UpdateSeed()
 end
 
 function META:OnUpdate(dt)
+	-- what it does goes on where it was after that
+	if stage_pose.IsHeld(self.stage) then return end
+
 	local owner = self.Owner
 	local link = owner.network
 	local movement = not (

@@ -307,6 +307,7 @@ desktop.RegisterProgram{
 				Title = "CHARACTER EDITOR",
 				GetFileItems = get_file_items,
 				SaveText = "Save",
+				Stage = true,
 				GetUnsaved = outfit.GetUnsaved,
 				-- an outfit without a name is asked for one in place of being written as it is
 				OnSave = function()

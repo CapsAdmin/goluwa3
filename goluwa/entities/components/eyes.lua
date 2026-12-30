@@ -94,6 +94,11 @@ function Eyes:SetRest(rest)
 	self.rest = rest
 end
 
+-- they do not blink on their own while the body is held still
+function Eyes:SetHeldOpen(open)
+	self.held_open = open
+end
+
 function Eyes:IsLookingAhead()
 	return self.LookAhead or self.rest or false
 end
@@ -379,7 +384,9 @@ function Eyes:Update(dt)
 	self.clock = self.clock + dt
 	local blink = self.Blink
 
-	if self.AutoBlink then blink = math.max(blink, self:GetAutoBlinkAmount(dt)) end
+	if self.AutoBlink and not self.held_open then
+		blink = math.max(blink, self:GetAutoBlinkAmount(dt))
+	end
 
 	local visual = owner.visual
 	local active = visual and visual.Visible and visual:IsWithinCullDistance()

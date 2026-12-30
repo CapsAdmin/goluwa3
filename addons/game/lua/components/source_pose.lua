@@ -26,6 +26,7 @@ local keyframes = import("lua/keyframes.lua")
 local impacts = import("lua/impacts.lua")
 local UNIT = import("goluwa/static_world/units.lua").meters
 local character_scale = import("lua/character_scale.lua")
+local stage_pose = import("lua/stage_pose.lua")
 local META = objects.CreateTemplate("source_pose")
 local NO_RIG = {}
 META:StartStorable()
@@ -1605,6 +1606,8 @@ end
 function META:OnAnimatorBound(rig)
 	if self.Profile == "gmod_player" then self:AddDonorClips(rig.skeleton) end
 
+	stage_pose.OnBound(self, self.Owner.animator, rig)
+
 	if self.Owner.animator:IsRest() then
 		self.face_rest_forward = nil
 		rig:Compute()
@@ -1626,6 +1629,12 @@ function META:UpdateLook(rig, pose)
 	local character = self.character
 	local eyes = self.Owner.eyes
 	local agent = character.ai_controller
+	local stage = pose:GetStage()
+
+	if stage and type(stage.Look) == "function" then
+		eyes:SetLookTarget(stage.Look())
+		return
+	end
 
 	if agent then
 		local entity, point
@@ -1653,6 +1662,15 @@ function META:UpdateLook(rig, pose)
 			position.z + look.z + forward.z * EYE_LOOK_DISTANCE
 		)
 	)
+end
+
+-- see stage_pose.lua
+function META:TurnToLook(rig, pose, look)
+	if type(look) ~= "function" then return end
+
+	stage_pose.TurnHead(self, rig, look())
+
+	if self.Owner.eyes then self:UpdateLook(rig, pose) end
 end
 
 function META:Drive(dt)
@@ -1692,6 +1710,7 @@ function META:Drive(dt)
 
 		if rest then
 			rig:ClearBones()
+			self.stage_turned = nil
 			-- once the rig is in its bind pose, which it is not before the animator has let go of it
 			self.face_rest_forward = true
 
@@ -1700,14 +1719,25 @@ function META:Drive(dt)
 		end
 	end
 
-	if owner.eyes then owner.eyes:SetRest(rest) end
+	local stage = pose:GetStage()
+	local look = stage and stage.Look
+
+	if owner.eyes then
+		owner.eyes:SetRest(rest and type(look) ~= "function" or look == "ahead")
+		owner.eyes:SetHeldOpen(rest or stage_pose.IsHeld(stage))
+	end
 
 	if rest then
+		stage_pose.Drive(self, animator, rig, stage, dt)
+		stage_pose.Unturn(self, rig)
+
 		if self.face_rest_forward and not animator.clip then
 			self.face_rest_forward = nil
 			rig:Compute()
 			face_bind_pose_forward(rig)
 		end
+
+		self:TurnToLook(rig, pose, look)
 
 		if host then copy_to_armature(rig, host, owner.transform:GetScale().y) end
 
@@ -1739,6 +1769,34 @@ function META:Drive(dt)
 		owner.eyes:SetStill(ragdoll ~= nil and ragdoll.Limp or false)
 	end
 
+	local is_staged = not knocked_out and
+		not (
+			ragdoll and
+			ragdoll.Limp
+		)
+		and
+		self.Profile == "gmod_player" and
+		stage_pose.Drive(
+			self,
+			animator,
+			rig,
+			stage,
+			dt,
+			function(dt)
+				self:UpdatePlayer(animator, pose, dt)
+
+				if host then self:MirrorBones(rig, host.armature, pose, dt) end
+			end
+		)
+
+	if is_staged then
+		self:TurnToLook(rig, pose, look)
+
+		if host then copy_to_armature(rig, host, owner.transform:GetScale().y) end
+
+		return
+	end
+
 	if not knocked_out and not (ragdoll and ragdoll.Limp) then
 		if self.Profile == "gmod_player" then
 			self:AddDonorClips(animator.skeleton)
@@ -1763,6 +1821,7 @@ function META:Drive(dt)
 		if not knocked_out then
 			self:UpdateGroundSink(self.character, pose, dt)
 			self:MirrorBones(rig, host.armature, pose, dt)
+			self:TurnToLook(rig, pose, look)
 		end
 	end
 

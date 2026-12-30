@@ -1295,8 +1295,33 @@ do
 			end
 		end,
 	}
+	local solo
+
+	-- only what is of an entity or in it is seen, nil for everything
+	function Visual.SetSolo(entity)
+		if solo == entity then return end
+
+		solo = entity
+
+		for _, component in ipairs(Visual.Instances) do
+			component:RefreshVisible()
+		end
+	end
+
+	function Visual.GetSolo()
+		return solo
+	end
 
 	function Visual:IsDebugHidden()
+		if
+			solo and
+			solo:IsValid() and
+			self.Owner ~= solo and
+			not self.Owner:ContainsParent(solo)
+		then
+			return true
+		end
+
 		local list = get_hide_list()
 
 		if not list[1] then return false end

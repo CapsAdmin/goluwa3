@@ -20,6 +20,7 @@ local tools = {
 	brush = import("lua/brush_editor.lua"),
 	terrain = import("lua/terrain_editor.lua"),
 	drag = import("lua/drag_tool.lua"),
+	stage = import("lua/stage.lua"),
 }
 local Brush = import("goluwa/entities/components/brush.lua")
 local static_world = import("goluwa/entities/components/static_world.lua")
@@ -197,11 +198,11 @@ end
 
 local function rest_pose_item(h)
 	return MenuItem{
-		Text = "T-pose" .. (h.f.rest_pose and " (on)" or " (off)"),
+		Text = "T-pose" .. (tools.stage.Get("Pose") == "rest" and " (on)" or " (off)"),
 		Icon = "entity",
 		Disabled = not get_player_pose(),
 		OnClick = function()
-			h.set_rest_pose(not h.f.rest_pose)
+			tools.stage.Set("Pose", tools.stage.Get("Pose") == "rest" and "live" or "rest")
 		end,
 	}
 end
@@ -235,6 +236,13 @@ end
 
 local function view_menu_items(h)
 	return {
+		MenuItem{
+			Text = "Stage",
+			Icon = "user",
+			Tooltip = "how the character stands, where it looks and what is seen around it while it is edited",
+			Disabled = not get_player_pose(),
+			OnClick = tools.stage.Open,
+		},
 		rest_pose_item(h),
 		MenuItem{
 			Text = "Reset view position",
@@ -1137,6 +1145,7 @@ local Editor = react.Component(
 
 					Gizmo.SetCompanions(companions)
 					prefab_tools.Watch(primary, selection)
+					tools.stage.SetSelection(primary)
 					sync_properties(|n|->n + 1)
 				end
 
@@ -1847,6 +1856,7 @@ local Editor = react.Component(
 
 					window.current.visual:SetVisible(not value or shown == true)
 					set_playing(value)
+					tools.stage.SetPlaying(value)
 					event.Call("EditorControlsChanged", value)
 				end
 
@@ -1922,14 +1932,6 @@ local Editor = react.Component(
 					end
 
 					return open_node_menu({OwnerGroup = true, Root = Entity.World}, h, true)
-				end
-
-				-- the local player stands still in its rest pose while parts are placed on it
-				function h.set_rest_pose(value)
-					local pose = get_player_pose()
-					f.rest_pose = value and pose ~= nil
-
-					if pose then pose:SetRestPose(f.rest_pose) end
 				end
 
 				function h.on_category_menu(_, name, entity)
@@ -2168,19 +2170,25 @@ local Editor = react.Component(
 				end
 			end
 		)
-		-- the player is let out of its rest pose when the editor goes away
-		react.UseEffect(||->||->h.set_rest_pose(false), {})
+		-- the player is as the game has it again when the editor goes away
+		react.UseEffect(
+			||-> do
+				if document.Stage then tools.stage.Open() end
+
+				return tools.stage.Close
+			end,
+			{}
+		)
 		-- the player holds still while a part of it is dragged
 		react.UseEvent(
 			"DragToolChanged",
 			|active|-> do
+				tools.stage.SetEditing(active)
+
 				if active then
-					f.rest_before_drag = f.rest_pose == true
 					f.look_at_dragged = 4
-					h.set_rest_pose(true)
-				elseif f.rest_before_drag ~= nil then
-					h.set_rest_pose(f.rest_before_drag)
-					f.rest_before_drag, f.look_at_dragged = nil, nil
+				else
+					f.look_at_dragged = nil
 					camera.LeaveDragged()
 				end
 			end
