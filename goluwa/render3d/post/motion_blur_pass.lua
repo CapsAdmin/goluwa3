@@ -90,6 +90,9 @@ local function uniform_buffer(tile_textures)
 			{"shutter", "float"},
 			{"max_length", "float"},
 			{"trailing", "int"},
+			{"camera_turn", "float"},
+			{"camera_move", "float"},
+			{"objects", "float"},
 			{"frame", "int"},
 		},
 		Write = function(self, block)
@@ -130,6 +133,9 @@ local function uniform_buffer(tile_textures)
 			block.shutter = engine.motion_blur:Get("shutter")
 			block.max_length = engine.motion_blur:Get("max")
 			block.trailing = engine.motion_blur:Get("trailing") and 1 or 0
+			block.camera_turn = engine.motion_blur:Get("camera_turn")
+			block.camera_move = engine.motion_blur:Get("camera_move")
+			block.objects = engine.motion_blur:Get("objects")
 			block.frame = system.GetFrameNumber()
 			return block
 		end,
@@ -156,6 +162,10 @@ local BLUR_GLSL = post_source.GetPreExposureGLSL("mb_data") .. exposure_model.Ge
 			static float2 gbuffer_scale;
 			static float exposure;
 			static float blur_scale;
+			static bool is_weighted;
+			// from this frame's view space to the last frame's clip space, for the camera's motion and its turning alone
+			static float4x4 camera_change;
+			static float4x4 camera_turn_change;
 
 			// a blur reaching off screen goes the other way along its line instead: repeating the edge pixel smears it into
 			// stripes, and mirroring the picture at the edge folds what crosses it
@@ -201,6 +211,24 @@ local BLUR_GLSL = post_source.GetPreExposureGLSL("mb_data") .. exposure_model.Ge
 				return motion;
 			}
 
+			// the motion to blur by, with the shares of it that the camera's turning, its moving and the objects have
+			float2 weigh_motion(int2 pixel, float depth, float2 motion) {
+				if (!is_weighted) return motion;
+
+				float2 uv = (float2(clamp(pixel, int2(0), size - 1)) + 0.5) / float2(size);
+				float3 from = depth > 0.0 ? get_view_pos(uv, depth) : get_view_ray(uv);
+				float4 turned = mul(float4(from, 1.0), camera_turn_change);
+				float4 moved = depth > 0.0 ? mul(float4(from, 1.0), camera_change) : turned;
+
+				if (turned.w <= 0.0001 || moved.w <= 0.0001) return motion;
+
+				float2 turn = uv - (turned.xy / turned.w * 0.5 + 0.5);
+				float2 camera = uv - (moved.xy / moved.w * 0.5 + 0.5);
+				float2 weighted = turn * mb_data.camera_turn + (camera - turn) * mb_data.camera_move + (motion - camera) * mb_data.objects;
+				// no longer than it really is, so what moves with the camera stays sharp though each share alone is long
+				return weighted * min(length(motion) / max(length(weighted), 1e-7), 1.0);
+			}
+
 			float2 motion_to_blur(float2 motion) {
 				float2 blur = motion * float2(size) * blur_scale;
 				float len = length(blur);
@@ -209,7 +237,7 @@ local BLUR_GLSL = post_source.GetPreExposureGLSL("mb_data") .. exposure_model.Ge
 			}
 
 			float2 get_blur(int2 pixel, float depth) {
-				return motion_to_blur(get_motion(pixel, depth));
+				return motion_to_blur(weigh_motion(pixel, depth, get_motion(pixel, depth)));
 			}
 
 
@@ -221,10 +249,18 @@ local BLUR_GLSL = post_source.GetPreExposureGLSL("mb_data") .. exposure_model.Ge
 				if (shutter <= 0.0) shutter = mb_data.pre_exposure_tex != -1 ? camera_settings(get_exposure()).z : mb_data.frame_time;
 
 				blur_scale = shutter / mb_data.frame_time;
+				is_weighted = mb_data.camera_turn != 1.0 || mb_data.camera_move != 1.0 || mb_data.objects != 1.0;
+
+				if (is_weighted) {
+					float4x4 last = mul(mb_data.prev_view, mb_data.prev_projection);
+					float4x4 last_turned = mul(float4x4(float3x3(mb_data.prev_view)), mb_data.prev_projection);
+					camera_change = mul(mb_data.inv_view, last);
+					camera_turn_change = mul(float4x4(float3x3(mb_data.inv_view)), last_turned);
+				}
 			}
 
 			// half the change in blur since the last frame, in pixels, which bends the path of what turns or speeds up
-			float2 get_bend(int2 pixel, float depth, float2 motion, float2 blur) {
+			float2 get_bend(int2 pixel, float depth, float2 motion, float2 weighted, float2 blur) {
 				if (mb_data.history_data_tex == -1 || mb_data.velocity_tex == -1 || depth <= 0.0) return float2(0.0);
 
 				float2 prev_uv = (float2(pixel) + 0.5) / float2(size) - motion;
@@ -237,9 +273,9 @@ local BLUR_GLSL = post_source.GetPreExposureGLSL("mb_data") .. exposure_model.Ge
 				// something else was there
 				if (abs(last.z - z) > 0.05 * z + 0.1 * mb_data.view_scale) return float2(0.0);
 
-				float2 bend = (motion - last.xy * mb_data.history_time_scale) * float2(size) * 0.5 * blur_scale;
+				float2 bend = (weighted - last.xy * mb_data.history_time_scale) * float2(size) * 0.5 * blur_scale;
 				// a blur cut to the longest there is covers less time, over which it bends less
-				bend *= min(mb_data.max_length / max(length(motion * float2(size)) * blur_scale, 1e-4), 1.0);
+				bend *= min(mb_data.max_length / max(length(weighted * float2(size)) * blur_scale, 1e-4), 1.0);
 				float limit = 0.6 * length(blur) / max(blur_scale, 1.0);
 				return bend * min(limit / max(length(bend), 1e-4), 1.0);
 			}
@@ -344,8 +380,9 @@ return {
 						int2 pixel = int2(x, y);
 						float depth = fetch_texel(TEXTURE(mb_data.depth_tex), gbuffer_pixel(pixel), 0).r;
 						float2 motion = get_motion(pixel, depth);
-						float2 blur = motion_to_blur(motion);
-						float2 bend = get_bend(pixel, depth, motion, blur);
+						float2 weighted = weigh_motion(pixel, depth, motion);
+						float2 blur = motion_to_blur(weighted);
+						float2 bend = get_bend(pixel, depth, motion, weighted, blur);
 						range = max(range, float4(-blur, blur));
 
 						if (dot(blur, blur) > dot(best, best)) {
@@ -557,8 +594,9 @@ s_depth[index] = s_depth[index + stride];
 				float4 center = fetch_texel(TEXTURE(mb_data.source_tex), pixel, 0);
 				float center_depth = get_depth_of(pixel);
 				float2 center_motion = get_motion(pixel, center_depth);
-				float2 center_blur = motion_to_blur(center_motion);
-				float2 center_bend = get_bend(pixel, center_depth, center_motion, center_blur);
+				float2 center_weighted = weigh_motion(pixel, center_depth, center_motion);
+				float2 center_blur = motion_to_blur(center_weighted);
+				float2 center_bend = get_bend(pixel, center_depth, center_motion, center_weighted, center_blur);
 				float center_z = get_view_depth(uv, center_depth);
 
 				float jitter = frac(52.9829189 * frac(dot(pass_coord, float2(0.06711056, 0.00583715))) + float(mb_data.frame % 8) * 0.618034);
@@ -628,6 +666,7 @@ s_depth[index] = s_depth[index + stride];
 					float hidden = 0.0;
 					float behind_count = 0.0;
 					float2 behind_motion = float2(0.0);
+					float2 behind_blur = float2(0.0);
 					float behind_z = 0.0;
 					// the nearest place along the path where what is behind shows
 					int2 shows = int2(0);
@@ -640,7 +679,8 @@ s_depth[index] = s_depth[index + stride];
 						float depth = get_depth_of(p);
 						float z = get_z(p, depth);
 						float2 sample_motion = get_motion(p, depth);
-						bool different = length(motion_to_blur(sample_motion) - center_blur) > 0.3 * len + 3.0;
+						float2 sample_blur = motion_to_blur(weigh_motion(p, depth, sample_motion));
+						bool different = length(sample_blur - center_blur) > 0.3 * len + 3.0;
 
 						if (different && z > center_z + extent) {
 							behind_count += 1.0;
@@ -653,6 +693,7 @@ s_depth[index] = s_depth[index + stride];
 							if (z > behind_z) {
 								behind_z = z;
 								behind_motion = sample_motion;
+								behind_blur = sample_blur;
 							}
 
 							continue;
@@ -682,7 +723,6 @@ s_depth[index] = s_depth[index + stride];
 
 					// the surface covers the pixel for the share of the shutter time the path is on it
 					if (behind_count > 0.0) {
-						float2 behind_blur = motion_to_blur(behind_motion);
 						float min_z = 0.9 * behind_z - 0.1 * mb_data.view_scale;
 						int behind_steps = clamp(int(ceil(length(behind_blur) * 0.5)), 1, MAX_SAMPLES);
 						float3 behind_sum = float3(0.0);
@@ -738,7 +778,7 @@ s_depth[index] = s_depth[index + stride];
 						if (nearer <= 0.0) continue;
 
 						float2 sample_motion = get_motion(p, depth);
-						float2 sample_blur = motion_to_blur(sample_motion);
+						float2 sample_blur = motion_to_blur(weigh_motion(p, depth, sample_motion));
 						float sample_len = length(sample_blur);
 
 						if (sample_len < 1.0) continue;
@@ -885,7 +925,7 @@ s_depth[index] = s_depth[index + stride];
 		]],
 	},
 	{
-		-- the picture, motion and view depth for the next frame to read
+		-- the picture, the motion it was blurred by and view depth for the next frame to read
 		Name = "motion_blur_history",
 		ComputePass = true,
 		FramebufferCount = 2,
@@ -920,7 +960,7 @@ s_depth[index] = s_depth[index + stride];
 				float depth = fetch_texel(TEXTURE(mb_data.depth_tex), gbuffer_pixel(pixel), 0).r;
 				float z = get_view_depth((float2(pixel) + 0.5) / float2(size), depth);
 				out_color[pixel] = fetch_texel(TEXTURE(mb_data.source_tex), pixel, 0);
-				out_data[pixel] = float4(get_motion(pixel, depth), min(z, 60000.0), 0.0);
+				out_data[pixel] = float4(weigh_motion(pixel, depth, get_motion(pixel, depth)), min(z, 60000.0), 0.0);
 			}
 		]],
 	},

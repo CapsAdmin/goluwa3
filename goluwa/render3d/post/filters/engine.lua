@@ -207,6 +207,27 @@ register{
 			max = 0.5,
 			help = "0 takes the camera's shutter time, above it blurs over this many seconds of motion instead, to exaggerate the blur",
 		},
+		{
+			key = "camera_turn",
+			default = 1,
+			min = 0,
+			max = 1,
+			help = "how much turning the view blurs",
+		},
+		{
+			key = "camera_move",
+			default = 1,
+			min = 0,
+			max = 1,
+			help = "how much moving the camera blurs what it passes",
+		},
+		{
+			key = "objects",
+			default = 1,
+			min = 0,
+			max = 1,
+			help = "how much what moves by itself blurs. what moves along with the camera stays sharp whatever these are",
+		},
 	},
 }
 register{
