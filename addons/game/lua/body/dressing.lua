@@ -1,3 +1,4 @@
+local ffi = require("ffi")
 local bodies = import("lua/body/bodies.lua")
 local files = import("lua/body/garment_files.lua")
 local garments = import("lua/body/garments.lua")
@@ -9,6 +10,7 @@ local body_shape = import("lua/body/shape.lua")
 local wardrobe = import("lua/body/wardrobe.lua")
 local levels = import("lua/body/levels.lua")
 local colliders = import("lua/body/colliders.lua")
+local part_cache = import("lua/body/part_cache.lua")
 local makehuman = import("lua/body/makehuman.lua")
 local face_shapes = import("lua/body/face_shapes.lua")
 local head_forms = import("lua/body/head_forms.lua")
@@ -321,6 +323,85 @@ local function add_face(extra, shape)
 	return out
 end
 
+-- the clothes of an outfit are kept on disk, by what they are made of and the body they are made on. That is known by its vertices, so that
+-- they are still there when only the makehuman files that do something else were changed
+local CLOTHES = {
+	-- one is up to 70 mb
+	keep = 5,
+	sources = {
+		"lua/body/garments.lua",
+		"lua/body/fitting.lua",
+		"lua/body/part_cache.lua",
+		"goluwa/render3d/model/mesh_builder.lua",
+		"goluwa/render3d/model/iso_surface.lua",
+		"goluwa/render3d/model/polygon_3d.lua",
+		"goluwa/render3d/gbuffer/vertex_layout.lua",
+		"goluwa/render3d/gbuffer/vertex_math.lua",
+		"goluwa/render3d/animation/weight_slopes.lua",
+		"goluwa/render/lua_program.lua",
+		"goluwa/render/lua_compute.lua",
+	},
+	ignored = {
+		"lua/body/makehuman.lua",
+		"lua/body/face.lua",
+		"lua/body/face_shapes.lua",
+		"lua/body/head_forms.lua",
+		"lua/body/head_reshape.lua",
+		"lua/body/teeth.lua",
+		"lua/body/eyes.lua",
+	},
+}
+-- which triangles the meshes for further away have, by the vertices of the mesh
+local PLANS = {
+	keep = 60,
+	sources = {
+		"lua/body/levels.lua",
+		"lua/body/part_cache.lua",
+		"goluwa/render3d/model/cluster_lod/build.lua",
+		"goluwa/render3d/model/cluster_lod/hierarchy.lua",
+		"goluwa/render3d/model/cluster_lod/format.lua",
+	},
+}
+
+local function make_clothes(body, worn, wait)
+	local parts, extra = garments.Build(worn, "clothes", wait)
+	local clothes = {}
+
+	for i, part in ipairs(parts) do
+		clothes[i] = {
+			material = part.material,
+			mesh = part.mesh,
+			cloth = part.cloth,
+			on_top = part.on_top,
+			attached = not part.stiff and
+				not part.cloth and
+				fitting.Attach(body.Places, part.mesh) or
+				nil,
+		}
+
+		if wait then wait() end
+	end
+
+	-- what is sewn to a cloth of the same material
+	for _, piece in ipairs(clothes) do
+		if piece.cloth and piece.cloth[1].columns then
+			for i, other in ipairs(clothes) do
+				if
+					not other.cloth and
+					other.material == piece.material and
+					other.mesh:GetLODLevel() == 0
+				then
+					piece.on, piece.near = i, fitting.Sew(piece.mesh, piece.cloth, other.mesh)
+
+					break
+				end
+			end
+		end
+	end
+
+	return {clothes = clothes, extra = extra}
+end
+
 local function make(name, outfit, options, wait)
 	local body = bodies.Get(name)
 	local made = {clothes = {}, plans = {}, skin_material = MATERIALS.skin}
@@ -337,41 +418,21 @@ local function make(name, outfit, options, wait)
 
 	if not outfit.layers[1] then return made end
 
-	local parts, extra = garments.Build(worn, "clothes", wait)
-	made.extra = extra
-
-	for i, part in ipairs(parts) do
-		made.clothes[i] = {
-			material = part.material,
-			mesh = part.mesh,
-			cloth = part.cloth,
-			on_top = part.on_top,
-			attached = not part.stiff and
-				not part.cloth and
-				fitting.Attach(body.Places, part.mesh) or
-				nil,
-		}
-
-		if wait then wait() end
-	end
-
-	-- what is sewn to a cloth of the same material
-	for _, piece in ipairs(made.clothes) do
-		if piece.cloth and piece.cloth[1].columns then
-			for i, other in ipairs(made.clothes) do
-				if
-					not other.cloth and
-					other.material == piece.material and
-					other.mesh:GetLODLevel() == 0
-				then
-					piece.on, piece.near = i, fitting.Sew(piece.mesh, piece.cloth, other.mesh)
-
-					break
-				end
-			end
+	local under = body.Places
+	local kept = part_cache.Get(
+		"clothes",
+		name .. "\n" .. table.serialize_sorted(outfit.layers) .. "\n" .. part_cache.GetHash(under.places, under.normals, under.bones, under.bone_shares),
+		{
+			sources = CLOTHES.sources,
+			ignored = CLOTHES.ignored,
+			keep = CLOTHES.keep,
+			outside = {under = under},
+		},
+		function()
+			return make_clothes(body, worn, wait)
 		end
-	end
-
+	)
+	made.clothes, made.extra = kept.clothes, kept.extra
 	return made
 end
 
@@ -449,7 +510,7 @@ local function get_reference(made, name, body)
 	if not made.references[name] then
 		local base = bodies.Get(name).Base
 		local head = makehuman.Build({head = made.layout.head}, base).head
-		made.references[name] = engine_face.FindIn({head}, body_skeleton.New(body, add_face(nil, base)))
+		made.references[name] = engine_face.FindIn({head}, body_skeleton.New(body, add_face(nil, base)), true)
 	end
 
 	return made.references[name]
@@ -550,6 +611,26 @@ local function get_face_hair(head, shape, body, extra, reference, build)
 	return parts
 end
 
+-- the plan of levels.lua for a mesh. It is always that of the body as it is without a build, whoever is made first, which get_base(id) returns
+local function get_plan(id, body, mesh, get_base)
+	local packed = mesh.packed
+	local uvs = ffi.new("float[?]", packed.vertex_count * 2)
+
+	for i = 0, packed.vertex_count - 1 do
+		local uv = packed.vertices[i].uv
+		uvs[i * 2], uvs[i * 2 + 1] = uv[0], uv[1]
+	end
+
+	return part_cache.Get(
+		"levels",
+		id .. " " .. body .. " " .. packed.vertex_count .. " " .. part_cache.GetHash(uvs),
+		PLANS,
+		function()
+			return levels.Plan(get_base(id))
+		end
+	)
+end
+
 function dressing.Build(build, outfit, options)
 	local body = outfit and outfit.body or build.body
 	local made = get_made(body, outfit, options)
@@ -566,7 +647,13 @@ function dressing.Build(build, outfit, options)
 	end
 
 	local meshes = makehuman.Build(made.layout, wearer.shape, made.sunk, made.joint, eye_bone)
-	local parts = {}
+	local parts, base = {}, nil
+
+	local function get_base(id)
+		base = base or
+			makehuman.Build(made.layout, bodies.Get(body).Base, made.sunk, made.joint, eye_bone)
+		return base[id]
+	end
 
 	for _, id in ipairs(ORDER) do
 		local mesh = meshes[id]
@@ -587,7 +674,7 @@ function dressing.Build(build, outfit, options)
 			if options.finest then
 				parts[#parts + 1] = {id = id, mesh = mesh, material = material}
 			else
-				made.plans[id] = made.plans[id] or levels.Plan(mesh)
+				made.plans[id] = made.plans[id] or get_plan(id, body, mesh, get_base)
 
 				for _, level in ipairs(levels.Build(mesh, made.plans[id])) do
 					parts[#parts + 1] = {id = id, mesh = level, material = material}

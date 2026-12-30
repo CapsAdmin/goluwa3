@@ -2,7 +2,7 @@
 -- skin and the flexes of a mesh that is held by it
 local ffi = require("ffi")
 local model_file = import("goluwa/render3d/model/file.lua")
-local sqrt, min, max, abs = math.sqrt, math.min, math.max, math.abs
+local sqrt, min, max, abs, floor = math.sqrt, math.min, math.max, math.abs, math.floor
 local face = {}
 local WELD = 1e5
 local LID_THICKNESS = 0.0025
@@ -311,7 +311,7 @@ end
 -- that expressions move. An eye has its `position`, the `ring` of the edge of its lids and which way is `side` (to the
 -- outer corner), `up` and `out`
 -- `is_closed` when the mesh goes on behind the lids. In Eyes of the skeleton `lids` can have where they are, see get_known_lids
-local function find(polygons, skeleton)
+local function find(polygons, skeleton, is_still)
 	if not skeleton.Eyes or not skeleton.Flex then return end
 
 	local positions = {}
@@ -325,7 +325,7 @@ local function find(polygons, skeleton)
 	local faces = {}
 
 	for _, polygon in ipairs(polygons) do
-		if polygon.Skin.Flexes[1] and polygon:GetLODLevel() == 0 then
+		if (is_still or polygon.Skin.Flexes[1]) and polygon:GetLODLevel() == 0 then
 			local geometry = model_file.GetGeometry(polygon)
 			local moving = {}
 
@@ -388,9 +388,9 @@ end
 local found_faces = table.weak("k")
 local face_meshes = table.weak("k")
 
--- the same for the meshes of a model that is still being made
-function face.FindIn(polygons, skeleton)
-	return find(polygons, skeleton)
+-- the same for the meshes of a model that is still being made. is_still is for a face without flexes, whose skeleton says where the lids are
+function face.FindIn(polygons, skeleton, is_still)
+	return find(polygons, skeleton, is_still)
 end
 
 -- the face of a visual with this skeleton, found once for all that have the same model
@@ -419,6 +419,122 @@ function face.BuildPolygon(name, mesh, skin, held, get_mover)
 	polygon.Skin = face.BuildSkin(skin, held, get_mover)
 	face_meshes[polygon] = true
 	return polygon
+end
+
+-- the flexes of BuildSkin
+local function build_flexes(from, held, get_mover)
+	local count, total, last = #held, 0, 0
+
+	for i = 1, count do
+		if held[i] ~= held[i - 1] then total = total + #held[i] end
+	end
+
+	-- what holds vertex i is from starts[i] up to starts[i + 1], nothing when it is held by the same place as the one before it
+	local starts, holders, shares = ffi.new("int32_t[?]", count + 2),
+	ffi.new("int32_t[?]", total + 1),
+	ffi.new("double[?]", total + 1)
+	local at = 0
+
+	for i = 1, count do
+		starts[i] = at
+
+		if held[i] ~= held[i - 1] then
+			for _, by in ipairs(held[i]) do
+				holders[at], shares[at] = by[1], by[2]
+				last = max(last, by[1])
+				at = at + 1
+			end
+		end
+	end
+
+	starts[count + 1] = at
+	-- which entry of a flex a vertex of the face is, and of which flex that is
+	local entries, entry_flex = ffi.new("int32_t[?]", last + 1), ffi.new("int32_t[?]", last + 1)
+	local indices, sides, deltas = ffi.new("uint32_t[?]", count),
+	ffi.new("uint8_t[?]", count),
+	ffi.new("float[?]", count * 6)
+	local flexes = {}
+
+	for number, flex in ipairs(from) do
+		local flex_indices, flex_deltas, flex_sides = flex.Indices, flex.Deltas, flex.Sides
+
+		for k = 0, flex.Count - 1 do
+			local i = flex_indices[k]
+
+			if i <= last then entries[i], entry_flex[i] = k, number end
+		end
+
+		local mover = get_mover and get_mover(flex)
+		local moved = 0
+		local x, y, z, normal_x, normal_y, normal_z, side, share = 0, 0, 0, 0, 0, 0, 0, 0
+
+		for i = 1, count do
+			local same = held[i] == held[i - 1]
+
+			if not same then
+				x, y, z, normal_x, normal_y, normal_z, side, share = 0, 0, 0, 0, 0, 0, 0, 0
+			end
+
+			for at = starts[i], starts[i + 1] - 1 do
+				local vertex, by = holders[at], shares[at]
+
+				if entry_flex[vertex] == number and by > 0 then
+					local k = entries[vertex]
+					x = x + flex_deltas[k * 6] * by
+					y = y + flex_deltas[k * 6 + 1] * by
+					z = z + flex_deltas[k * 6 + 2] * by
+					normal_x = normal_x + flex_deltas[k * 6 + 3] * by
+					normal_y = normal_y + flex_deltas[k * 6 + 4] * by
+					normal_z = normal_z + flex_deltas[k * 6 + 5] * by
+					side = side + flex_sides[k] * by
+					share = share + by
+				end
+			end
+
+			local is_moved = share > 0
+
+			if is_moved and not same and held[i].Move then
+				local delta, normal = held[i].Move{x, y, z}
+				x, y, z, normal_x, normal_y, normal_z = delta[1], delta[2], delta[3], normal[1], normal[2], normal[3]
+			end
+
+			if mover then
+				local delta, normal = mover(i, {x, y, z}, is_moved)
+
+				if delta then
+					x, y, z, normal_x, normal_y, normal_z = delta[1], delta[2], delta[3], normal[1], normal[2], normal[3]
+					is_moved = true
+				end
+			end
+
+			if is_moved then
+				local to = moved * 6
+				indices[moved] = i - 1
+				sides[moved] = share > 0 and floor(side / share + 0.5) or 0
+				deltas[to], deltas[to + 1], deltas[to + 2] = x, y, z
+				deltas[to + 3], deltas[to + 4], deltas[to + 5] = normal_x, normal_y, normal_z
+				moved = moved + 1
+			end
+		end
+
+		if moved > 0 then
+			local out = {
+				Desc = flex.Desc,
+				Pair = flex.Pair,
+				Targets = flex.Targets,
+				Count = moved,
+				Indices = ffi.new("uint32_t[?]", moved),
+				Deltas = ffi.new("float[?]", moved * 6),
+				Sides = ffi.new("uint8_t[?]", moved),
+			}
+			ffi.copy(out.Indices, indices, moved * 4)
+			ffi.copy(out.Deltas, deltas, moved * 24)
+			ffi.copy(out.Sides, sides, moved)
+			flexes[#flexes + 1] = out
+		end
+	end
+
+	return flexes
 end
 
 -- the skin of a mesh that is held by the face. For every vertex `held` has the vertices of the face it is held by as
@@ -472,94 +588,11 @@ function face.BuildSkin(skin, held, get_mover)
 		::next_vertex::
 	end
 
-	local flexes = {}
-
-	for _, flex in ipairs(skin.Flexes) do
-		local entry_of = {}
-
-		for k = 0, flex.Count - 1 do
-			entry_of[flex.Indices[k]] = k
-		end
-
-		local moved = {}
-		local none = {}
-		local delta, normal, side, share
-		local mover = get_mover and get_mover(flex)
-
-		for i, vertex in ipairs(held) do
-			local same = vertex == held[i - 1]
-
-			if not same then
-				delta, normal = {0, 0, 0}, {0, 0, 0}
-				side, share = 0, 0
-			end
-
-			for _, by in ipairs(same and none or vertex) do
-				local k = entry_of[by[1]]
-
-				if k and by[2] > 0 then
-					for c = 1, 3 do
-						delta[c] = delta[c] + flex.Deltas[k * 6 + c - 1] * by[2]
-						normal[c] = normal[c] + flex.Deltas[k * 6 + c + 2] * by[2]
-					end
-
-					side = side + flex.Sides[k] * by[2]
-					share = share + by[2]
-				end
-			end
-
-			local is_moved = share > 0
-
-			if is_moved and vertex.Move and not same then
-				delta, normal = vertex.Move(delta)
-			end
-
-			if mover then
-				local other, turned = mover(i, delta, is_moved)
-
-				if other then
-					delta, normal = other, turned
-					is_moved = true
-				end
-			end
-
-			if is_moved then
-
-				moved[#moved + 1] = {
-					index = i - 1,
-					side = share > 0 and math.floor(side / share + 0.5) or 0,
-					delta = delta,
-					normal = normal,
-				}
-			end
-		end
-
-		if moved[1] then
-			local out = {
-				Desc = flex.Desc,
-				Pair = flex.Pair,
-				Targets = flex.Targets,
-				Count = #moved,
-				Indices = ffi.new("uint32_t[?]", #moved),
-				Deltas = ffi.new("float[?]", #moved * 6),
-				Sides = ffi.new("uint8_t[?]", #moved),
-			}
-
-			for k, entry in ipairs(moved) do
-				out.Indices[k - 1] = entry.index
-				out.Sides[k - 1] = entry.side
-
-				for c = 1, 3 do
-					out.Deltas[(k - 1) * 6 + c - 1] = entry.delta[c]
-					out.Deltas[(k - 1) * 6 + c + 2] = entry.normal[c]
-				end
-			end
-
-			flexes[#flexes + 1] = out
-		end
-	end
-
-	return {BoneIndices = bones, BoneWeights = weights, Flexes = flexes}
+	return {
+		BoneIndices = bones,
+		BoneWeights = weights,
+		Flexes = build_flexes(skin.Flexes, held, get_mover),
+	}
 end
 
 return face

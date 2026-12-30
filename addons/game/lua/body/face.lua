@@ -8,7 +8,7 @@ local eyes = import("lua/body/eyes.lua")
 local head_forms = import("lua/body/head_forms.lua")
 local eye_shader = import("goluwa/render3d/material/eye.lua")
 local flex_rules = import("goluwa/render3d/animation/flex_rules.lua")
-local max, min, abs = math.max, math.min, math.abs
+local max, min, abs, sqrt = math.max, math.min, math.abs, math.sqrt
 -- what moves in the face of the makehuman bodies: its expressions, which are flexes as those of source models, its teeth and tongue,
 -- and its eyes. Made by models/body/source/makehuman.py in goluwa-assets, like the body, whose vertices it goes on from: the
 -- mouth has the numbers after them
@@ -1759,9 +1759,9 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 
 			if k == 1 then first = out end
 
-			for targets, list in pairs{[WHOLE] = out, [MIDDLE] = middle} do
-				if next(list) then add_flex(info.descs[side], list, targets) end
-			end
+			if next(out) then add_flex(info.descs[side], out, WHOLE) end
+
+			if next(middle) then add_flex(info.descs[side], middle, MIDDLE) end
 		end
 	end
 end
@@ -1881,10 +1881,11 @@ function face.GetFlexes(shape, order, scale, finer)
 
 	local sums, is_touched = ffi.new("double[?]", count * 6), ffi.new("bool[?]", count)
 	local stretched = ffi.new("double[?]", count)
+	local indices, deltas, wrinkles = ffi.new("uint32_t[?]", count),
+	ffi.new("float[?]", count * 6),
+	ffi.new("float[?]", count)
 
 	for _, flex in ipairs(shape.flexes) do
-		local touched, found = {}, {}
-
 		local function add(list, offset, followers)
 			for id, way in pairs(list) do
 				local followers = followers[id]
@@ -1894,12 +1895,7 @@ function face.GetFlexes(shape, order, scale, finer)
 
 					for k = 1, #followers, 2 do
 						local index, share = followers[k], followers[k + 1]
-
-						if not is_touched[index] then
-							is_touched[index] = true
-							touched[#touched + 1] = index
-						end
-
+						is_touched[index] = true
 						local at = index * 6 + offset
 						sums[at] = sums[at] + x * share
 						sums[at + 1] = sums[at + 1] + y * share
@@ -1932,10 +1928,7 @@ function face.GetFlexes(shape, order, scale, finer)
 				if above and place[3] and place[1].z * flex.unfolds > 0 then
 					local share = RAISED_UNFOLDED * smoothstep(-5.5, -3.5, above)
 
-					if share > 0 and not is_touched[index] then
-						is_touched[index] = true
-						touched[#touched + 1] = index
-					end
+					if share > 0 then is_touched[index] = true end
 
 					for k, way in ipairs{place[3], place[4] or ZERO} do
 						local at = index * 6 + (k - 1) * 3
@@ -1952,10 +1945,7 @@ function face.GetFlexes(shape, order, scale, finer)
 				local place, index = finer[vertex], i - 1
 
 				if place[3] and place[1].z * flex.closes > 0 then
-					if not is_touched[index] then
-						is_touched[index] = true
-						touched[#touched + 1] = index
-					end
+					is_touched[index] = true
 
 					for k, way in ipairs{place[3], place[4] or ZERO} do
 						local at = index * 6 + (k - 1) * 3
@@ -1967,48 +1957,46 @@ function face.GetFlexes(shape, order, scale, finer)
 			end
 		end
 
-		table.sort(touched)
+		local kept = 0
 
-		for _, index in ipairs(touched) do
-			local at = index * 6
-			local way = Vec3(sums[at], sums[at + 1], sums[at + 2])
+		for index = 0, count - 1 do
+			if is_touched[index] then
+				local at = index * 6
+				local x, y, z = sums[at] * scale, sums[at + 1] * scale, sums[at + 2] * scale
 
-			if way:GetLength() > LEAST_MOVE then
-				found[#found + 1] = {
-					index,
-					way * scale,
-					Vec3(sums[at + 3], sums[at + 4], sums[at + 5]),
-					stretched[index],
-				}
+				if
+					sqrt(sums[at] * sums[at] + sums[at + 1] * sums[at + 1] + sums[at + 2] * sums[at + 2]) > LEAST_MOVE
+				then
+					local o = kept * 6
+					indices[kept], wrinkles[kept] = index, stretched[index]
+					deltas[o], deltas[o + 1], deltas[o + 2] = x, y, z
+					deltas[o + 3], deltas[o + 4], deltas[o + 5] = sums[at + 3], sums[at + 4], sums[at + 5]
+					kept = kept + 1
+				end
+
+				is_touched[index] = false
+				sums[at], sums[at + 1], sums[at + 2] = 0, 0, 0
+				sums[at + 3], sums[at + 4], sums[at + 5] = 0, 0, 0
+				stretched[index] = 0
 			end
-
-			is_touched[index] = false
-			ffi.fill(sums + at, 48)
-			stretched[index] = 0
 		end
 
-		if found[1] then
+		if kept > 0 then
 			local new = {
 				Desc = flex.desc,
 				-- the skin slides below the brows for these
 				OfLids = flex.of_lids,
 				Pair = 0,
 				Targets = flex.targets,
-				Count = #found,
-				Indices = ffi.new("uint32_t[?]", #found),
-				Deltas = ffi.new("float[?]", #found * 6),
-				Sides = ffi.new("uint8_t[?]", #found),
-				Wrinkles = ffi.new("float[?]", #found),
+				Count = kept,
+				Indices = ffi.new("uint32_t[?]", kept),
+				Deltas = ffi.new("float[?]", kept * 6),
+				Sides = ffi.new("uint8_t[?]", kept),
+				Wrinkles = ffi.new("float[?]", kept),
 			}
-
-			for k, entry in ipairs(found) do
-				local way, turn, o = entry[2], entry[3], (k - 1) * 6
-				new.Indices[k - 1] = entry[1]
-				new.Wrinkles[k - 1] = entry[4]
-				new.Deltas[o], new.Deltas[o + 1], new.Deltas[o + 2] = way.x, way.y, way.z
-				new.Deltas[o + 3], new.Deltas[o + 4], new.Deltas[o + 5] = turn.x, turn.y, turn.z
-			end
-
+			ffi.copy(new.Indices, indices, kept * 4)
+			ffi.copy(new.Deltas, deltas, kept * 24)
+			ffi.copy(new.Wrinkles, wrinkles, kept * 4)
 			out[#out + 1] = new
 		end
 	end

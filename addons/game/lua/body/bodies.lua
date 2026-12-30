@@ -470,7 +470,8 @@ function bodies.Get(name)
 
 	local figure = shape.Get(name)
 	local source = bodies.GetSource()
-	local base = makehuman.GetShape(source, {body = name, muscle = BUILD.muscle, weight = BUILD.weight})
+	-- nobody sees its face move
+	local base = makehuman.GetShape(source, {body = name, muscle = BUILD.muscle, weight = BUILD.weight}, true)
 	local self = setmetatable({Base = base, Places = fitting.New(source, base)}, {__index = figure})
 
 	for part, distance in pairs(make_parts(self, source, base)) do

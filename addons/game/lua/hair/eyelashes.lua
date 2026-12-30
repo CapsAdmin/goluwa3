@@ -195,7 +195,6 @@ add_material(
 	"eyelashes_short",
 	{color = SHORT_COLOR, color_tip = SHORT_COLOR_TIP, doubles = DOUBLES}
 )
-
 -- wet lashes stick together in spikes, from this far apart on the lid to so much further
 local CLUMP, CLUMP_MORE = 0.03, 0.03
 
@@ -375,18 +374,16 @@ local EDGE_REACH, EDGE_DEPTH = 0.002, 0.00005
 -- the triangles of a face that are close to an eye
 local function get_near(geometry, eye)
 	local out = {}
+	local vertices, indices, eye_x, eye_y, eye_z = geometry.vertices, geometry.indices, eye[1], eye[2], eye[3]
 
 	for i = 0, geometry.index_count - 3, 3 do
-		local corners = {}
+		local a = vertices[indices[i]].position
+		local x, y, z = a[0] - eye_x, a[1] - eye_y, a[2] - eye_z
 
-		for k = 0, 2 do
-			local p = geometry.vertices[geometry.indices[i + k]].position
-			corners[k + 1] = {p[0], p[1], p[2]}
+		if x * x + y * y + z * z < 0.0009 then
+			local b, c = vertices[indices[i + 1]].position, vertices[indices[i + 2]].position
+			out[#out + 1] = {{a[0], a[1], a[2]}, {b[0], b[1], b[2]}, {c[0], c[1], c[2]}}
 		end
-
-		local d = add(corners[1], eye, -1)
-
-		if dot(d, d) < 0.0009 then out[#out + 1] = corners end
 	end
 
 	return out
@@ -634,7 +631,13 @@ function eyelashes.BuildOn(found, style, _, form)
 			end
 		end
 
-		return {first = first_point, last = last_point, own = rows[0][1], rows = count, s = lash.s}
+		return {
+			first = first_point,
+			last = last_point,
+			own = rows[0][1],
+			rows = count,
+			s = lash.s,
+		}
 	end
 
 	-- lashes next to each other go to the one among them that is there with the fewest

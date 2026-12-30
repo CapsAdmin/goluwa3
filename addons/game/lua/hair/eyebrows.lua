@@ -1,3 +1,4 @@
+local ffi = require("ffi")
 local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local hair = import("lua/hair/hair.lua")
 local textures = import("goluwa/render3d/procedural/textures.lua")
@@ -643,87 +644,107 @@ local function get_cell(at)
 	return min(max(math.floor(at / CELL), -20), 20)
 end
 
--- the triangles of the face around an eye as they are seen from the front, in the cells they reach into
-local surfaces = table.weak("k")
-
-local function get_surface(geometry, eye)
-	if surfaces[eye] then return surfaces[eye] end
-
-	local side = {eye.side[1], 0, eye.side[3]}
-	side = normalize(side)
-	local up = {0, 1, 0}
+local function new_surface(eye)
+	local side, up = normalize{eye.side[1], 0, eye.side[3]}, {0, 1, 0}
 	local forward = cross(side, up)
 
 	if dot(forward, eye.out) < 0 then
 		forward = {-forward[1], -forward[2], -forward[3]}
 	end
 
-	local surface = {}
-	local points = {}
-	local eye_x, eye_y, eye_z = eye.position[1], eye.position[2], eye.position[3]
+	return {eye = eye, side = side, up = up, forward = forward, points = {}}
+end
 
-	-- most of the head is somewhere else
-	local function is_near(i)
-		local p = geometry.vertices[i].position
-		local x, y, z = p[0] - eye_x, p[1] - eye_y, p[2] - eye_z
-		return x * x + y * y + z * z < 0.0064
+-- most of the head is somewhere else
+local function is_near(eye, x, y, z)
+	x, y, z = x - eye[1], y - eye[2], z - eye[3]
+	return x * x + y * y + z * z < 0.0064
+end
+
+local function new_point(surface, i, x, y, z, normal_x, normal_y, normal_z)
+	local eye, side, up, forward = surface.eye.position, surface.side, surface.up, surface.forward
+	local dx, dy, dz = x - eye[1], y - eye[2], z - eye[3]
+	return {
+		index = i,
+		position_x = x,
+		position_y = y,
+		position_z = z,
+		normal_x = normal_x,
+		normal_y = normal_y,
+		normal_z = normal_z,
+		x = (dx * side[1] + dy * side[2] + dz * side[3]) * 1000,
+		y = (dx * up[1] + dy * up[2] + dz * up[3]) * 1000,
+		z = (dx * forward[1] + dy * forward[2] + dz * forward[3]) * 1000,
+	}
+end
+
+local function get_point(surface, vertices, i)
+	local point = surface.points[i]
+
+	if not point then
+		local p, n = vertices[i].position, vertices[i].normal
+		point = new_point(surface, i, p[0], p[1], p[2], n[0], n[1], n[2])
+		surface.points[i] = point
 	end
 
-	local function get_point(i)
-		local point = points[i]
+	return point
+end
 
-		if not point then
-			local v = geometry.vertices[i]
-			local p = {v.position[0], v.position[1], v.position[2]}
-			local d = add(p, eye.position, -1)
-			point = {
-				index = i,
-				position = p,
-				normal = {v.normal[0], v.normal[1], v.normal[2]},
-				x = dot(d, side) * 1000,
-				y = dot(d, up) * 1000,
-				z = dot(d, forward) * 1000,
-			}
-			points[i] = point
-		end
+-- first is where the triangle is in the indices
+local function add_triangle(surface, first, a, b, c)
+	local low_x, high_x = min(a.x, b.x, c.x), max(a.x, b.x, c.x)
+	local low_y, high_y = min(a.y, b.y, c.y), max(a.y, b.y, c.y)
 
-		return point
+	if
+		high_x <= -34 or
+		low_x >= 42 or
+		high_y <= -4 or
+		low_y >= 42 or
+		max(a.z, b.z, c.z) <= -20
+	then
+		return
 	end
 
-	local function add_triangle(a, b, c)
-		local low_x, high_x = min(a.x, b.x, c.x), max(a.x, b.x, c.x)
-		local low_y, high_y = min(a.y, b.y, c.y), max(a.y, b.y, c.y)
+	local area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)
 
-		if
-			high_x <= -34 or
-			low_x >= 42 or
-			high_y <= -4 or
-			low_y >= 42 or
-			max(a.z, b.z, c.z) <= -20
-		then
-			return
-		end
+	if math.abs(area) <= 1e-6 then return end
 
-		local area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)
+	local triangle = {a, b, c, area = area, first = first}
 
-		if math.abs(area) <= 1e-6 then return end
-
-		local triangle = {a, b, c, area = area}
-
-		for x = get_cell(low_x - 0.01), get_cell(high_x + 0.01) do
-			for y = get_cell(low_y - 0.01), get_cell(high_y + 0.01) do
-				local key = x * 64 + y
-				surface[key] = surface[key] or {}
-				table.insert(surface[key], triangle)
-			end
+	for x = get_cell(low_x - 0.01), get_cell(high_x + 0.01) do
+		for y = get_cell(low_y - 0.01), get_cell(high_y + 0.01) do
+			local key = x * 64 + y
+			surface[key] = surface[key] or {}
+			table.insert(surface[key], triangle)
 		end
 	end
+end
+
+-- the triangles of the face around an eye as they are seen from the front, in the cells they reach into
+local surfaces = table.weak("k")
+
+local function get_surface(geometry, eye)
+	if surfaces[eye] then return surfaces[eye] end
+
+	local surface = new_surface(eye)
+	local vertices, indices, middle = geometry.vertices, geometry.indices, eye.position
 
 	for i = 0, geometry.index_count - 3, 3 do
-		local a, b, c = geometry.indices[i], geometry.indices[i + 1], geometry.indices[i + 2]
+		local a, b, c = indices[i], indices[i + 1], indices[i + 2]
+		local p, q, r = vertices[a].position, vertices[b].position, vertices[c].position
 
-		if is_near(a) or is_near(b) or is_near(c) then
-			add_triangle(get_point(a), get_point(b), get_point(c))
+		if
+			is_near(middle, p[0], p[1], p[2]) or
+			is_near(middle, q[0], q[1], q[2]) or
+			is_near(middle, r[0], r[1], r[2])
+		then
+			add_triangle(
+				surface,
+				i,
+				get_point(surface, vertices, a),
+				get_point(surface, vertices, b),
+				get_point(surface, vertices, c)
+			)
 		end
 	end
 
@@ -731,31 +752,192 @@ local function get_surface(geometry, eye)
 	return surface
 end
 
--- the place on the face at x, y seen from the front: its position, its normal and what holds it, nil off the face
-local function project(surface, x, y)
-	local best, best_z, b1, b2, b3
+-- the triangles around each vertex of a geometry, for what a flex changes of its surfaces
+local neighbors = table.weak("k")
 
-	for _, triangle in ipairs(surface[get_cell(x) * 64 + get_cell(y)] or {}) do
-		local a, b, c = triangle[1], triangle[2], triangle[3]
-		local w1 = ((b.x - x) * (c.y - y) - (c.x - x) * (b.y - y)) / triangle.area
-		local w2 = ((c.x - x) * (a.y - y) - (a.x - x) * (c.y - y)) / triangle.area
-		local w3 = 1 - w1 - w2
+local function get_neighbors(geometry)
+	local found = neighbors[geometry]
 
-		if w1 >= -1e-6 and w2 >= -1e-6 and w3 >= -1e-6 then
-			local z = a.z * w1 + b.z * w2 + c.z * w3
+	if found then return found end
 
-			if not best or z > best_z then
-				best, best_z, b1, b2, b3 = triangle, z, w1, w2, w3
+	local count, last = geometry.index_count - geometry.index_count % 3, 0
+
+	for i = 0, count - 1 do
+		last = max(last, geometry.indices[i])
+	end
+
+	-- those of vertex i are in list from starts[i] up to starts[i + 1]
+	local starts, list = ffi.new("int32_t[?]", last + 3), ffi.new("int32_t[?]", count + 1)
+
+	for i = 0, count - 1 do
+		local at = geometry.indices[i] + 2
+		starts[at] = starts[at] + 1
+	end
+
+	for i = 2, last + 2 do
+		starts[i] = starts[i] + starts[i - 1]
+	end
+
+	for i = 0, count - 1 do
+		local at = geometry.indices[i] + 1
+		list[starts[at]] = i - i % 3
+		starts[at] = starts[at] + 1
+	end
+
+	found = {
+		last = last,
+		starts = starts,
+		list = list,
+		-- the number of the flex that last moved a vertex or a triangle, which entry of it the vertex is, and the triangles it moved
+		flex = 0,
+		vertex_flex = ffi.new("int32_t[?]", last + 1),
+		vertex_entry = ffi.new("int32_t[?]", last + 1),
+		triangle_flex = ffi.new("int32_t[?]", count + 1),
+		moved = ffi.new("int32_t[?]", count + 1),
+		moved_count = 0,
+		-- of get_moved_surface, by the flex and the eye: the sheet below the hairs and the hairs ask for the same ones
+		surfaces = {},
+	}
+	neighbors[geometry] = found
+	return found
+end
+
+-- marks what a flex moves, until the next one is marked
+local function mark_moved(near, flex)
+	near.flex = near.flex + 1
+	near.moved_count = 0
+
+	for k = 0, flex.Count - 1 do
+		local i = flex.Indices[k]
+
+		if i <= near.last then
+			near.vertex_flex[i] = near.flex
+			near.vertex_entry[i] = k
+
+			for at = near.starts[i], near.starts[i + 1] - 1 do
+				local first = near.list[at]
+
+				if near.triangle_flex[first] ~= near.flex then
+					near.triangle_flex[first] = near.flex
+					near.moved[near.moved_count] = first
+					near.moved_count = near.moved_count + 1
+				end
 			end
 		end
+	end
+end
+
+-- only the triangles that the marked flex moves, where they are then
+local function get_moved_surface(geometry, near, flex, rest)
+	local known = near.surfaces[flex]
+
+	if not known then
+		known = {}
+		near.surfaces[flex] = known
+	end
+
+	if known[rest] then return known[rest] end
+
+	local surface = new_surface(rest.eye)
+	known[rest] = surface
+	local vertices, indices, middle = geometry.vertices, geometry.indices, rest.eye.position
+	local deltas, vertex_flex, vertex_entry, number = flex.Deltas, near.vertex_flex, near.vertex_entry, near.flex
+
+	local function is_moved_near(i)
+		local p = vertices[i].position
+
+		if vertex_flex[i] ~= number then
+			return is_near(middle, p[0], p[1], p[2])
+		end
+
+		local k = vertex_entry[i] * 6
+		return is_near(middle, p[0] + deltas[k], p[1] + deltas[k + 1], p[2] + deltas[k + 2])
+	end
+
+	local function get_moved_point(i)
+		if vertex_flex[i] ~= number then return get_point(rest, vertices, i) end
+
+		local point = surface.points[i]
+
+		if not point then
+			local p, n, k = vertices[i].position, vertices[i].normal, vertex_entry[i] * 6
+			point = new_point(
+				surface,
+				i,
+				p[0] + deltas[k],
+				p[1] + deltas[k + 1],
+				p[2] + deltas[k + 2],
+				n[0] + deltas[k + 3],
+				n[1] + deltas[k + 4],
+				n[2] + deltas[k + 5]
+			)
+			surface.points[i] = point
+		end
+
+		return point
+	end
+
+	for at = 0, near.moved_count - 1 do
+		local first = near.moved[at]
+		local a, b, c = indices[first], indices[first + 1], indices[first + 2]
+
+		if is_moved_near(a) or is_moved_near(b) or is_moved_near(c) then
+			add_triangle(surface, first, get_moved_point(a), get_moved_point(b), get_moved_point(c))
+		end
+	end
+
+	return surface
+end
+
+-- the frontmost triangle at x, y, the first of those that are as far, and the shares of its corners. near leaves out those that are moved
+local function find_triangle(surface, x, y, near, best, best_z, b1, b2, b3)
+	local cell = surface[get_cell(x) * 64 + get_cell(y)]
+
+	for i = 1, cell and #cell or 0 do
+		local triangle = cell[i]
+
+		if not near or near.triangle_flex[triangle.first] ~= near.flex then
+			local a, b, c = triangle[1], triangle[2], triangle[3]
+			local w1 = ((b.x - x) * (c.y - y) - (c.x - x) * (b.y - y)) / triangle.area
+			local w2 = ((c.x - x) * (a.y - y) - (a.x - x) * (c.y - y)) / triangle.area
+			local w3 = 1 - w1 - w2
+
+			if w1 >= -1e-6 and w2 >= -1e-6 and w3 >= -1e-6 then
+				local z = a.z * w1 + b.z * w2 + c.z * w3
+
+				if not best or z > best_z or (z == best_z and triangle.first < best.first) then
+					best, best_z, b1, b2, b3 = triangle, z, w1, w2, w3
+				end
+			end
+		end
+	end
+
+	return best, best_z, b1, b2, b3
+end
+
+-- the place on the face at x, y seen from the front: its position, its normal and what holds it, nil off the face. With moved, the
+-- surface is that of a face that is moved by the marked flex
+local function project(surface, x, y, moved, near)
+	local best, best_z, b1, b2, b3 = find_triangle(surface, x, y, near)
+
+	if moved then
+		best, best_z, b1, b2, b3 = find_triangle(moved, x, y, nil, best, best_z, b1, b2, b3)
 	end
 
 	if not best then return end
 
 	local a, b, c = best[1], best[2], best[3]
-	local position = add(add(add({0, 0, 0}, a.position, b1), b.position, b2), c.position, b3)
-	local normal = normalize(add(add(add({0, 0, 0}, a.normal, b1), b.normal, b2), c.normal, b3))
-	return position, normal, {{a.index, b1}, {b.index, b2}, {c.index, b3}}
+	return {
+		a.position_x * b1 + b.position_x * b2 + c.position_x * b3,
+		a.position_y * b1 + b.position_y * b2 + c.position_y * b3,
+		a.position_z * b1 + b.position_z * b2 + c.position_z * b3,
+	},
+	normalize{
+		a.normal_x * b1 + b.normal_x * b2 + c.normal_x * b3,
+		a.normal_y * b1 + b.normal_y * b2 + c.normal_y * b3,
+		a.normal_z * b1 + b.normal_z * b2 + c.normal_z * b3,
+	},
+	{{a.index, b1}, {b.index, b2}, {c.index, b3}}
 end
 
 -- the same place on a face as on the one it was looked up on
@@ -782,48 +964,89 @@ local MOST_BEHIND = 0.002
 -- has the places of the tuft a vertex is of, or only its own on the painted sheet. The lowest ones start on the skin that is laid in below
 -- the brow, which stays behind as that goes up: all of the tuft goes as far as the highest of it, and lies on the skin that is there then
 local function get_mover(found, held, heights, hairs)
-	local vertices = found.geometry.vertices
+	local geometry = found.geometry
+	local vertices = geometry.vertices
+	local near = get_neighbors(geometry)
+	-- what is the same for all flexes: where the places are that hold the vertices, and what takes a hair along
+	local places, held_by = {}, {}
+
+	-- the one that is the closest
+	local function get_eye(position)
+		local best, distance
+
+		for k, eye in ipairs(found.eyes) do
+			local way = add(position, eye.position, -1)
+			local length = dot(way, way)
+
+			if not distance or length < distance then best, distance = k, length end
+		end
+
+		return found.eyes[best]
+	end
+
+	local function get_place(by)
+		local place = places[by]
+
+		if not place then
+			local position, normal = move(vertices, by)
+			place = {position = position, normal = normal}
+			places[by] = place
+		end
+
+		return place
+	end
+
+	local function get_held_by(hair)
+		local out = held_by[hair]
+
+		if out then return out end
+
+		out = {}
+
+		for k, place in ipairs(hair) do
+			out[k] = place[1]
+		end
+
+		-- and as the skin a little above it, for those that are all below the brow
+		local top = move(vertices, hair[#hair][1])
+		local eye = get_eye(top)
+		local surface = get_surface(geometry, eye)
+		local d = add(top, eye.position, -1)
+		local _, _, by = project(surface, dot(d, surface.side) * 1000, d[2] * 1000 + ABOVE_HAIR)
+		out[#out + 1] = by
+		held_by[hair] = out
+		return out
+	end
+
 	return function(flex)
 		if not flex.OfLids and not hairs then return end
 
-		local moved, deltas = {}, {}
+		mark_moved(near, flex)
+		local deltas, vertex_flex, vertex_entry, number = flex.Deltas, near.vertex_flex, near.vertex_entry, near.flex
+		local highest = {}
 
-		for k = 0, flex.Count - 1 do
-			local v, d = vertices[flex.Indices[k]], flex.Deltas + k * 6
-			local p, n = v.position, v.normal
-			deltas[flex.Indices[k]] = d
-			moved[flex.Indices[k]] = {
-				position = {[0] = p[0] + d[0], p[1] + d[1], p[2] + d[2]},
-				normal = {[0] = n[0] + d[3], n[1] + d[4], n[2] + d[5]},
-			}
-		end
+		local function get_way(hair)
+			local way = {0, 0, 0}
 
-		local geometry = {
-			indices = found.geometry.indices,
-			index_count = found.geometry.index_count,
-			vertices = setmetatable(
-				{},
-				{
-					__index = function(_, i)
-						return moved[i] or vertices[i]
-					end,
-				}
-			),
-		}
-		local eyes, highest = {}, {}
+			for _, held in ipairs(get_held_by(hair)) do
+				local x, y, z = 0, 0, 0
 
-		-- the one that is the closest
-		local function get_eye(position)
-			local best, distance
+				for k = 1, #held do
+					local by = held[k]
+					local i, share = by[1], by[2]
 
-			for k, eye in ipairs(found.eyes) do
-				local way = add(position, eye.position, -1)
-				local length = dot(way, way)
+					if vertex_flex[i] == number then
+						local at = vertex_entry[i] * 6
+						x = x + deltas[at] * share
+						y = y + deltas[at + 1] * share
+						z = z + deltas[at + 2] * share
+					end
+				end
 
-				if not distance or length < distance then best, distance = k, length end
+				if y > way[2] then way = {x, y, z} end
 			end
 
-			return found.eyes[best], best
+			return way
 		end
 
 		return function(i, delta, is_moved)
@@ -840,59 +1063,29 @@ local function get_mover(found, held, heights, hairs)
 
 				if not hair then return end
 
-				if not highest[hair] then
-					local held_by = {}
+				way = highest[hair]
 
-					for k, place in ipairs(hair) do
-						held_by[k] = place[1]
-					end
-
-					-- and as the skin a little above it, for those that are all below the brow
-					local top = move(vertices, hair[#hair][1])
-					local eye = get_eye(top)
-					local d = add(top, eye.position, -1)
-					local _, _, by = project(
-						get_surface(found.geometry, eye),
-						dot(d, normalize{eye.side[1], 0, eye.side[3]}) * 1000,
-						d[2] * 1000 + ABOVE_HAIR
-					)
-					held_by[#held_by + 1] = by
-
-					for _, held in ipairs(held_by) do
-						local sum = {0, 0, 0}
-
-						for _, by in ipairs(held) do
-							local d = deltas[by[1]]
-
-							if d then sum = add(sum, {d[0], d[1], d[2]}, by[2]) end
-						end
-
-						if sum[2] > way[2] then way = sum end
-					end
-
+				if not way then
+					way = get_way(hair)
 					highest[hair] = way
 				end
-
-				way = highest[hair]
 
 				if way[2] < LEAST_RAISE or way[2] <= delta[2] then return end
 			end
 
-			local position, normal = move(vertices, held[i])
+			local place = get_place(held[i])
+			local position, normal = place.position, place.normal
 			local at = add(position, way, 1)
-			local eye, best = get_eye(at)
+			local eye = get_eye(at)
 			local d = add(at, eye.position, -1)
-
-			-- another table, as the surface of the eye is that of the face at rest
-			if not eyes[best] then
-				local copy = {position = eye.position, side = eye.side, out = eye.out}
-				eyes[best] = {
-					surface = get_surface(geometry, copy),
-					side = normalize{eye.side[1], 0, eye.side[3]},
-				}
-			end
-
-			local to, turned = project(eyes[best].surface, dot(d, eyes[best].side) * 1000, d[2] * 1000)
+			local surface = get_surface(geometry, eye)
+			local to, turned = project(
+				surface,
+				dot(d, surface.side) * 1000,
+				d[2] * 1000,
+				get_moved_surface(geometry, near, flex, surface),
+				near
+			)
 
 			if not to then return end
 

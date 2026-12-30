@@ -28,25 +28,32 @@ local function get_file(path)
 	return files[path]
 end
 
-local function collect(path, out)
-	if out[path] then return end
+local function collect(path, out, ignored)
+	if out[path] or ignored and ignored[path] then return end
 
 	local file = get_file(path)
 	out[path] = file.crc
 
 	for _, imported in ipairs(file.imports) do
-		collect(imported, out)
+		collect(imported, out, ignored)
 	end
 end
 
-function source_version.Get(paths)
+-- a number for what is in these files and in those of lua/ that they import. ignored is a list of those that do not count, nor what only they import
+function source_version.Get(paths, ignored)
 	local key = table.concat(paths, "\0")
 
+	if ignored then key = key .. "\0\0" .. table.concat(ignored, "\0") end
+
 	if not versions[key] then
-		local crcs = {}
+		local crcs, is_ignored = {}, {}
+
+		for _, path in ipairs(ignored or {}) do
+			is_ignored[path] = true
+		end
 
 		for _, path in ipairs(paths) do
-			collect(path, crcs)
+			collect(path, crcs, is_ignored)
 		end
 
 		local sorted = {}
