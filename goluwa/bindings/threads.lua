@@ -1007,6 +1007,9 @@ do
 			return debug.traceback(tostring(err), 2)
 		end
 
+		-- in kb, how much there can be until the next collection
+		local most = 128 * 1024
+
 		while true do
 			threads.wait_pool_work(control)
 
@@ -1036,8 +1039,12 @@ do
 			threads.signal_pool_done(control)
 			payload, result, blob = nil, nil, nil
 
-			-- jobs allocate mostly through big ffi buffers and strings, which never trigger a collector step
-			if collectgarbage("count") > 128 * 1024 then collectgarbage() end
+			-- jobs allocate mostly through big ffi buffers and strings, which never trigger a collector step. What is still in use after one
+			-- does not count, or a thread that keeps a lot would do nothing else
+			if collectgarbage("count") > most then
+				collectgarbage()
+				most = collectgarbage("count") + 128 * 1024
+			end
 		end
 
 		return thread_id

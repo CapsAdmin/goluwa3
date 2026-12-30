@@ -29,6 +29,7 @@ local dressing = {}
 local REMEMBERED = 4
 -- how far the skin behind the edges of what is worn is pushed in, so that it does not come through when it bends
 local SINK = 0.01
+dressing.Sink = SINK
 -- how far above the edge that something is sewn to it lies on that again, in the size of the model
 local SEWN_ROOM = 0.12
 local ORDER = {"suit", "skin", "head", "eyes", "teeth", "tongue"}
@@ -87,6 +88,17 @@ local DEFAULT_HAIR = {male = "short", female = "bun"}
 
 for _, style in ipairs(hair_styles) do
 	table.insert(dressing.BuildChoices.hair, style.name)
+end
+
+-- a build without its sliders: all with the same one have the same meshes, with their vertices somewhere else
+function dressing.RemoveSliders(build)
+	local out = {}
+
+	for key, value in pairs(face_shapes.Remove(build)) do
+		if not LOWEST[key] then out[key] = value end
+	end
+
+	return out
 end
 
 -- the changes of Change with only what there is, as they can come from another player
@@ -609,6 +621,81 @@ local function get_face_hair(head, shape, body, extra, reference, build)
 		material = eye_edge.Material,
 	}
 	return parts
+end
+
+-- for a look at an outfit on other builds while the sliders are moved: how many parts of clothes it has, which are the last ones of Build, and
+-- a function that returns the meshes of them for a build and its shape (makehuman.GetShape), by their number. What hangs is missing, the second
+-- value is {pins, capsules} for it as Build has them, nil if there is nothing. skins are the finest meshes of the skin on that build
+function dressing.GetClothesMover(outfit)
+	local made = get_made(outfit.body, outfit, {})
+	local clothes, names = made.clothes, {}
+
+	for i, bone in ipairs(body_skeleton.GetModelBones(outfit.body, made.extra)) do
+		names[i] = bone[1]
+	end
+
+	return #clothes,
+	function(build, shape, skins)
+		local wearer = setmetatable(
+			{
+				body = bodies.Get(outfit.body),
+				wearer = bodies.Get(build.body),
+				shape = shape,
+			},
+			META
+		)
+		local out = {}
+
+		for i, piece in ipairs(clothes) do
+			if not piece.cloth then
+				out[i] = piece.attached and wearer:Move(piece.attached) or wearer:MoveStiff(piece.mesh)
+			end
+		end
+
+		local pins, above = nil, {}
+
+		for _, piece in ipairs(clothes) do
+			if piece.cloth then
+				pins = pins or {}
+				local _, own = fitting.MoveCloth(
+					wearer.body.Places,
+					shape,
+					piece.mesh,
+					piece.cloth,
+					piece.on and
+						{
+							near = piece.near,
+							before = clothes[piece.on].mesh,
+							after = out[piece.on],
+							names = names,
+						}
+				)
+
+				for _, pin in ipairs(own) do
+					pins[#pins + 1] = {pin[1], pin[2], pin[3]}
+				end
+
+				if piece.on then above[piece.on] = own[1][2] + SEWN_ROOM end
+			end
+		end
+
+		if not pins then return out end
+
+		local solid = {}
+
+		for _, mesh in ipairs(skins) do
+			solid[#solid + 1] = {mesh = mesh, above = -math.huge}
+		end
+
+		for i, mesh in pairs(out) do
+			if mesh.Skin and mesh:GetLODLevel() == 0 and not clothes[i].on_top then
+				solid[#solid + 1] = {mesh = mesh, above = above[i] or -math.huge}
+			end
+		end
+
+		return out,
+		{pins = pins, capsules = colliders.Get(solid, build.body, made.extra)}
+	end
 end
 
 -- the plan of levels.lua for a mesh. It is always that of the body as it is without a build, whoever is made first, which get_base(id) returns

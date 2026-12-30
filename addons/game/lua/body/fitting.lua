@@ -1026,18 +1026,27 @@ end
 -- three numbers for each vertex of the cloth, each round mixes half of the neighbours into a vertex
 local function even_out_cloth(values, attached, rounds)
 	local packed, same = attached.polygon.packed, attached.same
-	local count, indices = packed.vertex_count, packed.indices
+	local count, indices, index_count = packed.vertex_count, packed.indices, packed.index_count
 
-	for _ = 1, rounds do
-		local sums, totals = ffi.new("double[?]", count * 3), ffi.new("double[?]", count)
+	if rounds < 1 then return end
 
-		for corner = 0, packed.index_count - 1, 3 do
-			local a, b, c = same[indices[corner]], same[indices[corner + 1]], same[indices[corner + 2]]
-			-- one at a time, as two of them can be the same
-			totals[a] = totals[a] + 2
-			totals[b] = totals[b] + 2
-			totals[c] = totals[c] + 2
-			a, b, c = a * 3, b * 3, c * 3
+	local sums, totals = ffi.new("double[?]", count * 3), ffi.new("double[?]", count)
+
+	for corner = 0, index_count - 1, 3 do
+		local a, b, c = same[indices[corner]], same[indices[corner + 1]], same[indices[corner + 2]]
+		-- one at a time, as two of them can be the same
+		totals[a] = totals[a] + 2
+		totals[b] = totals[b] + 2
+		totals[c] = totals[c] + 2
+	end
+
+	for round = 1, rounds do
+		if round > 1 then ffi.fill(sums, count * 24) end
+
+		for corner = 0, index_count - 1, 3 do
+			local a, b, c = same[indices[corner]] * 3,
+			same[indices[corner + 1]] * 3,
+			same[indices[corner + 2]] * 3
 
 			for k = 0, 2 do
 				local x, y, z = values[a + k], values[b + k], values[c + k]
@@ -1072,10 +1081,10 @@ local function get_cloth_normals(positions, attached)
 		positions[c + 1] - positions[a + 1],
 		positions[c + 2] - positions[a + 2]
 		local nx, ny, nz = uz * vy - uy * vz, ux * vz - uz * vx, uy * vx - ux * vy
-
-		for _, o in ipairs{a, b, c} do
-			normals[o], normals[o + 1], normals[o + 2] = normals[o] + nx, normals[o + 1] + ny, normals[o + 2] + nz
-		end
+		-- one after the other, as two of them can be the same
+		normals[a], normals[a + 1], normals[a + 2] = normals[a] + nx, normals[a + 1] + ny, normals[a + 2] + nz
+		normals[b], normals[b + 1], normals[b + 2] = normals[b] + nx, normals[b + 1] + ny, normals[b + 2] + nz
+		normals[c], normals[c + 1], normals[c + 2] = normals[c] + nx, normals[c + 1] + ny, normals[c + 2] + nz
 	end
 
 	even_out_cloth(normals, attached, NORMAL_ROUNDS)
@@ -1376,6 +1385,9 @@ local function copy_mesh(polygon, vertices, skin)
 	return out
 end
 
+-- the normals of what Attach returned as it was made, which are the same for every build
+local first_normals = setmetatable({}, {__mode = "k"})
+
 -- the mesh as it is on a build of makehuman (makehuman.GetShape), is_other for one of the other body
 function fitting.Move(attached, build, is_other)
 	local under, polygon = attached.under, attached.polygon
@@ -1476,7 +1488,8 @@ function fitting.Move(attached, build, is_other)
 		positions[o] = old[o] + shifts[o]
 	end
 
-	local before = get_cloth_normals(old, attached)
+	local before = first_normals[attached] or get_cloth_normals(old, attached)
+	first_normals[attached] = before
 	local after = get_cloth_normals(positions, attached)
 	local vertices = vertex_layout.ArrayType(count)
 	ffi.copy(vertices, packed.vertices, count * vertex_layout.Stride)

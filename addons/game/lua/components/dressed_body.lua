@@ -125,8 +125,8 @@ local function get_look(self)
 	local hair_key = table.serialize_sorted(look.hair and {look.hair.model, look.hair.config or {}} or {})
 	look.head_key = (info and look.head or model_key) .. hair_key
 	look.key = model_key .. hair_key
-	-- those with the same one are only different in the face
-	look.face_key = table.serialize_sorted{outfit, look.head, garments, face_shapes.Remove(look.build)}
+	-- those with the same one are only different in the sliders of the face and the body
+	look.slider_key = table.serialize_sorted{outfit, look.head, garments, dressing.RemoveSliders(look.build)}
 	return look
 end
 
@@ -187,8 +187,9 @@ local function prepare_models(look, done, worn)
 	end
 
 	local left = 1
-	-- whoever changes a face changes it again. Its model is made when the body is worn the next time the game runs
-	local is_draft = worn ~= nil and worn.face_key == look.face_key
+	-- whoever changes something of somebody changes it again. The model of how they are in the end is made when they are worn the next time the
+	-- game runs. There are only so many outfits as they are, which are kept
+	local is_draft = worn ~= nil and look.config ~= nil
 
 	local function finish()
 		left = left - 1
@@ -230,7 +231,7 @@ function META:PutOnHead(look)
 	self:UpdateLooks()
 
 	if self.live then
-		if look.is_whole and self.worn and self.worn.face_key == look.face_key then
+		if look.is_whole and self.worn and self.worn.slider_key == look.slider_key then
 			self.live:Follow(look.generator, look.config, look.build)
 		else
 			self.live:Remove()
@@ -261,7 +262,7 @@ function META:PutOnHead(look)
 	end
 end
 
--- the colors of a look, and its face on the model that is there
+-- the colors of a look, and its face and body on the model that is there
 function META:ShowFace(look)
 	if not (self.looks and look.is_whole) then return end
 
@@ -301,8 +302,11 @@ function META:MakeLiveFace(look)
 		look.generator,
 		look.config,
 		look.build,
-		look.face_key,
-		function(size, offset)
+		look.slider_key,
+		look.data,
+		function(size, offset, worn)
+			if self.Owner.cloth then self.Owner.cloth:SetWorn(worn) end
+
 			local hair = self.hair
 
 			if not (hair and hair:IsValid()) then return end
@@ -448,14 +452,14 @@ function META:Rebuild()
 			same[key] = value
 		end
 
-		if same == self.worn or same.face_key == self.worn.face_key then
+		if same == self.worn or same.slider_key == self.worn.slider_key then
 			self:ShowFace(same)
 		end
 
 		return
 	end
 
-	if self.worn and look.face_key == self.worn.face_key then
+	if self.worn and look.slider_key == self.worn.slider_key then
 		-- what is loading would be a step back
 		self:StopWaiting()
 		self:ShowFace(look)

@@ -13,8 +13,8 @@ local teeth = import("lua/body/teeth.lua")
 local face_shapes = import("lua/body/face_shapes.lua")
 local eyebrows = import("lua/hair/eyebrows.lua")
 local eyelashes = import("lua/hair/eyelashes.lua")
--- the side of live_face.lua on its thread: moves the vertices of a model that is there to where they are on another face. What moves is
--- the vertices of makehuman, and those of the meshes go along with the ones closest to them
+-- the side of live_face.lua on its thread: moves the vertices of a model that is there to where they are on another face or body. What moves is
+-- the vertices of makehuman, and those of the meshes go along with the ones closest to them. Clothes are moved as when the model is made
 local live_face_job = {}
 local STRIDE = vertex_layout.CoreStride
 local WORDS = STRIDE / 4
@@ -22,7 +22,7 @@ local POSITION = vertex_layout.Get("position").group_float_offset
 local NORMAL = vertex_layout.Get("normal").group_float_offset
 -- how many vertices one of a mesh follows, and how large the cells are that they are looked up in, in meters
 local NEAR, CELL = 4, 0.012
--- which vertices of makehuman a mesh follows, by its name. Clothes stay
+-- which vertices of makehuman a mesh follows, by its name
 local FOLLOWS = {
 	makehuman_skin = "body",
 	makehuman_head = "body",
@@ -64,6 +64,11 @@ local function get_brows_key(build)
 	return table.concat(values, " ")
 end
 
+-- all of a build but its face, as a string
+local function get_body_key(build)
+	return table.serialize_sorted(face_shapes.Remove(build))
+end
+
 local function get_key(x, y, z)
 	return (x + 512) * 1048576 + (y + 512) * 1024 + z + 512
 end
@@ -88,7 +93,7 @@ end
 -- the closest so far, 0 to NEAR - 1
 local found, distances = ffi.new("int32_t[?]", NEAR), ffi.new("double[?]", NEAR)
 
--- writes the vertices next to a place and how much each counts, which is nothing if there are none
+-- writes the vertices next to a place and how much each counts, which is nothing if there are none. Returns true if it is on one of them
 local function find(points, cells, x, y, z, ids, shares, at)
 	local cx, cy, cz = math.floor(x / CELL), math.floor(y / CELL), math.floor(z / CELL)
 	local count = 0
@@ -128,7 +133,7 @@ local function find(points, cells, x, y, z, ids, shares, at)
 	-- on one of them
 	if distances[0] < 1e-9 then
 		ids[at], shares[at] = found[0], 1
-		return
+		return true
 	end
 
 	local sum = 0
@@ -310,6 +315,161 @@ local function get_skull(self, points)
 	return low, high
 end
 
+-- the vertices of a list of Vec3 from 0
+local function to_array(list, count)
+	local out = ffi.new("double[?]", count * 3)
+
+	for i = 0, count - 1 do
+		local v = list[i]
+
+		if v then out[i * 3], out[i * 3 + 1], out[i * 3 + 2] = v.x, v.y, v.z end
+	end
+
+	return out
+end
+
+-- how far one vertex of a part and its normal go along with those that it follows. balls are how far the eyes go, see move
+local function get_shift(part, i, points, moved, before, after, balls)
+	local x, y, z, nx, ny, nz = 0, 0, 0, 0, 0, 0
+	local id = part.ids[i * NEAR]
+
+	if id < -1 then
+		local by, scale = balls[-1 - id], body_shape.Scale
+		local p, larger, middle = part.vertices[i].position, by[4], by[5]
+		x = by[1] + (p[0] / scale - middle.x) * larger
+		y = by[2] + (p[1] / scale - middle.y) * larger
+		z = by[3] + (p[2] / scale - middle.z) * larger
+	elseif id >= 0 then
+		for k = i * NEAR, i * NEAR + NEAR - 1 do
+			id = part.ids[k]
+
+			if id < 0 then break end
+
+			local share = part.shares[k]
+			id = id * 3
+			x = x + (moved[id] - points[id]) * share
+			y = y + (moved[id + 1] - points[id + 1]) * share
+			z = z + (moved[id + 2] - points[id + 2]) * share
+			nx = nx + (after[id] - before[id]) * share
+			ny = ny + (after[id + 1] - before[id + 1]) * share
+			nz = nz + (after[id + 2] - before[id + 2]) * share
+		end
+	end
+
+	if part.is_stiff then nx, ny, nz = 0, 0, 0 end
+
+	return x, y, z, nx, ny, nz
+end
+
+-- the same model on the body of another build, with the face it was made with, for move
+local function get_body(self, build)
+	local key = get_body_key(build)
+
+	if key == self.body_key then return self end
+
+	if self.other_body and self.other_body.body_key == key then
+		return self.other_body
+	end
+
+	local out = {}
+
+	for name, value in pairs(self) do
+		out[name] = value
+	end
+
+	local total, scale = self.total, body_shape.Scale
+	out.build = face_shapes.Remove(build)
+
+	for name, value in pairs(self.build) do
+		if out.build[name] == nil and face_shapes.Remove{[name] = value}[name] == nil then
+			out.build[name] = value
+		end
+	end
+
+	local shape = makehuman.GetShape(self.source, out.build, true)
+	out.body_key, out.shape, out.clothes, out.other_body = key, shape, nil, nil
+	out.form_normals, out.weights, out.scale = shape.normals, shape.placement.weights, shape.placement.scale
+	out.eyes, out.before = shape.eyes, shape.before
+	out.points, out.shape_normals = to_array(shape.positions, total), to_array(shape.normals, total)
+	out.offsets, out.normals = ffi.new("double[?]", total * 3), ffi.new("double[?]", total * 3)
+	get_offsets(out, out.build, out.offsets)
+	get_normals(out.corners, out.corner_count, out.points, out.normals)
+	local balls = {}
+
+	for index, eye in ipairs(shape.eyes) do
+		local old = self.eyes[index]
+		local a, b = eye.position, old.position
+		balls[index] = {a.x - b.x, a.y - b.y, a.z - b.z, eye.reach / old.reach - 1, b}
+	end
+
+	out.parts = {}
+
+	for index, part in ipairs(self.parts) do
+		local copy = {}
+
+		for name, value in pairs(part) do
+			copy[name] = value
+		end
+
+		local vertices = vertex_layout.ArrayType(part.count)
+		ffi.copy(vertices, part.vertices, part.count * vertex_layout.Stride)
+
+		for i = 0, part.count - 1 do
+			local x, y, z, nx, ny, nz = get_shift(part, i, self.points, out.points, self.shape_normals, out.shape_normals, balls)
+			local p, n = vertices[i].position, vertices[i].normal
+			p[0], p[1], p[2] = p[0] + x * scale, p[1] + y * scale, p[2] + z * scale
+			nx, ny, nz = n[0] + nx, n[1] + ny, n[2] + nz
+			local length = math.sqrt(nx * nx + ny * ny + nz * nz)
+
+			if length > 0 then n[0], n[1], n[2] = nx / length, ny / length, nz / length end
+		end
+
+		copy.vertices, copy.core = vertices, vertex_layout.Split(vertices, part.count)
+		out.parts[index] = copy
+	end
+
+	self.other_body = out
+	return out
+end
+
+-- the clothes on the body of get_body, {index, count, core} for each, and worn for what hangs from them (dressing.GetClothesMover)
+local function get_clothes(first, self, data)
+	if self.clothes then return self.clothes end
+
+	if not first.move_clothes then
+		first.clothes_count, first.move_clothes = dressing.GetClothesMover(dressing.Resolve(data))
+	end
+
+	self.shape = self.shape or makehuman.GetShape(self.source, self.build, true)
+	local skins = {}
+
+	for _, part in ipairs(self.parts) do
+		if part.is_solid then
+			skins[#skins + 1] = {
+				packed = {vertices = part.vertices, vertex_count = part.count},
+				Skin = part.skin,
+			}
+		end
+	end
+
+	local meshes, worn = first.move_clothes(self.build, self.shape, skins)
+	self.clothes = {worn = worn}
+
+	for i, mesh in pairs(meshes) do
+		local packed = mesh.packed
+		table.insert(
+			self.clothes,
+			{
+				index = first.part_count - first.clothes_count + i,
+				count = packed.vertex_count,
+				core = vertex_layout.Split(packed.vertices, packed.vertex_count),
+			}
+		)
+	end
+
+	return self.clothes
+end
+
 -- build is that of the model
 local function start(input)
 	local body = import("lua/body/body.lua")
@@ -324,6 +484,7 @@ local function start(input)
 	local self = {
 		key = input.key,
 		build = build,
+		body_key = get_body_key(build),
 		lashes = dressing.GetLashes(build),
 		source = source,
 		form_normals = shape.normals,
@@ -339,7 +500,8 @@ local function start(input)
 			makehuman.GetFacePlaces(source)
 		),
 		total = total,
-		points = ffi.new("double[?]", total * 3),
+		points = to_array(shape.positions, total),
+		shape_normals = to_array(shape.normals, total),
 		moved = ffi.new("double[?]", total * 3),
 		normals = ffi.new("double[?]", total * 3),
 		moved_normals = ffi.new("double[?]", total * 3),
@@ -350,34 +512,21 @@ local function start(input)
 		parts = {},
 		skull = {},
 	}
-
-	for i = 0, total - 1 do
-		local p = shape.positions[i]
-		self.points[i * 3], self.points[i * 3 + 1], self.points[i * 3 + 2] = p.x, p.y, p.z
-	end
-
 	get_offsets(self, build, self.offsets)
 	-- the faces with a vertex that some slider moves, the others never change
-	local is_moved, low = {}, math.huge
+	local is_moved = {}
 
 	for _, face_shape in ipairs(source.face.face_shapes) do
 		for k = 0, face_shape.count - 1 do
 			local i = face_shape.points[k]
 
-			if i < total then
-				is_moved[i] = true
-
-				if i < header.body_vertices then
-					low = math.min(low, self.points[i * 3 + 1])
-				end
-			end
+			if i < total then is_moved[i] = true end
 		end
 	end
 
 	-- and those that the size of the head moves
 	for _, entry in ipairs(self.reshape.heads) do
 		is_moved[entry[1]] = true
-		low = math.min(low, self.points[entry[1] * 3 + 1])
 	end
 
 	local corners = {}
@@ -407,9 +556,17 @@ local function start(input)
 
 	assert(body_vertices <= first_ball, "the balls of the eyes are not after the body")
 	local grids = {
-		body = make_grid(self.points, 0, body_vertices, low - CELL),
+		body = make_grid(self.points, 0, body_vertices, -math.huge),
 		mouth = make_grid(self.points, header.body_vertices, total, -math.huge),
 	}
+	-- where the skin is that is pushed in below clothes
+	local sunk = ffi.new("double[?]", body_vertices * 3)
+
+	for o = 0, body_vertices * 3 - 1 do
+		sunk[o] = self.points[o] - self.shape_normals[o] * dressing.Sink
+	end
+
+	local sunk_grid = make_grid(sunk, 0, body_vertices, -math.huge)
 	local _, eye_y = get_ball(self.points, self.eyes[1])
 
 	for i = 0, body_vertices - 1 do
@@ -422,9 +579,11 @@ local function start(input)
 	local size, between = 0, nil
 	local known = followed and followed.key == input.same and followed.parts or {}
 	followed = {key = input.same, parts = {}}
-
 	-- one that somebody is still changing is not on the disk, and does not have to be
-	for index, part in ipairs(body.Build(input.generator, input.config, true)) do
+	local built = body.Build(input.generator, input.config, true)
+	self.part_count = #built
+
+	for index, part in ipairs(built) do
 		local follows = FOLLOWS[part.mesh:GetName()]
 
 		if follows then
@@ -457,7 +616,24 @@ local function start(input)
 							find_between(is_teeth and between.mouth or between.head, x, y, z, ids, shares, i * NEAR)
 						)
 					then
-						find(self.points, grids[follows], x, y, z, ids, shares, i * NEAR)
+						local at = i * NEAR
+						local is_on = part.mesh:GetName() == "makehuman_skin" and
+							(
+								find(self.points, grids.body, x, y, z, ids, shares, at) or
+								find(sunk, sunk_grid, x, y, z, ids, shares, at)
+							)
+
+						if not is_on then
+							for k = at, at + NEAR - 1 do
+								ids[k], shares[k] = -1, 0
+							end
+
+							find(self.points, grids[follows], x, y, z, ids, shares, at)
+						else
+							for k = at + 1, at + NEAR - 1 do
+								ids[k] = -1
+							end
+						end
 					end
 				end
 			end
@@ -480,6 +656,13 @@ local function start(input)
 				ids = ids,
 				shares = shares,
 				is_stiff = is_teeth,
+				-- what cloth can lie on
+				is_solid = part.mesh:GetLODLevel() == 0 and
+					(
+						part.mesh:GetName() == "makehuman_skin" or
+						part.mesh:GetName() == "makehuman_head"
+					),
+				skin = part.mesh.Skin,
 				vertices = packed.vertices,
 				core = vertex_layout.Split(packed.vertices, count),
 			}
@@ -583,7 +766,8 @@ local function place_lashes(self, build, out)
 	end
 end
 
-local function move(self, build)
+-- returns the vertices of all parts, with room for more after them
+local function move(self, build, more)
 	local points, moved, other, offsets = self.points, self.moved, self.other, self.offsets
 	local first = self.before
 	get_offsets(self, build, other)
@@ -616,7 +800,7 @@ local function move(self, build)
 	end
 
 	get_normals(self.corners, self.corner_count, moved, self.moved_normals)
-	local out = ffi.new("uint8_t[?]", self.size)
+	local out = ffi.new("uint8_t[?]", self.size + more)
 	local before, after, scale = self.normals, self.moved_normals, body_shape.Scale
 	local encode = vertex_layout.EncodeNormal
 
@@ -627,33 +811,7 @@ local function move(self, build)
 		local words = ffi.cast("uint32_t *", out + part.offset)
 
 		for i = 0, part.count - 1 do
-			local x, y, z, nx, ny, nz = 0, 0, 0, 0, 0, 0
-			local id = part.ids[i * NEAR]
-
-			if id < -1 then
-				local by = balls[-1 - id]
-				local p, larger, middle = part.vertices[i].position, by[4], by[5]
-				x = by[1] + (p[0] / scale - middle.x) * larger
-				y = by[2] + (p[1] / scale - middle.y) * larger
-				z = by[3] + (p[2] / scale - middle.z) * larger
-			elseif id >= 0 then
-				for k = i * NEAR, i * NEAR + NEAR - 1 do
-					id = part.ids[k]
-
-					if id < 0 then break end
-
-					local share = part.shares[k]
-					id = id * 3
-					x = x + (moved[id] - points[id]) * share
-					y = y + (moved[id + 1] - points[id + 1]) * share
-					z = z + (moved[id + 2] - points[id + 2]) * share
-					nx = nx + (after[id] - before[id]) * share
-					ny = ny + (after[id + 1] - before[id + 1]) * share
-					nz = nz + (after[id + 2] - before[id + 2]) * share
-				end
-			end
-
-			if part.is_stiff then nx, ny, nz = 0, 0, 0 end
+			local x, y, z, nx, ny, nz = get_shift(part, i, points, moved, before, after, balls)
 
 			if head then
 				local vertex, to = part.vertices[i], head[i]
@@ -700,8 +858,9 @@ local function fit_hair(self, body)
 	return size, by
 end
 
--- input: key, generator, config, version and build are of the model that is there, same is the same for all that differ from it
--- only in the face, and to is the build it is to look like. With is_first nobody waits for it
+-- input: key, generator, config, version and build are of the model that this starts from, same is the same for all that differ from it
+-- only in the sliders of the face and the body, data is the outfit, shown is the build of the model that is seen, and to the one it is to look
+-- like. With is_first nobody waits for it
 function live_face_job.Run(input)
 	if not state or state.key ~= input.key then
 		state = nil
@@ -713,15 +872,37 @@ function live_face_job.Run(input)
 	-- nothing is moved yet, so there is time for what the brows need the first time
 	if input.is_first then dressing.GetBrowPlaces(dressing.GetBuild(input.to)) end
 
-	local out = move(state, dressing.GetBuild(input.to))
+	local build = dressing.GetBuild(input.to)
+	local self = get_body(state, build)
+	local clothes, more = {}, 0
+
+	-- on the same body they are where they are
+	if get_body_key(dressing.GetBuild(input.shown)) ~= self.body_key then
+		clothes = get_clothes(state, self, input.data)
+
+		for _, part in ipairs(clothes) do
+			more = more + part.count * STRIDE
+		end
+	end
+
+	local out = move(self, build, more)
 	local parts = {}
 
-	for i, part in ipairs(state.parts) do
+	for i, part in ipairs(self.parts) do
 		parts[i] = {index = part.index, count = part.count, offset = part.offset}
 	end
 
-	local size, by = fit_hair(state, input.build.body)
-	return {parts = parts, hair_size = size, hair_offset = by}, out
+	local at = self.size
+
+	for _, part in ipairs(clothes) do
+		ffi.copy(out + at, part.core, part.count * STRIDE)
+		parts[#parts + 1] = {index = part.index, count = part.count, offset = at}
+		at = at + part.count * STRIDE
+	end
+
+	local size, by = fit_hair(self, input.build.body)
+	return {parts = parts, worn = clothes.worn, hair_size = size, hair_offset = by},
+	out
 end
 
 return live_face_job

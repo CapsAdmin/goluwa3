@@ -41,6 +41,7 @@ function Cloth:Unbind()
 	self.targets = {}
 	self.instance = nil
 	self.followers = nil
+	self.spec, self.moved, self.moved_capsules = nil, nil, nil
 	self.max_distance = nil
 end
 
@@ -133,9 +134,40 @@ function Cloth:Bind(spec, primitives)
 		}
 	end
 
+	self.spec = spec
 	self.instance = solver.NewInstance(description)
 	self.instance:SetMeshes(meshes)
 	self.instance:Prewarm(description.prewarm)
+end
+
+-- for what is worn by someone who is changed without another model: pins and capsules that are there instead of those of the spec, as many and in
+-- the same order, or nil for those. The cloth goes after them
+function Cloth:SetWorn(worn)
+	local spec = self.spec
+
+	if not (spec and spec.pins and spec.capsules) then return end
+
+	local moved, capsules
+
+	if worn then
+		moved = {}
+
+		for i, pin in ipairs(spec.pins) do
+			moved[pin] = worn.pins[i]
+		end
+
+		if #worn.capsules == #spec.capsules then
+			capsules = worn.capsules
+
+			for i, capsule in ipairs(spec.capsules) do
+				moved[capsule[1]], moved[capsule[2]] = capsules[i][1], capsules[i][2]
+			end
+		end
+	end
+
+	self.moved, self.moved_capsules = moved, capsules
+
+	if self.followers then self.followers:SetMoved(moved, capsules) end
 end
 
 function Cloth:OnRemove()
@@ -166,6 +198,7 @@ function Cloth:FindBones()
 
 	if not self.followers or self.followers.rig ~= rig then
 		self.followers = Followers.New(self.instance.description, rig)
+		self.followers:SetMoved(self.moved, self.moved_capsules)
 		self.instance.reset = true
 	end
 

@@ -28,7 +28,7 @@ function Followers.New(description, rig)
 		self.hangs_from[particle] = index_of[pin]
 	end
 
-	self.capsules = {}
+	self.capsules, self.first_capsules = {}, capsules
 
 	for i = 1, math.min(#capsules, solver.MAX_COLLIDERS) do
 		local capsule = capsules[i]
@@ -75,13 +75,25 @@ function Followers:Move(index, px, py, pz)
 	return x, y, z
 end
 
+-- pins and ends of capsules that are somewhere else than where the model has them: {[point] = {x, y, z}}, nil for none, and the capsules that
+-- they are of, whose radii count instead
+function Followers:SetMoved(moved, capsules)
+	self.moved = moved
+
+	for i, radii in ipairs(self.capsules) do
+		local capsule = capsules and capsules[i] or self.first_capsules[i]
+		radii[1], radii[2] = capsule[3], capsule[4]
+	end
+end
+
 -- frame is what Prepare of the instance returned, writes the first colliders of it and returns how many
 function Followers:Apply(instance, frame)
-	local now, before = self.now, self.before
+	local now, before, moved = self.now, self.before, self.moved
 	self.rig:Update()
 
 	for i, point in ipairs(self.points) do
-		local x, y, z = self:Move(i, point[1], point[2], point[3])
+		local at = moved and moved[point] or point
+		local x, y, z = self:Move(i, at[1], at[2], at[3])
 		local o = i * 3 - 3
 		-- where it was, seen from where the model is now
 		local bx, by, bz = before[o], before[o + 1], before[o + 2]

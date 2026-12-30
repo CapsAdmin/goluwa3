@@ -2,7 +2,7 @@ local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local thread_lane = import("goluwa/thread_lane.lua")
--- shows another face on a model that is there, while the sliders are moved: the model is skinned from vertices of its own instead of those
+-- shows another face or body on a model that is there, while the sliders are moved: the model is skinned from vertices of its own instead of those
 -- that all with the same build share. Where they are is worked out on a thread (live_face_job.lua), so it is some frames
 -- behind. The expressions, the lashes and so on are still those of the face it was made with, so it is made again after that. The one that is
 -- made then can take its place (Follow), and this goes on from the first one, which is all its thread knows
@@ -20,15 +20,17 @@ function live_face.IsAvailable()
 end
 
 -- of a model of the library of bodies with a head of its own, and the build it was made with. same is a string that is the same for
--- all that differ from it only in the face. on_moved(size, offset) is how the hair goes along: how much larger it is along its
--- axes, and by how much it is moved after that
-function live_face.New(generator, config, build, same, on_moved)
+-- all that differ from it only in the sliders, data is the outfit (dressing.Resolve). on_moved(size, offset, worn) is how the hair goes along: how
+-- much larger it is along its axes, and by how much it is moved after that, and what cloth hangs from and lies on (SetWorn of the component
+-- cloth)
+function live_face.New(generator, config, build, same, data, on_moved)
 	local self = setmetatable(
 		{
 			generator = generator,
 			config = config or {},
 			build = build,
 			same = same,
+			data = data,
 			on_moved = on_moved,
 			at = 0,
 		},
@@ -48,6 +50,7 @@ function META:Start()
 		version = version,
 		build = self.build,
 		same = self.generator .. version .. self.same,
+		data = self.data,
 	}
 	self.buffers = {}
 	self.skinned = nil
@@ -55,7 +58,7 @@ function META:Start()
 	self.hair_size, self.hair_offset = {1, 1, 1}, {0, 0, 0}
 end
 
--- the model that is there is another one now, which is only different in the face
+-- the model that is there is another one now, which only has other sliders
 function META:Follow(generator, config, build)
 	self.generator, self.config, self.build = generator, config or {}, build
 	self:Unbind()
@@ -94,6 +97,7 @@ function META:Run()
 		self.wanted = nil
 	end
 
+	self.input.shown = self.build
 	self.job_measures = is_measuring
 	self.job = lane:Run(self.input, function(result, err, blob)
 		self.job = nil
@@ -126,26 +130,30 @@ function META:Run()
 	end)
 end
 
--- finds the meshes of what the thread moved on the rig. False when they are not the same, as with other brows
+-- finds the meshes of what the thread moved on the rig, which are more once the body is another. False when they are not the same, as with
+-- other brows
 function META:Bind(result)
 	local meshes = import("lua/body/body.lua").GetLoaded(self.generator, self.config)
-	local found = {}
 
 	if not meshes then return true end
 
+	local found = self.skinned or {}
+
 	for _, part in ipairs(result.parts) do
-		local mesh = meshes[part.index] and meshes[part.index].mesh
+		if not found[part.index] then
+			local mesh = meshes[part.index] and meshes[part.index].mesh
 
-		if not mesh or mesh.mesh.vertex_buffer:GetVertexCount() ~= part.count then
-			return false
-		end
+			if not mesh or mesh.mesh.vertex_buffer:GetVertexCount() ~= part.count then
+				return false
+			end
 
-		for _, skinned in ipairs(self.rig.skinned) do
-			if
-				skinned.bind_vertex_buffer == mesh.mesh.vertex_buffer and
-				skinned.count == part.count
-			then
-				found[#found + 1] = {skinned = skinned, offset = part.offset, address = skinned.bind_address}
+			for _, skinned in ipairs(self.rig.skinned) do
+				if
+					skinned.bind_vertex_buffer == mesh.mesh.vertex_buffer and
+					skinned.count == part.count
+				then
+					found[part.index] = {skinned = skinned, address = skinned.bind_address}
+				end
 			end
 		end
 	end
@@ -157,7 +165,8 @@ end
 function META:Show(result, blob)
 	local rig = self.rig
 
-	if not self.skinned and not self:Bind(result) then
+	if not self:Bind(result) then
+		self:Restore()
 		self.wanted = self.wanted or self.input.to
 		self:Start()
 		return
@@ -166,7 +175,7 @@ function META:Show(result, blob)
 	self.at = self.at % BUFFERS + 1
 	local buffer = self.buffers[self.at]
 
-	if not buffer then
+	if not buffer or buffer.size < blob.len then
 		buffer = render.CreateBuffer{
 			byte_size = blob.len,
 			buffer_usage = {"storage_buffer", "shader_device_address"},
@@ -178,9 +187,13 @@ function META:Show(result, blob)
 
 	ffi.copy(buffer:Map(), blob.ptr, blob.len)
 	local address = buffer:GetDeviceAddress()
+	-- clothes are not in there when the body is that of the model
+	self:Restore()
 
-	for _, entry in ipairs(self.skinned or {}) do
-		entry.skinned.bind_address = address + entry.offset
+	for _, part in ipairs(result.parts) do
+		local entry = self.skinned and self.skinned[part.index]
+
+		if entry then entry.skinned.bind_address = address + part.offset end
 	end
 
 	rig:Invalidate()
@@ -191,10 +204,17 @@ function META:Show(result, blob)
 		offset[axis] = result.hair_offset[axis] - size[axis] * self.hair_offset[axis]
 	end
 
-	self.on_moved(size, offset)
+	self.on_moved(size, offset, result.worn)
 end
 
--- back to the face the model was made with
+-- the meshes are as they are in the model
+function META:Restore()
+	for _, entry in pairs(self.skinned or {}) do
+		entry.skinned.bind_address = entry.address
+	end
+end
+
+-- back to how the model was made
 function META:Clear()
 	self.wanted = nil
 
@@ -206,10 +226,7 @@ function META:Clear()
 
 	if not self.skinned then return end
 
-	for _, entry in ipairs(self.skinned) do
-		entry.skinned.bind_address = entry.address
-	end
-
+	self:Restore()
 	self.rig:Invalidate()
 	self.on_moved({1, 1, 1}, {0, 0, 0})
 end
