@@ -238,6 +238,8 @@ local BLUR_GLSL = post_source.GetPreExposureGLSL("mb_data") .. exposure_model.Ge
 				if (abs(last.z - z) > 0.05 * z + 0.1 * mb_data.view_scale) return float2(0.0);
 
 				float2 bend = (motion - last.xy * mb_data.history_time_scale) * float2(size) * 0.5 * blur_scale;
+				// a blur cut to the longest there is covers less time, over which it bends less
+				bend *= min(mb_data.max_length / max(length(motion * float2(size)) * blur_scale, 1e-4), 1.0);
 				float limit = 0.6 * length(blur) / max(blur_scale, 1.0);
 				return bend * min(limit / max(length(bend), 1e-4), 1.0);
 			}
