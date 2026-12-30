@@ -504,6 +504,14 @@ function Rig:SimulateCloth(dt, matrix, owner)
 	self:Invalidate()
 end
 
+-- where the vertices of a skin are before they are posed when that is not where its model has them, as something with GetVertexPosition
+-- (skinned.source, see lua/body/live_face.lua), or nil
+function Rig:GetVertexSource(skin)
+	for _, skinned in ipairs(self.skinned) do
+		if skinned.skin == skin then return skinned.source end
+	end
+end
+
 -- the weights of the flexes of one of its skins, two for each of them, or nil if it has none
 function Rig:GetMorphWeights(skin)
 	for _, skinned in ipairs(self.skinned) do

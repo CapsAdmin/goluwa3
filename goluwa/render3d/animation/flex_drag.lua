@@ -19,8 +19,8 @@ local LEAST_SEEN = 0.5
 local ROUNDS = 40
 
 -- the way that a list of columns {x, y, z} has to be mixed to get to x, y, z. now has how much there is of each, low and high how much
--- there may be. Returns the new amounts
-function flex_drag.Solve(columns, x, y, z, now, low, high)
+-- there may be, and costs how much more it costs to use one than another, if that is not the same for all. Returns the new amounts
+function flex_drag.Solve(columns, x, y, z, now, low, high, costs)
 	local amounts, squares = {}, {}
 
 	for i, c in ipairs(columns) do
@@ -34,13 +34,66 @@ function flex_drag.Solve(columns, x, y, z, now, low, high)
 		for i, c in ipairs(columns) do
 			local old = amounts[i]
 			local pull = c[1] * x + c[2] * y + c[3] * z + squares[i] * old
-			local new = math.max(math.abs(pull) - USE_COST * 0.5, 0) / (squares[i] + FAR_COST)
+			local cost = costs and costs[i] or 1
+			local new = math.max(math.abs(pull) - USE_COST * 0.5 * cost, 0) / (
+					squares[i] + FAR_COST * cost
+				)
 			new = math.clamp(pull < 0 and -new or new, low[i], high[i])
 			local change = new - old
 
 			if change ~= 0 then
 				amounts[i] = new
 				x, y, z = x - c[1] * change, y - c[2] * change, z - c[3] * change
+				most = math.max(most, math.abs(change))
+			end
+		end
+
+		if most < 1e-4 then break end
+	end
+
+	return amounts
+end
+
+-- the same for more than one place at once: the columns and the goal are lists of any length
+function flex_drag.SolveMany(columns, goal, now, low, high, costs)
+	local amounts, squares, left = {}, {}, {}
+
+	for k, value in ipairs(goal) do
+		left[k] = value
+	end
+
+	for i, column in ipairs(columns) do
+		amounts[i], squares[i] = now[i], 0
+
+		for k = 1, #left do
+			squares[i] = squares[i] + column[k] * column[k]
+		end
+	end
+
+	for _ = 1, ROUNDS do
+		local most = 0
+
+		for i, column in ipairs(columns) do
+			local old, cost = amounts[i], costs and costs[i] or 1
+			local pull = squares[i] * old
+
+			for k = 1, #left do
+				pull = pull + column[k] * left[k]
+			end
+
+			local new = math.max(math.abs(pull) - USE_COST * 0.5 * cost, 0) / (
+					squares[i] + FAR_COST * cost
+				)
+			new = math.clamp(pull < 0 and -new or new, low[i], high[i])
+			local change = new - old
+
+			if change ~= 0 then
+				amounts[i] = new
+
+				for k = 1, #left do
+					left[k] = left[k] - column[k] * change
+				end
+
 				most = math.max(most, math.abs(change))
 			end
 		end
@@ -102,7 +155,7 @@ function flex_drag.NewPlace(rig, skin, source, corners, shares)
 
 	for i, vertex in ipairs(corners) do
 		local x, y, z = source:GetVertexPosition(vertex + 1)
-		local corner = {x = x, y = y, z = z, share = shares[i], moves = {}, bones = {}}
+		local corner = {vertex = vertex, x = x, y = y, z = z, share = shares[i], moves = {}, bones = {}}
 		by_vertex[vertex] = corner
 		self.corners[i] = corner
 
@@ -137,8 +190,8 @@ function flex_drag.NewPlace(rig, skin, source, corners, shares)
 	return self
 end
 
--- the place that a hit of raycast.lua is on, or nil if that has no flexes
-function flex_drag.FromHit(hit)
+-- the place that a hit of raycast.lua is on, or nil if that has no flexes, unless is_any is true
+function flex_drag.FromHit(hit, is_any)
 	local poly = hit.poly
 	local rig = poly and poly.SkinRig
 
@@ -171,8 +224,14 @@ function flex_drag.FromHit(hit)
 	if whole <= 0 then return end
 
 	local v, w = (d22 * d1 - d12 * d2) / whole, (d11 * d2 - d12 * d1) / whole
-	local place = flex_drag.NewPlace(rig, poly.Skin, poly.SkinSource, corners, {1 - v - w, v, w})
-	return place.is_moved and place or nil
+	local place = flex_drag.NewPlace(
+		rig,
+		poly.Skin,
+		rig:GetVertexSource(poly.Skin) or poly.SkinSource,
+		corners,
+		{1 - v - w, v, w}
+	)
+	return (place.is_moved or is_any) and place or nil
 end
 
 -- where it is in the model, as the rig is now
@@ -200,6 +259,32 @@ function Place:Get()
 			pz = pz + (
 					matrices[o + 8] * x + matrices[o + 9] * y + matrices[o + 10] * z + matrices[o + 11]
 				) * w
+		end
+	end
+
+	return px, py, pz
+end
+
+-- goes on from where the vertices of a source are, which has another shape of the same mesh
+function Place:SetSource(source)
+	for _, corner in ipairs(self.corners) do
+		corner.x, corner.y, corner.z = source:GetVertexPosition(corner.vertex + 1)
+	end
+end
+
+-- which way it goes in the model when its corners go this way where they are bound, {x, y, z} for each
+function Place:GetWay(ways)
+	local matrices = self.rig.matrices
+	local px, py, pz = 0, 0, 0
+
+	for i, corner in ipairs(self.corners) do
+		local x, y, z = ways[i][1], ways[i][2], ways[i][3]
+
+		for _, bone in ipairs(corner.bones) do
+			local o, w = bone[1], bone[2] * corner.share
+			px = px + (matrices[o] * x + matrices[o + 1] * y + matrices[o + 2] * z) * w
+			py = py + (matrices[o + 4] * x + matrices[o + 5] * y + matrices[o + 6] * z) * w
+			pz = pz + (matrices[o + 8] * x + matrices[o + 9] * y + matrices[o + 10] * z) * w
 		end
 	end
 

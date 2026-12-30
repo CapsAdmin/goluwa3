@@ -2,6 +2,8 @@
 -- It also plays the recorded acting of the characters of half-life alyx with their voices, and one of them can be next to it who does the same.
 -- The flexes show what is there of all that, and what is done to them goes on top of the feelings.
 -- Drag: both sides. Shift: only that side. Control: only the flex that gets the closest. Right click: resets what moves that place.
+-- With "Shape" it is the face itself that is dragged, by the sliders of its build. Control is only the one that gets the closest there too, and a right
+-- click sets those that move that place back to what a face has without them. The wheel turns what is held, and an eyeball holds the eye with its lids.
 -- An eyeball turns the gaze, next to the head it turns the camera and the wheel zooms
 local event = import("goluwa/event.lua")
 local input = import("goluwa/input.lua")
@@ -32,6 +34,8 @@ import("lua/examples/render3d/photo_studio.lua")
 import("lua/studio/face_lights.lua")
 local studio = import("lua/studio/studio.lua")
 local face = import("lua/body/face.lua")
+local face_drag = import("lua/body/face_drag.lua")
+local face_shapes = import("lua/body/face_shapes.lua")
 local expressions = import("lua/expressions.lua")
 import("lua/components/expression.lua")
 import("lua/components/face_performance.lua")
@@ -91,11 +95,43 @@ local sliders = {}
 local viewer = Entity.New{Name = "face playground viewer", Parent = Entity.World, transform = {}}
 local VIEWER_HEIGHT, BLEND = 1.6, 0.6
 local is_watched = false
+-- the shape of the face is dragged instead of its expression
+local is_shape = false
+-- how far the wheel turns what is held each time, and at most, in degrees
+local TURN, MOST_TURN = 3, 60
 local figure, window, hovered, drag, orbit, gaze = NULL, NULL, nil, nil, nil, nil
 -- the one next to it, and what of performances.lua it was last told to play
 local rival, rival_performance = NULL, nil
 -- a text and until when it is there
 local message
+
+local function get_dressed()
+	return figure:IsValid() and figure.dressed_body or nil
+end
+
+-- whether what is dragged is the shape of the face or its expression
+function playground.SetShaping(shaping)
+	is_shape = shaping
+	hovered = nil
+end
+
+function playground.ResetShape()
+	local dressed = get_dressed()
+
+	if not (dressed and dressed.look) then return end
+
+	local values = {}
+
+	for _, info in ipairs(face_shapes.Sliders) do
+		if not info.is_skin then
+			values[info.key] = dressed.look.plain_build[info.key] or
+				face_shapes.GetDefault(info.key, dressed.look.build.body)
+		end
+	end
+
+	hovered = nil
+	dressed:ChangeBuilds(values)
+end
 
 function playground.SetLight(name)
 	studio.Apply("Face " .. name)
@@ -498,6 +534,18 @@ do
 			}
 		),
 		add_buttons({"Front", "Above"}, playground.SetLight),
+		add_section(
+			"What dragging changes",
+			{
+				add_buttons({"Expression", "Shape", "Reset shape"}, function(name)
+					if name == "Reset shape" then
+						playground.ResetShape()
+					else
+						playground.SetShaping(name == "Shape")
+					end
+				end),
+			}
+		),
 		add_buttons({"Look at me", "Look ahead", "Reset"}, function(name)
 			if name == "Reset" then
 				playground.Reset()
@@ -526,7 +574,7 @@ do
 	end
 
 	children[#children + 1] = Text{
-		Text = "click a feeling to go over to it, or mix them\ndrag the skin or an eye, shift: one side, control: one flex\nright click: reset there, wheel: zoom",
+		Text = "click a feeling to go over to it, or mix them\ndrag the skin or an eye, shift: one side, control: one flex or slider\nright click: reset there, wheel: zoom, or turn the shape that is held",
 		Color = "text_disabled",
 		IgnoreMouseInput = true,
 	}
@@ -584,6 +632,8 @@ local function pick(position)
 
 	if material and material.eye_config then return hit, nil, true end
 
+	if is_shape then return hit, face_drag.FromHit(get_dressed(), hit), false end
+
 	return hit, flex_drag.FromHit(hit), false
 end
 
@@ -598,7 +648,15 @@ end
 function playground.Press(position, config)
 	local hit, place, is_eye = pick(position)
 
-	if place then
+	if is_eye and is_shape then
+		place = face_drag.FromEye(get_dressed(), hit, (get_ray(position)))
+	end
+
+	if place and is_shape then
+		config = config or {Single = input.IsKeyDown("left_control")}
+		drag = {shape = place, rig = place.rig, is_single = config.Single, turned = 0}
+		get_dressed():SetHeld(true)
+	elseif place then
 		config = config or
 			{
 				Split = input.IsKeyDown("left_shift"),
@@ -611,13 +669,34 @@ function playground.Press(position, config)
 			pull = flex_drag.New(place, config),
 			rig = place.rig,
 		}
-		drag.normal = render3d.GetMainCamera():GetRotation():GetForward()
-		drag.depth = (hit.position - render3d.GetMainCamera():GetPosition()):Dot(drag.normal)
-		drag.at = hit.position
 	elseif is_eye then
 		gaze = {position, figure.eyes:GetLookYaw(), figure.eyes:GetLookPitch()}
 	else
 		orbit = {position, camera.yaw, camera.pitch}
+	end
+
+	if drag then
+		drag.normal = render3d.GetMainCamera():GetRotation():GetForward()
+		drag.depth = (hit.position - render3d.GetMainCamera():GetPosition()):Dot(drag.normal)
+		drag.at = hit.position
+
+		if drag.shape and drag.shape.is_eye then
+			-- it is held in the middle, wherever it was taken
+			local x, y, z = figure.transform:GetWorldMatrix():TransformVectorUnpacked(drag.shape:Get())
+			drag.at = Vec3(x, y, z)
+			drag.grip = drag.at - hit.position
+		end
+	end
+end
+
+-- turns what is held by some degrees, clockwise as it is seen
+function playground.Turn(degrees)
+	if not (drag and drag.shape) then return end
+
+	local turned = math.clamp(drag.turned + degrees, -MOST_TURN, MOST_TURN)
+
+	if drag.shape:Turn(math.rad(turned), render3d.GetMainCamera():GetPosition()) then
+		drag.turned = turned
 	end
 end
 
@@ -627,16 +706,37 @@ function playground.Move(position)
 
 		-- the model was made again
 		if rig ~= drag.rig then
-			drag = nil
+			playground.Release()
 			return
 		end
 
 		local origin, direction = get_ray(position)
 		local target = origin + direction * (drag.depth / direction:Dot(drag.normal))
+
+		if drag.grip then target = target + drag.grip end
+
 		local inverse = figure.transform:GetWorldMatrixInverse()
 		local to = Vec3(inverse:TransformVectorUnpacked(target.x, target.y, target.z))
 		local from = Vec3(inverse:TransformVectorUnpacked(origin.x, origin.y, origin.z))
 		local along = (to - from):GetNormalized()
+		drag.target = target
+
+		if drag.shape then
+			local x, y, z = drag.shape:Pull(to.x, to.y, to.z, along.x, along.y, along.z, drag.is_single)
+
+			if x then
+				local world = figure.transform:GetWorldMatrix()
+				drag.at = Vec3(world:TransformVectorUnpacked(x, y, z))
+				drag.ring = {}
+
+				for i, pair in ipairs(drag.shape:GetRing(x, y, z, along.x, along.y, along.z)) do
+					drag.ring[i] = {world:TransformVector(pair[1]), world:TransformVector(pair[2])}
+				end
+			end
+
+			return
+		end
+
 		local values, x, y, z = drag.pull:Pull(to.x, to.y, to.z, along.x, along.y, along.z)
 
 		for name, value in pairs(values) do
@@ -645,7 +745,6 @@ function playground.Move(position)
 			end
 		end
 
-		drag.target = target
 		drag.at = Vec3(figure.transform:GetWorldMatrix():TransformVectorUnpacked(x, y, z))
 	elseif gaze then
 		-- as far as the front of the ball would go
@@ -662,15 +761,22 @@ function playground.Move(position)
 end
 
 function playground.Release()
+	if drag and drag.shape and get_dressed() then get_dressed():SetHeld(false) end
+
 	drag, gaze, orbit, hovered = nil, nil, nil, nil
 end
 
 function playground.ResetAt(position)
-	local _, place, is_eye = pick(position)
+	local hit, place, is_eye = pick(position)
 
-	if is_eye then
+	if is_eye and is_shape then
+		playground.resetting = face_drag.FromEye(get_dressed(), hit, (get_ray(position)))
+	elseif is_eye then
 		figure.eyes:SetLookYaw(0)
 		figure.eyes:SetLookPitch(0)
+	elseif place and is_shape then
+		-- it takes a moment until it is known which ones they are
+		playground.resetting = place
 	elseif place then
 		for _, group in ipairs(place:GetGroups(input.IsKeyDown("left_shift"))) do
 			for _, name in ipairs(group.controllers) do
@@ -705,6 +811,8 @@ event.AddListener("MouseInput", "face_playground", function(button, press)
 		playground.Press(position)
 	elseif button == "button_2" then
 		playground.ResetAt(position)
+	elseif drag and drag.shape and (button == "mwheel_up" or button == "mwheel_down") then
+		playground.Turn(button == "mwheel_up" and TURN or -TURN)
 	elseif button == "mwheel_up" or button == "mwheel_down" then
 		camera.distance = math.clamp(camera.distance * (button == "mwheel_up" and 0.88 or 1 / 0.88), 0.35, 4)
 	else
@@ -714,11 +822,17 @@ event.AddListener("MouseInput", "face_playground", function(button, press)
 	return true
 end)
 
+local function forget_hovered()
+	if hovered and hovered.shape then hovered.shape:Cancel() end
+
+	hovered = nil
+end
+
 function playground.Hover(position)
 	local hit, place, is_eye = pick(position)
 
 	if not hit or not (place or is_eye) then
-		hovered = nil
+		forget_hovered()
 		return
 	end
 
@@ -727,15 +841,20 @@ function playground.Hover(position)
 	-- the same triangle does the same
 	if hovered and hovered.corner == corner and hovered.poly == hit.poly then
 		hovered.at = hit.position
+
+		if is_shape and place then place:Cancel() end
+
 		return
 	end
 
+	forget_hovered()
 	hovered = {
 		at = hit.position,
 		corner = corner,
 		poly = hit.poly,
 		is_eye = is_eye,
-		groups = place and place:GetGroups(false, get_skip(hit)) or {},
+		shape = is_shape and place or nil,
+		groups = place and not is_shape and place:GetGroups(false, get_skip(hit)) or {},
 	}
 end
 
@@ -766,6 +885,28 @@ event.AddListener("Update", "face_playground", function()
 	hold_eyes(figure, EYES)
 	hold_eyes(rival, EYES + Vec3(APART, 0, 0))
 	playground.UpdateRival()
+	local resetting = playground.resetting
+
+	if resetting and resetting.sliders then
+		playground.resetting = nil
+
+		if resetting:IsValid() then
+			local look, values = resetting.dressed.look, {}
+
+			for _, slider in ipairs(resetting.sliders) do
+				values[slider.key] = look.plain_build[slider.key] or
+					face_shapes.GetDefault(slider.key, look.build.body)
+			end
+
+			resetting.dressed:ChangeBuilds(values)
+		end
+	end
+
+	-- so that it is there when the first place is dragged
+	if is_shape and get_dressed() and get_rig() then
+		get_dressed():PrepareLiveFace()
+	end
+
 	local middle = rival:IsValid() and MIDDLE + Vec3(APART / 2, 0, 0) or MIDDLE
 	local yaw, pitch = math.rad(camera.yaw), math.rad(camera.pitch)
 	local away = Vec3(math.sin(yaw) * math.cos(pitch), math.sin(pitch), math.cos(yaw) * math.cos(pitch))
@@ -854,7 +995,26 @@ event.AddListener("Draw2D", "face_playground", function()
 		local y = at.y + 14
 		local used = {}
 
-		for _, group in ipairs(drag.pull.groups) do
+		-- those around it, and where they would be if it was turned as it should be
+		for _, pair in ipairs(drag.ring or {}) do
+			local a = to_screen(pair[1])
+			draw_line(a, to_screen(pair[2]), 1, 1, 0.6, 0.2, 0.9)
+			draw_line(a - Vec2(1, 0), a + Vec2(1, 0), 2, 0.4, 0.8, 1, 0.8)
+		end
+
+		if drag.shape and drag.turned ~= 0 then
+			used[1] = {("turn %d degrees"):format(drag.turned)}
+		end
+
+		for _, slider in ipairs(drag.shape and drag.shape.sliders or {}) do
+			local change = (slider.now or slider.value) - slider.value
+
+			if math.abs(change) > 0.01 and #used < NAMED * 2 then
+				used[#used + 1] = {slider.key:gsub("_", " ") .. (" %+.2f"):format(change)}
+			end
+		end
+
+		for _, group in ipairs(drag.pull and drag.pull.groups or {}) do
 			local value = figure.flex:GetShownFlex(group.controllers[1])
 
 			if math.abs(value) > 0.01 and #used < NAMED * 2 then
@@ -872,15 +1032,22 @@ event.AddListener("Draw2D", "face_playground", function()
 		draw_line(at - Vec2(0, 3), at + Vec2(0, 3), 2, 1, 1, 1, 1)
 
 		if hovered.is_eye then
-			draw_text("gaze", at.x + 16, at.y + 14, true)
+			draw_text(is_shape and "eye" or "gaze", at.x + 16, at.y + 14, true)
 			return
 		end
 
 		local world = figure.transform:GetWorldMatrix()
 		local ox, oy, oz = world:TransformVectorUnpacked(0, 0, 0)
 
-		for i = 1, math.min(NAMED, #hovered.groups) do
-			local group = hovered.groups[i]
+		if hovered.shape and not hovered.shape.sliders then
+			draw_text("...", at.x + 16, at.y + 14)
+			return
+		end
+
+		local groups = hovered.shape and hovered.shape.sliders or hovered.groups
+
+		for i = 1, math.min(NAMED, #groups) do
+			local group = groups[i]
 			local way = group.way
 			local x, y, z = world:TransformVectorUnpacked(way[1] / 1000, way[2] / 1000, way[3] / 1000)
 			-- which way it goes there
@@ -894,7 +1061,13 @@ event.AddListener("Draw2D", "face_playground", function()
 				i == 1 and 1 or 0.6
 			)
 			draw_text(
-				get_label(group.name) .. (" %.1f mm"):format(group.far / 0.75),
+				(
+						group.key and
+						group.key:gsub("_", " ") or
+						get_label(group.name)
+					) .. (
+						" %.1f mm"
+					):format(group.far / 0.75),
 				at.x + 16,
 				at.y + 14 + (i - 1) * LINE,
 				i == 1
@@ -927,5 +1100,8 @@ function playground.Remove()
 	_G.face_playground = nil
 end
 
+playground.GetDrag = function()
+	return drag
+end
 playground.SetLight(LIGHTS[1])
 playground.SetFace(FACES[1][1])

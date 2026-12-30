@@ -2,6 +2,9 @@ local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local thread_lane = import("goluwa/thread_lane.lua")
+local threads = import("goluwa/bindings/threads.lua")
+local POSITION = vertex_layout.Get("position").group_float_offset
+local WORDS = vertex_layout.CoreStride / 4
 -- shows another face or body on a model that is there, while the sliders are moved: the model is skinned from vertices of its own instead of those
 -- that all with the same build share. Where they are is worked out on a thread (live_face_job.lua), so it is some frames
 -- behind. The expressions, the lashes and so on are still those of the face it was made with, so it is made again after that. The one that is
@@ -69,6 +72,7 @@ end
 
 -- its meshes are on another rig
 function META:Unbind()
+	self:Restore()
 	self.rig, self.skinned = nil, nil
 end
 
@@ -100,6 +104,7 @@ function META:Run()
 	self.input.shown = self.build
 	self.job_measures = is_measuring
 	self.job = lane:Run(self.input, function(result, err, blob)
+		local is_kept = false
 		self.job = nil
 		self.input.is_first = nil
 
@@ -123,10 +128,11 @@ function META:Run()
 		elseif is_measuring then
 			self.hair_size, self.hair_offset = result.hair_size, result.hair_offset
 		elseif self.rig and not self.rig.removed then
-			self:Show(result, blob)
+			is_kept = self:Show(result, blob)
 		end
 
 		self:Run()
+		return is_kept
 	end)
 end
 
@@ -162,6 +168,15 @@ function META:Bind(result)
 	return true
 end
 
+local Source = {}
+Source.__index = Source
+
+function Source:GetVertexPosition(i)
+	local at = (i - 1) * WORDS + POSITION
+	return self.floats[at], self.floats[at + 1], self.floats[at + 2]
+end
+
+-- returns true if it keeps the blob
 function META:Show(result, blob)
 	local rig = self.rig
 
@@ -193,9 +208,13 @@ function META:Show(result, blob)
 	for _, part in ipairs(result.parts) do
 		local entry = self.skinned and self.skinned[part.index]
 
-		if entry then entry.skinned.bind_address = address + part.offset end
+		if entry then
+			entry.skinned.bind_address = address + part.offset
+			entry.skinned.source = setmetatable({floats = ffi.cast("const float *", blob.ptr + part.offset)}, Source)
+		end
 	end
 
+	self.blob, self.shown = blob, self.input.to
 	rig:Invalidate()
 	local size, offset = {}, {}
 
@@ -205,13 +224,49 @@ function META:Show(result, blob)
 	end
 
 	self.on_moved(size, offset, result.worn)
+	return true
+end
+
+-- the build that is seen
+function META:GetShown()
+	return self.shown or self.build
+end
+
+-- how each slider of the shape of the face moves some vertices of a mesh of the model on a build, for face_drag.lua: calls done with a list, see
+-- live_face_job.lua, or with nil if it cannot be known. mesh is that of the model, not of a rig
+function META:Probe(mesh, vertices, build, done)
+	local index
+
+	for i, part in ipairs(import("lua/body/body.lua").GetLoaded(self.generator, self.config) or {}) do
+		if part.mesh == mesh then index = i end
+	end
+
+	if not index then return done() end
+
+	local input = table.shallow_copy(self.input)
+	input.to, input.shown, input.probe = build, self.build, {index = index, vertices = vertices}
+	return lane:Run(input, function(result, err)
+		if err then logf("[live face] %s\n", err) end
+
+		done(result and result.sliders)
+	end)
+end
+
+-- done of the job that Probe returned is not called any more
+function META:CancelProbe(job)
+	lane:Cancel(job)
 end
 
 -- the meshes are as they are in the model
 function META:Restore()
 	for _, entry in pairs(self.skinned or {}) do
 		entry.skinned.bind_address = entry.address
+		entry.skinned.source = nil
 	end
+
+	if self.blob then threads.release_blob(self.blob) end
+
+	self.blob, self.shown = nil, nil
 end
 
 -- back to how the model was made
@@ -238,6 +293,7 @@ function META:Remove()
 	if self.job then lane:Cancel(self.job) end
 
 	self.job = nil
+	self:Restore()
 end
 
 return live_face

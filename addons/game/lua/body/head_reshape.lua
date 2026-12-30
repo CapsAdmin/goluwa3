@@ -17,6 +17,9 @@ local BALL_NEAR, BALL_FAR = 1.15, 2.05
 local LID_MORE, LID_LESS, LID_LEAST, LID_MOST, LID_REACH = 1.3, 0.8, 0.0003, 0.0017, 0.008
 -- how far an eyeball goes away from the nose behind its lids, or towards it, where it soon no longer fills the outer corner, in meters
 local BALL_APART, BALL_TOGETHER = 0.004, 0.0012
+-- how far the slider turns an eye with its lids, in radians, and how far from the middle of the ball the skin does all of it and nothing any more, in
+-- meters. That is at the bridge of the nose, and this many times closer above it, or the brow would go along
+local EYE_TURN, TURN_FULL, TURN_REACH, TURN_ABOVE = math.rad(16), 0.016, 0.032, 1.5
 -- the outline of the eyes. The outer corner gets long and narrow: how far out and up it goes, in meters, from where on between the corners,
 -- and how much closer the lids are next to it, in shares
 local TAPER_OUT, TAPER_UP, TAPER_FROM, TAPER_NARROW = 0.003, 0.0018, 0.5, 0.6
@@ -73,6 +76,7 @@ local KEYS = {
 	"head_smooth",
 	"eyes_ball_size",
 	"eyes_ball_apart",
+	"eyes_turn",
 	"eyes_lid_thickness",
 	"eyes_corner_taper",
 	"eyes_corner_sharp",
@@ -782,6 +786,37 @@ local function shift_ball(ball, plan, points, by)
 end
 
 -- the lids slide over the ball
+-- turns what is around a ball about the way it looks, up at the outer end. The skin stays as far from the middle of the ball as it was, so the lids
+-- still lie on it
+local function turn_eye(ball, plan, points, amount)
+	local x, y, z = get_ball(points, ball)
+	-- the outer end is on the other side for the other eye
+	local angle = (z > 0 and 1 or -1) * amount * EYE_TURN
+
+	for _, entry in ipairs(plan.heads) do
+		local i = entry[1]
+		local at = i * 3
+		local dy, dz = points[at + 1] - y, points[at + 2] - z
+		local far = (dy > 0 and dy * TURN_ABOVE or dy) ^ 2 + dz * dz
+
+		if
+			(
+				i < ball.first or
+				i > ball.last
+			)
+			and
+			far < TURN_REACH ^ 2 and
+			points[at] > x - TURN_FULL
+		then
+			local by = angle * (
+					1 - smoothstep(TURN_FULL, TURN_REACH, sqrt(far))
+				) * smoothstep(x - TURN_FULL, x, points[at])
+			local sin, cos = math.sin(by), math.cos(by)
+			points[at + 1], points[at + 2] = y + dy * cos + dz * sin, z + dz * cos - dy * sin
+		end
+	end
+end
+
 local function shape_outline(
 	plan,
 	points,
@@ -1216,6 +1251,8 @@ function head_reshape.Apply(plan, points, total, build, growth)
 		if get("eyes_lid_height") ~= 0 then
 			move_fold(plan, points, ball, get_share(get("eyes_lid_height"), SEEN_MORE, SEEN_LESS))
 		end
+
+		if get("eyes_turn") ~= 0 then turn_eye(ball, plan, points, get("eyes_turn")) end
 
 		if get("eyes_ball_size") ~= 0 then
 			resize_ball(

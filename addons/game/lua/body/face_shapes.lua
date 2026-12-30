@@ -76,6 +76,7 @@ brows_angle 0.25
 +eyes_size 0.3
 *+eyes_ball_size 0
 *eyes_ball_apart 0
+*+eyes_turn 0
 *eyes_iris_size 0
 *eyes_lid_thickness 0
 *eyes_corner_taper 0

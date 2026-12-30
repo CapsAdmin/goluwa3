@@ -387,7 +387,7 @@ local function get_body(self, build)
 	end
 
 	local shape = makehuman.GetShape(self.source, out.build, true)
-	out.body_key, out.shape, out.clothes, out.other_body = key, shape, nil, nil
+	out.body_key, out.shape, out.clothes, out.other_body, out.tried = key, shape, nil, nil, nil
 	out.form_normals, out.weights, out.scale = shape.normals, shape.placement.weights, shape.placement.scale
 	out.eyes, out.before = shape.eyes, shape.before
 	out.points, out.shape_normals = to_array(shape.positions, total), to_array(shape.normals, total)
@@ -858,9 +858,157 @@ local function fit_hair(self, body)
 	return size, by
 end
 
+-- those that change the whole head at once, which is not what pulling at one place means
+local NOT_PULLED = {
+	age = true,
+	african = true,
+	asian = true,
+	head_angle = true,
+	head_forms = true,
+	head_size = true,
+	head_smooth = true,
+}
+-- how far a slider is moved to see what it does
+local TRY = 0.25
+
+-- where the vertices of makehuman are on a build, without what the balls of the eyes do to the lids
+local function get_places(self, build)
+	local out = ffi.new("double[?]", self.total * 3)
+	get_offsets(self, build, self.other)
+
+	for i = 0, self.total * 3 - 1 do
+		out[i] = self.before[i] + self.other[i] - self.offsets[i]
+	end
+
+	if head_reshape.IsNeeded(build) then
+		head_reshape.Apply(self.reshape, out, self.total, build)
+	end
+
+	return out
+end
+
+-- what each slider of the shape of a face does to the vertices on a build, once for each build: {key, value, low, high, up, down}. The last two are
+-- for a value above and below, each can be missing: {ways, most, mean}, how far each vertex goes for 1 in meters, the furthest and all that move on average
+local function try_sliders(self, build)
+	local key = table.serialize_sorted(build)
+
+	if self.tried and self.tried.key == key then return self.tried end
+
+	local now, tried = get_places(self, build), {key = key}
+	local head_count = 0
+
+	for _ in pairs(makehuman.GetFacePlaces(self.source)) do
+		head_count = head_count + 1
+	end
+
+	local function try(name, value, to)
+		if math.abs(to - value) < 0.01 then return end
+
+		local changed = table.copy(build)
+		changed[name] = to
+		local places, scale = get_places(self, changed), 1 / (to - value)
+		local ways, most, sum = ffi.new("float[?]", self.total * 3), 0, 0
+
+		for i = 0, self.total - 1 do
+			local o = i * 3
+			local x, y, z = places[o] - now[o], places[o + 1] - now[o + 1], places[o + 2] - now[o + 2]
+			ways[o], ways[o + 1], ways[o + 2] = x * scale, y * scale, z * scale
+			local far = math.sqrt(x * x + y * y + z * z)
+			most, sum = math.max(most, far), sum + far
+		end
+
+		if most < 1e-6 then return end
+
+		scale = math.abs(scale)
+		return {ways = ways, most = most * scale, mean = sum * scale / head_count}
+	end
+
+	for _, info in ipairs(face_shapes.Sliders) do
+		if
+			not (
+				info.is_skin or
+				info.is_hair or
+				info.part == "uneven" or
+				NOT_PULLED[info.key]
+			)
+		then
+			local value = build[info.key] or face_shapes.GetDefault(info.key, build.body)
+			tried[#tried + 1] = {
+				key = info.key,
+				value = value,
+				low = info.lowest,
+				high = 1,
+				up = try(info.key, value, math.min(value + TRY, 1)),
+				down = try(info.key, value, math.max(value - TRY, info.lowest)),
+			}
+		end
+	end
+
+	self.tried = tried
+	return tried
+end
+
+-- for some vertices of a part: {key, value, low, high, up, down} for each slider that moves them, where up and down are {ways, most, mean} as
+-- above, but with a way {x, y, z} for each of those vertices in the size of the model
+local function probe(self, build, index, vertices)
+	local part
+
+	for _, other in ipairs(self.parts) do
+		if other.index == index then part = other end
+	end
+
+	if not part then return {} end
+
+	local scale, out = body_shape.Scale, {}
+
+	local function get(tried)
+		if not tried then return end
+
+		local ways, is_moved = {}, false
+
+		for i, vertex in ipairs(vertices) do
+			local x, y, z = 0, 0, 0
+
+			for k = vertex * NEAR, vertex * NEAR + NEAR - 1 do
+				local id, share = part.ids[k], part.shares[k] * scale
+
+				if id < 0 then break end
+
+				x, y, z = x + tried.ways[id * 3] * share,
+				y + tried.ways[id * 3 + 1] * share,
+				z + tried.ways[id * 3 + 2] * share
+			end
+
+			ways[i] = {x, y, z}
+			is_moved = is_moved or x * x + y * y + z * z > 1e-10
+		end
+
+		return is_moved and
+			{ways = ways, most = tried.most * scale, mean = tried.mean * scale} or
+			nil
+	end
+
+	for _, slider in ipairs(try_sliders(self, build)) do
+		local up, down = get(slider.up), get(slider.down)
+
+		if up or down then
+			out[#out + 1] = {
+				key = slider.key,
+				value = slider.value,
+				low = slider.low,
+				high = slider.high,
+				up = up,
+				down = down,
+			}
+		end
+	end
+
+	return out
+end
+
 -- input: key, generator, config, version and build are of the model that this starts from, same is the same for all that differ from it
 -- only in the sliders of the face and the body, data is the outfit, shown is the build of the model that is seen, and to the one it is to look
--- like. With is_first nobody waits for it
+-- like. With is_first nobody waits for it. With probe = {index, vertices} nothing is moved, it returns what the sliders do to those of that part
 function live_face_job.Run(input)
 	if not state or state.key ~= input.key then
 		state = nil
@@ -874,6 +1022,11 @@ function live_face_job.Run(input)
 
 	local build = dressing.GetBuild(input.to)
 	local self = get_body(state, build)
+
+	if input.probe then
+		return {sliders = probe(self, build, input.probe.index, input.probe.vertices)}
+	end
+
 	local clothes, more = {}, 0
 
 	-- on the same body they are where they are

@@ -602,7 +602,7 @@ local function test_skinned_polygon(ray, poly3d, primitive_idx, entity, max_hit_
 		skinning.PosePositions(
 			poly3d.Skin,
 			rig.matrices,
-			source,
+			rig:GetVertexSource(poly3d.Skin) or source,
 			count,
 			posed.positions,
 			rig:GetMorphWeights(poly3d.Skin)

@@ -565,6 +565,8 @@ function META:OnUpdate()
 	self:ApplyLooks(self.Owner.visual)
 	self:ShowParts()
 
+	if self.is_held then return end
+
 	if self.due and system.GetElapsedTime() >= self.due then
 		self.due = nil
 		self:Prepare(self.look)
@@ -740,8 +742,7 @@ function META:WearGarment(slot, name)
 	self:SetGarments(garments)
 end
 
-function META:ChangeBuild(key, value)
-	local build = table.copy(self.Build or {})
+local function change_build(self, build, key, value)
 	local plain = self.look.plain_build[key]
 
 	if plain == nil and type(value) == "number" then
@@ -755,7 +756,28 @@ function META:ChangeBuild(key, value)
 	end
 
 	build[key] = is_other and value or nil
+end
+
+function META:ChangeBuild(key, value)
+	self:ChangeBuilds{[key] = value}
+end
+
+-- several at once, by their keys
+function META:ChangeBuilds(values)
+	local build = table.copy(self.Build or {})
+
+	for key, value in pairs(values) do
+		change_build(self, build, key, value)
+	end
+
 	self:SetBuild(build)
+end
+
+-- while it is held the model stays, whatever is changed, and only the live face follows. For whoever has a place of it in hand (face_drag.lua)
+function META:SetHeld(is_held)
+	self.is_held = is_held
+
+	if not is_held and self.due then self.due = system.GetElapsedTime() + SETTLE end
 end
 
 do

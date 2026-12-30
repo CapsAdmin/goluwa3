@@ -132,3 +132,14 @@ T.Test("vertices are posed with the flexes", function()
 	T(math.abs(out[10]) < 1e-6)["=="](true)
 	T(rig:GetMorphWeights({}))["=="](nil)
 end)
+
+T.Test("several places at once are solved like one", function()
+	local columns, now, low, high = {{0, 10, 0}, {3, -8, 1}}, {0, 0}, {-1, -1}, {1, 1}
+	local one = flex_drag.Solve(columns, 1, 5, 0, now, low, high)
+	local many = flex_drag.SolveMany(columns, {1, 5, 0}, now, low, high)
+	T(math.abs(one[1] - many[1]) + math.abs(one[2] - many[2]) < 1e-9)["=="](true)
+	-- two ends that go opposite ways are turned by what does that, and not by what lifts both
+	many = flex_drag.SolveMany({{0, 10, 0, 10}, {0, 10, 0, -10}}, {0, 5, 0, -5}, now, low, high)
+	T(many[1])["=="](0)
+	T(math.abs(many[2] - 0.5) < 0.05)["=="](true)
+end)
