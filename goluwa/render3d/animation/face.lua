@@ -393,6 +393,17 @@ function face.FindIn(polygons, skeleton, is_still)
 	return find(polygons, skeleton, is_still)
 end
 
+-- finds it ahead for Find, as it takes a while, from the meshes that the visuals with this skeleton will have
+function face.Prepare(polygons, skeleton)
+	local skinned = {}
+
+	for _, polygon in ipairs(polygons) do
+		if polygon.Skin then skinned[#skinned + 1] = polygon end
+	end
+
+	found_faces[skeleton] = find(skinned, skeleton) or false
+end
+
 -- the face of a visual with this skeleton, found once for all that have the same model
 function face.Find(visual, skeleton)
 	if found_faces[skeleton] == nil then

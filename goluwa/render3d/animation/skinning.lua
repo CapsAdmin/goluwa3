@@ -7,6 +7,7 @@ local gpu_timing = import("goluwa/render/gpu_timing.lua")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local cloth_solver = import("goluwa/render3d/cloth/solver.lua")
 local weight_slopes = import("goluwa/render3d/animation/weight_slopes.lua")
+local morph_data = import("goluwa/render3d/animation/morph_data.lua")
 local skinning = {}
 skinning.MAX_JOBS = 4096
 skinning.MAX_MATRIX_FLOATS = 12 * 65536
@@ -438,6 +439,42 @@ function skinning.PosePositions(skin, matrices, polygon, count, out, morph_weigh
 	end
 end
 
+-- how many bytes are copied to the gpu before wait is called
+local UPLOAD = 4 * 1024 * 1024
+
+local function upload(data, bytes, label, wait)
+	local buffer = render.CreateBuffer{
+		byte_size = bytes,
+		buffer_usage = {"storage_buffer", "shader_device_address"},
+		memory_property = {"host_visible", "host_coherent"},
+		label = label,
+	}
+	local from, to = ffi.cast("const uint8_t *", data), ffi.cast("uint8_t *", buffer:Map())
+
+	for at = 0, bytes - 1, UPLOAD do
+		ffi.copy(to + at, from + at, math.min(UPLOAD, bytes - at))
+
+		if wait then wait() end
+	end
+
+	buffer:Unmap()
+	return buffer
+end
+
+-- for GetMorphData, from what morph_data.Build returned. wait is called now and then if there is one, and can let the game go on
+function skinning.SetMorphData(skin, vertex_count, ranges, entries, total, wait)
+	local ranges_buffer = upload(ranges, vertex_count * morph_data.RangeSize, "skin morph ranges", wait)
+	local entries_buffer = upload(entries, total * morph_data.EntrySize, "skin morph entries", wait)
+	skin.GpuMorph = {
+		ranges = ranges_buffer,
+		entries = entries_buffer,
+		ranges_address = ranges_buffer:GetDeviceAddress(),
+		entries_address = entries_buffer:GetDeviceAddress(),
+		entry_count = #skin.Flexes,
+	}
+	return skin.GpuMorph
+end
+
 function skinning.GetMorphData(skin, vertex_count)
 	if skin.GpuMorph ~= nil then return skin.GpuMorph end
 
@@ -448,74 +485,8 @@ function skinning.GetMorphData(skin, vertex_count)
 		return false
 	end
 
-	local counts = ffi.new("uint32_t[?]", vertex_count)
-	local total = 0
-
-	for _, flex in ipairs(flexes) do
-		for k = 0, flex.Count - 1 do
-			local vertex = flex.Indices[k]
-
-			if vertex < vertex_count then
-				counts[vertex] = counts[vertex] + 1
-				total = total + 1
-			end
-		end
-	end
-
-	local ranges = ffi.new("uint32_t[?]", vertex_count * 2)
-	local cursors = ffi.new("uint32_t[?]", vertex_count)
-	local first = 0
-
-	for i = 0, vertex_count - 1 do
-		ranges[i * 2] = first
-		ranges[i * 2 + 1] = counts[i]
-		cursors[i] = first
-		first = first + counts[i]
-	end
-
-	local entries = ffi.new("float[?]", total * 8)
-	local entry_words = ffi.cast("uint32_t *", entries)
-
-	for entry_index, flex in ipairs(flexes) do
-		for k = 0, flex.Count - 1 do
-			local vertex = flex.Indices[k]
-
-			if vertex < vertex_count then
-				local o = cursors[vertex] * 8
-				cursors[vertex] = cursors[vertex] + 1
-
-				for c = 0, 5 do
-					entries[o + c] = flex.Deltas[k * 6 + c]
-				end
-
-				entry_words[o + 6] = bit.bor(bit.lshift(entry_index - 1, 8), flex.Sides[k])
-				entries[o + 7] = flex.Wrinkles and flex.Wrinkles[k] or 0
-			end
-		end
-	end
-
-	local ranges_buffer = render.CreateBuffer{
-		byte_size = vertex_count * 8,
-		buffer_usage = {"storage_buffer", "shader_device_address"},
-		memory_property = {"host_visible", "host_coherent"},
-		data = ranges,
-		label = "skin morph ranges",
-	}
-	local entries_buffer = render.CreateBuffer{
-		byte_size = total * 32,
-		buffer_usage = {"storage_buffer", "shader_device_address"},
-		memory_property = {"host_visible", "host_coherent"},
-		data = entries,
-		label = "skin morph entries",
-	}
-	skin.GpuMorph = {
-		ranges = ranges_buffer,
-		entries = entries_buffer,
-		ranges_address = ranges_buffer:GetDeviceAddress(),
-		entries_address = entries_buffer:GetDeviceAddress(),
-		entry_count = #flexes,
-	}
-	return skin.GpuMorph
+	local ranges, entries, total = morph_data.Build(flexes, vertex_count)
+	return skinning.SetMorphData(skin, vertex_count, ranges, entries, total)
 end
 
 function skinning.Queue(rig)

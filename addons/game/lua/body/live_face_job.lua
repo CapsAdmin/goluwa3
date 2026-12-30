@@ -423,7 +423,8 @@ local function start(input)
 	local known = followed and followed.key == input.same and followed.parts or {}
 	followed = {key = input.same, parts = {}}
 
-	for index, part in ipairs(body.Build(input.generator, input.config)) do
+	-- one that somebody is still changing is not on the disk, and does not have to be
+	for index, part in ipairs(body.Build(input.generator, input.config, true)) do
 		local follows = FOLLOWS[part.mesh:GetName()]
 
 		if follows then

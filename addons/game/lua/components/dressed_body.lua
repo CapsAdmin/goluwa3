@@ -169,8 +169,9 @@ local function prepare_clothes(look, done)
 	)
 end
 
--- makes the models of a look on another thread, or without one only what takes longest here, and calls done. Returns the jobs that are left
-local function prepare_models(look, done)
+-- makes the models of a look on another thread, or without one only what takes longest here, and calls done. Returns the jobs that are left.
+-- worn is what is seen until then, if anything
+local function prepare_models(look, done, worn)
 	local jobs = {}
 
 	if not bodies.IsAvailable() then
@@ -186,6 +187,8 @@ local function prepare_models(look, done)
 	end
 
 	local left = 1
+	-- whoever changes a face changes it again. Its model is made when the body is worn the next time the game runs
+	local is_draft = worn ~= nil and worn.face_key == look.face_key
 
 	local function finish()
 		left = left - 1
@@ -195,7 +198,7 @@ local function prepare_models(look, done)
 
 	local function make(library, name, config)
 		left = left + 1
-		jobs[#jobs + 1] = background.Build(library, name, config, finish)
+		jobs[#jobs + 1] = background.Build(library, name, config, finish, is_draft, worn ~= nil)
 	end
 
 	make(body, look.generator, look.config)
@@ -227,13 +230,17 @@ function META:PutOnHead(look)
 	self:UpdateLooks()
 
 	if self.live then
-		self.live:Remove()
-		self.live = nil
+		if look.is_whole and self.worn and self.worn.face_key == look.face_key then
+			self.live:Follow(look.generator, look.config, look.build)
+		else
+			self.live:Remove()
+			self.live = nil
 
-		-- whoever moves one slider moves the next
-		if look.is_whole then
-			self.live = self:MakeLiveFace(look)
-			self.live:Prepare()
+			-- whoever moves one slider moves the next
+			if look.is_whole then
+				self.live = self:MakeLiveFace(look)
+				self.live:Prepare()
+			end
 		end
 	end
 
@@ -265,8 +272,7 @@ function META:ShowFace(look)
 	if not (RENDER_3D and rig and live_face.IsAvailable()) then return end
 
 	if self.live and self.live.rig and self.live.rig ~= rig then
-		self.live:Remove()
-		self.live = nil
+		self.live:Unbind()
 	end
 
 	if look.key == self.worn.key then
@@ -528,18 +534,22 @@ function META:Prepare(look)
 		model_loader.LoadModel(path, loaded, nil, loaded, config)
 	end
 
-	waiting.jobs = prepare_models(look, function()
-		if self:IsValid() and self.waiting == waiting then
-			waiting.is_cut = true
-			waiting.body = self:MakeBody(look)
+	waiting.jobs = prepare_models(
+		look,
+		function()
+			if self:IsValid() and self.waiting == waiting then
+				waiting.is_cut = true
+				waiting.body = self:MakeBody(look)
 
-			if look.is_whole then load(look.path, look.config) end
+				if look.is_whole then load(look.path, look.config) end
 
-			if look.hair and look.head_key ~= self.worn.head_key then
-				load(look.hair.model, look.hair.config)
+				if look.hair and look.head_key ~= self.worn.head_key then
+					load(look.hair.model, look.hair.config)
+				end
 			end
-		end
-	end)
+		end,
+		self.worn
+	)
 
 	if look.head_key == self.worn.head_key then return end
 

@@ -69,21 +69,19 @@ local libraries = {}
 local building = {}
 local cache_files = setmetatable({}, {__mode = "k"})
 
--- returns false and why if it cannot be
-local function write_model(namespace, path, parts, extra)
+-- the file of a model as a string, or nil and why it cannot be written. has_morphs is that of model_file.Serialize
+local function serialize_model(namespace, parts, extra, has_morphs)
 	local meshes = {}
 
 	for i, part in ipairs(parts) do
 		for key in pairs(part) do
-			if not PART_KEYS[key] then
-				return false, "a part has " .. tostring(key)
-			end
+			if not PART_KEYS[key] then return nil, "a part has " .. tostring(key) end
 		end
 
 		local polygon, material = part.mesh, part.material
 
 		if not model_file.GetGeometry(polygon) then
-			return false, "a mesh has no geometry left"
+			return nil, "a mesh has no geometry left"
 		end
 
 		local name = material:GetName()
@@ -93,22 +91,29 @@ local function write_model(namespace, path, parts, extra)
 		elseif name:sub(1, #namespace + 1) == namespace .. "/" then
 			meshes[i] = {polygon = polygon, material = name:sub(#namespace + 2)}
 		else
-			return false, "a material is not one of the library: " .. tostring(name)
+			return nil, "a material is not one of the library: " .. tostring(name)
 		end
 	end
 
-	assert(fs.create_directory_recursive(path:match("^(.*/)")))
-	assert(
-		fs.write_file(
-			path,
-			model_file.Serialize{
-				meshes = meshes,
-				physics = parts.physics,
-				skeleton = parts.skeleton,
-				extra = extra,
-			}
-		)
+	return model_file.Serialize(
+		{
+			meshes = meshes,
+			physics = parts.physics,
+			skeleton = parts.skeleton,
+			extra = extra,
+		},
+		has_morphs
 	)
+end
+
+-- returns false and why if it cannot be
+local function write_model(namespace, path, parts, extra)
+	local data, reason = serialize_model(namespace, parts, extra)
+
+	if not data then return false, reason end
+
+	assert(fs.create_directory_recursive(path:match("^(.*/)")))
+	assert(fs.write_file(path, data))
 
 	for _, part in ipairs(parts) do
 		cache_files[part.mesh] = {namespace = namespace, path = path, parts = parts, extra = extra}
@@ -383,8 +388,12 @@ function library.New(namespace, module)
 		return true
 	end
 
-	local function read_model(data, key)
-		if not model_file.IsCompatible(data) then return nil end
+	-- data is a string or a blob, see model_file.Read. wait is called now and then if there is one, and can let the game go on
+	local function read_model(data, key, wait)
+		-- one from another thread is as new as this
+		if type(data) == "string" and not model_file.IsCompatible(data) then
+			return nil
+		end
 
 		local header, reader = model_file.Read(data)
 
@@ -403,8 +412,27 @@ function library.New(namespace, module)
 				local chain = polygon:GetRootChain()
 
 				if info.skin then
-					skins[info.skin] = skins[info.skin] or reader.Skin(header.skins[info.skin])
-					polygon.Skin = skins[info.skin]
+					local skin = skins[info.skin]
+
+					if not skin then
+						skin = reader.Skin(header.skins[info.skin], wait)
+						skins[info.skin] = skin
+
+						-- all that a rig would have to do with it when it is seen
+						if wait then
+							local skinning = import("goluwa/render3d/animation/skinning.lua")
+							local ranges, entries, total, count = reader.Morph(header.skins[info.skin])
+
+							if ranges then
+								skinning.SetMorphData(skin, count, ranges, entries, total, wait)
+							end
+
+							skinning.GetBoneBuffer(skin, info.vertex_count)
+							wait()
+						end
+					end
+
+					polygon.Skin = skin
 				end
 
 				if chain then
@@ -414,6 +442,8 @@ function library.New(namespace, module)
 				end
 
 				parts[#parts + 1] = {mesh = polygon, material = read_material(info.material)}
+
+				if wait then wait() end
 			end
 		end
 
@@ -461,7 +491,117 @@ function library.New(namespace, module)
 		return MODEL_CACHE .. namespace .. "/" .. name .. "/" .. crypto.SHA1Hex(key) .. model_file.Extension
 	end
 
-	function self.Build(name, config)
+	-- makes a model anew. Returns its parts and which versions of the generators are in it
+	local function make(name, resolved, generator)
+		local used = {[namespace .. ":" .. name] = self.GetVersion(name)}
+		building[#building + 1] = used
+		local ok, result = xpcall(generator.build, debug.traceback, resolved, Random.New(resolved.seed))
+		building[#building] = nil
+
+		if not ok then error(result, 0) end
+
+		assert(result[1], name .. " made nothing")
+		return result, used
+	end
+
+	local function get_extra(key, parts, used)
+		return {key = key, versions = used, anchors = parts.anchors, cloth = parts.cloth}
+	end
+
+	-- for a thread that hands a model to another one: the file of a model as a string, with its flexes as the gpu has them, for Adopt. That
+	-- of a draft is not written to the disk
+	function self.GetData(name, config, is_draft)
+		local resolved, generator = self.Resolve(name, config)
+		local key = table.serialize_sorted(resolved)
+		local path = get_cache_path(name, key)
+		local data = fs.read_file(path)
+		local parts, extra
+
+		if data then parts, extra = read_model(data, key) end
+
+		if not parts then
+			local used
+			parts, used = make(name, resolved, generator)
+			extra = get_extra(key, parts, used)
+
+			if not is_draft and write_model(namespace, path, parts, extra) and generator.keep then
+				prune(path:match("^(.*/)"), generator.keep)
+			end
+		end
+
+		return assert(serialize_model(namespace, parts, extra, true))
+	end
+
+	-- drafts are the models of someone who is still changing things. Only the last ones are remembered, as nobody goes back to the others
+	local drafts = {}
+	local MOST_DRAFTS = 4
+
+	local function forget(memory_key)
+		local parts = self.cache[memory_key]
+		self.cache[memory_key] = nil
+		local model_loader = import.loaded["goluwa/render3d/model/loader.lua"]
+
+		if not (parts and model_loader) then return end
+
+		for key, model in pairs(model_loader.model_cache) do
+			if model[1] and model[1].mesh == parts[1].mesh then
+				model_loader.model_loads:Forget(key)
+
+				break
+			end
+		end
+	end
+
+	-- takes what GetData returned on another thread, as {ptr, len}, so that Build has it at once. wait is called again and again and can let the
+	-- game go on
+	function self.Adopt(name, config, blob, is_draft, wait)
+		local key = table.serialize_sorted((self.Resolve(name, config)))
+		local memory_key = name .. "\n" .. key
+
+		if self.cache[memory_key] then return end
+
+		local parts, extra = read_model(blob, key, wait)
+
+		-- the sources were changed since
+		if not parts or self.cache[memory_key] then return end
+
+		if parts.skeleton and parts.skeleton.Flex then
+			local meshes = {}
+
+			for i, part in ipairs(parts) do
+				meshes[i] = part.mesh
+			end
+
+			import("goluwa/render3d/animation/face.lua").Prepare(meshes, parts.skeleton)
+			wait()
+		end
+
+		self.cache[memory_key] = parts
+
+		if is_draft then
+			drafts[#drafts + 1] = memory_key
+
+			if #drafts > MOST_DRAFTS then forget(table.remove(drafts, 1)) end
+		else
+			local path = get_cache_path(name, key)
+
+			for _, part in ipairs(parts) do
+				cache_files[part.mesh] = {namespace = namespace, path = path, parts = parts, extra = extra}
+			end
+		end
+	end
+
+	-- the parts of a model that is in memory, or nil
+	function self.GetLoaded(name, config)
+		return self.cache[name .. "\n" .. table.serialize_sorted((self.Resolve(name, config)))]
+	end
+
+	function self.HasAssets(name)
+		return get_missing_assets(name)[1] == nil
+	end
+
+	-- one that is a draft is not written to the disk
+	function self.Build(name, config, is_draft)
 		local resolved, generator = self.Resolve(name, config)
 		local is_missing = get_missing_assets(name)[1] ~= nil
 
@@ -487,21 +627,12 @@ function library.New(namespace, module)
 				cache_files[part.mesh] = {namespace = namespace, path = path, parts = parts, extra = extra}
 			end
 		else
-			local used = {[id] = version}
-			building[#building + 1] = used
-			local ok, result = xpcall(generator.build, debug.traceback, resolved, Random.New(resolved.seed))
-			building[#building] = nil
+			local used
+			parts, used = make(name, resolved, generator)
 
-			if not ok then error(result, 0) end
+			if is_draft then return parts end
 
-			parts = result
-			assert(parts[1], name .. " made nothing")
-			local is_written, reason = write_model(
-				namespace,
-				path,
-				parts,
-				{key = key, versions = used, anchors = parts.anchors, cloth = parts.cloth}
-			)
+			local is_written, reason = write_model(namespace, path, parts, get_extra(key, parts, used))
 
 			if not is_written then
 				logf("[procedural] %s is not cached and will be made again: %s\n", id, reason)
@@ -524,10 +655,9 @@ function library.New(namespace, module)
 
 		if self.cache[name .. "\n" .. key] then return true end
 
-		local data = fs.read_file(get_cache_path(name, key))
-		return data ~= nil and
-			model_file.IsCompatible(data) and
-			is_current(model_file.Read(data).extra, key)
+		-- not all of it, which can be a hundred megabytes
+		local header = model_file.ReadFileHeader(get_cache_path(name, key))
+		return header ~= nil and is_current(header.extra, key)
 	end
 
 	-- to call when the data of a generator was changed: its models are made again the next time they are loaded

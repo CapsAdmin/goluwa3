@@ -11,6 +11,7 @@ local AABB = import("goluwa/structs/aabb.lua")
 local flex_rules = import("goluwa/render3d/animation/flex_rules.lua")
 local cluster_lod = import("goluwa/render3d/model/cluster_lod/cluster_lod.lua")
 local strands = import("goluwa/render3d/strands/strands.lua")
+local morph_data = import("goluwa/render3d/animation/morph_data.lua")
 local model_file = {}
 model_file.Extension = ".mesh"
 model_file.FileName = "model.mesh"
@@ -107,7 +108,8 @@ function model_file.GetDropped(loaded)
 	return dropped
 end
 
-function model_file.Serialize(model)
+-- with has_morphs the flexes are there a second time as the gpu has them (reader.Morph), for a model that is not kept but handed to another thread
+function model_file.Serialize(model, has_morphs)
 	local header = {
 		version = VERSION,
 		vertex_stride = vertex_layout.Stride,
@@ -203,6 +205,16 @@ function model_file.Serialize(model)
 					flexes = add_flexes(skin.Flexes),
 				}
 				skin_ids[skin] = #header.skins
+
+				if has_morphs and header.skins[#header.skins].flexes then
+					local ranges, entries, total = morph_data.Build(skin.Flexes, geometry.vertex_count)
+					header.skins[#header.skins].morph = {
+						vertex_count = geometry.vertex_count,
+						total = total,
+						ranges_offset = add(ranges, geometry.vertex_count * morph_data.RangeSize),
+						entries_offset = add(entries, total * morph_data.EntrySize),
+					}
+				end
 			end
 
 			info.skin = skin_ids[skin]
@@ -297,12 +309,46 @@ function model_file.Serialize(model)
 	return MAGIC .. u32(#text) .. text .. table.concat(blobs)
 end
 
-local function read_header(data)
+-- how long the header is, from the first 8 bytes
+local function get_header_length(data)
 	assert(data:sub(1, 4) == MAGIC, "not a model file")
 	local b1, b2, b3, b4 = data:byte(5, 8)
-	local header_length = b1 + b2 * 256 + b3 * 65536 + b4 * 16777216
-	return assert(codec.Decode("luadata", data:sub(9, 8 + header_length))),
-	header_length
+	return b1 + b2 * 256 + b3 * 65536 + b4 * 16777216
+end
+
+-- data is a string, or a blob of another thread: {ptr, len}
+local function read_header(data)
+	if type(data) == "table" then
+		local pointer = ffi.cast("const char *", data.ptr)
+		local length = get_header_length(ffi.string(pointer, 8))
+		return assert(codec.Decode("luadata", ffi.string(pointer + 8, length))), length
+	end
+
+	local length = get_header_length(data)
+	return assert(codec.Decode("luadata", data:sub(9, 8 + length))), length
+end
+
+-- only the header of a file, without the rest of it, which can be large. nil if there is none that this engine can read
+function model_file.ReadFileHeader(path)
+	local file = io.open(path, "rb")
+
+	if not file then return end
+
+	local start = file:read(8)
+	local text = start and
+		#start == 8 and
+		start:sub(1, 4) == MAGIC and
+		file:read(get_header_length(start))
+	file:close()
+	local header = text and codec.Decode("luadata", text)
+
+	if
+		header and
+		header.version == VERSION and
+		header.vertex_stride == vertex_layout.Stride
+	then
+		return header
+	end
 end
 
 function model_file.IsCompatible(data)
@@ -310,6 +356,7 @@ function model_file.IsCompatible(data)
 	return header.version == VERSION and header.vertex_stride == vertex_layout.Stride
 end
 
+-- data is a string, or a blob of another thread as {ptr, len}, which has to stay until all is read
 function model_file.Read(data)
 	local header, header_length = read_header(data)
 	assert(
@@ -320,7 +367,7 @@ function model_file.Read(data)
 		header.vertex_stride == vertex_layout.Stride,
 		"model file vertex layout does not match the engine"
 	)
-	local blob = ffi.cast("const char*", data) + 8 + header_length
+	local blob = ffi.cast("const char*", type(data) == "table" and data.ptr or data) + 8 + header_length
 	-- blob points into the string, the reader keeps the string alive
 	local reader = {data = data}
 
@@ -384,7 +431,8 @@ function model_file.Read(data)
 		return polygon
 	end
 
-	function reader.Skin(info)
+	-- wait is called now and then if there is one, and can let the game go on
+	function reader.Skin(info, wait)
 		local flexes = {}
 
 		for i, flex in ipairs(info.flexes or {}) do
@@ -398,6 +446,8 @@ function model_file.Read(data)
 				Sides = copy("uint8_t", flex.sides_offset, flex.count),
 				Wrinkles = flex.wrinkles_offset and copy("float", flex.wrinkles_offset, flex.count),
 			}
+
+			if wait then wait() end
 		end
 
 		return {
@@ -411,6 +461,18 @@ function model_file.Read(data)
 				copy("uint16_t", info.slopes_offset, info.slopes_bytes / 2),
 			Flexes = flexes,
 		}
+	end
+
+	-- what morph_data.Build returned for a skin, inside of data, nil if it is not in there
+	function reader.Morph(info)
+		local morph = info.morph
+
+		if not morph then return end
+
+		return blob + morph.ranges_offset,
+		blob + morph.entries_offset,
+		morph.total,
+		morph.vertex_count
 	end
 
 	function reader.Skeleton(info)

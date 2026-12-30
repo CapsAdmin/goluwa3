@@ -33,7 +33,8 @@ function thread_lane.IsAvailable()
 	return thread_pool.GetMaxThreads() > 0
 end
 
--- done(result, err, blob) is called on this thread. The job returned can be cancelled, then it is not
+-- done(result, err, blob) is called on this thread. It returns true to keep the blob, which it then has to give to threads.release_blob. The job
+-- returned can be cancelled, then it is not called
 function META:Run(input, done)
 	local job = {input = input, done = done}
 	table.insert(self.queue, job)
@@ -72,10 +73,9 @@ function META:Update()
 
 		self.running = nil
 		local result, err, blob = self.pool:wait(1)
+		local is_kept = job.done and job.done(result, err, blob)
 
-		if job.done then job.done(result, err, blob) end
-
-		if blob then threads.release_blob(blob) end
+		if blob and not is_kept then threads.release_blob(blob) end
 
 		-- the callback can have run another
 		if self.running then return end
