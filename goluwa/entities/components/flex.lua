@@ -5,9 +5,49 @@ local flex_layers = import("goluwa/render3d/animation/flex_layers.lua")
 -- flex_layers.lua: they are added to what those come to
 local Flex = objects.CreateTemplate("flex")
 Flex.Is3D = true
+Flex:StartStorable()
+-- how much there is of each by its name, without those that are 0. Those the model does not have are kept for one that has them.
+-- They are edited as the rows GetDynamicProperties gives
+Flex:GetSet("Flexes", nil, {type = "table", callback = "OnFlexesChanged", Hidden = true})
+Flex:EndStorable()
+-- for whoever listens when a single one is set. The table is the one it was, so there is nothing to take over from it
+local CHANGED = {var_name = "Flexes", storable = true}
 
 function Flex:Initialize()
-	self.values = {}
+	-- Flexes can have been set before this
+	self.values = self.values or {}
+end
+
+-- they can come from a file or another player
+function Flex:OnFlexesChanged()
+	local old, new = self.values or {}, {}
+
+	for name, value in pairs(type(self.Flexes) == "table" and self.Flexes or {}) do
+		if
+			type(name) == "string" and
+			type(value) == "number" and
+			value == value and
+			math.abs(value) < math.huge and
+			value ~= 0
+		then
+			new[name] = value
+		end
+	end
+
+	self.values = new
+	self.Flexes = next(new) and new or nil
+
+	for _, names in ipairs{old, new} do
+		for name in pairs(names) do
+			self:ShowFlex(name)
+		end
+	end
+end
+
+function Flex:ShowFlex(name)
+	if self.rig and self.rig:HasFlex(name) then
+		self.rig:SetFlex(name, self:GetShownFlex(name))
+	end
 end
 
 function Flex:GetFlexNames()
@@ -58,29 +98,31 @@ function Flex:SetShownFlex(name, value)
 end
 
 function Flex:SetFlexByName(name, value)
-	local old = self.values[name]
 	self.values[name] = value ~= 0 and value or nil
-
-	if self.rig then self.rig:SetFlex(name, self:GetShownFlex(name)) end
+	self.Flexes = next(self.values) and self.values or nil
+	self:ShowFlex(name)
 
 	if self.property_change_listeners then
-		objects.NotifyPropertyListeners(self, {var_name = "flex " .. name}, old or 0, value)
+		objects.NotifyPropertyListeners(self, CHANGED, self.Flexes, self.Flexes)
 	end
 end
 
 function Flex:ClearFlexes()
-	for name in pairs(self.values) do
-		self:SetFlexByName(name, 0)
-	end
+	self:SetFlexes(nil)
 end
 
 function Flex:GetDynamicProperties()
 	local out = {}
+	-- the editor adds how to drag them
+	event.Call("FlexProperties", self, out)
 
 	for _, name in ipairs(self:GetFlexNames()) do
 		local min, max = self:GetFlexRange(name)
 		out[#out + 1] = {
-			var_name = "flex " .. name,
+			var_name = name,
+			key = "Flexes." .. name,
+			category = "flexes",
+			category_collapsed = true,
 			type = "number",
 			default = 0,
 			min = min,
@@ -98,14 +140,14 @@ function Flex:GetDynamicProperties()
 	return out
 end
 
-function Flex:OnSerialize()
-	return {values = table.copy(self.values)}
+-- scenes saved before Flexes was a property kept them apart from the properties
+function Flex:OnDeserialize(data)
+	if data and data.values then self:SetFlexes(table.copy(data.values)) end
 end
 
-function Flex:OnDeserialize(data)
-	for name, value in pairs(data and data.values or {}) do
-		self:SetFlexByName(name, value)
-	end
+-- a model that is made again has the face it had from the first time it is seen
+function Flex:OnAnimatorBound()
+	self:Update(0)
 end
 
 -- the face of the animation that plays, of models whose clips have one (SampleFlexes), is the lowest layer
@@ -152,9 +194,11 @@ function Flex:Update(dt)
 
 	if not is_new then return end
 
-	if rig and rig.skeleton.Flex and not self.layers then
-		for name, value in pairs(self.values) do
-			rig:SetFlex(name, value)
+	if not rig then return end
+
+	if not self.layers then
+		for name in pairs(self.values) do
+			self:ShowFlex(name)
 		end
 	end
 

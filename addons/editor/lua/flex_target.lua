@@ -1,9 +1,11 @@
 -- for drag_tool.lua: drags the skin of a face to change its expression, which is what the flex component has by hand. An eyeball turns the gaze if
 -- config has Gaze. Drag: both sides. Shift: only that side. Control: only the flex that gets the closest
 local Vec3 = import("goluwa/structs/vec3.lua")
+local event = import("goluwa/event.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local flex_drag = import("goluwa/render3d/animation/flex_drag.lua")
 local face_places = import("lua/face_places.lua")
+local drag_tool = import("lua/drag_tool.lua")
 local flex_target = {}
 -- those that move both sides the same way, which is not what pulling at one of them means. In the middle of the face it is
 local SKIP_SIDES = {jawLeft = true, jawRight = true, mouthLeft = true, mouthRight = true}
@@ -11,14 +13,16 @@ local MIDDLE_WIDTH = 0.012
 local NAMED = 4
 -- how far the gaze turns, in degrees, and how far the front of a ball is from its middle in meters
 local MOST_YAW, MOST_PITCH, BALL = 35, 25, 0.016
-local Target, Grab, Gaze = {Name = "expression", Property = "values"}, {}, {}
+local Target, Grab, Gaze = {Name = "expression", Property = "Flexes"}, {}, {}
 Target.__index, Grab.__index, Gaze.__index = Target, Grab, Gaze
 
--- mouthUpperUp is mouth upper up
+-- mouthUpperUp is mouth upper up, and so is mouth_upper_up
 function flex_target.GetLabel(name)
-	return (name:gsub("%u", function(letter)
-		return " " .. letter:lower()
-	end))
+	return (
+		name:gsub("_", " "):gsub("%u", function(letter)
+			return " " .. letter:lower()
+		end)
+	)
 end
 
 -- config can have Gaze, and SetFlex(name, value) in place of that of the component
@@ -41,13 +45,7 @@ function Target:Snapshot()
 end
 
 function Target:Restore(values, component)
-	for name in pairs(table.copy(component.values)) do
-		if not values[name] then component:SetFlexByName(name, 0) end
-	end
-
-	for name, value in pairs(values) do
-		component:SetFlexByName(name, value)
-	end
+	component:SetFlexes(table.copy(values))
 end
 
 function Target:IsSame(a, b)
@@ -252,5 +250,20 @@ end
 function Gaze:GetTexts()
 	return {"gaze"}
 end
+
+event.AddListener("FlexProperties", "flex_target", function(component, out)
+	if not component:GetFlexNames()[1] then return end
+
+	drag_tool.AddRows(
+		out,
+		component,
+		{
+			text = "drag the face",
+			button = "Edit expression",
+			key = "Expression",
+			new = flex_target.New,
+		}
+	)
+end)
 
 return flex_target

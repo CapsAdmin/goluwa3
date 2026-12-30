@@ -140,14 +140,19 @@ T.Test3D("flex lists the controllers of the model as dynamic properties", functi
 	T(changes[#changes])["=="]("DynamicProperties")
 	local properties = flex:GetDynamicProperties()
 	T(#properties)["=="](2)
-	T(properties[1].var_name)["=="]("flex open")
+	T(properties[1].key)["=="]("Flexes.open")
 	properties[1].set(flex, 0.75)
 	T(properties[1].get(flex))["=="](0.75)
 	T(animator:GetRig():GetFlex("open"))["=="](0.75)
-	T(changes[#changes])["=="]("flex open")
-	T(flex:OnSerialize().values.open)["=="](0.75)
+	T(changes[#changes])["=="]("Flexes")
+	T(flex:GetStorableTable().Flexes.open)["=="](0.75)
 	flex:ClearFlexes()
 	T(properties[1].get(flex))["=="](0)
+	T(animator:GetRig():GetFlex("open"))["=="](0)
+	-- those of another model are kept, and what is no amount is not
+	flex:SetFlexes{open = 0 / 0, unknown = 1}
+	T(flex:GetStorableTable().Flexes.unknown)["=="](1)
+	T(flex:GetStorableTable().Flexes.open)["=="](nil)
 	flex:OnDeserialize{values = {wink = 0.25}}
 	T(properties[2].get(flex))["=="](0.25)
 	animator:Unbind()

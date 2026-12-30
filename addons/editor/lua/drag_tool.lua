@@ -141,6 +141,34 @@ function drag_tool.Toggle(component, new)
 	drag_tool.Start(new(component))
 end
 
+-- the rows of a component with the buttons for it. info has the text of the row, that of the button when it is off, the key that both rows
+-- have the end of, and new, see Toggle
+function drag_tool.AddRows(out, component, info)
+	local is_active = drag_tool.IsActive(component)
+	out[#out + 1] = {
+		var_name = info.text,
+		key = "Edit" .. info.key,
+		type = "action",
+		button_text = is_active and "Stop editing" or info.button,
+		is_active = drag_tool.IsActive,
+		action = function(component)
+			drag_tool.Toggle(component, info.new)
+		end,
+	}
+
+	if is_active then
+		out[#out + 1] = {
+			var_name = "as it was before",
+			key = "Reset" .. info.key,
+			type = "action",
+			button_text = "Reset",
+			action = function()
+				drag_tool.Reset()
+			end,
+		}
+	end
+end
+
 function drag_tool.IsActive(component)
 	return target ~= nil and (component == nil or target.component == component)
 end

@@ -14,6 +14,8 @@ local system = import("goluwa/system.lua")
 local Gizmo = import("lua/gizmo.lua")
 local highlight = import("lua/highlight.lua")
 -- those that take the mouse in the view. In one table as the function of the window is at the limit of 60 upvalues
+-- gives the flex component its button
+import("lua/flex_target.lua")
 local tools = {
 	brush = import("lua/brush_editor.lua"),
 	terrain = import("lua/terrain_editor.lua"),

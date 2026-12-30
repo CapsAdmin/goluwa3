@@ -819,32 +819,16 @@ do
 			return
 		end
 
-		local drag_tool = import("lua/drag_tool.lua")
-		local is_active = drag_tool.IsActive(self)
-		out[1] = {
-			var_name = "drag the face",
-			key = "EditFace",
-			type = "action",
-			button_text = is_active and "Stop editing" or "Edit face",
-			is_active = function(self)
-				return drag_tool.IsActive(self)
-			end,
-			action = function(self)
-				drag_tool.Toggle(self, import("lua/body/shape_target.lua").New)
-			end,
-		}
-
-		if is_active then
-			out[2] = {
-				var_name = "as it was before",
-				key = "ResetFace",
-				type = "action",
-				button_text = "Reset",
-				action = function()
-					drag_tool.Reset()
-				end,
+		import("lua/drag_tool.lua").AddRows(
+			out,
+			self,
+			{
+				text = "drag the face",
+				button = "Edit face",
+				key = "Face",
+				new = import("lua/body/shape_target.lua").New,
 			}
-		end
+		)
 	end
 
 	function META:GetDynamicProperties()

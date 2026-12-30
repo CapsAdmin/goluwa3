@@ -85,6 +85,8 @@ local function get_dressed_definition(info)
 	local definition = outfit_source.GetDefinition(head and head.model or "")
 	definition.inputs = {}
 	definition.entities[2].components.dressed_body = {Outfit = info.Outfit}
+	-- an expression can be made for it
+	definition.entities[2].components.flex = {}
 	-- its body has a chest where the eye point of the capsule is
 	definition.entities[3] = {
 		guid = "view",
