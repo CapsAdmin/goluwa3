@@ -56,9 +56,40 @@ local LIP_FRONT = 0.0045
 -- the cheeks of makehuman only slide up, but there is more of them where they are pushed together, and they bulge. For each shape, how far
 -- out and below the eye the middle of that is, how wide it is around it and how far it comes out, in meters
 local CHEEK_BULGES = {
-	cheekSquint = {out = 0.008, down = 0.028, size = 0.04, front = 0.003},
 	mouthSmile = {out = 0.005, down = 0.038, size = 0.034, front = 0.0025},
 }
+-- the same for how far a smile takes the cheek up and out with it, which makehuman hardly does further up than the mouth
+local CHEEK_LIFTS = {
+	mouthSmile = {out = 0.026, down = 0.04, size = 0.042, up = 0.0055, aside = 0.002},
+}
+-- A squint of the cheek is the muscle around the eye: it draws the skin below it together, up and towards the nose, where it bunches up
+-- below the outer half of the eye. That of makehuman slides all of the cheek up and out, down to the mouth, and leaves the lower lid where it is.
+-- How far that goes in meters, up, in and forwards, and the share of each by how many millimeters it is below the middle of the eye and out from
+-- it, as with those of half-life alyx
+local SQUINT_FAR = {0.0031, 0.0022, 0.0037}
+local SQUINT_DOWN = {
+	{9, 1, 1, 1},
+	{18, 1, 1, 1},
+	{28, 0.78, 0.8, 0.68},
+	{35, 0.52, 0.55, 0.4},
+	{43, 0.34, 0.28, 0.18},
+	{52, 0.2, 0.1, 0.06},
+	{62, 0.1, 0, 0},
+	{75, 0, 0, 0},
+}
+local SQUINT_OUT = {
+	{-26, 0, 0, 0},
+	{-18, 0.2, 0.2, 0},
+	{-10, 0.6, 0.7, 0.05},
+	{0, 1, 1, 0.5},
+	{10, 0.95, 1, 0.85},
+	{20, 0.65, 1, 1},
+	{30, 0.2, 0.45, 0.7},
+	{40, 0, 0.15, 0.25},
+	{52, 0, 0, 0},
+}
+-- from where to where below the eye the lid goes over into the cheek, in millimeters. It is a shape of its own, as a lid that closes has to meet it
+local SQUINT_LID = {6, 13}
 -- Cheeks full of air. Those of makehuman swell up beside the mouth and above it but not below, and hardly next to its corners, which makes an edge
 -- there. The skin goes outwards from an axis this far behind the eyes, and how far depends on the angle around that and the height from the
 -- mouth, as with those of half-life alyx: {angle in degrees, share of PUFF_OUT, how far up and down that goes}, in meters
@@ -118,7 +149,7 @@ lift$ = 1.2 1.2 mouthUpperUp& mouthShrugUpper& + max /
 AU1$ = browInnerUp& %brow_up$ 0.4 * max 1 browDown& 0.3 * - *
 AU2$ = browOuterUp& %brow_up$ 0.4 * max 1 browDown& 0.3 * - *
 AU4$ = browDown&
-AU6$ = cheekSquint& 2 * 1.2 min
+AU6$ = cheekSquint&
 AU9$ = noseSneer&
 AU10$ = mouthUpperUp& noseSneer& mouthSmile& + 0.4 * - 0 max
 AU12$ = mouthSmile& %spread$ *
@@ -147,6 +178,7 @@ parted = mouthLowerDownRight mouthLowerDownLeft + %raiseR %raiseL + 0.5 * + 0.5 
 -- That of makehuman for pressed lips is a smirk: it pulls the corners out and up and leaves the lips as full as they are. Pressed ones
 -- are thin as they are rolled in, and the chin pushes against them.
 -- The lower lip takes the upper one along when it is pushed up far, or it would go through it
+-- Both squints push the same skin, so there is less of the one of the lids when that of the cheek is there
 -- The air goes out of the cheeks when the lips part
 local SHAPES = [[
 browInnerUp$ = %AU1$
@@ -157,7 +189,8 @@ browKnit& = %AU4$ %brow_down$ 0.2 * max
 browInnerDown& = %browKnit& 1 %AU1$ 0.9 * - *
 browOuterDown& = %browKnit& browOuterDown& + 1.4 min 1 %AU2$ 0.9 * - *
 cheekSquint& = cheekSquint&
-eyeSquint& = eyeSquint& 1 %closed$ - * %raised$ max
+cheekLid& = cheekSquint& 1 %closed$ - *
+eyeSquint& = eyeSquint& 1 %closed$ - * %raised$ max 1 cheekSquint& 0.4 * - *
 eyeWide& = %AU5$ %lifted$ +
 eyeBlink& = %closed$
 noseSneer& = noseSneer&
@@ -190,15 +223,18 @@ tongueOut = tongueOut
 -- shapes that go through the eye when they are there together, though each of them alone does not: how much there is of each then, and
 -- by which rule that is. What moves the skin back out for the first is there for the others too
 local TOGETHER = {
-	{rule = "raisedCheek& = %raised$", shapes = {cheekSquint = 0.5, eyeSquint = 1}},
+	{
+		rule = "raisedCheek& = %raised$",
+		shapes = {cheekSquint = 0.5, cheekLid = 0.5, eyeSquint = 0.8},
+	},
 	{
 		rule = "raisedSmile& = %mouthSmile& 0.8 / 1 min %raised$ min",
-		shapes = {cheekSquint = 0.5, eyeSquint = 1, mouthSmile = 0.8},
+		shapes = {cheekSquint = 0.5, cheekLid = 0.5, eyeSquint = 0.8, mouthSmile = 0.8},
 	},
 	-- further than source models go
 	{
 		rule = "raisedFar& = cheekSquint& 2 * 1 - 0 max eyeSquint& min",
-		shapes = {cheekSquint = 1, eyeSquint = 1},
+		shapes = {cheekSquint = 1, cheekLid = 1, eyeSquint = 0.6},
 	},
 }
 local SIDES = {{"R", "Right"}, {"L", "Left"}}
@@ -661,17 +697,18 @@ local function push_lip(positions, count, ways, side)
 	end
 end
 
--- what is at an angle in PUFF, without a corner where one entry goes over into the next
-local function get_puff(angle, column)
-	local last = #PUFF
+-- what a column of a list is at a place, which is the first column, without a corner where one entry goes over into the next
+local function get_curve(list, at, column)
+	local last = #list
+	at = max(at, list[1][1])
 
 	for k = 1, last - 1 do
-		local a, b = PUFF[k], PUFF[k + 1]
+		local a, b = list[k], list[k + 1]
 
-		if angle < b[1] then
-			local before, after = PUFF[max(k - 1, 1)], PUFF[min(k + 2, last)]
-			local wide, t = b[1] - a[1], (angle - a[1]) / (b[1] - a[1])
-			-- it is the same on the other side of the middle
+		if at < b[1] then
+			local before, after = list[max(k - 1, 1)], list[min(k + 2, last)]
+			local wide, t = b[1] - a[1], (at - a[1]) / (b[1] - a[1])
+			-- it is flat at both ends
 			local from = k > 1 and (b[column] - before[column]) / (b[1] - before[1]) * wide or 0
 			local to = k < last - 1 and (after[column] - a[column]) / (after[1] - a[1]) * wide or 0
 			return (
@@ -686,7 +723,7 @@ local function get_puff(angle, column)
 		end
 	end
 
-	return PUFF[last][column]
+	return list[last][column]
 end
 
 -- the ways of a cheek full of air, for the half of the face that is "R" or "L", see PUFF
@@ -701,8 +738,8 @@ local function get_puff_ways(eye, positions, count, half)
 
 		if front > 0 and abs(up) < 0.06 and far > 0.035 then
 			local angle = math.deg(math.atan2(abs(p.z), front))
-			local amount = PUFF_OUT * get_puff(angle, 2) * (
-					1 - smoothstep(0, get_puff(angle, up > 0 and 3 or 4), abs(up))
+			local amount = PUFF_OUT * get_curve(PUFF, angle, 2) * (
+					1 - smoothstep(0, get_curve(PUFF, angle, up > 0 and 3 or 4), abs(up))
 				)
 			-- not the throat behind the jaw
 			amount = amount * smoothstep(0.035, 0.06, far) * smoothstep(-HALF, HALF, half == "R" and p.z or -p.z)
@@ -715,6 +752,57 @@ local function get_puff_ways(eye, positions, count, half)
 	end
 
 	return ways
+end
+
+-- the ways of the skin below an eye that squints with the cheek, or those of the edge of the lid with is_lid, see SQUINT_FAR
+local function get_squint_ways(eye, positions, count, is_lid)
+	local sign, ways = eye.position.z < 0 and -1 or 1, {}
+
+	for i = 0, count - 1 do
+		local from = positions[i] - eye.position
+		-- in millimeters
+		local out, down = from.z * sign * 1000, -from.y * 1000
+
+		if from.x > -0.02 and out > -26 and out < 52 and down > -8 and down < 75 then
+			local beside = smoothstep(14, 22, abs(out))
+			-- not the upper lid, but beside the eye there is none
+			local share = smoothstep(-1 - 7 * beside, 4 + 2 * beside, down)
+			local lid = (1 - smoothstep(SQUINT_LID[1], SQUINT_LID[2], down)) * (1 - beside)
+			share = share * (is_lid and lid or 1 - lid)
+
+			if share > 0 then
+				local far = {}
+
+				for k = 1, 3 do
+					far[k] = SQUINT_FAR[k] * share * get_curve(SQUINT_DOWN, down, k + 1) * get_curve(SQUINT_OUT, out, k + 1)
+				end
+
+				ways[i] = Vec3(far[3], far[1], -far[2] * sign)
+			end
+		end
+	end
+
+	return ways
+end
+
+-- the cheek is taken up and out, see CHEEK_LIFTS
+local function lift_cheek(eye, positions, count, ways, lift)
+	local sign = eye.position.z < 0 and -1 or 1
+
+	for i = 0, count - 1 do
+		local from = positions[i] - eye.position
+		local out, down = from.z * sign - lift.out, -from.y
+
+		if from.x > -0.05 then
+			local share = (
+					1 - smoothstep(0, lift.size, math.sqrt(out ^ 2 + (down - lift.down) ^ 2))
+				) * smoothstep(0.004, 0.014, down)
+
+			if share > 0 then
+				ways[i] = (ways[i] or ZERO) + Vec3(0, lift.up, lift.aside * sign) * share
+			end
+		end
+	end
 end
 
 -- the cheek below an eye comes out, see CHEEK_BULGES
@@ -1015,6 +1103,7 @@ local OF_LIDS = {eyeBlink = true, eyeWide = true, eyeLookUp = true}
 local AROUND_EYE = {
 	mouthSmile = true,
 	cheekSquint = true,
+	cheekLid = true,
 	eyeSquint = true,
 	eyeBlink = true,
 	eyeWide = true,
@@ -1529,6 +1618,13 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 			ways = get_brow_ways(source, body_source, name, side, scale, positions)
 		elseif info.name == "cheekPuff" then
 			ways = get_puff_ways(shape.eyes[1], positions, header.body_vertices, info.half)
+		elseif info.name:find("^cheekSquint") or info.name:find("^cheekLid") then
+			ways = get_squint_ways(
+				shape.eyes[info.name:find("Left$") and 1 or 2],
+				positions,
+				header.body_vertices,
+				info.name:find("^cheekLid") ~= nil
+			)
 		else
 			ways = get_ways(source, info.name, scale * (info.more or 1), positions, info.half)
 		end
@@ -1554,6 +1650,16 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 				header.body_vertices,
 				ways,
 				CHEEK_BULGES[shape_name]
+			)
+		end
+
+		if CHEEK_LIFTS[shape_name] then
+			lift_cheek(
+				shape.eyes[side == "Left" and 1 or 2],
+				positions,
+				header.body_vertices,
+				ways,
+				CHEEK_LIFTS[shape_name]
 			)
 		end
 

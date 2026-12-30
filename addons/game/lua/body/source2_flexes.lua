@@ -48,7 +48,6 @@ source2_flexes.Map = {
 source2_flexes.Poor = {
 	["browDown@"] = "pulls the brows together more than down, ours go down",
 	["browOuterDown@"] = "squints as well",
-	["cheekSquint@"] = "moves the skin below the eye, ours the whole cheek and four times as far",
 	["mouthPress@"] = "one for the outer half of the lips and one for the inner",
 	["mouthDimple@"] = "pulls the corner back into the cheek, ours to the side",
 	["mouthStretch@"] = "pulls the corner back more than to the side",
@@ -100,12 +99,10 @@ source2_flexes.Back = {
 	-- it mostly pulls the brows together
 	["@innerBrowLowerer"] = {{["browDown@"] = 0.35}},
 	["@outerBrowLowerer"] = {{["browDown@"] = 0.55}},
-	-- these push the cheek up and out as well as the lower lid, by as many millimeters as ours do then
-	["@cheekRaiser"] = {{["cheekSquint@"] = 0.45, ["eyeSquint@"] = 0.3}},
+	["@cheekRaiser"] = {{["cheekSquint@"] = 1}},
 	["@lidTightener"] = {{["eyeSquint@"] = 0.6}},
-	-- and this the outer end of the brow down
-	["@squint"] = {{["cheekSquint@"] = 0.38, ["eyeSquint@"] = 0.5, ["browOuterDown@"] = 0.9}},
-	["@upperCheekDownAndUp"] = {{["cheekSquint@"] = 0.5}},
+	-- pushes the outer end of the brow down as well as both of these
+	["@squint"] = {{["cheekSquint@"] = 1, ["eyeSquint@"] = 0.75, ["browOuterDown@"] = 0.9}},
 	["@eyeClosedAndLidRaiser"] = {{["eyeWide@"] = 1}, {["eyeBlink@"] = 1}},
 	["@noseWrinkler"] = {{["noseSneer@"] = 1, ["cheekSquint@"] = 0.4}},
 	["@upperLipRaiser"] = {{["mouthUpperUp@"] = 1.5}},
