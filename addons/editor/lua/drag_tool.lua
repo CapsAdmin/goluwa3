@@ -3,7 +3,8 @@
 -- Drag: moves what is held, the wheel turns it. Shift and control are for the target. Right click: resets that place.
 --
 -- A target has component, and
---	IsValid(), GetFocus() where to look at in the world, Update() each frame
+--	IsValid(), GetFocus() where to look at in the world, Update() each frame. It can have Radius, how much around that is to be seen, that of a
+--		face without it
 --	Press(ray, options) a grab or nil, options are {Split, Single}
 --	Hover(ray, last) nil or {at, text} or {at, ways = {{text, way}}}, last is what it returned before. It can have
 --		Update() and Cancel() if it takes a while to know
@@ -133,26 +134,29 @@ function drag_tool.Reset()
 	record("reset " .. target.Name, before)
 end
 
--- for a button of the component: starts with what new returns, or stops if it is on for it
-function drag_tool.Toggle(component, new)
-	if drag_tool.IsActive(component) then return drag_tool.Stop() end
+-- for a button of the component: starts with what new returns, or stops if it is on for it. name is that of the target, for a component that has more
+-- than one
+function drag_tool.Toggle(component, new, name)
+	if drag_tool.IsActive(component, name) then return drag_tool.Stop() end
 
 	-- as if it was selected, whatever was going on with another
 	drag_tool.Start(new(component))
 end
 
 -- the rows of a component with the buttons for it. info has the text of the row, that of the button when it is off, the key that both rows
--- have the end of, and new, see Toggle
+-- have the end of, and new and name, see Toggle
 function drag_tool.AddRows(out, component, info)
-	local is_active = drag_tool.IsActive(component)
+	local is_active = drag_tool.IsActive(component, info.name)
 	out[#out + 1] = {
 		var_name = info.text,
 		key = "Edit" .. info.key,
 		type = "action",
 		button_text = is_active and "Stop editing" or info.button,
-		is_active = drag_tool.IsActive,
+		is_active = function(component)
+			return drag_tool.IsActive(component, info.name)
+		end,
 		action = function(component)
-			drag_tool.Toggle(component, info.new)
+			drag_tool.Toggle(component, info.new, info.name)
 		end,
 	}
 
@@ -169,8 +173,17 @@ function drag_tool.AddRows(out, component, info)
 	end
 end
 
-function drag_tool.IsActive(component)
-	return target ~= nil and (component == nil or target.component == component)
+function drag_tool.IsActive(component, name)
+	return target ~= nil and
+		(
+			component == nil or
+			target.component == component
+		)
+		and
+		(
+			name == nil or
+			target.Name == name
+		)
 end
 
 function drag_tool.GetTarget()

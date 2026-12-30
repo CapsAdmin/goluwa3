@@ -467,6 +467,8 @@ function library.New(namespace, module)
 		if header.skeleton then parts.skeleton = reader.Skeleton(header.skeleton) end
 
 		parts.cloth = header.extra.cloth
+		-- whatever the generator has to say about it
+		parts.info = header.extra.info
 		local anchors = header.extra.anchors
 
 		if anchors then
@@ -505,7 +507,13 @@ function library.New(namespace, module)
 	end
 
 	local function get_extra(key, parts, used)
-		return {key = key, versions = used, anchors = parts.anchors, cloth = parts.cloth}
+		return {
+			key = key,
+			versions = used,
+			anchors = parts.anchors,
+			cloth = parts.cloth,
+			info = parts.info,
+		}
 	end
 
 	-- for a thread that hands a model to another one: the file of a model as a string, with its flexes as the gpu has them, for Adopt. That

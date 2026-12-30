@@ -324,7 +324,7 @@ function META:ShowClothes(look)
 		return false
 	end
 
-	self:GetLiveClothes():Set(look.parts, not look.is_whole and self.body or nil)
+	self:GetLiveClothes():Set(look.parts, look.worn)
 	return true
 end
 
@@ -333,7 +333,16 @@ function META:GetLiveClothes()
 		live_clothes.New(self.Owner, function(visual)
 			self:ApplyLooks(visual)
 		end)
+	self.clothes:SetBase(self.worn, not self.worn.is_whole and self.body or nil)
 	return self.clothes
+end
+
+-- what garment_target.lua drags: the clothes that are seen (clothes_warp.lua), if they are on a rig
+function META:GetClothesModel(rig)
+	if not self.worn or not live_clothes.IsAvailable() then return end
+
+	local model = self:GetLiveClothes():GetModel()
+	return model and (not rig or model.warp.rig == rig) and model.warp or nil
 end
 
 function META:RemoveLiveClothes()
@@ -424,7 +433,10 @@ function META:ShowParts()
 		return
 	end
 
-	for _, part in ipairs{self.body or false, self.hair or false} do
+	-- other clothes can be there instead for now, see live_clothes.lua
+	local body = not (self.clothes and self.clothes:IsShown()) and self.body or false
+
+	for _, part in ipairs{body, self.hair or false} do
 		if part and part == self.hair and part:IsValid() then
 			self:ApplyLooks(part.visual)
 		end
@@ -901,7 +913,26 @@ do
 				text = "drag the face",
 				button = "Edit face",
 				key = "Face",
+				name = "face",
 				new = import("lua/body/shape_target.lua").New,
+			}
+		)
+	end
+
+	local function add_clothes_buttons(self, out)
+		if not (RENDER_3D and RENDER_2D) or not self.look or not live_clothes.IsAvailable() then
+			return
+		end
+
+		import("lua/drag_tool.lua").AddRows(
+			out,
+			self,
+			{
+				text = "drag the clothes",
+				button = "Edit clothes",
+				key = "Clothes",
+				name = "clothes",
+				new = import("lua/body/garment_target.lua").New,
 			}
 		)
 	end
@@ -911,6 +942,7 @@ do
 		self:PrepareLiveClothes()
 		local out = {}
 		add_face_buttons(self, out)
+		add_clothes_buttons(self, out)
 		table.insert(
 			out,
 			{
@@ -1010,6 +1042,26 @@ do
 					return buttons
 				end,
 			}
+
+			if
+				self.look.worn[slot] and
+				garment_controls.IsCloth(files.GetGarment(self.look.worn[slot]))
+			then
+				out[#out + 1] = {
+					var_name = slot .. " material",
+					key = "Garments." .. slot .. ".material",
+					category = "clothes",
+					type = "string",
+					get_enums = garment_controls.GetMaterials,
+					get = function(self)
+						local garment = self.look and self.look.worn[slot]
+						return garment and files.GetGarment(garment).material or ""
+					end,
+					set = function(self, name)
+						self:WearGarment(slot, garment_controls.ChangeMaterial(self.look.worn[slot], name))
+					end,
+				}
+			end
 
 			for _, control in ipairs(self.look.worn[slot] and garment_controls.Get(self.look.worn[slot]) or {}) do
 				out[#out + 1] = {

@@ -14,11 +14,19 @@ local body_skeleton = import("lua/body/skeleton.lua")
 local function build(data, options)
 	local outfit = dressing.Resolve(data)
 	local parts, extra, cloth = dressing.Build(outfit.build, outfit, options or {})
+	-- which garment each vertex is of
+	local info = {figure = parts.figure, layers = {}, slots = {}}
+
+	for i, layer in ipairs(outfit.layers) do
+		info.slots[i] = layer.slot or "top"
+	end
 
 	for i, part in ipairs(parts) do
+		info.layers[i] = part.layers or false
 		parts[i] = {mesh = part.mesh, material = body.GetMaterial(part.material)}
 	end
 
+	parts.figure, parts.info = nil, info
 	parts.cloth = cloth
 	parts.skeleton = body_skeleton.New(outfit.build.body, extra)
 	return parts

@@ -118,22 +118,28 @@ end
 -- goes in front of what is dragged with drag_tool.lua and zooms in, so that view_dragged_radius around it is seen without the stretched look it
 -- has from close up. Not if it is large enough already
 function camera.ViewDragged()
-	local place = drag_tool.GetFocus()
+	local place, target = drag_tool.GetFocus(), drag_tool.GetTarget()
+	local radius = target and target.Radius or camera.view_dragged_radius
 
 	if
 		not place or
 		(
 			place - camera.position
-		):GetLength() * math.tan(camera.fov / 2) < camera.view_dragged_radius * 2
+		):GetLength() * math.tan(camera.fov / 2) < radius * (
+			target.Radius and
+			1.3 or
+			2
+		)
 	then
 		return
 	end
 
-	camera.fov = camera.view_dragged_fov
+	if not target.Radius then camera.fov = camera.view_dragged_fov end
+
 	camera.ViewFromFront(
 		place,
-		camera.GetFramingDistance(camera.view_dragged_radius),
-		drag_tool.GetTarget().component.Owner.transform:GetWorldMatrix():GetRotation()
+		camera.GetFramingDistance(radius),
+		target.component.Owner.transform:GetWorldMatrix():GetRotation()
 	)
 end
 

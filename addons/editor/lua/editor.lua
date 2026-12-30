@@ -2158,6 +2158,8 @@ local Editor = react.Component(
 			{sync}
 		)
 		react.UseEvent("EditorSelect", |target|->h.set_selected_target(target))
+		-- what was clicked in the view has a row: {guid, component, property}
+		react.UseEvent("EditorShowProperty", |focus|->h.show_focus(focus, "guid"))
 		react.UseEvent(
 			"HistoryApplied",
 			|applied,entry,direction|-> do

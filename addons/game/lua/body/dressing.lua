@@ -212,9 +212,9 @@ local function get_shape(build, body, is_still)
 end
 
 -- the skin under the layers of garments.Plan: its layout, how far its vertices are pushed in, and how it is joined to a head that is
--- not its own (a name of heads.List)
-local function get_skin(body, layers, head)
-	local is_visible, is_bare = garments.GetVisible(layers)
+-- not its own (a name of heads.List). margin is how far under the edges of the clothes there still is some
+local function get_skin(body, layers, head, margin)
+	local is_visible, is_bare = garments.GetVisible(layers, margin)
 	local places = body.Places
 	local hidden, sunk, at = {}, {}, places.places
 
@@ -392,6 +392,7 @@ local function make_clothes(body, worn, wait, options)
 			mesh = part.mesh,
 			cloth = part.cloth,
 			on_top = part.on_top,
+			layers = part.layers,
 			attached = not part.stiff and
 				not part.cloth and
 				fitting.Attach(body.Places, part.mesh) or
@@ -421,6 +422,8 @@ local function make_clothes(body, worn, wait, options)
 	return {clothes = clothes, extra = extra}
 end
 
+local ROUGH_MARGIN = 0.25
+
 local function make(name, outfit, options, wait)
 	local body = bodies.Get(name)
 	local made = {clothes = {}, plans = {}, skin_material = MATERIALS.skin}
@@ -433,7 +436,13 @@ local function make(name, outfit, options, wait)
 	local worn = {body = name, layers = outfit.layers}
 	local _, _, _, layers = garments.Plan(worn)
 	made.skin_material = outfit.skin.material
-	made.layout, made.sunk, made.joint = get_skin(body, layers, not options.has_head and outfit.skin.head or nil)
+	made.layout, made.sunk, made.joint = get_skin(
+		body,
+		layers,
+		not options.has_head and outfit.skin.head or nil,
+		-- a hem can be dragged up from where it is there, see clothes_warp.lua
+		options.is_rough and ROUGH_MARGIN or nil
+	)
 
 	if not outfit.layers[1] then return made end
 
@@ -736,6 +745,38 @@ local function get_plan(id, body, mesh, get_base)
 	)
 end
 
+-- where what the numbers of garments are measured from is on somebody who wears them, in the meters of shape.lua: both ends of the limbs,
+-- how much higher each height is, in steps of dressing.HeightStep from the ground, and the middle of the neck. For clothes_warp.lua
+local function get_figure(wearer)
+	local body = wearer.body
+	local out = {body = body.Name, limbs = {}, heights = {}}
+
+	local function move(x, y, z)
+		local dx, dy, dz = wearer:GetShift(x, y, z)
+		return {x + dx, y + dy, z + dz}
+	end
+
+	for name, info in pairs(body.Limbs) do
+		local from, to = info[2], info[3]
+		out.limbs[name] = {
+			from = move(from[1], from[2], from[3]),
+			to = move(to[1], to[2], to[3]),
+			length = math.sqrt((to[1] - from[1]) ^ 2 + (to[2] - from[2]) ^ 2 + (to[3] - from[3]) ^ 2),
+		}
+	end
+
+	for i = 0, math.floor(1.7 / dressing.HeightStep) do
+		local y = i * dressing.HeightStep
+		local _, dy = wearer:GetShift(0, y, y < 0.85 and 0.1 or 0.05)
+		out.heights[i + 1] = dy
+	end
+
+	out.neck = move(body.NeckMiddle[1], body.NeckMiddle[2], 0)
+	return out
+end
+
+dressing.HeightStep = 0.1
+
 function dressing.Build(build, outfit, options)
 	local body = outfit and outfit.body or build.body
 	local made = get_made(body, outfit, options)
@@ -829,7 +870,12 @@ function dressing.Build(build, outfit, options)
 
 			if on then above[on.after] = own[1][2] + SEWN_ROOM end
 
-			parts[#parts + 1] = {id = "clothes/" .. i, mesh = mesh, material = piece.material}
+			parts[#parts + 1] = {
+				id = "clothes/" .. i,
+				mesh = mesh,
+				material = piece.material,
+				layers = piece.layers,
+			}
 			sheets[#sheets + 1] = #parts
 			air[#parts] = piece.cloth[1].air
 			table.add(pins, own)
@@ -838,10 +884,13 @@ function dressing.Build(build, outfit, options)
 				id = "clothes/" .. i,
 				mesh = moved[i],
 				material = piece.material,
+				layers = piece.layers,
 			}
 			on_top[#parts] = piece.on_top
 		end
 	end
+
+	parts.figure = get_figure(wearer)
 
 	if not sheets[1] then return parts, extra end
 

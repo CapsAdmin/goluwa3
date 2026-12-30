@@ -236,12 +236,16 @@ local function merge(entries)
 				on_top = entry.on_top,
 				mesh = MeshBuilder.New(),
 				skins = {},
+				layers = {},
 			}
 			by_material[key] = found
 			out[#out + 1] = found
 		end
 
-		table.insert(found.skins, {found.mesh:Append(entry.mesh), entry.mesh:GetVertexCount(), entry.skin})
+		local first = found.mesh:Append(entry.mesh)
+		table.insert(found.skins, {first, entry.mesh:GetVertexCount(), entry.skin})
+		-- from which vertex on it is of which layer
+		table.insert(found.layers, {first, entry.layer})
 	end
 
 	for _, found in ipairs(out) do
@@ -292,6 +296,7 @@ function body_mesh.Finish(get_pieces, get_material, name, body, extra, is_rough)
 						mesh = mesh:Build{static = true, name = name, lod_keep = true, tangents_by_area = true},
 						material = get_material(entry.material),
 						cloth = entry.cloth,
+						layers = {{0, entry.layer}},
 					}
 				end
 			elseif not entry.mesh:IsEmpty() then
@@ -316,6 +321,7 @@ function body_mesh.Finish(get_pieces, get_material, name, body, extra, is_rough)
 				material = get_material(entry.material),
 				stiff = entry.stiff,
 				on_top = entry.on_top,
+				layers = entry.layers,
 			}
 		end
 	end

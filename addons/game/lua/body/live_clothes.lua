@@ -1,5 +1,6 @@
 local Entity = import("goluwa/entities/entity.lua")
 local background = import("goluwa/render3d/procedural/background.lua")
+local clothes_warp = import("lua/body/clothes_warp.lua")
 -- shows other clothes on a character right after they were changed, until the model with them is made: only the clothes and the skin around
 -- them, and coarser, as a model that goes along with the bones of the one that is there, which has its own hidden until then
 local live_clothes = {}
@@ -53,14 +54,63 @@ function META:Make(config, done)
 	job.running = running
 end
 
--- config is that of the generator. body is the entity that has the clothes, if it is not the owner itself
-function META:Set(config, body)
-	self.body = body
+-- the meshes of a model on the bones it has now, with the garments that it was made with by slot
+local function get_model(self, entity, generator, config, worn, before)
+	local rig = entity and entity:IsValid() and entity.animator and entity.animator:GetRig()
+
+	if not rig then return end
+
+	if before and before.warp.rig == rig then return before end
+
+	if before then before.warp:Clear() end
+
+	local warp = clothes_warp.New(rig, import("lua/body/body.lua").GetLoaded(generator, config))
+	return warp and {warp = warp, worn = worn} or nil
+end
+
+-- look is what is there without this, see get_look of dressed_body
+function META:SetBase(look, body)
+	self.base, self.body = look, body
+end
+
+-- what is seen now, as {warp, worn}
+function META:GetModel()
+	if self.shown then
+		self.shown_model = get_model(self, self.shown, GENERATOR, self.shown_config, self.shown_worn, self.shown_model)
+		return self.shown_model
+	end
+
+	local base = self.base
+
+	if not base then return end
+
+	self.base_model = get_model(
+		self,
+		self.body or self.owner,
+		base.generator,
+		base.config,
+		base.worn,
+		self.base_model
+	)
+	return self.base_model
+end
+
+-- moves what is seen to about where the clothes will be
+function META:Warp()
+	local model = self.worn and self:GetModel()
+
+	if model then model.warp:Show(model.worn, self.worn) end
+end
+
+-- config is that of the generator, and worn has the garments by slot
+function META:Set(config, worn)
+	self.worn = worn
+	self:Warp()
 	local key = table.serialize_sorted(config)
 
 	if self.key == key then return end
 
-	self.key, self.wanted = key, config
+	self.key, self.wanted, self.wanted_worn = key, config, worn
 	self:Run()
 end
 
@@ -68,12 +118,13 @@ function META:Run()
 	-- one after the other, and what was changed meanwhile is only made as it is then
 	if self.job or self.next or not self.wanted then return end
 
-	local config = self.wanted
+	local config, worn = self.wanted, self.wanted_worn
 	self.wanted = nil
 
 	self:Make(config, function()
 		if not self.owner:IsValid() then return end
 
+		self.next_config, self.next_worn = config, worn
 		self.next = Entity.New{
 			Name = "clothes",
 			Parent = self.owner,
@@ -127,7 +178,10 @@ function META:Update()
 	entity.visual:SetVisible(true)
 	remove(self.shown)
 	self.shown, self.next = entity, nil
+	self.shown_config, self.shown_worn = self.next_config, self.next_worn
 	set_hidden(self, true)
+	-- what was changed while it was made
+	self:Warp()
 	self:Run()
 end
 
@@ -148,6 +202,9 @@ function META:Clear()
 
 	if self.shown then set_hidden(self, false) end
 
+	if self.base_model then self.base_model.warp:Clear() end
+
+	self.base_model, self.shown_model, self.worn = nil, nil, nil
 	self.job, self.next, self.shown, self.wanted, self.key = nil, nil, nil, nil, nil
 end
 

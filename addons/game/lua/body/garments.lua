@@ -1163,6 +1163,9 @@ local function get_visible(outer, margin, slack)
 	)
 end
 
+-- between a hull and the end of where the solid is looked for
+local ROOM = 0.02
+
 local function get_bounds(piece)
 	local low, high, wide = piece.trunk[1] and 0.7 or 0, 1.7, 0.3
 
@@ -1176,9 +1179,22 @@ local function get_bounds(piece)
 		if step.kind == "top" then high = step.y + 0.05 end
 	end
 
+	local back, front = -0.24, 0.2
+
+	-- one that is made wider than any of ours is
+	for _, step in ipairs(piece.trunk) do
+		if step.kind == "profile" then
+			for _, station in ipairs(step.stations) do
+				front = max(front, station[2] + station[4] + ROOM)
+				back = min(back, station[2] - station[5] - ROOM)
+				wide = max(wide, station[3] + ROOM)
+			end
+		end
+	end
+
 	if piece.arm[1] then wide = 0.62 end
 
-	return {{{-0.24, low, -wide}, {0.2, high, wide}}}
+	return {{{back, low, -wide}, {front, high, wide}}}
 end
 
 local make = {}
@@ -1898,6 +1914,7 @@ function garments.Plan(outfit)
 
 			pieces[#pieces + 1] = {
 				id = i .. "/" .. piece.index,
+				layer = i,
 				own = table.concat({own, shell.own, lies}, "\n"),
 				key = table.concat({own, lies, shell.key, tostring(extra ~= nil), keys, body.Name}, "\n"),
 				material = material,
@@ -1955,14 +1972,14 @@ local function is_everywhere()
 end
 
 -- two functions(x, y, z) that are false for a place on the skin that the layers of a plan cover: the first where it can not be seen,
--- the second from right behind the edges of what is worn
-function garments.GetVisible(layers)
+-- the second from right behind the edges of what is worn. margin is how far behind those the first is, MARGIN without it
+function garments.GetVisible(layers, margin)
 	local outer = get_outer(layers, 1, EVERYWHERE)
 
 	-- nothing is worn
 	if not outer[1] then return is_everywhere, is_everywhere end
 
-	return (get_visible(outer, MARGIN, SKIN_SLACK)),
+	return (get_visible(outer, margin or MARGIN, SKIN_SLACK)),
 	(get_visible(outer, EDGE, SKIN_SLACK))
 end
 
@@ -1990,12 +2007,12 @@ function garments.Build(outfit, name, wait, options)
 		local pieces = {}
 
 		for i, piece in ipairs(plan) do
-			local key = piece.key .. "\n" .. detail .. (extra and "\nskirt" or "")
+			local key = table.concat({piece.key, piece.material, piece.layer, detail, extra and "skirt" or ""}, "\n")
 			local made = remembered[key]
 
 			if not made then
 				made = piece.build(detail)
-				made.stiff = piece.stiff
+				made.stiff, made.layer = piece.stiff, piece.layer
 
 				-- what hangs is changed when it is put together
 				if options.IsDraft and not made.cloth then remember(key, made) end
