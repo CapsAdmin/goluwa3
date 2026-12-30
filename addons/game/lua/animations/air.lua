@@ -53,6 +53,7 @@ local HOLD = {{0, 0.4}, {0.1, 1}, {0.6, 1}, {1, 0}}
 local HARD_FROM = 0.55
 local HARD_TO = 0.8
 local MOVING_SPEED = 3
+local STILL_SPEED = 0.5
 local soft = body_pose.NewFrame()
 -- a drop from high up onto one knee and one hand
 local hard = body_pose.NewFrame()
@@ -69,9 +70,10 @@ local value = {0}
 local function land(bones, inst, pose)
 	local strength = inst.strength
 	local fade = inst.weight / strength
+	inst.ground_speed = math.sqrt(pose.forward_speed ^ 2 + pose.right_speed ^ 2)
 
 	if not inst.moving then
-		inst.moving = math.min(math.sqrt(pose.forward_speed ^ 2 + pose.right_speed ^ 2) / MOVING_SPEED, 1)
+		inst.moving = math.min(inst.ground_speed / MOVING_SPEED, 1)
 	end
 
 	local give = animations.SampleKeys(GIVE, inst.phase, value, 1)[1]
@@ -140,6 +142,9 @@ return {
 		Loop = false,
 		Crouch = true,
 		Sequence = function(inst, suffix, clips)
+			-- the clip stands on the spot, whoever goes on moving is shown moving
+			if (inst.ground_speed or math.huge) > STILL_SPEED then return end
+
 			if inst.weight > inst.strength * 0.25 then
 				local name, redirect = clip_redirect.Resolve("land", "jump_holding_land", clips)
 

@@ -11,6 +11,7 @@ local leg_pose = import("lua/leg_pose.lua")
 local vital_pose = import("lua/vital_pose.lua")
 local bone_keys = import("lua/bone_keys.lua")
 local pose_variation = import("lua/pose_variation.lua")
+local biped_clips = import("lua/biped_clips.lua")
 local system = import("goluwa/system.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local physics = import("goluwa/physics.lua")
@@ -27,6 +28,7 @@ local impacts = import("lua/impacts.lua")
 local UNIT = import("goluwa/static_world/units.lua").meters
 local character_scale = import("lua/character_scale.lua")
 local stage_pose = import("lua/stage_pose.lua")
+local gait_changes = import("lua/gait_changes.lua")
 local META = objects.CreateTemplate("source_pose")
 local NO_RIG = {}
 META:StartStorable()
@@ -448,11 +450,13 @@ function META:AddDonorClips(skeleton)
 		return
 	end
 
+	local bare = not skeleton.Clips[1]
+	biped_clips.Add(skeleton, female)
 	local donor = female and DONOR_FEMALE or DONOR_MALE
 	local mdl_decoder = import("lua/model_decoders/mdl.lua")
 
 	-- a body that is not from a game moves like the players of gmod
-	if not skeleton.Clips[1] then
+	if bare then
 		local player = female and ALYX_CLIP_DONORS.female or ALYX_CLIP_DONORS.male
 
 		if not vfs.IsFile(player .. ".mdl") then return end
@@ -580,6 +584,26 @@ function META:UpdatePlayer(animator, pose, dt)
 		pose.carry_wanted = false
 	end
 
+	self.gait_changes = self.gait_changes or gait_changes.New()
+
+	if override or swim_speed or pose.airborne or not pose.locomotion then
+		gait_changes.Reset(self.gait_changes, crouching)
+	else
+		sequence, override = gait_changes.Update(
+			self.gait_changes,
+			pose,
+			speed,
+			forward_speed,
+			sprinting,
+			crouching,
+			suffix,
+			clips,
+			dt
+		)
+	end
+
+	-- only one with legs that can step around keeps them where they are
+	pose.steps_around = biped_clips.GetChange("biped_turn_left", "idle_" .. suffix, suffix, clips) ~= nil
 	local gait = crouching and
 		"crouch" or
 		(
@@ -618,9 +642,17 @@ function META:UpdatePlayer(animator, pose, dt)
 
 	if swim_speed then gait = "swim" end
 
-	if not swim_speed and not override and not air_crouch and speed >= 0.15 then
-		gait_context.Forward = forward_speed / speed
-		sequence, redirect = clip_redirect.Resolve(gait, sequence, clips, gait_context)
+	if not override then
+		local kind = gait
+
+		if swim_speed then
+			if swim_speed < 0.15 then kind = "swim_idle" end
+		elseif air_crouch or speed < 0.15 then
+			kind = crouching and "crouch_idle" or "idle"
+		end
+
+		gait_context.Forward = speed >= 0.15 and forward_speed / speed or 1
+		sequence, redirect = clip_redirect.Resolve(kind, sequence, clips, gait_context)
 	end
 
 	-- a state can say what the character moves in on the ground, in place of what was picked for how fast it goes
@@ -666,6 +698,18 @@ function META:UpdatePlayer(animator, pose, dt)
 	end
 
 	if sequence ~= self.sequence then
+		-- a short clip is over before the usual blend is
+		local blend = not segment and override and override.def.Blend
+
+		if blend and override.def.Kind == nil then
+			self.change_blend = self.change_blend or animator.BlendTime
+			animator:SetBlendTime(blend)
+		elseif self.change_blend then
+			if not segment then animator:SetBlendTime(self.change_blend) end
+
+			self.change_blend = nil
+		end
+
 		self:SwitchSequence(animator, sequence, override, redirect)
 	end
 
@@ -679,10 +723,17 @@ function META:UpdatePlayer(animator, pose, dt)
 	end
 
 	-- a state that says where in its sequence the character is holds the animator there
-	if override and override.def.Cycle and not segment and clip and clip.Duration > 0 then
+	local cycle = override and
+		override.def.Cycle and
+		not segment and
+		clip and
+		clip.Duration > 0 and
+		override.def.Cycle(override, clip.Duration, dt)
+
+	if cycle then
 		self.cycle_held = true
 		animator:SetPlaying(false)
-		animator:SetTime(math.min(override.def.Cycle(override, clip.Duration, dt), 0.9999) * clip.Duration)
+		animator:SetTime(math.min(cycle, 0.9999) * clip.Duration)
 	elseif self.cycle_held then
 		self.cycle_held = nil
 		animator:SetPlaying(true)
@@ -725,6 +776,7 @@ function META:UpdatePlayer(animator, pose, dt)
 	self.move_y = self.move_y + (right_speed / reference - self.move_y) * follow
 	animator:SetPoseParameterByName("move_x", math.clamp(self.move_x, -1, 1))
 	animator:SetPoseParameterByName("move_y", math.clamp(self.move_y, -1, 1))
+	animator:SetPoseParameterByName("move_lean", gait_changes.GetLean(self.gait_changes, pose, dt))
 	animator:SetPoseParameterByName("vertical_velocity", math.clamp(pose.vertical_speed / 4, -1, 1))
 	self:UpdateGrip(animator, pose, holder)
 	self:UpdateLayer(animator, pose, clips)
@@ -866,6 +918,8 @@ function META:UpdateGroundSink(character, pose, dt)
 end
 
 local FEET = {"foot_r", "foot_l"}
+-- how far above the ground the ankle of a foot that slides over it can be
+local SLIDE_REACH = 0.25
 
 function META:UpdateFeet(character, pose, dt, bones, feet, soles)
 	local world = self.Owner.transform:GetWorldMatrix()
@@ -915,6 +969,16 @@ function META:UpdateFeet(character, pose, dt, bones, feet, soles)
 		if hit then
 			target = math.clamp(hit.position.y, plane - LEG_DROP * scale, plane + LEG_RISE * scale)
 			normal = rotation:VecMul(hit.normal or UP)
+		end
+
+		if hit and pose.state_args.slide and y - hit.position.y < SLIDE_REACH * scale then
+			impacts.FireFootSlide(
+				character,
+				name,
+				hit,
+				Vec3(x, hit.position.y, z),
+				math.sqrt(pose.forward_speed ^ 2 + pose.right_speed ^ 2) * owner_scale
+			)
 		end
 
 		local step = self.steps[i]
@@ -1157,6 +1221,9 @@ do
 				or
 				animations.PosesWeapon(pose)
 			)
+
+		if animations.IsTumbling(pose) then armed = false end
+
 		local bones = self.bones
 		pose.hold_wanted = armed and true or false
 
@@ -1312,7 +1379,9 @@ do
 			local inst = pose.anims[i]
 			local def = inst.def
 
-			if def.BoneKeys then bone_keys.Apply(bones, def.BoneKeys, inst, pose) end
+			if def.BoneKeys and not inst.clip then
+				bone_keys.Apply(bones, def.BoneKeys, inst, pose)
+			end
 
 			if def.Bones then def.Bones(bones, inst, pose) end
 		end

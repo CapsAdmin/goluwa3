@@ -92,6 +92,58 @@ function impacts.FireFootstep(character, part, hit, speed)
 end
 
 do
+	-- what a character is, as its ragdoll is
+	local BODY = "flesh"
+
+	-- a foot (part) that slides over what it hit, for as long as this is called every frame. Half of the character is on it.
+	-- Both sides of it are heard, the ground and the character
+	function impacts.FireFootSlide(character, part, hit, position, speed)
+		local body = character.rigid_body
+
+		if not body then return end
+
+		local surface, material = impacts.GetSurface(hit)
+		local foot_surface = foot_surfaces.Get(character)[part] or BODY
+		local mass = body:GetMass() * 0.5
+		event.Call(
+			"Contact",
+			{
+				Entity = character,
+				Character = character,
+				Foot = part,
+				Other = hit.entity,
+				Surface = surface,
+				OtherSurface = foot_surface,
+				Material = material,
+				Position = position,
+				Normal = hit.normal,
+				Slip = speed,
+				Roll = 0,
+				Rolling = false,
+				Mass = mass,
+			}
+		)
+		event.Call(
+			"Contact",
+			{
+				Entity = hit.entity,
+				Character = character,
+				Foot = part,
+				Other = character,
+				Surface = foot_surface,
+				OtherSurface = surface,
+				Position = position,
+				Normal = hit.normal * -1,
+				Slip = speed,
+				Roll = 0,
+				Rolling = false,
+				Mass = mass,
+			}
+		)
+	end
+end
+
+do
 	local UP = Vec3(0, 1, 0)
 	local LIFT = 0.3
 	local REACH = 1

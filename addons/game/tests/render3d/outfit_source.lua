@@ -18,6 +18,9 @@ import("lua/components/player_input.lua")
 import("lua/components/character_movement.lua")
 import("lua/components/weapon_holder.lua")
 import("lua/weapons.lua")
+import("lua/biped_clips.lua")
+-- the sequences here are those of gmod
+pvars.SetSession("cl_biped_clips", false)
 
 T.Test3D("the source outfit animates a gmod player model from the movement of the player", function()
 	steam.MountSourceGame("gmod")

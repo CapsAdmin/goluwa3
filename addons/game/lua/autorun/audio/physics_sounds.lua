@@ -234,7 +234,10 @@ local function drive(owner, path, volume, pitch, low, mid, high, position, now)
 	voice.updated = now
 end
 
-local function get_layers(entity, other)
+-- each foot of a character has a sound of its own, that goes on when it slides from one thing onto the next
+local function get_layers(entity, other, character, foot)
+	if foot then entity, other = character, foot end
+
 	local row = voices[entity]
 
 	if not row then
@@ -259,7 +262,7 @@ event.AddListener("Contact", "physics_sounds", function(info)
 	if not sounds.IsAudible(info.Position, gain) then return end
 
 	local now = system.GetElapsedTime()
-	local layers = get_layers(info.Entity, info.Other)
+	local layers = get_layers(info.Entity, info.Other, info.Character, info.Foot)
 	local slip, roll = info.Slip, info.Roll
 	local pitch = get_pitch(info.Size)
 

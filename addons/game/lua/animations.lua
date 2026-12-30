@@ -136,6 +136,17 @@ function animations.HidesWeapons(pose)
 	return false
 end
 
+-- if a clip moves the whole body in a way that nothing can be aimed, like a roll
+function animations.IsTumbling(pose)
+	local anims = pose.anims
+
+	for i = 1, #anims do
+		if anims[i].tumbling then return true end
+	end
+
+	return false
+end
+
 function animations.PosesWeapon(pose)
 	local anims = pose.anims
 

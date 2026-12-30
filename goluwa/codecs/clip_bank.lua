@@ -30,6 +30,8 @@ function clip_bank.Encode(bank)
 			fps = clip.fps,
 			frame_count = clip.frame_count,
 			loop = clip.loop,
+			-- right and forward in meters a second, if it is known
+			velocity = clip.velocity,
 			offset = float_count,
 		}
 		float_count = float_count + clip.frame_count * bone_count * POSE_SIZE

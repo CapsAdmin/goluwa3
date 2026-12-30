@@ -329,6 +329,12 @@ do
 	end
 
 	local function get_ground_speed(clip)
+		local velocity = clip.source.velocity
+
+		if velocity then
+			return math.sqrt(velocity[1] ^ 2 + velocity[2] ^ 2) * clip.plan.scale
+		end
+
 		return (clip.baked or bake(clip)).ground_speed
 	end
 
@@ -768,6 +774,31 @@ do
 
 		return added
 	end
+end
+
+do
+	-- from one skeleton with the bone names of Source to another
+	local bones = {}
+
+	for source, target in pairs(animation_retarget.ValveBipedToAlyx.bones) do
+		bones[source] = source
+	end
+
+	local base = animation_retarget.ValveBipedToAlyx
+	animation_retarget.ValveBipedToValveBiped = {
+		bones = bones,
+		hips = base.hips,
+		feet = base.feet,
+		toes = base.toes,
+		aim = base.aim,
+		chain = {source = base.chain.source, target = base.chain.source},
+		align = function(name)
+			return name:find("UpperArm") or
+				name:find("Forearm") or
+				name:find("Hand") or
+				name:find("Finger")
+		end,
+	}
 end
 
 function animation_retarget.AddBanks(skeleton)

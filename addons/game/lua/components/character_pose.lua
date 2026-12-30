@@ -10,6 +10,7 @@ local guard_pose = import("lua/guard_pose.lua")
 local character_scale = import("lua/character_scale.lua")
 local impacts = import("lua/impacts.lua")
 local footing_pose = import("lua/footing_pose.lua")
+local turn_pose = import("lua/turn_pose.lua")
 -- metres that sliding feet go between two impacts, and how far ahead of the body they brake
 local SKID_SPACING = 0.18
 local SKID_LEAD = 0.35
@@ -97,6 +98,8 @@ end
 
 local body_position = Vec3()
 local body_rotation = Quat()
+local turn_rotation = Quat()
+local turned_body = Quat()
 local seat_position = Vec3()
 local seat_rotation = Quat()
 local seat_look = Quat()
@@ -127,6 +130,8 @@ function META:Initialize()
 	self.air_right = 0
 	self.air_up = 0
 	self.footing = footing_pose.New()
+	self.turn = turn_pose.New()
+	self.steps_around = false
 	self.seen_bounces = self.Bounces
 	self.grounded = false
 	self.seen_shots = self.Shots
@@ -550,6 +555,37 @@ function META:UpdateFooting(dt, movement)
 	end
 
 	footing_pose.Update(self.footing, self.grounded and UP or self.Footing, dt)
+end
+
+function META:UpdateTurn(dt)
+	local health = self.Owner.health
+	local transform = self.Owner.transform
+	local _, rotation = transform:GetRenderPositionRotation()
+	local forward = (rotation or transform:GetRotation()):GetForward()
+	turn_pose.Update(
+		self.turn,
+		math.atan2(-forward.x, -forward.z),
+		math.sqrt(self.forward_speed ^ 2 + self.right_speed ^ 2),
+		self.steps_around and
+			self.grounded and
+			not self.airborne and
+			not self.swimming and
+			not self.footing.tilted and
+			not self:GetSeatComponent()
+			and
+			not (
+				health and
+				health:IsDead()
+			)
+			and
+			not self:IsCrouching()
+			and
+			next(self.state_args) == nil and
+			not self:GetActiveAction()
+			and
+			not animations.PosesWeapon(self),
+		dt
+	)
 end
 
 function META:UpdateAirborne(velocity)
@@ -1020,7 +1056,8 @@ function META:OnUpdate(dt)
 	self:UpdateFooting(dt, movement)
 	local anims = self.anims
 	local footing = self.footing
-	local applied = footing.tilted
+	self:UpdateTurn(dt)
+	local applied = footing.tilted or self.turn.offset ~= 0
 
 	for i = 1, #anims do
 		if anims[i].def.Body then applied = true end
@@ -1040,6 +1077,12 @@ function META:OnUpdate(dt)
 			local body = anims[i].def.Body
 
 			if body then body(anims[i], self, body_position, body_rotation) end
+		end
+
+		if self.turn.offset ~= 0 then
+			turn_rotation:Identity():RotateYaw(self.turn.offset)
+			turned_body:SetMul(turn_rotation, body_rotation)
+			body_rotation:Set(turned_body.x, turned_body.y, turned_body.z, turned_body.w)
 		end
 
 		if footing.tilted then
@@ -1211,7 +1254,11 @@ function META:OnUpdate(dt)
 		self.pitch:Identity():RotateYaw(yaw + self.sway_yaw):RotatePitch(pitch + self.sway_pitch)
 	else
 		self.dead_pitch = nil
-		self.pitch:Identity():RotatePitch(math.asin(math.clamp(rotation:GetForward().y, -1, 1)) + self.sway_pitch):RotateYaw(self.sway_yaw)
+		self.pitch:Identity()
+
+		if self.turn.offset ~= 0 then self.pitch:RotateYaw(-self.turn.offset) end
+
+		self.pitch:RotatePitch(math.asin(math.clamp(rotation:GetForward().y, -1, 1)) + self.sway_pitch):RotateYaw(self.sway_yaw)
 	end
 
 	if dead or seat then
