@@ -5,6 +5,7 @@ local biped = import("lua/biped.lua")
 local rig_profiles = import("lua/rig_profiles.lua")
 local vfs = import("goluwa/vfs.lua")
 local aim_pose = import("lua/aim_pose.lua")
+local hit_pose = import("lua/hit_pose.lua")
 local carry_pose = import("lua/carry_pose.lua")
 local guard_pose = import("lua/guard_pose.lua")
 local leg_pose = import("lua/leg_pose.lua")
@@ -1060,7 +1061,7 @@ function META:UpdateLegs(character, pose, dt, bones)
 		pose,
 		self.held_l and not self.held_r and -1 or 1,
 		self.leg_state,
-		self.vital.pelvis
+		hit_pose.GetPelvis(pose.hits, pose, self.vital.pelvis)
 	)
 	leg_pose.Apply(
 		bones,
@@ -1386,6 +1387,8 @@ do
 			if def.Bones then def.Bones(bones, inst, pose) end
 		end
 
+		hit_pose.ApplyBones(pose.hits, bones, pose)
+
 		if pose.leg_block < 0.999 then
 			if pose.leg_block > 0 then
 				for _, name in ipairs(aim_pose.Bones) do
@@ -1630,6 +1633,8 @@ function META:UpdateCreatureLegs(rig, pose, dt)
 
 		if inst.def.Bones then inst.def.Bones(bones, inst, pose) end
 	end
+
+	hit_pose.ApplyBones(pose.hits, bones, pose, true)
 
 	if pose.legs then self:UpdateLegs(pose.Owner, pose, dt, bones) end
 

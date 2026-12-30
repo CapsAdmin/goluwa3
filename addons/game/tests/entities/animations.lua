@@ -182,8 +182,11 @@ T.Test("a hit plays a flinch that follows the part, direction and damage of the 
 	end
 
 	T(inst ~= nil)["=="](true)
-	T(inst.push_x)["~"](1, 1e-6)
-	T(inst.limb.pivot)["=="]("upperarm_r")
+	-- the arm and the chest go to the right with it, which is a negative roll
+	T(pose.hits.arm_r[1] > 0.2)["=="](true)
+	T(pose.hits.torso[3] < -0.1)["=="](true)
+	-- the other arm is left behind
+	T(pose.hits.arm_l[1] < 0)["=="](true)
 	pose:OnTakeDamage{Damage = 1, Force = Vec3(0, 0, 1), Normal = Vec3(0, 1, 0)}
 	T(pose.ActionStrength)["~"](0.25, 1e-6)
 	T(pose.ActionPart)["=="]("")
@@ -191,6 +194,23 @@ T.Test("a hit plays a flinch that follows the part, direction and damage of the 
 	T(pose.ActionStrength)["~"](0.25, 1e-6)
 	step(pose, 0.6)
 	T(pose:IsPlaying("flinch"))["=="](false)
+	step(pose, 2)
+	T(pose.hits.active)["=="](false)
+	entity:Remove()
+end)
+
+T.Test("the pellets of a shot are one hit", function()
+	local entity = create()
+	local pose = entity.character_pose
+
+	for _ = 1, 4 do
+		pose:OnTakeDamage{Damage = 4, Force = Vec3(0, 0, 1), Normal = Vec3(0, 1, 0)}
+	end
+
+	T(pose.ActionStrength)["~"](0.8, 1e-6)
+	step(pose, 0.1)
+	pose:OnTakeDamage{Damage = 8, Force = Vec3(0, 0, 1), Normal = Vec3(0, 1, 0)}
+	T(pose.ActionStrength)["~"](0.4, 1e-6)
 	entity:Remove()
 end)
 

@@ -111,17 +111,20 @@ local function get_weight(pose)
 	return hold and hold.Weight or aim_follow.DefaultWeight
 end
 
--- yaw and pitch are where it looks, aim_yaw and aim_pitch where it points what it holds.
--- An attack, a guard and a roll have the arms and the aim to themselves, allowed is false for what else does not have this
-function aim_follow.Update(state, pose, yaw, pitch, aim_yaw, aim_pitch, allowed, dt)
-	allowed = allowed and
-		enabled and
-		pose.state_args.roll == nil and
+-- an attack, a guard and a roll have the arms and the aim to themselves
+function aim_follow.HasAim(pose)
+	return pose.state_args.roll == nil and
 		not animations.PosesWeapon(pose)
 		and
 		not animations.IsTumbling(pose)
 		and
 		animations.GetWeight(pose, "block") < 0.001
+end
+
+-- yaw and pitch are where it looks, aim_yaw and aim_pitch where it points what it holds.
+-- allowed is false for what does not have this besides those that have no aim
+function aim_follow.Update(state, pose, yaw, pitch, aim_yaw, aim_pitch, allowed, dt)
+	allowed = allowed and enabled and aim_follow.HasAim(pose)
 	state.amount = state.amount + ((allowed and 1 or 0) - state.amount) * (1 - math.exp(-FADE * dt))
 
 	if pose.Shots ~= state.seen_shots then

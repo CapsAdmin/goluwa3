@@ -1,63 +1,9 @@
 local Quat = import("goluwa/structs/quat.lua")
-local Matrix44 = import("goluwa/structs/matrix44.lua")
-local aim_pose = import("lua/aim_pose.lua")
 local stumble_pose = import("lua/stumble_pose.lua")
 local guard_pose = import("lua/guard_pose.lua")
+local hit_pose = import("lua/hit_pose.lua")
 local weakened_pose = import("lua/weakened_pose.lua")
-local LIMB_ANGLE = 0.9
-local LIMB_ATTACK = 0.06
-local LIMB_HOLD = 0.05
-local LIMB_DAMP = 5
-local LIMB_SPRING = 8
-local LIMB_DROP = 0.25
-local PARTS = {head = {pivot = "neck", reach = "head", chain = {"head"}}}
-
-for _, side in ipairs{"r", "l"} do
-	PARTS["upperarm_" .. side] = {
-		pivot = "upperarm_" .. side,
-		reach = "hand_" .. side,
-		chain = {"upperarm_" .. side, "forearm_" .. side, "hand_" .. side},
-	}
-	PARTS["forearm_" .. side] = {
-		pivot = "forearm_" .. side,
-		reach = "hand_" .. side,
-		chain = {"forearm_" .. side, "hand_" .. side},
-	}
-end
-
-local axis = Quat()
-local matrix = Matrix44():Identity()
-
-local function limb_envelope(t)
-	if t < LIMB_ATTACK then return 1 - (1 - t / LIMB_ATTACK) ^ 3 end
-
-	local h = t - LIMB_ATTACK - LIMB_HOLD
-
-	if h < 0 then return 1 end
-
-	return math.exp(-LIMB_DAMP * h) * math.cos(LIMB_SPRING * h)
-end
-
-local function apply_limb(bones, inst)
-	local limb = inst.limb
-
-	if not limb then return end
-
-	local pivot = bones[limb.pivot]
-	local reach = bones[limb.reach]
-	local vx, vy, vz = reach.m30 - pivot.m30, reach.m31 - pivot.m31, reach.m32 - pivot.m32
-	local dx, dy, dz = inst.push_x, -LIMB_DROP, inst.push_z
-	matrix:SetRotation(
-		axis:Identity():Rotate(
-			LIMB_ANGLE * limb_envelope(inst.time) * inst.weight,
-			vy * dz - vz * dy,
-			vz * dx - vx * dz,
-			vx * dy - vy * dx
-		)
-	)
-	aim_pose.RotateChain(bones, limb.chain, #limb.chain, pivot, matrix)
-end
-
+local turn_rotation = Quat()
 local CREATURE_SEQUENCES = {
 	"physflinch1",
 	"physflinch2",
@@ -82,6 +28,26 @@ local function set_push_direction(inst, pose)
 	else
 		inst.push_x, inst.push_z = 0, 1
 	end
+end
+
+local function push_springs(inst, pose)
+	local push = pose.ActionDirection
+	local length = push:GetLength()
+
+	if length > 1e-3 then push = push / length end
+
+	-- the bones are in the frame of the legs
+	push = pose.Owner.transform:GetRotation():GetConjugated():VecMul(push)
+	push = turn_rotation:Identity():RotateYaw(-pose.turn.offset):VecMul(push)
+	hit_pose.Push(
+		pose.hits,
+		inst.part or "",
+		push.x,
+		push.y,
+		push.z,
+		pose.ActionTurn,
+		inst.strength
+	)
 end
 
 return {
@@ -121,16 +87,13 @@ return {
 			inst.stumble = stumble_pose.GetDirection(inst.push_x, inst.push_z)
 		end,
 	},
+	-- only pushes the springs of hit_pose.lua, which go on after it
 	flinch = {
 		Kind = "action",
 		Group = "flinch",
 		Passive = true,
 		Exit = 0.15,
-		Init = function(inst, pose)
-			inst.limb = PARTS[inst.part]
-			set_push_direction(inst, pose)
-		end,
-		Bones = apply_limb,
+		Init = push_springs,
 	},
 	-- a hit that a guard took
 	guard_hit = {

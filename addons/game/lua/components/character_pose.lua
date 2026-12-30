@@ -12,6 +12,7 @@ local impacts = import("lua/impacts.lua")
 local footing_pose = import("lua/footing_pose.lua")
 local turn_pose = import("lua/turn_pose.lua")
 local aim_follow = import("lua/aim_follow.lua")
+local hit_pose = import("lua/hit_pose.lua")
 -- metres that sliding feet go between two impacts, and how far ahead of the body they brake
 local SKID_SPACING = 0.18
 local SKID_LEAD = 0.35
@@ -31,6 +32,7 @@ META.Network = {
 	ActionPart = {"string", 0.05, "reliable", to_owner = true},
 	ActionDirection = {"vec3", 0.05, "reliable", to_owner = true},
 	ActionStrength = {"number", 0.05, "reliable", to_owner = true},
+	ActionTurn = {"number", 0.05, "reliable", to_owner = true},
 	Actions = {"number", 0.05, "reliable", to_owner = true},
 	Rewinds = {"number", 0.05, "reliable", to_owner = true},
 	RewindTime = {"number", 0.05, "reliable", to_owner = true},
@@ -64,6 +66,8 @@ META:GetSet("ActionDuration", 0)
 META:GetSet("ActionPart", "")
 META:GetSet("ActionDirection", Vec3(0, 0, 1))
 META:GetSet("ActionStrength", 1)
+-- which way a hit turns whoever it hits, see hit_pose.GetTurn
+META:GetSet("ActionTurn", 0)
 META:GetSet("Actions", 0)
 META:GetSet("Rewinds", 0)
 META:GetSet("RewindTime", 0)
@@ -123,6 +127,9 @@ function META:Initialize()
 	self.torso_aim = Quat(0, 0, 0, 1)
 	self.hold_aim = Quat(0, 0, 0, 1)
 	self.follow = aim_follow.New()
+	self.hits = hit_pose.New()
+	-- what it took since the last flinch started
+	self.hit_damage = 0
 	self.head_rotation = Quat(0, 0, 0, 1)
 	self.aim_rotation = Quat(0, 0, 0, 1)
 	self.crouch_alpha = 0
@@ -184,12 +191,13 @@ function META:GetSeatComponent()
 	if seat:IsValid() then return seat.seat end
 end
 
-function META:PlayAction(name, duration, part, direction, strength)
+function META:PlayAction(name, duration, part, direction, strength, turn)
 	self:SetAction(name)
 	self:SetActionDuration(duration)
 	self:SetActionPart(part or "")
 	self:SetActionDirection(direction or Vec3(0, 0, 1))
 	self:SetActionStrength(strength or 1)
+	self:SetActionTurn(turn or 0)
 	self:SetActions(self.Actions + 1)
 end
 
@@ -740,6 +748,7 @@ function META:UpdateAnimations(dt)
 
 	if self.Actions ~= self.seen_actions then
 		self.seen_actions = self.Actions
+		self.hit_damage = 0
 
 		if not self:AdoptPredictedAction(self.Action) then
 			self:StartAction(self.Action, self.ActionDuration, self.ActionPart, self.ActionStrength)
@@ -993,17 +1002,28 @@ function META:OnTakeDamage(info)
 
 	local ragdoll = self.Owner.ragdoll
 	local part = ragdoll and ragdoll:FindPart(info.Part)
+	local direction = info.Direction or
+		info.Force and
+		info.Force:GetLength() > 0.01 and
+		info.Force or
+		info.Normal and
+		info.Normal * -1
+	-- the pellets of a shot are one hit
+	self.hit_damage = self.hit_damage + info.Damage
 	self:PlayAction(
 		"flinch",
 		FLINCH_DURATION,
 		part and part.definition.Role == "head" and "head" or info.Part,
-		info.Direction or
-			info.Force and
-			info.Force:GetLength() > 0.01 and
-			info.Force or
-			info.Normal and
-			info.Normal * -1,
-		math.clamp(info.Damage / FLINCH_FULL_DAMAGE, FLINCH_MIN_STRENGTH, 1)
+		direction,
+		math.clamp(self.hit_damage / FLINCH_FULL_DAMAGE, FLINCH_MIN_STRENGTH, 1),
+		direction and
+			info.Position and
+			hit_pose.GetTurn(
+				info.Position,
+				direction,
+				self.Owner.transform:GetPosition(),
+				character_scale.Get(self.Owner)
+			)
 	)
 end
 
@@ -1306,6 +1326,10 @@ function META:OnUpdate(dt)
 	aim_follow.Apply(self.follow, "torso", self.pitch, self.torso_aim, first_person)
 	aim_follow.Apply(self.follow, "gun", self.aim, self.hold_aim, first_person)
 	aim_follow.Apply(self.follow, "head", self.pitch, self.pitch, first_person)
+	hit_pose.Update(self.hits, self, self:GetTimeScale() == 0 and 0 or dt)
+	hit_pose.Apply(self.hits, "torso", self.torso_aim, first_person)
+	hit_pose.Apply(self.hits, "gun", self.hold_aim, first_person)
+	hit_pose.Apply(self.hits, "head", self.pitch, first_person)
 end
 
 return META:Register()
