@@ -71,7 +71,13 @@ function build_rows.AddFaceDrag(out, component)
 	)
 end
 
-local CATEGORIES = {body = "body", hair = "hair", beard = "hair"}
+local CATEGORIES = {
+	body = "body",
+	hair = "hair",
+	beard = "hair",
+	eyebrows = "hair",
+	eyelashes = "hair",
+}
 
 -- choices are those of dressing.BuildChoices to have
 function build_rows.AddFace(out, choices)

@@ -1021,7 +1021,7 @@ do
 		-- the heads of other models have the face they have
 		if heads.List[self.look.head] then return out end
 
-		build_rows.AddFace(out, {"body", "hair", "beard"})
+		build_rows.AddFace(out, {"body", "hair", "beard", "eyebrows", "eyelashes"})
 		return out
 	end
 end

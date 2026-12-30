@@ -85,6 +85,9 @@ dressing.BuildChoices = {
 	body = body_shape.Bodies,
 	hair = {dressing.None},
 	beard = {dressing.None, "moustache", "goatee", "short", "full"},
+	-- which ones is up to the body
+	eyebrows = {"natural", dressing.None},
+	eyelashes = {"natural", dressing.None},
 }
 local DEFAULT_HAIR = {male = "short", female = "bun"}
 
@@ -177,6 +180,8 @@ end
 
 -- what there is of one of BuildChoices when a build does not say it
 function dressing.GetDefault(build, key)
+	if key == "eyebrows" or key == "eyelashes" then return "natural" end
+
 	return key == "hair" and DEFAULT_HAIR[build.body] or dressing.None
 end
 
@@ -628,7 +633,7 @@ local function get_face_hair(head, shape, skeleton, reference, build)
 	if not found then return parts end
 
 	for _, kind in ipairs{"eyelashes", "eyebrows", "beard"} do
-		local style = FACE_HAIR[shape.body][kind] or build[kind]
+		local style = build[kind] ~= dressing.None and FACE_HAIR[shape.body][kind] or build[kind]
 
 		if style and style ~= dressing.None then
 			local maker = FACE_HAIR_MAKERS[kind]

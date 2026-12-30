@@ -131,7 +131,7 @@ function skin_layers.GetGLSL()
 				color = uv.y > 0.81 ? float3(0.3, 0.12, 0.12) : float3(0.5, 0.4, 0.4);
 			}
 
-			s.albedo = color * color_model.ColorMultiplier.rgb;
+			s.albedo = lerp(color * color_model.ColorMultiplier.rgb, skin_detail_model.SkinPaintColor.rgb, skin_detail_model.SkinPaint);
 		}
 #endif
 	]]

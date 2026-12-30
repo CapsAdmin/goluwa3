@@ -8,6 +8,7 @@ local TextEdit = react.Element(import("goluwa/render2d/ui/elements/text_edit.lua
 local Button = react.Element(import("goluwa/render2d/ui/widgets/button.lua"))
 local ScrollablePanel = react.Element(import("goluwa/render2d/ui/elements/scrollable_panel.lua"))
 local PropertyEditor = react.Element(import("goluwa/render2d/ui/widgets/property_editor.lua"))
+local config_rows = import("goluwa/render3d/material/config_rows.lua")
 local editor_history = import("lua/editor_history.lua")
 local kit = import("lua/editor_kit.lua")
 local ViewerWindow = kit.ViewerWindow
@@ -15,7 +16,7 @@ local SEARCH_HEIGHT = 28
 local WINDOW_SIZE = Vec2(440, 720)
 -- the material of a model or a visual, as the rows of what can be changed of it (its GetMaterialRows): the
 -- basics open, the rest in groups that are closed until they hold a change, a search over all of them, and a
--- switch that leaves only what was changed. Target is the component, Property the config the changes are in
+-- switch that leaves only what was changed. Target is the component, Property the config the changes are in, Name the material if it is one of several
 local MaterialPanel = react.Component(
 	|props|-> do
 		local target = props.Target
@@ -39,7 +40,7 @@ local MaterialPanel = react.Component(
 			{changed_only}
 		)
 		return ViewerWindow{
-			Title = "MATERIAL",
+			Title = props.Name and "MATERIAL " .. props.Name:upper() or "MATERIAL",
 			Size = WINDOW_SIZE,
 			-- beside the view, away from the properties it was opened from
 			Position = Vec2(Panel.World.transform:GetSize().x - WINDOW_SIZE.x - 24, 60),
@@ -79,15 +80,15 @@ local MaterialPanel = react.Component(
 						Ref = editor,
 						Filter = filter,
 						OnGetProperties = function(object)
-							local rows = object:GetMaterialRows()
+							local rows = object:GetMaterialRows(props.Name)
 
 							if not changed_only then return rows end
 
-							local config = object[props.Property] or {}
+							local config = config_rows.GetConfig(object, props.Property, props.Name) or {}
 							local changed = {}
 
 							for _, info in ipairs(rows) do
-								if config[info.key:match("%.(.+)$")] ~= nil then
+								if config[info.field] ~= nil then
 									changed[#changed + 1] = info
 								end
 							end
@@ -102,10 +103,10 @@ local MaterialPanel = react.Component(
 		}
 	end
 )
-return function(target, property)
+return function(target, property, name)
 	return react.OpenWindow(
-		"MaterialPanel/" .. target:GetGUID(),
+		"MaterialPanel/" .. target:GetGUID() .. "/" .. (name or ""),
 		MaterialPanel,
-		{Target = target, Property = property}
+		{Target = target, Property = property, Name = name}
 	)
 end

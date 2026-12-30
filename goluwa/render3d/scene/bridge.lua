@@ -356,7 +356,12 @@ local function set_raster(visual, item, entry, material, mesh, mesh_row, matrix,
 		strands.ClearRow(item.id)
 	end
 
-	if drawn and material.skin_fuzz and strands.IsAvailable() then
+	if
+		drawn and
+		material.skin_fuzz and
+		material:GetSkinDetail() > 0 and
+		strands.IsAvailable()
+	then
 		strands.SetRow(item.id, entry, material, material.skin_fuzz)
 	else
 		strands.ClearRow(item.id, true)

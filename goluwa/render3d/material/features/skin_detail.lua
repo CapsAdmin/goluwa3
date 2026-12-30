@@ -36,6 +36,33 @@ return {
 		{name = "SkinFoldsDepthTexture", kind = "texture", type = "render_texture"},
 		-- where they are on the texture of the head: from where and how large, along u and v
 		{name = "SkinFoldsPlace", kind = "vec4", default = Color(0, 0, 1, 1)},
+		-- how much there is of what is only of living skin: pores, lines, creases, fine hairs and the uneven shine
+		{
+			name = "SkinDetail",
+			default = 1.0,
+			min = 0,
+			max = 1,
+			slider = true,
+			requires = "SkinBaseTexture",
+		},
+		-- how much of the color of the skin, with the lips and all that is on it, is painted over with one color
+		{
+			name = "SkinPaint",
+			default = 0.0,
+			min = 0,
+			max = 1,
+			slider = true,
+			callback = "InvalidateRayMaterial",
+			requires = "SkinBaseTexture",
+		},
+		{
+			name = "SkinPaintColor",
+			kind = "vec4",
+			type = "color",
+			default = Color(0.5, 0.48, 0.45, 1),
+			callback = "InvalidateRayMaterial",
+			requires = "SkinPaint",
+		},
 		-- the members of SkinLooks
 		{name = "SkinTint", kind = "vec4", default = Color(0, 0, 0, 0)},
 		{name = "SkinWear", kind = "vec4", default = Color(0, 0, 0, 0)},

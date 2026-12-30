@@ -232,7 +232,7 @@ function META:GetDynamicProperties()
 	-- whoever sees the sliders moves one of them next
 	self:PrepareLiveFace()
 	build_rows.AddFaceDrag(out, self)
-	build_rows.AddFace(out, {"body", "beard"})
+	build_rows.AddFace(out, {"body", "beard", "eyebrows", "eyelashes"})
 	return out
 end
 

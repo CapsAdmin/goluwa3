@@ -4,6 +4,7 @@ META.Network = {
 	ModelPath = {"string", 0.5, "reliable"},
 	ModelOptions = {"table", 0.5, "reliable"},
 	MaterialConfig = {"table", 0.5, "reliable"},
+	MaterialConfigs = {"table", 0.5, "reliable"},
 }
 META:StartStorable()
 META:GetSet("ModelPath", "", {callback = "Rebuild", asset = "models"})
@@ -14,6 +15,8 @@ META:GetSet("ModelOptions", nil, {callback = "OnOptionsChanged", Hidden = true})
 -- Without either it is the whole of a plain material that every part of the model is drawn with.
 -- Both are edited as the rows GetDynamicProperties gives, not as tables
 META:GetSet("MaterialConfig", nil, {callback = "OnMaterialChanged", Hidden = true})
+-- what is changed of the materials that the model has itself, by their names
+META:GetSet("MaterialConfigs", nil, {callback = "OnMaterialChanged", Hidden = true})
 -- false keeps the model loaded and animated without drawing it, for one that is only there for its bones
 META:GetSet("Visible", true, {callback = "OnVisibleChanged"})
 -- the material every part of the model is drawn with in place of its own, and what its colour is multiplied
@@ -122,13 +125,42 @@ do
 
 	-- the one row of its material, whose own rows (GetMaterialRows) are shown when it asks for them
 	local function add_material_rows(self, out)
+		local config_rows = import("goluwa/render3d/material/config_rows.lua")
+		local visual = self.Owner.visual
+
+		-- not when all of it is drawn with another one
+		if
+			visual and
+			self.MaterialOverridePath == "" and
+			(
+				self:IsGenerated() or
+				not self.MaterialConfig
+			)
+		then
+			local count = #out
+			config_rows.AddParts(out, self, visual)
+
+			if out[count + 1] then return out end
+		end
+
 		if not self:HasEditableMaterial() then return out end
 
-		out[#out + 1] = import("goluwa/render3d/material/config_rows.lua").BuildSummary(self, "MaterialConfig", self.MaterialOverridePath)
+		out[#out + 1] = config_rows.BuildSummary(self, "MaterialConfig", self.MaterialOverridePath)
 		return out
 	end
 
-	function META:GetMaterialRows()
+	function META:GetMaterialRows(name)
+		if name then
+			return import("goluwa/render3d/material/config_rows.lua").Build(
+				self,
+				"MaterialConfigs",
+				function(self, name)
+					return self.Owner.visual and self.Owner.visual:GetOwnMaterial(name)
+				end,
+				name
+			)
+		end
+
 		return import("goluwa/render3d/material/config_rows.lua").Build(self, "MaterialConfig", self.GetMaterialBase)
 	end
 
@@ -231,6 +263,10 @@ function META:OnLookChanged()
 
 	if visual:GetMaterialConfig() ~= config then visual:SetMaterialConfig(config) end
 
+	if visual:GetMaterialConfigs() ~= self.MaterialConfigs then
+		visual:SetMaterialConfigs(self.MaterialConfigs)
+	end
+
 	if self.Tint or visual:GetTint() then visual:SetTint(self.Tint) end
 end
 
@@ -293,6 +329,10 @@ function META:OnMaterialChanged()
 	local config = self:GetOverrideMaterialConfig()
 
 	if visual:GetMaterialConfig() ~= config then visual:SetMaterialConfig(config) end
+
+	if visual:GetMaterialConfigs() ~= self.MaterialConfigs then
+		visual:SetMaterialConfigs(self.MaterialConfigs)
+	end
 end
 
 -- whether the material can be changed here: a generated model's plain one, the one material picked for it, or

@@ -453,7 +453,7 @@ function skin_detail.GetGLSL()
 
 		// stretch is how much longer the skin has become by the flexes of the face, less than 0 where it is pressed together (Wrinkles of
 		// Polygon3D.Skin.Flexes)
-		void apply_skin_detail(inout Surface s, float2 uv, float3x3 tbn, float stretch) {
+		void add_skin_detail(inout Surface s, float2 uv, float3x3 tbn, float stretch) {
 			if (skin_detail_model.SkinFaceMap == -1) return;
 
 			float2 texel = 1.0 / float2(texture_size(TEXTURE(skin_detail_model.SkinFaceMap), 0));
@@ -692,6 +692,19 @@ function skin_detail.GetGLSL()
 			s.specular *= skin_painted_open;
 			s.secondary_specular *= skin_painted_open;
 			s.occlusion = 1.0 - (1.0 - s.occlusion) * open;
+		}
+
+		void apply_skin_detail(inout Surface s, float2 uv, float3x3 tbn, float stretch) {
+			Surface plain = s;
+			add_skin_detail(s, uv, tbn, stretch);
+			// how little light gets into the folds stays, that is of the shape of the face
+			float detail = skin_detail_model.SkinDetail;
+			s.N = normalize(lerp(plain.N, s.N, detail));
+			s.roughness_alpha = lerp(plain.roughness_alpha, s.roughness_alpha, detail);
+			s.specular = lerp(plain.specular, s.specular, detail);
+			s.secondary_specular = lerp(plain.secondary_specular, s.secondary_specular, detail);
+			// blood does not show through paint
+			s.albedo = lerp(plain.albedo, s.albedo, detail * (1.0 - skin_detail_model.SkinPaint));
 		}
 		#endif
 	]]

@@ -845,6 +845,12 @@ Visual:GetSet(
 	nil,
 	{type = "table", Hidden = true, callback = "LoadMaterialOverride"}
 )
+-- the same for the materials of the model itself, by their names: {["body/head_skin"] = {Roughness = 0.2}}
+Visual:GetSet(
+	"MaterialConfigs",
+	nil,
+	{type = "table", Hidden = true, callback = "ClearChangedMaterials"}
+)
 Visual:EndStorable()
 Visual:GetSet("MaterialOverride", nil)
 Visual:GetSet("DefaultMaterial", nil, {callback = "InvalidateRenderEntries"})
@@ -884,6 +890,7 @@ do
 		Tint = true,
 		MaterialOverridePath = true,
 		MaterialConfig = true,
+		MaterialConfigs = true,
 		Visible = true,
 	}
 
@@ -1209,14 +1216,80 @@ end
 -- the row of its material, for a visual that is not a model's: a model has it itself. The material's own rows
 -- are GetMaterialRows, which are shown when the row asks for them
 function Visual:GetDynamicProperties()
-	if self.Owner.model or not self:HasEditableMaterial() then return {} end
+	if self.Owner.model then return {} end
 
-	return {
-		import("goluwa/render3d/material/config_rows.lua").BuildSummary(self, "MaterialConfig", self.MaterialOverridePath),
-	}
+	local config_rows = import("goluwa/render3d/material/config_rows.lua")
+
+	if self:HasEditableMaterial() then
+		return {config_rows.BuildSummary(self, "MaterialConfig", self.MaterialOverridePath)}
+	end
+
+	local out = {}
+	config_rows.AddParts(out, self, self)
+	return out
 end
 
-function Visual:GetMaterialRows()
+-- the names of the materials that the model has, each once
+function Visual:GetMaterialNames()
+	local names, found = {}, {}
+
+	for _, primitive in ipairs(self.ModelPrimitives or {}) do
+		local material = primitive:IsValid() and primitive:GetMaterial()
+		local name = material and material:GetName() or ""
+
+		if name ~= "" and not found[name] then
+			found[name] = true
+			names[#names + 1] = name
+		end
+	end
+
+	table.sort(names)
+	return names
+end
+
+-- the one of the model with a name, without what is changed of it
+function Visual:GetOwnMaterial(name)
+	for _, primitive in ipairs(self.ModelPrimitives or {}) do
+		local material = primitive:IsValid() and primitive:GetMaterial()
+
+		if material and material:GetName() == name then return material end
+	end
+end
+
+-- a material of the model as MaterialConfigs has it
+function Visual:GetChangedMaterial(material)
+	local config = material and self.MaterialConfigs[material:GetName()]
+
+	if not config then return material end
+
+	self.changed_materials = self.changed_materials or {}
+	local changed = self.changed_materials[material]
+
+	if not changed then
+		changed = material:CopyChanged(function(copy)
+			copy:ApplyConfig(config)
+		end)
+		changed:SetName(material:GetName())
+		self.changed_materials[material] = changed
+	end
+
+	return changed
+end
+
+function Visual:ClearChangedMaterials()
+	for _, material in pairs(self.changed_materials or {}) do
+		material:StopFollowing()
+	end
+
+	self.changed_materials = nil
+	self:InvalidateRenderEntries()
+end
+
+function Visual:GetMaterialRows(name)
+	if name then
+		return import("goluwa/render3d/material/config_rows.lua").Build(self, "MaterialConfigs", self.GetOwnMaterial, name)
+	end
+
 	return import("goluwa/render3d/material/config_rows.lua").Build(self, "MaterialConfig", self.GetMaterialBase)
 end
 
@@ -1563,6 +1636,7 @@ function Visual:SetModelPath(path)
 	if self.Owner.cloth then self.Owner.cloth:Unbind() end
 
 	self:RemovePrimitives()
+	self:ClearChangedMaterials()
 	self.Skeleton = nil
 	self.ModelSkins = nil
 	self.ModelPrimitives = {}
@@ -1633,6 +1707,13 @@ function Visual:SetModelPath(path)
 			self:SetLoading(false)
 			self:BuildAABB()
 			self:SnapToGround()
+			-- there is a row for each of its materials
+			local names = table.concat(self:GetMaterialNames(), ",")
+
+			if self.known_materials ~= names then
+				self.known_materials = names
+				objects.NotifyPropertyListeners(self.Owner.model or self, {var_name = "DynamicProperties"})
+			end
 
 			if self:WantsBillboard() then self:AddBillboard() end
 
@@ -1799,6 +1880,10 @@ function Visual:RebuildRenderEntries()
 
 				if self.MaterialSlotOverrides and not polygon3d.LODBillboard then
 					material = self.MaterialSlotOverrides[polygon3d:GetMaterialSlot()] or material
+				end
+
+				if self.MaterialConfigs and not polygon3d.LODBillboard then
+					material = self:GetChangedMaterial(material)
 				end
 
 				local entry_placement = transform and {transform = transform, entity = child}

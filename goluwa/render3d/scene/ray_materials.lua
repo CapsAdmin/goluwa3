@@ -1251,6 +1251,16 @@ do
 				entry.albedo[0] = color.r
 				entry.albedo[1] = color.g
 				entry.albedo[2] = color.b
+				local paint = material:GetSkinPaint()
+
+				-- the texture of a head is 0.5 where it is as the color says
+				if paint > 0 then
+					local painted = material:GetSkinPaintColor()
+					entry.albedo[0] = math.lerp(paint, color.r, painted.r * 2)
+					entry.albedo[1] = math.lerp(paint, color.g, painted.g * 2)
+					entry.albedo[2] = math.lerp(paint, color.b, painted.b * 2)
+				end
+
 				entry.decal_receiver = decals_address ~= 0ULL and math.floor(material:GetDecalReceiver() + 0.5) or 0
 				entry.decals_low = tonumber(decals_address % 4294967296ULL)
 				entry.decals_high = tonumber(decals_address / 4294967296ULL)

@@ -2,7 +2,7 @@ return {
 	name = "subsurface",
 	category = "Subsurface",
 	params = {
-		{name = "Subsurface", default = 0.0},
+		{name = "Subsurface", default = 0.0, min = 0, max = 1, slider = true},
 		{name = "SubsurfaceSkinTone", default = 0.0, requires = "Subsurface"},
 		{name = "SubsurfaceRadius", default = 1.0, requires = "Subsurface"},
 	},

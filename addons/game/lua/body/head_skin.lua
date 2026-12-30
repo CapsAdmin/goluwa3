@@ -1011,6 +1011,7 @@ function head_skin.GetHeadMaterial(build)
 			reach.flatter
 		) * BROW_UP,
 	}
+	local has_brows = build.eyebrows ~= "none"
 	data.brow_form = {
 		(
 			1 + form.thickness * (
@@ -1021,11 +1022,14 @@ function head_skin.GetHeadMaterial(build)
 		) * trimmed - 1,
 		form.taper * reach.taper,
 		form.tail * reach.tail * BROW_UP,
+		has_brows and
 		1 + form.density * (
 			form.density > 0 and
 			0.3 or
 			0.7
-		),
+		)
+		or
+		0,
 	}
 	return {kind = "head_skin", data = data}
 end

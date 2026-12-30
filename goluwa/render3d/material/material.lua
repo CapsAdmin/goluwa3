@@ -71,6 +71,8 @@ Material:GetSet(
 	{callback = "InvalidateEmission", requires = "EmissiveTextureIsColor"}
 )
 Material:GetSet("SpecularMultiplier", 1.0, {callback = "InvalidateRayMaterial"})
+-- what features have that is not saved, as it is made while the game runs, but copies have to have too
+Material.UnstoredParams = {}
 
 for _, feature in ipairs(surface_features.list) do
 	if feature.params then
@@ -79,7 +81,10 @@ for _, feature in ipairs(surface_features.list) do
 		for _, param in ipairs(feature.params) do
 			if param.category then Material:StartCategory(param.category) end
 
-			if param.storable == false then Material:EndStorable() end
+			if param.storable == false then
+				Material:EndStorable()
+				table.insert(Material.UnstoredParams, param.name)
+			end
 
 			Material:GetSet(
 				param.name,
@@ -89,6 +94,9 @@ for _, feature in ipairs(surface_features.list) do
 					callback = param.callback,
 					type = param.type,
 					enums = param.enums,
+					min = param.min,
+					max = param.max,
+					slider = param.slider,
 				}
 			)
 
@@ -550,7 +558,12 @@ function Material:CopyFrom(source)
 		self[info.set_name](self, value)
 	end
 
+	for _, name in ipairs(Material.UnstoredParams) do
+		self["Set" .. name](self, source["Get" .. name](source))
+	end
+
 	self.vmt_surfaceprop = source.vmt_surfaceprop
+	self.skin_fuzz = source.skin_fuzz
 	self.has_uv_transform = source.has_uv_transform
 end
 

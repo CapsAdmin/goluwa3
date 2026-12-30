@@ -95,7 +95,7 @@ local GROUPS = {
 	{"emission", {"Emissive", "Emits", "Rim", "ExposureCompensation"}},
 	{
 		"skin and cloth",
-		{"Subsurface", "Sheen", "Strand", "DiffuseTransmission", "Transmission"},
+		{"Skin", "Subsurface", "Sheen", "Strand", "DiffuseTransmission", "Transmission"},
 	},
 	{"glass", {"Refraction", "IndexOfRefraction", "AbbeNumber", "CastsCaustics"}},
 	{"detail", {"MicroDetail", "Height", "Detail", "Albedo2", "Normal2", "Blend"}},
@@ -139,6 +139,20 @@ local LEFT_OUT = {
 	"Derived",
 	"Name",
 	"OriginalMaterial",
+	-- what the sliders of a face make
+	"SkinTint",
+	"SkinWear",
+	"SkinGrown",
+	"SkinHair",
+	"SkinFinish",
+	"SkinBrow",
+	"SkinShare",
+	"SkinSize",
+	"SkinMiddle",
+	"SkinFolds",
+	"SkinBase",
+	"SkinMarks",
+	"SkinPlaces",
 }
 local TYPES = {
 	number = true,
@@ -351,7 +365,10 @@ local function is_shown(field, config, base, lookup)
 	for _, name in ipairs(requires) do
 		local needed = lookup[name]
 
-		if needed and not is_active(get_value(config, base, needed)) then
+		if needed then
+			if not is_active(get_value(config, base, needed)) then return false end
+		elseif name:starts_with("Skin") and not (base and base["Get" .. name](base)) then
+			-- only a head has those, and no row for them
 			return false
 		end
 	end
@@ -384,13 +401,27 @@ function config_rows.CountChanges(config)
 	return count
 end
 
+-- the changes that a target has in property, of the material with the name if it is one of several
+function config_rows.GetConfig(target, property, name)
+	local config = target[property]
+
+	if name then return config and config[name] end
+
+	return config
+end
+
 -- the rows for the config a target has in property (its getter and setter are by that name), over the
 -- material get_base(target) gives, nil for a plain one. What that material has is a row's default, which is
--- what marks a changed row and what it is set back to. A group is closed unless it is the basics or has a change
-function config_rows.Build(target, property, get_base)
+-- what marks a changed row and what it is set back to. A group is closed unless it is the basics or has a change.
+-- With a name the property has the configs of several materials, by their names
+function config_rows.Build(target, property, get_base, name)
+	local function get_config(target)
+		return config_rows.GetConfig(target, property, name)
+	end
+
 	local out = {}
-	local base = get_base(target)
-	local config = target[property]
+	local base = get_base(target, name)
+	local config = get_config(target)
 	local lookup = by_property()
 	local changed_groups = {}
 
@@ -404,7 +435,8 @@ function config_rows.Build(target, property, get_base)
 		if is_shown(field, config, base, lookup) then
 			out[#out + 1] = {
 				var_name = field.text or field.key,
-				key = property .. "." .. field.key,
+				key = property .. "." .. (name and name .. "." or "") .. field.key,
+				field = field.key,
 				category = field.group,
 				category_collapsed = field.group ~= config_rows.BasicGroup and not changed_groups[field.group],
 				type = field.type,
@@ -415,14 +447,14 @@ function config_rows.Build(target, property, get_base)
 				slider = field.slider,
 				default = config_rows.GetBaseValue(base, field),
 				get = function(target)
-					return get_value(target[property], get_base(target), field)
+					return get_value(get_config(target), get_base(target, name), field)
 				end,
 				set = function(target, value)
-					local base = get_base(target)
-					local before = get_shape(target[property], base)
+					local base = get_base(target, name)
+					local before = get_shape(get_config(target), base)
 					local changed = {}
 
-					for k, v in pairs(target[property] or {}) do
+					for k, v in pairs(get_config(target) or {}) do
 						changed[k] = v
 					end
 
@@ -432,10 +464,23 @@ function config_rows.Build(target, property, get_base)
 						changed[field.key] = value
 					end
 
-					target["Set" .. property](target, next(changed) and changed or nil)
+					changed = next(changed) and changed or nil
+
+					if name then
+						local all = {}
+
+						for k, v in pairs(target[property] or {}) do
+							all[k] = v
+						end
+
+						all[name] = changed
+						changed = next(all) and all or nil
+					end
+
+					target["Set" .. property](target, changed)
 
 					-- a row that needed this one comes or goes
-					if get_shape(target[property], base) ~= before then
+					if get_shape(get_config(target), base) ~= before then
 						objects.NotifyPropertyListeners(target, {var_name = "DynamicProperties"})
 					end
 				end,
@@ -447,22 +492,44 @@ function config_rows.Build(target, property, get_base)
 end
 
 -- the one row a material has where its owner's properties are listed: what it is, and a button that asks for
--- its rows to be shown (the EditMaterial event, with the target and the property)
-function config_rows.BuildSummary(target, property, path)
+-- its rows to be shown (the EditMaterial event, with the target, the property and the name of the material if it is one of several)
+function config_rows.BuildSummary(target, property, path, material_name)
 	local name = path ~= "" and path:match("([^/]+)%.[^/.]+$") or path
 
 	if name == "" then name = "plain" end
 
-	local changes = config_rows.CountChanges(target[property])
+	local changes = config_rows.CountChanges(config_rows.GetConfig(target, property, material_name))
 	return {
 		type = "action",
-		var_name = "Material",
-		key = property .. ".edit",
-		button_text = name .. (changes > 0 and " · " .. changes .. " changed" or ""),
+		var_name = material_name and
+			(
+				material_name:match("([^/]+)$") or
+				material_name
+			)
+			or
+			"Material",
+		category = material_name and "materials" or nil,
+		key = property .. "." .. (material_name or "") .. ".edit",
+		button_text = (
+				material_name and
+				"edit" or
+				name
+			) .. (
+				changes > 0 and
+				" · " .. changes .. " changed" or
+				""
+			),
 		action = function(target)
-			import("goluwa/event.lua").Call("EditMaterial", target, property)
+			import("goluwa/event.lua").Call("EditMaterial", target, property, material_name)
 		end,
 	}
+end
+
+-- a row for each of the materials of a model, which is what MaterialConfigs of a target changes
+function config_rows.AddParts(out, target, visual)
+	for _, name in ipairs(visual:GetMaterialNames()) do
+		out[#out + 1] = config_rows.BuildSummary(target, "MaterialConfigs", "", name)
+	end
 end
 
 return config_rows

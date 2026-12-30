@@ -2,10 +2,20 @@ return {
 	name = "clearcoat",
 	category = "Clearcoat",
 	params = {
-		{name = "Clearcoat", default = 0.0, getter = "get_clearcoat"},
+		{
+			name = "Clearcoat",
+			default = 0.0,
+			min = 0,
+			max = 1,
+			slider = true,
+			getter = "get_clearcoat",
+		},
 		{
 			name = "ClearcoatRoughness",
 			default = 0.05,
+			min = 0,
+			max = 1,
+			slider = true,
 			requires = "Clearcoat",
 			getter = "get_clearcoat_roughness",
 			getter_expression = "v * v",

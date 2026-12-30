@@ -131,7 +131,7 @@ function colors.AddKind(library)
 			end
 
 			local material = Material.New(config)
-			material:SetName(library.namespace .. "/colored_hair")
+			material:SetName(library.namespace .. "/" .. data.base)
 			update(material, data)
 			return material
 		end,

@@ -147,7 +147,10 @@ function ops.RecordProperty(target, info, old_value, new_value, set)
 			) .. "/" .. (
 				ref.component or
 				""
-			) .. "/" .. var_name,
+			) .. "/" .. (
+				info.key or
+				var_name
+			),
 		Focus = ref.guid and focus(ref.guid, nil, ref.component, var_name) or nil,
 		Undo = function()
 			if ref.guid then select_entity(ref.guid) end
