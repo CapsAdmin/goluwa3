@@ -2173,7 +2173,7 @@ local Editor = react.Component(
 		-- the player is as the game has it again when the editor goes away
 		react.UseEffect(
 			||-> do
-				if document.Stage then tools.stage.Open() end
+				tools.stage.Begin(document.Stage)
 
 				return tools.stage.Close
 			end,

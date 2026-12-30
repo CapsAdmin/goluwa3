@@ -56,12 +56,33 @@ function META:Initialize()
 	self:AddGlobalEvent("GarmentsSaved")
 end
 
+-- the look it has now, for SetCompared
+function META:GetParts()
+	return {
+		Outfit = self.Outfit,
+		Head = self.Head,
+		Garments = table.copy(self.Garments or {}),
+		Build = table.copy(self.Build or {}),
+		Person = self.Person,
+	}
+end
+
+-- shows another look in place of its own, only here and without changing any of its properties, nil for its own again
+function META:SetCompared(parts)
+	if self.compared == parts then return end
+
+	self.compared = parts
+	self:Rebuild()
+end
+
 -- what it is to look like: the outfit with and without what is different, and the model of the body
 local function get_look(self)
-	local person = self.Person > 0 and
-		people.Get(math.min(math.floor(self.Person), people.Most)) or
+	-- another look can be there for a moment, see SetCompared
+	local from = self.compared or self
+	local person = from.Person > 0 and
+		people.Get(math.min(math.floor(from.Person), people.Most)) or
 		{}
-	local outfit = self.Outfit ~= "" and self.Outfit or person.outfit or ""
+	local outfit = from.Outfit ~= "" and from.Outfit or person.outfit or ""
 	local data = data_files.IsName(outfit) and files.Outfits:TryRead(outfit)
 
 	-- it can be one of another player that is not here
@@ -69,16 +90,16 @@ local function get_look(self)
 		-- nothing has been chosen yet
 		if outfit == "" and not self.worn then return end
 
-		outfit = (heads.List[self.Head] or heads.List.breen).outfit
+		outfit = (heads.List[from.Head] or heads.List.breen).outfit
 		data = files.Outfits:Read(outfit)
 	end
 
 	local clean = dressing.Clean(
 		data,
 		{
-			head = self.Head ~= "" and self.Head or person.head,
-			garments = table.merge(table.copy(person.garments or {}), self.Garments or {}),
-			build = table.merge(table.copy(person.build or {}), self.Build or {}),
+			head = from.Head ~= "" and from.Head or person.head,
+			garments = table.merge(table.copy(person.garments or {}), from.Garments or {}),
+			build = table.merge(table.copy(person.build or {}), from.Build or {}),
 		}
 	)
 	local head, garments, build = clean.head, clean.garments, clean.build

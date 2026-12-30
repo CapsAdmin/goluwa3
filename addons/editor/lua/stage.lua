@@ -15,7 +15,16 @@ local Eyes = import("goluwa/entities/components/eyes.lua")
 local Color = import("goluwa/structs/color.lua")
 local players = import("goluwa/network/players.lua")
 local stage_set = import("lua/stage_set.lua")
+local camera = import("lua/camera.lua")
+local drag_tool = import("lua/drag_tool.lua")
+local name_prompt = import("lua/name_prompt.lua")
+local objects = import("goluwa/objects/objects.lua")
+local character_scale = import("lua/character_scale.lua")
+local luadata = import("goluwa/codecs/luadata.lua")
+local fs = import("goluwa/filesystem/fs.lua")
+local vfs = import("goluwa/vfs.lua")
 local Window = react.Element(import("goluwa/render2d/ui/widgets/window.lua"))
+local ScrollablePanel = react.Element(import("goluwa/render2d/ui/elements/scrollable_panel.lua"))
 local PropertyEditor = react.Element(import("goluwa/render2d/ui/widgets/property_editor.lua"))
 -- what the character that is edited does and what is seen around it. All of it is only for whoever has the editor open: it is not saved, sent or a
 -- step to undo, and gone when the editor is closed. How the character is held is in stage_pose.lua of the game addon
@@ -30,7 +39,7 @@ local DEFAULTS = {
 	-- "game", "ahead", "camera" or "point"
 	Look = "game",
 	Solo = false,
-	-- "world", "empty" or "backdrop"
+	-- "world", "empty", "backdrop", "fitting" or "window"
 	Place = "world",
 	Color = Color(0.18, 0.18, 0.18, 1),
 	-- "world" or a name of stage_set.Lights
@@ -38,7 +47,57 @@ local DEFAULTS = {
 	-- in degrees
 	Turn = 0,
 	Power = 1,
+	-- how many degrees a second the character is seen to turn
+	Turntable = 0,
+	-- things next to the character
+	Balls = false,
+	Chart = false,
+	Ruler = false,
 }
+-- those that come with the editor, with only what is not as in DEFAULTS. View is what the camera is put in front of when one is chosen, and from
+-- how many degrees to the side
+local PRESETS = {
+	{Name = "World"},
+	{
+		Name = "Fitting room",
+		View = "body",
+		Pose = "clip:idle_all_01",
+		Look = "ahead",
+		Place = "fitting",
+		Color = Color(0.45, 0.42, 0.38, 1),
+		Light = "front",
+	},
+	{
+		Name = "Portrait",
+		View = "face",
+		Pose = "clip:idle_all_01",
+		Playing = false,
+		Look = "camera",
+		Place = "backdrop",
+		Light = "studio",
+	},
+	{
+		Name = "Turntable",
+		View = "body",
+		Pose = "clip:idle_all_01",
+		Look = "ahead",
+		Place = "backdrop",
+		Light = "studio",
+		Turntable = 30,
+	},
+	{
+		Name = "Running",
+		View = "body",
+		Side = 40,
+		Pose = "clip:run_all_01",
+		Place = "backdrop",
+		Light = "studio",
+	},
+}
+-- in place of the name of a preset when something was changed
+local CUSTOM = "custom"
+-- shows how the character was for as long as it is held
+local BEFORE_KEY = "b"
 -- the ones that are wanted the most, if the model has them
 local CLIPS = {
 	{"Standing", "idle_all_01"},
@@ -54,6 +113,10 @@ local CLIPS = {
 -- how near to the point the mouse has to be, in pixels, and how much further away the wheel puts it each time
 local NEAR, FURTHER = 14, 1.1
 local state = table.copy(DEFAULTS)
+local preset_name, own_presets, presets_version = "World", nil, 0
+-- how the bodies that were edited were before, by their component
+local before = table.weak("k")
+local is_before, is_open = false, false
 -- what the character is given
 local given = {}
 local held, given_to, is_editing, is_playing, point, point_grab, selection
@@ -98,6 +161,7 @@ function stage.Set(key, value)
 
 	assert(DEFAULTS[key] ~= nil, key)
 	state[key] = value
+	preset_name = CUSTOM
 
 	if key == "Pose" then given.Cycle = 0 end
 
@@ -115,6 +179,165 @@ function stage.Set(key, value)
 	end
 
 	stage.Update()
+	changed()
+end
+
+local function get_presets_path()
+	return vfs.GetStorageDirectory("userdata") .. "stage_presets.lua"
+end
+
+local function get_own_presets()
+	if own_presets then return own_presets end
+
+	local text = fs.read_file(get_presets_path())
+	local data = text and luadata.Decode(text)
+	own_presets = {}
+
+	for _, preset in ipairs(type(data) == "table" and data or {}) do
+		if type(preset.Color) == "table" then
+			preset.Color = Color(preset.Color[1], preset.Color[2], preset.Color[3], 1)
+		end
+
+		own_presets[#own_presets + 1] = preset
+	end
+
+	return own_presets
+end
+
+local function write_own_presets()
+	local data = {}
+
+	for i, preset in ipairs(own_presets) do
+		data[i] = table.shallow_copy(preset)
+
+		if preset.Color then
+			data[i].Color = {preset.Color.r, preset.Color.g, preset.Color.b}
+		end
+	end
+
+	assert(fs.write_file(get_presets_path(), luadata.Encode(data, true)))
+	presets_version = presets_version + 1
+	changed()
+end
+
+local function find_preset(name)
+	for _, list in ipairs{PRESETS, get_own_presets()} do
+		for i, preset in ipairs(list) do
+			if preset.Name == name then return preset, list, i end
+		end
+	end
+end
+
+function stage.GetPreset()
+	return preset_name
+end
+
+function stage.IsOwnPreset(name)
+	local _, list = find_preset(name)
+	return list ~= nil and list == own_presets
+end
+
+-- puts the camera in front of the "face" or the whole "body", that many degrees to the side
+function stage.View(what, side)
+	local animator = get_animator()
+
+	if not animator then return end
+
+	local transform = animator.Owner.transform
+	local scale = character_scale.Get(players.GetLocal()) * transform:GetScale().y * 0.75
+	local center = what == "face" and Eyes.GetTargetPosition(animator.Owner) or nil
+	local radius = 0.24 * scale
+
+	if center then
+		camera.fov = camera.view_dragged_fov
+	else
+		camera.ResetZoom()
+		center, radius = transform:GetWorldPosition() + Vec3(0, 0.95 * scale, 0), 1.1 * scale
+	end
+
+	local forward = transform:GetWorldMatrix():GetRotation():GetForward()
+	local yaw = math.deg(math.atan2(-forward.x, -forward.z)) + (side or 0)
+	camera.ViewFromFront(center, camera.GetFramingDistance(radius), QuatDeg3(0, yaw, 0))
+end
+
+function stage.ApplyPreset(name)
+	local preset = find_preset(name)
+
+	if not preset then return end
+
+	given.Spin = nil
+
+	for key, default in pairs(DEFAULTS) do
+		local value = preset[key]
+
+		if value == nil then value = default end
+
+		stage.Set(key, value)
+	end
+
+	preset_name = name
+
+	if preset.View then stage.View(preset.View, preset.Side) end
+
+	changed()
+end
+
+-- as it is now, under a name that takes the place of an own one that is there
+function stage.SavePreset(name)
+	local preset = {Name = name}
+
+	for key, default in pairs(DEFAULTS) do
+		if state[key] ~= default then preset[key] = state[key] end
+	end
+
+	local _, list, i = find_preset(name)
+	assert(list ~= PRESETS, "that is one of the editor's")
+	list = get_own_presets()
+	list[i or #list + 1] = preset
+	preset_name = name
+	write_own_presets()
+end
+
+function stage.DeletePreset(name)
+	if not stage.IsOwnPreset(name) then return end
+
+	local _, list, i = find_preset(name)
+	table.remove(list, i)
+	preset_name = CUSTOM
+	write_own_presets()
+end
+
+local function get_body()
+	local animator = get_animator()
+	return animator and animator.Owner.dressed_body or nil
+end
+
+-- what the character is compared with is how it is now
+function stage.RememberBefore()
+	local body = get_body()
+
+	if body then before[body] = body:GetParts() end
+end
+
+function stage.IsBefore()
+	return is_before
+end
+
+function stage.ShowBefore(show)
+	local body = get_body()
+
+	if show and (not body or drag_tool.GetGrab()) then return end
+
+	if is_before == show then return end
+
+	is_before = show
+
+	for other in pairs(before) do
+		if other:IsValid() then
+			other:SetCompared(show and other == body and before[other] or nil)
+		end
+	end
+
 	changed()
 end
 
@@ -153,8 +376,10 @@ function stage.SetSelection(entity)
 end
 
 function stage.Reset()
+	stage.ShowBefore(false)
 	state = table.copy(DEFAULTS)
 	given = {}
+	preset_name = "World"
 	point, point_grab = nil, nil
 	stage.Update()
 	changed()
@@ -198,12 +423,22 @@ function stage.Update()
 
 	given_to, held = pose, wanted
 	local driver = pose and pose.driver
+	local body = is_open and get_body()
+
+	if body and not before[body] then before[body] = body:GetParts() end
+
+	if is_playing and is_before then stage.ShowBefore(false) end
+
+	state.Spin = given.Spin
 	stage_set.Update(
 		not is_playing and
 			(
 				state.Place ~= "world" or
 				state.Light ~= "world" or
-				state.Turn ~= 0
+				state.Turn ~= 0 or
+				state.Balls or
+				state.Chart or
+				state.Ruler
 			)
 			and
 			state or
@@ -267,6 +502,8 @@ local PLACES = {
 	{Text = "The world", Value = "world"},
 	{Text = "Empty", Value = "empty"},
 	{Text = "Backdrop", Value = "backdrop"},
+	{Text = "Fitting room", Value = "fitting"},
+	{Text = "Room with a window", Value = "window"},
 }
 local LIGHTS = {
 	{Text = "The world's", Value = "world"},
@@ -351,17 +588,105 @@ local function get_items()
 	end
 
 	view[#view + 1] = row("Solo", "only the selected", "boolean")
-	view[#view + 1] = {
+	view[#view + 1] = row(
+		"Turntable",
+		"turntable",
+		"number",
+		{Min = -90, Max = 90, Step = 1, Precision = 0, ShowSlider = true}
+	)
+	local next_to = {
+		row("Balls", "gray and mirror ball", "boolean"),
+		row("Chart", "color chart", "boolean"),
+		row("Ruler", "ruler", "boolean"),
+	}
+	local presets = {{Text = "Own settings", Value = CUSTOM}}
+
+	for _, list in ipairs{PRESETS, get_own_presets()} do
+		for _, preset in ipairs(list) do
+			presets[#presets + 1] = {Text = preset.Name, Value = preset.Name}
+		end
+	end
+
+	local general = {
+		{
+			Key = "Preset",
+			Text = "preset",
+			Type = "enum",
+			Options = presets,
+			Searchable = false,
+			Value = preset_name,
+			GetValue = stage.GetPreset,
+			OnChange = |_,value|->stage.ApplyPreset(value),
+		},
+		{
+			Key = "Save",
+			Text = "as it is now",
+			Type = "action",
+			ButtonText = "Save as preset",
+			OnAction = ||->name_prompt{
+				Title = "SAVE STAGE AS PRESET",
+				Text = stage.IsOwnPreset(preset_name) and preset_name or "",
+				Validate = |text|-> do
+					if text == "" or text == CUSTOM then return "a name" end
+
+					if find_preset(text) and not stage.IsOwnPreset(text) then
+						return "that is one of the editor's"
+					end
+				end,
+				OnSubmit = |text|->stage.SavePreset(text),
+			},
+		},
+	}
+
+	if stage.IsOwnPreset(preset_name) then
+		general[#general + 1] = {
+			Key = "Delete",
+			Text = "this preset",
+			Type = "action",
+			ButtonText = "Delete",
+			OnAction = ||->stage.DeletePreset(preset_name),
+		}
+	end
+
+	general[#general + 1] = {
 		Key = "Reset",
 		Text = "as it was",
 		Type = "action",
 		ButtonText = "Reset",
 		OnAction = ||->stage.Reset(),
 	}
-	return {
+	local groups = {
+		{Key = "stage", Text = "stage", Children = general},
 		{Key = "character", Text = "character", Children = items},
 		{Key = "view", Text = "what is seen", Children = view},
+		{Key = "next_to", Text = "next to the character", Children = next_to},
 	}
+
+	if get_body() then
+		groups[#groups + 1] = {
+			Key = "compare",
+			Text = "before and after",
+			Children = {
+				{
+					Key = "Before",
+					Text = "before (hold B)",
+					Type = "boolean",
+					Value = is_before,
+					GetValue = stage.IsBefore,
+					OnChange = |_,value|->stage.ShowBefore(value),
+				},
+				{
+					Key = "Remember",
+					Text = "before is",
+					Type = "action",
+					ButtonText = "How it is now",
+					OnAction = stage.RememberBefore,
+				},
+			},
+		}
+	end
+
+	return groups
 end
 
 local StageWindow = react.Component(
@@ -372,7 +697,7 @@ local StageWindow = react.Component(
 			||-> do
 				local animator = get_animator()
 				local skeleton = animator and animator.skeleton
-				return tostring(get_clip() ~= nil) .. tostring(state.Place ~= "world") .. tostring(state.Light ~= "world") .. (skeleton and #skeleton.Clips or 0)
+				return tostring(get_clip() ~= nil) .. tostring(state.Place ~= "world") .. tostring(state.Light ~= "world") .. tostring(get_body() ~= nil) .. tostring(stage.IsOwnPreset(preset_name)) .. presets_version .. "/" .. (skeleton and #skeleton.Clips or 0)
 			end,
 			0.2
 		)
@@ -394,6 +719,12 @@ local StageWindow = react.Component(
 					"Turn",
 					"Power",
 					"Solo",
+					"Turntable",
+					"Balls",
+					"Chart",
+					"Ruler",
+					"Preset",
+					"Before",
 				} do
 					editor.current:RefreshValueForKey(key)
 				end
@@ -412,17 +743,19 @@ local StageWindow = react.Component(
 		return Window{
 			Title = "STAGE",
 			Name = "stage",
-			Size = Vec2(330, 330),
+			Size = Vec2(330, 500),
 			Position = Vec2(Panel.World.transform:GetSize().x - 350, 60),
 			Padding = "none",
 			OnClose = |self|->self:Remove(),
 		}{
-			PropertyEditor{
-				Key = rows,
-				Ref = editor,
-				Items = get_items(),
-				KeyWidth = 120,
-				layout = {GrowWidth = 1, FitWidth = false},
+			ScrollablePanel{ScrollX = false, ScrollY = true, layout = {GrowWidth = 1, GrowHeight = 1}}{
+				PropertyEditor{
+					Key = rows,
+					Ref = editor,
+					Items = get_items(),
+					KeyWidth = 140,
+					layout = {GrowWidth = 1, FitWidth = false},
+				},
 			},
 		}
 	end
@@ -438,13 +771,24 @@ function stage.IsOpen()
 	return window ~= nil and window:IsValid()
 end
 
+-- an editor is opened, with the window of the stage or without
+function stage.Begin(with_window)
+	is_open = true
+
+	if with_window then stage.Open() end
+end
+
 -- the editor is closed
 function stage.Close()
 	if stage.IsOpen() then window:Remove() end
 
 	window, selection, is_editing, is_playing = nil, nil, nil, nil
 	stage.Reset()
+	before = table.weak("k")
+	is_open = false
 end
+
+local is_key_before = false
 
 local function to_screen(position)
 	local width, height = render2d.GetSize()
@@ -478,8 +822,30 @@ function stage.MovePoint(position)
 	point = cam:GetPosition() + way * (point_grab.depth / way:Dot(ahead))
 end
 
-event.AddListener("Update", LISTENER, function()
+-- the camera goes around the character and all that is around it goes along, so the character is what seems to turn
+local function update_turntable(dt)
+	local animator = get_animator()
+
+	if state.Turntable == 0 or is_playing or is_editing or not animator then return end
+
+	local degrees = state.Turntable * dt
+	local rotation, center = QuatDeg3(0, degrees, 0), animator.Owner.transform:GetWorldPosition()
+	camera.position = center + rotation:VecMul(camera.position - center)
+	camera.rotation = (rotation * camera.rotation):GetNormalized()
+	given.Spin = ((given.Spin or 0) + degrees) % 360
+end
+
+event.AddListener("Update", LISTENER, function(dt)
+	update_turntable(dt)
+
+	-- it is let go where nothing hears of it, as in another window
+	if is_key_before and not input.IsKeyDown(BEFORE_KEY) then
+		is_key_before = false
+		stage.ShowBefore(false)
+	end
+
 	if
+		not is_open and
 		not stage.IsOpen() and
 		not held and
 		not state.Solo and
@@ -537,7 +903,51 @@ event.AddListener(
 	{priority = 110}
 )
 
+event.AddListener("KeyInput", LISTENER, function(key, press)
+	if key ~= BEFORE_KEY or not press or not is_open or is_playing then return end
+
+	if input.IsControlDown() or input.IsAltDown() then return end
+
+	local focused = objects:GetFocusedObject()
+
+	if focused:IsValid() and (focused.text ~= nil or focused.Name == "TextEdit") then
+		return
+	end
+
+	if not get_body() then return end
+
+	if not is_before then
+		is_key_before = true
+		stage.ShowBefore(true)
+	end
+
+	return true
+end)
+
 event.AddListener("Draw2D", LISTENER, function()
+	if is_open and (is_before or state.Ruler) then
+		local small, large = theme.active:GetFont("body", "M"), theme.active:GetFont("body", "XL")
+
+		local function write(text, x, y, font)
+			render2d.SetTexture(nil)
+			render2d.SetColor(0, 0, 0, 0.8)
+			font:DrawText(text, x + 1, y + 1)
+			render2d.SetColor(1, 1, 1, 1)
+			font:DrawText(text, x, y)
+		end
+
+		if not is_playing then
+			stage_set.EachMark(function(text, position)
+				if is_in_front(position) then
+					local at = to_screen(position)
+					write(text, at.x + 6, at.y - 8, small)
+				end
+			end)
+		end
+
+		if is_before then write("before", render2d.GetSize() / 2, 40, large) end
+	end
+
 	if not has_point() or not is_in_front(point) then return end
 
 	local at = to_screen(point)
