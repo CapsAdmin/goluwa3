@@ -69,6 +69,8 @@ function skin_layers.GetGLSL()
 		static float skin_painted_lips = -1.0;
 		// how much of the edge of a lid it is
 		static float skin_painted_lid = 0.0;
+		// how much light gets to it, only told apart where that is hardly any
+		static float skin_painted_open = 1.0;
 
 		// where on the layers the brow is that is at this place on the face, both how far down it and how far off its middle in pixels of the
 		// layers. SkinBrowMove is how far off the middle its inner and its outer end are moved, and how far up the whole and the middle of it are. SkinBrowForm
@@ -123,6 +125,8 @@ function skin_layers.GetGLSL()
 				);
 				// brows stand on the skin and keep light from it
 				s.occlusion = max(s.occlusion, 1.0 - base.a * (1.0 - 0.42 * saturate(places.r * 2.0)));
+				// nothing shines where hardly any light gets to, such as in the nostrils
+				skin_painted_open = smoothstep(0.1, 0.5, base.a);
 			} else {
 				color = uv.y > 0.81 ? float3(0.3, 0.12, 0.12) : float3(0.5, 0.4, 0.4);
 			}

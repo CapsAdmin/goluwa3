@@ -59,6 +59,25 @@ local CHEEK_BULGES = {
 	cheekSquint = {out = 0.008, down = 0.028, size = 0.04, front = 0.003},
 	mouthSmile = {out = 0.005, down = 0.038, size = 0.034, front = 0.0025},
 }
+-- Cheeks full of air. Those of makehuman swell up beside the mouth and above it but not below, and hardly next to its corners, which makes an edge
+-- there. The skin goes outwards from an axis this far behind the eyes, and how far depends on the angle around that and the height from the
+-- mouth, as with those of half-life alyx: {angle in degrees, share of PUFF_OUT, how far up and down that goes}, in meters
+local PUFF_AXIS, PUFF_OUT = 0.06, 0.015
+local PUFF = {
+	{0, 0.24, 0.02, 0.03},
+	{8, 0.35, 0.026, 0.034},
+	{16, 0.65, 0.038, 0.046},
+	{24, 0.96, 0.046, 0.054},
+	{31, 1, 0.047, 0.055},
+	{40, 0.82, 0.045, 0.052},
+	{50, 0.5, 0.044, 0.046},
+	{60, 0.24, 0.044, 0.04},
+	{76, 0, 0.044, 0.04},
+}
+-- how much of that goes up above the mouth and down below it
+local PUFF_SPREAD = 0.3
+-- from which angle to which it goes over from forwards to outwards, as the mouth does not get wider
+local PUFF_ASIDE = {10, 34}
 -- how far from the middle of the face a shape of both sides goes over into the half of a side, in meters
 local HALF = 0.007
 -- how much of the shape that closes the lips over an open jaw a face at rest has, as they are a little apart in makehuman
@@ -128,6 +147,7 @@ parted = mouthLowerDownRight mouthLowerDownLeft + %raiseR %raiseL + 0.5 * + 0.5 
 -- That of makehuman for pressed lips is a smirk: it pulls the corners out and up and leaves the lips as full as they are. Pressed ones
 -- are thin as they are rolled in, and the chin pushes against them.
 -- The lower lip takes the upper one along when it is pushed up far, or it would go through it
+-- The air goes out of the cheeks when the lips part
 local SHAPES = [[
 browInnerUp$ = %AU1$
 browOuterUp& = %AU2$
@@ -164,7 +184,7 @@ jawLeft = jawLeft
 jawRight = jawRight
 mouthLeft = mouthLeft
 mouthRight = mouthRight
-cheekPuff$ = cheekPuff&
+cheekPuff$ = cheekPuff& 1 %parted 0.8 * - *
 tongueOut = tongueOut
 ]]
 -- shapes that go through the eye when they are there together, though each of them alone does not: how much there is of each then, and
@@ -639,6 +659,62 @@ local function push_lip(positions, count, ways, side)
 			if front > 0 then ways[i] = (ways[i] or ZERO) + Vec3(front, 0, 0) end
 		end
 	end
+end
+
+-- what is at an angle in PUFF, without a corner where one entry goes over into the next
+local function get_puff(angle, column)
+	local last = #PUFF
+
+	for k = 1, last - 1 do
+		local a, b = PUFF[k], PUFF[k + 1]
+
+		if angle < b[1] then
+			local before, after = PUFF[max(k - 1, 1)], PUFF[min(k + 2, last)]
+			local wide, t = b[1] - a[1], (angle - a[1]) / (b[1] - a[1])
+			-- it is the same on the other side of the middle
+			local from = k > 1 and (b[column] - before[column]) / (b[1] - before[1]) * wide or 0
+			local to = k < last - 1 and (after[column] - a[column]) / (after[1] - a[1]) * wide or 0
+			return (
+					2 * t ^ 3 - 3 * t ^ 2 + 1
+				) * a[column] + (
+					t ^ 3 - 2 * t ^ 2 + t
+				) * from + (
+					3 * t ^ 2 - 2 * t ^ 3
+				) * b[column] + (
+					t ^ 3 - t ^ 2
+				) * to
+		end
+	end
+
+	return PUFF[last][column]
+end
+
+-- the ways of a cheek full of air, for the half of the face that is "R" or "L", see PUFF
+local function get_puff_ways(eye, positions, count, half)
+	local middle, ways = (positions[UPPER_MIDDLE] + positions[LOWER_MIDDLE]) / 2, {}
+	local axis = eye.position.x - PUFF_AXIS
+
+	for i = 0, count - 1 do
+		local p = positions[i]
+		local front, up = p.x - axis, p.y - middle.y
+		local far = math.sqrt(front ^ 2 + p.z ^ 2)
+
+		if front > 0 and abs(up) < 0.06 and far > 0.035 then
+			local angle = math.deg(math.atan2(abs(p.z), front))
+			local amount = PUFF_OUT * get_puff(angle, 2) * (
+					1 - smoothstep(0, get_puff(angle, up > 0 and 3 or 4), abs(up))
+				)
+			-- not the throat behind the jaw
+			amount = amount * smoothstep(0.035, 0.06, far) * smoothstep(-HALF, HALF, half == "R" and p.z or -p.z)
+
+			if amount > 0 then
+				local aside = p.z / far * smoothstep(PUFF_ASIDE[1], PUFF_ASIDE[2], angle)
+				ways[i] = Vec3(math.sqrt(1 - aside ^ 2), PUFF_SPREAD * max(min(up / 0.02, 1), -1), aside) * amount
+			end
+		end
+	end
+
+	return ways
 end
 
 -- the cheek below an eye comes out, see CHEEK_BULGES
@@ -1451,6 +1527,8 @@ function face.AddTo(shape, source, body_source, placement, head_bone, is_still)
 		elseif BROW_SHAPES[info.name:match("^(.-)%u%l+$")] then
 			local name, side = info.name:match("^(.-)(%u%l+)$")
 			ways = get_brow_ways(source, body_source, name, side, scale, positions)
+		elseif info.name == "cheekPuff" then
+			ways = get_puff_ways(shape.eyes[1], positions, header.body_vertices, info.half)
 		else
 			ways = get_ways(source, info.name, scale * (info.more or 1), positions, info.half)
 		end

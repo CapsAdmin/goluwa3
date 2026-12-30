@@ -689,6 +689,8 @@ function skin_detail.GetGLSL()
 
 			if (f.lips.y > 0.0) open *= 1.0 - skin_lips_occlusion(f, uv, float2(length(along_u), length(along_v)) * size);
 
+			s.specular *= skin_painted_open;
+			s.secondary_specular *= skin_painted_open;
 			s.occlusion = 1.0 - (1.0 - s.occlusion) * open;
 		}
 		#endif

@@ -618,9 +618,54 @@ local function get_lip_share(vertex)
 	end
 end
 
--- divides the faces of a plan that are next to the fold of the lids or on the lips
+-- the nostrils of makehuman are pits of two millimeters. They go up into the nose here. Where their edge is on the texture, as in FORMS
+head_forms.Nostril = {16, 487, 5.6, 5}
+-- how deep they are, in millimeters, which way that is (forward, up, away from the middle), and how much narrower they are at the end
+local NOSTRIL_DEEP, NOSTRIL_WAY, NOSTRIL_NARROW = 8, Vec3(-0.3, 0.93, -0.12), 0.4
+-- where the wings of the nose meet the cheek, in the same way
+head_forms.Wing = {20, 478, 15.5, 16}
+-- makehuman has a wide hollow there. How far back and to the middle its bottom goes, how wide that is towards the nose and towards the
+-- cheek, how far the wing stands out next to it, all in millimeters
+local WING_BACK, WING_IN, WING_NEAR, WING_FAR, WING_FULL = 2.4, 0.9, 1, 3, 0.5
+-- how many millimeters a pixel is
+local PIXEL = 0.45
+
+-- how far from the middle of a nostril a vertex is, 1 at its edge
+local function get_nostril_place(vertex)
+	local x, y, at = math.abs(vertex.v * SIZE - MIDDLE), vertex.u * SIZE, head_forms.Nostril
+	local across, down = (x - at[1]) / at[3], (y - at[2]) / at[4]
+	return math.sqrt(across * across + down * down)
+end
+
+-- how far outside of the wing of the nose a vertex is, in millimeters, and how much of the crease there is
+local function get_wing_place(vertex)
+	local x, y, at = math.abs(vertex.v * SIZE - MIDDLE), vertex.u * SIZE, head_forms.Wing
+	local across, down = (x - at[1]) / at[3], (y - at[2]) / at[4]
+
+	if across < 0.1 or across > 2 or math.abs(down) > 2 then return end
+
+	local length = math.sqrt(across * across + down * down)
+	-- it runs out into the upper lip
+	return (length - 1) * at[4] * PIXEL,
+	smoothstep(0.2, 0.75, across / length) * (
+			1 - 0.85 * smoothstep(0.25, 0.8, down / length)
+		)
+end
+
+-- if the faces at a vertex are divided at a level for the nose
+local function is_on_nose(vertex, level)
+	local off, there = get_wing_place(vertex)
+
+	if off and there > 0 and off > -2.6 / level and off < 3.2 / level then
+		return true
+	end
+
+	return level == 1 and get_nostril_place(vertex) < 1.4
+end
+
+-- divides the faces of a plan that are next to the fold of the lids, on the lips or on the nose
 local function divide_fold(plan)
-	plan.steps, plan.folded, plan.rim, plan.lips = {}, {}, {}, {}
+	plan.steps, plan.folded, plan.rim, plan.lips, plan.nose = {}, {}, {}, {}, {}
 
 	for level, reach in ipairs(FOLD_LEVELS) do
 		local step, faces, chosen, middles = {edges = {}, centers = {}}, {}, {}, {}
@@ -640,6 +685,8 @@ local function divide_fold(plan)
 							get_rim_place(vertex) or
 							get_lip_share(vertex)
 						)
+						or
+						is_on_nose(vertex, level)
 					)
 				then
 					chosen[i] = true
@@ -719,7 +766,9 @@ local function divide_fold(plan)
 				above < 20 and
 				above > -9 or
 				get_rim_place(vertex) or
-				get_lip_share(vertex)
+				get_lip_share(vertex) or
+				get_nostril_place(vertex) < 1.4 or
+				get_wing_place(vertex)
 			then
 				table.insert(plan.folded, face)
 
@@ -749,6 +798,12 @@ local function divide_fold(plan)
 				end
 
 				is_known[vertex] = entry
+				local nostril = get_nostril_place(vertex)
+				local off, there = get_wing_place(vertex)
+
+				if nostril < 1 or there and there > 0 then
+					table.insert(plan.nose, {vertex = vertex, nostril = nostril, off = off, there = there})
+				end
 			end
 
 			if entry then
@@ -830,10 +885,54 @@ local function get_rim_ways(plan, made, build)
 	return ways
 end
 
+-- how far each vertex of the nostrils and next to the wings of the nose goes, added to ways
+local function add_nose(plan, made, ways)
+	local middles = {}
+
+	for side = -1, 1, 2 do
+		local sum, count = Vec3(), 0
+
+		for _, entry in ipairs(plan.nose) do
+			local place = made[entry.vertex][1]
+
+			if entry.nostril < 0.5 and place.z * side > 0 then
+				sum, count = sum + place, count + 1
+			end
+		end
+
+		middles[side] = sum * (1 / math.max(count, 1))
+	end
+
+	for _, entry in ipairs(plan.nose) do
+		local vertex = entry.vertex
+		local place, side = made[vertex][1], made[vertex][1].z > 0 and 1 or -1
+		local way = Vec3()
+
+		if entry.nostril < 1 then
+			-- steep at the edge and round at the end
+			local deep = (1 - entry.nostril ^ 2) ^ 0.8
+			local along = Vec3(NOSTRIL_WAY.x, NOSTRIL_WAY.y, NOSTRIL_WAY.z * side)
+			local across = middles[side] - place
+			across = across - along * across:GetDot(along)
+			way = along * (deep * NOSTRIL_DEEP * 0.001) + across * (deep * NOSTRIL_NARROW)
+		end
+
+		if entry.there and entry.there > 0 then
+			local off = entry.off / (entry.off < 0 and WING_NEAR or WING_FAR)
+			local deep = math.exp(-off * off) * entry.there * 0.001
+			local full = math.exp(-((entry.off + 2.4) / 1.3) ^ 2) * entry.there * WING_FULL * 0.001
+			way = way + Vec3(-WING_BACK * deep, 0, side * (full - WING_IN * deep))
+		end
+
+		ways[vertex] = (ways[vertex] or Vec3()) + way
+	end
+end
+
 -- made[vertex] gets a third and a fourth value where there is a fold or an edge of a lid: how far it moved the vertex and turned its normal
 local function add_fold(plan, made, build)
 	local looks = get_fold_looks(build)
 	local before, ways = get_sums(plan.folded, made), get_rim_ways(plan, made, build)
+	add_nose(plan, made, ways)
 
 	for vertex in pairs(before) do
 		local x, above = get_fold_place(vertex)

@@ -71,12 +71,21 @@ local TONES = {
 	{0.5, 0.34, 0.172, 0.1},
 	{1, 0.1, 0.046, 0.027},
 }
+
+local function get_float4(values)
+	return ("float4(%f, %f, %f, %f)"):format(unpack(values))
+end
+
 -- u goes down the face and v across it, as its place on the skins of makehuman is on its side
 local EDIT = [[
 	#define FEMALE (edit_params[0] > 0.5)
 	#define WIDTH ]] .. WIDTH .. [[
 
 	#define MIDDLE 688.0
+	#define NOSTRIL ]] .. get_float4(head_forms.Nostril) .. [[
+
+	#define WING ]] .. get_float4(head_forms.Wing) .. [[
+
 	// how high the skin is, 1 is about 2 millimeters
 	float get_height(int2 position) {
 		if (position.x < 0 || position.x >= WIDTH) return 0.0;
@@ -466,10 +475,6 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 		height += lips * (get_spot(place, float2(13.0, 570.0), float2(12.0, 7.0)) * 0.6 + get_spot(place, float2(0.0, 531.0), float2(8.0, 6.0)) * 0.5);
 		height += lips * get_spot(place, float2(21.0, 529.0), float2(12.0, 6.0)) * 0.3;
 		height -= inner * abs(get_waves(float2(at.x / 11.0, (at.y - 685.5) / 3.4), 23u)) * 0.12;
-		// where the wings of the nose meet the cheek
-		float2 wing = (place - float2(20.0, 478.0)) / float2(17.5, 17.0);
-		float off = (length(wing) - 1.0) * 17.0 / 2.6;
-		height -= exp(-off * off) * smoothstep(0.1, 0.7, wing.x) * 0.3;
 		// thin skin folds along the lids: below the eye, above it and next to it
 		float across = place.x - 70.0;
 		float below = place.y - 418.0 + across * across * 0.006;
@@ -589,16 +594,21 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 		float porous = get_spot(place, float2(0.0, 480.0), float2(34.0, 42.0)) + get_spot(place, float2(58.0, 470.0), float2(38.0, 42.0)) * 0.8;
 		float pore = get_dots(at / 2.1, 0.23, 11u) * skin;
 		color *= 1.0 - float3(0.13, 0.19, 0.2) * pore * lerp(0.3, 1.0, saturate(porous));
-		// the nostrils are only shallow pits on the mesh, hardly any light gets into real ones. 1 is their edge
-		float nostril = length((place - float2(16.8, 487.0)) / float2(5.0, 4.1));
-		float in_nose = 1.0 - smoothstep(0.55, 1.3, nostril);
-		color *= lerp(float3(1.0), float3(0.45, 0.24, 0.2), in_nose);
+		// hardly any light gets into the nostrils. 1 is their edge
+		// a little further back, which is the side that is seen from the front
+		float nostril = length((place - NOSTRIL.xy - float2(0.0, 1.3)) / NOSTRIL.zw);
+		float in_nose = 1.0 - smoothstep(0.7, 1.02, nostril);
+		color *= lerp(float3(1.0), float3(0.3, 0.13, 0.1), in_nose);
+		// nor to where the wings of the nose meet the cheek
+		float2 wing = (place - WING.xy) / WING.zw;
+		float wing_off = (length(wing) - 1.0) * WING.w * 0.45;
+		float in_wing = exp(-wing_off * wing_off / (wing_off < 0.0 ? 0.5 : 1.2)) * smoothstep(0.2, 0.75, wing.x / max(length(wing), 0.01)) * (1.0 - 0.85 * smoothstep(0.25, 0.8, wing.y / max(length(wing), 0.01)));
 		// lashes are close to each other where they come out
 		float roots = smoothstep(-5.0, -0.5, inside) * smoothstep(46.0, 58.0, place.x);
 		color *= lerp(float3(1.0), float3(0.3, 0.22, 0.2), roots * lerp(0.18, 0.55, 1.0 - smoothstep(400.0, 412.0, place.y)));
 		// how open the skin is. What brows do to it comes later, as they are not at the same place on all faces
 		float open = (1.0 - 0.3 * crease) * (1.0 - 0.45 * smoothstep(-2.5, 1.5, depth.y));
-		open *= (1.0 - 0.97 * in_nose) * (1.0 - 0.3 * exp(-nostril * nostril * 0.35));
+		open *= (1.0 - 0.97 * in_nose) * (1.0 - 0.4 * in_wing);
 		return float4(from_linear(saturate(color * 0.5)), open);
 		#elif LAYER == 1
 		float4 marks = fetch_between(2, at);
