@@ -7,7 +7,8 @@ return {
 	Values = {
 		WorldSize = Vec3(0.04, 0.13, 0.2),
 		WorldCenter = Vec3(-0.01, 0.025, -0.08),
-		Stance = "pistol",
+		Stance = "revolver",
+		Hold = "pistol",
 		Slot = 2,
 		Category = "hl2",
 		DisplayName = "9mm Pistol",

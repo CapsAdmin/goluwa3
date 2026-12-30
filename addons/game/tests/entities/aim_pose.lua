@@ -46,6 +46,9 @@ end
 local function weapon(two_handed)
 	return {
 		GetHandTurn = function() end,
+		GetHold = function()
+			return ""
+		end,
 		GetHoldOffset = function()
 			return Vec3()
 		end,

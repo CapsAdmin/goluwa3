@@ -3,6 +3,7 @@ local Quat = import("goluwa/structs/quat.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local pose_variation = import("lua/pose_variation.lua")
 local animations = import("lua/animations.lua")
+local hold_pose = import("lua/hold_pose.lua")
 local system = import("goluwa/system.lua")
 local aim_pose = {}
 local ZERO = Vec3()
@@ -85,6 +86,8 @@ local left_roll = Quat()
 local turn_back = Quat()
 local turned_roll = Quat()
 local offset = Vec3()
+local hold_grip = Vec3()
+local hold_ready = 1
 local shoulder, elbow, hand_target, direction = Vec3(), Vec3(), Vec3(), Vec3()
 local between = Quat()
 
@@ -157,6 +160,19 @@ local function get_correction(wrist, shoulder_position, upper_length, lower_leng
 	return dx * scale, dy * scale, dz * scale
 end
 
+-- how the left hand is turned on the weapon in the right one
+local function set_support_turn(weapon)
+	local hold = hold_pose.Get(weapon)
+
+	if hold then
+		local turn = hold.SupportTurn
+		left_roll:Set(turn.x, turn.y, turn.z, turn.w)
+	else
+		local half = weapon:GetSupportRoll() / 2
+		left_roll:Set(0, 0, math.sin(half), math.cos(half))
+	end
+end
+
 local function compute_shift(bones, pitch, weapon, arm, side, hold_offset, roll)
 	local two_handed = weapon:IsTwoHanded()
 	local main_arm, support_arm = bones[arm.upper], bones.upperarm_l
@@ -169,7 +185,14 @@ local function compute_shift(bones, pitch, weapon, arm, side, hold_offset, roll)
 		Quat.SetVecMul(wrist_main, pitch, hold_offset)
 		wrist_main:Set(head.m30 + wrist_main.x, head.m31 + wrist_main.y, head.m32 + wrist_main.z)
 	else
-		offset:Set(aim_pose.HandOffset.x * side, aim_pose.HandOffset.y, -(main_upper + main_lower) * aim_pose.ArmReach)
+		local hold = hold_pose.Get(weapon)
+
+		if hold then
+			hold_pose.GetGrip(hold, side, hold_ready, offset)
+		else
+			offset:Set(aim_pose.HandOffset.x * side, aim_pose.HandOffset.y, -(main_upper + main_lower) * aim_pose.ArmReach)
+		end
+
 		Quat.SetVecMul(wrist_main, pitch, offset)
 		wrist_main:Set(
 			wrist_main.x + shoulder_main.x + hold_offset.x,
@@ -192,8 +215,7 @@ local function compute_shift(bones, pitch, weapon, arm, side, hold_offset, roll)
 		support_upper = get_length(support_arm, bones.forearm_l)
 		support_lower = get_length(bones.forearm_l, bones.hand_l)
 		shoulder_support:Set(support_arm.m30, support_arm.m31, support_arm.m32)
-		local half = weapon:GetSupportRoll() / 2
-		left_roll:Set(0, 0, math.sin(half), math.cos(half))
+		set_support_turn(weapon)
 		hand_rotation:SetMul(pitch, left_roll)
 		Quat.SetVecMul(palm, hand_rotation, aim_pose.PalmOffset)
 		wrist_support:Set(wrist_support.x - palm.x, wrist_support.y - palm.y, wrist_support.z - palm.z)
@@ -228,7 +250,8 @@ local function solve_arm(
 	support,
 	roll,
 	head_hold,
-	pole
+	pole,
+	hold
 )
 	pole = pole or aim_pose.ElbowPole
 	local upper, lower, hand = bones[arm.upper], bones[arm.lower], bones[arm.hand]
@@ -253,8 +276,13 @@ local function solve_arm(
 		)
 		grip_target:Set(hand_target.x, hand_target.y, hand_target.z)
 	else
-		local reach = (upper_length + lower_length) * aim_pose.ArmReach + extra_reach
-		offset:Set(hand_offset.x * side, hand_offset.y, -reach)
+		if hold then
+			hold_pose.GetGrip(hold, side, hold_ready, offset)
+		else
+			local reach = (upper_length + lower_length) * aim_pose.ArmReach + extra_reach
+			offset:Set(hand_offset.x * side, hand_offset.y, -reach)
+		end
+
 		Quat.SetVecMul(hand_target, pitch, offset)
 		hand_target:Set(
 			hand_target.x + shoulder.x + hold_offset.x + shift.x,
@@ -545,11 +573,18 @@ local function solve_hold(bones, pitch, weapon, arm, side)
 		roll = turned_roll
 	end
 
-	mirrored:Set(
-		hold_offset.x * side + hand_shift.x,
-		hold_offset.y + hand_shift.y,
-		hold_offset.z + hand_shift.z
-	)
+	local hold = hold_pose.Get(weapon)
+
+	if hold then
+		mirrored:Set(hand_shift.x, hand_shift.y, hand_shift.z)
+	else
+		mirrored:Set(
+			hold_offset.x * side + hand_shift.x,
+			hold_offset.y + hand_shift.y,
+			hold_offset.z + hand_shift.z
+		)
+	end
+
 	compute_shift(bones, pitch, weapon, arm, side, mirrored, roll)
 	solve_arm(
 		bones,
@@ -561,7 +596,9 @@ local function solve_hold(bones, pitch, weapon, arm, side)
 		mirrored,
 		nil,
 		roll,
-		weapon:IsHoldFromHead()
+		weapon:IsHoldFromHead(),
+		nil,
+		hold
 	)
 	shift:Set(0, 0, 0)
 end
@@ -704,11 +741,13 @@ end
 
 local function solve_left_hold(bones, pitch, right, left)
 	if right and right:IsTwoHanded() then
-		local half = right:GetSupportRoll() / 2
-		left_roll:Set(0, 0, math.sin(half), math.cos(half))
+		set_support_turn(right)
 		solve_arm(bones, LEFT, pitch, nil, nil, -1, nil, right:GetSupportGrip(), left_roll)
 	elseif left then
 		solve_hold(bones, pitch, left, LEFT, -1)
+	elseif right and hold_pose.Get(right) and hold_pose.Get(right).Support then
+		set_support_turn(right)
+		solve_arm(bones, LEFT, pitch, nil, nil, -1, nil, hold_pose.Get(right).Support, left_roll)
 	elseif right then
 		solve_neutral(bones, LEFT, -1)
 	end
@@ -888,6 +927,15 @@ function aim_pose.Apply(bones, pose, right, left, free_left)
 	end
 
 	local head_follow, head_nod, head_turn, head_tilt = aim_pose.GetHead(pose)
+	hold_ready = animations.GetWeight(pose, "ready")
+	local hold = hold_pose.Get(right)
+
+	if hold and hold.Head and not pose:IsFirstPerson() then
+		head_nod = head_nod + hold.Head[1] * hold_ready
+		head_turn = head_turn + hold.Head[2] * hold_ready
+		head_tilt = head_tilt + hold.Head[3] * hold_ready
+	end
+
 	local stabilize = head_follow ~= 1 or pose.head_lag
 
 	if stabilize then

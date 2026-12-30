@@ -38,6 +38,8 @@ META:GetSet("Mount", "hand")
 META:GetSet("Stance", "all")
 -- how it is carried while running, see lua/carry_pose.lua. Without one it is held as when standing
 META:GetSet("Carry", "")
+-- how it is held against the body, see lua/hold_pose.lua. Without one it is held at HoldOffset
+META:GetSet("Hold", "")
 META:IsSet("HiddenInFirstPerson", false)
 META:IsSet("HeldAtEye", false)
 META:IsSet("HidesPlayer", false)
