@@ -6,6 +6,7 @@ local rig_profiles = import("lua/rig_profiles.lua")
 local vfs = import("goluwa/vfs.lua")
 local aim_pose = import("lua/aim_pose.lua")
 local hit_pose = import("lua/hit_pose.lua")
+local weight_pose = import("lua/weight_pose.lua")
 local carry_pose = import("lua/carry_pose.lua")
 local guard_pose = import("lua/guard_pose.lua")
 local leg_pose = import("lua/leg_pose.lua")
@@ -1061,7 +1062,7 @@ function META:UpdateLegs(character, pose, dt, bones)
 		pose,
 		self.held_l and not self.held_r and -1 or 1,
 		self.leg_state,
-		hit_pose.GetPelvis(pose.hits, pose, self.vital.pelvis)
+		weight_pose.GetPelvis(pose.weight, pose, hit_pose.GetPelvis(pose.hits, pose, self.vital.pelvis))
 	)
 	leg_pose.Apply(
 		bones,
@@ -1183,11 +1184,11 @@ do
 		end
 
 		if carry_r then
-			carry_pose.Solve(bones, self.carry_r, carry_r, weapon_r, 1, weight, dt, turn, rise)
+			carry_pose.Solve(bones, self.carry_r, carry_r, weapon_r, 1, weight, dt, turn, rise, pose.weight)
 		end
 
 		if carry_l then
-			carry_pose.Solve(bones, self.carry_l, carry_l, weapon_l, -1, weight, dt, turn, rise)
+			carry_pose.Solve(bones, self.carry_l, carry_l, weapon_l, -1, weight, dt, turn, rise, pose.weight)
 		end
 	end
 
@@ -1261,6 +1262,8 @@ do
 		end
 
 		biped.ReadBones(rig, bones, self.read_bones)
+		-- as the clip has them, which is what the steps do to what is held
+		pose.hips_height = bones.body.m31
 
 		if weapon and hold < 0.999 then
 			for name, matrix in pairs(bones) do

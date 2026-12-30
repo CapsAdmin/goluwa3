@@ -13,6 +13,7 @@ local footing_pose = import("lua/footing_pose.lua")
 local turn_pose = import("lua/turn_pose.lua")
 local aim_follow = import("lua/aim_follow.lua")
 local hit_pose = import("lua/hit_pose.lua")
+local weight_pose = import("lua/weight_pose.lua")
 -- metres that sliding feet go between two impacts, and how far ahead of the body they brake
 local SKID_SPACING = 0.18
 local SKID_LEAD = 0.35
@@ -102,6 +103,7 @@ local function find_instance(anims, def)
 end
 
 local body_position = Vec3()
+local held_velocity = Vec3()
 local body_rotation = Quat()
 local turn_rotation = Quat()
 local turned_body = Quat()
@@ -128,6 +130,7 @@ function META:Initialize()
 	self.hold_aim = Quat(0, 0, 0, 1)
 	self.follow = aim_follow.New()
 	self.hits = hit_pose.New()
+	self.weight = weight_pose.New()
 	-- what it took since the last flinch started
 	self.hit_damage = 0
 	self.head_rotation = Quat(0, 0, 0, 1)
@@ -1326,6 +1329,15 @@ function META:OnUpdate(dt)
 	aim_follow.Apply(self.follow, "torso", self.pitch, self.torso_aim, first_person)
 	aim_follow.Apply(self.follow, "gun", self.aim, self.hold_aim, first_person)
 	aim_follow.Apply(self.follow, "head", self.pitch, self.pitch, first_person)
+	weight_pose.Update(
+		self.weight,
+		self,
+		body_yaw,
+		math.asin(math.clamp(view_forward.y, -1, 1)),
+		held_velocity:Set(velocity.x / scale, velocity.y / scale, velocity.z / scale),
+		not seat and not footing.tilted,
+		self:GetTimeScale() == 0 and 0 or dt
+	)
 	hit_pose.Update(self.hits, self, self:GetTimeScale() == 0 and 0 or dt)
 	hit_pose.Apply(self.hits, "torso", self.torso_aim, first_person)
 	hit_pose.Apply(self.hits, "gun", self.hold_aim, first_person)

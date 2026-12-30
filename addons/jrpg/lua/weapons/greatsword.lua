@@ -14,6 +14,7 @@ return {
 		DisplayName = "Greatsword",
 		Category = "melee",
 		Stance = "melee",
+		Weight = 14,
 		Carry = "greatsword",
 		TwoHanded = true,
 		SupportGrip = Vec3(0, -0.15, 0.07),

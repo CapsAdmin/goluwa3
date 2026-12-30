@@ -154,8 +154,8 @@ local SIDES = {
 }
 
 -- takes the arm that holds the weapon ready (and the left one on a two handed weapon) to where it is carried.
--- `turn` is how far the character turned and `rise` how far it went up since the last frame
-function carry_pose.Solve(bones, state, def, weapon, side, weight, dt, turn, rise)
+-- `turn` is how far the character turned and `rise` how far it went up since the last frame, `load` is the state of weight_pose
+function carry_pose.Solve(bones, state, def, weapon, side, weight, dt, turn, rise, load)
 	local names = SIDES[side]
 	local upper, lower, hand = bones[names[1]], bones[names[2]], bones[names[3]]
 	local length = get_length(upper, lower) + get_length(lower, hand)
@@ -196,6 +196,13 @@ function carry_pose.Solve(bones, state, def, weapon, side, weight, dt, turn, ris
 		position.z + lag.z * HAND_LAG
 	)
 	normalize(blade:Set(blade.x + lag.x, blade.y + lag.y, blade.z + lag.z))
+
+	if load then
+		local shown = load.shown
+		position:Set(position.x + shown.x, position.y + shown.y, position.z + shown.z)
+		normalize(blade:Set(blade.x + shown.x, blade.y + shown.y, blade.z + shown.z))
+	end
+
 	-- from the way it is held
 	held:GetRotation(start)
 	Quat.SetVecMul(start_blade, start, def.Axis)

@@ -14,6 +14,7 @@ return {
 		DisplayName = "Gravedigger",
 		Category = "melee",
 		Stance = "melee",
+		Weight = 6,
 		Carry = "shovel",
 		TwoHanded = true,
 		SupportGrip = Vec3(0, -0.15, 0.07),

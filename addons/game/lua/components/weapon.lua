@@ -40,6 +40,8 @@ META:GetSet("Stance", "all")
 META:GetSet("Carry", "")
 -- how it is held against the body, see lua/hold_pose.lua. Without one it is held at HoldOffset
 META:GetSet("Hold", "")
+-- how heavy it looks in the hands and not how much it is in anything: 1 is a pistol, 0 is that of its Hold. See weight_pose.lua
+META:GetSet("Weight", 0)
 META:IsSet("HiddenInFirstPerson", false)
 META:IsSet("HeldAtEye", false)
 META:IsSet("HidesPlayer", false)

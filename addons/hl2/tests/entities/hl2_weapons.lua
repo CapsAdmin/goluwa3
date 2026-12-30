@@ -101,6 +101,8 @@ T.TestPhysics("holding the button swings the crowbar and the stunstick through t
 
 		for number = 1, 230 do
 			victim.ai_controller:Teleport(at + Vec3(0, 0, -1.3), 0)
+			-- its ai would turn it around sooner or later
+			attacker.ai_controller:TurnTo(0)
 			cmd.number = number
 
 			-- it stands on the ground by then

@@ -839,7 +839,7 @@ end
 
 local head_delta, head_want, head_error, neck_target, head_target = Quat(), Quat(), Quat(), Quat(), Quat()
 local neck_rest, neck_now, neck_accum, view_conjugate, accum_conjugate = Quat(), Quat(), Quat(), Quat(), Quat()
-local head_offset = Quat()
+local head_offset, arm_error = Quat(), Quat()
 local NECK_CHAIN = {"neck", "head"}
 
 local function scale_rotation(out, q, t)
@@ -917,6 +917,7 @@ local function stabilize_head(bones, pose, aim, follow)
 end
 
 local apply_hand = {0, 0, 0, 0, 0, 0}
+local weighted_torso, weighted_aim = Quat(), Quat()
 local torso_sample = {0}
 local right_grip = Vec3()
 
@@ -927,6 +928,9 @@ function aim_pose.Apply(bones, pose, right, left, free_left)
 	local armed = right or left
 	local pitch = aim_pose.GetAim(pose, pose.pitch)
 	local torso = aim_pose.GetAim(pose, pose.torso_aim)
+
+	if pose.weight then torso = weighted_torso:SetMul(pose.weight.torso, torso) end
+
 	local shares = aim_pose.Shares
 	local torso_share = shares.waist + shares.spine + shares.chest + shares.back
 	local flinch = 0
@@ -956,6 +960,11 @@ function aim_pose.Apply(bones, pose, right, left, free_left)
 		pose.head_stabilized = false
 	end
 
+	if not stabilize then
+		head_error:SetMul(pitch, identity:GetLerped(torso_share, torso):Normalize():Conjugate())
+		arm_error:SetMul(pitch, identity:GetLerped(torso_share, pitch):Normalize():Conjugate())
+	end
+
 	for _, joint in ipairs(JOINTS) do
 		local name = joint[1]
 		local share = aim_pose.Shares[name]
@@ -969,23 +978,27 @@ function aim_pose.Apply(bones, pose, right, left, free_left)
 			rotation:SetRotation(identity:GetLerped(share, angle_pitch):Normalize())
 			rotate_chain(bones, joint[2], #joint[2], bones[name], rotation)
 		elseif not stabilize then
-			-- what is left to where it looks, wherever the chest is
-			head_error:SetMul(pitch, identity:GetLerped(torso_share, torso):Normalize():Conjugate())
-			rotation:SetRotation(
-				scale_rotation(
-					neck_target,
-					head_error,
-					name == "neck" and
-						share / (
-							1 - torso_share
-						)
-						or
-						1 - shares.neck / (
-							1 - torso_share
-						)
+			local part = name == "neck" and
+				share / (
+					1 - torso_share
 				)
+				or
+				1 - shares.neck / (
+					1 - torso_share
+				)
+			local pivot = bones[name]
+			-- the shoulders go around with the head as far as the chest would, and stay behind with it
+			rotation:SetRotation(scale_rotation(neck_target, arm_error, part))
+			rotate_chain(bones, ARMS, #ARMS, pivot, rotation)
+			-- what is left to where it looks, wherever the chest is
+			rotation:SetRotation(scale_rotation(neck_target, head_error, part))
+			rotate_chain(
+				bones,
+				name == "neck" and NECK_CHAIN or HEAD_ONLY,
+				name == "neck" and 2 or 1,
+				pivot,
+				rotation
 			)
-			rotate_chain(bones, joint[2], #joint[2], bones[name], rotation)
 		end
 	end
 
@@ -1021,6 +1034,14 @@ function aim_pose.Apply(bones, pose, right, left, free_left)
 	Quat.SetVecMul(shift_right, hold_aim, shift_aim)
 	shift_aim:Set(-apply_hand[1], apply_hand[2], apply_hand[3])
 	Quat.SetVecMul(shift_left, hold_aim, shift_aim)
+
+	if pose.weight then
+		local shown = pose.weight.shown
+		shift_right:Set(shift_right.x + shown.x, shift_right.y + shown.y, shift_right.z + shown.z)
+		shift_left:Set(shift_left.x + shown.x, shift_left.y + shown.y, shift_left.z + shown.z)
+		hold_aim = weighted_aim:SetMul(pose.weight.blade, hold_aim)
+	end
+
 	aim_pose.SetWrist(hold_roll_right, apply_hand[4], apply_hand[5], apply_hand[6])
 	hold_roll_right:SetMul(hold_roll_right, right_roll)
 	aim_pose.SetWrist(hold_roll_left, apply_hand[4], -apply_hand[5], -apply_hand[6])

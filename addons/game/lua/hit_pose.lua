@@ -271,7 +271,19 @@ end
 local turned = Quat()
 local source = Quat()
 
--- turns a rotation in the frame of the body by how far that layer was pushed
+-- turns a rotation in the frame of the body around x, y, z, by as much as that is long
+function hit_pose.Turn(rotation, x, y, z)
+	local angle = math.sqrt(x * x + y * y + z * z)
+
+	if angle < REST then return end
+
+	local s = math.sin(angle / 2) / angle
+	turned:Set(x * s, y * s, z * s, math.cos(angle / 2))
+	source:Set(rotation.x, rotation.y, rotation.z, rotation.w)
+	rotation:SetMul(turned, source)
+end
+
+-- the same by how far that layer was pushed
 function hit_pose.Apply(state, name, rotation, first_person)
 	if not state.active then return end
 
@@ -282,15 +294,7 @@ function hit_pose.Apply(state, name, rotation, first_person)
 	end
 
 	local spring = state[name]
-	local x, y, z = spring[1] * amount, spring[2] * amount, spring[3] * amount
-	local angle = math.sqrt(x * x + y * y + z * z)
-
-	if angle < REST then return end
-
-	local s = math.sin(angle / 2) / angle
-	turned:Set(x * s, y * s, z * s, math.cos(angle / 2))
-	source:Set(rotation.x, rotation.y, rotation.z, rotation.w)
-	rotation:SetMul(turned, source)
+	hit_pose.Turn(rotation, spring[1] * amount, spring[2] * amount, spring[3] * amount)
 end
 
 local ARMS = {}

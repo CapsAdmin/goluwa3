@@ -13,6 +13,7 @@ return {
 		DisplayName = "Sword",
 		Category = "melee",
 		Stance = "melee",
+		Weight = 3.5,
 		Carry = "sword",
 		HoldOffset = Vec3(0.1, -0.05, 0),
 		FireRate = 0.05,

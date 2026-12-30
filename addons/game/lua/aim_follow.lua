@@ -16,6 +16,8 @@ aim_follow.GunLimit = math.rad(15)
 aim_follow.GunFrequency = 24
 -- who does not say what it weighs
 aim_follow.DefaultWeight = 2.5
+-- heavier than that gets onto the aim no slower
+aim_follow.MaxWeight = 12
 -- a shot brings the gun onto the aim
 aim_follow.ShotTime = 0.25
 aim_follow.ShotFrequency = 45
@@ -36,6 +38,20 @@ pvars.Setup2{
 	help = "the chest, the gun and the legs of characters go after where they look with some weight, off has them on it at once",
 	callback = function(value)
 		enabled = value
+	end,
+}
+local forced_weight = 0
+pvars.Setup2{
+	key = "cl_weapon_weight",
+	default = 0,
+	min = 0,
+	max = 100,
+	category = "Game",
+	group = "Animation",
+	friendly = "weight of what is held",
+	help = "how heavy everything in the hands looks, 1 is a pistol, 7 a rocket launcher, 0 is what each of them weighs by itself",
+	callback = function(value)
+		forced_weight = value
 	end,
 }
 
@@ -104,11 +120,19 @@ local function update_layer(layer, yaw, pitch, w, damping, limit, dt)
 	update_spring(layer.pitch, pitch, w, damping, limit, dt)
 end
 
-local function get_weight(pose)
+-- what is in the right hand weighs, nothing when nobody said how much
+function aim_follow.GetWeight(pose)
 	local holder = pose.Owner.weapon_holder
 	local right = holder and holder:GetWeapon("right")
-	local hold = right and hold_pose.Get(right.weapon)
-	return hold and hold.Weight or aim_follow.DefaultWeight
+
+	if not right then return end
+
+	if forced_weight > 0 then return forced_weight end
+
+	if right.weapon.Weight > 0 then return right.weapon.Weight end
+
+	local hold = hold_pose.Get(right.weapon)
+	return hold and hold.Weight
 end
 
 -- an attack, a guard and a roll have the arms and the aim to themselves
@@ -134,7 +158,7 @@ function aim_follow.Update(state, pose, yaw, pitch, aim_yaw, aim_pitch, allowed,
 	end
 
 	local head, torso = aim_follow.Head, aim_follow.Torso
-	local weight = get_weight(pose)
+	local weight = math.min(aim_follow.GetWeight(pose) or aim_follow.DefaultWeight, aim_follow.MaxWeight)
 	local w, damping = aim_follow.GunFrequency / math.sqrt(weight), math.max(0.8 - 0.04 * weight, 0.4)
 
 	if state.shot > 0 then
