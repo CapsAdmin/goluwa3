@@ -17,6 +17,7 @@ local highlight = import("lua/highlight.lua")
 -- gives the flex component its button
 import("lua/flex_target.lua")
 local tools = {
+	render2d = import("goluwa/render2d/render2d.lua"),
 	brush = import("lua/brush_editor.lua"),
 	terrain = import("lua/terrain_editor.lua"),
 	drag = import("lua/drag_tool.lua"),
@@ -2178,6 +2179,16 @@ local Editor = react.Component(
 				return tools.stage.Close
 			end,
 			{}
+		)
+		-- the hud belongs to the game, so it is only there while that has the controls. What is on screen is what the
+		-- inspector of the 2D world is for
+		react.UseEffect(
+			||-> do
+				tools.render2d.SetHudHidden(f, document.Kind ~= "ui" and not playing)
+
+				return ||->tools.render2d.SetHudHidden(f, false)
+			end,
+			{playing}
 		)
 		-- the player holds still while a part of it is dragged
 		react.UseEvent(
