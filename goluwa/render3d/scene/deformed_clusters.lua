@@ -12,7 +12,7 @@ local deformed_clusters = {}
 pvars.StartGroup("Rendering", "Ray traced scene", {store = false})
 local enabled = pvars.Setup2{
 	key = "r_rt_deform_clusters",
-	default = false,
+	default = true,
 	help = "deformed copies are rebuilt every frame as cluster acceleration structures, with their arguments written on the gpu, so the cpu cost does not grow with the number of copies. off, or without VK_NV_cluster_acceleration_structure, every copy is a bottom level structure refit from the cpu",
 }
 pvars.EndGroup()
