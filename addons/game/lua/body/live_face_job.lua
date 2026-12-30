@@ -583,6 +583,21 @@ local function start(input)
 	local built = body.Build(input.generator, input.config, true)
 	self.part_count = #built
 
+	-- a head without a body is somewhere else, and is moved as if it was on one
+	if body.generators[input.generator].is_head then
+		local origin = dressing.GetHeadOrigin(build.body)
+		self.origin = origin
+
+		for _, part in ipairs(built) do
+			local packed = part.mesh.packed
+
+			for i = 0, packed.vertex_count - 1 do
+				local p = packed.vertices[i].position
+				p[0], p[1], p[2] = p[0] + origin.x, p[1] + origin.y, p[2] + origin.z
+			end
+		end
+	end
+
 	for index, part in ipairs(built) do
 		local follows = FOLLOWS[part.mesh:GetName()]
 
@@ -1030,7 +1045,10 @@ function live_face_job.Run(input)
 	local clothes, more = {}, 0
 
 	-- on the same body they are where they are
-	if get_body_key(dressing.GetBuild(input.shown)) ~= self.body_key then
+	if
+		not state.origin and
+		get_body_key(dressing.GetBuild(input.shown)) ~= self.body_key
+	then
 		clothes = get_clothes(state, self, input.data)
 
 		for _, part in ipairs(clothes) do
@@ -1039,7 +1057,15 @@ function live_face_job.Run(input)
 	end
 
 	local out = move(self, build, more)
-	local parts = {}
+	local parts, origin = {}, state.origin
+
+	if origin then
+		local floats = ffi.cast("float *", out)
+
+		for at = POSITION, self.size / 4 - 1, WORDS do
+			floats[at], floats[at + 1], floats[at + 2] = floats[at] - origin.x, floats[at + 1] - origin.y, floats[at + 2] - origin.z
+		end
+	end
 
 	for i, part in ipairs(self.parts) do
 		parts[i] = {index = part.index, count = part.count, offset = part.offset}

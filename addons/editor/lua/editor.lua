@@ -62,6 +62,7 @@ local COMPONENT_ORDER = {
 	"prefab",
 	"script",
 	"dressed_body",
+	"head_shape",
 	"transform",
 	"model",
 	"visual",

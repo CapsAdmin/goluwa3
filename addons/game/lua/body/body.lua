@@ -468,5 +468,6 @@ body.AddMaterial(
 import("lua/body/generators/placeholder.lua")
 import("lua/body/generators/makehuman.lua")
 import("lua/body/generators/outfits.lua")
+import("lua/body/generators/head.lua")
 body.RegisterAll()
 return body

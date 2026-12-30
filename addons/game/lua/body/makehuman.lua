@@ -1168,6 +1168,9 @@ local function build_mesh(faces, name, build, sunk, joint, eye_bone, is_coarse)
 			end
 
 			p = p * shape.Scale
+
+			if build.origin then p = p - build.origin end
+
 			builder:SetColor(tint[1], tint[2], tint[3])
 			ids[vertex] = builder:Vertex(p.x, p.y, p.z, n.x, n.y, n.z, vertex.u, vertex.v)
 			order[#order + 1] = vertex
@@ -1234,6 +1237,9 @@ local function build_eyes(build, eye_bone)
 
 	for index, info in ipairs(build.eyes) do
 		local p, first = info.position * shape.Scale, (index - 1) * count
+
+		if build.origin then p = p - build.origin end
+
 		local size = info.iris
 		local ball, _, triangles = eye.BuildSphere(
 			vertex_math,
@@ -1575,7 +1581,8 @@ function makehuman.GetLayout(source, build, options)
 end
 
 -- the meshes of a layout for a build. sunk has how far some of its vertices are pushed in, joint is the second value of GetLayout,
--- eye_bone is the index of the bone of the first eye, the head has them without it
+-- eye_bone is the index of the bone of the first eye, the head has them without it. The origin of a build is what is at 0 in the meshes,
+-- in the size of the model
 function makehuman.Build(layout, build, sunk, joint, eye_bone, is_coarse)
 	local meshes = {}
 

@@ -20,6 +20,8 @@ local face_shapes = import("lua/body/face_shapes.lua")
 local wardrobe = import("lua/body/wardrobe.lua")
 local makehuman = import("lua/body/makehuman.lua")
 local people = import("lua/body/people.lua")
+local build_rows = import("lua/body/build_rows.lua")
+local own_materials = import("lua/body/own_materials.lua")
 local hanging_skirt = import("lua/components/hanging_skirt.lua")
 -- how long nothing has to change until the body is made again, or a slider that is dragged would make many
 local SETTLE = 0.3
@@ -50,6 +52,7 @@ function META:Initialize()
 	self.initialized = true
 	-- what was different in the outfits it had before, to go back to one as it was
 	self.left = {}
+	self.own_materials = own_materials.New()
 	self:Rebuild()
 	self:AddGlobalEvent("Update")
 	self:AddGlobalEvent("LateUpdate")
@@ -390,47 +393,14 @@ function META:MakeLiveFace(look)
 	)
 end
 
--- the skin and the hair of a head of its own have materials that only this one has, by what they are made of
+-- the skin and the hair of a head of its own have materials that only this one has
 function META:UpdateLooks()
-	for _, own in pairs(self.materials or {}) do
-		own.library.UpdateMaterial(
-			own.material,
-			own.recipe.kind,
-			dressing.GetMaterial(own.recipe, self.looks.build).data
-		)
-	end
+	self.own_materials:Update(self.looks.build)
 end
 
 function META:ApplyLooks(visual)
-	local primitives = visual and visual.ModelPrimitives
-
-	if not (RENDER_3D and self.looks and self.looks.is_whole and primitives) then
-		return
-	end
-
-	self.applied = self.applied or table.weak("k")
-
-	if self.applied[primitives] == #primitives then return end
-
-	self.applied[primitives] = #primitives
-	self.materials = self.materials or {}
-
-	for _, primitive in ipairs(primitives) do
-		local material = primitive:IsValid() and primitive:GetMaterial()
-		local recipe = material and material.procedural_recipe
-		local wanted = recipe and dressing.GetMaterial(recipe, self.looks.build)
-
-		if wanted then
-			local library = material.procedural_library
-			local key = library.namespace .. wanted.kind .. (wanted.data.base or "")
-			self.materials[key] = self.materials[key] or
-				{
-					library = library,
-					recipe = recipe,
-					material = library.NewMaterial(wanted.kind, wanted.data),
-				}
-			primitive:SetMaterial(self.materials[key].material)
-		end
+	if RENDER_3D and self.looks and self.looks.is_whole and visual then
+		self.own_materials:Apply(visual, self.looks.build)
 	end
 end
 
@@ -600,7 +570,8 @@ function META:RemoveParts()
 	if self.live then self.live:Remove() end
 
 	self:RemoveLiveClothes()
-	self.looks, self.materials, self.applied, self.live = nil, nil, nil, nil
+	self.looks, self.live = nil, nil
+	self.own_materials = own_materials.New()
 end
 
 function META:StopWaiting()
@@ -847,35 +818,13 @@ function META:ChangeGarment(slot, key, value)
 	self:WearGarment(slot, garment_controls.Change(self.look.worn[slot], key, value))
 end
 
-local function change_build(self, build, key, value)
-	local plain = self.look.plain_build[key]
-
-	if plain == nil and type(value) == "number" then
-		plain = face_shapes.GetDefault(key, self.look.build.body)
-	end
-
-	local is_other = value ~= plain
-
-	if type(value) == "number" then
-		is_other = math.abs(value - plain) > 0.0001
-	end
-
-	build[key] = is_other and value or nil
-end
-
 function META:ChangeBuild(key, value)
 	self:ChangeBuilds{[key] = value}
 end
 
 -- several at once, by their keys
 function META:ChangeBuilds(values)
-	local build = table.copy(self.Build or {})
-
-	for key, value in pairs(values) do
-		change_build(self, build, key, value)
-	end
-
-	self:SetBuild(build)
+	self:SetBuild(build_rows.Change(self, values))
 end
 
 -- while it is held the model stays, whatever is changed, and only the live face follows. For whoever has a place of it in hand (face_drag.lua)
@@ -886,28 +835,7 @@ function META:SetHeld(is_held)
 end
 
 do
-	local function add_slider(out, category, text, key)
-		out[#out + 1] = {
-			var_name = text,
-			key = "Build." .. key,
-			category = category,
-			category_collapsed = category ~= "body",
-			type = "number",
-			min = dressing.LowestBuild[key],
-			max = 1,
-			slider = true,
-			get = function(self)
-				return self.look and
-					(
-						self.look.build[key] or
-						face_shapes.GetDefault(key, self.look.build.body)
-					)
-			end,
-			set = function(self, value)
-				self:ChangeBuild(key, value)
-			end,
-		}
-	end
+	local add_slider = build_rows.AddSlider
 
 	local function edit_button(tooltip, on_click)
 		return {
@@ -920,24 +848,6 @@ do
 				end,
 			},
 		}
-	end
-
-	local function add_face_buttons(self, out)
-		if not (RENDER_3D and RENDER_2D) or not self.look or heads.List[self.look.head] then
-			return
-		end
-
-		import("lua/drag_tool.lua").AddRows(
-			out,
-			self,
-			{
-				text = "drag the face",
-				button = "Edit face",
-				key = "Face",
-				name = "face",
-				new = import("lua/body/shape_target.lua").New,
-			}
-		)
 	end
 
 	local function add_clothes_buttons(self, out)
@@ -962,7 +872,7 @@ do
 		self:PrepareLiveFace()
 		self:PrepareLiveClothes()
 		local out = {}
-		add_face_buttons(self, out)
+		build_rows.AddFaceDrag(out, self)
 		add_clothes_buttons(self, out)
 		table.insert(
 			out,
@@ -1111,72 +1021,7 @@ do
 		-- the heads of other models have the face they have
 		if heads.List[self.look.head] then return out end
 
-		for _, info in ipairs{{"body", "body"}, {"hair", "hair"}, {"beard", "hair"}} do
-			local key, category = unpack(info)
-			out[#out + 1] = {
-				var_name = key == "hair" and "haircut" or key,
-				key = "Build." .. key,
-				category = category,
-				type = "string",
-				get_enums = function()
-					return dressing.BuildChoices[key]
-				end,
-				get = function(self)
-					return self.look and (self.look.build[key] or dressing.GetDefault(self.look.build, key))
-				end,
-				set = function(self, value)
-					self:ChangeBuild(key, value)
-				end,
-			}
-		end
-
-		out[#out + 1] = {
-			var_name = "random face",
-			key = "Build." .. face_shapes.Seed,
-			category = "face",
-			category_collapsed = true,
-			type = "number",
-			min = 0,
-			max = face_shapes.MostSeed,
-			get = function(self)
-				return self.look and self.look.build[face_shapes.Seed] or 0
-			end,
-			set = function(self, value)
-				self:ChangeBuild(face_shapes.Seed, math.floor(value))
-			end,
-			get_row_buttons = function(self)
-				return {
-					{
-						Icon = "user",
-						Tooltip = "another one",
-						OnClick = function()
-							self:ChangeBuild(face_shapes.Seed, math.random(1, face_shapes.MostSeed))
-							return true
-						end,
-					},
-				}
-			end,
-		}
-
-		-- the main ones, and then all others by the part they are of
-		for _, is_main in ipairs{true, false} do
-			for _, info in ipairs(face_shapes.Sliders) do
-				if info.is_main == is_main then
-					local name = info.part == "face" and info.name or info.part .. " " .. info.name
-					add_slider(
-						out,
-						info.part == "hair" and
-							"hair" or
-							is_main and
-							"face" or
-							"face: " .. info.part,
-						is_main and name or info.name,
-						info.key
-					)
-				end
-			end
-		end
-
+		build_rows.AddFace(out, {"body", "hair", "beard"})
 		return out
 	end
 end

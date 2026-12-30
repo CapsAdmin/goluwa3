@@ -313,10 +313,12 @@ function presets.Create(name, parent, asset)
 	if asset then
 		local component = entity[info.Pick.Component]
 		component["Set" .. info.Pick.Property](component, info.Pick.List and {asset} or asset)
+	end
 
-		if attachment and not info.Pick.List then
-			presets.Fit(entity, attachment, armature, asset)
-		end
+	local model = entity.visual and entity.visual:GetModelPath() or asset
+
+	if attachment and model and not (info.Pick and info.Pick.List) then
+		presets.Fit(entity, attachment, armature, model)
 	end
 
 	return entity, attachment ~= nil

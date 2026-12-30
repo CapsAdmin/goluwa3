@@ -1,4 +1,5 @@
 local ffi = require("ffi")
+local Vec3 = import("goluwa/structs/vec3.lua")
 local bodies = import("lua/body/bodies.lua")
 local files = import("lua/body/garment_files.lua")
 local garments = import("lua/body/garments.lua")
@@ -102,11 +103,11 @@ function dressing.RemoveSliders(build)
 	return out
 end
 
--- the changes of Change with only what there is, as they can come from another player
-function dressing.Clean(data, changes)
+-- a build with only what there is, as it can come from another player
+function dressing.CleanBuild(from)
 	local build = {}
 
-	for key, value in pairs(type(changes.build) == "table" and changes.build or {}) do
+	for key, value in pairs(type(from) == "table" and from or {}) do
 		if LOWEST[key] and type(value) == "number" and value == value then
 			build[key] = math.max(math.min(value, key == face_shapes.Seed and face_shapes.MostSeed or 1), LOWEST[key])
 		elseif dressing.BuildChoices[key] and table.has_value(dressing.BuildChoices[key], value) then
@@ -114,10 +115,15 @@ function dressing.Clean(data, changes)
 		end
 	end
 
+	return build
+end
+
+-- the same for the changes of Change
+function dressing.Clean(data, changes)
 	return {
 		head = (heads.List[changes.head] or changes.head == heads.Own) and changes.head or nil,
 		garments = wardrobe.Clean(data.layers, changes.garments),
-		build = build,
+		build = dressing.CleanBuild(changes.build),
 	}
 end
 
@@ -306,17 +312,18 @@ end
 -- extra, and the eyes and flexes of a face that is its own, if it has one
 local function add_face(extra, shape)
 	local out = {unpack(extra or {})}
+	local scale, origin = body_shape.Scale, shape.origin or Vec3(0, 0, 0)
 
 	for i, eye in ipairs(shape.eyes) do
-		local p, scale = eye.position, body_shape.Scale
+		local p = eye.position * scale - origin
 		local edges = {}
 
 		for _, name in ipairs{"inner", "edge"} do
 			edges[name] = {}
 
 			for k, vertex in ipairs(eye.lids[name].points) do
-				local at = shape.positions[vertex]
-				edges[name][k] = {at.x * scale, at.y * scale, at.z * scale}
+				local at = shape.positions[vertex] * scale - origin
+				edges[name][k] = {at.x, at.y, at.z}
 			end
 		end
 
@@ -327,7 +334,7 @@ local function add_face(extra, shape)
 		out[#out + 1] = {
 			"eye_" .. i,
 			heads.Bone,
-			position = {p.x * scale, p.y * scale, p.z * scale},
+			position = {p.x, p.y, p.z},
 			radius = eye.radius * scale,
 			ball = get_ball(eye),
 			cornea = {reach = reach, height = height},
@@ -428,6 +435,12 @@ local function make(name, outfit, options, wait)
 	local body = bodies.Get(name)
 	local made = {clothes = {}, plans = {}, skin_material = MATERIALS.skin}
 
+	if options.is_head then
+		made.layout = makehuman.GetLayout(bodies.GetSource(), body.Base, {})
+		made.layout.skin = nil
+		return made
+	end
+
 	if not outfit then
 		made.layout = makehuman.GetLayout(bodies.GetSource(), body.Base, {is_suit = options.is_suit})
 		return made
@@ -484,6 +497,8 @@ local function get_made(body, outfit, options, wait)
 				""
 			)
 			or
+			options.is_head and
+			"head" or
 			"suit"
 		)
 	local made = outfits[key]
@@ -507,7 +522,7 @@ end
 
 -- build is which body it is and its muscle, weight and so on, see makehuman.GetShape. outfit comes from Resolve, and may be
 -- made on the other body, or is nil for a body in its suit. options: is_suit(x, y, z) is above 0 where the suit is, has_head for one with a head whatever the outfit says,
--- finest leaves out the meshes for further away, is_rough
+-- finest leaves out the meshes for further away, is_head is only the head, on the skeleton of body_skeleton.NewHead, is_rough
 -- is only the clothes and the skin around them, for a look at them while they are changed (live_clothes.lua). Returns {mesh, material} for each, with the name of the material and an
 -- id, the bones it needs on top of those of the body, and what of it is simulated (mesh_cloth.lua), if anything is
 -- that of a head for one of the skin of a body: the same without the texture, as the head has another
@@ -606,8 +621,8 @@ function dressing.GetHead(build)
 end
 
 -- the lashes, the brows and the beard of a head
-local function get_face_hair(head, shape, body, extra, reference, build)
-	local found = engine_face.FindIn({head}, body_skeleton.New(body, extra))
+local function get_face_hair(head, shape, skeleton, reference, build)
+	local found = engine_face.FindIn({head}, skeleton)
 	local parts = {}
 
 	if not found then return parts end
@@ -777,6 +792,19 @@ end
 
 dressing.HeightStep = 0.1
 
+-- where on a body the origin of its head without it is, which is the head bone
+function dressing.GetHeadOrigin(body)
+	return Vec3(unpack(heads.GetBone(body_skeleton.GetModelBones(body)).position))
+end
+
+-- the bones of every vertex of a head without a body (body_skeleton.NewHead)
+local HEAD_BONE = {{0, 1}}
+local ON_HEAD = setmetatable({}, {
+	__index = function()
+		return HEAD_BONE
+	end,
+})
+
 function dressing.Build(build, outfit, options)
 	local body = outfit and outfit.body or build.body
 	local made = get_made(body, outfit, options)
@@ -788,7 +816,12 @@ function dressing.Build(build, outfit, options)
 	local extra, eye_bone = made.extra, nil
 	local layout, finest = made.layout, options.finest or options.is_rough
 
-	if options.is_rough then
+	if options.is_head then
+		wearer.shape.skins = ON_HEAD
+		wearer.shape.origin = dressing.GetHeadOrigin(body)
+		eye_bone = 1
+		extra = add_face(nil, wearer.shape)
+	elseif options.is_rough then
 		layout = {skin = made.layout.skin}
 	elseif wearer.shape.eyes and not made.joint then
 		eye_bone = body_skeleton.Count + #(extra or {})
@@ -836,12 +869,22 @@ function dressing.Build(build, outfit, options)
 
 	if eye_bone and meshes.head then
 		for _, part in ipairs(
-			get_face_hair(meshes.head, wearer.shape, body, extra, get_reference(made, build.body, body), build)
+			get_face_hair(
+				meshes.head,
+				wearer.shape,
+				options.is_head and
+					body_skeleton.NewHead(body, extra) or
+					body_skeleton.New(body, extra),
+				get_reference(made, build.body, body),
+				build
+			)
 		) do
 			parts[#parts + 1] = part
 			on_top[#parts] = true
 		end
 	end
+
+	if options.is_head then return parts, extra end
 
 	-- those of clothes as they are worn, and from what height on cloth lies on them: not on what it is the lower part of
 	local moved, above = {}, {}

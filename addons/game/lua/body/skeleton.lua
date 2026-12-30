@@ -181,6 +181,7 @@ local BOUND = {
 }
 -- how far to the outside the middle of an eye points from where it looks, in radians. Eyes without it look a little crossed
 local EYE_OUTWARD = math.rad(5)
+local HEAD = "ValveBiped.Bip01_Head1"
 local PREFIX = "^ValveBiped%.Bip01_"
 local body_skeleton = {}
 local bones = {}
@@ -226,9 +227,33 @@ local function rotate(x, y, z, w, vx, vy, vz)
 	vz + w * tz + x * ty - y * tx
 end
 
--- a bone at a place in the model that is not turned there, on the one of a body that is called parent
-local function get_placed(body, name, parent, position)
-	for i, bone in ipairs(body_skeleton.GetModelBones(body)) do
+-- where bones are in the model, by what they are on their parents
+local function get_in_model(list)
+	local out = {}
+
+	for i, b in ipairs(list) do
+		local parent = out[b[2] + 1]
+		local x, y, z, qx, qy, qz, qw = b[3], b[4], b[5], b[6], b[7], b[8], b[9]
+
+		if parent then
+			local px, py, pz, pw = parent[6], parent[7], parent[8], parent[9]
+			x, y, z = rotate(px, py, pz, pw, x, y, z)
+			x, y, z = x + parent[3], y + parent[4], z + parent[5]
+			qx, qy, qz, qw = pw * qx + px * qw + py * qz - pz * qy,
+			pw * qy - px * qz + py * qw + pz * qx,
+			pw * qz + px * qy - py * qx + pz * qw,
+			pw * qw - px * qx - py * qy - pz * qz
+		end
+
+		out[i] = {b[1], b[2], x, y, z, qx, qy, qz, qw}
+	end
+
+	return out
+end
+
+-- a bone at a place in the model that is not turned there, on the one of a list that is called parent
+local function get_placed(list, name, parent, position)
+	for i, bone in ipairs(get_in_model(list)) do
 		if bone[1] == parent then
 			local qx, qy, qz, qw = -bone[6], -bone[7], -bone[8], bone[9]
 			local x, y, z = rotate(
@@ -254,7 +279,7 @@ function body_skeleton.GetBones(body, extra)
 
 	for _, info in ipairs(extra or {}) do
 		if info.position then
-			out[#out + 1] = get_placed(body, info[1], info[2], info.position)
+			out[#out + 1] = get_placed(bones[body], info[1], info[2], info.position)
 		end
 
 		for _, bone in ipairs(bones[body]) do
@@ -271,26 +296,7 @@ end
 
 -- where the bones are in the model: {name, parent, x, y, z, and the rotation}, first bone at 1
 function body_skeleton.GetModelBones(body, extra)
-	local out = {}
-
-	for i, b in ipairs(body_skeleton.GetBones(body, extra)) do
-		local parent = out[b[2] + 1]
-		local x, y, z, qx, qy, qz, qw = b[3], b[4], b[5], b[6], b[7], b[8], b[9]
-
-		if parent then
-			local px, py, pz, pw = parent[6], parent[7], parent[8], parent[9]
-			x, y, z = rotate(px, py, pz, pw, x, y, z)
-			x, y, z = x + parent[3], y + parent[4], z + parent[5]
-			qx, qy, qz, qw = pw * qx + px * qw + py * qz - pz * qy,
-			pw * qy - px * qz + py * qw + pz * qx,
-			pw * qz + px * qy - py * qx + pz * qw,
-			pw * qw - px * qx - py * qy - pz * qz
-		end
-
-		out[i] = {b[1], b[2], x, y, z, qx, qy, qz, qw}
-	end
-
-	return out
+	return get_in_model(body_skeleton.GetBones(body, extra))
 end
 
 -- bone index by the name without its prefix, first at 0, the same for both bodies
@@ -304,14 +310,13 @@ function body_skeleton.GetIndices(extra)
 	return out
 end
 
-function body_skeleton.New(body, extra)
-	local bones = body_skeleton.GetBones(body, extra)
+local function make(bones, extra)
 	local count = #bones
 	local names, parents = {}, {}
 	local bind = ffi.new("float[?]", count * Skeleton.PoseSize)
 	local inverse = ffi.new("float[?]", count * Skeleton.MatrixSize)
 
-	for i, bone in ipairs(body_skeleton.GetModelBones(body, extra)) do
+	for i, bone in ipairs(get_in_model(bones)) do
 		names[i], parents[i] = bone[1], bone[2]
 
 		for k = 0, 6 do
@@ -346,6 +351,27 @@ function body_skeleton.New(body, extra)
 
 	skeleton.Flex = extra and extra.flex or nil
 	return skeleton
+end
+
+function body_skeleton.New(body, extra)
+	return make(body_skeleton.GetBones(body, extra), extra)
+end
+
+-- that of a head without a body: the head bone, turned as it is in the body, is where the model is, and extra is only the eyes on it
+function body_skeleton.NewHead(body, extra)
+	local list = {}
+
+	for _, bone in ipairs(body_skeleton.GetModelBones(body)) do
+		if bone[1] == HEAD then list[1] = {HEAD, -1, 0, 0, 0, unpack(bone, 6)} end
+	end
+
+	local head = {list[1]}
+
+	for _, info in ipairs(extra) do
+		list[#list + 1] = get_placed(head, info[1], info[2], info.position)
+	end
+
+	return make(list, extra)
 end
 
 return body_skeleton

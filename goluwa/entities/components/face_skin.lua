@@ -25,6 +25,9 @@ function FaceSkin:OnAnimatorBind(skeleton)
 
 	if not found then return end
 
+	-- another model has its mouth and brows somewhere else
+	if self.skeleton ~= skeleton then self.map, self.source_version = nil, nil end
+
 	self.primitives, self.skeleton = nil, skeleton
 
 	for _, primitive in ipairs(visual.ModelPrimitives) do

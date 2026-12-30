@@ -636,6 +636,25 @@ do
 		return out
 	end
 
+	-- the vertices of the mesh being clipped that one is made of, by index from 0, with how much of each
+	local function get_origins(vertex)
+		return vertex.clip_origins or {[vertex.skin_index] = 1}
+	end
+
+	local function mix_shares(a, b, t)
+		local out = {}
+
+		for key, share in pairs(a) do
+			out[key] = share * (1 - t)
+		end
+
+		for key, share in pairs(b) do
+			out[key] = (out[key] or 0) + share * t
+		end
+
+		return out
+	end
+
 	local function interpolate(a, b, t)
 		local out = {}
 
@@ -647,26 +666,18 @@ do
 		if out.normal then out.normal = out.normal:GetNormalized() end
 
 		if clip_skin then
-			local weights = {}
-
-			for bone, weight in pairs(get_skin_weights(a)) do
-				weights[bone] = weight * (1 - t)
-			end
-
-			for bone, weight in pairs(get_skin_weights(b)) do
-				weights[bone] = (weights[bone] or 0) + weight * t
-			end
-
 			out.skin_index = nil
-			out.skin_weights = weights
+			out.skin_weights = mix_shares(get_skin_weights(a), get_skin_weights(b), t)
+			out.clip_origins = mix_shares(get_origins(a), get_origins(b), t)
 		end
 
 		return out
 	end
 
 	-- the skin of a clipped mesh: for each of its vertices the four bones that weigh most
-	local function build_skin(vertices)
+	local function build_skin(vertices, polygon)
 		local count = #vertices
+		local origins, shares = ffi.new("int32_t[?]", count * 4), ffi.new("float[?]", count * 4)
 		local indices = ffi.new(ffi.typeof(clip_skin.BoneIndices), count * 4)
 		local weights = ffi.new("float[?]", count * 4)
 
@@ -693,9 +704,34 @@ do
 			end
 
 			if total == 0 then weights[(i - 1) * 4] = 1 end
+
+			sorted, total = {}, 0
+
+			for index, share in pairs(get_origins(vertex)) do
+				sorted[#sorted + 1] = {index, share}
+			end
+
+			table.sort(sorted, function(x, y)
+				return x[2] > y[2]
+			end)
+
+			for k = 1, math.min(#sorted, 4) do
+				total = total + sorted[k][2]
+			end
+
+			for k = 1, math.min(#sorted, 4) do
+				origins[(i - 1) * 4 + k - 1] = sorted[k][1]
+				shares[(i - 1) * 4 + k - 1] = sorted[k][2] / total
+			end
 		end
 
-		return {BoneIndices = indices, BoneWeights = weights, Flexes = {}}
+		return {
+			BoneIndices = indices,
+			BoneWeights = weights,
+			Flexes = {},
+			-- the mesh it was cut from, and up to four vertices of that for each of its own, the first with the largest share
+			ClippedFrom = {Polygon = polygon, Indices = origins, Shares = shares},
+		}
 	end
 
 	local function clip_polygon(polygon, plane)
@@ -803,7 +839,7 @@ do
 		end
 
 		if clip_skin then
-			copy.Skin = build_skin(copy.Vertices)
+			copy.Skin = build_skin(copy.Vertices, self)
 			clip_skin = nil
 		end
 

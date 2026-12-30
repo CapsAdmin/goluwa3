@@ -588,6 +588,11 @@ do
 		changed_copies[self] = nil
 	end
 
+	-- one that is collected is removed while the list still has it
+	function Material:OnRemove()
+		self:StopFollowing()
+	end
+
 	event.AddListener("Update", "material_changed_copies", function()
 		for copy in pairs(changed_copies) do
 			if copy.changed_version ~= copy.changed_from.property_version then

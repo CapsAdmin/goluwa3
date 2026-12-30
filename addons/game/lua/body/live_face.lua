@@ -4,6 +4,7 @@ local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local thread_lane = import("goluwa/thread_lane.lua")
 local threads = import("goluwa/bindings/threads.lua")
 local POSITION = vertex_layout.Get("position").group_float_offset
+local NORMAL = vertex_layout.Get("normal").group_float_offset
 local WORDS = vertex_layout.CoreStride / 4
 -- shows another face or body on a model that is there, while the sliders are moved: the model is skinned from vertices of its own instead of those
 -- that all with the same build share. Where they are is worked out on a thread (live_face_job.lua), so it is some frames
@@ -25,7 +26,7 @@ end
 -- of a model of the library of bodies with a head of its own, and the build it was made with. same is a string that is the same for
 -- all that differ from it only in the sliders, data is the outfit (dressing.Resolve). on_moved(size, offset, worn) is how the hair goes along: how
 -- much larger it is along its axes, and by how much it is moved after that, and what cloth hangs from and lies on (SetWorn of the component
--- cloth)
+-- cloth). A head without a body has no data and no on_moved
 function live_face.New(generator, config, build, same, data, on_moved)
 	local self = setmetatable(
 		{
@@ -159,6 +160,13 @@ function META:Bind(result)
 					skinned.count == part.count
 				then
 					found[part.index] = {skinned = skinned, address = skinned.bind_address}
+				elseif skinned.skin.ClippedFrom and skinned.skin.ClippedFrom.Polygon == mesh then
+					found[part.index] = {
+						skinned = skinned,
+						address = skinned.bind_address,
+						cut = skinned.skin.ClippedFrom,
+						vertices = ffi.new("uint8_t[?]", skinned.count * vertex_layout.CoreStride),
+					}
 				end
 			end
 		end
@@ -176,6 +184,32 @@ function Source:GetVertexPosition(i)
 	return self.floats[at], self.floats[at + 1], self.floats[at + 2]
 end
 
+-- the vertices of a mesh that was cut (Polygon3D:ClipToPlanes), out of where those are now that it was cut from. The cut stays where it is on
+-- the skin, so it is only where the planes are once the model is made again
+local function move_cut(entry, moved)
+	local out, cut = entry.vertices, entry.cut
+	ffi.copy(
+		out,
+		entry.skinned.bind_vertex_buffer.data,
+		entry.skinned.count * vertex_layout.CoreStride
+	)
+	local floats, words = ffi.cast("float *", out), ffi.cast("uint32_t *", out)
+	local from, from_words = ffi.cast("const float *", moved), ffi.cast("const uint32_t *", moved)
+
+	for i = 0, entry.skinned.count - 1 do
+		local x, y, z = 0, 0, 0
+
+		for k = i * 4, i * 4 + 3 do
+			local share, at = cut.Shares[k], cut.Indices[k] * WORDS + POSITION
+			x, y, z = x + from[at] * share, y + from[at + 1] * share, z + from[at + 2] * share
+		end
+
+		local at = i * WORDS
+		floats[at + POSITION], floats[at + POSITION + 1], floats[at + POSITION + 2] = x, y, z
+		words[at + NORMAL] = from_words[cut.Indices[i * 4] * WORDS + NORMAL]
+	end
+end
+
 -- returns true if it keeps the blob
 function META:Show(result, blob)
 	local rig = self.rig
@@ -187,12 +221,20 @@ function META:Show(result, blob)
 		return
 	end
 
+	local size = blob.len
+
+	for _, entry in pairs(self.skinned or {}) do
+		if entry.cut then
+			size = size + entry.skinned.count * vertex_layout.CoreStride
+		end
+	end
+
 	self.at = self.at % BUFFERS + 1
 	local buffer = self.buffers[self.at]
 
-	if not buffer or buffer.size < blob.len then
+	if not buffer or buffer.size < size then
 		buffer = render.CreateBuffer{
-			byte_size = blob.len,
+			byte_size = size,
 			buffer_usage = {"storage_buffer", "shader_device_address"},
 			memory_property = {"host_visible", "host_coherent"},
 			label = "live face",
@@ -201,14 +243,21 @@ function META:Show(result, blob)
 	end
 
 	ffi.copy(buffer:Map(), blob.ptr, blob.len)
-	local address = buffer:GetDeviceAddress()
+	local address, after = buffer:GetDeviceAddress(), blob.len
 	-- clothes are not in there when the body is that of the model
 	self:Restore()
 
 	for _, part in ipairs(result.parts) do
 		local entry = self.skinned and self.skinned[part.index]
 
-		if entry then
+		if entry and entry.cut then
+			local bytes = entry.skinned.count * vertex_layout.CoreStride
+			move_cut(entry, blob.ptr + part.offset)
+			ffi.copy(ffi.cast("uint8_t *", buffer:Map()) + after, entry.vertices, bytes)
+			entry.skinned.bind_address = address + after
+			entry.skinned.source = setmetatable({floats = ffi.cast("const float *", entry.vertices)}, Source)
+			after = after + bytes
+		elseif entry then
 			entry.skinned.bind_address = address + part.offset
 			entry.skinned.source = setmetatable({floats = ffi.cast("const float *", blob.ptr + part.offset)}, Source)
 		end
@@ -216,6 +265,9 @@ function META:Show(result, blob)
 
 	self.blob, self.shown = blob, self.input.to
 	rig:Invalidate()
+
+	if not self.on_moved then return true end
+
 	local size, offset = {}, {}
 
 	for axis = 1, 3 do
@@ -232,10 +284,56 @@ function META:GetShown()
 	return self.shown or self.build
 end
 
+-- the ways of the vertices of a mesh that was cut, out of those of the four that each of them is made of
+local function mix_ways(ways, vertices, cut)
+	local out = {}
+
+	for i, vertex in ipairs(vertices) do
+		local x, y, z = 0, 0, 0
+
+		for k = 0, 3 do
+			local way, share = ways[i * 4 - 3 + k], cut.Shares[vertex * 4 + k]
+			x, y, z = x + way[1] * share, y + way[2] * share, z + way[3] * share
+		end
+
+		out[i] = {x, y, z}
+	end
+
+	return out
+end
+
 -- how each slider of the shape of the face moves some vertices of a mesh of the model on a build, for face_drag.lua: calls done with a list, see
--- live_face_job.lua, or with nil if it cannot be known. mesh is that of the model, not of a rig
+-- live_face_job.lua, or with nil if it cannot be known. mesh is that of the model, not of a rig, or one that was cut from it
 function META:Probe(mesh, vertices, build, done)
 	local index
+	local cut = mesh.Skin.ClippedFrom
+
+	if cut then
+		local whole = {}
+
+		for i, vertex in ipairs(vertices) do
+			for k = 0, 3 do
+				whole[i * 4 - 3 + k] = cut.Indices[vertex * 4 + k]
+			end
+		end
+
+		return self:Probe(
+			cut.Polygon,
+			whole,
+			build,
+			function(sliders)
+				for _, slider in ipairs(sliders or {}) do
+					for _, name in ipairs{"up", "down"} do
+						local tried = slider[name]
+
+						if tried then tried.ways = mix_ways(tried.ways, vertices, cut) end
+					end
+				end
+
+				done(sliders)
+			end
+		)
+	end
 
 	for i, part in ipairs(import("lua/body/body.lua").GetLoaded(self.generator, self.config) or {}) do
 		if part.mesh == mesh then index = i end
@@ -283,7 +381,8 @@ function META:Clear()
 
 	self:Restore()
 	self.rig:Invalidate()
-	self.on_moved({1, 1, 1}, {0, 0, 0})
+
+	if self.on_moved then self.on_moved({1, 1, 1}, {0, 0, 0}) end
 end
 
 -- the model is another one now

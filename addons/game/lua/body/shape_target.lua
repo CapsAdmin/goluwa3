@@ -1,4 +1,4 @@
--- for drag_tool.lua: drags the face of a dressed_body to change its shape, which is the sliders of its build, see face_drag.lua. An eyeball holds the
+-- for drag_tool.lua: drags the face of a dressed_body or a head_shape to change its shape, which is the sliders of its build, see face_drag.lua. An eyeball holds the
 -- eye with its lids. Control: only the slider that gets the closest
 local Vec3 = import("goluwa/structs/vec3.lua")
 local face_drag = import("lua/body/face_drag.lua")
