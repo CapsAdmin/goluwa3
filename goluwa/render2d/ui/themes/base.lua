@@ -193,6 +193,12 @@ end
 
 function BaseTheme:GetColor(name, opts)
 	name = name or "primary"
+
+	-- by far the most common
+	if opts == nil and type(name) == "string" then
+		return self:GetPalette():Get(self:HasPaletteToken(name) and name or "primary")
+	end
+
 	local background
 
 	if type(opts) == "table" then background = opts.surface end

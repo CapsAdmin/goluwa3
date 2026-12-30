@@ -131,3 +131,10 @@ To compare a theme before and after a change, `addons/ui_gallery/lua/gallery_cap
 - There is none (panels are opaque) with frame generation, a multisampled target, in `ui_surface` and in any `DrawToFramebuffer` that does not ask for it.
 - The `coating` of `DrawBackdrop` multiplies what is seen through the glass with bands between cyan and violet, so it is only there where something bright is behind. A color laid over the whole window looked like an overlay and took contrast from weak text.
 - The jrpg theme uses it through `PrepareGlass` and `DrawGlass`, `ui_jrpg_glass` 0 turns it off. The gpu timing scope is `render2d_backdrop`.
+
+## Drawing cost
+
+- Rects are written into one instance array and uploaded once per flush. What starts a new batch is a state a shader can not read per instance (blend, depth, stencil, a backdrop). A clip rect does not: quads are trimmed to it in the vertex shader, only a rotated quad that crosses it needs a scissor of its own. `render2d.CreateRectRun` with `DrawRectRun` draws many quads of one texture (the glyphs of a string) without going through the state for each.
+- `visual.lua` caches which components of a panel have `OnPreDraw`, `OnDraw` and `OnPostDraw` in `draw_event_components`. It is thrown away when a component is added or removed, but not when a component gets such a function on its own later.
+- `DrawShape` puts its state aside in one copy (`SaveShapeState`) instead of a push and pop of each setting, so it can not be nested in itself.
+- `trace_break()` before the draw function of each panel was tried and was not worth it.

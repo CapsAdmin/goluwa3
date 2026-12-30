@@ -212,8 +212,35 @@ end
 local function build_draw_pass_layout(self, str, spacing, extra_space_advance)
 	local spread = self:GetEffectiveSpread()
 	local entries = self:BuildLayout(str, spacing, extra_space_advance, glyph_fn)
+	local runs = {}
+
+	for _, entry in ipairs(entries) do
+		local run = runs[#runs]
+
+		if not run or run.texture ~= entry.texture or run.texel_range ~= entry.texel_range then
+			run = {texture = entry.texture, texel_range = entry.texel_range, entries = {}}
+			runs[#runs + 1] = run
+		end
+
+		run.entries[#run.entries + 1] = entry
+	end
+
+	for _, run in ipairs(runs) do
+		run.count = #run.entries
+		run.quads = render2d.CreateRectRun(run.count)
+
+		for i, entry in ipairs(run.entries) do
+			local quad, uv = run.quads[i - 1], entry.uv
+			quad.x, quad.y, quad.w, quad.h = entry.x, entry.y, entry.w, entry.h
+			quad.u, quad.v = uv[1], uv[4]
+			quad.u_size, quad.v_size = uv[3] - uv[1], uv[2] - uv[4]
+		end
+
+		run.entries = nil
+	end
+
 	return {
-		entries = entries,
+		runs = runs,
 		margin = spread * self.Scale.x,
 	}
 end
@@ -267,18 +294,14 @@ function META:DrawString(str, x, y, spacing, extra_space_advance)
 		layout = get_draw_pass_layout(self, str, spacing, extra_space_advance)
 	end
 
-	render2d.PushSDFTexture()
-	render2d.PushSDFTexelRange(0)
+	local runs = layout.runs
+
+	if not runs[1] then return end
+
+	render2d.PushSDFTexture(runs[1].texture)
+	render2d.PushSDFTexelRange(runs[1].texel_range)
 
 	if self.MSDF then render2d.PushMSDF(true) end
-
-	local last_texture = nil
-	local last_texel_range = nil
-
-	if layout.entries[1] then
-		render2d.SetSDFTexture(layout.entries[1].texture)
-		render2d.SetSDFTexelRange(layout.entries[1].texel_range)
-	end
 
 	local aliased = self.Aliased
 
@@ -288,24 +311,15 @@ function META:DrawString(str, x, y, spacing, extra_space_advance)
 	render2d.PushMargin(layout.margin)
 	render2d.PushSDFUV()
 
-	for _, entry in ipairs(layout.entries) do
-		if entry.texture ~= last_texture then
-			render2d.SetSDFTexture(entry.texture)
-			last_texture = entry.texture
+	for i = 1, #runs do
+		local run = runs[i]
+
+		if i > 1 then
+			render2d.SetSDFTexture(run.texture)
+			render2d.SetSDFTexelRange(run.texel_range)
 		end
 
-		if entry.texel_range ~= last_texel_range then
-			render2d.SetSDFTexelRange(entry.texel_range)
-			last_texel_range = entry.texel_range
-		end
-
-		render2d.SetSDFUV(entry.uv[1], entry.uv[4], entry.uv[3], entry.uv[2])
-
-		if aliased then
-			render2d.DrawRectf(math.floor(x + entry.x + 0.5), math.floor(y + entry.y + 0.5), entry.w, entry.h)
-		else
-			render2d.DrawRectf(x + entry.x, y + entry.y, entry.w, entry.h)
-		end
+		render2d.DrawRectRun(run.quads, run.count, x, y, aliased)
 	end
 
 	render2d.PopSDFUV()

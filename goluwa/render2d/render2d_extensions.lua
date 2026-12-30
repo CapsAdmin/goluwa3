@@ -323,65 +323,62 @@ local function compute_auto_background(fg)
 	return bg
 end
 
-local function draw_shape_pass(geo, p)
-	local x = p.x or geo.x or 0
-	local y = p.y or geo.y or 0
-	local w = p.w or geo.w
-	local h = p.h or geo.h
-	local blend = p.blend
+local shape_state = render2d.CreateShapeState()
+local pass_state = render2d.CreateShapeState()
 
-	if blend == nil then blend = geo.blend end
+local function draw_shape_rect(int, x, y, w, h)
+	if int then
+		render2d.DrawRect(x, y, w, h)
+	else
+		render2d.DrawRectf(x, y, w, h)
+	end
+end
+
+local function set_shape_radius(radius, clamp)
+	if not radius then return end
+
+	if clamp == false then render2d.SetClampBorderRadius(false) end
+
+	render2d.SetBorderRadius(radius)
+end
+
+-- a value of the pass, or of the shape when the pass has none
+local function pick(pass_value, shape_value)
+	if pass_value == nil then return shape_value end
+
+	return pass_value
+end
+
+local function draw_shape_pass(geo, p)
+	render2d.SaveShapeState(pass_state)
+	local blend = pick(p.blend, geo.blend)
 
 	if blend then render2d.PushBlendPreset(blend) end
 
-	local texture = p.texture
+	local texture = pick(p.texture, geo.texture)
+	local old_texture = render2d.GetTexture()
 
-	if texture == nil then texture = geo.texture end
+	if texture ~= nil then render2d.SetTexture(texture or nil) end
 
-	if texture ~= nil then
-		render2d.PushTexture(texture == false and nil or texture)
-	end
-
-	local radius = p.border_radius
-
-	if radius == nil then radius = geo.border_radius end
-
-	local clamp = p.clamp_border_radius
-
-	if clamp == nil then clamp = geo.clamp_border_radius end
-
-	if radius then
-		if clamp == false then render2d.PushClampBorderRadius(false) end
-
-		render2d.PushBorderRadius(radius)
-	end
-
+	set_shape_radius(
+		pick(p.border_radius, geo.border_radius),
+		pick(p.clamp_border_radius, geo.clamp_border_radius)
+	)
 	local outline_width = p ~= geo and p.outline_width or nil
 
 	if outline_width and outline_width ~= 0 then
-		render2d.PushOutlineWidth(outline_width)
+		render2d.SetOutlineWidth(outline_width)
 	end
 
-	local softness = p.sdf_softness
-
-	if softness == nil then softness = geo.sdf_softness or default_sdf_softness end
-
-	render2d.PushSDFSoftness(softness)
-	local color_uv = p.color_uv
-
-	if color_uv == nil then color_uv = geo.color_uv end
+	render2d.SetSDFSoftness(pick(p.sdf_softness, geo.sdf_softness or default_sdf_softness))
+	local color_uv = pick(p.color_uv, geo.color_uv)
 
 	if color_uv then
-		render2d.PushColorUV(color_uv.x, color_uv.y, color_uv.w, color_uv.h, color_uv.r)
+		render2d.SetColorUV(color_uv.x, color_uv.y, color_uv.w, color_uv.h, color_uv.r)
 	end
 
-	local color = p.color
-
-	if color == nil then color = geo.color end
-
-	local alpha = p.alpha
-
-	if alpha == nil then alpha = geo.alpha end
+	local color = pick(p.color, geo.color)
+	local alpha = pick(p.alpha, geo.alpha)
 
 	if color then
 		render2d.SetColor(color.r, color.g, color.b, (alpha or 1) * color.a)
@@ -390,34 +387,75 @@ local function draw_shape_pass(geo, p)
 		render2d.SetColor(r, g, b, a * alpha)
 	end
 
-	if p.int or geo.int then
-		render2d.DrawRect(x, y, w, h)
-	else
-		render2d.DrawRectf(x, y, w, h)
-	end
+	draw_shape_rect(
+		p.int or geo.int,
+		p.x or geo.x or 0,
+		p.y or geo.y or 0,
+		p.w or geo.w,
+		p.h or geo.h
+	)
 
-	if color_uv then render2d.PopColorUV() end
-
-	render2d.PopSDFSoftness()
-
-	if outline_width and outline_width ~= 0 then render2d.PopOutlineWidth() end
-
-	if radius then
-		render2d.PopBorderRadius()
-
-		if clamp == false then render2d.PopClampBorderRadius() end
-	end
-
-	if texture ~= nil then render2d.PopTexture() end
+	if texture ~= nil then render2d.SetTexture(old_texture) end
 
 	if blend then render2d.PopBlendMode() end
+
+	render2d.RestoreShapeState(pass_state)
+end
+
+local function draw_shape_shadow(tbl)
+	local shadow_color = tbl.shadow_color
+
+	if shadow_color == true then
+		shadow_color = compute_auto_background(tbl.color or default_foreground_color)
+	elseif shadow_color == nil then
+		shadow_color = default_background_color
+	end
+
+	local sx = tbl.shadow_x
+	local sy = tbl.shadow_y
+
+	if type(sx) ~= "number" then sx = 2 end
+
+	if type(sy) ~= "number" then sy = 2 end
+
+	local shadow_alpha = shadow_color.a * (
+			shadow_color.a * shadow_color.a
+		) * 0.67 * (
+			tbl.blur_intensity or
+			1
+		)
+	render2d.SaveShapeState(pass_state)
+	render2d.SetSDFSoftness(tbl.shadow_softness or default_sdf_softness)
+	set_shape_radius(tbl.border_radius, tbl.clamp_border_radius)
+	local old_texture = render2d.GetTexture()
+
+	if tbl.texture then render2d.SetTexture(tbl.texture) end
+
+	render2d.SetColor(shadow_color.r, shadow_color.g, shadow_color.b, shadow_alpha)
+	draw_shape_rect(tbl.int, (tbl.x or 0) + sx, (tbl.y or 0) + sy, tbl.w, tbl.h)
+
+	if tbl.texture then render2d.SetTexture(old_texture) end
+
+	render2d.RestoreShapeState(pass_state)
+end
+
+local function draw_shape_outline(tbl, outline_width)
+	local outline_color = tbl.outline_color or tbl.color or default_foreground_color
+	render2d.SaveShapeState(pass_state)
+	render2d.SetSDFSoftness(tbl.outline_softness or default_sdf_softness)
+	set_shape_radius(tbl.border_radius, tbl.clamp_border_radius)
+	render2d.SetOutlineWidth(outline_width)
+	render2d.SetColor(
+		outline_color.r,
+		outline_color.g,
+		outline_color.b,
+		(tbl.outline_alpha or 1) * outline_color.a
+	)
+	draw_shape_rect(tbl.int, tbl.x or 0, tbl.y or 0, tbl.w, tbl.h)
+	render2d.RestoreShapeState(pass_state)
 end
 
 function render2d.DrawShape(tbl)
-	local x = tbl.x or 0
-	local y = tbl.y or 0
-	local w = tbl.w
-	local h = tbl.h
 	local has_transform = tbl.scale or
 		tbl.scale_x or
 		tbl.scale_y or
@@ -427,113 +465,30 @@ function render2d.DrawShape(tbl)
 		tbl.render_x or
 		tbl.render_y
 
-	if has_transform then render2d.PushTransform(tbl, w, h) end
+	if has_transform then render2d.PushTransform(tbl, tbl.w, tbl.h) end
 
-	local shape = tbl.shape or "none"
-	render2d.PushShapeMode(shape)
-	render2d.PushColorUV()
+	render2d.SaveShapeState(shape_state)
+	render2d.SetShapeMode(tbl.shape or "none")
+	render2d.SetColorUV()
 
-	if tbl.shadow or tbl.shadow_x or tbl.shadow_y then
-		local shadow_color = tbl.shadow_color
+	if tbl.shadow or tbl.shadow_x or tbl.shadow_y then draw_shape_shadow(tbl) end
 
-		if shadow_color == true then
-			shadow_color = compute_auto_background(tbl.color or default_foreground_color)
-		elseif shadow_color == nil then
-			shadow_color = default_background_color
-		end
+	local layers = tbl.layers
 
-		local sx = tbl.shadow_x
-		local sy = tbl.shadow_y
-
-		if type(sx) ~= "number" then sx = 2 end
-
-		if type(sy) ~= "number" then sy = 2 end
-
-		local shadow_alpha = shadow_color.a * (
-				shadow_color.a * shadow_color.a
-			) * 0.67 * (
-				tbl.blur_intensity or
-				1
-			)
-		render2d.PushSDFSoftness(tbl.shadow_softness or default_sdf_softness)
-
-		if tbl.border_radius then
-			if tbl.clamp_border_radius == false then
-				render2d.PushClampBorderRadius(false)
-			end
-
-			render2d.PushBorderRadius(tbl.border_radius)
-		end
-
-		if tbl.texture then render2d.PushTexture(tbl.texture) end
-
-		render2d.SetColor(shadow_color.r, shadow_color.g, shadow_color.b, shadow_alpha)
-
-		if tbl.int then
-			render2d.DrawRect(x + sx, y + sy, w, h)
-		else
-			render2d.DrawRectf(x + sx, y + sy, w, h)
-		end
-
-		if tbl.texture then render2d.PopTexture() end
-
-		if tbl.border_radius then
-			render2d.PopBorderRadius()
-
-			if tbl.clamp_border_radius == false then render2d.PopClampBorderRadius() end
-		end
-
-		render2d.PopSDFSoftness()
-	end
-
-	if tbl.layers then
-		for _, layer in ipairs(tbl.layers) do
-			draw_shape_pass(tbl, layer)
+	if layers then
+		for i = 1, #layers do
+			draw_shape_pass(tbl, layers[i])
 		end
 	else
 		draw_shape_pass(tbl, tbl)
 		local outline_width = tbl.outline_width
 
 		if outline_width and outline_width ~= 0 then
-			local outline_color = tbl.outline_color or tbl.color or default_foreground_color
-			render2d.PushSDFSoftness(tbl.outline_softness or default_sdf_softness)
-
-			if tbl.border_radius then
-				if tbl.clamp_border_radius == false then
-					render2d.PushClampBorderRadius(false)
-				end
-
-				render2d.PushBorderRadius(tbl.border_radius)
-			end
-
-			render2d.PushOutlineWidth(outline_width)
-			render2d.SetColor(
-				outline_color.r,
-				outline_color.g,
-				outline_color.b,
-				(tbl.outline_alpha or 1) * outline_color.a
-			)
-
-			if tbl.int then
-				render2d.DrawRect(x, y, w, h)
-			else
-				render2d.DrawRectf(x, y, w, h)
-			end
-
-			render2d.PopOutlineWidth()
-
-			if tbl.border_radius then
-				render2d.PopBorderRadius()
-
-				if tbl.clamp_border_radius == false then render2d.PopClampBorderRadius() end
-			end
-
-			render2d.PopSDFSoftness()
+			draw_shape_outline(tbl, outline_width)
 		end
 	end
 
-	render2d.PopColorUV()
-	render2d.PopShapeMode()
+	render2d.RestoreShapeState(shape_state)
 
 	if has_transform then render2d.PopTransform() end
 end

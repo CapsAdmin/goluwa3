@@ -131,6 +131,50 @@ local function walk_draw_recursive(owner, context, on_enter, on_exit, draw_recur
 	end
 end
 
+-- the same as CallLocalEvent. Most panels have eight components and the text is the only one that draws, so which ones
+-- do is found once for a panel and its components instead of three times a frame
+local function call_draw_event(owner, what)
+	if owner.SuppressEvents then return end
+
+	local callback = owner[what]
+
+	if callback and callback(owner) ~= nil then return end
+
+	local handlers = owner.draw_event_components
+
+	if not handlers then
+		handlers = {}
+		owner.draw_event_components = handlers
+	end
+
+	local components = handlers[what]
+
+	if not components then
+		components = {}
+
+		for _, component in ipairs(owner.component_list) do
+			if component[what] then components[#components + 1] = component end
+		end
+
+		handlers[what] = components
+	end
+
+	for i = 1, #components do
+		local component = components[i]
+
+		if not component.__removed and component[what](component) ~= nil then return end
+	end
+
+	local local_events = owner.local_events
+	local unique_event = local_events and local_events[what]
+
+	if unique_event then
+		if callback then event.SkipCallback(callback) end
+
+		event.Call(unique_event)
+	end
+end
+
 local function draw_recursive_enter(_, owner)
 	local current = owner.visual
 
@@ -162,13 +206,12 @@ local function draw_recursive_enter(_, owner)
 		return WALK_SKIP_SUBTREE
 	end
 
-	local clipping = current:GetClipping()
-	render2d.PushMatrix()
+	local clipping = current.Clipping
 
 	if drawing_ghost then
-		render2d.SetWorldMatrix(transform:GetWorldMatrix():GetMultiplied(ghost_translation, ghost_world))
+		render2d.PushWorldMatrixTo(transform:GetWorldMatrix():GetMultiplied(ghost_translation, ghost_world))
 	else
-		render2d.SetWorldMatrix(transform:GetWorldMatrix())
+		render2d.PushWorldMatrixTo(transform:GetWorldMatrix())
 	end
 
 	if clipping then
@@ -177,8 +220,8 @@ local function draw_recursive_enter(_, owner)
 
 	render2d.PushAlphaMultiplier(current.Opacity)
 	render2d.SetColor(1, 1, 1, current.DrawAlpha)
-	owner:CallLocalEvent("OnPreDraw")
-	owner:CallLocalEvent("OnDraw")
+	call_draw_event(owner, "OnPreDraw")
+	call_draw_event(owner, "OnDraw")
 	return WALK_CONTINUE, clipping
 end
 
@@ -186,7 +229,7 @@ local function draw_recursive_leave(_, owner, clipping)
 	if clipping then render2d.PopClip() end
 
 	UIDebug.OnDebugPostDraw(owner)
-	owner:CallLocalEvent("OnPostDraw")
+	call_draw_event(owner, "OnPostDraw")
 	render2d.PopAlphaMultiplier()
 	render2d.PopMatrix()
 end

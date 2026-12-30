@@ -158,38 +158,33 @@ function theme.Cube(id, position, size, color, directions)
 	if matrix then theme.Mesh(id, debug_draw.GetUnitBoxPolygon(), matrix, color) end
 end
 
+local function clip_stretch(t0, t1, p, q)
+	if p == 0 then
+		if q >= 0 then return t0, t1 end
+
+		return
+	end
+
+	local t = q / p
+
+	if p < 0 then t0 = math.max(t0, t) else t1 = math.min(t1, t) end
+
+	if t0 <= t1 then return t0, t1 end
+end
+
 -- the stretch of the segment from (x, y) along (dx, dy) that is on screen, as two fractions of it. Nil when
 -- none of it is
 local function clip_to_screen(x, y, dx, dy, margin)
 	local width, height = render2d.GetSize()
-	local t0, t1 = 0, 1
+	local t0, t1 = clip_stretch(0, 1, -dx, x + margin)
 
-	local function clip(p, q)
-		if p == 0 then return q >= 0 end
+	if t0 then t0, t1 = clip_stretch(t0, t1, dx, width + margin - x) end
 
-		local t = q / p
+	if t0 then t0, t1 = clip_stretch(t0, t1, -dy, y + margin) end
 
-		if p < 0 then
-			if t > t1 then return false end
+	if t0 then t0, t1 = clip_stretch(t0, t1, dy, height + margin - y) end
 
-			if t > t0 then t0 = t end
-		else
-			if t < t0 then return false end
-
-			if t < t1 then t1 = t end
-		end
-
-		return true
-	end
-
-	if
-		clip(-dx, x + margin) and
-		clip(dx, width + margin - x) and
-		clip(-dy, y + margin) and
-		clip(dy, height + margin - y)
-	then
-		return t0, t1
-	end
+	return t0, t1
 end
 
 local function draw_2d()

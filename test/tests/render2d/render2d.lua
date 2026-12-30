@@ -85,8 +85,8 @@ T.Test2D("Graphics render2d instanced full-screen rect rendering", function(widt
 	local state = render2d.GetBatchState()
 	T(state.pending_draws)["=="](1)
 	T(#state.segments)["=="](1)
-	T(#state.segments[1].entries)["=="](1)
-	T(state.segments[1].entries[1].batch_mode)["=="]("instanced")
+	T(state.segments[1].numbers.count)["=="](1)
+	T(state.segments[1].kind)["=="]("instanced")
 	render2d.SetRectBatchMode("replay")
 	return function()
 		T.AssertScreenPixel{
@@ -111,7 +111,7 @@ T.Test2D("Graphics render2d instanced varying rect state batches together", func
 	local state = render2d.GetBatchState()
 	T(state.pending_draws)["=="](2)
 	T(#state.segments)["=="](1)
-	T(#state.segments[1].entries)["=="](2)
+	T(state.segments[1].numbers.count)["=="](2)
 	render2d.FlushBatches("manual")
 	render2d.SetRectBatchMode("replay")
 	local counters = render2d.GetBatchCounters()
@@ -191,7 +191,8 @@ T.Test2DFrames(
 			render2d.PopScissor()
 			T(render2d.GetBatchCounters().flushes)["=="](flushes)
 			T(state.pending_draws)["=="](3)
-			T(#state.segments)["=="](3)
+			-- what is cut off by its clip rect is cut before it gets to the gpu, so all of it is one draw call
+			T(#state.segments)["=="](1)
 			render2d.SetRectBatchMode("replay")
 			return
 		end
@@ -206,10 +207,10 @@ T.Test2DFrames(
 		local counters = render2d.GetBatchCounters()
 		T(counters.flushes)["=="](1)
 		T(counters.queued_draws)["=="](3)
-		T(counters.queued_segments)["=="](3)
-		T(counters.gpu_draw_calls)["=="](3)
+		T(counters.queued_segments)["=="](1)
+		T(counters.gpu_draw_calls)["=="](1)
 		T(counters.instanced_draws)["=="](3)
-		T(counters.instanced_segments)["=="](3)
+		T(counters.instanced_segments)["=="](1)
 		T.AssertScreenPixel{
 			pos = {32, 32},
 			color = {1, 0, 0, 1},
@@ -333,7 +334,6 @@ local function count_rect_batch_matrices(pool)
 end
 
 local initial_rect_batch_world_matrix_count
-local initial_rect_batch_draw_matrix_count
 
 T.Test2DFrames(
 	"Graphics render2d queued rect matrix reuse stays bounded across frames",
@@ -341,7 +341,6 @@ T.Test2DFrames(
 	function(width, height, frame)
 		if frame == 1 then
 			initial_rect_batch_world_matrix_count = count_rect_batch_matrices(render2d.rect_batch_world_matrices)
-			initial_rect_batch_draw_matrix_count = count_rect_batch_matrices(render2d.rect_batch_draw_matrices)
 		end
 
 		render2d.SetRectBatchMode("instanced")
@@ -356,9 +355,6 @@ T.Test2DFrames(
 
 		T(
 			count_rect_batch_matrices(render2d.rect_batch_world_matrices) - initial_rect_batch_world_matrix_count
-		)["<="](2)
-		T(
-			count_rect_batch_matrices(render2d.rect_batch_draw_matrices) - initial_rect_batch_draw_matrix_count
 		)["<="](2)
 	end
 )

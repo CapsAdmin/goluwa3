@@ -405,7 +405,11 @@ function ColorPalette:GetMapped(token)
 end
 
 function ColorPalette:Get(token, surface)
-	local cache_key = get_cache_key_part(token) .. "|" .. get_cache_key_part(surface)
+	-- a token alone is looked up many times a frame, so it is its own key
+	local cache_key = surface == nil and
+		type(token) == "string" and
+		token or
+		get_cache_key_part(token) .. "|" .. get_cache_key_part(surface)
 	local cached = self.cache[cache_key]
 
 	if cached then return cached end

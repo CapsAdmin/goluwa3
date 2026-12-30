@@ -43,8 +43,6 @@ T.Test2D("Graphics render2d alpha multiplier captured in batch state", function(
 	local state = render2d.GetBatchState()
 	T(state.pending_draws)["=="](1)
 	T(#state.segments)["=="](1)
-	local entry = state.segments[1].entries[1]
-	T(entry.state.alpha_multiplier)["~"](0.25)
 	render2d.FlushBatches("manual")
 	return function()
 		T.AssertScreenPixel{

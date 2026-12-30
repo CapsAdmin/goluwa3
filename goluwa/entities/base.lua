@@ -715,6 +715,7 @@ function BaseEntity:AddComponent(name, tbl, skip_init)
 	self.component_map[name] = component
 	self.component_list = self.component_list or {}
 	list.insert(self.component_list, component)
+	self.draw_event_components = nil
 
 	if not skip_init then
 		if component.OnAdd then component:OnAdd() end
@@ -752,6 +753,7 @@ function BaseEntity:RemoveComponent(name)
 	for i, other in ipairs(self.component_list) do
 		if other == component then
 			table.remove(self.component_list, i)
+			self.draw_event_components = nil
 
 			break
 		end

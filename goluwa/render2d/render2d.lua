@@ -200,8 +200,8 @@ render2d.state = {
 		fragment = {
 			constants = RectDrawState(),
 			rect_size = {w = 0, h = 0, lw = 0, lh = 0},
-			color_uv = {x = 0, y = 0, w = 1, h = 1, r = 0},
-			sdf_uv = {x = 0, y = 0, w = 1, h = 1},
+			color_uv = ffi.new("struct { double x, y, w, h, r; }", 0, 0, 1, 1, 0),
+			sdf_uv = ffi.new("struct { double x, y, w, h; }", 0, 0, 1, 1),
 			alpha_multiplier = 1,
 		},
 		textures = {
@@ -236,9 +236,12 @@ render2d.state = {
 			},
 			next_entry_slot = 1,
 			next_world_matrix_slot = 1,
-			next_draw_matrix_slot = 1,
 			next_rect_draw_state_snapshot_slot = 1,
 			next_rect_draw_state_slot = 1,
+			first_entry_slot = 1,
+			first_world_matrix_slot = 1,
+			first_rect_draw_state_snapshot_slot = 1,
+			first_rect_draw_state_slot = 1,
 			rect_state_version = 0,
 		},
 		pipeline_state = {
@@ -272,38 +275,89 @@ render2d.state = {
 		},
 	},
 }
+-- These tables are never replaced, so compiled code has them as constants instead of looking them up. A pointer
+-- because a struct this large would be loaded every time
+local frag_constants = ffi.cast(ffi.typeof("$ *", RectDrawState), render2d.state.render.fragment.constants)
+local fragment_state = render2d.state.render.fragment
+local texture_state = render2d.state.render.textures
+local pipeline_settings = render2d.state.render.pipeline
+local draw_options = render2d.state.render.options
+local batch_runtime = render2d.state.runtime.batch
+local batch_state = render2d.state.runtime.batch.state
+local pipeline_sync = render2d.state.runtime.pipeline_state
+local frame_runtime = render2d.state.runtime.frame
+local camera_state = render2d.state.runtime.camera
+local mesh_runtime = render2d.state.runtime.mesh
 render2d.rect_batch_world_matrices = {}
-render2d.rect_batch_draw_matrices = {}
 render2d.rect_batch_entries = {}
 render2d.rect_batch_state_snapshots = {}
 render2d.rect_batch_draw_states = {}
 render2d.rect_batch_instance_buffers = {}
 local blend_key_interner = Hash.New()
-local rect_key_interner = Hash.New()
+-- numbers that every rect needs are in structs: compiled code has to check the type of each value it reads from a
+-- table, and with too many checks in a loop that draws it is not compiled at all
+local clip = ffi.new([[
+	struct {
+		// where the clip rect ends, infinite where the target ends as well
+		double left, top, right, bottom;
+		// from clip space to pixels
+		double half_w, half_h;
+	}
+]])
+local SegmentNumbers = ffi.typeof([[
+	struct {
+		double version;
+		int32_t first, count;
+		// something in it is cut off by a clip rect that is not cut on the cpu. All of it has to be inside of that then,
+		// otherwise the clip rects do not matter and the scissor is all of them together
+		bool is_clipped;
+		double limit_x1, limit_y1, limit_x2, limit_y2;
+		double scissor_x1, scissor_y1, scissor_x2, scissor_y2;
+		double x1, y1, x2, y2;
+	}
+]])
+
+local function update_clip()
+	local scissor = pipeline_settings.scissor
+	local viewport = camera_state.viewport
+	local x1, y1 = scissor.x, scissor.y
+	local x2, y2 = x1 + scissor.w, y1 + scissor.h
+	-- one that ends with the target does not cut off anything the target does not
+	clip.left = x1 <= 0 and -math.huge or x1
+	clip.top = y1 <= 0 and -math.huge or y1
+	clip.right = x2 >= viewport.w and math.huge or x2
+	clip.bottom = y2 >= viewport.h and math.huge or y2
+	clip.half_w = viewport.w * 0.5
+	clip.half_h = viewport.h * 0.5
+end
+
+-- the instances of what is queued, written as it is drawn and copied to the gpu once per flush
+local instances = {vertices = nil, data = nil, capacity = 0, count = 0, first = 0}
 
 local function reset_rect_batch_instance_frame_state()
-	render2d.state.runtime.frame.next_rect_batch_instance_buffer_slot = 1
+	frame_runtime.next_rect_batch_instance_buffer_slot = 1
 end
 
 local function reset_rect_batch_matrix_pool_state()
-	render2d.state.runtime.batch.next_entry_slot = 1
-	render2d.state.runtime.batch.next_world_matrix_slot = 1
-	render2d.state.runtime.batch.next_draw_matrix_slot = 1
-	render2d.state.runtime.batch.next_rect_draw_state_snapshot_slot = 1
-	render2d.state.runtime.batch.next_rect_draw_state_slot = 1
+	-- what is before these belongs to a batch that was put aside with SaveBatchState
+	batch_runtime.next_entry_slot = batch_runtime.first_entry_slot
+	batch_runtime.next_world_matrix_slot = batch_runtime.first_world_matrix_slot
+	batch_runtime.next_rect_draw_state_snapshot_slot = batch_runtime.first_rect_draw_state_snapshot_slot
+	batch_runtime.next_rect_draw_state_slot = batch_runtime.first_rect_draw_state_slot
+	instances.count = instances.first
 end
 
 local function next_batch_rect_version()
-	render2d.state.runtime.batch.rect_state_version = render2d.state.runtime.batch.rect_state_version + 1
+	batch_runtime.rect_state_version = batch_runtime.rect_state_version + 1
 end
 
 function render2d.SetRectBatchMode(mode)
-	assert(render2d.state.runtime.batch.mode_ids[mode])
-	render2d.state.render.options.rect_batch_mode = mode
+	assert(batch_runtime.mode_ids[mode])
+	draw_options.rect_batch_mode = mode
 end
 
 function render2d.GetRectBatchMode()
-	return render2d.state.render.options.rect_batch_mode
+	return draw_options.rect_batch_mode
 end
 
 utility.MakePushPopFunction(render2d, "RectBatchMode", 1)
@@ -311,6 +365,7 @@ local bind_mesh_immediate
 local draw_rect_immediate
 local apply_scissor_to_command_buffer
 local float_size = ffi.sizeof("float")
+local float_pointer = ffi.typeof("float *")
 local vec_spec_by_component_count = {
 	[1] = {type = "float", format = "r32_sfloat"},
 	[3] = {type = "vec3", format = "r32g32b32_sfloat"},
@@ -441,16 +496,16 @@ local rect_batch_fragment_passthrough_fields = {
 }
 
 function render2d.GetBatchState()
-	return render2d.state.runtime.batch.state
+	return batch_state
 end
 
 function render2d.HasPendingBatches()
-	return render2d.state.runtime.batch.state.pending_draws > 0
+	return batch_state.pending_draws > 0
 end
 
 function render2d.MarkBatchesPending(count)
-	render2d.state.runtime.batch.state.pending_draws = render2d.state.runtime.batch.state.pending_draws + (count or 1)
-	return render2d.state.runtime.batch.state.pending_draws
+	batch_state.pending_draws = batch_state.pending_draws + (count or 1)
+	return batch_state.pending_draws
 end
 
 function render2d.ClearPendingBatches()
@@ -459,30 +514,61 @@ function render2d.ClearPendingBatches()
 end
 
 function render2d.ClearPending()
-	render2d.state.runtime.batch.state.pending_draws = 0
-	table.clear(render2d.state.runtime.batch.state.segments)
+	batch_state.pending_draws = 0
+	table.clear(batch_state.segments)
 end
 
+local slot_names = {
+	"entry_slot",
+	"world_matrix_slot",
+	"rect_draw_state_snapshot_slot",
+	"rect_draw_state_slot",
+}
+
+-- puts what is queued aside, so that something else can be drawn and flushed until RestoreBatchState
 function render2d.SaveBatchState()
-	local state = render2d.state.runtime.batch.state
-	return {
+	local state = batch_state
+	local saved = {
 		pending_draws = state.pending_draws,
 		segments = list.copy(state.segments),
+		first_instance = instances.first,
+		instance_count = instances.count,
+		slots = {},
 	}
+	instances.first = instances.count
+
+	for _, name in ipairs(slot_names) do
+		saved.slots[name] = {batch_runtime["first_" .. name], batch_runtime["next_" .. name]}
+		batch_runtime["first_" .. name] = batch_runtime["next_" .. name]
+	end
+
+	return saved
 end
 
 function render2d.RestoreBatchState(saved)
-	local state = render2d.state.runtime.batch.state
+	local state = batch_state
 	state.pending_draws = saved.pending_draws
 	state.segments = saved.segments
+	instances.first = saved.first_instance
+	instances.count = saved.instance_count
+
+	for _, name in ipairs(slot_names) do
+		batch_runtime["first_" .. name] = saved.slots[name][1]
+		batch_runtime["next_" .. name] = saved.slots[name][2]
+	end
 end
 
 function render2d.MarkPipelineStateDirty()
-	render2d.state.runtime.pipeline_state.dirty = true
+	pipeline_sync.dirty = true
 	next_batch_rect_version()
 end
 
+-- the ones made here are never changed, so they can be handed out and set again as they are
+local canonical_blend_modes = setmetatable({}, {__mode = "k"})
+
 local function canonicalize_blend_mode_state(state)
+	if canonical_blend_modes[state] then return state end
+
 	local blend = state.blend
 
 	if blend == nil then
@@ -527,11 +613,17 @@ local function canonicalize_blend_mode_state(state)
 		},
 		8
 	)
+	canonical_blend_modes[result] = true
 	return result
 end
 
+local blend_preset_states = {}
+
 local function get_blend_preset_state(mode_name)
 	mode_name = mode_name or DEFAULT_BLEND_MODE
+
+	if blend_preset_states[mode_name] then return blend_preset_states[mode_name] end
+
 	local preset = render2d.blend_modes[mode_name]
 
 	if not preset then
@@ -548,7 +640,8 @@ local function get_blend_preset_state(mode_name)
 		)
 	end
 
-	return canonicalize_blend_mode_state(preset)
+	blend_preset_states[mode_name] = canonicalize_blend_mode_state(preset)
+	return blend_preset_states[mode_name]
 end
 
 local function sync_pipeline_state(force)
@@ -556,21 +649,20 @@ local function sync_pipeline_state(force)
 
 	if
 		not force and
-		not render2d.state.runtime.pipeline_state.dirty and
-		render2d.state.runtime.pipeline_state.synced_pipeline == pipeline
+		not pipeline_sync.dirty and
+		pipeline_sync.synced_pipeline == pipeline
 	then
 		return
 	end
 
-	local blend_mode = render2d.state.render.pipeline.blend or
-		get_blend_preset_state(DEFAULT_BLEND_MODE)
-	local depth_state = render2d.state.render.pipeline.depth
-	local stencil_state = render2d.state.render.pipeline.stencil
+	local blend_mode = pipeline_settings.blend or get_blend_preset_state(DEFAULT_BLEND_MODE)
+	local depth_state = pipeline_settings.depth
+	local stencil_state = pipeline_settings.stencil
 	local stencil_mode_def = render2d.stencil_modes[stencil_state.mode or "none"]
 	local depth_mode_name = depth_state.mode or DEFAULT_DEPTH_MODE
 	local stencil_ref = stencil_state.ref ~= nil and stencil_state.ref or 1
 	local cmd = assert(render.GetCommandBuffer())
-	local applied = render2d.state.runtime.pipeline_state
+	local applied = pipeline_sync
 
 	if
 		applied.applied_pipeline ~= pipeline or
@@ -619,12 +711,12 @@ local function sync_pipeline_state(force)
 	end
 
 	pipeline:Bind(cmd, render.GetCurrentFrame())
-	render2d.state.runtime.pipeline_state.dirty = false
-	render2d.state.runtime.pipeline_state.synced_pipeline = pipeline
+	pipeline_sync.dirty = false
+	pipeline_sync.synced_pipeline = pipeline
 end
 
 local function get_render2d_fragment_constants_source()
-	return render2d.state.render.fragment.constants
+	return frag_constants
 end
 
 local batch_counter_fields = {
@@ -705,7 +797,7 @@ local function is_same_light(a, b)
 end
 
 local function apply_segment_light(light)
-	local constants = render2d.state.render.fragment.constants
+	local constants = frag_constants
 	constants.bevel_height = light.bevel_height
 
 	for i = 0, 2 do
@@ -715,94 +807,165 @@ local function apply_segment_light(light)
 	end
 end
 
-local function write_rect_batch_instance(vertex, entry)
-	local state = entry.state
-	local snapshot = state.rect_state_snapshot
-	local uv_offset = snapshot.sdf_uv_offset
-	local uv_scale = snapshot.sdf_uv_scale
+-- makes sure there is space for that many more, which can move the ones there are
+local function reserve_instances(amount)
+	local needed = instances.count + amount
+
+	if needed <= instances.capacity then return end
+
+	local capacity = math.max(instances.capacity * 2, 1024)
+
+	while capacity < needed do
+		capacity = capacity * 2
+	end
+
+	local buffer = VertexBuffer.New(
+		capacity,
+		render2d.rect_batch_instance_buffer_attributes,
+		"render2d queued rects",
+		"host"
+	)
+
+	if instances.count > 0 then
+		ffi.copy(buffer.data, instances.buffer.data, buffer.stride * instances.count)
+	end
+
+	instances.buffer = buffer
+	instances.vertices = buffer:GetVertices()
+	instances.stride = buffer.stride
+	instances.capacity = capacity
+end
+
+-- most of what is drawn after something else has the same textures. Only kept until the next flush, a texture can get
+-- another view and with it another index
+local last_texture, last_texture_index
+local last_sdf_texture, last_sdf_texture_index
+
+local function forget_texture_indices()
+	last_texture, last_sdf_texture = nil, nil
+end
+
+local function write_instance(vertex, matrix, w, h, qw, qh, margin)
+	local texture = texture_state.texture
+	local sdf_texture = texture_state.sdf_texture
+
+	if texture and texture ~= last_texture then
+		last_texture_index = render2d.rect_batch_pipeline:GetTextureIndex(texture)
+		last_texture = texture
+	end
+
+	if sdf_texture and sdf_texture ~= last_sdf_texture then
+		last_sdf_texture_index = render2d.rect_batch_pipeline:GetTextureIndex(sdf_texture)
+		last_sdf_texture = sdf_texture
+	end
+
+	local uv_offset = frag_constants.sdf_uv_offset
+	local uv_scale = frag_constants.sdf_uv_scale
 	local off_x = uv_offset[0]
 	local off_y = uv_offset[1]
 	local scale_x = uv_scale[0]
 	local scale_y = uv_scale[1]
-	local margin = entry.margin
+	local out = vertex.batch_sdf_uv_bounds
+	out[0] = off_x
+	out[1] = off_y
+	out[2] = off_x + scale_x
+	out[3] = off_y + scale_y
 
-	if margin > 0 and entry.w > 0 and entry.h > 0 then
-		scale_x = scale_x * (entry.qw / entry.w)
-		scale_y = scale_y * (entry.qh / entry.h)
-		off_x = off_x - (margin / entry.w) * uv_scale[0]
-		off_y = off_y - (margin / entry.h) * uv_scale[1]
+	if margin > 0 and w > 0 and h > 0 then
+		off_x = off_x - (margin / w) * scale_x
+		off_y = off_y - (margin / h) * scale_y
+		scale_x = scale_x * (qw / w)
+		scale_y = scale_y * (qh / h)
 	end
 
-	entry.draw_matrix:CopyToFloatPointer(vertex.pvw)
-	local global_color = snapshot.global_color
-	local out = vertex.batch_global_color
+	matrix:CopyToFloatPointer(vertex.pvw)
+	local global_color = frag_constants.global_color
+	out = vertex.batch_global_color
 	out[0] = global_color[0]
 	out[1] = global_color[1]
 	out[2] = global_color[2]
-	out[3] = global_color[3] * state.alpha_multiplier
+	out[3] = global_color[3] * fragment_state.alpha_multiplier
 	out = vertex.batch_uv_transform
 	out[0] = off_x
 	out[1] = off_y
 	out[2] = scale_x
 	out[3] = scale_y
 	out = vertex.batch_shape_state
-	out[0] = snapshot.bevel_width
-	out[1] = snapshot.light_angle
-	out[2] = snapshot.flags
-	out[3] = snapshot.light_shininess
-	local border_radius = snapshot.border_radius
+	out[0] = frag_constants.bevel_width
+	out[1] = frag_constants.light_angle
+	out[2] = frag_constants.flags
+	out[3] = frag_constants.light_shininess
+	local border_radius = frag_constants.border_radius
 	out = vertex.batch_border_radius
 	out[0] = border_radius[0]
 	out[1] = border_radius[1]
 	out[2] = border_radius[2]
 	out[3] = border_radius[3]
 	out = vertex.batch_rect_geometry
-	out[0] = entry.qw
-	out[1] = entry.qh
-	out[2] = entry.w
-	out[3] = entry.h
+	out[0] = qw
+	out[1] = qh
+	out[2] = w
+	out[3] = h
 	out = vertex.batch_material_state
-	out[0] = snapshot.sdf_threshold
-	out[1] = snapshot.sdf_texel_range
-	out[2] = state.texture and
-		render2d.rect_batch_pipeline:GetTextureIndex(state.texture) or
-		-1
-	vertex.batch_sdf_texture_index = state.sdf_texture and
-		render2d.rect_batch_pipeline:GetTextureIndex(state.sdf_texture) or
-		-1
-	local color_uv_offset = snapshot.color_uv_offset
-	local color_uv_scale = snapshot.color_uv_scale
+	out[0] = frag_constants.sdf_threshold
+	out[1] = frag_constants.sdf_texel_range
+	out[2] = texture and last_texture_index or -1
+	vertex.batch_sdf_texture_index = sdf_texture and last_sdf_texture_index or -1
+	local color_uv_offset = frag_constants.color_uv_offset
+	local color_uv_scale = frag_constants.color_uv_scale
 	out = vertex.batch_color_uv_transform
 	out[0] = color_uv_offset[0]
 	out[1] = color_uv_offset[1]
 	out[2] = color_uv_scale[0]
 	out[3] = color_uv_scale[1]
-	vertex.batch_color_uv_rotation = snapshot.color_uv_rotation
-	vertex.batch_outline_width = snapshot.outline_width
+	vertex.batch_color_uv_rotation = frag_constants.color_uv_rotation
+	vertex.batch_outline_width = frag_constants.outline_width
 	out = vertex.batch_sdf_tuning
-	out[0] = snapshot.sdf_bias
-	out[1] = snapshot.sdf_gamma
-	out[2] = snapshot.sdf_softness
-	out[3] = snapshot.subpixel_strength
-	local uv_bounds = snapshot.sdf_uv_bounds
-	out = vertex.batch_sdf_uv_bounds
-	out[0] = uv_bounds[0]
-	out[1] = uv_bounds[1]
-	out[2] = uv_bounds[2]
-	out[3] = uv_bounds[3]
+	out[0] = frag_constants.sdf_bias
+	out[1] = frag_constants.sdf_gamma
+	out[2] = frag_constants.sdf_softness
+	out[3] = frag_constants.subpixel_strength
+end
+
+-- one buffer for all the instances of a flush, each frame in flight has its own
+local function upload_instances()
+	local count = instances.count - instances.first
+	local slot = frame_runtime.next_rect_batch_instance_buffer_slot
+	local frame_index = render.GetCurrentFrame() or 1
+	local frame_buffers = render2d.rect_batch_instance_buffers[frame_index]
+
+	if not frame_buffers then
+		frame_buffers = {}
+		render2d.rect_batch_instance_buffers[frame_index] = frame_buffers
+	end
+
+	local buffer = frame_buffers[slot]
+
+	if not buffer or buffer:GetVertexCount() < count then
+		buffer = VertexBuffer.New(
+			math.max(64, 2 ^ math.ceil(math.log(count) / math.log(2))),
+			render2d.rect_batch_instance_buffer_attributes,
+			string.format("render2d rect batch instance frame=%d slot=%d", frame_index, slot)
+		)
+		frame_buffers[slot] = buffer
+	end
+
+	buffer:GetBuffer():CopyData(instances.buffer.data + instances.first * buffer.stride, count * buffer.stride)
+	frame_runtime.next_rect_batch_instance_buffer_slot = slot + 1
+	return buffer
 end
 
 function render2d.FlushBatches(reason)
 	do
-		if render2d.state.runtime.batch.state.is_flushing then return false end
+		if batch_state.is_flushing then return false end
 
-		if render2d.state.runtime.batch.state.pending_draws == 0 then return false end
+		if batch_state.pending_draws == 0 then return false end
 
-		render2d.state.runtime.batch.state.is_flushing = true
+		batch_state.is_flushing = true
 	end
 
 	local saved_state = render2d.CaptureRectDrawState()
-	local saved_batched_rect_draws_enabled = render2d.state.render.options.batched_rect_draws_enabled
+	local saved_batched_rect_draws_enabled = draw_options.batched_rect_draws_enabled
 	local saved_shader_override = render2d.shader_override
 	local batch_counters = (
 			render.stats or
@@ -810,69 +973,48 @@ function render2d.FlushBatches(reason)
 		)
 		and
 		render2d.GetLiveBatchCounters()
-	render2d.state.render.options.batched_rect_draws_enabled = false
+	draw_options.batched_rect_draws_enabled = false
+	local instance_buffer
+	local is_bound = false
 
-	for _, segment in ipairs(render2d.state.runtime.batch.state.segments) do
+	for _, segment in ipairs(batch_state.segments) do
 		if batch_counters then
-			batch_counters.max_segment_size = math.max(batch_counters.max_segment_size, #segment.entries)
+			batch_counters.max_segment_size = math.max(batch_counters.max_segment_size, segment.numbers.count)
 		end
 
-		if
-			segment.kind == "rect" and
-			segment.entries[1] and
-			segment.entries[1].batch_mode == "instanced" and
-			render2d.rect_batch_pipeline
-		then
-			local first = segment.entries[1]
-			local slot = render2d.state.runtime.frame.next_rect_batch_instance_buffer_slot
-			local capacity = #segment.entries
-			local frame_index = render.GetCurrentFrame() or 1
-			local frame_buffers = render2d.rect_batch_instance_buffers[frame_index]
-
-			if not frame_buffers then
-				frame_buffers = {}
-				render2d.rect_batch_instance_buffers[frame_index] = frame_buffers
-			end
-
-			local instance_buffer = frame_buffers[slot]
-
-			if not instance_buffer or instance_buffer:GetVertexCount() < capacity then
-				instance_buffer = VertexBuffer.New(
-					capacity,
-					render2d.rect_batch_instance_buffer_attributes,
-					string.format("render2d rect batch instance frame=%d slot=%d", frame_index, slot)
-				)
-				frame_buffers[slot] = instance_buffer
-			end
-
-			local vertices = instance_buffer:GetVertices()
-			render2d.state.runtime.frame.next_rect_batch_instance_buffer_slot = slot + 1
-			local entries = segment.entries
-
-			for i = 1, #entries do
-				write_rect_batch_instance(vertices[i - 1], entries[i])
-			end
-
-			instance_buffer:Upload()
-			render2d.RestoreRectDrawState(first.state)
+		if segment.kind == "instanced" then
+			instance_buffer = instance_buffer or upload_instances()
+			local scissor = segment.state.rect_state_snapshot.scissor
+			local numbers = segment.numbers
+			local count = numbers.count
+			scissor[0], scissor[1] = numbers.scissor_x1, numbers.scissor_y1
+			scissor[2], scissor[3] = numbers.scissor_x2 - numbers.scissor_x1, numbers.scissor_y2 - numbers.scissor_y1
+			render2d.RestoreRectDrawState(segment.state)
 
 			if segment.light then apply_segment_light(segment.light) end
 
 			render2d.shader_override = render2d.rect_batch_pipeline
 			sync_pipeline_state(true)
-			render2d.rect_mesh:BindInstanced(render.GetCommandBuffer(), {instance_buffer}, 0)
-			render2d.UploadConstants(first.qw, first.qh, first.w, first.h)
-			render2d.rect_mesh:DrawIndexed(render.GetCommandBuffer(), 6, #segment.entries, 0, 0, 0)
+
+			if not is_bound then
+				render2d.rect_mesh:BindInstanced(render.GetCommandBuffer(), {instance_buffer}, 0)
+				is_bound = true
+			end
+
+			render2d.UploadConstants(1, 1, 1, 1)
+			render2d.rect_mesh:DrawIndexed(render.GetCommandBuffer(), 6, count, 0, 0, numbers.first - instances.first)
 			render2d.shader_override = saved_shader_override
-			render2d.state.runtime.mesh.last_bound = nil
+			mesh_runtime.last_bound = nil
 
 			if batch_counters then
 				batch_counters.gpu_draw_calls = batch_counters.gpu_draw_calls + 1
-				batch_counters.queued_draws = batch_counters.queued_draws + #segment.entries
+				batch_counters.queued_draws = batch_counters.queued_draws + count
 				batch_counters.instanced_segments = batch_counters.instanced_segments + 1
-				batch_counters.instanced_draws = batch_counters.instanced_draws + #segment.entries
+				batch_counters.instanced_draws = batch_counters.instanced_draws + count
 			end
 		else
+			is_bound = false
+
 			for _, entry in ipairs(segment.entries) do
 				render2d.RestoreRectDrawState(entry.state)
 				draw_rect_immediate(
@@ -898,17 +1040,18 @@ function render2d.FlushBatches(reason)
 
 	render2d.RestoreRectDrawState(saved_state)
 	render2d.shader_override = saved_shader_override
-	render2d.state.render.options.batched_rect_draws_enabled = saved_batched_rect_draws_enabled
+	draw_options.batched_rect_draws_enabled = saved_batched_rect_draws_enabled
 
 	if batch_counters then
 		batch_counters.flushes = batch_counters.flushes + 1
-		batch_counters.queued_segments = batch_counters.queued_segments + #render2d.state.runtime.batch.state.segments
+		batch_counters.queued_segments = batch_counters.queued_segments + #batch_state.segments
 		render2d.last_batch_counters = copy_batch_counters(render2d.last_batch_counters, batch_counters)
 	end
 
-	render2d.state.runtime.batch.state.is_flushing = false
-	render2d.state.runtime.batch.state.pending_draws = 0
-	table.clear(render2d.state.runtime.batch.state.segments)
+	forget_texture_indices()
+	batch_state.is_flushing = false
+	batch_state.pending_draws = 0
+	table.clear(batch_state.segments)
 	reset_rect_batch_matrix_pool_state()
 	return true
 end
@@ -943,13 +1086,13 @@ do
 			not has_msdf or
 			not render2d.pipeline_dual_source or
 			render.target.config.offscreen or
-			render2d.state.render.fragment.constants.outline_width ~= 0 or
-			render2d.state.render.fragment.constants.sdf_softness > 0.75
+			frag_constants.outline_width ~= 0 or
+			frag_constants.sdf_softness > 0.75
 		then
 			return false
 		end
 
-		local blend = render2d.state.render.pipeline.blend
+		local blend = pipeline_settings.blend
 
 		if
 			blend and
@@ -1028,12 +1171,12 @@ function render2d.Initialize()
 					},
 					Block = fragment_draw_constant_fields,
 					Write = function(self, block)
-						block.global_color[3] = block.global_color[3] * render2d.state.render.fragment.alpha_multiplier
-						block.texture_index = render2d.state.render.textures.texture and
-							self:GetTextureIndex(render2d.state.render.textures.texture) or
+						block.global_color[3] = block.global_color[3] * fragment_state.alpha_multiplier
+						block.texture_index = texture_state.texture and
+							self:GetTextureIndex(texture_state.texture) or
 							-1
-						block.sdf_texture_index = render2d.state.render.textures.sdf_texture and
-							self:GetTextureIndex(render2d.state.render.textures.sdf_texture) or
+						block.sdf_texture_index = texture_state.sdf_texture and
+							self:GetTextureIndex(texture_state.sdf_texture) or
 							-1
 						return block
 					end,
@@ -1050,10 +1193,10 @@ function render2d.Initialize()
 					},
 					Block = fragment_shape_constant_fields,
 					Write = function(self, block)
-						block.rect_size[0] = render2d.state.render.fragment.rect_size.w
-						block.rect_size[1] = render2d.state.render.fragment.rect_size.h
-						block.sdf_rect_size[0] = render2d.state.render.fragment.rect_size.lw
-						block.sdf_rect_size[1] = render2d.state.render.fragment.rect_size.lh
+						block.rect_size[0] = fragment_state.rect_size.w
+						block.rect_size[1] = fragment_state.rect_size.h
+						block.sdf_rect_size[0] = fragment_state.rect_size.lw
+						block.sdf_rect_size[1] = fragment_state.rect_size.lh
 						return block
 					end,
 				},
@@ -1605,6 +1748,8 @@ function render2d.Initialize()
 	do
 		local batch_instance_attributes = {
 			{"pvw", "mat4"},
+			-- the part of the quad that is inside of its clip rect, 0 0 1 1 is all of it
+			{"batch_trim", "vec4", "r32g32b32a32_sfloat"},
 		}
 		local batch_vertex_outputs = {
 			{"uv", "vec2"},
@@ -1644,7 +1789,11 @@ function render2d.Initialize()
 			},
 			Outputs = batch_vertex_outputs,
 			Passthrough = {
-				position = "mul(float4(in_pos, 1.0), in_pvw)",
+				position = "mul(float4(lerp(in_batch_trim.xy, in_batch_trim.zw, in_pos.xy), in_pos.z, 1.0), in_pvw)",
+				values = {
+					uv = "lerp(float2(in_batch_trim.x, 1.0 - in_batch_trim.y), float2(in_batch_trim.z, 1.0 - in_batch_trim.w), in_pos.xy)",
+					sample_uv = "lerp(float2(in_batch_trim.x, 1.0 - in_batch_trim.y), float2(in_batch_trim.z, 1.0 - in_batch_trim.w), in_pos.xy)",
+				},
 			},
 		}
 		batch_config.Fragment = {
@@ -1779,7 +1928,7 @@ function render2d.Initialize()
 		}
 	end
 
-	render2d.state.runtime.pipeline_state.dirty = true
+	pipeline_sync.dirty = true
 	import("goluwa/render2d/render2d_extensions.lua")
 	import("goluwa/render2d/backdrop.lua")
 end
@@ -1798,19 +1947,19 @@ function render2d.ResetState()
 	render2d.SetSwizzleMode("none")
 	render2d.SetBorderRadius(0, 0, 0, 0)
 	render2d.SetOutlineWidth(0)
-	render2d.state.render.fragment.constants.flags = 0
+	frag_constants.flags = 0
 	render2d.SetClampBorderRadius(true)
-	render2d.state.render.fragment.constants.sdf_texel_range = 1
-	render2d.state.render.fragment.constants.sdf_threshold = 0.5
-	render2d.state.render.fragment.constants.sdf_bias = 0.0025
-	render2d.state.render.fragment.constants.sdf_gamma = 1
-	render2d.state.render.fragment.constants.subpixel_strength = 1
-	render2d.state.render.fragment.constants.sdf_softness = 0.45
-	render2d.state.render.fragment.constants.sdf_texture_index = -1
-	render2d.state.render.fragment.constants.sdf_uv_bounds[0] = 0
-	render2d.state.render.fragment.constants.sdf_uv_bounds[1] = 0
-	render2d.state.render.fragment.constants.sdf_uv_bounds[2] = 1
-	render2d.state.render.fragment.constants.sdf_uv_bounds[3] = 1
+	frag_constants.sdf_texel_range = 1
+	frag_constants.sdf_threshold = 0.5
+	frag_constants.sdf_bias = 0.0025
+	frag_constants.sdf_gamma = 1
+	frag_constants.subpixel_strength = 1
+	frag_constants.sdf_softness = 0.45
+	frag_constants.sdf_texture_index = -1
+	frag_constants.sdf_uv_bounds[0] = 0
+	frag_constants.sdf_uv_bounds[1] = 0
+	frag_constants.sdf_uv_bounds[2] = 1
+	frag_constants.sdf_uv_bounds[3] = 1
 	render2d.ClearNinePatch()
 	render2d.SetScreenSize(render.GetRenderImageSize():Unpack())
 	render2d.SetScissor(0, 0, render2d.GetSize())
@@ -1832,62 +1981,63 @@ end
 
 do
 	local function mark_margin_dirty()
-		render2d.state.render.options.computed_margin_dirty = true
+		draw_options.computed_margin_dirty = true
 	end
 
 	local function define_scalar_property(name, field, on_set)
 		render2d["Set" .. name] = function(value)
-			render2d.state.render.fragment.constants[field] = value
+			frag_constants[field] = value
 
 			if on_set then on_set() end
 		end
 		render2d["Get" .. name] = function()
-			return render2d.state.render.fragment.constants[field]
+			return frag_constants[field]
 		end
 		utility.MakePushPopFunction(render2d, name, 1)
 	end
 
 	local function define_flag_property(name, flag_key, value_filter, on_set)
+		local get, set = render2d.GetFlagAccess(flag_key)
 		render2d["Set" .. name] = function(value)
 			if value_filter then value = value_filter(value) end
 
 			if value == nil then return end
 
-			render2d.SetFlagBits(flag_key, value)
+			frag_constants.flags = set(frag_constants.flags, value)
 
 			if on_set then on_set() end
 		end
 		render2d["Get" .. name] = function()
-			return render2d.GetFlagBits(flag_key)
+			return get(frag_constants.flags)
 		end
 		utility.MakePushPopFunction(render2d, name, 1)
 	end
 
 	local function define_color3_property(name, field)
 		render2d["Set" .. name] = function(r, g, b)
-			local c = render2d.state.render.fragment.constants[field]
+			local c = frag_constants[field]
 			c[0], c[1], c[2] = r, g, b
 		end
 		render2d["Get" .. name] = function()
-			local c = render2d.state.render.fragment.constants[field]
+			local c = frag_constants[field]
 			return c[0], c[1], c[2]
 		end
 		utility.MakePushPopFunction(render2d, name, 3)
 	end
 
 	function render2d.SetColor(r, g, b, a)
-		render2d.state.render.fragment.constants.global_color[0] = r
-		render2d.state.render.fragment.constants.global_color[1] = g
-		render2d.state.render.fragment.constants.global_color[2] = b
+		frag_constants.global_color[0] = r
+		frag_constants.global_color[1] = g
+		frag_constants.global_color[2] = b
 
-		if a then render2d.state.render.fragment.constants.global_color[3] = a end
+		if a then frag_constants.global_color[3] = a end
 	end
 
 	function render2d.GetColor()
-		return render2d.state.render.fragment.constants.global_color[0],
-		render2d.state.render.fragment.constants.global_color[1],
-		render2d.state.render.fragment.constants.global_color[2],
-		render2d.state.render.fragment.constants.global_color[3]
+		return frag_constants.global_color[0],
+		frag_constants.global_color[1],
+		frag_constants.global_color[2],
+		frag_constants.global_color[3]
 	end
 
 	utility.MakePushPopFunction(render2d, "Color", 4)
@@ -1945,11 +2095,20 @@ do
 		}
 
 		function render2d.SetFlagBits(key, val)
-			render2d.state.render.fragment.constants.flags = flag_builder:set(render2d.state.render.fragment.constants.flags, key, val)
+			frag_constants.flags = flag_builder:set(frag_constants.flags, key, val)
 		end
 
 		function render2d.GetFlagBits(key)
-			return flag_builder:get(render2d.state.render.fragment.constants.flags, key)
+			return flag_builder:get(frag_constants.flags, key)
+		end
+
+		-- functions that read and change one of them, for what is done often
+		function render2d.GetFlagAccess(key)
+			return flag_builder:access(key)
+		end
+
+		function render2d.GetFlagMask(key)
+			return flag_builder:mask(key)
 		end
 
 		function render2d.BuildShaderFlags(var_name)
@@ -2033,18 +2192,18 @@ do
 
 	-- where the light of SetPointLight is, in the current 2d space. once for a whole target, not per shape
 	function render2d.SetLightPosition(x, y, reach)
-		local position = render2d.state.render.fragment.constants.light_position
+		local position = frag_constants.light_position
 		position[0], position[1] = render2d.GetWorldMatrix():TransformVectorUnpacked(x, y, 0)
 		position[2] = reach or 0
 	end
 
 	function render2d.SetOutlineWidth(width)
-		render2d.state.render.fragment.constants.outline_width = width or 0
+		frag_constants.outline_width = width or 0
 		mark_margin_dirty()
 	end
 
 	function render2d.GetOutlineWidth()
-		return render2d.state.render.fragment.constants.outline_width
+		return frag_constants.outline_width
 	end
 
 	utility.MakePushPopFunction(render2d, "OutlineWidth", 1)
@@ -2057,28 +2216,28 @@ do
 			tl = tl[1]
 		end
 
-		render2d.state.render.fragment.constants.border_radius[0] = tl or 0
-		render2d.state.render.fragment.constants.border_radius[1] = tr or tl or 0
-		render2d.state.render.fragment.constants.border_radius[2] = br or tl or 0
-		render2d.state.render.fragment.constants.border_radius[3] = bl or tl or 0
+		frag_constants.border_radius[0] = tl or 0
+		frag_constants.border_radius[1] = tr or tl or 0
+		frag_constants.border_radius[2] = br or tl or 0
+		frag_constants.border_radius[3] = bl or tl or 0
 	end
 
 	function render2d.GetBorderRadius()
-		return render2d.state.render.fragment.constants.border_radius[0],
-		render2d.state.render.fragment.constants.border_radius[1],
-		render2d.state.render.fragment.constants.border_radius[2],
-		render2d.state.render.fragment.constants.border_radius[3]
+		return frag_constants.border_radius[0],
+		frag_constants.border_radius[1],
+		frag_constants.border_radius[2],
+		frag_constants.border_radius[3]
 	end
 
 	utility.MakePushPopFunction(render2d, "BorderRadius", 4)
 
 	function render2d.ClearNinePatch()
-		render2d.state.render.fragment.constants.nine_patch_x_count = 0
-		render2d.state.render.fragment.constants.nine_patch_y_count = 0
+		frag_constants.nine_patch_x_count = 0
+		frag_constants.nine_patch_y_count = 0
 
 		for i = 0, 5 do
-			render2d.state.render.fragment.constants.nine_patch_x_stretch[i] = 0
-			render2d.state.render.fragment.constants.nine_patch_y_stretch[i] = 0
+			frag_constants.nine_patch_x_stretch[i] = 0
+			frag_constants.nine_patch_y_stretch[i] = 0
 		end
 
 		next_batch_rect_version()
@@ -2114,28 +2273,28 @@ do
 		end
 
 		index = index or 0
-		render2d.state.render.fragment.constants.nine_patch_x_stretch[index * 2] = x1
-		render2d.state.render.fragment.constants.nine_patch_x_stretch[index * 2 + 1] = y1
-		render2d.state.render.fragment.constants.nine_patch_x_count = math.max(render2d.state.render.fragment.constants.nine_patch_x_count, index + 1)
-		render2d.state.render.fragment.constants.nine_patch_y_stretch[index * 2] = x2
-		render2d.state.render.fragment.constants.nine_patch_y_stretch[index * 2 + 1] = y2
-		render2d.state.render.fragment.constants.nine_patch_y_count = math.max(render2d.state.render.fragment.constants.nine_patch_y_count, index + 1)
+		frag_constants.nine_patch_x_stretch[index * 2] = x1
+		frag_constants.nine_patch_x_stretch[index * 2 + 1] = y1
+		frag_constants.nine_patch_x_count = math.max(frag_constants.nine_patch_x_count, index + 1)
+		frag_constants.nine_patch_y_stretch[index * 2] = x2
+		frag_constants.nine_patch_y_stretch[index * 2 + 1] = y2
+		frag_constants.nine_patch_y_count = math.max(frag_constants.nine_patch_y_count, index + 1)
 		next_batch_rect_version()
 	end
 
 	function render2d.GetNinePatch()
-		return render2d.state.render.fragment.constants.nine_patch_x_stretch[0],
-		render2d.state.render.fragment.constants.nine_patch_x_stretch[1],
-		render2d.state.render.fragment.constants.nine_patch_y_stretch[0],
-		render2d.state.render.fragment.constants.nine_patch_y_stretch[1]
+		return frag_constants.nine_patch_x_stretch[0],
+		frag_constants.nine_patch_x_stretch[1],
+		frag_constants.nine_patch_y_stretch[0],
+		frag_constants.nine_patch_y_stretch[1]
 	end
 
 	function render2d.SetAlphaMultiplier(a)
-		render2d.state.render.fragment.alpha_multiplier = a
+		fragment_state.alpha_multiplier = a
 	end
 
 	function render2d.GetAlphaMultiplier()
-		return render2d.state.render.fragment.alpha_multiplier
+		return fragment_state.alpha_multiplier
 	end
 
 	utility.MakePushPopFunction(render2d, "AlphaMultiplier", 1)
@@ -2145,38 +2304,33 @@ do
 
 		-- nests, so what a faded panel draws faded itself is not brought back to full
 		function render2d.PushAlphaMultiplier(a)
-			push(a * render2d.state.render.fragment.alpha_multiplier)
+			push(a * fragment_state.alpha_multiplier)
 		end
 	end
 
+	local _, set_linear_texture = render2d.GetFlagAccess("LINEAR_TEXTURE")
+
 	function render2d.SetTexture(tex)
-		render2d.state.render.textures.texture = tex
+		texture_state.texture = tex
 
 		if tex then
-			render2d.SetFlagBits("LINEAR_TEXTURE", tex ~= nil and tex:IsSRGB())
+			frag_constants.flags = set_linear_texture(frag_constants.flags, tex:IsSRGB())
 		end
-
-		local pipeline = render2d.GetActivePipeline()
-
-		if pipeline and tex then pipeline:GetTextureIndex(tex) end
 	end
 
 	function render2d.GetTexture()
-		return render2d.state.render.textures.texture
+		return texture_state.texture
 	end
 
 	utility.MakePushPopFunction(render2d, "Texture", 1)
 
 	function render2d.SetSDFTexture(tex)
-		render2d.state.render.textures.sdf_texture = tex
-
-		if tex then render2d.GetActivePipeline():GetTextureIndex(tex) end
-
-		render2d.state.render.options.computed_margin_dirty = true
+		texture_state.sdf_texture = tex
+		draw_options.computed_margin_dirty = true
 	end
 
 	function render2d.GetSDFTexture()
-		return render2d.state.render.textures.sdf_texture
+		return texture_state.sdf_texture
 	end
 
 	utility.MakePushPopFunction(render2d, "SDFTexture", 1)
@@ -2207,18 +2361,18 @@ function render2d.SetBlendMode(mode_name, force, ...)
 		}
 	end
 
-	render2d.state.render.pipeline.blend = next_state
+	pipeline_settings.blend = next_state
 	render2d.MarkPipelineStateDirty()
 end
 
 function render2d.SetBlendPreset(mode_name)
 	local next_state = get_blend_preset_state(mode_name)
-	render2d.state.render.pipeline.blend = next_state
+	pipeline_settings.blend = next_state
 	render2d.MarkPipelineStateDirty()
 end
 
 function render2d.GetBlendMode()
-	return canonicalize_blend_mode_state(render2d.state.render.pipeline.blend)
+	return canonicalize_blend_mode_state(pipeline_settings.blend)
 end
 
 do
@@ -2254,15 +2408,15 @@ function render2d.SetDepthMode(mode_name, write)
 		error("Invalid depth mode: " .. tostring(mode_name))
 	end
 
-	render2d.state.render.pipeline.depth.mode = mode_name
-	render2d.state.render.pipeline.depth.write = write
-	render2d.state.render.fragment.constants.depth_mode_id = depth_mode_ids[mode_name]
-	render2d.state.render.fragment.constants.depth_write = write and 1 or 0
+	pipeline_settings.depth.mode = mode_name
+	pipeline_settings.depth.write = write
+	frag_constants.depth_mode_id = depth_mode_ids[mode_name]
+	frag_constants.depth_write = write and 1 or 0
 	render2d.MarkPipelineStateDirty()
 end
 
 function render2d.GetDepthMode()
-	local state = render2d.state.render.pipeline.depth
+	local state = pipeline_settings.depth
 	return state.mode, state.write
 end
 
@@ -2271,7 +2425,7 @@ do
 	render2d._stencil_mask_stack = {}
 
 	function render2d.SetStencilMode(mode_name, ref)
-		if ref == nil then ref = render2d.state.render.pipeline.stencil.ref end
+		if ref == nil then ref = pipeline_settings.stencil.ref end
 
 		if ref == 0 and mode_name == "greater" then mode_name = "test_inverse" end
 
@@ -2279,20 +2433,20 @@ do
 
 		if not mode then error("Invalid stencil mode: " .. tostring(mode_name)) end
 
-		render2d.state.render.pipeline.stencil.mode = mode_name
-		render2d.state.render.pipeline.stencil.ref = ref
-		render2d.state.render.fragment.constants.stencil_mode_id = stencil_mode_ids[mode_name]
-		render2d.state.render.fragment.constants.stencil_ref = ref
+		pipeline_settings.stencil.mode = mode_name
+		pipeline_settings.stencil.ref = ref
+		frag_constants.stencil_mode_id = stencil_mode_ids[mode_name]
+		frag_constants.stencil_ref = ref
 		render2d.MarkPipelineStateDirty()
 	end
 
 	function render2d.GetStencilMode()
-		local state = render2d.state.render.pipeline.stencil
+		local state = pipeline_settings.stencil
 		return state.mode, state.ref
 	end
 
 	function render2d.GetStencilReference()
-		return render2d.state.render.pipeline.stencil.ref
+		return pipeline_settings.stencil.ref
 	end
 
 	function render2d.ClearStencil(val)
@@ -2301,8 +2455,8 @@ do
 		render2d.FlushBatches("clear_stencil")
 		local old_mode, old_ref = render2d.GetStencilMode()
 		local old_rect_batch_mode = render2d.GetRectBatchMode()
-		local old_batched_rect_draws_enabled = render2d.state.render.options.batched_rect_draws_enabled
-		render2d.state.render.options.batched_rect_draws_enabled = false
+		local old_batched_rect_draws_enabled = draw_options.batched_rect_draws_enabled
+		draw_options.batched_rect_draws_enabled = false
 		render2d.SetRectBatchMode("immediate")
 		render2d.stencil_level = 0
 		render2d.SetStencilMode("write", val or 0)
@@ -2311,7 +2465,7 @@ do
 		render2d.DrawRect(0, 0, sw, sh)
 		render2d.PopMatrix()
 		render2d.SetRectBatchMode(old_rect_batch_mode)
-		render2d.state.render.options.batched_rect_draws_enabled = old_batched_rect_draws_enabled
+		draw_options.batched_rect_draws_enabled = old_batched_rect_draws_enabled
 		render2d.SetStencilMode(old_mode, old_ref)
 	end
 
@@ -2375,12 +2529,12 @@ function render2d.SetScissor(x, y, w, h)
 
 	w = math.max(w, 0)
 	h = math.max(h, 0)
-	local scissor = render2d.state.render.pipeline.scissor
+	local scissor = pipeline_settings.scissor
 	scissor.x, scissor.y, scissor.w, scissor.h = x, y, w, h
-	local constants_scissor = render2d.state.render.fragment.constants.scissor
+	local constants_scissor = frag_constants.scissor
 	constants_scissor[0], constants_scissor[1], constants_scissor[2], constants_scissor[3] = x, y, w, h
+	update_clip()
 	apply_scissor_to_command_buffer(x, y, w, h)
-	next_batch_rect_version()
 end
 
 do
@@ -2551,7 +2705,7 @@ do
 end
 
 function render2d.UploadConstants(w, h, lw, lh)
-	local rect_size = render2d.state.render.fragment.rect_size
+	local rect_size = fragment_state.rect_size
 	rect_size.w = w or 0
 	rect_size.h = h or 0
 	rect_size.lw = lw or w or 0
@@ -2584,13 +2738,10 @@ do
 
 		if not cmd then return false end
 
-		if
-			render2d.state.runtime.mesh.last_cmd ~= cmd or
-			render2d.state.runtime.mesh.last_bound ~= mesh
-		then
+		if mesh_runtime.last_cmd ~= cmd or mesh_runtime.last_bound ~= mesh then
 			mesh:Bind(cmd, 0)
-			render2d.state.runtime.mesh.last_bound = mesh
-			render2d.state.runtime.mesh.last_cmd = cmd
+			mesh_runtime.last_bound = mesh
+			mesh_runtime.last_cmd = cmd
 		end
 
 		return true
@@ -2608,26 +2759,26 @@ do
 		y = y or 0
 		w = w or 1
 		h = h or 1
-		local offset = render2d.state.render.fragment.constants.sdf_uv_offset
-		local scale = render2d.state.render.fragment.constants.sdf_uv_scale
+		local offset = frag_constants.sdf_uv_offset
+		local scale = frag_constants.sdf_uv_scale
 		offset[0] = x
 		offset[1] = y
 		scale[0] = w - x
 		scale[1] = h - y
-		local s = render2d.state.render.fragment.sdf_uv
+		local s = fragment_state.sdf_uv
 		s.x, s.y, s.w, s.h = x, y, w, h
 	end
 
 	function render2d.GetSDFUV()
-		local s = render2d.state.render.fragment.sdf_uv
+		local s = fragment_state.sdf_uv
 		return s.x, s.y, s.w, s.h
 	end
 
 	function render2d.GetSDFUVTransformed()
-		return render2d.state.render.fragment.constants.sdf_uv_offset[0],
-		render2d.state.render.fragment.constants.sdf_uv_offset[1],
-		render2d.state.render.fragment.constants.sdf_uv_scale[0],
-		render2d.state.render.fragment.constants.sdf_uv_scale[1]
+		return frag_constants.sdf_uv_offset[0],
+		frag_constants.sdf_uv_offset[1],
+		frag_constants.sdf_uv_scale[0],
+		frag_constants.sdf_uv_scale[1]
 	end
 
 	utility.MakePushPopFunction(render2d, "SDFUV", 4)
@@ -2638,144 +2789,197 @@ do
 		w = w or 1
 		h = h or 1
 		rot = rot or 0
-		local offset = render2d.state.render.fragment.constants.color_uv_offset
-		local scale = render2d.state.render.fragment.constants.color_uv_scale
+		local offset = frag_constants.color_uv_offset
+		local scale = frag_constants.color_uv_scale
 		offset[0] = x
 		offset[1] = y
 		scale[0] = w - x
 		scale[1] = h - y
-		render2d.state.render.fragment.constants.color_uv_rotation = rot
-		local s = render2d.state.render.fragment.color_uv
+		frag_constants.color_uv_rotation = rot
+		local s = fragment_state.color_uv
 		s.x, s.y, s.w, s.h, s.r = x, y, w, h, rot
 	end
 
 	function render2d.GetColorUV()
-		local s = render2d.state.render.fragment.color_uv
+		local s = fragment_state.color_uv
 		return s.x, s.y, s.w, s.h, s.r
 	end
 
 	function render2d.GetColorUVTransformed()
-		return render2d.state.render.fragment.constants.color_uv_offset[0],
-		render2d.state.render.fragment.constants.color_uv_offset[1],
-		render2d.state.render.fragment.constants.color_uv_scale[0],
-		render2d.state.render.fragment.constants.color_uv_scale[1],
-		render2d.state.render.fragment.constants.color_uv_rotation
+		return frag_constants.color_uv_offset[0],
+		frag_constants.color_uv_offset[1],
+		frag_constants.color_uv_scale[0],
+		frag_constants.color_uv_scale[1],
+		frag_constants.color_uv_rotation
 	end
 
 	utility.MakePushPopFunction(render2d, "ColorUV", 5)
 end
 
 do
+	local ShapeState = ffi.typeof([[
+		struct {
+			int32_t flags;
+			float border_radius[4];
+			float outline_width, sdf_softness;
+			float color_uv_offset[2], color_uv_scale[2], color_uv_rotation;
+			double x, y, w, h, r;
+		}
+	]])
+
+	function render2d.CreateShapeState()
+		return ShapeState()
+	end
+
+	-- the flags, border radius, outline, softness and color uv, for what changes many of them: one copy instead of a
+	-- push and pop of each
+	function render2d.SaveShapeState(out)
+		out.flags = frag_constants.flags
+		ffi.copy(out.border_radius, frag_constants.border_radius, 16)
+		out.outline_width = frag_constants.outline_width
+		out.sdf_softness = frag_constants.sdf_softness
+		ffi.copy(out.color_uv_offset, frag_constants.color_uv_offset, 8)
+		ffi.copy(out.color_uv_scale, frag_constants.color_uv_scale, 8)
+		out.color_uv_rotation = frag_constants.color_uv_rotation
+		local uv = fragment_state.color_uv
+		out.x, out.y, out.w, out.h, out.r = uv.x, uv.y, uv.w, uv.h, uv.r
+	end
+
+	function render2d.RestoreShapeState(saved)
+		frag_constants.flags = saved.flags
+		ffi.copy(frag_constants.border_radius, saved.border_radius, 16)
+		frag_constants.outline_width = saved.outline_width
+		frag_constants.sdf_softness = saved.sdf_softness
+		ffi.copy(frag_constants.color_uv_offset, saved.color_uv_offset, 8)
+		ffi.copy(frag_constants.color_uv_scale, saved.color_uv_scale, 8)
+		frag_constants.color_uv_rotation = saved.color_uv_rotation
+		local uv = fragment_state.color_uv
+		uv.x, uv.y, uv.w, uv.h, uv.r = saved.x, saved.y, saved.w, saved.h, saved.r
+		draw_options.computed_margin_dirty = true
+	end
+end
+
+do
 	function render2d.SetScreenSize(w, h)
-		render2d.state.runtime.camera.viewport.w = w
-		render2d.state.runtime.camera.viewport.h = h
-		render2d.state.runtime.camera.projection:Identity()
-		render2d.state.runtime.camera.projection:Ortho(
-			render2d.state.runtime.camera.viewport.x,
-			render2d.state.runtime.camera.viewport.w,
-			render2d.state.runtime.camera.viewport.y,
-			render2d.state.runtime.camera.viewport.h,
+		camera_state.viewport.w = w
+		camera_state.viewport.h = h
+		camera_state.projection:Identity()
+		camera_state.projection:Ortho(
+			camera_state.viewport.x,
+			camera_state.viewport.w,
+			camera_state.viewport.y,
+			camera_state.viewport.h,
 			-16000,
 			16000
 		)
-		render2d.state.runtime.camera.view:Identity()
-		local x, y = render2d.state.runtime.camera.viewport.w / 2, render2d.state.runtime.camera.viewport.h / 2
-		render2d.state.runtime.camera.view:Translate(x, y, 0)
-		render2d.state.runtime.camera.view:Rotate(render2d.state.runtime.camera.view_angle, 0, 0, 1)
-		render2d.state.runtime.camera.view:Translate(-x, -y, 0)
-		render2d.state.runtime.camera.view:Translate(render2d.state.runtime.camera.view_pos.x, render2d.state.runtime.camera.view_pos.y, 0)
-		render2d.state.runtime.camera.view:Translate(x, y, 0)
-		render2d.state.runtime.camera.view:Scale(render2d.state.runtime.camera.view_zoom.x, render2d.state.runtime.camera.view_zoom.y, 1)
-		render2d.state.runtime.camera.view:Translate(-x, -y, 0)
-		render2d.state.runtime.camera.projection_view = render2d.state.runtime.camera.view * render2d.state.runtime.camera.projection
+		camera_state.view:Identity()
+		local x, y = camera_state.viewport.w / 2, camera_state.viewport.h / 2
+		camera_state.view:Translate(x, y, 0)
+		camera_state.view:Rotate(camera_state.view_angle, 0, 0, 1)
+		camera_state.view:Translate(-x, -y, 0)
+		camera_state.view:Translate(camera_state.view_pos.x, camera_state.view_pos.y, 0)
+		camera_state.view:Translate(x, y, 0)
+		camera_state.view:Scale(camera_state.view_zoom.x, camera_state.view_zoom.y, 1)
+		camera_state.view:Translate(-x, -y, 0)
+		camera_state.projection_view = camera_state.view * camera_state.projection
+		update_clip()
 	end
 
 	function render2d.GetScreenSize()
-		return render2d.state.runtime.camera.viewport.w,
-		render2d.state.runtime.camera.viewport.h
+		return camera_state.viewport.w, camera_state.viewport.h
 	end
 
 	utility.MakePushPopFunction(render2d, "ScreenSize", 2)
 
 	function render2d.LoadIdentity()
-		render2d.state.runtime.camera.world_matrix_stack[render2d.state.runtime.camera.world_matrix_stack_pos]:Identity()
+		camera_state.world_matrix_stack[camera_state.world_matrix_stack_pos]:Identity()
 	end
 
 	function render2d.GetMatrix()
-		render2d.state.runtime.camera.world_matrix_stack[render2d.state.runtime.camera.world_matrix_stack_pos]:GetMultiplied(render2d.state.runtime.camera.projection_view, render2d.state.runtime.camera.projection_view_world)
-		return render2d.state.runtime.camera.projection_view_world
+		camera_state.world_matrix_stack[camera_state.world_matrix_stack_pos]:GetMultiplied(camera_state.projection_view, camera_state.projection_view_world)
+		return camera_state.projection_view_world
 	end
 
 	function render2d.GetProjectionViewMatrix()
-		return render2d.state.runtime.camera.projection_view
+		return camera_state.projection_view
 	end
 
 	function render2d.PushWorldMatrix(dont_multiply)
-		render2d.state.runtime.camera.world_matrix_stack_pos = render2d.state.runtime.camera.world_matrix_stack_pos + 1
-		local mat = render2d.state.runtime.camera.world_matrix_stack[render2d.state.runtime.camera.world_matrix_stack_pos]
+		camera_state.world_matrix_stack_pos = camera_state.world_matrix_stack_pos + 1
+		local mat = camera_state.world_matrix_stack[camera_state.world_matrix_stack_pos]
 
 		if not mat then
 			mat = Matrix44()
-			render2d.state.runtime.camera.world_matrix_stack[render2d.state.runtime.camera.world_matrix_stack_pos] = mat
+			camera_state.world_matrix_stack[camera_state.world_matrix_stack_pos] = mat
 		end
 
 		if dont_multiply then
 			mat:Identity()
 		else
-			Matrix44.CopyFrom(
-				mat,
-				render2d.state.runtime.camera.world_matrix_stack[render2d.state.runtime.camera.world_matrix_stack_pos - 1]
-			)
+			Matrix44.CopyFrom(mat, camera_state.world_matrix_stack[camera_state.world_matrix_stack_pos - 1])
 		end
 	end
 
+	-- mat instead of what there is now
+	function render2d.PushWorldMatrixTo(mat)
+		local pos = camera_state.world_matrix_stack_pos + 1
+		camera_state.world_matrix_stack_pos = pos
+		local out = camera_state.world_matrix_stack[pos]
+
+		if not out then
+			out = Matrix44()
+			camera_state.world_matrix_stack[pos] = out
+		end
+
+		Matrix44.CopyFrom(out, mat)
+	end
+
 	function render2d.PopWorldMatrix()
-		if render2d.state.runtime.camera.world_matrix_stack_pos > 1 then
-			render2d.state.runtime.camera.world_matrix_stack_pos = render2d.state.runtime.camera.world_matrix_stack_pos - 1
+		if camera_state.world_matrix_stack_pos > 1 then
+			camera_state.world_matrix_stack_pos = camera_state.world_matrix_stack_pos - 1
 		else
 			error("Matrix stack underflow")
 		end
 	end
 
 	function render2d.SetWorldMatrix(mat)
-		render2d.state.runtime.camera.world_matrix_stack[render2d.state.runtime.camera.world_matrix_stack_pos] = mat:Copy()
+		Matrix44.CopyFrom(camera_state.world_matrix_stack[camera_state.world_matrix_stack_pos], mat)
 	end
 
 	function render2d.GetWorldMatrix()
-		return render2d.state.runtime.camera.world_matrix_stack[render2d.state.runtime.camera.world_matrix_stack_pos]
+		return camera_state.world_matrix_stack[camera_state.world_matrix_stack_pos]
 	end
 
 	function render2d.GetSize()
-		return render2d.state.runtime.camera.viewport.w,
-		render2d.state.runtime.camera.viewport.h
+		return camera_state.viewport.w, camera_state.viewport.h
 	end
 
 	do
 		local ceil = math.ceil
 
 		function render2d.Translate(x, y, z)
-			render2d.state.runtime.camera.world_matrix_stack[render2d.state.runtime.camera.world_matrix_stack_pos]:Translate(ceil(x), ceil(y or x), z or 0)
+			camera_state.world_matrix_stack[camera_state.world_matrix_stack_pos]:Translate(ceil(x), ceil(y or x), z or 0)
 		end
 
 		function render2d.Scale(w, h, z)
-			render2d.state.runtime.camera.world_matrix_stack[render2d.state.runtime.camera.world_matrix_stack_pos]:Scale(ceil(w), ceil(h or w), z or 1)
+			camera_state.world_matrix_stack[camera_state.world_matrix_stack_pos]:Scale(ceil(w), ceil(h or w), z or 1)
 		end
 	end
 
 	function render2d.Translatef(x, y, z)
-		render2d.state.runtime.camera.world_matrix_stack[render2d.state.runtime.camera.world_matrix_stack_pos]:Translate(x, y or x, z or 0)
+		camera_state.world_matrix_stack[camera_state.world_matrix_stack_pos]:Translate(x, y or x, z or 0)
 	end
 
 	function render2d.Rotate(a)
-		render2d.state.runtime.camera.world_matrix_stack[render2d.state.runtime.camera.world_matrix_stack_pos]:Rotate(a, 0, 0, 1)
+		camera_state.world_matrix_stack[camera_state.world_matrix_stack_pos]:Rotate(a, 0, 0, 1)
 	end
 
 	function render2d.Scalef(w, h, z)
-		render2d.state.runtime.camera.world_matrix_stack[render2d.state.runtime.camera.world_matrix_stack_pos]:Scale(w, h or w, z or 1)
+		camera_state.world_matrix_stack[camera_state.world_matrix_stack_pos]:Scale(w, h or w, z or 1)
 	end
 
 	function render2d.Shear(x, y)
-		render2d.state.runtime.camera.world_matrix_stack[render2d.state.runtime.camera.world_matrix_stack_pos]:Shear(x, y, 0)
+		camera_state.world_matrix_stack[camera_state.world_matrix_stack_pos]:Shear(x, y, 0)
 	end
 
 	function render2d.PushMatrix(x, y, w, h, a, dont_multiply)
@@ -2811,8 +3015,8 @@ do
 end
 
 local function next_pooled_item(pool, slot_field, factory)
-	local slot = render2d.state.runtime.batch[slot_field]
-	render2d.state.runtime.batch[slot_field] = slot + 1
+	local slot = batch_runtime[slot_field]
+	batch_runtime[slot_field] = slot + 1
 	local item = pool[slot]
 
 	if not item then
@@ -2833,31 +3037,31 @@ function render2d.CaptureRectDrawState(world_matrix)
 		"next_rect_draw_state_snapshot_slot",
 		RectDrawState
 	)
-	ffi.copy(rect_state_snapshot, render2d.state.render.fragment.constants, constants_size)
+	ffi.copy(rect_state_snapshot, frag_constants, constants_size)
 	local resolved_world_matrix = world_matrix or Matrix44()
-	local blend_mode = render2d.state.render.pipeline.blend
+	local blend_mode = pipeline_settings.blend
 
 	if not blend_mode then
 		blend_mode = get_blend_preset_state(DEFAULT_BLEND_MODE)
-		render2d.state.render.pipeline.blend = blend_mode
+		pipeline_settings.blend = blend_mode
 	end
 
 	Matrix44.CopyFrom(resolved_world_matrix, render2d.GetWorldMatrix())
 	local state = next_pooled_item(render2d.rect_batch_draw_states, "next_rect_draw_state_slot", new_table)
 	state.rect_state_snapshot = rect_state_snapshot
 	state.world_matrix = resolved_world_matrix
-	state.texture = render2d.state.render.textures.texture
-	state.sdf_texture = render2d.state.render.textures.sdf_texture
+	state.texture = texture_state.texture
+	state.sdf_texture = texture_state.sdf_texture
 	state.blend_mode = blend_mode
-	state.alpha_multiplier = render2d.state.render.fragment.alpha_multiplier
+	state.alpha_multiplier = fragment_state.alpha_multiplier
 	return state
 end
 
 function render2d.RestoreRectDrawState(state)
-	ffi.copy(render2d.state.render.fragment.constants, state.rect_state_snapshot, constants_size)
-	render2d.state.render.fragment.alpha_multiplier = state.alpha_multiplier
-	render2d.state.render.textures.texture = state.texture
-	render2d.state.render.textures.sdf_texture = state.sdf_texture
+	ffi.copy(frag_constants, state.rect_state_snapshot, constants_size)
+	fragment_state.alpha_multiplier = state.alpha_multiplier
+	texture_state.texture = state.texture
+	texture_state.sdf_texture = state.sdf_texture
 	local pipeline = render2d.GetActivePipeline()
 
 	if pipeline then
@@ -2867,13 +3071,14 @@ function render2d.RestoreRectDrawState(state)
 	end
 
 	local snapshot = state.rect_state_snapshot
-	local scissor = render2d.state.render.pipeline.scissor
-	render2d.state.render.pipeline.blend = state.blend_mode
-	render2d.state.render.pipeline.depth.mode = depth_mode_names[snapshot.depth_mode_id]
-	render2d.state.render.pipeline.depth.write = snapshot.depth_write == 1
-	render2d.state.render.pipeline.stencil.mode = stencil_mode_names[snapshot.stencil_mode_id]
-	render2d.state.render.pipeline.stencil.ref = snapshot.stencil_ref
+	local scissor = pipeline_settings.scissor
+	pipeline_settings.blend = state.blend_mode
+	pipeline_settings.depth.mode = depth_mode_names[snapshot.depth_mode_id]
+	pipeline_settings.depth.write = snapshot.depth_write == 1
+	pipeline_settings.stencil.mode = stencil_mode_names[snapshot.stencil_mode_id]
+	pipeline_settings.stencil.ref = snapshot.stencil_ref
 	scissor.x, scissor.y, scissor.w, scissor.h = snapshot.scissor[0], snapshot.scissor[1], snapshot.scissor[2], snapshot.scissor[3]
+	update_clip()
 	render2d.MarkPipelineStateDirty()
 	apply_scissor_to_command_buffer(snapshot.scissor[0], snapshot.scissor[1], snapshot.scissor[2], snapshot.scissor[3])
 	Matrix44.CopyFrom(render2d.GetWorldMatrix(), state.world_matrix)
@@ -2881,39 +3086,34 @@ end
 
 do
 	function render2d.SetMargin(new_m)
-		render2d.state.render.options.margin_override = new_m
-		render2d.state.render.options.computed_margin_dirty = true
+		draw_options.margin_override = new_m
+		draw_options.computed_margin_dirty = true
 	end
 
 	function render2d.GetMargin()
-		if render2d.state.render.options.margin_override then
-			return render2d.state.render.options.margin_override
+		if draw_options.margin_override then return draw_options.margin_override end
+
+		if not draw_options.computed_margin_dirty then
+			return draw_options.computed_margin
 		end
 
-		if not render2d.state.render.options.computed_margin_dirty then
-			return render2d.state.render.options.computed_margin
+		local content_m = math.abs(frag_constants.outline_width)
+
+		if texture_state.sdf_texture ~= nil or render2d.GetFlagBits("SWIZZLE") == "rrr" then
+			content_m = content_m + frag_constants.sdf_softness
 		end
 
-		local content_m = math.abs(render2d.state.render.fragment.constants.outline_width)
-
-		if
-			render2d.state.render.textures.sdf_texture ~= nil or
-			render2d.GetFlagBits("SWIZZLE") == "rrr"
-		then
-			content_m = content_m + render2d.state.render.fragment.constants.sdf_softness
-		end
-
-		if render2d.state.render.fragment.constants.sdf_softness > 0 or content_m > 0 then
-			content_m = math.max(content_m, render2d.state.render.fragment.constants.sdf_softness)
+		if frag_constants.sdf_softness > 0 or content_m > 0 then
+			content_m = math.max(content_m, frag_constants.sdf_softness)
 		end
 
 		local m = content_m
 
 		if m > 0 then m = m + 1 end
 
-		render2d.state.render.options.computed_margin = math.ceil(m)
-		render2d.state.render.options.computed_margin_dirty = false
-		return render2d.state.render.options.computed_margin
+		draw_options.computed_margin = math.ceil(m)
+		draw_options.computed_margin_dirty = false
+		return draw_options.computed_margin
 	end
 
 	-- not MakePushPopFunction, GetMargin is never nil and popping it would leave every later shape with that margin
@@ -2922,7 +3122,7 @@ do
 
 	function render2d.PushMargin(margin)
 		margin_depth = margin_depth + 1
-		margin_stack[margin_depth] = render2d.state.render.options.margin_override or false
+		margin_stack[margin_depth] = draw_options.margin_override or false
 		render2d.SetMargin(margin)
 	end
 
@@ -2934,108 +3134,236 @@ do
 	end
 end
 
-local compute_rect_key
+-- whether what is drawn now can be in the same draw call, apart from its light and scissor
+local function is_same_segment_state(segment)
+	local version = batch_runtime.rect_state_version
 
-do
-	local scratch = {}
+	if segment.numbers.version == version then return true end
 
-	function compute_rect_key(batch_mode, state)
-		local snapshot = state.rect_state_snapshot
-		scratch[1] = render2d.state.runtime.batch.mode_ids[batch_mode] or 0
-		scratch[2] = state.blend_mode.batch_key
-		scratch[3] = snapshot.nine_patch_x_count
-		scratch[4] = snapshot.nine_patch_y_count
+	local snapshot = segment.state.rect_state_snapshot
 
-		for i = 0, 5 do
-			scratch[5 + i] = snapshot.nine_patch_x_stretch[i]
-			scratch[11 + i] = snapshot.nine_patch_y_stretch[i]
-		end
-
-		scratch[17] = snapshot.depth_mode_id
-		scratch[18] = snapshot.depth_write
-		scratch[19] = snapshot.stencil_mode_id
-		scratch[20] = snapshot.stencil_ref
-
-		for i = 0, 3 do
-			scratch[21 + i] = snapshot.scissor[i]
-		end
-
-		scratch[25] = snapshot.backdrop_sigma
-		return rect_key_interner:intern_scalars(scratch, 25)
+	if
+		segment.state.blend_mode.batch_key ~= pipeline_settings.blend.batch_key or
+		snapshot.depth_mode_id ~= frag_constants.depth_mode_id or
+		snapshot.depth_write ~= frag_constants.depth_write or
+		snapshot.stencil_mode_id ~= frag_constants.stencil_mode_id or
+		snapshot.stencil_ref ~= frag_constants.stencil_ref or
+		snapshot.backdrop_sigma ~= frag_constants.backdrop_sigma or
+		snapshot.nine_patch_x_count ~= frag_constants.nine_patch_x_count or
+		snapshot.nine_patch_y_count ~= frag_constants.nine_patch_y_count
+	then
+		return false
 	end
+
+	if frag_constants.nine_patch_x_count > 0 or frag_constants.nine_patch_y_count > 0 then
+		for i = 0, 5 do
+			if
+				snapshot.nine_patch_x_stretch[i] ~= frag_constants.nine_patch_x_stretch[i] or
+				snapshot.nine_patch_y_stretch[i] ~= frag_constants.nine_patch_y_stretch[i]
+			then
+				return false
+			end
+		end
+	end
+
+	segment.numbers.version = version
+	return true
 end
 
-local function queue_rect_draw(use_float, x, y, w, h, a, ox, oy, max_m)
-	local margin = render2d.GetMargin(w, h)
-
-	if max_m then margin = math.min(margin, max_m) end
-
-	render2d.state.render.fragment.constants.sdf_uv_bounds[0] = render2d.state.render.fragment.constants.sdf_uv_offset[0]
-	render2d.state.render.fragment.constants.sdf_uv_bounds[1] = render2d.state.render.fragment.constants.sdf_uv_offset[1]
-	render2d.state.render.fragment.constants.sdf_uv_bounds[2] = render2d.state.render.fragment.constants.sdf_uv_offset[0] + render2d.state.render.fragment.constants.sdf_uv_scale[0]
-	render2d.state.render.fragment.constants.sdf_uv_bounds[3] = render2d.state.render.fragment.constants.sdf_uv_offset[1] + render2d.state.render.fragment.constants.sdf_uv_scale[1]
-	local state = render2d.CaptureRectDrawState(
-		next_pooled_item(render2d.rect_batch_world_matrices, "next_world_matrix_slot", Matrix44)
-	)
-	local projected = next_pooled_item(render2d.rect_batch_draw_matrices, "next_draw_matrix_slot", Matrix44)
-	local qw = w + margin * 2
-	local qh = h + margin * 2
-	Matrix44.CopyFrom(projected, state.world_matrix)
+local function transform_draw_matrix(matrix, use_float, x, y, w, h, a, ox, oy, margin)
+	local ceil = math.ceil
 
 	if x and y then
 		if a then
 			if use_float then
-				projected:Translate(x, y, 0)
+				matrix:Translate(x, y, 0)
 			else
-				projected:Translate(math.ceil(x), math.ceil(y), 0)
+				matrix:Translate(ceil(x), ceil(y), 0)
 			end
 		elseif use_float then
-			projected:Translate(x - margin, y - margin, 0)
+			matrix:Translate(x - margin, y - margin, 0)
 		else
-			projected:Translate(math.ceil(x - margin), math.ceil(y - margin), 0)
+			matrix:Translate(ceil(x - margin), ceil(y - margin), 0)
 		end
 	end
 
-	if not a and not ox then
-		if w and h then
-			if use_float then
-				projected:Scale(qw, qh, 1)
-			else
-				projected:Scale(math.ceil(qw), math.ceil(qh), 1)
-			end
-		end
+	if a then
+		matrix:Rotate(a, 0, 0, 1)
 
-		projected:GetMultiplied(render2d.GetProjectionViewMatrix(), projected)
+		if use_float then
+			matrix:Translate(-(ox or 0) - margin, -(oy or 0) - margin, 0)
+		else
+			matrix:Translate(ceil(-(ox or 0) - margin), ceil(-(oy or 0) - margin), 0)
+		end
+	elseif ox then
+		if use_float then
+			matrix:Translate(-ox, -oy, 0)
+		else
+			matrix:Translate(ceil(-ox), ceil(-oy), 0)
+		end
+	end
+
+	if use_float then
+		matrix:Scale(w + margin * 2, h + margin * 2, 1)
 	else
-		if a then
-			projected:Rotate(a, 0, 0, 1)
-
-			if use_float then
-				projected:Translate(-(ox or 0) - margin, -(oy or 0) - margin, 0)
-			else
-				projected:Translate(math.ceil(-(ox or 0) - margin), math.ceil(-(oy or 0) - margin), 0)
-			end
-		elseif ox then
-			if use_float then
-				projected:Translate(-ox, -oy, 0)
-			else
-				projected:Translate(math.ceil(-ox), math.ceil(-oy), 0)
-			end
-		end
-
-		if w and h then
-			if use_float then
-				projected:Scale(qw, qh, 1)
-			else
-				projected:Scale(math.ceil(qw), math.ceil(qh), 1)
-			end
-		end
-
-		projected:GetMultiplied(render2d.GetProjectionViewMatrix(), projected)
+		matrix:Scale(ceil(w + margin * 2), ceil(h + margin * 2), 1)
 	end
 
+	matrix:GetMultiplied(camera_state.projection_view, matrix)
+end
+
+local CLIP_TOLERANCE = 0.01
+local LIGHT_FLAGS = bit.bor(render2d.GetFlagMask("LIGHTING"), render2d.GetFlagMask("POINT_LIGHT"))
+local queued_matrix = Matrix44()
+
+local function capture_state()
+	return render2d.CaptureRectDrawState(
+		next_pooled_item(render2d.rect_batch_world_matrices, "next_world_matrix_slot", Matrix44)
+	)
+end
+
+local function new_instanced_segment()
+	local numbers = SegmentNumbers()
+	local scissor = pipeline_settings.scissor
+	numbers.version = batch_runtime.rect_state_version
+	numbers.first = instances.count
+	numbers.scissor_x1 = scissor.x
+	numbers.scissor_y1 = scissor.y
+	numbers.scissor_x2 = scissor.x + scissor.w
+	numbers.scissor_y2 = scissor.y + scissor.h
+	numbers.x1, numbers.y1 = math.huge, math.huge
+	numbers.x2, numbers.y2 = -math.huge, -math.huge
+	local segment = {kind = "instanced", state = capture_state(), light = nil, numbers = numbers}
+	batch_state.segments[#batch_state.segments + 1] = segment
+	return segment
+end
+
+local function is_inside(ax1, ay1, ax2, ay2, bx1, by1, bx2, by2)
+	return ax1 >= bx1 - CLIP_TOLERANCE and
+		ay1 >= by1 - CLIP_TOLERANCE and
+		ax2 <= bx2 + CLIP_TOLERANCE and
+		ay2 <= by2 + CLIP_TOLERANCE
+end
+
+-- the draw call that something with these bounds in pixels goes in
+local function get_segment(x1, y1, x2, y2, is_clipped)
+	local segment = batch_state.segments[#batch_state.segments]
+	local light = bit.band(frag_constants.flags, LIGHT_FLAGS) ~= 0
+
+	if
+		not segment or
+		segment.kind ~= "instanced" or
+		not is_same_segment_state(segment)
+		or
+		(
+			light and
+			segment.light and
+			not is_same_light(segment.light, frag_constants)
+		)
+	then
+		segment = new_instanced_segment()
+	end
+
+	local n = segment.numbers
+
+	if n.is_clipped then
+		local fits
+
+		if is_clipped then
+			fits = clip.left == n.limit_x1 and
+				clip.top == n.limit_y1 and
+				clip.right == n.limit_x2 and
+				clip.bottom == n.limit_y2
+		else
+			fits = is_inside(x1, y1, x2, y2, n.limit_x1, n.limit_y1, n.limit_x2, n.limit_y2)
+		end
+
+		if not fits then
+			segment = new_instanced_segment()
+			n = segment.numbers
+		end
+	elseif
+		is_clipped and
+		not is_inside(n.x1, n.y1, n.x2, n.y2, clip.left, clip.top, clip.right, clip.bottom)
+	then
+		segment = new_instanced_segment()
+		n = segment.numbers
+	end
+
+	if light and not segment.light then
+		segment.light = capture_state().rect_state_snapshot
+	end
+
+	if not n.is_clipped then
+		local min, max = math.min, math.max
+		local scissor = pipeline_settings.scissor
+
+		if is_clipped then
+			n.is_clipped = true
+			n.limit_x1, n.limit_y1, n.limit_x2, n.limit_y2 = clip.left, clip.top, clip.right, clip.bottom
+			n.scissor_x1, n.scissor_y1 = scissor.x, scissor.y
+			n.scissor_x2, n.scissor_y2 = scissor.x + scissor.w, scissor.y + scissor.h
+		else
+			n.scissor_x1 = min(n.scissor_x1, scissor.x)
+			n.scissor_y1 = min(n.scissor_y1, scissor.y)
+			n.scissor_x2 = max(n.scissor_x2, scissor.x + scissor.w)
+			n.scissor_y2 = max(n.scissor_y2, scissor.y + scissor.h)
+			n.x1, n.y1 = min(n.x1, x1), min(n.y1, y1)
+			n.x2, n.y2 = max(n.x2, x2), max(n.y2, y2)
+		end
+	end
+
+	return n
+end
+
+local function queue_rect_instance(use_float, x, y, w, h, a, ox, oy, margin)
+	local min, max = math.min, math.max
+	local matrix = queued_matrix
+	Matrix44.CopyFrom(matrix, camera_state.world_matrix_stack[camera_state.world_matrix_stack_pos])
+	transform_draw_matrix(matrix, use_float, x, y, w, h, a, ox, oy, margin)
+	local left, top, right, bottom = clip.left, clip.top, clip.right, clip.bottom
+	local x1, y1, x2, y2 = -math.huge, -math.huge, math.huge, math.huge
+	local is_clipped = true
+	local trim_x1, trim_y1, trim_x2, trim_y2 = 0, 0, 1, 1
+
+	if matrix.m03 == 0 and matrix.m13 == 0 and matrix.m33 == 1 then
+		-- the pixels it covers
+		local px, py = (matrix.m30 + 1) * clip.half_w, (matrix.m31 + 1) * clip.half_h
+		local ax, ay = matrix.m00 * clip.half_w, matrix.m01 * clip.half_h
+		local bx, by = matrix.m10 * clip.half_w, matrix.m11 * clip.half_h
+		x1, y1 = px + min(ax, 0) + min(bx, 0), py + min(ay, 0) + min(by, 0)
+		x2, y2 = px + max(ax, 0) + max(bx, 0), py + max(ay, 0) + max(by, 0)
+
+		if x2 <= left or y2 <= top or x1 >= right or y1 >= bottom then return true end
+
+		is_clipped = not is_inside(x1, y1, x2, y2, left, top, right, bottom)
+
+		-- cut to the clip rect here, so that it does not need a scissor and draw call of its own. Only what is rotated does
+		if is_clipped and ay == 0 and bx == 0 then
+			local from, to = (left - px) / ax, (right - px) / ax
+			trim_x1, trim_x2 = max(min(from, to), 0), min(max(from, to), 1)
+			from, to = (top - py) / by, (bottom - py) / by
+			trim_y1, trim_y2 = max(min(from, to), 0), min(max(from, to), 1)
+			x1, y1, x2, y2 = max(x1, left), max(y1, top), min(x2, right), min(y2, bottom)
+			is_clipped = false
+		end
+	end
+
+	local segment = get_segment(x1, y1, x2, y2, is_clipped)
+	reserve_instances(1)
+	local vertex = instances.vertices + instances.count
+	write_instance(vertex, matrix, w, h, w + margin * 2, h + margin * 2, margin)
+	local trim = vertex.batch_trim
+	trim[0], trim[1], trim[2], trim[3] = trim_x1, trim_y1, trim_x2, trim_y2
+	instances.count = instances.count + 1
+	segment.count = segment.count + 1
+	batch_state.pending_draws = batch_state.pending_draws + 1
+	return true
+end
+
+-- draws everything one by one at the flush, to compare with
+local function queue_rect_replay(use_float, x, y, w, h, a, ox, oy, margin)
 	local entry = next_pooled_item(render2d.rect_batch_entries, "next_entry_slot", new_table)
-	entry.batch_mode = render2d.GetRectBatchMode()
 	entry.use_float = use_float
 	entry.x = x
 	entry.y = y
@@ -3044,47 +3372,34 @@ local function queue_rect_draw(use_float, x, y, w, h, a, ox, oy, max_m)
 	entry.a = a
 	entry.ox = ox
 	entry.oy = oy
-	entry.qw = qw
-	entry.qh = qh
 	entry.margin = margin
-	entry.draw_matrix = projected
-	entry.state = state
-
-	if
-		render2d.state.runtime.batch.rect_key_version ~= render2d.state.runtime.batch.rect_state_version
-	then
-		render2d.state.runtime.batch.rect_key_version = render2d.state.runtime.batch.rect_state_version
-		render2d.state.runtime.batch.rect_key = compute_rect_key(entry.batch_mode, state)
-	end
-
-	local batch_state = render2d.state.runtime.batch.state
+	entry.state = render2d.CaptureRectDrawState(
+		next_pooled_item(render2d.rect_batch_world_matrices, "next_world_matrix_slot", Matrix44)
+	)
 	local segments = batch_state.segments
 	local segment = segments[#segments]
-	local light = (render2d.GetLighting() or render2d.GetPointLight()) and state.rect_state_snapshot or nil
 
-	if
-		segment and
-		segment.kind == "rect" and
-		segment.key_hash == render2d.state.runtime.batch.rect_key and
-		(
-			not light or
-			not segment.light or
-			is_same_light(segment.light, light)
-		)
-	then
-		segment.entries[#segment.entries + 1] = entry
-		segment.light = segment.light or light
-	else
-		segments[#segments + 1] = {
-			kind = "rect",
-			key_hash = render2d.state.runtime.batch.rect_key,
-			light = light,
-			entries = {entry},
-		}
+	if not segment or segment.kind ~= "replay" then
+		segment = {kind = "replay", entries = {}, numbers = SegmentNumbers()}
+		segments[#segments + 1] = segment
 	end
 
+	segment.numbers.count = segment.numbers.count + 1
+	segment.entries[segment.numbers.count] = entry
 	batch_state.pending_draws = batch_state.pending_draws + 1
 	return true
+end
+
+local function queue_rect_draw(use_float, x, y, w, h, a, ox, oy, max_m)
+	local margin = render2d.GetMargin(w, h)
+
+	if max_m then margin = math.min(margin, max_m) end
+
+	if draw_options.rect_batch_mode == "instanced" then
+		return queue_rect_instance(use_float, x, y, w, h, a, ox, oy, margin)
+	end
+
+	return queue_rect_replay(use_float, x, y, w, h, a, ox, oy, margin)
 end
 
 draw_rect_immediate = function(x, y, w, h, a, ox, oy, margin, use_float)
@@ -3092,8 +3407,8 @@ draw_rect_immediate = function(x, y, w, h, a, ox, oy, margin, use_float)
 
 	if not bind_mesh_immediate(render2d.rect_mesh) then return false end
 
-	local old_off_x, old_off_y = render2d.state.render.fragment.constants.sdf_uv_offset[0], render2d.state.render.fragment.constants.sdf_uv_offset[1]
-	local old_scale_x, old_scale_y = render2d.state.render.fragment.constants.sdf_uv_scale[0], render2d.state.render.fragment.constants.sdf_uv_scale[1]
+	local old_off_x, old_off_y = frag_constants.sdf_uv_offset[0], frag_constants.sdf_uv_offset[1]
+	local old_scale_x, old_scale_y = frag_constants.sdf_uv_scale[0], frag_constants.sdf_uv_scale[1]
 	render2d.PushWorldMatrix()
 
 	if x and y then
@@ -3137,28 +3452,28 @@ draw_rect_immediate = function(x, y, w, h, a, ox, oy, margin, use_float)
 	end
 
 	if resolved_margin > 0 and w > 0 and h > 0 then
-		render2d.state.render.fragment.constants.sdf_uv_scale[0] = old_scale_x * (qw / w)
-		render2d.state.render.fragment.constants.sdf_uv_scale[1] = old_scale_y * (qh / h)
-		render2d.state.render.fragment.constants.sdf_uv_offset[0] = old_off_x - (resolved_margin / w) * old_scale_x
-		render2d.state.render.fragment.constants.sdf_uv_offset[1] = old_off_y - (resolved_margin / h) * old_scale_y
+		frag_constants.sdf_uv_scale[0] = old_scale_x * (qw / w)
+		frag_constants.sdf_uv_scale[1] = old_scale_y * (qh / h)
+		frag_constants.sdf_uv_offset[0] = old_off_x - (resolved_margin / w) * old_scale_x
+		frag_constants.sdf_uv_offset[1] = old_off_y - (resolved_margin / h) * old_scale_y
 	end
 
-	render2d.state.render.fragment.constants.sdf_uv_bounds[0] = old_off_x
-	render2d.state.render.fragment.constants.sdf_uv_bounds[1] = old_off_y
-	render2d.state.render.fragment.constants.sdf_uv_bounds[2] = old_off_x + old_scale_x
-	render2d.state.render.fragment.constants.sdf_uv_bounds[3] = old_off_y + old_scale_y
+	frag_constants.sdf_uv_bounds[0] = old_off_x
+	frag_constants.sdf_uv_bounds[1] = old_off_y
+	frag_constants.sdf_uv_bounds[2] = old_off_x + old_scale_x
+	frag_constants.sdf_uv_bounds[3] = old_off_y + old_scale_y
 	render2d.UploadConstants(qw, qh, w, h)
 	render2d.rect_mesh:DrawIndexed(render.GetCommandBuffer(), 6)
-	render2d.state.render.fragment.constants.sdf_uv_offset[0], render2d.state.render.fragment.constants.sdf_uv_offset[1] = old_off_x, old_off_y
-	render2d.state.render.fragment.constants.sdf_uv_scale[0], render2d.state.render.fragment.constants.sdf_uv_scale[1] = old_scale_x, old_scale_y
+	frag_constants.sdf_uv_offset[0], frag_constants.sdf_uv_offset[1] = old_off_x, old_off_y
+	frag_constants.sdf_uv_scale[0], frag_constants.sdf_uv_scale[1] = old_scale_x, old_scale_y
 	render2d.PopMatrix()
 	return true
 end
 
 local function draw_rect(use_float, x, y, w, h, a, ox, oy, max_m)
 	if
-		render2d.state.render.options.batched_rect_draws_enabled and
-		not render2d.state.runtime.batch.state.is_flushing and
+		draw_options.batched_rect_draws_enabled and
+		not batch_state.is_flushing and
 		render.GetCommandBuffer() ~= nil and
 		render2d.GetRectBatchMode() ~= "immediate" and
 		not render2d.shader_override
@@ -3167,6 +3482,111 @@ local function draw_rect(use_float, x, y, w, h, a, ox, oy, max_m)
 	end
 
 	return draw_rect_immediate(x, y, w, h, a, ox, oy, nil, use_float)
+end
+
+-- many quads that only differ in where they are and what part of the sdf texture they show, like the glyphs of a line
+local RectRun = ffi.typeof("struct { double x, y, w, h, u, v, u_size, v_size; }[?]")
+
+function render2d.CreateRectRun(count)
+	return RectRun(count)
+end
+
+-- snap: to whole pixels
+function render2d.DrawRectRun(run, count, x, y, snap)
+	local world = camera_state.world_matrix_stack[camera_state.world_matrix_stack_pos]
+	local matrix = world:GetMultiplied(camera_state.projection_view, queued_matrix)
+
+	if
+		not draw_options.batched_rect_draws_enabled or
+		batch_state.is_flushing or
+		render.GetCommandBuffer() == nil or
+		draw_options.rect_batch_mode ~= "instanced" or
+		render2d.shader_override or
+		matrix.m01 ~= 0 or
+		matrix.m10 ~= 0 or
+		matrix.m03 ~= 0 or
+		matrix.m13 ~= 0 or
+		matrix.m33 ~= 1
+	then
+		for i = 0, count - 1 do
+			local quad = run[i]
+			local qx, qy = x + quad.x, y + quad.y
+
+			if snap then qx, qy = math.floor(qx + 0.5), math.floor(qy + 0.5) end
+
+			render2d.SetSDFUV(quad.u, quad.v, quad.u + quad.u_size, quad.v + quad.v_size)
+			render2d.DrawRectf(qx, qy, quad.w, quad.h)
+		end
+
+		return
+	end
+
+	if count == 0 then return end
+
+	local min, max, floor = math.min, math.max, math.floor
+	local margin = render2d.GetMargin()
+	local left, top, right, bottom = clip.left, clip.top, clip.right, clip.bottom
+	local scale_x, scale_y = matrix.m00, matrix.m11
+	local pixel_x, pixel_y = scale_x * clip.half_w, scale_y * clip.half_h
+	local origin_x, origin_y = (matrix.m30 + 1) * clip.half_w, (matrix.m31 + 1) * clip.half_h
+	reserve_instances(count)
+	local first = instances.vertices + instances.count
+	local size = instances.stride
+	-- what is the same for all of them
+	write_instance(first, matrix, 1, 1, 1, 1, 0)
+	local drawn = 0
+	local x1, y1, x2, y2 = math.huge, math.huge, -math.huge, -math.huge
+
+	for i = 0, count - 1 do
+		local quad = run[i]
+		local w, h = quad.w, quad.h
+		local qx, qy = x + quad.x, y + quad.y
+
+		if snap then qx, qy = floor(qx + 0.5), floor(qy + 0.5) end
+
+		qx, qy = qx - margin, qy - margin
+		local qw, qh = w + margin * 2, h + margin * 2
+		local px, py = origin_x + qx * pixel_x, origin_y + qy * pixel_y
+		local pw, ph = qw * pixel_x, qh * pixel_y
+		local from_x, to_x = (left - px) / pw, (right - px) / pw
+		local from_y, to_y = (top - py) / ph, (bottom - py) / ph
+		local trim_x1, trim_x2 = max(min(from_x, to_x), 0), min(max(from_x, to_x), 1)
+		local trim_y1, trim_y2 = max(min(from_y, to_y), 0), min(max(from_y, to_y), 1)
+
+		if trim_x1 < trim_x2 and trim_y1 < trim_y2 then
+			local vertex = first + drawn
+
+			if drawn > 0 then ffi.copy(vertex, first, size) end
+
+			drawn = drawn + 1
+			local pvw = ffi.cast(float_pointer, vertex.pvw)
+			pvw[0] = scale_x * qw
+			pvw[5] = scale_y * qh
+			pvw[12] = matrix.m30 + qx * scale_x
+			pvw[13] = matrix.m31 + qy * scale_y
+			local u, v, u_size, v_size = quad.u, quad.v, quad.u_size, quad.v_size
+			local out = vertex.batch_sdf_uv_bounds
+			out[0], out[1], out[2], out[3] = u, v, u + u_size, v + v_size
+			out = vertex.batch_uv_transform
+			out[0], out[1] = u - margin / w * u_size, v - margin / h * v_size
+			out[2], out[3] = u_size * (qw / w), v_size * (qh / h)
+			out = vertex.batch_rect_geometry
+			out[0], out[1], out[2], out[3] = qw, qh, w, h
+			out = vertex.batch_trim
+			out[0], out[1], out[2], out[3] = trim_x1, trim_y1, trim_x2, trim_y2
+			x1 = min(x1, px, px + pw)
+			y1 = min(y1, py, py + ph)
+			x2 = max(x2, px, px + pw)
+			y2 = max(y2, py, py + ph)
+		end
+	end
+
+	if drawn == 0 then return end
+
+	local segment = get_segment(max(x1, left), max(y1, top), min(x2, right), min(y2, bottom), false)
+	instances.count = instances.count + drawn
+	segment.count = segment.count + drawn
+	batch_state.pending_draws = batch_state.pending_draws + drawn
 end
 
 function render2d.DrawRect(x, y, w, h, a, ox, oy, max_m)
@@ -3179,7 +3599,7 @@ end
 
 function render2d.BindPipeline(force)
 	sync_pipeline_state(force)
-	render2d.state.runtime.mesh.last_bound = nil
+	mesh_runtime.last_bound = nil
 end
 
 function render2d.GetActivePipeline()
@@ -3309,22 +3729,23 @@ do
 		render2d.stencil_level = stencil_level
 		render2d.SetRectBatchMode(batch_mode)
 		scissor.x, scissor.y, scissor.w, scissor.h = x, y, w, h
+		update_clip()
 		state.options.computed_margin_dirty = true
 		render2d.MarkPipelineStateDirty()
-		render2d.state.runtime.mesh.last_bound = nil
+		mesh_runtime.last_bound = nil
 	end
 end
 
 function render2d.DrawToTexture(width, height, draw)
 	local fb = render2d.CreateFramebuffer(width, height, {name = "render2d draw to texture"})
 	local cmd = render.GetCommandPool():AllocateCommandBuffer()
-	local slot = render2d.state.runtime.frame.next_rect_batch_instance_buffer_slot
+	local slot = frame_runtime.next_rect_batch_instance_buffer_slot
 	cmd:Begin()
 	render2d.DrawToFramebuffer(cmd, fb, draw, true)
 	cmd:End()
 	render.SubmitAndWait(cmd)
 	cmd:Remove()
-	render2d.state.runtime.frame.next_rect_batch_instance_buffer_slot = slot
+	frame_runtime.next_rect_batch_instance_buffer_slot = slot
 	return fb.color_texture
 end
 

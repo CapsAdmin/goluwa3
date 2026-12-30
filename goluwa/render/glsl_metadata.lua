@@ -912,6 +912,8 @@ local function build_passthrough_vertex_shader(vertex_config, shader_outputs, sh
 		"\tclip_position = " .. position .. ";",
 	}
 	local fields = passthrough.fields or shader_outputs
+	-- what an output is instead of the input with its name
+	local values = passthrough.values or {}
 
 	for _, attribute in ipairs(shader_inputs) do
 		input_names[attribute[1]] = true
@@ -920,14 +922,14 @@ local function build_passthrough_vertex_shader(vertex_config, shader_outputs, sh
 	for _, field in ipairs(fields) do
 		local name = type(field) == "table" and field[1] or field
 
-		if not input_names[name] then
+		if not values[name] and not input_names[name] then
 			error(
 				"EasyPipeline.New: Vertex.Passthrough field '" .. tostring(name) .. "' has no matching input",
 				3
 			)
 		end
 
-		lines[#lines + 1] = "\tout_" .. name .. " = in_" .. name .. ";"
+		lines[#lines + 1] = "\tout_" .. name .. " = " .. (values[name] or "in_" .. name) .. ";"
 	end
 
 	lines[#lines + 1] = "}"

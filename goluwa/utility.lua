@@ -459,6 +459,43 @@ function utility.MakeFlags(defs)
 		return def
 	end
 
+	function manager:mask(name)
+		return def_for(name).shifted_mask
+	end
+
+	-- get(flags) and set(flags, value) for one of them, without looking it up every time
+	function manager:access(name)
+		local def = def_for(name)
+		local shift, shifted_mask = def.shift, def.shifted_mask
+		local keep = bit.bnot(shifted_mask)
+		local map, map_reverse = def.map, def.map_reverse
+
+		local function get(flags)
+			local val = bit.rshift(bit.band(flags, shifted_mask), shift)
+
+			if map_reverse then return map_reverse[val] end
+
+			return val == 1
+		end
+
+		local function set(flags, value)
+			if map then
+				local id = map[value]
+
+				-- for its error
+				if not id then return manager:set(flags, name, value) end
+
+				value = id
+			else
+				value = value and 1 or 0
+			end
+
+			return bit.bor(bit.band(flags, keep), bit.lshift(value, shift))
+		end
+
+		return get, set
+	end
+
 	function manager:get(flags, name)
 		local def = def_for(name)
 		local val = bit.rshift(bit.band(flags, def.shifted_mask), def.shift)
