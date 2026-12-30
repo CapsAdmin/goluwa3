@@ -808,8 +808,17 @@ function Animator:OnFirstCreated()
 			local visual = animator.Owner.visual
 			local model = animator.Owner.model
 
-			-- a model that is set not to draw is still animated, what is on its bones follows them
-			if visual and (visual.Visible or model and not model.Visible) then
+			-- a model that is set not to draw is still animated, what is on its bones follows them. So is one that is hidden without
+			-- what is on it
+			if
+				visual and
+				(
+					visual.Visible or
+					model and
+					not model.Visible or
+					animator.Owner.visibility_alone
+				)
+			then
 				if visual.Skeleton ~= animator.skeleton then animator:Bind(visual.Skeleton) end
 
 				if animator.skeleton and animator.targets[1] and visual:IsWithinCullDistance() then

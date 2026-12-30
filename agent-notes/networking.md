@@ -30,7 +30,7 @@ A player is one entity with `transform`, `rigid_body`, `player_controller`, `cha
 
 # Visibility
 
-The `visibility` component (`goluwa/entities/components/visibility.lua`) works like hiding a part in pac3: an entity is hidden when it or any ancestor is, and descendants keep their own state. `Visible` is the stored flag, `AddHider(name)`/`RemoveHider(name)` are stacking named reasons. Every entity has `entity.visibility_hidden` kept current and receives `OnHide`/`OnShow` local events (not while being built: use `OnEntityConstructed`). Tests: `luajit glw test entities/visibility.lua`.
+The `visibility` component (`goluwa/entities/components/visibility.lua`) works like hiding a part in pac3: an entity is hidden when it or any ancestor is, and descendants keep their own state. `Visible` is the stored flag, `AddHider(name)`/`RemoveHider(name)` are stacking named reasons. Every entity has `entity.visibility_hidden` kept current and receives `OnHide`/`OnShow` local events (not while being built: use `OnEntityConstructed`). `Visibility.SetHiddenBy(entity, who, reason, is_alone)` hides from outside without a component, so nothing is saved or sent, and with `is_alone` what is under the entity stays shown (`entity.visibility_alone`). `GetVisible` of a `visual` is what it was set to, which is what is saved, `visual.Visible` whether it is seen. Solo and mute in the entity tree of the editors (`addons/editor/lua/entity_mix.lua`) use this: solo is within the prefab instance an entity is of, or the world without the sun. Tests: `luajit glw test entities/visibility.lua`.
 
 # Ownership and permissions
 

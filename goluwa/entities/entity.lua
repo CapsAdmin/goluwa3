@@ -118,6 +118,7 @@ Entity.FieldLayout = {
 	"prefab_node",
 	"prefab_owner",
 	"visibility_hidden",
+	"visibility_alone",
 }
 Entity:Register()
 Entity.World = Entity.New()

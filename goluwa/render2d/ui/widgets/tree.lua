@@ -192,6 +192,10 @@ function META.OnGetText() end
 
 function META.OnGetNodePanel() end
 
+-- the buttons at the right edge of a row, a list of {Name, Icon, ActiveIcon, Color, Tooltip, IsActive(), OnClick()}. Those that are not active are only seen
+-- while the row is hovered
+function META.OnGetNodeButtons(node, key, path) end
+
 function META.OnIncludeNode() end
 
 function META.OnCanDragNode() end
@@ -1014,6 +1018,17 @@ function META:update_row_display(info)
 	info.clip.transform:SetHeight(target_h)
 	info.clip.visual:SetVisible(target_h > 0.001)
 	info.body.transform:SetY(-(body_h - target_h))
+
+	if info.buttons then
+		local size = info.buttons.transform:GetSize()
+		-- the edge of a window is drawn over the last pixels
+		info.buttons.transform:SetPosition(
+			Vec2(
+				clip_w - size.x - theme.active:GetSize("line") * 2,
+				math.floor((body_h - size.y) / 2)
+			)
+		)
+	end
 end
 
 function META:is_row_visible(info)
@@ -1332,6 +1347,8 @@ function META:materialize_row(row_info)
 		end,
 	}(row_children)
 	row_info.body = row
+	local buttons = self.OnGetNodeButtons(node, key, path)
+	row_info.buttons = buttons and self:make_buttons(row, row_info, buttons) or nil
 	row:AddLocalListener("OnTransformChanged", on_row_layout_changed)
 	row:AddLocalListener("OnLayoutUpdated", on_row_layout_changed)
 	row_info.clip:AddChild(row)
@@ -1758,6 +1775,78 @@ do
 				end,
 			},
 		}
+	end
+
+	function META:make_buttons(row, row_info, buttons)
+		local size = math.floor(theme.active:GetSize("icon") * 1.2)
+		local panel = Panel.New{
+			IsInternal = true,
+			Name = "TreeButtons",
+			Parent = row,
+			transform = {Size = Vec2(size * #buttons, size)},
+			layout = {Floating = true},
+			visual = true,
+		}
+
+		for i, button in ipairs(buttons) do
+			local is_hovered = false
+			Panel.New{
+				IsInternal = true,
+				Name = "TreeButton" .. button.Name,
+				Parent = panel,
+				Tooltip = button.Tooltip,
+				transform = {Size = Vec2(size, size), Position = Vec2((i - 1) * size, 0)},
+				layout = {Floating = true},
+				visual = {
+					OnDraw = function()
+						local is_active = button.IsActive()
+
+						if not (is_active or row_info.hovered or row_info.button_hovered) then return end
+
+						local active = theme.active
+						-- the name of the row can be under it
+						render2d.SetTexture(nil)
+						render2d.SetColor(active:GetColor("surface"):Unpack())
+						render2d.DrawRect(0, 0, size, size)
+
+						if is_active then
+							local r, g, b = active:GetColor(button.Color):Unpack()
+							render2d.SetColor(r, g, b, 0.25)
+							render2d.DrawRect(1, 1, size - 2, size - 2)
+						end
+
+						active:DrawIcon(
+							is_active and button.ActiveIcon or button.Icon,
+							Vec2(size, size),
+							{
+								origin_x = 0.5,
+								origin_y = 0.5,
+								color = active:GetColor(is_active and button.Color or is_hovered and "text" or "text_disabled"),
+							}
+						)
+					end,
+				},
+				mouse_input = {
+					Cursor = "pointer",
+					OnHover = function(_, hovered)
+						is_hovered = hovered
+
+						if hovered then
+							row_info.button_hovered = i
+						elseif row_info.button_hovered == i then
+							row_info.button_hovered = nil
+						end
+					end,
+				},
+				clickable = {},
+				OnClick = function()
+					button.OnClick()
+					return true
+				end,
+			}
+		end
+
+		return panel
 	end
 
 	function META:make_mark(node, path, key)

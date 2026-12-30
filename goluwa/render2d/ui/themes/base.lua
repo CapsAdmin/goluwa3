@@ -646,6 +646,8 @@ do
 			{
 				size = opts.size or math.min(size.x, size.y),
 				inset = opts.inset or self:GetSize("line"),
+				origin_x = opts.origin_x,
+				origin_y = opts.origin_y,
 				color = opts.color,
 				rotation_degrees = rotation_degrees,
 			}

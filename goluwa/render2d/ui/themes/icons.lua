@@ -332,7 +332,17 @@ add(
 add(
 	"Interface",
 	"eye_off",
-	path("M3 12C6 3.3 18 3.3 21 12C18 20.7 6 20.7 3 12Z", ring(12, 12, 2.6), "M4.5 4.5L19.5 19.5")
+	path(
+		"M3 12C6 3.3 18 3.3 21 12C18 20.7 6 20.7 3 12Z",
+		ring(12, 12, 2.6),
+		"M4.5 4.5L19.5 19.5"
+	)
+)
+-- the corners of a view with only one thing in it
+add(
+	"Interface",
+	"solo",
+	path("M3.5 8.5V3.5H8.5M15.5 3.5H20.5V8.5M20.5 15.5V20.5H15.5M8.5 20.5H3.5V15.5") .. dot(12, 12, 4)
 )
 add("Scene", "bolt", path("M13.5 3L5.5 13.5H11.5L10.5 21L18.5 10.5H12.5Z"))
 add("Scene", "wave", path("M3 12C5.2 4 8.8 4 12 12C15.2 20 18.8 20 21 12"))

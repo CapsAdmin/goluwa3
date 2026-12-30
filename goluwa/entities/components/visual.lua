@@ -1295,40 +1295,8 @@ do
 			end
 		end,
 	}
-	local solo
-	local solo_also
-
-	-- only what is of an entity or in it is seen, and what is in another one if there is one, nil for everything
-	function Visual.SetSolo(entity, also)
-		if solo == entity and solo_also == also then return end
-
-		solo, solo_also = entity, also
-
-		for _, component in ipairs(Visual.Instances) do
-			component:RefreshVisible()
-		end
-	end
-
-	function Visual.GetSolo()
-		return solo
-	end
 
 	function Visual:IsDebugHidden()
-		if
-			solo and
-			solo:IsValid() and
-			self.Owner ~= solo and
-			not self.Owner:ContainsParent(solo)
-			and
-			not (
-				solo_also and
-				solo_also:IsValid() and
-				self.Owner:ContainsParent(solo_also)
-			)
-		then
-			return true
-		end
-
 		local list = get_hide_list()
 
 		if not list[1] then return false end
@@ -1346,7 +1314,7 @@ end
 function Visual:ApplyVisible(visible)
 	if self.Visible == visible then return end
 
-	objects.CommitProperty(self, "Visible", visible)
+	self.Visible = visible
 
 	if visible then visual.aabb_scan_candidates[self] = true end
 
@@ -1354,8 +1322,19 @@ function Visual:ApplyVisible(visible)
 	mark_scene_component_dirty(self)
 end
 
+-- Visible is whether it is seen, this is what it is set to, which is the property that is saved
+function Visual:GetVisible()
+	return self.OwnVisible ~= false
+end
+
 function Visual:SetVisible(visible)
+	local before = self:GetVisible()
 	self.OwnVisible = visible
+
+	if before ~= visible then
+		objects.NotifyPropertyListeners(self, {var_name = "Visible"}, before, visible)
+	end
+
 	self:ApplyVisible(visible and not self.Owner.visibility_hidden and not self:IsDebugHidden())
 end
 

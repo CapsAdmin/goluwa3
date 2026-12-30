@@ -11,7 +11,6 @@ local theme = import("goluwa/render2d/ui/theme.lua")
 local Panel = import("goluwa/render2d/ui/panel.lua")
 local MouseInput = import("goluwa/render2d/ui/components/mouse_input.lua")
 local react = import("goluwa/render2d/ui/react.lua")
-local Visual = import("goluwa/entities/components/visual.lua")
 local Eyes = import("goluwa/entities/components/eyes.lua")
 local Color = import("goluwa/structs/color.lua")
 local players = import("goluwa/network/players.lua")
@@ -41,7 +40,6 @@ local DEFAULTS = {
 	Speed = 1,
 	-- "game", "ahead", "camera" or "point"
 	Look = "game",
-	Solo = false,
 	-- "world", "empty", "backdrop", "fitting" or "window"
 	Place = "world",
 	Color = Color(0.18, 0.18, 0.18, 1),
@@ -138,7 +136,7 @@ local before = table.weak("k")
 local is_before, is_open = false, false
 -- what the character is given
 local given = {}
-local held, given_to, is_editing, is_playing, point, point_grab, selection
+local held, given_to, is_editing, is_playing, point, point_grab
 
 local function get_pose()
 	local player = players.GetLocal()
@@ -447,11 +445,6 @@ function stage.SetPlaying(playing)
 	stage.Update()
 end
 
-function stage.SetSelection(entity)
-	selection = entity
-	stage.Update()
-end
-
 function stage.Reset()
 	stage.StopAdjusting()
 	stage.ShowBefore(false)
@@ -525,10 +518,6 @@ function stage.Update()
 			nil,
 		players.GetLocal(),
 		driver and driver:IsValid() and driver.Owner or nil
-	)
-	Visual.SetSolo(
-		state.Solo and not is_playing and selection and selection:IsValid() and selection or nil,
-		stage_set.GetRoot()
 	)
 end
 
@@ -697,7 +686,6 @@ local function get_items()
 		)
 	end
 
-	view[#view + 1] = row("Solo", "only the selected", "boolean")
 	view[#view + 1] = row(
 		"Turntable",
 		"turntable",
@@ -829,7 +817,6 @@ local StageWindow = react.Component(
 					"Light",
 					"Turn",
 					"Power",
-					"Solo",
 					"Turntable",
 					"Balls",
 					"Chart",
@@ -901,7 +888,7 @@ end
 function stage.Close()
 	if stage.IsOpen() then window:Remove() end
 
-	window, selection, is_editing, is_playing = nil, nil, nil, nil
+	window, is_editing, is_playing = nil, nil, nil
 	stage.Reset()
 	before = table.weak("k")
 	is_open = false
@@ -967,7 +954,6 @@ event.AddListener("Update", LISTENER, function(dt)
 		not is_open and
 		not stage.IsOpen() and
 		not held and
-		not state.Solo and
 		not stage_set.GetRoot() and
 		state.Turn == 0
 	then

@@ -22,6 +22,7 @@ local tools = {
 	terrain = import("lua/terrain_editor.lua"),
 	drag = import("lua/drag_tool.lua"),
 	stage = import("lua/stage.lua"),
+	entity_mix = import("lua/entity_mix.lua"),
 }
 local Brush = import("goluwa/entities/components/brush.lua")
 local static_world = import("goluwa/entities/components/static_world.lua")
@@ -697,6 +698,12 @@ local function make_menu_items(h)
 
 				items[#items + 1] = MenuSpacer{}
 				items[#items + 1] = MenuItem{
+					Text = "Clear solo and mute",
+					Icon = "eye",
+					Disabled = not f.mix:IsAny(),
+					OnClick = ||->f.mix:Clear(),
+				}
+				items[#items + 1] = MenuItem{
 					Text = "Show nearby" .. (f.nearby and " (on)" or " (off)"),
 					Icon = "target",
 					OnClick = function()
@@ -1079,6 +1086,7 @@ local Editor = react.Component(
 		local picking = react.UsePoll(picker.IsActive)
 		local size = react.UseMemo(||->Vec2(400, Panel.World.transform:GetSize().y), {})
 		local view = react.UseResource(||->View.New{Priority = 10, HidePlayer = false}:Activate(), |view|->view:Remove(), {})
+		flags.current.mix = react.UseResource(||->tools.entity_mix.New(), |mix|->mix:Remove(), {})
 		local h = react.UseMemo(
 			||-> do
 				local f = flags.current
@@ -1147,7 +1155,6 @@ local Editor = react.Component(
 
 					Gizmo.SetCompanions(companions)
 					prefab_tools.Watch(primary, selection)
-					tools.stage.SetSelection(primary)
 					sync_properties(|n|->n + 1)
 				end
 
@@ -1895,6 +1902,43 @@ local Editor = react.Component(
 					highlight.SetEntity(hovered and node and node.Entity or nil)
 				end
 
+				-- solo and mute, of all that is selected when the row is
+				function h.get_node_buttons(node)
+					local entity = node.Entity
+
+					if not entity or entity == Entity.World or entity:GetRoot() ~= Entity.World then
+						return
+					end
+
+					local function button(kind, icon, active_icon, color, tooltip)
+						return {
+							Name = kind,
+							Icon = icon,
+							ActiveIcon = active_icon,
+							Color = color,
+							Tooltip = tooltip,
+							IsActive = ||->entity:IsValid() and f.mix:Is(kind, entity),
+							OnClick = ||-> do
+								local entities = {entity}
+								local selection = h.get_selection()
+
+								if list.has_value(selection, entity) then
+									for _, other in ipairs(selection) do
+										if other ~= entity and other ~= Entity.World then entities[#entities + 1] = other end
+									end
+								end
+
+								f.mix:Toggle(kind, entities)
+							end,
+						}
+					end
+
+					return {
+						button("Solo", "solo", "solo", "yellow", "solo: show only this here, and what else is soloed"),
+						button("Mute", "eye", "eye_off", "negative", "mute: hide this here, with all that is in it"),
+					}
+				end
+
 				function h.is_dimmed(node)
 					return f.cut ~= nil and
 						(
@@ -2173,6 +2217,15 @@ local Editor = react.Component(
 			end
 		)
 		-- the player is as the game has it again when the editor goes away
+		-- closed from the desktop it is only hidden, and then all is seen as well
+		react.UseEvent(
+			"Update",
+			||-> do
+				local entity = window.current
+
+				f.mix:SetPaused(f.playing == true or not (entity.visual:GetVisible() or entity:IsMinimized()))
+			end
+		)
 		react.UseEffect(
 			||-> do
 				tools.stage.Begin(document.Stage)
@@ -2621,6 +2674,7 @@ local Editor = react.Component(
 							OnSelectionChanged = h.on_selection_changed,
 							OnNodeHover = h.on_hover,
 							OnIsNodeDimmed = h.is_dimmed,
+							OnGetNodeButtons = h.get_node_buttons,
 							OnNodeDoubleClick = h.on_double_click,
 							OnNodeContextMenu = h.on_context_menu,
 						},

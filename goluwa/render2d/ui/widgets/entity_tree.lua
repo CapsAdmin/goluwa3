@@ -4,6 +4,7 @@ local input = import("goluwa/input.lua")
 local event = import("goluwa/event.lua")
 local META = Panel:CreateTemplate("entity_tree")
 local Entity = import("goluwa/entities/entity.lua")
+local Visibility = import("goluwa/entities/components/visibility.lua")
 META.Base = import("goluwa/render2d/ui/widgets/tree.lua")
 META.debug = false
 -- what a component looks like in the tree: {icon, colour}. Colours are by family, so a row says what it is at
@@ -294,9 +295,7 @@ local function get_hidden(node)
 		return nil
 	end
 
-	if entity.visibility and entity.visibility:IsSelfHidden() then return "self" end
-
-	return "parent"
+	return Visibility.GetReason(entity) and "self" or "parent"
 end
 
 local get_entity_label
@@ -325,20 +324,10 @@ function get_hidden_tooltip(node)
 	if not get_hidden(node) then return nil end
 
 	local entity = node.Entity
-	local reasons = entity.visibility and entity.visibility:GetReasonsHidden()
 	local lines = {}
 
 	for _, other in ipairs{entity, unpack(entity:GetParentList())} do
-		local reason = reasons and reasons[other]
-
-		if
-			not reason and
-			other ~= entity and
-			other.visibility and
-			other.visibility:IsSelfHidden()
-		then
-			reason = other.visibility:GetReasonsHidden()[other]
-		end
+		local reason = Visibility.GetReason(other, other ~= entity)
 
 		if reason then
 			lines[#lines + 1] = (
@@ -347,11 +336,7 @@ function get_hidden_tooltip(node)
 					(
 						"hidden with " .. get_entity_label(other)
 					)
-				) .. ": " .. (
-					reason ~= "" and
-					reason or
-					"invisible"
-				)
+				) .. ": " .. reason
 		end
 	end
 
@@ -361,7 +346,12 @@ function get_hidden_tooltip(node)
 end
 
 local function get_hidden_mark(node)
-	if get_hidden(node) == "self" then return "eye_off" end
+	local entity = node.Entity
+
+	-- what an editor hides has its button for that
+	if get_hidden(node) and entity.visibility and entity.visibility:IsSelfHidden() then
+		return "eye_off"
+	end
 end
 
 function get_entity_label(entity)
@@ -393,6 +383,11 @@ local function log_hierarchy(action, entity_name)
 	print("[entity_tree] Hierarchy event: " .. action .. " " .. entity_name)
 end
 
+-- what is no entity goes with the one it is of
+local function get_owner_hidden(node)
+	return node.Owner:IsValid() and node.Owner.visibility_hidden and "parent" or nil
+end
+
 local function build_virtual_children(entity, guid)
 	local children = {}
 
@@ -414,6 +409,8 @@ local function build_virtual_children(entity, guid)
 					HasChildren = false,
 					Children = {},
 					SharedInstance = true,
+					Owner = entity,
+					IsDimmed = get_owner_hidden,
 				}
 			end
 		end
@@ -430,6 +427,8 @@ local function build_virtual_children(entity, guid)
 			HasChildren = false,
 			Children = {},
 			SharedInstance = true,
+			Owner = entity,
+			IsDimmed = get_owner_hidden,
 		}
 	end
 
