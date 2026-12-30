@@ -3,9 +3,6 @@ return {
 	name = "weathering",
 	category = "Weather",
 	block = "own",
-	active = function(material)
-		return material.Grime > 0
-	end,
 	params = {
 		-- how readily the surface takes dirt; the instance's weathering age decides how much it has
 		{name = "Grime", default = 0.0, getter = "get_grime"},

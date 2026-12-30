@@ -580,14 +580,14 @@ do
 
 		record_blocks = {}
 
-		for _, ubo in ipairs(model_pipeline.GetPBRUniformBuffers()) do
+		for _, info in ipairs(model_pipeline.GetMaterialBlocks()) do
 			record_blocks[#record_blocks + 1] = {
-				name = ubo.Name,
-				field = "m_" .. ubo.Name,
-				block = ubo.Block,
-				write = ubo.Write,
-				param_group = ubo.ParamGroup,
-				fields = ubo.Fields,
+				name = info.name,
+				field = "m_" .. info.name,
+				block = info.block,
+				write = info.write,
+				param_group = info.param_group,
+				fields = info.fields,
 			}
 		end
 
@@ -956,70 +956,21 @@ local WRITE_PBR_COLOR_BLOCK = build_material_block_writer("pbr_color", PBR_COLOR
 local WRITE_PBR_FACTOR_BLOCK = build_material_block_writer("pbr_factor", PBR_FACTOR_FIELDS)
 local WRITE_PBR_AUX_BLOCK = build_material_block_writer("pbr_aux", PBR_AUX_FIELDS)
 local WRITE_PROBE_MATERIAL_BLOCK = build_material_block_writer("probe", PROBE_MATERIAL_FIELDS)
-local NO_PBR_COLOR_KEY = {}
-local NO_PBR_FACTOR_KEY = {}
-local NO_PBR_AUX_KEY = {}
 
 function model_pipeline.GetSurfaceMaterialBlock()
 	return SURFACE_MATERIAL_BLOCK
-end
-
-function model_pipeline.GetPBRMaterialBlock()
-	return PBR_MATERIAL_BLOCK
 end
 
 function model_pipeline.GetProbeMaterialBlock()
 	return PROBE_MATERIAL_BLOCK
 end
 
-function model_pipeline.GetPBRColorMaterialBlock()
-	return PBR_COLOR_BLOCK
-end
-
-function model_pipeline.GetPBRFactorMaterialBlock()
-	return PBR_FACTOR_BLOCK
-end
-
-function model_pipeline.GetPBRAuxMaterialBlock()
-	return PBR_AUX_BLOCK
-end
-
 function model_pipeline.WriteSurfaceMaterialBlock(self, block)
 	return WRITE_SURFACE_MATERIAL_BLOCK(self, block)
 end
 
-function model_pipeline.WritePBRMaterialBlock(self, block)
-	return WRITE_PBR_MATERIAL_BLOCK(self, block)
-end
-
-function model_pipeline.WritePBRColorMaterialBlock(self, block)
-	return WRITE_PBR_COLOR_BLOCK(self, block)
-end
-
-function model_pipeline.WritePBRFactorMaterialBlock(self, block)
-	return WRITE_PBR_FACTOR_BLOCK(self, block)
-end
-
-function model_pipeline.WritePBRAuxMaterialBlock(self, block)
-	return WRITE_PBR_AUX_BLOCK(self, block)
-end
-
 function model_pipeline.WriteProbeMaterialBlock(self, block)
 	return WRITE_PROBE_MATERIAL_BLOCK(self, block)
-end
-
-function model_pipeline.GetPBRColorUploadKey()
-	local material = get_material()
-
-	if not material then return NO_PBR_COLOR_KEY end
-
-	local color = material:GetColorMultiplier()
-
-	if color.r == 1 and color.g == 1 and color.b == 1 and color.a == 1 then
-		return NO_PBR_COLOR_KEY
-	end
-
-	return render3d.GetMaterialUploadKey()
 end
 
 function model_pipeline.GetMaterialMemoKey()
@@ -1028,101 +979,6 @@ function model_pipeline.GetMaterialMemoKey()
 	if material:HasVertexAnimation() then return nil end
 
 	return material, material.property_version
-end
-
-do
-	local SCALAR_GETTERS = {
-		"GetMetallicMultiplier",
-		"GetRoughnessMultiplier",
-		"GetRoughnessMin",
-		"GetRoughnessMax",
-		"GetMetallicMaskMin",
-		"GetMetallicMaskMax",
-		"GetEmissiveAlphaFloor",
-		"GetSpecularMultiplier",
-		"GetAlphaCutoff",
-		"GetEmissiveAlbedoFactor",
-	}
-	local SCALAR_DEFAULTS = {1.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.0, 1.0, 0.5, 0.0}
-	local FEATURE_GETTERS = {}
-	local FEATURE_DEFAULTS = {}
-
-	for _, feature in ipairs(surface_features.list) do
-		if feature.block == nil then
-			for _, param in ipairs(feature.params or {}) do
-				if param.kind ~= "texture" then
-					FEATURE_GETTERS[#FEATURE_GETTERS + 1] = "Get" .. param.name
-					FEATURE_DEFAULTS[#FEATURE_DEFAULTS + 1] = param.default
-				end
-			end
-		end
-	end
-
-	function model_pipeline.GetPBRFactorUploadKey()
-		local material = get_material()
-
-		if not material then return NO_PBR_FACTOR_KEY end
-
-		if material.factor_key_version ~= material.property_version then
-			material.factor_key_version = material.property_version
-			local is_default = true
-
-			for i = 1, #SCALAR_GETTERS do
-				if material[SCALAR_GETTERS[i]](material) ~= SCALAR_DEFAULTS[i] then
-					is_default = false
-
-					break
-				end
-			end
-
-			if is_default then
-				for i = 1, #FEATURE_GETTERS do
-					if material[FEATURE_GETTERS[i]](material) ~= FEATURE_DEFAULTS[i] then
-						is_default = false
-
-						break
-					end
-				end
-			end
-
-			material.factor_key_is_default = is_default
-		end
-
-		if material.factor_key_is_default then return NO_PBR_FACTOR_KEY end
-
-		return render3d.GetMaterialUploadKey()
-	end
-
-	function model_pipeline.GetPBRAuxUploadKey()
-		local material = get_material()
-
-		if not material then return NO_PBR_AUX_KEY end
-
-		if material.aux_key_version ~= material.property_version then
-			material.aux_key_version = material.property_version
-			material.aux_key_is_default = not (
-				material:GetMetallicRoughnessTexture() ~= nil or
-				material:GetMetallicTexture() ~= nil or
-				material:GetRoughnessTexture() ~= nil or
-				material:GetCavityTexture() ~= nil or
-				material:GetEmissiveTexture() ~= nil or
-				material:GetAlbedoAlphaIsEmissive() or
-				material:GetAdditive() or
-				material:GetMetallicTextureAlphaIsEmissive() or
-				material:GetSurfaceProgram() ~= 0
-			)
-
-			for i = 1, #FEATURE_TEXTURE_FIELDS do
-				if material[FEATURE_TEXTURE_FIELDS[i].getter](material) ~= nil then
-					material.aux_key_is_default = false
-				end
-			end
-		end
-
-		if material.aux_key_is_default then return NO_PBR_AUX_KEY end
-
-		return render3d.GetMaterialUploadKey()
-	end
 end
 
 function model_pipeline.BuildAlphaDiscardGlsl(alpha_cutoff_expr, coverage_expr, phase_expr)
@@ -1336,87 +1192,120 @@ function model_pipeline.BuildSurfaceSamplingGlsl()
 	]]
 end
 
-local FEATURE_BLOCKS = {}
+-- what a material is made of, in the blocks the shaders know it by
+local MATERIAL_BLOCKS = {
+	{
+		name = "model",
+		fields = PBR_MATERIAL_FIELDS,
+		block = PBR_MATERIAL_BLOCK,
+		write = WRITE_PBR_MATERIAL_BLOCK,
+	},
+	{
+		name = "color_model",
+		fields = PBR_COLOR_FIELDS,
+		block = PBR_COLOR_BLOCK,
+		write = WRITE_PBR_COLOR_BLOCK,
+	},
+	{
+		name = "factor_model",
+		fields = PBR_FACTOR_FIELDS,
+		block = PBR_FACTOR_BLOCK,
+		write = WRITE_PBR_FACTOR_BLOCK,
+	},
+	{
+		name = "aux_model",
+		fields = PBR_AUX_FIELDS,
+		block = PBR_AUX_BLOCK,
+		write = WRITE_PBR_AUX_BLOCK,
+	},
+}
 
 for _, feature in ipairs(surface_features.list) do
 	if feature.block == "own" then
-		local no_key = {}
-		local version_field = feature.name .. "_active_version"
-		local active_field = feature.name .. "_active"
-		local write = build_material_block_writer(feature.name, FEATURE_BLOCK_FIELDS[feature])
+		local fields = FEATURE_BLOCK_FIELDS[feature]
 		table.insert(
-			FEATURE_BLOCKS,
+			MATERIAL_BLOCKS,
 			{
-				Name = feature.name .. "_model",
-				ParamGroup = shader_features.GetParamGroup(feature.name),
-				Fields = FEATURE_BLOCK_FIELDS[feature],
-				UploadScope = "frame_keyed",
-				MemoKey = model_pipeline.GetMaterialMemoKey,
-				UploadKey = function()
-					local material = get_material()
-
-					if not material then return no_key end
-
-					if material[version_field] ~= material.property_version then
-						material[version_field] = material.property_version
-						material[active_field] = feature.active(material)
-					end
-
-					if not material[active_field] then return no_key end
-
-					return render3d.GetMaterialUploadKey()
-				end,
-				Block = build_material_block(FEATURE_BLOCK_FIELDS[feature]),
-				Write = function(self, block)
-					return write(self, block)
-				end,
+				name = feature.name .. "_model",
+				param_group = shader_features.GetParamGroup(feature.name),
+				fields = fields,
+				block = build_material_block(fields),
+				write = build_material_block_writer(feature.name, fields),
 			}
 		)
 	end
 end
 
-function model_pipeline.GetPBRUniformBuffers()
-	local buffers = {
-		{
-			Name = "model",
-			MemoKey = model_pipeline.GetMaterialMemoKey,
-			UploadScope = "persistent_keyed",
-			UploadKey = render3d.GetMaterialUploadKey,
-			Block = model_pipeline.GetPBRMaterialBlock(),
-			Write = model_pipeline.WritePBRMaterialBlock,
-		},
-		{
-			Name = "color_model",
-			MemoKey = model_pipeline.GetMaterialMemoKey,
-			UploadScope = "frame_keyed",
-			UploadKey = model_pipeline.GetPBRColorUploadKey,
-			Block = model_pipeline.GetPBRColorMaterialBlock(),
-			Write = model_pipeline.WritePBRColorMaterialBlock,
-		},
-		{
-			Name = "factor_model",
-			Fields = PBR_FACTOR_FIELDS,
-			MemoKey = model_pipeline.GetMaterialMemoKey,
-			UploadScope = "persistent_keyed",
-			UploadKey = model_pipeline.GetPBRFactorUploadKey,
-			Block = model_pipeline.GetPBRFactorMaterialBlock(),
-			Write = model_pipeline.WritePBRFactorMaterialBlock,
-		},
-		{
-			Name = "aux_model",
-			MemoKey = model_pipeline.GetMaterialMemoKey,
-			UploadScope = "frame_keyed",
-			UploadKey = model_pipeline.GetPBRAuxUploadKey,
-			Block = model_pipeline.GetPBRAuxMaterialBlock(),
-			Write = model_pipeline.WritePBRAuxMaterialBlock,
-		},
-	}
+function model_pipeline.GetMaterialBlocks()
+	return MATERIAL_BLOCKS
+end
 
-	for _, buffer in ipairs(FEATURE_BLOCKS) do
-		table.insert(buffers, buffer)
+-- all of the blocks as one uniform buffer, for the pipelines that draw one material at a time: a buffer for each would
+-- be more than a pipeline can have (check_dynamic_uniform_buffers in easy_pipeline_base.lua). The shaders still use the names of the blocks
+do
+	local names = {}
+	local all_fields = {}
+	local taken = {}
+
+	for _, info in ipairs(MATERIAL_BLOCKS) do
+		names[#names + 1] = info.name
+
+		for _, field in ipairs(info.fields) do
+			assert(not taken[field.name], field.name .. " is in two material blocks")
+			taken[field.name] = true
+			all_fields[#all_fields + 1] = field
+		end
 	end
 
-	return buffers
+	local write = build_material_block_writer("material_record", all_fields)
+	-- the records as they were last written, as most materials stay the same from frame to frame
+	local records = setmetatable({}, {__mode = "k"})
+
+	local function write_record(self, block)
+		local material = get_material()
+		local version = material.property_version
+		local releases = self:GetTextureIndexReleases()
+		local size = ffi.sizeof(block)
+		local record = records[material]
+
+		if
+			record and
+			record.version == version and
+			record.releases == releases and
+			record.size == size
+		then
+			ffi.copy(block, record.data, size)
+			return block
+		end
+
+		write(self, block, material)
+
+		if not record or record.size ~= size then
+			record = {data = ffi.new("uint8_t[?]", size), size = size}
+			records[material] = record
+		end
+
+		ffi.copy(record.data, block, size)
+		-- writing can load a texture, which changes the material, and the index of one can take that of another
+		record.version = version
+		record.releases = releases
+		return block
+	end
+
+	function model_pipeline.GetPBRUniformBuffers()
+		return {
+			{
+				Name = "material_record",
+				Aliases = names,
+				InitialSlots = 1024,
+				MemoKey = model_pipeline.GetMaterialMemoKey,
+				UploadScope = "frame_keyed",
+				UploadKey = render3d.GetMaterialUploadKey,
+				Block = build_material_block(all_fields),
+				Write = write_record,
+			},
+		}
+	end
 end
 
 model_pipeline.TERRAIN_RELIEF_GLSL = projected_decals.GetGLSL() .. [=[

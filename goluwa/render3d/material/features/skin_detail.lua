@@ -7,9 +7,6 @@ return {
 	name = "skin_detail",
 	category = "Skin Detail",
 	block = "own",
-	active = function(material)
-		return material:GetSkinFaceMap() ~= nil or material:GetSkinBaseTexture() ~= nil
-	end,
 	params = {
 		-- the params are an address, which is of no use to what is saved
 		{

@@ -2,9 +2,6 @@ return {
 	name = "displacement",
 	category = "Height",
 	block = "own",
-	active = function(material)
-		return material:HasHeightMap()
-	end,
 	params = {
 		{
 			name = "HeightTexture",

@@ -88,8 +88,8 @@ do
 		"UploadScope",
 		"MemoKey",
 		"UploadKey",
-		"ParamGroup",
-		"Fields",
+		"Aliases",
+		"InitialSlots",
 		"binding_index",
 		"debug_name",
 		"field_descriptors",
@@ -164,6 +164,56 @@ local function get_attachment_index_of_name(debug_views)
 	end
 
 	return out
+end
+
+-- vulkan promises 8 dynamic uniform buffers to a pipeline, and nvidia has no more than 15. Without the validation layers
+-- nothing says that there are too many
+local PORTABLE_DYNAMIC_UNIFORM_BUFFERS = 8
+local warned_uniform_buffers = {}
+
+local function check_dynamic_uniform_buffers(pipeline_name, names, limit)
+	local count = #names
+	pipeline_name = tostring(pipeline_name or "pipeline")
+	limit = limit or
+		tonumber(render.GetDevice().physical_device:GetProperties().limits.maxDescriptorSetUniformBuffersDynamic)
+
+	if count > limit then
+		error(
+			string.format(
+				"pipeline %s has %d uniform buffers and the device allows %d, put some of them in one block: %s",
+				pipeline_name,
+				count,
+				limit,
+				table.concat(names, ", ")
+			),
+			2
+		)
+	end
+
+	if
+		count > PORTABLE_DYNAMIC_UNIFORM_BUFFERS and
+		not warned_uniform_buffers[pipeline_name]
+	then
+		warned_uniform_buffers[pipeline_name] = true
+		logf(
+			"[pipeline] %s has %d uniform buffers, not every device allows more than %d: %s\n",
+			pipeline_name,
+			count,
+			PORTABLE_DYNAMIC_UNIFORM_BUFFERS,
+			table.concat(names, ", ")
+		)
+	end
+end
+
+-- other names the shader can use for a uniform buffer
+local function get_alias_glsl(block)
+	local lines = {}
+
+	for i, alias in ipairs(block.Aliases or {}) do
+		lines[i] = "\n#define " .. alias .. " " .. block.Name
+	end
+
+	return table.concat(lines)
 end
 
 local struct_names = {}
@@ -989,5 +1039,7 @@ return {
 	upload_block = upload_block,
 	get_attachment_index_of_name = get_attachment_index_of_name,
 	upload_ubo = upload_ubo,
+	check_dynamic_uniform_buffers = check_dynamic_uniform_buffers,
+	get_alias_glsl = get_alias_glsl,
 	get_compute_sampled_descriptor = get_compute_sampled_descriptor,
 }

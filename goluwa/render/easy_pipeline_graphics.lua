@@ -687,7 +687,8 @@ do
 					local ubo = UniformBuffer.New(
 						ffi_code,
 						(config.Name or "pipeline") .. ".ubo." .. block.Name,
-						block.upload_scope == "persistent_keyed" and
+						block.InitialSlots or
+							block.upload_scope == "persistent_keyed" and
 							UniformBuffer.PERSISTENT_KEYED_INITIAL_SLOTS or
 							nil
 					)
@@ -700,14 +701,14 @@ do
 					)
 					local block_type_name = glsl_meta.normalize_block_type_name(block.Name)
 					local glsl_declaration = string.format(
-						"%sstruct %s {\n%s};\n[vk::binding(%d, 0)] ConstantBuffer<%s> %s;",
-						glsl_structs,
-						block_type_name,
-						glsl_fields,
-						binding_index,
-						block_type_name,
-						block.Name
-					)
+							"%sstruct %s {\n%s};\n[vk::binding(%d, 0)] ConstantBuffer<%s> %s;",
+							glsl_structs,
+							block_type_name,
+							glsl_fields,
+							binding_index,
+							block_type_name,
+							block.Name
+						) .. base.get_alias_glsl(block)
 					table.insert(uniform_buffer_order, block.Name)
 					uniform_buffer_types[block.Name] = {
 						ubo = ubo,
@@ -727,6 +728,7 @@ do
 			::continue::
 		end
 
+		base.check_dynamic_uniform_buffers(config.Name, uniform_buffer_order)
 		local constant_structs = {}
 
 		for struct_name, ctype in pairs(push_constant_types) do

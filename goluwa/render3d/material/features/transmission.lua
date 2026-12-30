@@ -4,9 +4,6 @@ return {
 	name = "transmission",
 	category = "Transmission",
 	block = "own",
-	active = function(material)
-		return material:GetTransmissive()
-	end,
 	params = {
 		{
 			name = "TransmissionTexture",

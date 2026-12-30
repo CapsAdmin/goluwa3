@@ -156,8 +156,5 @@ return {
 	name = "terrain",
 	category = "Terrain Layers",
 	block = "own",
-	active = function(material)
-		return material:GetTerrainMaterialTexture() ~= nil
-	end,
 	params = params,
 }

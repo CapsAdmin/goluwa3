@@ -6,16 +6,6 @@ return {
 	name = "detail",
 	category = "Detail",
 	block = "own",
-	active = function(material)
-		return material:GetAlbedo2Texture() ~= nil or
-			material:GetNormal2Texture() ~= nil or
-			material:GetBlendTexture() ~= nil or
-			material:GetDetailTexture() ~= nil or
-			material:GetDetailColorTexture() ~= nil or
-			material:GetDetailNormalTexture() ~= nil or
-			material:GetGroundColorTexture() ~= nil or
-			material.has_uv_transform
-	end,
 	params = {
 		{
 			name = "Albedo2Texture",

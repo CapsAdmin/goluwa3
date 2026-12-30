@@ -366,7 +366,8 @@ do
 			local ubo = UniformBuffer.New(
 				ffi_code,
 				(config.Name or "pipeline") .. ".ubo." .. info.Name,
-				info.UploadScope == "persistent_keyed" and
+				info.InitialSlots or
+					info.UploadScope == "persistent_keyed" and
 					UniformBuffer.PERSISTENT_KEYED_INITIAL_SLOTS or
 					nil
 			)
@@ -384,15 +385,15 @@ do
 				debug_name = (config.Name or "pipeline") .. ".ubo." .. info.Name,
 				field_descriptors = glsl_meta.build_field_descriptors(ubo.struct, info.Block),
 				glsl = string.format(
-					"%sstruct %s {\n%s};\n[vk::binding(%d, %d)] ConstantBuffer<%s> %s;",
-					glsl_structs,
-					block_type_name,
-					glsl_fields,
-					info.binding_index,
-					info.set_index or 0,
-					block_type_name,
-					info.Name
-				),
+						"%sstruct %s {\n%s};\n[vk::binding(%d, %d)] ConstantBuffer<%s> %s;",
+						glsl_structs,
+						block_type_name,
+						glsl_fields,
+						info.binding_index,
+						info.set_index or 0,
+						block_type_name,
+						info.Name
+					) .. base.get_alias_glsl(info),
 			}
 			uniform_buffers[info.Name] = ubo
 			descriptor_sets[#descriptor_sets + 1] = {
@@ -403,6 +404,7 @@ do
 			}
 		end
 
+		base.check_dynamic_uniform_buffers(config.Name, uniform_buffer_order)
 		local uniform_buffer_glsl = ""
 
 		for _, name in ipairs(uniform_buffer_order) do

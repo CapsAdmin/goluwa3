@@ -3,9 +3,6 @@ return {
 	name = "micro_detail",
 	category = "Micro Detail",
 	block = "own",
-	active = function(material)
-		return material:GetMicroDetailTexture() ~= nil
-	end,
 	params = {
 		{name = "MicroDetailTexture", kind = "texture", type = "render_texture"},
 		{

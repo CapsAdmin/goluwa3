@@ -3,9 +3,6 @@ return {
 	name = "subsurface_color",
 	category = "Subsurface",
 	block = "own",
-	active = function(material)
-		return material.Subsurface > 0
-	end,
 	params = {
 		{name = "SubsurfaceColor", kind = "vec4", default = Color(1.0, 0.4, 0.2, 1.0)},
 	},
