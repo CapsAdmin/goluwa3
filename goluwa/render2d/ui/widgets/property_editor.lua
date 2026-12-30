@@ -2111,7 +2111,9 @@ do
 
 					if key == "DynamicProperties" then
 						timer.Delay(0, function()
-							if self:IsValid() then self:SetObject(obj) end
+							PropertyValue.CallAfterDrag(self, function()
+								if self:IsValid() and self._object == obj then self:SetObject(obj) end
+							end)
 						end)
 
 						return

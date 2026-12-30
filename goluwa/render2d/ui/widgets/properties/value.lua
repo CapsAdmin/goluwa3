@@ -5,6 +5,7 @@ local Control = import("goluwa/render2d/ui/widgets/properties/control.lua")
 local Text = import("goluwa/render2d/ui/elements/text.lua")
 local objects = import("goluwa/objects/objects.lua")
 local system = import("goluwa/system.lua")
+local timer = import("goluwa/timer.lua")
 local input = import("goluwa/input.lua")
 local theme = import("goluwa/render2d/ui/theme.lua")
 local META = Panel:CreateTemplate("property_value")
@@ -102,6 +103,12 @@ function META:OnCreate()
 	self._drag_start_pos = Vec2()
 	self._drag_value = self.Value
 	self._last_drag_pos = Vec2()
+
+	-- once it is gone it does not hear that the mouse is let go of
+	self:CallOnRemove(function()
+		self:set_mouse_trapped(false)
+	end, "mouse_trap")
+
 	self:SetState("theme_role", "property_value")
 	self.mouse_input:SetCursor(self.Cursor)
 	local row = self
@@ -262,18 +269,41 @@ function META:end_editing(commit)
 	return true
 end
 
-function META:set_mouse_trapped(trapped)
-	if self._mouse_trapped == trapped then return end
+do
+	-- the one value that is dragged, and what waits until it is let go of
+	local dragged
+	local waiting = {}
 
-	local window = system.GetWindow()
-
-	if trapped then
-		window:PushMouseTrapRequest(self, true)
-	else
-		window:PopMouseTrapRequest(self)
+	-- calls it now, or once no value is dragged anymore: for what would make the controls anew, and so take the one that is dragged away from
+	-- under the mouse. Another one with the same id takes its place
+	function META.CallAfterDrag(id, callback)
+		if dragged then waiting[id] = callback else callback() end
 	end
 
-	self._mouse_trapped = trapped
+	function META:set_mouse_trapped(trapped)
+		if self._mouse_trapped == trapped then return end
+
+		local window = system.GetWindow()
+		self._mouse_trapped = trapped
+
+		if trapped then
+			dragged = self
+			window:PushMouseTrapRequest(self, true)
+			return
+		end
+
+		window:PopMouseTrapRequest(self)
+
+		if dragged ~= self then return end
+
+		dragged = nil
+		local callbacks = waiting
+		waiting = {}
+
+		for _, callback in pairs(callbacks) do
+			timer.Delay(0, callback)
+		end
+	end
 end
 
 function META:OnHover(hovered)
