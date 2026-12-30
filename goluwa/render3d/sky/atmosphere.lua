@@ -1902,6 +1902,16 @@ function atmosphere.GetSky()
 	return atmosphere.sky
 end
 
+-- a plain color that is seen in place of the sky by the camera alone, as bright on the screen whatever the exposure is. The sky lights
+-- everything as before. nil for the sky
+function atmosphere.SetBackground(color)
+	atmosphere.background = color
+end
+
+function atmosphere.GetBackground()
+	return atmosphere.background
+end
+
 function atmosphere.SetCloudSky(texture, mean_transmittance)
 	atmosphere.cloud_sky_texture = texture
 	atmosphere.cloud_transmittance = mean_transmittance

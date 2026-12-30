@@ -1383,10 +1383,12 @@ local composite_pass = {
 				{"media_reference_tex", "int"},
 				{"scatter_distance_tex", "int"},
 				{"path_traced", "int"},
+				{"background", "int"},
 				froxel_fog.halo_block,
 			},
 			Write = function(self, block)
 				local cloud_view, cloud_view_depth = clouds.GetViewTextures()
+				block.background = atmosphere.GetBackground() and 1 or 0
 				block.cloud_view_tex = cloud_view and self:GetTextureIndex(cloud_view) or -1
 				block.cloud_view_depth_tex = cloud_view and self:GetTextureIndex(cloud_view_depth) or -1
 				block.frame = system.GetFrameNumber() % 64
@@ -1509,7 +1511,7 @@ local composite_pass = {
 				float4 scene = sample_texture(TEXTURE(fog_data.source_tex), in_uv);
 
 				// the path traced image has the air's light in it already
-				if (fog_data.path_traced != 0) {
+				if (fog_data.path_traced != 0 || (fog_data.background != 0 && sample_texture(TEXTURE(fog_data.depth_tex), in_uv).r <= 0.0)) {
 					set_color(scene);
 					set_medium(float2(0.0, TEXTURE(fog_data.scatter_distance_tex).SampleLevel(in_uv, 0.0).r));
 					return;

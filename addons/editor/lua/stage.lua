@@ -12,7 +12,9 @@ local MouseInput = import("goluwa/render2d/ui/components/mouse_input.lua")
 local react = import("goluwa/render2d/ui/react.lua")
 local Visual = import("goluwa/entities/components/visual.lua")
 local Eyes = import("goluwa/entities/components/eyes.lua")
+local Color = import("goluwa/structs/color.lua")
 local players = import("goluwa/network/players.lua")
+local stage_set = import("lua/stage_set.lua")
 local Window = react.Element(import("goluwa/render2d/ui/widgets/window.lua"))
 local PropertyEditor = react.Element(import("goluwa/render2d/ui/widgets/property_editor.lua"))
 -- what the character that is edited does and what is seen around it. All of it is only for whoever has the editor open: it is not saved, sent or a
@@ -28,6 +30,14 @@ local DEFAULTS = {
 	-- "game", "ahead", "camera" or "point"
 	Look = "game",
 	Solo = false,
+	-- "world", "empty" or "backdrop"
+	Place = "world",
+	Color = Color(0.18, 0.18, 0.18, 1),
+	-- "world" or a name of stage_set.Lights
+	Light = "world",
+	-- in degrees
+	Turn = 0,
+	Power = 1,
 }
 -- the ones that are wanted the most, if the model has them
 local CLIPS = {
@@ -187,7 +197,24 @@ function stage.Update()
 	end
 
 	given_to, held = pose, wanted
-	Visual.SetSolo(state.Solo and not is_playing and selection and selection:IsValid() and selection or nil)
+	local driver = pose and pose.driver
+	stage_set.Update(
+		not is_playing and
+			(
+				state.Place ~= "world" or
+				state.Light ~= "world" or
+				state.Turn ~= 0
+			)
+			and
+			state or
+			nil,
+		players.GetLocal(),
+		driver and driver:IsValid() and driver.Owner or nil
+	)
+	Visual.SetSolo(
+		state.Solo and not is_playing and selection and selection:IsValid() and selection or nil,
+		stage_set.GetRoot()
+	)
 end
 
 -- what it can be, for the list of poses
@@ -234,6 +261,20 @@ local LOOKS = {
 	{Text = "Straight ahead", Value = "ahead"},
 	{Text = "The camera", Value = "camera"},
 	{Text = "A point", Value = "point"},
+}
+
+local PLACES = {
+	{Text = "The world", Value = "world"},
+	{Text = "Empty", Value = "empty"},
+	{Text = "Backdrop", Value = "backdrop"},
+}
+local LIGHTS = {
+	{Text = "The world's", Value = "world"},
+	{Text = "Studio", Value = "studio"},
+	{Text = "From the front", Value = "front"},
+	{Text = "From the side", Value = "side"},
+	{Text = "From above", Value = "above"},
+	{Text = "From behind", Value = "behind"},
 }
 
 local function get_items()
@@ -286,7 +327,30 @@ local function get_items()
 	end
 
 	items[#items + 1] = row("Look", "looks at", "enum", {Options = LOOKS, Searchable = false})
-	local view = {row("Solo", "only the selected", "boolean")}
+	local view = {row("Place", "place", "enum", {Options = PLACES, Searchable = false})}
+
+	if state.Place ~= "world" then
+		view[#view + 1] = row("Color", "color", "color")
+	end
+
+	view[#view + 1] = row("Light", "light", "enum", {Options = LIGHTS, Searchable = false})
+	view[#view + 1] = row(
+		"Turn",
+		"turn the light",
+		"number",
+		{Min = -180, Max = 180, Step = 1, Precision = 0, ShowSlider = true}
+	)
+
+	if state.Light ~= "world" then
+		view[#view + 1] = row(
+			"Power",
+			"brightness",
+			"number",
+			{Min = 0, Max = 4, Step = 0.05, Precision = 2, ShowSlider = true}
+		)
+	end
+
+	view[#view + 1] = row("Solo", "only the selected", "boolean")
 	view[#view + 1] = {
 		Key = "Reset",
 		Text = "as it was",
@@ -308,7 +372,7 @@ local StageWindow = react.Component(
 			||-> do
 				local animator = get_animator()
 				local skeleton = animator and animator.skeleton
-				return tostring(get_clip() ~= nil) .. (skeleton and #skeleton.Clips or 0)
+				return tostring(get_clip() ~= nil) .. tostring(state.Place ~= "world") .. tostring(state.Light ~= "world") .. (skeleton and #skeleton.Clips or 0)
 			end,
 			0.2
 		)
@@ -318,7 +382,19 @@ local StageWindow = react.Component(
 			||-> do
 				if not editor.current then return end
 
-				for _, key in ipairs{"Pose", "Playing", "Speed", "Cycle", "Look", "Solo"} do
+				for _, key in ipairs{
+					"Pose",
+					"Playing",
+					"Speed",
+					"Cycle",
+					"Look",
+					"Place",
+					"Color",
+					"Light",
+					"Turn",
+					"Power",
+					"Solo",
+				} do
 					editor.current:RefreshValueForKey(key)
 				end
 			end
@@ -336,7 +412,7 @@ local StageWindow = react.Component(
 		return Window{
 			Title = "STAGE",
 			Name = "stage",
-			Size = Vec2(330, 230),
+			Size = Vec2(330, 330),
 			Position = Vec2(Panel.World.transform:GetSize().x - 350, 60),
 			Padding = "none",
 			OnClose = |self|->self:Remove(),
@@ -403,7 +479,15 @@ function stage.MovePoint(position)
 end
 
 event.AddListener("Update", LISTENER, function()
-	if not stage.IsOpen() and not held and not state.Solo then return end
+	if
+		not stage.IsOpen() and
+		not held and
+		not state.Solo and
+		not stage_set.GetRoot() and
+		state.Turn == 0
+	then
+		return
+	end
 
 	stage.Update()
 

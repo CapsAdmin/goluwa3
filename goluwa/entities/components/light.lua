@@ -46,8 +46,41 @@ local function remove_instance(self)
 	end
 end
 
+local only
+
+-- lights that are not of an entity in this one are off, nil for all of them. The sun goes with the sky, which is not drawn anew without one
+function Light.SetOnly(entity)
+	if only == entity then return end
+
+	only = entity
+	local lights = {}
+
+	-- they take themselves out of the list
+	for name, meta in pairs(objects.registered) do
+		if name:find("^light_") then
+			for _, light in ipairs(meta.Instances or {}) do
+				lights[#lights + 1] = light
+			end
+		end
+	end
+
+	for _, light in ipairs(lights) do
+		light:RefreshRegistration()
+	end
+end
+
 function Light:RefreshRegistration()
-	local active = self.Visible and not self.Owner.visibility_hidden or false
+	local active = self.Visible and
+		not self.Owner.visibility_hidden and
+		(
+			not only or
+			self.Type == "light_sun" or
+			not only:IsValid()
+			or
+			self.Owner:ContainsParent(only)
+		)
+		or
+		false
 
 	if active == (self.registered or false) then return end
 

@@ -2434,7 +2434,7 @@ local Editor = react.Component(
 					removers[#removers + 1] = world:AddLocalListener(
 						"OnEntityComponentChanged",
 						|_,entity,_,name|-> do
-							local selected_entity = tree.current:GetSelectedEntity()
+							local selected_entity = tree.current and tree.current:GetSelectedEntity()
 
 							if selected_entity and entity == selected_entity then
 								sync_properties(|n|->n + 1)

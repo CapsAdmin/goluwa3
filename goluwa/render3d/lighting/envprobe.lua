@@ -770,20 +770,24 @@ function envprobe.CreatePipelines()
 						? normalize(fragment.sun_direction.xyz)
 						: float3(0.0, 1.0, 0.0);
 
-					if (probe_ray_dir.y < 0.0 && ATMOSPHERE_ENVIRONMENT_TEXTURE_INDEX == -1) {
-						sky_color_output = get_ground_radiance(get_atmosphere_camera_origin(fragment.camera_position.xyz));
+					// with the sky switched off there is no lit ground and no fog either
+					if (ATMOSPHERE_ENABLED != 0 || ATMOSPHERE_ENVIRONMENT_TEXTURE_INDEX != -1) {
+						if (probe_ray_dir.y < 0.0 && ATMOSPHERE_ENVIRONMENT_TEXTURE_INDEX == -1) {
+							sky_color_output = get_ground_radiance(get_atmosphere_camera_origin(fragment.camera_position.xyz));
+						}
+
+						sky_color_output = apply_ground_fog_ray(
+							sky_color_output,
+							probe_ray_dir,
+							probe_sun_dir,
+							fragment.camera_position.xyz,
+							-1.0,
+							get_fog_sun_horizon_visibility(probe_sun_dir),
+							float3(0.0),
+							1.0
+						);
 					}
 
-					sky_color_output = apply_ground_fog_ray(
-						sky_color_output,
-						probe_ray_dir,
-						probe_sun_dir,
-						fragment.camera_position.xyz,
-						-1.0,
-						get_fog_sun_horizon_visibility(probe_sun_dir),
-						float3(0.0),
-						1.0
-					);
 					sky_color_output = clamp(sky_color_output, float3(0.0), float3(65504.0));
 					set_color(float4(sky_color_output, 1.0));
 					set_linear_depth(1000.0);

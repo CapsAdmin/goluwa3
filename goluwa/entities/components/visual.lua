@@ -1296,12 +1296,13 @@ do
 		end,
 	}
 	local solo
+	local solo_also
 
-	-- only what is of an entity or in it is seen, nil for everything
-	function Visual.SetSolo(entity)
-		if solo == entity then return end
+	-- only what is of an entity or in it is seen, and what is in another one if there is one, nil for everything
+	function Visual.SetSolo(entity, also)
+		if solo == entity and solo_also == also then return end
 
-		solo = entity
+		solo, solo_also = entity, also
 
 		for _, component in ipairs(Visual.Instances) do
 			component:RefreshVisible()
@@ -1318,6 +1319,12 @@ do
 			solo:IsValid() and
 			self.Owner ~= solo and
 			not self.Owner:ContainsParent(solo)
+			and
+			not (
+				solo_also and
+				solo_also:IsValid() and
+				self.Owner:ContainsParent(solo_also)
+			)
 		then
 			return true
 		end

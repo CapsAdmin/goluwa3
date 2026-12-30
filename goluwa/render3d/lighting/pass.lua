@@ -194,6 +194,7 @@ local uniform_buffers = {
 			{"sky_air", "int"},
 			{"sky_alpha", "float"},
 			{"sky_from_environment", "int"},
+			{"background", "vec4"},
 			{"screen_shadows", "int"},
 			{"screen_shadows_debug", "int"},
 			{"screen_shadow_length", "float"},
@@ -221,6 +222,11 @@ local uniform_buffers = {
 				0
 			block.sky_alpha = render3d.IsSkyTransparent() and 0 or 1
 			block.sky_from_environment = render3d.IsSkyFromProbe() and 1 or 0
+			local background = not render3d.GetActiveRenderContext() and atmosphere.GetBackground()
+			block.background[0] = background and background.r or 0
+			block.background[1] = background and background.g or 0
+			block.background[2] = background and background.b or 0
+			block.background[3] = background and 1 or 0
 			block.screen_shadows = screen_shadows:Get() and quality.Get().screen_shadow_step_scale > 0 and 1 or 0
 			block.screen_shadows_debug = screen_shadows_debug:Get() and 1 or 0
 			block.screen_shadow_length = screen_shadow_length:Get() * render3d.GetViewScale()
@@ -481,6 +487,10 @@ return RenderPass.RegisterPass{
 				return normalize(mul((view_pos.xyz / view_pos.w), float3x3(lighting_data.inv_view)));
 			}
 
+			static const float BACKGROUND_HEADROOM = ]] .. (
+					"%.1f"
+				):format(post_source.PRE_EXPOSURE_HEADROOM) .. [[;
+
 			float3 get_sky() {
 				float3 sky_dir = get_sky_dir(in_uv);
 				float2 sky_texel = 1.0 / float2(image_size(out_color));
@@ -638,6 +648,11 @@ return RenderPass.RegisterPass{
 				float depth = gbuffer_depth(in_uv);
 
 				if (depth == 0.0) {
+					if (lighting_data.background.a != 0.0) {
+						set_color(float4(lighting_data.background.rgb / BACKGROUND_HEADROOM, 1.0));
+						return;
+					}
+
 					set_color(float4(min(get_sky() * get_pre_exposure(), float3(65504.0)), lighting_data.sky_alpha));
 					return;
 				}

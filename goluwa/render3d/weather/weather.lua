@@ -59,6 +59,7 @@ local enabled = pvars.Setup2{
 pvars.EndGroup()
 weather.light = nil
 weather.shadow_maps = {}
+weather.sun_turn = 0
 
 local function days_since_j2000(unix_time)
 	return unix_time / 86400 - 10957.5
@@ -513,13 +514,28 @@ function weather.GetEnvironmentMapIntensity()
 	return atmosphere.GetEnvironmentMapIntensity()
 end
 
+-- turns the sun and the moon around straight up, in degrees, for whoever wants to see something in another light for a while. The time and the
+-- place stay what they are
+function weather.SetSunTurn(degrees)
+	if weather.sun_turn == degrees then return end
+
+	weather.sun_turn = degrees
+	weather.UpdateSky()
+end
+
+local function turn_direction(dir)
+	if weather.sun_turn == 0 then return dir end
+
+	return QuatFromAxis(math.rad(weather.sun_turn), Vec3(0, 1, 0)):VecMul(dir)
+end
+
 function weather.UpdateSky()
-	local sun_dir = weather.GetSunDirection()
+	local sun_dir = turn_direction(weather.GetSunDirection())
 	conditions.SunDirection = sun_dir:Copy()
 	local sun_illuminance = weather.GetSunIlluminanceAt(weather.time)
 	atmosphere.SetSunIlluminance(sun_illuminance)
 	local moon_dir, moon_distance, moon_illuminance = weather.GetMoonAt(weather.time, weather.latitude, weather.longitude)
-	moon_dir = weather.moon_direction or moon_dir
+	moon_dir = turn_direction(weather.moon_direction or moon_dir)
 	moon_illuminance = weather.moon_illuminance or moon_illuminance
 	local x, y, z = weather.GetCelestialRotationAt(weather.time, weather.latitude, weather.longitude)
 	atmosphere.SetSky{
