@@ -218,8 +218,9 @@ function knockout_pose.Drive(state, rig, animator, entity_position, entity_rotat
 
 		for index = 0, skeleton.BoneCount - 1 do
 			local mass = masses[index]
+			local joint = joint_range.GetOfBone(skeleton, index)
 
-			if parents[index] >= 0 and mass >= MIN_MASS then
+			if parents[index] >= 0 and (joint or mass >= MIN_MASS) then
 				local world = rig:GetBone(names[index + 1])
 				local heaviest, best = nil, -1
 
@@ -259,7 +260,6 @@ function knockout_pose.Drive(state, rig, animator, entity_position, entity_rotat
 				end
 
 				local lightness = 1 - mass
-				local joint = joint_range.GetOfBone(skeleton, index)
 				local swing = SWING_LIMIT + (CORE_SWING_LIMIT - SWING_LIMIT) * mass
 
 				if not joint and joint_range.IsPerson(skeleton) then swing = LOOSE_LIMIT end

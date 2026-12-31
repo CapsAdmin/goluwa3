@@ -2,6 +2,7 @@ local Matrix44 = import("goluwa/structs/matrix44.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local biped = import("lua/biped.lua")
+local joint_range = import("lua/joint_range.lua")
 local knockout_pose = import("lua/knockout_pose.lua")
 local getup_pose = {}
 getup_pose.Duration = 0.7
@@ -17,6 +18,22 @@ local SIDE = Vec3(1, 0, 0)
 local matrix = Matrix44()
 local from_rotation, to_rotation, rotation = Quat(), Quat(), Quat()
 local offset = Vec3()
+
+-- a joint of a person goes from one pose to the other by its angles, which keeps it in its range, and is drawn up around its own axis
+local function turn_joint(joint, from, to, k, bend)
+	local a, b, c = joint_range.GetAngles(joint, from)
+	local x, y, z = joint_range.GetAngles(joint, to)
+	x, y, z = a + (x - a) * k, b + (y - b) * k, c + (z - c) * k
+	bend = math.abs(bend)
+
+	if joint.hinge then
+		x = math.min(x + bend, math.max(x, joint.limits[1][2]))
+	else
+		y = math.min(y + bend, math.max(y, joint.limits[2][2]))
+	end
+
+	return joint_range.GetRotation(joint, x, y, z, Quat())
+end
 
 local function smooth(t)
 	t = math.clamp(t, 0, 1)
@@ -128,7 +145,11 @@ function getup_pose.Apply(self, position, entity_rotation, dt)
 			Quat.SetMul(from_rotation, turn, from_rotation)
 		end
 
-		local bone_rotation = from_rotation:Interpolate(to_rotation, k)
+		local joint = joint_range.GetOfBone(skeleton, index)
+		local bend = bends[index]
+		local bone_rotation = joint and
+			turn_joint(joint, from_rotation, to_rotation, k, (bend or 0) * tuck) or
+			from_rotation:Interpolate(to_rotation, k)
 		local bone_position = Vec3(
 			from[p] + (to[p] - from[p]) * k,
 			from[p + 1] + (to[p + 1] - from[p + 1]) * k,
@@ -140,8 +161,8 @@ function getup_pose.Apply(self, position, entity_rotation, dt)
 			bone_rotation = rotations[parent] * bone_rotation
 		end
 
-		if bends[index] then
-			bone_rotation = QuatFromAxis(bends[index] * tuck, side) * bone_rotation
+		if bend and not joint then
+			bone_rotation = QuatFromAxis(bend * tuck, side) * bone_rotation
 		end
 
 		rotations[index], positions[index] = bone_rotation, bone_position

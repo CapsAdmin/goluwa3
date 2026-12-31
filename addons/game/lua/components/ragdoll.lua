@@ -676,6 +676,15 @@ do
 	end
 end
 
+local HINGE_LIMITS = {{"LowerAngle", "UpperAngle"}}
+local RAGDOLL_LIMITS = {
+	{"TwistMin", "TwistMax"},
+	{"SwingYMin", "SwingYMax"},
+	{"SwingZMin", "SwingZMax"},
+}
+-- how fast a joint that was made beyond its range is brought back, radians per second
+local NARROW_RATE = 2
+
 -- limits are measured from the pose a joint is built in, which is why a part that joins a parent that has moved off its pose
 -- is placed where that parent now has it (attach_rotation turns what the pose says into what the parent does)
 -- where the frame of a joint of the rig is on a part
@@ -715,6 +724,15 @@ function META:BuildRangedJoint(part, anchor)
 	end
 
 	local joint
+	part.widened = {}
+
+	for axis, keys in ipairs(range.hinge and HINGE_LIMITS or RAGDOLL_LIMITS) do
+		for i, key in ipairs(keys) do
+			if limits[axis][i] ~= range.limits[axis][i] then
+				part.widened[key] = {at = limits[axis][i], to = range.limits[axis][i]}
+			end
+		end
+	end
 
 	if range.hinge then
 		joint = constraints.Hinge(
@@ -748,6 +766,20 @@ function META:BuildRangedJoint(part, anchor)
 	joint.LocalFrame0 = parent_frame
 	joint.LocalFrame1 = frame
 	return joint
+end
+
+function META:NarrowJoints(dt)
+	for _, part in ipairs(self.parts) do
+		if part.joint and part.widened then
+			for key, limit in pairs(part.widened) do
+				local step = NARROW_RATE * dt
+				limit.at = limit.at + math.clamp(limit.to - limit.at, -step, step)
+				part.joint[key] = limit.at
+
+				if limit.at == limit.to then part.widened[key] = nil end
+			end
+		end
+	end
 end
 
 function META:BuildJoint(part, attach_rotation)
@@ -1943,6 +1975,8 @@ function META:Roll(dt)
 end
 
 function META:UpdateLanding(dt)
+	self:NarrowJoints(dt)
+
 	if self.grabs > 0 or self.frozen_count > 0 then
 		self.fall_speed = 0
 		return
