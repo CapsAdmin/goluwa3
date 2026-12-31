@@ -635,13 +635,6 @@ local function ensure_scene_acceleration()
 		patch_scene_acceleration(acceleration)
 	end
 
-	local frame = system.GetFrameNumber()
-
-	if visual.dynamic_refresh_frame ~= frame then
-		visual.dynamic_refresh_frame = frame
-		scene_bridge.RefreshDynamic()
-	end
-
 	return acceleration
 end
 
@@ -2829,8 +2822,15 @@ do
 		end
 	end
 
+	-- what moves is followed here and not by whoever first asks for the scene: a ray cast during the update comes before the characters are posed
 	function visual.UpdateScene()
 		ensure_scene_acceleration()
+		local frame = system.GetFrameNumber()
+
+		if visual.dynamic_refresh_frame ~= frame then
+			visual.dynamic_refresh_frame = frame
+			scene_bridge.RefreshDynamic()
+		end
 	end
 
 	function visual.GetVisibleVisuals()
