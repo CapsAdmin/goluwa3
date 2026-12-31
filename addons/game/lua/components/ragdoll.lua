@@ -1535,6 +1535,7 @@ end
 -- once the parts drive the rig they take over from the pose it is in, which has to stay on it until they have read it
 function META:ClearKnockout(rig, animator)
 	if self:HasLimp() then
+		self:KeepFreeBones(rig)
 		animator.clip_dirty = true
 		animator.dirty = true
 	else
@@ -2775,6 +2776,12 @@ do
 				affected[i] = true
 			end
 		end
+	end
+
+	-- what maps onto no part goes on in the pose it is drawn in now
+	function META:KeepFreeBones(rig)
+		self.free_locals = nil
+		begin_free(self, rig)
 	end
 
 	-- where the rig is drawn this frame
