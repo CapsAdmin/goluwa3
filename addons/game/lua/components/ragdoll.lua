@@ -68,7 +68,21 @@ local MIN_BOX_RADIUS = 0.075
 local LANDING_PROBE = 0.04
 local LANDED_ANGULAR_DAMPING = 6
 local LANDED_LINEAR_DAMPING = 1.5
-local LANDED_MAX_SPIN = 5
+local LANDED_MAX_SPIN = 12
+-- a body that comes down fast bounces off the ground once and goes on rolling, slippery and loose until it is slow
+local LOOSE_ANGULAR_DAMPING = 1
+local LOOSE_LINEAR_DAMPING = 0.3
+local LOOSE_FRICTION = 0.6
+local LOOSE_SPEED = 2
+local LOOSE_TIME = 1.2
+local BOUNCE_MIN_FALL = 3.5
+local BOUNCE_STOPPED = 0.4
+local BOUNCE = 0.32
+local BOUNCE_MAX_SPEED = 3
+local BOUNCE_TRAVEL = 0.65
+local BOUNCE_SPIN = 0.8
+local BOUNCE_ROLL = 0.9
+local BOUNCE_MAX_SPIN = 10
 local LANDING_OPTIONS = {IgnoreRigidBodies = false, IgnoreKinematicBodies = false}
 -- how far a thrown body turns before it hits the ground: a little past lying flat, so that its shoulders land first
 local TUMBLE_ANGLE = math.rad(112)
@@ -1710,8 +1724,92 @@ function META:LandBox()
 
 	for _, part in ipairs(self.parts) do
 		part.body:SetAngularVelocity(spin)
-		part.body:SetAngularDamping(LANDED_ANGULAR_DAMPING)
-		part.body:SetLinearDamping(LANDED_LINEAR_DAMPING)
+	end
+
+	self.fall_speed = math.max(-velocity.y, 0)
+	self.fall_velocity = velocity
+	self.fall_spin = spin
+	self:SetLoose(true)
+end
+
+function META:SetLoose(loose)
+	self.loose = loose
+	self.loose_time = 0
+	local friction = self:GetFriction() * (loose and LOOSE_FRICTION or 1)
+
+	for _, part in ipairs(self.parts) do
+		part.body:SetAngularDamping(loose and LOOSE_ANGULAR_DAMPING or LANDED_ANGULAR_DAMPING)
+		part.body:SetLinearDamping(loose and LOOSE_LINEAR_DAMPING or LANDED_LINEAR_DAMPING)
+		part.body:SetFriction(friction)
+	end
+end
+
+-- the joints and the friction of a hard impact take nearly all of the motion, so the body gets some of it back
+function META:Bounce()
+	local root = self.parts[1].body
+	local position = root.Position:Copy()
+	local travel = Vec3(self.fall_velocity.x, 0, self.fall_velocity.z)
+	local speed = travel:GetLength()
+	local lift = Vec3(
+		0,
+		math.max(math.min(self.fall_speed * BOUNCE, BOUNCE_MAX_SPEED) - root.Velocity.y, 0),
+		0
+	)
+	local spin = self.fall_spin * BOUNCE_SPIN
+
+	if speed > 0.5 then
+		local axis = UP:GetCross(travel) / speed
+		local rolling = spin:Dot(axis)
+		spin = spin + axis * math.max(speed * BOUNCE_ROLL - rolling, 0)
+		local lost = speed * BOUNCE_TRAVEL - root.Velocity:Dot(travel) / speed
+		lift = lift + travel * (math.max(lost, 0) / speed)
+	end
+
+	local rate = spin:GetLength()
+
+	if rate > BOUNCE_MAX_SPIN then spin = spin * (BOUNCE_MAX_SPIN / rate) end
+
+	spin = spin - root.AngularVelocity
+
+	for _, part in ipairs(self.parts) do
+		local body = part.body
+		body:SetVelocity(body.Velocity + lift + spin:GetCross(body.Position - position))
+		body:SetAngularVelocity(body.AngularVelocity + spin)
+	end
+end
+
+function META:UpdateLanding(dt)
+	if self.grabs > 0 or self.frozen_count > 0 then
+		self.fall_speed = 0
+		return
+	end
+
+	local root = self.parts[1].body
+	local velocity = root.Velocity
+
+	if -velocity.y >= self.fall_speed then
+		self.fall_speed = -velocity.y
+		self.fall_velocity = velocity:Copy()
+		self.fall_spin = root.AngularVelocity:Copy()
+	elseif -velocity.y < self.fall_speed * BOUNCE_STOPPED then
+		if self.fall_speed > BOUNCE_MIN_FALL then
+			self:Bounce()
+			self:SetLoose(true)
+		end
+
+		self.fall_speed = 0
+	end
+
+	if self.loose then
+		self.loose_time = self.loose_time + dt
+
+		if
+			self.loose_time > LOOSE_TIME or
+			velocity:GetLength() < LOOSE_SPEED and
+			self.loose_time > 0.2
+		then
+			self:SetLoose(false)
+		end
 	end
 end
 
@@ -2300,7 +2398,11 @@ function META:UpdateTick(dt)
 	if self.corpse_static and not owner.health:IsDead() then self:ThawCorpse() end
 
 	if self.global_active then
-		if not self.corpse_static then self:UpdateGravity(self.parts[1].body) end
+		if not self.corpse_static then
+			self:UpdateGravity(self.parts[1].body)
+
+			if self.landed then self:UpdateLanding(dt) end
+		end
 
 		if owner.health:IsDead() then
 			self:UpdateLimp(dt)
