@@ -113,6 +113,136 @@ local function get_anchor_shares(joint, places, point, out)
 	out[0] = 1 - sum
 end
 
+-- how wide the rows of teeth are of what they are in GNM, at the front and from this far behind it on, in meters
+local FRONT_WIDTH, BACK_WIDTH, ARCH_DEPTH = 0.97, 0.88, 0.035
+
+-- how much of its width each point of the mouth keeps. The rows of teeth of GNM are as wide as the mouth at the back and went through its corners
+-- and the cheeks, while the front teeth have about the size of real ones
+local function get_mouth_widths(self)
+	local first, last = self.mouth.first, self.mouth.last
+	local out, front = ffi.new("float[?]", last - first + 1), -math.huge
+
+	for point = first, last do
+		front = math.max(front, self.typical[point * 3 + 2])
+	end
+
+	for point = first, last do
+		local t = math.clamp((front - self.typical[point * 3 + 2]) / ARCH_DEPTH, 0, 1)
+		out[point - first] = FRONT_WIDTH + (BACK_WIDTH - FRONT_WIDTH) * t * (2 - t)
+	end
+
+	return out
+end
+
+-- Cheeks are closer to the teeth on some people than on others, and come closer when the mouth opens or smiles. What they do then:
+local CHEEK_POSES = {{}, {jaw_drop = 0.8}, {lip_corner_puller = 1, jaw_drop = 0.4, upper_lip_raiser = 0.6}}
+-- the teeth that can touch them, by how far behind the front ones they are, how far from a tooth its cheek is looked for up, down, forward and
+-- back, and the room that is left between them, in meters
+local CHEEK_FROM, CHEEK_TO, CHEEK_NEAR, CHEEK_ROOM = 0.008, 0.035, 0.004, 0.001
+-- how much narrower the rows get for that at most, how much of it the front teeth get, and how evenly all places count: the least counts the most
+local MOST_NARROW, NARROW_FRONT, CHEEK_SOFT = 0.16, 0.4, 0.02
+
+-- which place of a cheek is beside which tooth: lists of teeth, cheeks and how far expressions move the cheek away from the tooth to a side
+local function get_cheeks(self)
+	local points, normals = ffi.new("float[?]", self.point_count * 3), ffi.new("float[?]", self.point_count * 3)
+	local teeth, is_listed, front = {}, {}, -math.huge
+	local out = {}
+
+	for i = 0, self.mouth.count * 4 - 1 do
+		local point = self.mouth.quads[i]
+
+		if self.mouth.kinds[math.floor(i / 4)] == 0 and not is_listed[point] then
+			is_listed[point] = true
+			teeth[#teeth + 1] = point
+			front = math.max(front, self.mean[point * 3 + 2])
+		end
+	end
+
+	for _, pose in ipairs(CHEEK_POSES) do
+		ffi.copy(points, self.mean, ffi.sizeof(points))
+
+		for name, amount in pairs(pose) do
+			for _, side in ipairs{"", "_l", "_r"} do
+				local shape = self.expressions[name .. side]
+
+				for i = 0, shape and shape.count - 1 or -1 do
+					for axis = 0, 2 do
+						local o = shape.points[i] * 3 + axis
+						points[o] = points[o] + shape.moves[i * 3 + axis] * amount
+					end
+				end
+			end
+		end
+
+		self:GetNormals(points, normals)
+		local inner = {}
+
+		for point = 0, self.skin_count - 1 do
+			local o = point * 3
+
+			if
+				normals[o] * points[o] < 0 and
+				math.abs(normals[o]) > 0.4 and
+				math.abs(points[o]) < 0.05 and
+				points[o + 2] > front - CHEEK_TO - CHEEK_NEAR and
+				math.abs(points[o + 1] - points[teeth[1] * 3 + 1]) < 0.05
+			then
+				inner[#inner + 1] = point
+			end
+		end
+
+		-- enough of them to know
+		for i = 1, #teeth, 4 do
+			local tooth = teeth[i]
+			local t = tooth * 3
+			local depth = front - self.mean[t + 2]
+
+			if depth > CHEEK_FROM and depth < CHEEK_TO then
+				local least, cheek = CHEEK_NEAR ^ 2
+
+				for _, point in ipairs(inner) do
+					local o = point * 3
+
+					if points[o] * points[t] > 0 then
+						local distance = (points[o + 1] - points[t + 1]) ^ 2 + (points[o + 2] - points[t + 2]) ^ 2
+
+						if distance < least then least, cheek = distance, point end
+					end
+				end
+
+				if cheek then
+					local side = points[t] > 0 and 1 or -1
+					out[#out + 1] = {
+						tooth = tooth,
+						cheek = cheek,
+						side = side,
+						move = (
+								(points[cheek * 3] - self.mean[cheek * 3]) - (points[t] - self.mean[t])
+							) * side,
+					}
+				end
+			end
+		end
+	end
+
+	return out
+end
+
+-- how much narrower the rows of teeth of somebody have to be to fit between the cheeks, 0 if they do
+local function get_narrowing(self, points, middle)
+	local sum, total = 0, 0
+
+	for _, pair in ipairs(self.cheeks or {}) do
+		local tooth = (points[pair.tooth * 3] - middle) * pair.side
+		local cheek = (points[pair.cheek * 3] - middle) * pair.side + pair.move
+		local fits = math.min((cheek - CHEEK_ROOM) / math.max(tooth, 0.001), 1)
+		local weight = math.exp((1 - fits) / CHEEK_SOFT)
+		sum, total = sum + (1 - fits) * weight, total + weight
+	end
+
+	return total > 0 and math.min(sum / total, MOST_NARROW) or 0
+end
+
 -- all points and joints before they are on the skeleton
 local function add_shapes(self, from, weights, out)
 	local packed, count = self.packed, self.count
@@ -156,11 +286,14 @@ local function new_model(file, body)
 		ffi.new("double[?]", file.count, info.typical),
 		ffi.new("float[?]", file.all_count * 3)
 	)
+	self.mouth_widths = get_mouth_widths(self)
 	self.unposed = ffi.new("float[?]", file.all_count * 3)
 	self.anchor_shares = ffi.new("double[16]")
 	-- the bones of the game are fewer
 	self.bones = file.header.bones
 	self.mean = ffi.new("float[?]", file.point_count * 3)
+	self:GetPoints(ffi.new("double[?]", file.count), self.mean)
+	self.cheeks = get_cheeks(self)
 	self:GetPoints(ffi.new("double[?]", file.count), self.mean)
 	return self
 end
@@ -232,8 +365,25 @@ function META:GetPoints(weights, out)
 		out[eye * 3], out[eye * 3 + 1], out[eye * 3 + 2] = move(eye, head, 1)
 	end
 
-	for point = self.mouth.first, self.mouth.last do
+	local first_tooth, last_tooth, middle = self.mouth.first, self.mouth.last, 0
+
+	for point = first_tooth, last_tooth do
 		out[point * 3], out[point * 3 + 1], out[point * 3 + 2] = move(point, head, 1)
+		middle = middle + out[point * 3] / (last_tooth - first_tooth + 1)
+	end
+
+	for point = first_tooth, last_tooth do
+		out[point * 3] = middle + (out[point * 3] - middle) * self.mouth_widths[point - first_tooth]
+	end
+
+	local narrow = get_narrowing(self, out, middle)
+
+	if narrow > 0 then
+		for point = first_tooth, last_tooth do
+			-- 0 at the front and 1 at the back
+			local back = (FRONT_WIDTH - self.mouth_widths[point - first_tooth]) / (FRONT_WIDTH - BACK_WIDTH)
+			out[point * 3] = middle + (out[point * 3] - middle) * (1 - narrow * (NARROW_FRONT + (1 - NARROW_FRONT) * back))
+		end
 	end
 
 	for i = self.radii * 3, self.radii * 3 + 2 do
