@@ -4,12 +4,16 @@ local vfs = import("goluwa/filesystem/vfs.lua")
 local resource = import("goluwa/resource.lua")
 local assets = import("goluwa/assets.lua")
 local pvars = import("goluwa/cli/pvars.lua")
+local timer = import("goluwa/timer.lua")
 local audio = AUDIO and import("goluwa/audio.lua")
 local render3d = RENDER_3D and import("goluwa/render3d/render3d.lua")
 local sounds = {}
 local VOICES = 3
 local REFERENCE_DISTANCE = 2
 local AUDIBLE = 10 ^ (-45 / 20)
+-- seconds over which it is measured how loud a sound is, and that it fades in where it is cut into
+local PEAK_WINDOW = 0.03
+local CUT_FADE = 0.015
 local voices = {}
 local missing = {}
 local missing_generation = vfs.mount_generation
@@ -143,6 +147,76 @@ function sounds.Play(path, position, volume, pitch, start_fraction, fade_in, fad
 	voice:SetFadeInFraction(fade_in_fraction or 0)
 	voice:SetFadeOut(keep and math.max(voice:GetDuration() - keep, 0) or 0)
 	voice:Play(start_fraction or 0, "fraction")
+end
+
+-- the frame of a sound around which it is loudest
+local function find_peak(source)
+	local buffer, channels = source:GetBuffer(), source:GetChannels()
+	local size = math.floor(PEAK_WINDOW / 3 * source:GetSampleRate())
+	local before, last = 0, 0
+	local peak, loudest = 0, 0
+
+	for i = 0, math.floor(source:GetBufferLength() / size) - 1 do
+		local energy = 0
+
+		for j = i * size * channels, (i + 1) * size * channels - 1 do
+			energy = energy + buffer[j] * buffer[j]
+		end
+
+		if before + last + energy > loudest then
+			loudest = before + last + energy
+			peak = (i - 0.5) * size
+		end
+
+		before, last = last, energy
+	end
+
+	return math.max(peak, 0)
+end
+
+-- seconds from start_fraction to where a sound is loudest, 0 for one that is not loaded yet
+function sounds.GetPeakTime(path, start_fraction)
+	if not audio or not CLIENT then return 0 end
+
+	local entry = get_voices(path)
+
+	if not entry then return 0 end
+
+	local source = entry[1]
+
+	if not source:IsReady() or not source:GetBuffer() then return 0 end
+
+	entry.peak = entry.peak or find_peak(source)
+	return math.max(entry.peak - (start_fraction or 0) * source:GetBufferLength(), 0) / source:GetSampleRate()
+end
+
+-- plays it so that it is loudest in lead seconds: later, or from further in when there is not enough time left. It is
+-- heard from where position is by then
+function sounds.PlayAhead(path, lead, position, volume, pitch, start_fraction, fade_in)
+	if not audio or not CLIENT then return end
+
+	pitch = pitch or 1
+	start_fraction = start_fraction or 0
+	local wait = lead - sounds.GetPeakTime(path, start_fraction) / pitch
+
+	if wait > 0 then
+		timer.Delay(wait, function()
+			sounds.Play(path, position, volume, pitch, start_fraction, fade_in)
+		end)
+
+		return
+	end
+
+	local source = voices[path] and voices[path][1]
+
+	if not source then return end
+
+	if wait < 0 then
+		start_fraction = start_fraction - wait * pitch / source:GetDuration()
+		fade_in = CUT_FADE
+	end
+
+	sounds.Play(path, position, volume, pitch, start_fraction, fade_in)
 end
 
 function sounds.PlayRandom(paths, position, volume, pitch, keep)

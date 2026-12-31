@@ -21,6 +21,8 @@ BladeVisuals.__index = BladeVisuals
 local ROLL_AXIS = Vec3(0, 0, 1)
 local TRAIL_RELEASE = 0.05
 local SWING_SPL = 96
+-- seconds before a hit that its swing is loudest
+local SWING_AHEAD = 0.03
 local EDGE_SPEED = 7
 local EDGE_RATE = 26
 local EDGE_RETURN_RATE = 7
@@ -72,6 +74,7 @@ function BladeVisuals.New(script)
 			glow = EnergyGlow.New(script.Owner.prefab),
 			phase = 0,
 			next_effect = 1,
+			next_swing = 1,
 			jumps = 0,
 			jumping = 0,
 		},
@@ -250,36 +253,64 @@ function BladeVisuals:UpdateEffects(holder, name, phase, rewinding)
 	self:UpdateDash(holder, move, phase)
 end
 
-function BladeVisuals:UpdateTrail(holder, swing)
-	if swing ~= self.swing then
-		if self.trail then self:EndTrail() end
+-- a swing is loudest just before it hits, so its sound starts as long before that as it takes to get there
+function BladeVisuals:UpdateSwingSounds(name, phase, rewinding)
+	if name ~= self.action or name and phase < self.phase - 0.1 then
+		self.next_swing = 1
+	end
 
-		-- a staff is silent until the spell leaves it
-		if swing and #self.script.SwingSounds > 0 then
-			sounds.PlayRandom(
-				self.script.SwingSounds,
-				self.tip,
-				sounds.SPLToVolume(SWING_SPL),
-				math.randomf(0.94, 1.08)
-			)
-		elseif swing and not self.focus then
-			blade_sounds.Play(
-				"swing_" .. self.script.Sound,
-				self.tip,
-				0.4 + 0.2 * math.min(swing.Damage or 1, 2),
-				math.randomf(0.94, 1.08)
-			)
+	local move = name and movesets.GetMove(name)
 
-			if self.look.SwingSound then
-				blade_sounds.Play(
-					self.look.SwingSound,
+	-- a staff is silent until the spell leaves it
+	if not move or rewinding or self.focus then return end
+
+	local own = self.script.SwingSounds
+	local sound, element = "swing_" .. self.script.Sound, self.look.SwingSound
+	local lead = 0
+
+	if #own > 0 then
+		for _, path in ipairs(own) do
+			lead = math.max(lead, sounds.GetPeakTime(path))
+		end
+	else
+		lead = blade_sounds.GetPeakTime(sound)
+
+		if element then lead = math.max(lead, blade_sounds.GetPeakTime(element)) end
+	end
+
+	while move.Events[self.next_swing] do
+		local swing = move.Events[self.next_swing]
+		local left = (swing.At - phase) * move.Duration - SWING_AHEAD
+
+		if swing.Swing and left > lead then return end
+
+		self.next_swing = self.next_swing + 1
+
+		if swing.Swing then
+			left = math.max(left, 0)
+			local power = 0.2 * math.min(swing.Damage or 1, 2)
+
+			if #own > 0 then
+				sounds.PlayAhead(
+					own[math.random(#own)],
+					left,
 					self.tip,
-					0.3 + 0.2 * math.min(swing.Damage or 1, 2),
-					math.randomf(0.9, 1.1)
+					sounds.SPLToVolume(SWING_SPL),
+					math.randomf(0.94, 1.08)
 				)
+			else
+				blade_sounds.Play(sound, self.tip, 0.4 + power, math.randomf(0.94, 1.08), left)
+
+				if element then
+					blade_sounds.Play(element, self.tip, 0.3 + power, math.randomf(0.9, 1.1), left)
+				end
 			end
 		end
 	end
+end
+
+function BladeVisuals:UpdateTrail(holder, swing)
+	if swing ~= self.swing and self.trail then self:EndTrail() end
 
 	self.swing = swing
 
@@ -473,6 +504,7 @@ function BladeVisuals:Update(dt, holder, name, phase, rewinding)
 
 	self.drawn = drawn
 	self:UpdateEdge(dt, held and name ~= nil)
+	self:UpdateSwingSounds(name, phase, rewinding)
 	self:UpdateEffects(holder, name, phase, rewinding)
 	self:UpdateTrail(holder, swing)
 	self:UpdateWater(holder, swing)

@@ -1441,7 +1441,21 @@ local function pick(layer)
 	return paths[index]
 end
 
-function blade_sounds.Play(name, position, volume, pitch)
+-- seconds from the start of a sound to where the last of its layers is loudest
+function blade_sounds.GetPeakTime(name)
+	local peak = 0
+
+	for _, layer in ipairs(blade_sounds.Sounds[name].Layers) do
+		for _, path in ipairs(layer.Paths) do
+			peak = math.max(peak, sounds.GetPeakTime(path, layer.Start) / (layer.Pitch or 1))
+		end
+	end
+
+	return peak
+end
+
+-- with a lead every layer is loudest in that many seconds, and not started right away
+function blade_sounds.Play(name, position, volume, pitch, lead)
 	if volume == 0 then return end
 
 	local sound = blade_sounds.Sounds[name]
@@ -1453,14 +1467,15 @@ function blade_sounds.Play(name, position, volume, pitch)
 		-- a texture that is still being made has no paths yet
 		if layer.Paths[1] then
 			local vary = layer.Vary or VARY
-			sounds.Play(
-				pick(layer),
-				position,
-				volume * layer.Volume,
-				pitch * (layer.Pitch or 1) * math.randomf(1 - vary, 1 + vary),
-				layer.Start,
-				layer.FadeIn
-			)
+			local path = pick(layer)
+			local layer_volume = volume * layer.Volume
+			local layer_pitch = pitch * (layer.Pitch or 1) * math.randomf(1 - vary, 1 + vary)
+
+			if lead then
+				sounds.PlayAhead(path, lead, position, layer_volume, layer_pitch, layer.Start, layer.FadeIn)
+			else
+				sounds.Play(path, position, layer_volume, layer_pitch, layer.Start, layer.FadeIn)
+			end
 		end
 	end
 end

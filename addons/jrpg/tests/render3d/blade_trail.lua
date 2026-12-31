@@ -86,7 +86,7 @@ T.Test3D("a swinging melee weapon plays one blade trail clip, feeds it the blade
 		TrailEndColor = Color(0, 0, 1, 1),
 	}
 	local saved = {movesets.GetMove, movesets.IsSwinging, actors.GetCenter, surface_overlays.Add}
-	movesets.GetMove = ||->{}
+	movesets.GetMove = ||->{Events = {}}
 	local swing = {Damage = 1}
 	movesets.IsSwinging = ||->swinging and swing or nil
 	actors.GetCenter = ||->Vec3(0, 1, 1)
