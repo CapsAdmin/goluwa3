@@ -215,7 +215,7 @@ end
 -- the skin under the layers of garments.Plan: its layout, how far its vertices are pushed in. head is another one
 -- than its own (a name of heads.List). margin is how far under the edges of the clothes there still is some
 local function get_skin(body, layers, head, margin)
-	local is_visible, is_bare = garments.GetVisible(layers, margin)
+	local is_visible, get_pressed = garments.GetVisible(layers, margin)
 	local places = body.Places
 	local hidden, sunk, at = {}, {}, places.places
 	local has_shoes = false
@@ -231,7 +231,9 @@ local function get_skin(body, layers, head, margin)
 			hidden[i] = true
 		end
 
-		if not is_bare(x, y, z) then sunk[i] = SINK end
+		local pressed = get_pressed(x, y, z)
+
+		if pressed > 0 then sunk[i] = SINK * pressed end
 	end
 
 	return person_mesh.GetLayout(body.Figure, {hidden = hidden, head = heads.Get(head)}),

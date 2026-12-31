@@ -1050,6 +1050,13 @@ fields.Steps = {
 			field("holes", "Holes every", "along the edge, 0 for none", {min = 0}),
 			field("width", "Width of a strap", "0 goes on to the end of the shoe", {min = 0}),
 			field("slot", "Slot in the strap", "how long the hole across its middle is", {min = 0}),
+			field(
+				"thickness",
+				"Thickness",
+				"of the leather with an edge that is cut, 0 for a soft one that only has a strength",
+				{min = 0}
+			),
+			field("thread", "Sewn on", "how far from the edge, 0 for no thread", {min = 0}),
 		},
 	},
 	opening = {

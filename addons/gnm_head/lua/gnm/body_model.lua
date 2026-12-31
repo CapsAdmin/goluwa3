@@ -98,6 +98,27 @@ local function nod(info, bones)
 	return setmetatable(out, {__index = info})
 end
 
+-- The bone of the ankle is a third higher over the floor than an ankle is. A foot that reaches from there down to the floor is that much too
+-- high, so what is on it is as high as it was, and the lower leg is longer instead, where it is little
+local function lower_ankles(info, joints)
+	local out, index = {}, {}
+
+	for i, name in ipairs(joints) do
+		index[name], out[i] = i, info.final[i]
+	end
+
+	for _, side in ipairs{"left_", "right_"} do
+		local ankle, knee, heel = index[side .. "foot"], index[side .. "knee"], index[side .. "heel"]
+		local from, to = info.final[knee], info.final[ankle]
+		local height = info.final[heel][2] + info.fitted[ankle][2] - info.fitted[heel][2]
+		-- further along the bone
+		local t = (height - from[2]) / (to[2] - from[2])
+		out[ankle] = {from[1] + (to[1] - from[1]) * t, height, from[3] + (to[3] - from[3]) * t}
+	end
+
+	return setmetatable({final = out}, {__index = info})
+end
+
 -- how a joint takes places onto the skeleton: turned around it, and then along with its anchors, which are the joint itself and the next ones
 local function get_joints(info)
 	local out = {}
@@ -301,6 +322,32 @@ local function add_shapes(self, from, weights, out)
 	return out
 end
 
+-- nothing is at the end of the toes that would say how long they have to be, so they get longer by as much as the foot of the typical one
+-- does from the ankle to them. Feet of women looked cut short without that
+local function stretch_toes(self, info, joints)
+	local index = {}
+
+	for i, name in ipairs(joints) do
+		index[name] = i - 1
+	end
+
+	for _, side in ipairs{"left_", "right_"} do
+		local ankle, toes = index[side .. "foot"], index[side .. "toe_base"]
+		local a, b = (self.first_joint + ankle) * 3, (self.first_joint + toes) * 3
+		local from, to = info.final[ankle + 1], info.final[toes + 1]
+		local x, z = to[1] - from[1], to[3] - from[3]
+		local length = math.sqrt(x * x + z * z)
+		local own = math.sqrt((self.typical[b] - self.typical[a]) ^ 2 + (self.typical[b + 2] - self.typical[a + 2]) ^ 2)
+		local more, turned = length / own - 1, self.pose[toes].turned
+		x, z = x / length, z / length
+
+		for k = 0, 2 do
+			local along = (turned[k] * x + turned[6 + k] * z) * more
+			turned[k], turned[6 + k] = turned[k] + along * x, turned[6 + k] + along * z
+		end
+	end
+end
+
 local function new_model(file, body)
 	local self = setmetatable({body = body}, META)
 
@@ -309,7 +356,6 @@ local function new_model(file, body)
 	end
 
 	local info = assert(file.header.bodies[body], "no body " .. body)
-	self.pose = get_joints(nod(info, file.header.bones))
 	self.fitted = add_shapes(
 		self,
 		file.mean,
@@ -322,6 +368,8 @@ local function new_model(file, body)
 		ffi.new("double[?]", file.count, info.typical),
 		ffi.new("float[?]", file.all_count * 3)
 	)
+	self.pose = get_joints(nod(lower_ankles(info, file.header.joints), file.header.bones))
+	stretch_toes(self, info, file.header.joints)
 	self.mouth_widths = get_mouth_widths(self)
 	self.unposed = ffi.new("float[?]", file.all_count * 3)
 	self.anchor_shares = ffi.new("double[16]")

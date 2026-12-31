@@ -517,6 +517,7 @@ local function compile_shell(piece, worn, body)
 	local armhole = piece.armhole.high and piece.armhole
 	shell.trunk, shell.arm, shell.leg = trunk.shape, arm.shape, leg.shape
 	shell.Last, shell.Outline = context.Last, context.Outline
+	shell.Relief, shell.Sharp, shell.Leather = context.Relief, context.Sharp, context.Leather
 	local pressed = {}
 
 	for _, made in ipairs{trunk, arm, leg, foot, whole} do
@@ -1204,25 +1205,25 @@ end
 
 -- keep(x, y, z) is whether a place on the surface can be seen, skip(x, y, z, reach, d) whether nothing around it can,
 -- where d is how far the surface is
-local function get_visible(outer, margin, given)
+local function get_visible(outer)
 	local hides, hides_all = {}, {}
 
 	for i, shell in ipairs(outer) do
 		local cut, solid = shell.Cut, shell.Solid
-		local margin, open_margin, open_from = margin or MARGIN, 0, -1
+		local open_margin, open_from = 0, -1
 		-- the cloth of a sewn one is not where its solid is, as under the arms
-		local slack = given or shell.sewn and 0.03 or 0.002
+		local slack = shell.sewn and 0.03 or 0.002
 
-		if shell.Halves and margin == MARGIN then
+		if shell.Halves then
 			open_margin, open_from = shell.Halves.Seen - MARGIN, shell.Halves.Button + OPEN_ABOVE
 		end
 
 		hides[i] = function(x, y, z)
-			local behind = margin + open_margin * (1 - smoothstep(open_from, open_from + 0.02, y))
+			local behind = MARGIN + open_margin * (1 - smoothstep(open_from, open_from + 0.02, y))
 			return cut(x, y, z) < -behind and solid(x, y, z) < slack
 		end
 		hides_all[i] = function(x, y, z, reach, d)
-			local behind = margin + open_margin * (1 - smoothstep(open_from, open_from + 0.02, y - reach))
+			local behind = MARGIN + open_margin * (1 - smoothstep(open_from, open_from + 0.02, y - reach))
 			return cut(x, y, z) < -behind - reach and solid(x, y, z) < d + 0.01
 		end
 	end
@@ -2025,10 +2026,10 @@ function make.shell(piece, common)
 	end
 
 	if piece.wall > 0 then
-		-- open, and one sees that far down
+		-- open, and one sees that far down, also from behind below the instep, where a foot does not fill it
 		layers = {{field = common.field, rim = shell.Cut, uncut = shell.Whole, bounds = bounds}}
 		is_seen = function(x, y, z)
-			return shell.Cut(x, y, z) + 0.035
+			return shell.Cut(x, y, z) + 0.075
 		end
 	end
 
@@ -2278,6 +2279,22 @@ local function get_mouth(shell)
 			return {kind = "mouth", stations = step.stations, smoothing = 4}
 		end
 	end
+end
+
+-- the edges of the leather of a shoe that is really that thick, and what they are sewn on with
+local function get_leather(shell)
+	local is_cut, is_sewn = false, false
+
+	for _, step in ipairs(shell.foot) do
+		if step.kind == "panel" and (step.thickness or 0) > 0 then
+			is_cut, is_sewn = true, is_sewn or (step.thread or 0) > 0
+		end
+	end
+
+	return is_cut and {kind = "leather", smoothing = 0} or nil,
+	is_sewn and
+		{kind = "leather_threads", smoothing = 0, material = "lace_black"} or
+		nil
 end
 
 -- the holes along the panels of a shoe
@@ -2703,6 +2720,9 @@ function garments.Plan(outfit)
 					if step.kind == "last" then
 						sewn[#sewn + 1] = get_holes{foot = foot}
 						sewn[#sewn + 1] = get_mouth{steps = get_active(resolved.steps)}
+						local leather, threads = get_leather{foot = foot}
+						sewn[#sewn + 1] = leather
+						sewn[#sewn + 1] = threads
 
 						break
 					end
@@ -2899,21 +2919,116 @@ end
 
 -- the skin comes through the edge of what is tight a bit
 local EDGE, SKIN_SLACK = 0.006, 0.006
+-- cloth with less room than the first between it and the skin is tight, and loose from the second on
+local TIGHT, LOOSE = 0.009, 0.016
+-- one can look into a loose sleeve or leg: this many times as far as there is room, up to the second further than into a tight one
+local LOOK, MOST_LOOK = 9, 0.14
 
 local function is_everywhere()
 	return true
 end
 
--- two functions(x, y, z) that are false for a place on the skin that the layers of a plan cover: the first where it can not be seen,
--- the second from right behind the edges of what is worn. margin is how far behind those the first is, MARGIN without it
+local function get_nothing()
+	return 0
+end
+
+-- how far the end of a sewn leg is from the ankle, by how wide it is cut, and up to which height. Its solid says nothing about that
+local ANKLE = 0.037
+
+local function get_leg_room(shell)
+	local around, low = 0, math.huge
+
+	for _, panel in ipairs(shell.sewn and shell.sewn.panels or {}) do
+		if panel.on == "leg_front" or panel.on == "leg_back" then
+			for _, edge in ipairs(panel.edges) do
+				if edge.name == "hem" then
+					local a, b = edge.points[1], edge.points[#edge.points]
+					around, low = around + abs(b[1] - a[1]), min(low, a[2])
+				end
+			end
+		end
+	end
+
+	return max(around / (2 * math.pi) - ANKLE, 0), low + 0.25
+end
+
+-- the solid of a shell for what is below it, with that
+local function get_roomy(shell)
+	local solid = shell.Solid
+	local room, high = get_leg_room(shell)
+
+	if room == 0 then return solid end
+
+	return function(x, y, z)
+		local d = solid(x, y, z)
+
+		if y < high then return min(d, -room) end
+
+		return d
+	end
+end
+
+local function get_skin_visible(outer, margin)
+	local hides = {}
+
+	for i, shell in ipairs(outer) do
+		local cut, solid = shell.Cut, get_roomy(shell)
+		local open_margin, open_from = 0, -1
+
+		if shell.Halves and margin == MARGIN then
+			open_margin, open_from = shell.Halves.Seen - MARGIN, shell.Halves.Button + OPEN_ABOVE
+		end
+
+		hides[i] = function(x, y, z)
+			local behind = -cut(x, y, z) - margin - open_margin * (
+					1 - smoothstep(open_from, open_from + 0.02, y)
+				)
+
+			if behind <= 0 then return false end
+
+			local d = solid(x, y, z)
+			return d < SKIN_SLACK and behind > min(max(-d - TIGHT, 0) * LOOK, MOST_LOOK)
+		end
+	end
+
+	return steps.Unroll(hides, "x, y, z", "", "if f(x, y, z) then return false end", "return true")
+end
+
+local function get_skin_pressed(outer)
+	local presses = {}
+
+	for i, shell in ipairs(outer) do
+		local cut, solid = shell.Cut, get_roomy(shell)
+		presses[i] = function(x, y, z)
+			if cut(x, y, z) >= -EDGE then return 0 end
+
+			local d = solid(x, y, z)
+
+			if d >= SKIN_SLACK then return 0 end
+
+			return 1 - smoothstep(TIGHT, LOOSE, -d)
+		end
+	end
+
+	return steps.Unroll(
+		presses,
+		"x, y, z",
+		"local most = 0",
+		"do local share = f(x, y, z) if share > most then most = share end end",
+		"return most"
+	)
+end
+
+-- two functions(x, y, z) for a place on the skin: the first is false where it can not be seen because of the layers of a plan, the second is how much of
+-- it has to be pushed in to stay below them, from right behind their edges on, 0 to 1. margin is how far behind the edge of something tight the first is, MARGIN
+-- without it
 function garments.GetVisible(layers, margin)
 	local outer = get_outer(layers, 1, EVERYWHERE)
 
 	-- nothing is worn
-	if not outer[1] then return is_everywhere, is_everywhere end
+	if not outer[1] then return is_everywhere, get_nothing end
 
-	return (get_visible(outer, margin or MARGIN, SKIN_SLACK)),
-	(get_visible(outer, EDGE, SKIN_SLACK))
+	return get_skin_visible(outer, margin or MARGIN), get_skin_pressed(outer)
 end
 
 -- the last pieces, as when one garment is changed most of the others stay as they are

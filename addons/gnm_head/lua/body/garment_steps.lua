@@ -318,9 +318,15 @@ add(
 	end
 )
 
+-- how round the outer side of a shoe is, by how wide it is on both sides of its ridge: 2 is a circle, 1 would be flat. A foot is high on its inner side and falls off from there
+function steps.GetShoePower(inner, outer)
+	return 2 - 0.55 * smoothstep(1, 1.7, outer / inner)
+end
+
 -- the upper of a shoe around the form it is made on: stations along it of how far to the side its middle is, half its width
--- and its height. It ends at the outline, less inset, and at the heel it leans in from there by lean. What is after it finds a place by how
--- far forward it is and the angle around the middle, see get_around
+-- and its height, and what shoes.Fit adds: half the width of the outer side, when that is not the same. It ends at the outline,
+-- less inset, and at the heel it leans in from there by lean. What is after it finds a place by how far forward it is and the
+-- angle around the middle, see get_around
 add(
 	"last",
 	"shape",
@@ -329,12 +335,27 @@ add(
 		local outline, read = context.Outline, shape.Profile(step.stations)
 		local inset, lean, round, floor = step.inset, step.lean, step.round, steps.SHOE_MIDDLE
 		context.Last = read
+		-- only one that is fitted to a foot has the fifth
+		local is_uneven = step.stations[1][5] ~= nil
 		return function(d, x, y, side)
 			local wide, high = read(2, x), read(3, x) - floor
-			local across, up = (side - read(1, x)) / wide, max(y - floor, 0) / high
-			local far = sqrt(across * across + up * up + 1e-9)
+			local across, power = side - read(1, x), 2
+
+			if is_uneven and across > 0 then
+				wide = read(4, x)
+				-- no more than it is wider there
+				power = steps.GetShoePower(read(2, x), wide)
+			end
+
+			across = abs(across) / wide
+			local up = max(y - floor, 0) / high
+			local far = (across ^ power + up ^ power + 1e-9) ^ (1 / power)
 			-- by how steep it is there
-			local own = far * (far - 1) / sqrt((across / wide) ^ 2 + (up / high) ^ 2 + 1e-6)
+			local own = (
+					far - 1
+				) * far ^ (
+					power - 1
+				) / sqrt((across ^ (power - 1) / wide) ^ 2 + (up ^ (power - 1) / high) ^ 2 + 1e-6)
 			own = cut(
 				own,
 				-(
@@ -352,7 +373,9 @@ steps.SHOE_MIDDLE = 0.02
 
 -- a piece of leather on top of the upper, from a line on: that has {angle, how far forward} from the top down to both sides.
 -- Its edge has holes every so often (0 for none), at gap from the middle it ends as well, for what is laced.
--- With a width it is a strap that ends so far behind the line, slot is how long the hole across its middle is
+-- With a width it is a strap that ends so far behind the line, slot is how long the hole across its middle is.
+-- With a thickness, which is instead of amount, the edge is a mesh of its own (strips.leather) and really that thick. The solid only rises further in, below
+-- that. thread is how far from the edge it is sewn on, 0 for no thread
 add(
 	"panel",
 	"shape",
@@ -364,6 +387,8 @@ add(
 		gap = 0,
 		holes = 0,
 		slot = 0,
+		thickness = 0,
+		thread = 0,
 	},
 	function(step, context)
 		local middle = context.Last
@@ -375,8 +400,11 @@ add(
 
 		local read, floor = shape.Profile(step.line), steps.SHOE_MIDDLE
 		local facing, amount, gap = step.ahead == true and 1 or -1, step.amount, step.gap
-		local width = step.width
+		local width, is_cut = step.width, step.thickness > 0
+		local from, to = -0.0015, 0.0015
 		local RADIUS = 0.05
+
+		if is_cut then amount, from, to = step.thickness, 0.003, 0.009 end
 
 		local function get_past(x, y, side)
 			local angle = abs(atan2(side - middle(1, x), y - floor)) * 57.29578
@@ -386,9 +414,11 @@ add(
 		end
 
 		context.Panels = context.Panels or {}
-		table.insert(context.Panels, get_past)
 
-		if width > 0 then
+		-- the mesh of the shell needs no corners along an edge that is another mesh
+		if not is_cut then table.insert(context.Panels, get_past) end
+
+		if width > 0 and not is_cut then
 			table.insert(context.Panels, function(x, y, side)
 				return get_past(x, y, side) - width
 			end)
@@ -399,7 +429,8 @@ add(
 			return 0
 		end
 
-		local function get_relief(x, y, side)
+		-- how far inside of all its edges a place is
+		local function get_inside(x, y, side)
 			local past = get_past(x, y, side)
 
 			if width > 0 then past = min(past, width - past) end
@@ -408,10 +439,42 @@ add(
 				past = min(past, abs(side - middle(1, x)) - gap)
 			end
 
-			local inside = smoothstep(-0.0015, 0.0015, past)
+			return past
+		end
+
+		-- the same with sharp edges
+		local under_sharp = context.Sharp or under
+		context.Sharp = function(x, y, side)
+			local inside = smoothstep(is_cut and -0.0003 or from, is_cut and 0.0003 or to, get_inside(x, y, side))
+			local before = under_sharp(x, y, side)
+
+			if width > 0 then before = before * (1 - inside) end
+
+			return before + amount * inside
+		end
+
+		if is_cut then
+			context.Leather = context.Leather or {}
+			table.insert(
+				context.Leather,
+				{
+					step = step,
+					read = read,
+					facing = facing,
+					under = under_sharp,
+					get_inside = get_inside,
+				}
+			)
+		end
+
+		local function get_relief(x, y, side)
+			local past = get_inside(x, y, side)
+			local inside = smoothstep(from, to, past)
 			local before = under(x, y, side)
 
 			if width > 0 then before = before * (1 - inside) end
+
+			if is_cut then return before + amount * inside end
 
 			-- a groove in front of the edge, and it goes down to the rest further in
 			return before + amount * inside - amount * 0.4 * exp(-((past + 0.002) / 0.002) ^ 2)

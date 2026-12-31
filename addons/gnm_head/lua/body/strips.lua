@@ -91,6 +91,8 @@ local function add_grid(mesh, grid, tile, closed)
 
 			if grid.flip then nx, ny, nz = -nx, -ny, -nz end
 
+			if p.keep then nx, ny, nz = p[4], p[5], p[6] end
+
 			index[i][j] = mesh:Vertex(p[1], p[2], p[3], nx, ny, nz, p.u / tile, p.v / tile)
 			mesh:SetVertexTextureBlend(index[i][j], p.blend or 0)
 		end
@@ -109,7 +111,8 @@ end
 local function face_out(grid)
 	local i, j = floor(#grid / 2), floor(#grid[1] / 2)
 	local ux, uy, uz = subtract(grid[i + 1][j], grid[i][j])
-	local vx, vy, vz = subtract(grid[i][j + 1], grid[i][j])
+	-- the first row can be all in one place, as in a disc
+	local vx, vy, vz = subtract(grid[i + 1][j + 1], grid[i + 1][j])
 	local p = grid[i][j]
 	grid.flip = (
 			uy * vz - uz * vy
@@ -728,13 +731,32 @@ function strips.buttonholes(data, shell, tile, detail)
 	return mesh
 end
 
+-- the surface of a shoe with the edges of its leather, less is what of that is left out
+local function get_shoe(shell, less)
+	if not shell.Leather then return shell.Solid end
+
+	local solid, relief, sharp = shell.Solid, shell.Relief, less or shell.Sharp
+	return function(x, y, z)
+		local d = solid(x, y, z)
+
+		-- further away there is none
+		if d > 0.028 or d < -0.028 then return d end
+
+		return d + relief(x, y, z) - sharp(x, y, z)
+	end
+end
+
 -- a place on a shoe, height above it, by how far forward it is and the angle around its middle
-local function on_shoe(shell, x, angle, height)
-	local field, base = shell.Solid, steps.SHOE_MIDDLE
+local function on_shoe(shell, x, angle, height, field)
+	local base = steps.SHOE_MIDDLE
+	field = field or get_shoe(shell)
 	local middle, c, s, r = shell.Last(1, x), cos(angle), sin(angle), 0.13
+	-- past the middle of the body is the other shoe
+	local most = s < 0 and (middle - 0.001) / -s or r
+	r = min(r, most)
 
 	for _ = 1, 50 do
-		r = r - field(x, base + c * r, middle + s * r) * 0.7
+		r = min(r - field(x, base + c * r, middle + s * r) * 0.7, most)
 	end
 
 	local y, z = base + c * r, middle + s * r
@@ -748,7 +770,20 @@ local function across_shoe(shell, x, across, height)
 end
 
 local function mirror(p, side)
-	return {p[1], p[2], p[3] * side, p[4], p[5], (p[6] or 0) * side, u = p.u, v = p.v}
+	return {
+		p[1],
+		p[2],
+		p[3] * side,
+		p[4],
+		p[5],
+		(
+			p[6] or
+			0
+		) * side,
+		u = p.u,
+		v = p.v,
+		keep = p.keep,
+	}
 end
 
 -- a grid on both sides of the body
@@ -840,7 +875,7 @@ function strips.holes(data, shell, tile, detail)
 
 						for k = 1, 6 do
 							local c, s = cos(k / 6 * 2 * pi) * RADIUS, sin(k / 6 * 2 * pi) * RADIUS
-							grid[1][k] = {p[1], p[2], p[3], p[4], p[5], p[6], u = 0, v = 0}
+							grid[1][k] = {p[1], p[2], p[3], p[4], p[5], p[6], u = 0, v = 0, keep = true}
 							grid[2][k] = {
 								p[1] + ax * c + bx * s,
 								p[2] + ay * c + by * s,
@@ -850,6 +885,7 @@ function strips.holes(data, shell, tile, detail)
 								p[6],
 								u = c,
 								v = s,
+								keep = true,
 							}
 						end
 
@@ -860,6 +896,256 @@ function strips.holes(data, shell, tile, detail)
 
 			-- the other side of the first one is itself
 			info.was_next = info.is_next
+		end
+	end
+
+	return mesh
+end
+
+-- the edges of the panels of leather on a shoe that have a thickness, each as places in even steps {x, y, z, normal, which way is inside}.
+-- spacing is how far apart they are
+local function get_edges(shell, spacing)
+	local out = {}
+	local base = steps.SHOE_MIDDLE
+
+	for _, info in ipairs(shell.Leather or {}) do
+		local step, field = info.step, get_shoe(shell, info.under)
+		local last = 112
+		local paths = {}
+
+		-- {how far forward, angle} along the line, on one side or on both. past is how far behind it
+		local function add_line(from, to, past)
+			local path = {}
+			local COUNT = 260
+
+			for i = 0, COUNT do
+				local degrees = from + (to - from) * i / COUNT
+				local at = abs(degrees)
+				local slope = (info.read(1, at + 2) - info.read(1, at - 2)) / (4 / 57.29578 * 0.05)
+				path[i + 1] = {
+					info.read(1, at) + info.facing * past * sqrt(1 + slope * slope),
+					math.rad(degrees),
+				}
+			end
+
+			paths[#paths + 1] = path
+			return path
+		end
+
+		if step.gap > 0 then
+			for turn = -1, 1, 2 do
+				local function get_angle(x)
+					return math.atan2(step.gap, shell.Last(3, x) - base)
+				end
+
+				-- where the line meets the edge in the middle
+				local x = info.read(1, 0)
+
+				for _ = 1, 8 do
+					x = info.read(1, math.deg(get_angle(x)))
+				end
+
+				local line = add_line(math.deg(get_angle(x)) * turn, last * turn, 0)
+				local path = {}
+
+				for i = 80, 1, -1 do
+					local at = x - info.facing * -0.001 * i
+					path[#path + 1] = {at, get_angle(at) * turn}
+				end
+
+				for _, place in ipairs(line) do
+					path[#path + 1] = place
+				end
+
+				paths[#paths] = path
+			end
+		else
+			add_line(-last, last, 0)
+
+			if step.width > 0 then add_line(-last, last, step.width) end
+		end
+
+		for _, path in ipairs(paths) do
+			local run = {}
+
+			local function finish()
+				local count = #run
+
+				if count > 8 then
+					-- even steps
+					local lengths = {0}
+
+					for i = 2, count do
+						local dx, dy, dz = subtract(run[i], run[i - 1])
+						lengths[i] = lengths[i - 1] + sqrt(dx * dx + dy * dy + dz * dz)
+					end
+
+					local wanted, k, places = max(floor(lengths[count] / spacing + 0.5), 4), 1, {}
+
+					for i = 0, wanted do
+						local at = lengths[count] * i / wanted
+
+						while k < count - 1 and lengths[k + 1] < at do
+							k = k + 1
+						end
+
+						local t, a, b = (at - lengths[k]) / max(lengths[k + 1] - lengths[k], 1e-9), run[k], run[k + 1]
+						places[i + 1] = {a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t}
+					end
+
+					-- a corner is cut round
+					for _ = 1, max(floor(0.00002 / spacing ^ 2 + 0.5), 1) do
+						local before = {}
+
+						for i, p in ipairs(places) do
+							before[i] = {p[1], p[2], p[3]}
+						end
+
+						for i = 2, #places - 1 do
+							for axis = 1, 3 do
+								places[i][axis] = (before[i - 1][axis] + before[i][axis] * 2 + before[i + 1][axis]) / 4
+							end
+						end
+					end
+
+					local vote = 0
+
+					for i, p in ipairs(places) do
+						local tx, ty, tz = normalize(subtract(places[min(i + 1, #places)], places[max(i - 1, 1)]))
+						p[4], p[5], p[6] = gradient(field, p[1], p[2], p[3])
+						p[7], p[8], p[9] = normalize(p[5] * tz - p[6] * ty, p[6] * tx - p[4] * tz, p[4] * ty - p[5] * tx)
+						vote = vote + info.get_inside(p[1] + p[7] * 0.003, p[2] + p[8] * 0.003, p[3] + p[9] * 0.003) - info.get_inside(p[1] - p[7] * 0.003, p[2] - p[8] * 0.003, p[3] - p[9] * 0.003)
+					end
+
+					places.turn, places.length = vote < 0 and -1 or 1, lengths[count]
+					places.field, places.step = field, step
+					out[#out + 1] = places
+				end
+
+				run = {}
+			end
+
+			for _, place in ipairs(path) do
+				local p = on_shoe(shell, place[1], place[2], 0, field)
+
+				-- above that is the foot, below it the sole
+				if shell.Cut(p[1], p[2], p[3]) > 0 or p[2] < 0.011 then
+					finish()
+				else
+					run[#run + 1] = p
+				end
+			end
+
+			finish()
+		end
+	end
+
+	return out
+end
+
+-- a place that far inside of one of those edges, and height above what the leather lies on
+local function in_leather(edge, i, inside, height)
+	local p, field = edge[i], edge.field
+	local far = inside * edge.turn
+	local x, y, z = p[1] + p[7] * far, p[2] + p[8] * far, p[3] + p[9] * far
+	local nx, ny, nz = p[4], p[5], p[6]
+
+	for _ = 1, 4 do
+		local d = field(x, y, z) * 0.8
+		x, y, z = x - nx * d, y - ny * d, z - nz * d
+		nx, ny, nz = gradient(field, x, y, z)
+	end
+
+	return {x + nx * height, y + ny * height, z + nz * height, nx, ny, nz}
+end
+
+function strips.leather(data, shell, tile, detail)
+	local mesh = MeshBuilder.New()
+
+	for _, edge in ipairs(get_edges(shell, 0.0022 / min(detail, 1))) do
+		local thick = edge.step.thickness
+		local most = edge.step.width > 0 and edge.step.width * 0.45 or 0.0105
+		-- {how far in, height, if it faces as what is below}: the edge that was cut, a little round, the top, and down into the solid, which is as high there
+		local rows = {
+			{0, -0.0004},
+			{0, thick * 0.7},
+			{thick * 0.12, thick * 0.9},
+			{thick * 0.4, thick, true},
+			{0.0035, thick, true},
+			{most * 0.68, thick, true},
+			{most, thick - 0.0006, true},
+		}
+		local grid = {}
+
+		for k, row in ipairs(rows) do
+			grid[k] = {}
+
+			for i = 1, #edge do
+				local p = in_leather(edge, i, row[1], row[2])
+				p.u, p.v, p.keep = edge.length * (i - 1) / (#edge - 1), row[1], row[3]
+
+				-- the cut itself faces away from the leather
+				if k <= 2 then
+					local n = edge[i]
+					local far, up = -edge.turn, k == 2 and 0.45 or 0
+					p[4], p[5], p[6] = normalize(n[7] * far + p[4] * up, n[8] * far + p[5] * up, n[9] * far + p[6] * up)
+					p.keep = true
+				elseif k == 3 then
+					local n = edge[i]
+					local far = -edge.turn * 0.6
+					p[4], p[5], p[6] = normalize(n[7] * far + p[4], n[8] * far + p[5], n[9] * far + p[6])
+					p.keep = true
+				end
+
+				grid[k][i] = p
+			end
+		end
+
+		add_both(mesh, grid, tile)
+	end
+
+	return mesh
+end
+
+function strips.leather_threads(data, shell, tile, detail)
+	local mesh = MeshBuilder.New()
+	local LENGTH, APART, HALF = 0.0022, 0.0031, 0.00033
+
+	-- too small to be seen from further away
+	if detail < 0.6 then return mesh end
+
+	for _, edge in ipairs(get_edges(shell, APART)) do
+		local inside, height = edge.step.thread, edge.step.thickness
+
+		for i = 1, inside > 0 and #edge - 1 or 0 do
+			local a, b = in_leather(edge, i, inside, height), in_leather(edge, i + 1, inside, height)
+			local tx, ty, tz = subtract(b, a)
+			local sx, sy, sz = normalize(ty * a[6] - tz * a[5], tz * a[4] - tx * a[6], tx * a[5] - ty * a[4])
+			local grid = {}
+
+			for k = 0, 3 do
+				local t = k / 3
+				local along = (0.5 + (t - 0.5) * LENGTH / APART)
+				-- its ends go down into the holes
+				local up = (k == 0 or k == 3) and -HALF or HALF * 0.5
+				grid[k + 1] = {}
+
+				for j = -1, 1 do
+					local rise = up + (j == 0 and HALF or -HALF * 0.6)
+					grid[k + 1][j + 2] = {
+						a[1] + tx * along + sx * j * HALF + a[4] * rise,
+						a[2] + ty * along + sy * j * HALF + a[5] * rise,
+						a[3] + tz * along + sz * j * HALF + a[6] * rise,
+						a[4],
+						a[5],
+						a[6],
+						u = t * LENGTH,
+						v = j * HALF,
+					}
+				end
+			end
+
+			add_both(mesh, grid, tile)
 		end
 	end
 
@@ -1076,7 +1362,15 @@ function strips.soles(data, shell, tile, detail)
 			{-0.001, get_top, 0.6},
 		}
 	)
-	add_rows(ring, {{-0.001, get_top, 5}, {-0.005, get_top, 5}, {-0.012, get_top, 5}})
+	add_rows(
+		ring,
+		{
+			{-0.001, get_top, 5},
+			{-0.005, get_top, 5},
+			{-0.012, get_top, 5},
+			{-0.026, get_top, 5},
+		}
+	)
 
 	-- all of what is below, from the edge to the line along the middle
 	local function add_ground(ring, inset, get)

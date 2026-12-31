@@ -43,7 +43,8 @@ return {
 					name = "Flaps for the laces",
 					line = {{0, 0.054}, {15, 0.053}, {30, 0.046}, {50, 0.03}, {75, 0.012}, {100, 0.002}},
 					gap = 0.0065,
-					amount = 0.0016,
+					thickness = 0.0018,
+					thread = 0.0022,
 				},
 				{
 					kind = "panel",
@@ -59,12 +60,16 @@ return {
 					},
 					ahead = true,
 					holes = 0.0055,
+					thickness = 0.0016,
+					thread = 0.0016,
 				},
 				{
 					kind = "panel",
 					name = "Around the heel",
 					line = {{0, -0.052}, {40, -0.052}, {70, -0.058}, {100, -0.05}},
 					holes = 0.0055,
+					thickness = 0.0016,
+					thread = 0.0016,
 				},
 			},
 			steps = {

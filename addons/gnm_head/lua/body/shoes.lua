@@ -17,6 +17,8 @@ local FIRST, LAST = 0.1, 0.9
 local INSIDE = 0.64
 -- the sides of a shoe around the ankle are not higher than this
 local OPEN = 0.075
+-- how far along the foot the leg ends and the instep begins
+local OPENING = 0.4
 
 local function read(list, at)
 	at = min(max(at, 0), 1) * (PLACES - 1)
@@ -105,32 +107,49 @@ local function get_foot(body)
 	return feet[body]
 end
 
--- how high the round top of a shoe has to be so that what is lower than top of a slice of a foot is under it
-local function get_height(slice, middle, half, top, widest)
+-- how wide a shoe is to that side of its ridge, and how round, see "last" in garment_steps.lua
+local function get_side(off, inner, outer)
+	if off > 0 then return outer, steps.GetShoePower(inner, outer) end
+
+	return inner, 2
+end
+
+-- how high the top of a shoe has to be so that what is lower than top of a slice of a foot is under it
+local function get_height(slice, middle, inner, outer, top, widest)
 	local height, base = 0, steps.SHOE_MIDDLE
 
 	for _, p in ipairs(slice) do
 		if p.y < top then
+			local half, power = get_side(p.z - middle, inner, outer)
 			local across = min(math.abs(p.z - middle) / half, widest)
-			height = max(height, (p.y + ROOM - base) / sqrt(1 - across * across) + base)
+			height = max(height, (p.y + ROOM - base) / (1 - across ^ power) ^ (1 / power) + base)
 		end
 	end
 
 	return height
 end
 
--- and how wide with that height
-local function get_half(slice, middle, height, top)
-	local half, base = 0, steps.SHOE_MIDDLE
+-- and how wide on both sides with that height
+local function get_halves(slice, middle, inner, outer, height, top)
+	local base = steps.SHOE_MIDDLE
+	local new_inner, new_outer = 0, 0
 
 	for _, p in ipairs(slice) do
 		if p.y < top then
+			local off = p.z - middle
+			local _, power = get_side(off, inner, outer)
 			local up = min(max(p.y + ROOM / 2 - base, 0) / (height - base), 0.8)
-			half = max(half, (math.abs(p.z - middle) + ROOM * 0.8) / sqrt(1 - up * up))
+			local half = (math.abs(off) + ROOM * 0.8) / (1 - up ^ power) ^ (1 / power)
+
+			if off > 0 then
+				new_outer = max(new_outer, half)
+			else
+				new_inner = max(new_inner, half)
+			end
 		end
 	end
 
-	return half
+	return new_inner, new_outer
 end
 
 -- the pieces of a garment of shoes with all that is drawn along a foot moved to where it is on the foot of a body
@@ -199,28 +218,37 @@ function shoes.Fit(pieces, body)
 					local at = get_place(station[1])
 					station[2], station[3] = read(foot.middle, at), station[3] * across
 					-- the instep is not above the middle of a foot, but further in
-					local share = min(max((at - 0.3) / 0.15, 0), 1) * min(max((0.95 - at) / 0.3, 0), 1)
-					local off = (read(foot.ridge, max(at, 0.45)) - station[2]) * share * 0.6
-					station[2], station[3] = station[2] + off, station[3] + math.abs(off)
+					local share = min(max((at - 0.3) / 0.15, 0), 1) * min(max((1 - at) / 0.2, 0), 1)
+					local off = (read(foot.ridge, max(at, 0.45)) - station[2]) * share
+					local inner, outer = station[3] + off, station[3] - off
+					station[2] = station[2] + off
 
-					if at < INSIDE + 0.1 then
-						local heights = {}
+					-- the toes are thin and there is room above them
+					if at < LAST then
 						-- behind that is the leg, and the shoe is open
-						local is_open = at < 0.45
+						local is_open = at < OPENING
+						local top = is_open and OPEN or HIGH
+						local heights = {}
 
 						for i, slice in ipairs(foot.slices) do
-							heights[i] = get_height(slice, station[2], station[3], is_open and OPEN or HIGH, is_open and 0.92 or 0.75)
+							heights[i] = get_height(slice, station[2], inner, outer, top, is_open and 0.92 or 0.8)
 						end
 
-						station[4] = max(station[4], read(heights, at))
-						local halves = {}
+						local least = read(heights, at)
+						local drawn = max(station[4], least)
+						-- it lies on the instep however high it is drawn, and is as drawn towards the toes
+						local free = is_open and 1 or min(max((at - 0.6) / 0.25, 0), 1)
+						station[4] = least + (drawn - least) * free
+						local inners, outers = {}, {}
 
 						for i, slice in ipairs(foot.slices) do
-							halves[i] = get_half(slice, station[2], station[4], is_open and OPEN or HIGH)
+							inners[i], outers[i] = get_halves(slice, station[2], inner, outer, station[4], top)
 						end
 
-						station[3] = max(station[3], read(halves, at))
+						inner, outer = max(inner, read(inners, at)), max(outer, read(outers, at))
 					end
+
+					station[3], station[5] = inner, outer
 				end
 			end
 
