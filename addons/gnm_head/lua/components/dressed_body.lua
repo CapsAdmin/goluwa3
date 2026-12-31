@@ -86,10 +86,7 @@ end
 local function get_look(self)
 	-- another look can be there for a moment, see SetCompared
 	local from = self.compared or self
-	local person = from.Person > 0 and
-		people.Get(math.min(math.floor(from.Person), people.Most)) or
-		{}
-	local outfit = from.Outfit ~= "" and from.Outfit or person.outfit or ""
+	local outfit, person, changes = people.GetChanges(from)
 	local data = data_files.IsName(outfit) and files.Outfits:TryRead(outfit)
 
 	-- it can be one of another player that is not here
@@ -101,14 +98,7 @@ local function get_look(self)
 		data = files.Outfits:Read(outfit)
 	end
 
-	local clean = dressing.Clean(
-		data,
-		{
-			head = from.Head ~= "" and from.Head or person.head,
-			garments = table.merge(table.copy(person.garments or {}), from.Garments or {}),
-			build = table.merge(table.copy(person.build or {}), from.Build or {}),
-		}
-	)
+	local clean = dressing.Clean(data, changes)
 	local head, garments, build = clean.head, clean.garments, clean.build
 	-- the build that the sliders start from
 	local plain = dressing.Change(data, {head = head, garments = person.garments, build = person.build})

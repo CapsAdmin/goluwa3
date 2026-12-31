@@ -68,3 +68,49 @@ T.Test("a body can wear nothing", function()
 	-- the skin, the head, the eyes, the mouth, the lashes, the brows and the sheet below them
 	T(#dressing.Build(outfit.build, outfit, {finest = true}))["=="](7)
 end)
+
+T.Test("somebody who was changed is written into the file of an outfit, and the rest of the file stays as it is", function()
+	local outfit_writer = import("lua/body/outfit_writer.lua")
+	local source = [[
+-- who it is
+return {
+	body = "female",
+	build = {
+		muscle = 0.40,
+		eyes_color = 0.5, -- green
+		hair = "bun",
+		-- the face
+		skin_tone = 0.1,
+	},
+	skin = {material = "skin"},
+	layers = {"jeans", "t_shirt"},
+}
+]]
+	T(
+		outfit_writer.ChangeSource(
+			source,
+			{
+				body = "female",
+				build = {muscle = 0.4, eyes_color = 0.625, eyes_fold = 0.8, skin_tone = 0.1},
+				skin = {material = "skin"},
+				layers = {"t_shirt"},
+			}
+		)
+	)["=="](
+		(
+			source:gsub("0%.5, %-%- green", "0.625, -- green\n\t\teyes_fold = 0.8,"):gsub("\t\thair = \"bun\",\n", ""):gsub("\"jeans\", ", "")
+		)
+	)
+	-- a change of one outfit as the file of it, and the build as it was where nothing was changed
+	local data = outfit_writer.GetData{
+		Outfit = "aerith",
+		Build = {eyes_fold = 0.5},
+		Garments = {},
+		Head = "",
+		Person = 0,
+	}
+	local before = import("lua/body/garment_files.lua").Outfits:Read("aerith")
+	before.build.eyes_fold = 0.5
+	T(table.serialize_sorted(data))["=="](table.serialize_sorted(before))
+	T(outfit_writer.GetData{Outfit = "nobody"})["=="](nil)
+end)

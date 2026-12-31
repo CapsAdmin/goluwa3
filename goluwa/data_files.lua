@@ -64,17 +64,26 @@ function META:TryRead(name)
 	if vfs.IsFile(self:GetPath(name)) then return self:Read(name) end
 end
 
+function META:ReadSource(name)
+	local path = self:GetPath(name)
+	return assert(vfs.Read(path), "there is no " .. path)
+end
+
 function META:Remember(name, data)
 	self.Source[name] = table.copy(data)
 end
 
 function META:Save(name)
+	return self:Write(name, table.to_source(self.Source[name], self.KeyPriority))
+end
+
+function META:Write(name, source)
 	local relative = self:GetPath(name)
 	local path = vfs.IsFile(relative) and
 		vfs.GetAbsolutePath(relative) or
 		vfs.GetAbsolutePath(self.Directory) .. name .. ".lua"
 	local file = assert(io.open(path, "wb"))
-	file:write(table.to_source(self.Source[name], self.KeyPriority))
+	file:write(source)
 	file:close()
 	-- a new file is found from now on
 	vfs.ClearCallCache()

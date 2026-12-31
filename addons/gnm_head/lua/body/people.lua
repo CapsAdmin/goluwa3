@@ -204,6 +204,26 @@ function people.Get(seed, body)
 	return made[key]
 end
 
+-- the outfit of a component dressed_body, or of what is saved of one, the person it starts from and what is different from the outfit
+-- (dressing.Change), with that person in it
+function people.GetChanges(from)
+	local number = from.Person or 0
+	local person = number > 0 and people.Get(math.min(math.floor(number), people.Most)) or {}
+
+	-- empty is as it is without a change
+	local function choose(own, other)
+		return own ~= "" and own or other
+	end
+
+	return choose(from.Outfit, person.outfit) or "",
+	person,
+	{
+		head = choose(from.Head, person.head),
+		garments = table.merge(table.copy(person.garments or {}), from.Garments or {}),
+		build = table.merge(table.copy(person.build or {}), from.Build or {}),
+	}
+end
+
 local last
 
 -- the number of the next one of the crowd, who is not there yet unless all are

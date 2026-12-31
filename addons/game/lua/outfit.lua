@@ -7,6 +7,7 @@ local Color = import("goluwa/structs/color.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local outfit_source = import("lua/outfit_source.lua")
 local eye_pose = import("lua/eye_pose.lua")
+local outfit_writer = import("lua/body/outfit_writer.lua")
 local FORWARD = import("goluwa/render3d/core/orientation.lua").FORWARD_VECTOR
 local outfit = {}
 -- outfits are the prefabs under this folder: the built in ones, which stay as they are, and the player's own, which
@@ -260,6 +261,43 @@ function outfit.SaveAs(name, new_name)
 	if outfit.IsDraft(name) then outfit.Delete(name) end
 
 	return new_name
+end
+
+-- the file of lua/body/outfits that a name typed as builtin/aerith is about, or nil and why there is none. Nothing if it is no such name
+function outfit.GetBuiltinFile(text)
+	if not text:starts_with("builtin/") then return end
+
+	for _, info in ipairs(outfit_source.Dressed) do
+		if info.Name == outfit.Folder .. text then return info.Outfit end
+	end
+
+	return nil, "there is no built in outfit made of clothes named " .. text
+end
+
+local function get_dressed(name)
+	for _, entity in ipairs(prefab.Get(name).entities) do
+		local dressed = entity.components and entity.components.dressed_body
+
+		if dressed then return dressed end
+	end
+end
+
+-- why an outfit can not be written over a built in one, if so
+function outfit.GetBuiltinProblem(name)
+	local dressed = get_dressed(name)
+
+	if not dressed then
+		return "only a body with clothes can be a built in outfit"
+	end
+
+	local _, why = outfit_writer.GetData(dressed)
+	return why
+end
+
+-- makes the body and the clothes of an outfit those of a built in one, in its lua file (GetBuiltinFile). For whoever works on the game: the
+-- outfit it is made from stays as it is and goes on being worn, as a built in one only has the body. Returns the path
+function outfit.SaveBuiltin(name, file)
+	return outfit_writer.Write(file, assert(get_dressed(name), "an outfit without a body"))
 end
 
 -- gives an outfit of the player's own another name. It is saved as it is now, and stays worn when it was

@@ -99,6 +99,15 @@ local function save_as()
 		Text = (outfit.IsDraft(name) and base or name):match("[^/]+$"),
 		Hint = "outfit name",
 		Validate = function(text)
+			local file, why = outfit.GetBuiltinFile(text)
+
+			if file then
+				prefab.Flush()
+				return outfit.GetBuiltinProblem(name)
+			end
+
+			if why then return why end
+
 			local new_name = outfit.GetCustomName(text)
 
 			if outfit.IsDraft(new_name) then return "that is the outfit without a name" end
@@ -109,6 +118,14 @@ local function save_as()
 		end,
 		OnSubmit = function(text)
 			prefab.Flush()
+			local file = outfit.GetBuiltinFile(text)
+
+			-- its lua file is written over
+			if file then
+				logn("wrote ", assert(outfit.SaveBuiltin(name, file)))
+				return
+			end
+
 			outfit.SaveAs(name, outfit.GetCustomName(text))
 		end,
 	}
@@ -122,7 +139,7 @@ local function get_file_items()
 		{
 			Text = "Save as",
 			Icon = "copy",
-			Tooltip = "save what is here as an outfit with another name and go on with that one",
+			Tooltip = "save what is here as an outfit with another name and go on with that one. builtin/ and the name of a built in one writes its lua file",
 			OnClick = save_as,
 		},
 		{
