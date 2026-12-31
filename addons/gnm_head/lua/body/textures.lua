@@ -146,6 +146,77 @@ Surface surface_at(float2 uv) {
 ]],
 	}
 )
+-- a thick knit in ribs along v: each is a column of stitches that stands up, with a deep and dark valley to the next one. The yarn
+-- is spun out of a few colors, speck is how much they differ
+textures.AddKind(
+	"rib_knit",
+	{
+		wrap = true,
+		width = 1024,
+		height = 1024,
+		defaults = {
+			color = {0.2, 0.205, 0.25},
+			roughness = 1,
+			bump = 0.007,
+			ribs = 14,
+			stitches = 33,
+			speck = 0.8,
+		},
+		glsl = [[
+// loose fibres that stick out: short thin hairs in all directions
+float hairs_at(float2 uv, float cells, float seed) {
+	float2 p = uv * cells;
+	float2 cell = floor(p);
+	float best = 0.0;
+
+	for (int j = -1; j <= 1; j++) {
+		for (int i = -1; i <= 1; i++) {
+			float2 at = cell + float2(i, j);
+			float2 key = frac(at / cells) * cells + seed;
+			float3 random = frac(sin(float3(dot(key, float2(127.1, 311.7)), dot(key, float2(269.5, 183.3)), dot(key, float2(419.2, 371.9)))) * 43758.5453);
+			float2 d = p - at - random.xy;
+			float angle = random.z * TAU;
+			float2 along = float2(cos(angle), sin(angle));
+			float l = dot(d, along);
+			float off = dot(d, float2(-along.y, along.x)) + l * l * (random.x - 0.5);
+			best = max(best, smoothstep(0.075, 0.02, abs(off)) * smoothstep(0.75, 0.45, abs(l)));
+		}
+	}
+
+	return best;
+}
+
+Surface surface_at(float2 uv) {
+	float fuzz = fbm(uv * 160.0, int2(160), 3);
+	float wander = gnoise(uv * float2(RIBS, 11.0), int2(int(RIBS), 11)) * 0.12;
+	float across = frac(uv.x * RIBS + wander) * 2.0 - 1.0;
+	float outward = abs(across);
+	float rib = sqrt(saturate(1.0 - outward * outward * 1.05));
+	// two strands that meet in the middle of the rib, none as thick as the next one
+	float leg = pow(saturate(sin(saturate(outward / 0.85) * PI)), 0.6);
+	float uneven = gnoise(uv * float2(RIBS * 2.0, STITCHES), int2(int(RIBS) * 2, int(STITCHES)));
+	float up = uv.y * STITCHES - outward * 0.8 + uneven * 0.22 + fuzz * 0.12;
+	float along = frac(up);
+	// each strand has its own shade
+	float2 id = float2(fmod(floor(up) + STITCHES, STITCHES), fmod(floor(uv.x * RIBS + wander) + RIBS, RIBS) * 2.0 + step(0.0, across));
+	float3 own = frac(sin(float3(dot(id, float2(12.99, 78.23)), dot(id, float2(39.35, 11.14)), dot(id, float2(73.16, 52.24)))) * 43758.5453) - 0.5;
+	float strand = pow(saturate(sin(along * PI)), 0.8 + uneven * 0.5);
+	// the yarn is twisted out of thinner ones
+	float ply = 0.5 + 0.5 * sin((along * 2.0 + across * 3.0 + fuzz * 0.5) * TAU);
+	float hairs = max(hairs_at(uv, 70.0, 0.0), hairs_at(uv, 110.0, 17.0) * 0.8);
+	float stitch = strand * leg;
+	float height = rib * 0.45 + rib * stitch * (0.4 + 0.12 * ply) + fuzz * 0.1 + hairs * 0.12;
+	float fibre = gnoise(uv * float2(220.0, 300.0), int2(220, 300));
+	float hue = gnoise(uv * float2(60.0, 90.0) + 7.3, int2(60, 90));
+	float3 yarn = COLOR * (1.0 + SPECK * (fibre * 0.8 + uneven * 0.25 + own.x * abs(own.x) * 2.4 + hue * float3(0.2, 0.0, -0.2) + own.y * float3(0.22, -0.02, -0.2)));
+	// deep between the ribs and the stitches no light gets out
+	float deep = lerp(0.12, 1.0, rib * rib) * lerp(0.35, 1.0, stitch);
+	float3 albedo = yarn * deep * (1.12 + 0.25 * (ply - 0.5) + fuzz * 0.3) + COLOR * hairs * 0.35;
+	return surface(max(albedo, float3(0.0)), 1.0, height, ROUGHNESS, 0.0);
+}
+]],
+	}
+)
 -- a silk tie: twill with thin stripes that go up to the right, and small sprigs in two columns between them
 textures.AddKind(
 	"tie",

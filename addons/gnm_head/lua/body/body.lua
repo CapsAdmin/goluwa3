@@ -151,11 +151,20 @@ add_cloth(
 	}
 )
 add_cloth(
-	"knit_charcoal",
+	"knit_slate",
+	"rib_knit",
+	{color = {0.27, 0.27, 0.3}},
 	"knit",
-	{color = {0.17, 0.17, 0.175}},
-	"knit",
-	{Sheen = 0.22, SheenRoughness = 0.6}
+	{
+		-- more than this lies over it like a haze
+		Sheen = 0.02,
+		SpecularMultiplier = 0.25,
+		SheenRoughness = 0.6,
+		SeamDepth = 0.7,
+		SeamWidth = 0.1,
+		SeamShade = 0.3,
+		DoubleSided = true,
+	}
 )
 add_cloth(
 	"knit_wool",

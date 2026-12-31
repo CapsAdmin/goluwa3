@@ -303,7 +303,8 @@ garments.SewnStitches = SEWN_STITCHES
 -- ribs are knitted into panels that are a rectangle or a band: {panel, width, depth, from and to (0 to 1 of its height), lift}. More than one
 -- are layers of a collar that is folded over.
 -- tuck: {panels, line, y, squeeze}, the part of those panels below a line (from the middle to the side) is tucked into what is worn below
--- it, whose edge is at the height y. squeeze is how much closer to the middle it is there.
+-- it, whose edge is at the height y. squeeze is how much closer to the middle it is there. With around
+-- it is instead of that on the waist all around, for front and back panels.
 -- studs: {panel, degrees or at, y, side, radius, height, lift}, buttons on a panel, stud_material is what those are made of.
 -- A panel for an arm with pushed is a sleeve that is pushed up, and goes only as far down as that, with its folds from pushed_from on. The cuff has hold, and stays where it is.
 -- thread is the material of all of those. moving is false for what is too tight to move by itself
@@ -1647,6 +1648,7 @@ local function get_cut(data)
 				line = data.tuck.line,
 				y = data.tuck.y,
 				squeeze = data.tuck.squeeze,
+				around = data.tuck.around,
 			} or
 			nil,
 	}

@@ -785,15 +785,82 @@ local function get_place(data, joints, raised)
 	end
 end
 
+-- the outline of the body at a height, from the middle of the front to that of the back: at(share, behind) is a place on it and which way
+-- is out. share is how far that is from the middle of the front, or of the back, to the side
+local function get_waist(body, height)
+	local COUNT = 90
+	local xs, zs, lengths, side = {}, {}, {[0] = 0}, 0
+
+	for i = 0, COUNT do
+		local angle = pi * i / COUNT
+		local dx, dz, out = math.cos(angle), math.sin(angle), 0.35
+
+		while out > 0 do
+			local d = union(body.Trunk(dx * out, height, dz * out), body.Leg(dx * out, height, dz * out))
+
+			if d < 0.001 then break end
+
+			out = out - max(d * 0.5, 0.0005)
+		end
+
+		xs[i], zs[i] = dx * out, dz * out
+
+		if i > 0 then
+			lengths[i] = lengths[i - 1] + sqrt((xs[i] - xs[i - 1]) ^ 2 + (zs[i] - zs[i - 1]) ^ 2)
+		end
+
+		if zs[i] > zs[side] then side = i end
+	end
+
+	return function(share, behind)
+		local at = behind and
+			lengths[COUNT] - share * (
+				lengths[COUNT] - lengths[side]
+			)
+			or
+			share * lengths[side]
+		local i = 1
+
+		while i < COUNT and lengths[i] < at do
+			i = i + 1
+		end
+
+		local f = (at - lengths[i - 1]) / max(lengths[i] - lengths[i - 1], 1e-9)
+		local tx, tz = xs[i] - xs[i - 1], zs[i] - zs[i - 1]
+		local length = max(sqrt(tx * tx + tz * tz), 1e-9)
+		return xs[i - 1] + tx * f, zs[i - 1] + tz * f, tz / length, -tx / length
+	end
+end
+
 -- what is tucked in stays between the body and what is worn on that: which points, and where they are
 local function get_pins(data, cloth, body)
 	local places, count = {}, 0
+	local widths, waists = {}, {}
+
+	if data.tuck and data.tuck.around then
+		for i = 0, cloth.count - 1 do
+			local name = cloth.panels[cloth.panel[i]].name
+			local deep = sewing.GetTucked(data.tuck, name, cloth.X[i], cloth.Y[i])
+
+			if deep and deep > 0 then
+				widths[name] = max(widths[name] or 0, math.abs(cloth.X[i]))
+			end
+		end
+	end
 
 	for i = 0, cloth.count - 1 do
 		local x, y = cloth.X[i], cloth.Y[i]
 		local deep = sewing.GetTucked(data.tuck, cloth.panels[cloth.panel[i]].name, x, y)
 
-		if deep and deep > 0 and not places[cloth.point[i]] then
+		if deep and deep > 0 and data.tuck.around and not places[cloth.point[i]] then
+			local panel = cloth.panels[cloth.panel[i]]
+			local row = floor((data.tuck.y - deep) / 0.004 + 0.5)
+			waists[row] = waists[row] or get_waist(body, row * 0.004)
+			local px, pz, ox, oz = waists[row](min(math.abs(x) / widths[panel.name], 1), panel.on == "back")
+			local out = 0.004 * (1 - smoothstep(0, 0.012, deep))
+			places[cloth.point[i]] = {px + ox * out, data.tuck.y - deep, (pz + oz * out) * (x < 0 and -1 or 1)}
+			count = count + 1
+		elseif deep and deep > 0 and not places[cloth.point[i]] then
 			local height, side = data.tuck.y - deep, x * data.tuck.squeeze
 			local forward = 0.3
 
