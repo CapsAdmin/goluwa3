@@ -1,6 +1,7 @@
 local ffi = require("ffi")
 local eye_shader = import("goluwa/render3d/material/eye.lua")
 local flex_rules = import("goluwa/render3d/animation/flex_rules.lua")
+local teeth_contact = import("lua/gnm/teeth_contact.lua")
 -- the expressions of a person of GNM, as flexes that the renderer has for all characters. They have the names of ARKit, as those of the other
 -- characters of the game do, so what moves the faces of those moves these. The shapes are single muscles that GNM has names for
 -- (models/gnm/source/gnm_face.py of goluwa-assets), and each is there for one side
@@ -98,9 +99,33 @@ local OF_LIDS = {
 	cheek_raiser = true,
 	upper_lid_raiser = true,
 }
+-- those that move the lips far together. Each stays in front of the teeth by itself, and what two of them, or the two sides of one, do wrong
+-- together is made up for by a shape of its own
+local MIXED = {
+	"lip_corner_puller$",
+	"lip_stretcher$",
+	"dimpler$",
+	"upper_lip_raiser$",
+	"lower_lip_depressor$",
+	"lip_corner_depressor$",
+	"lip_pucker$",
+	"lip_funneler_t$",
+	"lip_funneler_b$",
+	"jaw_drop",
+}
+-- the lips go in over the edges of the teeth
+local ROLLED = {"lip_suck_t$", "lip_suck_b$"}
+-- those that share how far the corners of the mouth go apart (UNITS) are never all there, and this is how much there is of two
+local WIDENS, SHARED = {["lip_corner_puller$"] = true, ["lip_stretcher$"] = true, ["dimpler$"] = true}, 0.7
+-- it only closes what the jaw has opened, and by itself would go too far
+local NEEDS_JAW = "lips_toward"
+-- the lips first come closer to the teeth: from this share of a mix on it takes something, and less than this is left out, in meters
+local MIX_STARTS, LEAST_PUSH = 0.25, 0.0003
 local flex = flex_rules.New()
 -- the shapes that move: the index of how much there is of each in Flex, its name in the file and for how much of that it is there
 local ENTRIES = {}
+-- {desc, shapes, targets, amount}
+local MIXES = {}
 
 local function get_name(name)
 	local first, last, side = name:match("^(.-)(_?[tb]?)([RL])$")
@@ -132,6 +157,50 @@ do
 			{desc = flex:AddRule(name, text), shape = get_name(name), targets = WHOLE}
 		)
 	end)
+
+	local function add_mix(names, amount)
+		local shapes, words, widening = {}, {}, 0
+
+		for _, name in ipairs(names) do
+			if WIDENS[name] then widening = widening + 1 end
+
+			for _, side in ipairs(name:find("$", 1, true) and SIDES or {""}) do
+				local desc = name:gsub("%$", side)
+				shapes[#shapes + 1] = get_name(desc)
+				words[#words + 1] = "%" .. desc
+
+				if #words > 1 then words[#words] = words[#words] .. " min" end
+			end
+		end
+
+		amount = amount or widening > 1 and SHARED or 1
+		MIXES[#MIXES + 1] = {
+			desc = flex:AddRule("mix " .. table.concat(names, " "), table.concat(words, " ")),
+			shapes = shapes,
+			amount = amount,
+			is_sides = #names == 1,
+			targets = {MIX_STARTS * amount, amount, 10, 11},
+		}
+	end
+
+	-- the sides of each first, as the pairs count on them
+	for _, name in ipairs(MIXED) do
+		if name:find("$", 1, true) then add_mix{name} end
+	end
+
+	for i, name in ipairs(MIXED) do
+		for k = i + 1, #MIXED do
+			add_mix{name, MIXED[k]}
+		end
+	end
+
+	for _, name in ipairs(ROLLED) do
+		add_mix{name}
+	end
+
+	add_mix(ROLLED)
+	-- nobody keeps the lips closed further than this
+	add_mix({"jaw_drop", NEEDS_JAW}, 0.5)
 
 	-- the lids follow the eyes. The rig writes how far those look up to these after the rules
 	for _, side in ipairs(SIDES) do
@@ -294,6 +363,100 @@ local function clear_eye(face, index, ways, share, iris)
 	return moves, middle
 end
 
+-- two moves of points as one
+local function join_ways(a, b)
+	local place, count = {}, a.count
+	local points, moves = ffi.new("uint16_t[?]", a.count + b.count), ffi.new("float[?]", (a.count + b.count) * 3)
+	ffi.copy(points, a.points, a.count * ffi.sizeof("uint16_t"))
+	ffi.copy(moves, a.moves, a.count * 3 * ffi.sizeof("float"))
+
+	for i = 0, a.count - 1 do
+		place[a.points[i]] = i
+	end
+
+	for i = 0, b.count - 1 do
+		local at = place[b.points[i]]
+
+		if not at then
+			at = count
+			points[at] = b.points[i]
+			count = count + 1
+		end
+
+		for axis = 0, 2 do
+			moves[at * 3 + axis] = moves[at * 3 + axis] + b.moves[i * 3 + axis]
+		end
+	end
+
+	return {count = count, points = points, moves = moves}
+end
+
+-- the ways of all shapes of a face with the lips and the cheeks in front of the teeth, by name, and those of the mixes that need something, as {mix, ways}
+local function keep_off_teeth(face)
+	local model, points = face.model, face.points
+	local contact = teeth_contact.New(model, points, face.normals)
+	local moved = ffi.new("float[?]", model.point_count * 3)
+	local out, mixes, sides = {}, {}, {}
+
+	local function start()
+		ffi.copy(moved, points, ffi.sizeof(moved))
+		return false
+	end
+
+	local function add(ways, amount)
+		local is_teeth = false
+
+		for i = 0, ways.count - 1 do
+			local o = ways.points[i] * 3
+			is_teeth = is_teeth or ways.points[i] >= model.mouth.first
+			moved[o] = moved[o] + ways.moves[i * 3] * amount
+			moved[o + 1] = moved[o + 1] + ways.moves[i * 3 + 1] * amount
+			moved[o + 2] = moved[o + 2] + ways.moves[i * 3 + 2] * amount
+		end
+
+		return is_teeth
+	end
+
+	for _, entry in ipairs(ENTRIES) do
+		local ways = get_ways(model, entry.shape)
+
+		if not OF_LIDS[entry.shape:match("^(.+)_[lr]$")] and entry.shape ~= NEEDS_JAW then
+			start()
+			local push = contact:GetPush(moved, add(ways, 1))
+
+			-- the ways of the model are shared by all faces, so these are new ones
+			if push then ways = join_ways(ways, push) end
+		end
+
+		out[entry.shape] = ways
+	end
+
+	for _, mix in ipairs(MIXES) do
+		local is_teeth = start()
+
+		for _, name in ipairs(mix.shapes) do
+			if add(out[name], mix.amount) then is_teeth = true end
+		end
+
+		-- what the two sides of each need is there as well
+		for _, name in ipairs(mix.is_sides and {} or mix.shapes) do
+			if sides[name] then
+				add(sides[name], (mix.amount - MIX_STARTS) / (1 - MIX_STARTS))
+			end
+		end
+
+		local push, most = contact:GetPush(moved, is_teeth)
+
+		if push and most > LEAST_PUSH then
+			mixes[#mixes + 1] = {mix, push}
+
+			if mix.is_sides then sides[mix.shapes[1]] = push end
+		end
+	end
+
+	return out, mixes
+end
+
 -- the Flexes of the skins of the meshes that show this face, one list for each. parts are those: fill (writes the vertices for face.points and
 -- face.normals), vertices and count. iris is the size of that, see eyes.lua
 function face_flexes.Measure(face, parts, iris)
@@ -380,8 +543,10 @@ function face_flexes.Measure(face, parts, iris)
 		end
 	end
 
+	local all, mixes = keep_off_teeth(face)
+
 	for _, entry in ipairs(ENTRIES) do
-		local ways = get_ways(model, entry.shape)
+		local ways = all[entry.shape]
 		local kind, side = entry.shape:match("^(.+)_([lr])$")
 
 		if OF_LIDS[kind] then
@@ -393,6 +558,10 @@ function face_flexes.Measure(face, parts, iris)
 		else
 			add(entry, entry.targets, ways, ways.moves)
 		end
+	end
+
+	for _, mix in ipairs(mixes) do
+		add(mix[1], mix[1].targets, mix[2], mix[2].moves)
 	end
 
 	return out
