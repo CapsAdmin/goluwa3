@@ -886,6 +886,49 @@ T.TestPhysics("a hit of a move that kills throws the body like a knockdown and f
 	T(victim.ragdoll.thrown)["=="](true)
 end)
 
+T.TestPhysics("whoever dies in the middle of a move staggers from every hit of it and falls with the last one", function()
+	create_ground()
+	local attacker = create_character(Vec3(0, 0.05, 0))
+	local victim = create_character(Vec3(0, 0.05, -1.8), 5, true)
+	local event = import("goluwa/event.lua")
+	local sword = attacker.weapon_holder:Give("weapon_sword", PLAIN)
+	sword.weapon:SetAttributes({})
+	run(0.3, {victim.character_pose})
+	local move = movesets.Get("sword").Moves.verdict
+	local hits = {}
+	local id = {}
+
+	event.AddListener(
+		"HealthDamaged",
+		id,
+		function(entity)
+			if entity == victim then hits[#hits + 1] = entity.health:IsDead() end
+		end,
+		{priority = -1000}
+	)
+
+	sword.weapon_melee:StartMove(move, true)
+
+	for _ = 1, move.Duration * 60 + 60 do
+		run(1 / 60, {attacker.character_pose, victim.character_pose})
+
+		if hits[1] and not victim.health:IsDead() then
+			T(victim.ragdoll.Limp or false)["=="](false)
+			T(victim.character_pose.Action == "stagger" or victim.character_pose.airborne)["=="](true)
+		end
+	end
+
+	event.RemoveListener("HealthDamaged", id)
+	T(#hits > 3)["=="](true)
+
+	for i, dead in ipairs(hits) do
+		T(dead)["=="](i == #hits)
+	end
+
+	T(victim.health:IsDead())["=="](true)
+	T(victim.ragdoll.Limp)["=="](true)
+end)
+
 T.TestPhysics("secondary raises the blade guard, which parries when fresh and blocks part of a hit after", function()
 	create_ground()
 	local player = create_character(Vec3(0, 0.05, 0))

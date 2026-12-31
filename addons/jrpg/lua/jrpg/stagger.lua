@@ -32,6 +32,8 @@ stagger.Knockback = 0.8
 stagger.HeldDuration = 0.8
 -- the length of a push is how far the feet step along with it, and they stay where they are
 local HELD_PUSH = 0.01
+-- how much longer than the time to the next hit somebody staggers who is as good as dead
+local DYING_MARGIN = 0.25
 local CUT_SHARE = 0.6
 -- seconds, for what a plain swing deals and on top of it for every time more
 local STOP = 0.03
@@ -80,7 +82,108 @@ function stagger.IsAnchored(entity)
 end
 
 event.AddListener("CanKnockdown", "jrpg_stagger", function(entity)
-	if stagger.IsAnchored(entity) then return false end
+	if stagger.IsAnchored(entity) or entity.health:IsDying() then return false end
+end)
+
+-- npcs that got a deadly hit from a move which goes on hitting, with the move. They stay up until it is over
+local dying = table.weak("k")
+
+-- seconds until the next one
+local function get_next_hit(runner)
+	local events = runner.move.Events
+
+	for i = runner.next_event, #events do
+		local kind = events[i].Type
+
+		if kind == "hit" or kind == "release" then
+			return events[i].At * runner.duration - runner.time
+		end
+	end
+end
+
+local function goes_on(entry)
+	local runner = entry.runner
+
+	if
+		not runner:IsValid() or
+		runner.move ~= entry.move or
+		runner.time < entry.time or
+		runner:IsRewinding()
+	then
+		return false
+	end
+
+	entry.time = runner.time
+	return true
+end
+
+event.AddListener("CanDie", "jrpg_stagger", function(victim, info)
+	local entry = dying[victim]
+
+	if entry then
+		if
+			goes_on(entry) and
+			(
+				info.Inflictor ~= entry.weapon or
+				get_next_hit(entry.runner)
+			)
+		then
+			return false
+		end
+
+		dying[victim] = nil
+		return
+	end
+
+	local weapon = info.Inflictor
+
+	if
+		not victim.ai_controller or
+		not victim.character_pose or
+		victim.ragdoll and
+		victim.ragdoll.Limp or
+		not weapon or
+		not weapon.weapon_melee
+	then
+		return
+	end
+
+	local runner = weapon.weapon_melee:GetRunner()
+
+	if
+		not runner:IsPlaying() or
+		runner.listener ~= weapon.weapon_melee or
+		not get_next_hit(runner)
+	then
+		return
+	end
+
+	dying[victim] = {runner = runner, move = runner.move, time = runner.time, weapon = weapon}
+	return false
+end)
+
+event.AddListener("Update", "jrpg_stagger", function()
+	for victim, entry in pairs(dying) do
+		if not victim:IsValid() or not victim.health:IsDying() then
+			dying[victim] = nil
+		elseif not goes_on(entry) then
+			dying[victim] = nil
+			victim.health:Die()
+		else
+			local pose = victim.character_pose
+
+			-- the next hit is far off or misses
+			if not pose:IsStunned() and not pose.airborne and not grab.IsHeld(victim) then
+				local left = entry.runner.duration - entry.runner.time
+				pose:PlayAction(
+					"stagger",
+					math.clamp(left, stagger.HeldDuration, stagger.Duration),
+					nil,
+					actors.GetForward(victim) * -HELD_PUSH
+				)
+			end
+		end
+	end
 end)
 
 -- players have no gauge
@@ -143,6 +246,29 @@ function stagger.Apply(victim, attacker, push, hitstop, part, direction, cut)
 
 	effects.Stagger(victim, attacker or victim, hitstop, direction)
 	return stagger.Duration + (cut and freeze or 0)
+end
+
+-- they stagger until the next hit and stay within its reach
+function stagger.Dying(victim, attacker, push, hitstop, part, direction)
+	if grab.IsHeld(victim) then
+		stagger.Hold(victim, attacker, hitstop, direction)
+		return
+	end
+
+	local pose = victim.character_pose
+	local entry = dying[victim]
+	local wait = goes_on(entry) and get_next_hit(entry.runner) or 0
+
+	if pose.airborne then
+		pose:PlayAction("reel", math.max(wait + DYING_MARGIN, reel_pose.Duration), part, direction)
+	else
+		pose:PlayAction(
+			"stagger",
+			math.max(wait + DYING_MARGIN, stagger.HeldDuration),
+			part,
+			push * HELD_PUSH
+		)
+	end
 end
 
 -- they reel from what did it and go down on their knees
@@ -291,6 +417,12 @@ event.AddListener("HealthDamaged", "jrpg_stagger", function(victim, amount, max_
 			)
 		end
 
+		return
+	end
+
+	if victim.health:IsDying() and not stagger.IsStaggered(victim) then
+		info.Staggered = true
+		stagger.Dying(victim, attacker, push, hitstop, info.Part, direction)
 		return
 	end
 
