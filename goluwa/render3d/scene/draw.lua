@@ -231,11 +231,12 @@ local function write_group(group)
 			or
 			0
 		)
+	group_table:Touch(group.id - 1)
 end
 
 local function acquire_group(mesh, material, polygon3d, mesh_row, set, cluster)
 	group_table = group_table or
-		store.CreateTable{name = "draw_groups", ctype = GroupRecord, capacity = 1024}
+		store.CreateTable{name = "draw_groups", ctype = GroupRecord, capacity = 1024, staged = true}
 	local by_mesh = group_lookup[set]
 
 	if not by_mesh then
@@ -324,7 +325,7 @@ end
 
 local function acquire_stream_group(part)
 	group_table = group_table or
-		store.CreateTable{name = "draw_groups", ctype = GroupRecord, capacity = 1024}
+		store.CreateTable{name = "draw_groups", ctype = GroupRecord, capacity = 1024, staged = true}
 	local id = table.remove(free_group_ids) or #groups + 1
 	local group = setmetatable(
 		{
@@ -447,11 +448,12 @@ local function get_set(material, overlay)
 	return (material:GetRasterBothFaces() and 1 or 0) + 2 * variant, variant
 end
 
+-- staged, since the gpu can still be culling the frame before with them: what changed its group was missing from that one
 local function ensure_slot_tables()
 	slot_rows = slot_rows or
-		store.CreateTable{name = "draw_slot_rows", ctype = "uint32_t", capacity = 4096}
+		store.CreateTable{name = "draw_slot_rows", ctype = "uint32_t", capacity = 4096, staged = true}
 	slot_groups = slot_groups or
-		store.CreateTable{name = "draw_slot_groups", ctype = "uint32_t", capacity = 4096}
+		store.CreateTable{name = "draw_slot_groups", ctype = "uint32_t", capacity = 4096, staged = true}
 end
 
 function draw.SetRow(id, mesh, material, polygon3d, drawn, translucent, mesh_row, force)
@@ -510,10 +512,12 @@ function draw.SetRow(id, mesh, material, polygon3d, drawn, translucent, mesh_row
 		slot_rows:Reserve(slot + 1)
 		slot_groups:Reserve(slot + 1)
 		slot_rows:Get()[slot] = id
+		slot_rows:Touch(slot)
 	end
 
 	local group = acquire_group(mesh, material, polygon3d, mesh_row, set, cluster)
 	slot_groups:Get()[slot] = group.id - 1
+	slot_groups:Touch(slot)
 
 	if cluster then
 		cluster_rows[slot] = cluster
@@ -590,7 +594,9 @@ function draw.ClearRow(id)
 
 	rows[slot + 1] = DEAD_ROW
 	slot_rows:Get()[slot] = 0xFFFFFFFF
+	slot_rows:Touch(slot)
 	slot_groups:Get()[slot] = 0xFFFFFFFF
+	slot_groups:Touch(slot)
 	slot_of[id] = nil
 	free_slots[#free_slots + 1] = slot
 end
