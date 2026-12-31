@@ -81,6 +81,7 @@ local npc_state = {
 	roll = new_roll(),
 	weapon = "",
 	faction = "friend",
+	friendly_fire = false,
 	reaction = "",
 	health = 0,
 	god = false,
@@ -94,6 +95,7 @@ local function get_spawn_options(kind)
 	if kind == "npc" then
 		return {
 			Faction = npc_state.faction,
+			FriendlyFire = npc_state.friendly_fire,
 			FearCap = npc_state.caps.FearCap,
 			AngerCap = npc_state.caps.AngerCap,
 			LoyaltyCap = npc_state.caps.LoyaltyCap,
@@ -640,6 +642,7 @@ local NpcOptions = react.Component(
 	||-> do
 		local weapon, set_weapon = react.UseState(npc_state.weapon)
 		local faction, set_faction = react.UseState(npc_state.faction)
+		local friendly_fire, set_friendly_fire = react.UseState(npc_state.friendly_fire)
 		local caps, set_caps = react.UseState(npc_state.caps)
 		local reaction, set_reaction = react.UseState(npc_state.reaction)
 		local health, set_health = react.UseState(npc_state.health)
@@ -676,6 +679,14 @@ local NpcOptions = react.Component(
 					OnSelect = |value|-> do
 						npc_state.faction = value
 						set_faction(value)
+					end,
+				},
+				ui.Checkbox{
+					Text = "Friendly fire",
+					Value = friendly_fire,
+					OnChange = |checked|-> do
+						npc_state.friendly_fire = checked
+						set_friendly_fire(checked)
 					end,
 				},
 			},

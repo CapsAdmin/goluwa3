@@ -41,6 +41,8 @@ T.Test("npc spawn options take one of three factions and feeling caps between no
 	)["=="](true)
 	T(spawn_requests.AreValidOptions("npc", {Faction = "ffa"}))["=="](false)
 	T(spawn_requests.AreValidOptions("npc", {AngerCap = 2}))["=="](false)
+	T(spawn_requests.AreValidOptions("npc", {FriendlyFire = true}))["=="](true)
+	T(spawn_requests.AreValidOptions("npc", {FriendlyFire = 1}))["=="](false)
 	T(spawn_requests.AreValidOptions("npc", {FearCap = "max"}))["=="](false)
 end)
 

@@ -106,6 +106,11 @@ function option_validators.npc(options)
 		)
 		and
 		(
+			options.FriendlyFire == nil or
+			type(options.FriendlyFire) == "boolean"
+		)
+		and
+		(
 			options.Scale == nil or
 			type(options.Scale) == "number" and
 			options.Scale > 0

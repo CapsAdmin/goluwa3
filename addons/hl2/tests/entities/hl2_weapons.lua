@@ -77,7 +77,7 @@ T.TestPhysics("holding the button swings the crowbar and the stunstick through t
 		local entity = Entity.New{
 			ComponentSet = {"transform", "ai_controller", "character_pose", "weapon_holder", "health"},
 			transform = {Position = position:Copy()},
-			ai_controller = {Wander = false},
+			ai_controller = {Wander = false, FriendlyFire = true},
 			health = {Health = 10000, MaxHealth = 10000},
 		}
 		entity.ai_controller:Teleport(position, 0)

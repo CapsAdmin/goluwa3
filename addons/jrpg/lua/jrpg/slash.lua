@@ -101,7 +101,14 @@ function slash.Strike(
 		local to_victim = victim_center - center
 		to_victim.y = 0
 
-		if to_victim:GetLength() < 0.7 or to_victim:GetNormalized():Dot(forward) > 0.15 then
+		if
+			(
+				to_victim:GetLength() < 0.7 or
+				to_victim:GetNormalized():Dot(forward) > 0.15
+			)
+			and
+			not damage.IsSpared(holder, victim, type_name, attributes)
+		then
 			local normal = to_attacker_side(plane_normal, center - victim_center)
 			local point, part, surface = victim_center, nil, nil
 

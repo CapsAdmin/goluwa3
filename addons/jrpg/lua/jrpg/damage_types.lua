@@ -1,5 +1,6 @@
 local Color = import("goluwa/structs/color.lua")
 local data_files = import("goluwa/data_files.lua")
+local damage = import("lua/damage.lua")
 local status_effects = import("lua/jrpg/status_effects.lua")
 local magic_flight = import("lua/jrpg/magic_flight.lua")
 local damage_types = {}
@@ -105,6 +106,7 @@ do
 		end
 
 		damage_types.Registered[name] = definition
+		damage.HealingTypes[name] = definition.Heals
 		return definition
 	end
 end

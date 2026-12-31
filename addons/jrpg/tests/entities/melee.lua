@@ -31,7 +31,7 @@ local function create_character(position, health, ragdoll)
 			ragdoll and "ragdoll" or nil,
 		},
 		transform = {Position = position:Copy()},
-		ai_controller = {Wander = false},
+		ai_controller = {Wander = false, FriendlyFire = true},
 		health = {Health = health or 100, MaxHealth = health or 100},
 	}
 	entity.ai_controller:Teleport(position, 0)

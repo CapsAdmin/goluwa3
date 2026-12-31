@@ -468,7 +468,12 @@ function META:Latch(move, event)
 		target = movesets.FindTarget(holder, actors.GetCenter(holder), actors.GetForward(holder), event.Range)
 	end
 
-	if target and not grab.IsHeld(target) then
+	if
+		target and
+		not grab.IsHeld(target)
+		and
+		not damage.IsSpared(holder, target, "slash", self.Owner.weapon.Attributes)
+	then
 		if grab.Latch(holder, target, {
 				Def = move,
 				Bones = grab.GetCarryBones(target, move.CarryBones),

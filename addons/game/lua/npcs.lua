@@ -690,6 +690,10 @@ function npcs.SpawnKinematic(name, position, yaw, options)
 			if options.AngerCap then ai:SetAngerCap(options.AngerCap) end
 
 			if options.LoyaltyCap then ai:SetLoyaltyCap(options.LoyaltyCap) end
+
+			if options.FriendlyFire ~= nil then
+				ai:SetFriendlyFire(options.FriendlyFire)
+			end
 		end
 
 		return entity
@@ -717,6 +721,7 @@ function npcs.SpawnKinematic(name, position, yaw, options)
 		ai_controller = {
 			Kind = name,
 			Faction = definition.Faction or "wild",
+			FriendlyFire = options and options.FriendlyFire or false,
 			Motor = definition.Motor,
 			FearCap = options and options.FearCap or definition.FearCap,
 			AngerCap = options and options.AngerCap or definition.AngerCap,
@@ -770,6 +775,10 @@ function npcs.Spawn(name, position, yaw, options)
 			local ai = entity.ai_controller
 
 			if options.Faction then ai:SetFaction(options.Faction) end
+
+			if options.FriendlyFire ~= nil then
+				ai:SetFriendlyFire(options.FriendlyFire)
+			end
 
 			if options.FearCap then ai:SetFearCap(options.FearCap) end
 

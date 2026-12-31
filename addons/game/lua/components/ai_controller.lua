@@ -114,6 +114,7 @@ META:GetSet("AttackRange", 12)
 META:GetSet("FireInterval", 0.8)
 META:GetSet("AimError", 0.035)
 META:GetSet("Faction", "friend")
+META:IsSet("FriendlyFire", false)
 META:GetSet("Moveset", "")
 META:GetSet("Alert", "")
 META:GetSet("Kind", "")
@@ -1382,13 +1383,18 @@ function META:IsKin(other)
 	return other.herd == self.herd and other.Faction == self.Faction
 end
 
+-- neutral, wild and free for all are not sides: nobody is an ally for sharing one of those
+function META:IsSameSide(entity)
+	local faction = self.Faction
+	return HOSTILE_FACTIONS[faction] ~= nil and get_faction(entity) == faction
+end
+
 function META:IsAlly(entity)
 	local other = entity.ai_controller
 
 	if other and self:IsKin(other) then return true end
 
-	local faction = self.Faction
-	return HOSTILE_FACTIONS[faction] ~= nil and get_faction(entity) == faction
+	return self:IsSameSide(entity)
 end
 
 function META:IsHostileTo(entity)

@@ -18,6 +18,53 @@ function damage.IsGod(victim)
 	return victim.health:IsGodMode() or godmode:Get() and victim.player_controller ~= nil
 end
 
+-- damage types that heal, they get through to the attacker's own side
+damage.HealingTypes = {}
+
+local function heals(type_name, attributes)
+	if damage.HealingTypes[type_name] then return true end
+
+	for _, name in ipairs(attributes) do
+		if damage.HealingTypes[name] then return true end
+	end
+
+	return false
+end
+
+-- whether the attacker can not hurt the victim because they are on the same side. it takes an npc on either end, and one of them having
+-- friendly fire on is enough to let it through. so is a grudge between them: that is a fight and not an accident, like that of a companion
+-- with another player who hurt its leader
+function damage.IsSpared(attacker, victim, type_name, attributes)
+	if not attacker or attacker == victim or not attacker:IsValid() then
+		return false
+	end
+
+	local from, to = attacker.ai_controller, victim.ai_controller
+
+	if not from and not to then return false end
+
+	if from and from.FriendlyFire or to and to.FriendlyFire then return false end
+
+	if
+		from and
+		from:GetValidGrudge() == victim or
+		to and
+		to:GetValidGrudge() == attacker
+	then
+		return false
+	end
+
+	local same_side
+
+	if to then
+		same_side = to:IsSameSide(attacker)
+	else
+		same_side = from:IsSameSide(victim)
+	end
+
+	return same_side and not heals(type_name, attributes or NO_ATTRIBUTES)
+end
+
 function damage.Info(fields)
 	fields.Damage = fields.Damage or 0
 	fields.Type = fields.Type or "generic"
@@ -64,6 +111,15 @@ end
 function damage.Deal(victim, info)
 	assert(network.HasAuthority(), "damage is only dealt by the authority")
 	damage.Info(info)
+
+	if
+		info.Damage >= 0 and
+		damage.IsSpared(info.Attacker, victim, info.Type, info.Attributes)
+	then
+		info.Cancel = true
+		return 0
+	end
+
 	event.Call("ModifyDamage", victim, info)
 
 	if info.Cancel or info.Damage > 0 and damage.IsGod(victim) then return 0 end
