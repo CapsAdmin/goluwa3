@@ -40,7 +40,7 @@ return {
 				},
 				{
 					0.46,
-					arc = {270, -4, 0, 0.92, -0.12, 0.06},
+					arc = {270, 28, 0, 0.92, -0.12, 0.06},
 					ease = "in",
 					pelvis = {0, -0.12, -0.1},
 					stance = {0.1, -0.16, -0.12, 0.16},
@@ -48,7 +48,7 @@ return {
 				},
 				{
 					0.54,
-					arc = {270, -34, -16, 0.85, -0.12, 0.08},
+					arc = {270, -8, -16, 0.85, -0.12, 0.08},
 					ease = "out",
 					pelvis = {0, -0.16, -0.06},
 					stance = {0.1, -0.16, -0.12, 0.16},
@@ -56,14 +56,14 @@ return {
 				},
 				{
 					0.64,
-					arc = {270, -18, -6, 0.88, -0.12, 0.06},
+					arc = {270, 8, -6, 0.88, -0.12, 0.06},
 					pelvis = {0, -0.16, -0.08},
 					stance = {0.1, -0.16, -0.12, 0.16},
 					torso = {-0.03490658503988659, 0, 0},
 				},
 				{
 					0.86,
-					arc = {270, -20, -8, 0.86, -0.12, 0.06},
+					arc = {270, 6, -8, 0.86, -0.12, 0.06},
 					pelvis = {0, -0.14, -0.06},
 					stance = {0.1, -0.16, -0.12, 0.16},
 					torso = {0, 0, 0},
@@ -136,7 +136,7 @@ return {
 				},
 				{
 					1.42,
-					arc = {270, 24, -6, 0.86, -0.12, 0.04},
+					arc = {270, -14, -6, 0.86, -0.12, 0.04},
 					ease = "out",
 					pelvis = {0, -0.24, -0.08},
 					stance = {0.12, -0.24, -0.14, 0.24},
@@ -144,7 +144,7 @@ return {
 				},
 				{
 					1.5,
-					arc = {270, 52, 2, 0.92, -0.12, 0},
+					arc = {270, 12, 2, 0.92, -0.12, 0},
 					ease = "in",
 					pelvis = {0, -0.31, -0.12},
 					stance = {0.12, -0.24, -0.14, 0.24},
@@ -152,7 +152,7 @@ return {
 				},
 				{
 					1.62,
-					arc = {270, 30, -4, 0.88, -0.12, 0.02},
+					arc = {270, -20, -4, 0.88, -0.12, 0.02},
 					ease = "out",
 					pelvis = {0, -0.26, -0.08},
 					stance = {0.12, -0.24, -0.14, 0.24},
@@ -160,7 +160,7 @@ return {
 				},
 				{
 					1.7,
-					arc = {270, 52, 2, 0.92, -0.12, 0},
+					arc = {270, 12, 2, 0.92, -0.12, 0},
 					ease = "in",
 					pelvis = {0, -0.31, -0.12},
 					stance = {0.12, -0.24, -0.14, 0.24},
@@ -168,7 +168,7 @@ return {
 				},
 				{
 					1.8,
-					arc = {270, 50, 2, 0.92, -0.12, 0},
+					arc = {270, 0, 2, 0.92, -0.12, 0},
 					pelvis = {0, -0.28, -0.1},
 					stance = {0.12, -0.24, -0.14, 0.24},
 					torso = {-0.12217304763960307, 0, 0},
@@ -905,7 +905,7 @@ return {
 				{0.4444, ease = "in", motion = {0, 1.2, 1, 0}},
 				{0.4444, tuck = {0, 0}},
 			},
-			Effects = {{0.435, "slam", At = "ground", Size = 0.8}},
+			Effects = {{0.49, "slam", At = "ground", Size = 0.8}},
 			Blend = 0.12,
 			Events = {
 				{
@@ -942,8 +942,8 @@ return {
 				{0.35, "rise", At = "center", Size = 0.9},
 				{0.41, "charge", Time = 0.3},
 				{0.61, "slam", At = "ground", Size = 1.2},
-				{0.75, "slam", At = "ground", Size = 0.35},
-				{0.85, "slam", At = "ground", Size = 0.35},
+				{0.74, "slam", At = "ground", Size = 0.35},
+				{0.84, "slam", At = "ground", Size = 0.35},
 			},
 			Blend = 0.12,
 			Events = {
@@ -967,20 +967,20 @@ return {
 					Swing = {0.56, 0.63},
 				},
 				{
-					At = 0.75,
+					At = 0.74,
 					Type = "hit",
 					Cut = {0, -1, 0},
 					Damage = 0.2,
 					Range = 2.6,
-					Swing = {0.725, 0.765},
+					Swing = {0.715, 0.755},
 				},
 				{
-					At = 0.85,
+					At = 0.84,
 					Type = "hit",
 					Cut = {0, -1, 0},
 					Damage = 0.2,
 					Range = 2.6,
-					Swing = {0.825, 0.865},
+					Swing = {0.815, 0.855},
 				},
 			},
 			Title = "Burial",
@@ -1003,7 +1003,7 @@ return {
 				{0.9783, tuck = {0, 0}},
 			},
 			Effects = {
-				{0.196, "slam", At = "ground", Size = 0.4},
+				{0.12, "slam", At = "ground", Size = 0.4},
 				{0.37, "rise", At = "center", Size = 0.8},
 			},
 			Blend = 0.12,
@@ -1126,13 +1126,13 @@ return {
 			Blend = 0.12,
 			Events = {
 				{
-					At = 0.444,
+					At = 0.3,
 					Type = "hit",
 					Cut = {0.77, 0.64, 0},
 					Damage = 1.1,
 					Hang = 0.55,
 					Knock = {0, 3, 0.2},
-					Swing = {0.306, 0.583},
+					Swing = {0.162, 0.439},
 				},
 			},
 			Title = "Paddle",
@@ -1162,7 +1162,7 @@ return {
 					Cut = {0, 1, 0},
 					Damage = 0.8,
 					Hang = 0.5,
-					Knock = {0, 4.5, 0},
+					Knock = {0, 3.8, 0},
 					Swing = {0.136, 0.257},
 				},
 				{
@@ -1211,7 +1211,7 @@ return {
 			Effects = {
 				{0.189, "rise", At = "center", Size = 0.8},
 				{0.584, "slam", At = "ground", Size = 1.2},
-				{0.758, "slam", At = "ground", Size = 0.5},
+				{0.615, "slam", At = "ground", Size = 0.5},
 			},
 			Faces = {
 				{0, "indifferent"},
@@ -1223,7 +1223,7 @@ return {
 			Events = {
 				{At = 0.163, Type = "latch", Range = 3},
 				{
-					At = 0.174,
+					At = 0.186,
 					Type = "hit",
 					Cut = {0, 1, 0},
 					Damage = 0.6,
@@ -1232,12 +1232,12 @@ return {
 				},
 				{At = 0.579, Type = "release", Damage = 2.2, Inherit = 0, Throw = {0, -6, 0.4}},
 				{
-					At = 0.758,
+					At = 0.64,
 					Type = "hit",
 					Cut = {0, -1, 0},
 					Damage = 0.4,
 					Range = 2.8,
-					Swing = {0.726, 0.779},
+					Swing = {0.583, 0.636},
 				},
 			},
 			Title = "Plant",
@@ -1255,7 +1255,7 @@ return {
 				{0.12, tuck = {0.7, 0.7}},
 				{0.14, ease = "out", motion = {0, 0, 0, 0.35}},
 				{0.32, tuck = {0.55, 0.55}},
-				{0.33, ease = "in", motion = {0, 0.8, 1, -6}},
+				{0.33, ease = "in", motion = {0, 0.45, 1, -6}},
 				{0.4, tuck = {0, 0}},
 			},
 			Effects = {{0.35, "slam", At = "ground", Size = 1}},
@@ -1323,14 +1323,14 @@ return {
 			},
 			Shots = {{0, "hero_low"}, {0.168, "battle"}},
 			Effects = {
-				{0.235, "slam", At = "ground", Size = 0.7},
+				{0.21, "slam", At = "ground", Size = 0.7},
 				{0.276, "charge", Time = 0.28},
 				{0.351, "rise", At = "center", Size = 1.4},
 				{0.595, "charge", Size = 1.2, Time = 0.35},
 				{0.697, "crescent", At = "center", Cut = {0, -1, 0.2}, Size = 1.4},
 				{0.714, "slam", At = "ground", Size = 1.8},
 				{0.716, "finish", At = "center", Size = 1.2},
-				{0.816, "slam", At = "ground", Size = 0.5},
+				{0.735, "slam", At = "ground", Size = 0.5},
 			},
 			Faces = {
 				{0, "indifferent"},
@@ -1343,12 +1343,12 @@ return {
 			Rewind = false,
 			Events = {
 				{
-					At = 0.232,
+					At = 0.18,
 					Type = "hit",
 					Cut = {0, -1, 0},
 					Damage = 0.4,
 					Range = 2.6,
-					Swing = {0.205, 0.246},
+					Swing = {0.153, 0.194},
 				},
 				{
 					At = 0.351,
@@ -1369,12 +1369,12 @@ return {
 					Swing = {0.67, 0.719},
 				},
 				{
-					At = 0.816,
+					At = 0.766,
 					Type = "hit",
 					Cut = {0, -1, 0},
 					Damage = 0.3,
 					Range = 2.8,
-					Swing = {0.8, 0.827},
+					Swing = {0.75, 0.777},
 				},
 			},
 			Title = "Six Feet Under",
@@ -1404,13 +1404,13 @@ return {
 			Blend = 0.12,
 			Events = {
 				{
-					At = 0.4,
+					At = 0.36,
 					Type = "hit",
 					Cut = {0, -1, 0},
 					Damage = 2,
 					Knock = {0, -6, 1},
 					Range = 2.6,
-					Swing = {0.3, 0.47},
+					Swing = {0.26, 0.43},
 				},
 			},
 			Title = "Spade Drop",
@@ -1490,7 +1490,7 @@ return {
 			Approach = 0.8,
 			Cancel = 0.643,
 			Overlays = {{0, 1, "whack", Ease = "out", FadeIn = 0.2, FadeOut = 0.2}},
-			Keys = {{0.2381, motion = {0, 0, 0}}, {0.4167, ease = "in", motion = {0, 1.25, 1}}},
+			Keys = {{0.2381, motion = {0, 0, 0}}, {0.4167, ease = "in", motion = {0, 1.38, 1}}},
 			Blend = 0.12,
 			Events = {
 				{
