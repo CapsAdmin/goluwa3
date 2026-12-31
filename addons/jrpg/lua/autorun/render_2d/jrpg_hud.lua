@@ -60,8 +60,7 @@ local function draw_bar_at(camera, record, alpha, is_target, w, h, S, now)
 	end
 end
 
-local function update_label(record, owner)
-	record.name = owner:GetName()
+local function update_anchor(record, owner)
 	local box = visual_bounds.GetCore(owner, bounds) or
 		visual_bounds.Get(owner, bounds) or
 		(
@@ -108,7 +107,8 @@ local function draw_npcs(rig, camera, w, h, now, dt)
 			if record.stagger and record.stagger:IsStaggered() then alpha = 1 end
 
 			if alpha > 0 then
-				update_label(record, owner)
+				record.name = owner:GetName()
+				update_anchor(record, owner)
 				draw_bar_at(camera, record, alpha, is_target, w, h, S, now)
 			end
 		end
@@ -131,6 +131,9 @@ local function draw_npcs(rig, camera, w, h, now, dt)
 				table.remove(tracked, i)
 			else
 				entity_bar.UpdateGone(record, dt)
+
+				if health:IsValid() then update_anchor(record, health.Owner) end
+
 				draw_bar_at(camera, record, alpha, false, w, h, S, now)
 			end
 		end

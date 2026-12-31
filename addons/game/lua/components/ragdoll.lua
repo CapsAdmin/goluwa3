@@ -1516,6 +1516,13 @@ function META:FollowBox(position, rotation)
 	transform:SetRotation(rotation:Copy())
 end
 
+-- puts the character where its physics body ends up around the torso
+function META:FollowTorso(position)
+	local transform = self.Owner.transform
+	Quat.SetVecMul(world_offset, transform:GetRotation(), self.Owner.rigid_body:GetCenterOffset())
+	transform:SetPosition(position - world_offset)
+end
+
 -- The physics tick moves the character of a limp body at the end of a frame, after the rig was posed for where it was. So the
 -- tick has a placement of its own, and what is drawn stays where it was posed. A thrown body is placed between two ticks
 function META:PlaceDrawn()
@@ -1534,6 +1541,8 @@ function META:PlaceDrawn()
 	else
 		transform:SetPosition(self.tick_position:Copy())
 		transform:SetRotation(self.tick_rotation:Copy())
+
+		if self.BoxRagdoll then self:FollowTorso(self:GetBodyPosition()) end
 	end
 
 	self.placed_frame = frame
@@ -1572,6 +1581,7 @@ function META:OnKeepDrawn()
 	local transform = self.Owner.transform
 	transform:SetPosition(self.placed_position:Copy())
 	transform:SetRotation(self.placed_rotation:Copy())
+	self.Owner.rigid_body:SynchronizeFromTransform()
 end
 
 function META:IsHeld()
@@ -2081,6 +2091,12 @@ end
 
 function META:FollowHead()
 	local owner = self.Owner
+
+	-- nobody looks out of its eyes
+	if self.BoxRagdoll then
+		self:FollowTorso(self.parts[1].body.Position)
+		return
+	end
 
 	if self.profile.Model then
 		local root = self.parts[1].body.Position
