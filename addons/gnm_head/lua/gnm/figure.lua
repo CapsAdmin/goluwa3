@@ -14,7 +14,17 @@ figure.Shape = "shape"
 -- one that changes nothing
 figure.None = ""
 -- what these settings do to it, all others only change how it looks
-figure.Settings = {"muscle", "weight", "age", "african", "asian", "style_amount", "style_feminine"}
+figure.Settings = {
+	"muscle",
+	"weight",
+	"age",
+	"african",
+	"asian",
+	"style_amount",
+	"style_feminine",
+	"bulk",
+}
+-- `bulk` is the muscles of a bodybuilder on top of that, which nobody has whom GNM is made of: `muscle` only goes as far as those do
 -- somebody random is this far from typical, 1 for people as they are. The build has its own muscle and weight
 local RANDOM = 0.75
 -- a weight as three digits: STEPS for each standard deviation, up to 8 of them
@@ -98,15 +108,16 @@ end
 
 -- how much of each style of body_model.lua there is: all of it is between the masculine and the feminine one, with both sides the same
 local function get_style(build)
-	local amount = looks.Get(build, "style_amount")
+	local amount, bulk = looks.Get(build, "style_amount"), looks.Get(build, "bulk")
 
-	if amount == 0 then return end
+	if amount == 0 and bulk == 0 then return end
 
 	local feminine = (looks.Get(build, "style_feminine") + 1) / 2
 	return {
 		masculine = amount * (1 - feminine),
 		feminine = amount * feminine,
 		even = amount,
+		[build.body] = bulk,
 	}
 end
 

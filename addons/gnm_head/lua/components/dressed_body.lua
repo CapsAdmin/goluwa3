@@ -1067,6 +1067,7 @@ do
 		end
 
 		add_slider(out, "body", "muscle", "muscle")
+		add_slider(out, "body", "bulk", "bulk")
 		add_slider(out, "body", "weight", "weight")
 
 		-- the heads of other models have the face they have

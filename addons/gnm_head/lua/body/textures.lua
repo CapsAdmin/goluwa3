@@ -1,4 +1,29 @@
 local textures = import("goluwa/render3d/procedural/textures.lua")
+local HAIRS = [[
+// loose fibres that stick out: short thin hairs in all directions
+float hairs_at(float2 uv, float cells, float seed) {
+	float2 p = uv * cells;
+	float2 cell = floor(p);
+	float best = 0.0;
+
+	for (int j = -1; j <= 1; j++) {
+		for (int i = -1; i <= 1; i++) {
+			float2 at = cell + float2(i, j);
+			float2 key = frac(at / cells) * cells + seed;
+			float3 random = frac(sin(float3(dot(key, float2(127.1, 311.7)), dot(key, float2(269.5, 183.3)), dot(key, float2(419.2, 371.9)))) * 43758.5453);
+			float2 d = p - at - random.xy;
+			float angle = random.z * TAU;
+			float2 along = float2(cos(angle), sin(angle));
+			float l = dot(d, along);
+			float off = dot(d, float2(-along.y, along.x)) + l * l * (random.x - 0.5);
+			best = max(best, smoothstep(0.075, 0.02, abs(off)) * smoothstep(0.75, 0.45, abs(l)));
+		}
+	}
+
+	return best;
+}
+
+]]
 -- woven wool: a herringbone of thick yarns that are light one way and dark the other, flecked and a little fuzzy
 textures.AddKind(
 	"tweed",
@@ -9,14 +34,14 @@ textures.AddKind(
 		defaults = {
 			color = {0.34, 0.33, 0.31},
 			color_dark = {0.13, 0.127, 0.12},
-			roughness = 0.88,
-			bump = 0.002,
-			yarns = 96,
-			columns = 14,
+			roughness = 1,
+			bump = 0.004,
+			yarns = 72,
+			columns = 10,
 		},
-		glsl = [[
+		glsl = HAIRS .. [[
 Surface surface_at(float2 uv) {
-	float2 bent = uv + 0.0016 * float2(gnoise(uv * 32.0, int2(32)), gnoise(uv * 32.0 + 7.3, int2(32)));
+	float2 bent = uv + 0.0022 * float2(gnoise(uv * 32.0, int2(32)), gnoise(uv * 32.0 + 7.3, int2(32)));
 	float column = bent.x * COLUMNS;
 	float side = frac(column * 0.5) < 0.5 ? 1.0 : -1.0;
 	float diagonal = bent.y * YARNS + side * bent.x * YARNS;
@@ -25,11 +50,19 @@ Surface surface_at(float2 uv) {
 	float ridge = sqrt(saturate(1.0 - pow(abs(yarn - 0.5) * 2.0, 2.0)));
 	float twist = 0.5 + 0.5 * sin((bent.x * side - bent.y) * YARNS * TAU * 1.0 + yarn * 3.0);
 	float light = step(0.5, frac(diagonal * 0.5));
-	float fleck = rand(id & 1023, 3);
+	float shade = rand(id & 1023, 3);
 	float fuzz = fbm(uv * 180.0, int2(180), 3);
-	float tone = lerp(0.18, 0.85, light) + 0.3 * (fleck - 0.5) + fuzz * 0.35 + 0.22 * fbm(uv * 6.0, int2(6), 3);
-	float3 albedo = lerp(COLOR_DARK, COLOR, saturate(tone)) * lerp(0.62, 1.05, ridge);
-	return surface(albedo, 1.0, ridge * 0.6 + twist * 0.25 * ridge + fuzz * 0.12, ROUGHNESS + fuzz * 0.05, 0.0);
+	float uneven = gnoise(uv * float2(50.0, 70.0), int2(50, 70));
+	float hairs = max(hairs_at(uv, 80.0, 0.0), hairs_at(uv, 120.0, 17.0) * 0.8);
+	float tone = lerp(0.12, 0.9, light) + 0.3 * (shade - 0.5) + fuzz * 0.45 + uneven * 0.3;
+	float3 albedo = lerp(COLOR_DARK, COLOR, saturate(tone)) * lerp(0.4, 1.1, ridge) * lerp(0.75, 1.1, twist);
+	// nubs of other wool that are spun into it
+	float nub = gnoise(uv * float2(95.0, 120.0) + 3.7, int2(95, 120));
+	float which = gnoise(uv * 21.0 + 1.3, int2(21));
+	float3 other = which > 0.1 ? float3(1.45, 1.4, 1.3) : which > -0.12 ? float3(1.35, 0.85, 0.55) : float3(0.45, 0.47, 0.5);
+	albedo = lerp(albedo, COLOR * other, smoothstep(0.36, 0.48, nub) * 0.8);
+	albedo += COLOR * hairs * 0.3;
+	return surface(albedo, 1.0, ridge * 0.55 + twist * 0.25 * ridge + fuzz * 0.18 + hairs * 0.15, ROUGHNESS, 0.0);
 }
 ]],
 	}
@@ -162,30 +195,7 @@ textures.AddKind(
 			stitches = 33,
 			speck = 0.8,
 		},
-		glsl = [[
-// loose fibres that stick out: short thin hairs in all directions
-float hairs_at(float2 uv, float cells, float seed) {
-	float2 p = uv * cells;
-	float2 cell = floor(p);
-	float best = 0.0;
-
-	for (int j = -1; j <= 1; j++) {
-		for (int i = -1; i <= 1; i++) {
-			float2 at = cell + float2(i, j);
-			float2 key = frac(at / cells) * cells + seed;
-			float3 random = frac(sin(float3(dot(key, float2(127.1, 311.7)), dot(key, float2(269.5, 183.3)), dot(key, float2(419.2, 371.9)))) * 43758.5453);
-			float2 d = p - at - random.xy;
-			float angle = random.z * TAU;
-			float2 along = float2(cos(angle), sin(angle));
-			float l = dot(d, along);
-			float off = dot(d, float2(-along.y, along.x)) + l * l * (random.x - 0.5);
-			best = max(best, smoothstep(0.075, 0.02, abs(off)) * smoothstep(0.75, 0.45, abs(l)));
-		}
-	}
-
-	return best;
-}
-
+		glsl = HAIRS .. [[
 Surface surface_at(float2 uv) {
 	float fuzz = fbm(uv * 160.0, int2(160), 3);
 	float wander = gnoise(uv * float2(RIBS, 11.0), int2(int(RIBS), 11)) * 0.12;
@@ -348,6 +358,30 @@ textures.AddKind(
 Surface surface_at(float2 uv) {
 	float r = length(uv * 2.0 - 1.0);
 	return surface(lerp(COLOR, COLOR_SIDE, smoothstep(0.6, 1.0, r) * 0.6), 1.0, 0.5, ROUGHNESS, 0.0);
+}
+]],
+	}
+)
+-- one plain colour with an even grid of lines, to see the shape of a body by
+textures.AddKind(
+	"grid",
+	{
+		wrap = true,
+		width = 2048,
+		height = 2048,
+		defaults = {
+			color = {0.16, 0.24, 0.32},
+			color_dark = {0.035, 0.05, 0.07},
+			roughness = 1,
+			bump = 0,
+			-- for each meter
+			lines = 25,
+		},
+		glsl = [[
+Surface surface_at(float2 uv) {
+	float2 off = abs(frac(uv * LINES) - 0.5);
+	float line = smoothstep(0.455, 0.475, max(off.x, off.y));
+	return surface(lerp(COLOR, COLOR_DARK, line), 1.0, 0.5, ROUGHNESS, 0.0);
 }
 ]],
 	}

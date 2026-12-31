@@ -6,13 +6,14 @@ looks.Seed, looks.MostSeed = "face_seed", 9999
 -- what somebody random has of each in most cases is up to about this much, from 0
 local SPREAD = 0.36
 -- > is for those that only go up from 0, and ~ for those that only change materials. A number after a name is its own SPREAD, and what is after = is how much there is
--- of it when a build does not say it. The first five are of the shape too, see figure.lua
+-- of it when a build does not say it. The first six are of the shape too, see figure.lua
 local LIST = [[
 >age 0
 >african 0
 >asian 0
 >style_amount 0
 style_feminine 0 =-1
+>bulk 0
 ~skin_tone 0 =0.3
 ~skin_warmth 0.25 =0.15
 ~skin_redness 0.35

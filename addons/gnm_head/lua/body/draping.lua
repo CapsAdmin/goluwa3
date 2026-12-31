@@ -204,12 +204,30 @@ local function make_collider(worn, body, data)
 	end
 
 	local shoe = has_legs and shoes.GetDistance(body)
+	local pads = {}
+
+	for i, pad in ipairs(data.pads or {}) do
+		local a, b, r = pad.from, pad.to, pad.radius
+		local ux, uy, uz = b[1] - a[1], b[2] - a[2], b[3] - a[3]
+		local squared = ux * ux + uy * uy + uz * uz
+		pads[i] = function(x, y, side)
+			local px, py, pz = x - a[1], y - a[2], side - a[3]
+			local t = min(max((px * ux + py * uy + pz * uz) / squared, 0), 1)
+			px, py, pz = px - ux * t, py - uy * t, pz - uz * t
+			return sqrt(px * px + py * py + pz * pz) - r[1] - (r[2] - r[1]) * t
+		end
+	end
+
 	local trunk = make_grid(
 		function(x, y, side)
 			local d = union(worn.trunk(x, y, side), worn.leg(x, y, side))
 			local over = union(body.Trunk(x, y, side), body.Leg(x, y, side)) - d
 			d = d - ON_CLOTH * smoothstep(0, 0.002, over)
 			d = union(d, worn.neck(x, y, side))
+
+			for _, pad in ipairs(pads) do
+				d = union(d, pad(x, y, side))
+			end
 
 			-- the thighs almost touch, and cloth that is pinched between them gets knots
 			if has_legs then

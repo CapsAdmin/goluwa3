@@ -10,6 +10,8 @@ local body_model = {}
 body_model.Path = "models/gnm/body.bin"
 -- what heads have that nobody could have, as moves of the points (GetStyles): models/gnm/source/gnm_styles.lua of goluwa-assets makes it
 body_model.StylesPath = "models/gnm/styles.bin"
+-- the same for the muscles of a bodybuilder, by the body: gnm_muscles.lua makes it
+body_model.MusclesPath = "models/gnm/muscles.bin"
 -- the characters are this much of the size of a person, the same as in lua/body/shape.lua
 body_model.Scale = 0.75
 local JOINTS = 4
@@ -334,23 +336,27 @@ end
 
 local styles
 
--- by name, "masculine" and "feminine": how far each of some points moves, on the skeleton and also for the eyeballs and their radii. They fit any person
+-- by name, "masculine" and "feminine" for heads, "male" and "female" for muscles: how far each of some points moves, on the skeleton and also for the eyeballs and their radii. They fit any person
 function body_model.GetStyles()
 	if styles then return styles end
 
 	styles = {}
-	local file = packed_file.Open(assert(vfs.Read(body_model.StylesPath)), 1)
 
-	for _, info in ipairs(file.Header.styles) do
-		styles[info.name] = {
-			count = info.points,
-			scale = info.scale,
-			points = file:Take("uint16_t", info.points),
-			moves = file:Take("int16_t", info.points * 3),
-		}
+	for _, path in ipairs{body_model.StylesPath, body_model.MusclesPath} do
+		local file = packed_file.Open(assert(vfs.Read(path)), 1)
+
+		for _, info in ipairs(file.Header.styles) do
+			styles[info.name] = {
+				count = info.points,
+				scale = info.scale,
+				points = file:Take("uint16_t", info.points),
+				moves = file:Take("int16_t", info.points * 3),
+			}
+		end
+
+		file:Close()
 	end
 
-	file:Close()
 	return styles
 end
 

@@ -146,7 +146,10 @@ function build_rows.AddFace(out, choices)
 
 	-- the shape of a face is dragged, see AddFaceDrag
 	for _, info in ipairs(looks.Sliders) do
-		build_rows.AddSlider(out, info.part, info.name, info.key)
+		-- that is with the ones of the body
+		if info.key ~= "bulk" then
+			build_rows.AddSlider(out, info.part, info.name, info.key)
+		end
 	end
 end
 

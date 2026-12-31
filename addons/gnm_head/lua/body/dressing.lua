@@ -36,6 +36,8 @@ dressing.Sink = SINK
 local SEWN_ROOM = 0.12
 -- that of an outfit without the head of another model, which goes by the build
 local OWN_SKIN = "skin"
+-- a plain suit with a grid instead of the skin of a body that wears nothing, for now
+local COVERED_SKIN = "body_suit"
 -- what hangs from it, see mesh_cloth.DEFAULTS: heavier in the air than a flag, and softer
 local CLOTH = {pressure = 2.2, damping = 3, bend = 1e-2, thickness = 0.006}
 local outfits, order = {}, {}
@@ -404,7 +406,7 @@ local function make(name, outfit, options, wait)
 	end
 
 	local worn = {body = name, layers = outfit.layers}
-	made.skin_material = outfit.skin.material
+	made.skin_material = outfit.layers[1] and outfit.skin.material or COVERED_SKIN
 
 	local function finish()
 		local _, _, _, layers = garments.Plan(worn)
@@ -772,6 +774,14 @@ function dressing.Build(build, outfit, options)
 
 		if id == "skin" and made.skin_material ~= OWN_SKIN then
 			material = made.skin_material
+
+			-- most of the skin has no place on a texture. This way the lines are level and as far from each other everywhere
+			if material == COVERED_SKIN then
+				for i = 0, mesh.packed.vertex_count - 1 do
+					local vertex = mesh.packed.vertices[i]
+					vertex.uv[0], vertex.uv[1] = vertex.position[0] / scale, vertex.position[1] / scale
+				end
+			end
 		elseif not material then
 			material = dressing.GetMaterial(KINDS[id], build)
 		end

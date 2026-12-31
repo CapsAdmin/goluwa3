@@ -305,6 +305,7 @@ garments.SewnStitches = SEWN_STITCHES
 -- tuck: {panels, line, y, squeeze}, the part of those panels below a line (from the middle to the side) is tucked into what is worn below
 -- it, whose edge is at the height y. squeeze is how much closer to the middle it is there. With around
 -- it is instead of that on the waist all around, for front and back panels.
+-- pads: {from, to, radius = {at the one, at the other}}, what is stuffed under the cloth, on both sides, as at the shoulders of a jacket.
 -- studs: {panel, degrees or at, y, side, radius, height, lift}, buttons on a panel, stud_material is what those are made of.
 -- A panel for an arm with pushed is a sleeve that is pushed up, and goes only as far down as that, with its folds from pushed_from on. The cuff has hold, and stays where it is.
 -- thread is the material of all of those. moving is false for what is too tight to move by itself
@@ -318,6 +319,7 @@ local SEWN = {
 	patches = {},
 	ribs = {},
 	tuck = {},
+	pads = {},
 	studs = {},
 	thread = "thread_ochre",
 	stud_material = "brass_old",
@@ -1202,13 +1204,14 @@ end
 
 -- keep(x, y, z) is whether a place on the surface can be seen, skip(x, y, z, reach, d) whether nothing around it can,
 -- where d is how far the surface is
-local function get_visible(outer, margin, slack)
-	slack = slack or 0.002
+local function get_visible(outer, margin, given)
 	local hides, hides_all = {}, {}
 
 	for i, shell in ipairs(outer) do
 		local cut, solid = shell.Cut, shell.Solid
 		local margin, open_margin, open_from = margin or MARGIN, 0, -1
+		-- the cloth of a sewn one is not where its solid is, as under the arms
+		local slack = given or shell.sewn and 0.03 or 0.002
 
 		if shell.Halves and margin == MARGIN then
 			open_margin, open_from = shell.Halves.Seen - MARGIN, shell.Halves.Button + OPEN_ABOVE
@@ -1642,6 +1645,7 @@ local function get_cut(data)
 		fabric = data.fabric,
 		panels = data.panels,
 		seams = data.seams,
+		pads = data.pads[1] and data.pads or nil,
 		tuck = data.tuck.panels and
 			{
 				panels = data.tuck.panels,

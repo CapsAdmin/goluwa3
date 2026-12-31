@@ -127,14 +127,18 @@ end
 
 -- the fuzz of wool glows where it is seen or lit from the side. It is as bright as white cloth would be, so a dark one
 -- needs little: more than this and the weave fades
-local WOOL = {Sheen = 0.15, SheenRoughness = 0.6}
-local TWEED = {"tweed", {color = {0.33, 0.295, 0.23}, color_dark = {0.205, 0.182, 0.14}}}
+local WOOL = {Sheen = 0.02, SheenRoughness = 0.6, SpecularMultiplier = 0.3}
+local TWEED = {"tweed", {color = {0.39, 0.352, 0.285}, color_dark = {0.175, 0.153, 0.12}}}
 add_cloth(
 	"tweed_brown",
 	TWEED[1],
 	TWEED[2],
 	"tweed",
-	{Sheen = WOOL.Sheen, SheenRoughness = WOOL.SheenRoughness}
+	{
+		Sheen = WOOL.Sheen,
+		SheenRoughness = WOOL.SheenRoughness,
+		SpecularMultiplier = WOOL.SpecularMultiplier,
+	}
 )
 -- with seams where the mesh says so
 add_cloth(
@@ -145,6 +149,7 @@ add_cloth(
 	{
 		Sheen = WOOL.Sheen,
 		SheenRoughness = WOOL.SheenRoughness,
+		SpecularMultiplier = WOOL.SpecularMultiplier,
 		SeamDepth = 0.7,
 		SeamWidth = 0.1,
 		SeamShade = 0.3,
@@ -287,6 +292,14 @@ add_cloth(
 	{},
 	"wool",
 	{Sheen = 0.1, SheenRoughness = 0.4, DoubleSided = true}
+)
+-- instead of the skin of a body that wears nothing, for now
+body.AddMaterial(
+	"body_suit",
+	{
+		textures = {albedo = {"grid", {}}, normal = {"grid", {}}, roughness = {"grid", {}}},
+		material = {RoughnessMultiplier = 1, MetallicMultiplier = 0, SpecularMultiplier = 0.2},
+	}
 )
 local SKIN_TEXTURES = {
 	male = "textures/body/skin_male.dds",
