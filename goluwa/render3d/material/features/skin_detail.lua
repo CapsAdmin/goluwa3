@@ -71,7 +71,10 @@ return {
 		{name = "SkinWear", kind = "vec4", default = Color(0, 0, 0, 0)},
 		{name = "SkinGrown", kind = "vec4", default = Color(0, 0, 0, 0)},
 		{name = "SkinHair", kind = "vec4", default = Color(1, 1, 1, 1)},
-		{name = "SkinFinish", kind = "vec4", default = Color(0, 0, 0, 0)},
+		{name = "SkinFinish", kind = "vec4", default = Color(0, 0, 1, 1)},
+		{name = "SkinLids", kind = "vec4", default = Color(0, 0, 1, 0)},
+		-- see skin_get_eye_fold
+		{name = "SkinFold", kind = "vec4", default = Color(0, 1, 1, 0)},
 		-- how the brows are bent, see skin_get_brow_place
 		{name = "SkinBrowMove", kind = "vec4", default = Color(0, 0, 0, 0)},
 		{name = "SkinBrowForm", kind = "vec4", default = Color(0, 0, 0, 1)},

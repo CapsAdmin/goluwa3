@@ -53,8 +53,6 @@ local EDIT = [[
 	#define WIDTH ]] .. WIDTH .. [[
 
 	#define MIDDLE 688.0
-	#define NOSTRIL ]] .. get_float4{16, 487, 5.6, 5} .. [[
-
 	#define WING ]] .. get_float4{20, 478, 15.5, 16} .. [[
 
 	// how high the skin is, 1 is about 2 millimeters
@@ -82,36 +80,7 @@ local function add_outline(name, points, scale)
 end
 
 -- measured on the mesh, where they are at the same place for every face. The edge of the lids that is seen
-add_outline(
-	"LIDS",
-	{
-		{46.5, 410},
-		{45.5, 407},
-		{47.5, 404},
-		{50.5, 402},
-		{53.5, 400},
-		{59.5, 397},
-		{65.5, 395},
-		{71.5, 394},
-		{77.5, 395},
-		{82.5, 397},
-		{85.5, 398},
-		{87.5, 400},
-		{89.5, 401},
-		{90.5, 404},
-		{89.5, 406},
-		{88.5, 408},
-		{86.5, 412},
-		{83.5, 414},
-		{80.5, 416},
-		{74.5, 417},
-		{62.5, 417},
-		{57.5, 416},
-		{54.5, 415},
-		{51.5, 413},
-	},
-	1
-)
+add_outline("LIDS", skin_layers.Lids, 1)
 -- the lower and the upper edge of the brows, from the inner to the outer end (Styles of eyebrows.lua)
 add_outline(
 	"BROW_LOW_MAN",
@@ -622,12 +591,7 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 		float porous = get_spot(place, float2(0.0, 480.0), float2(34.0, 42.0)) + get_spot(place, float2(58.0, 470.0), float2(38.0, 42.0)) * 0.8;
 		float pore = get_dots(at / 2.1, 0.23, 11u) * skin;
 		color *= 1.0 - float3(0.13, 0.19, 0.2) * pore * lerp(0.3, 1.0, saturate(porous));
-		// hardly any light gets into the nostrils. 1 is their edge
-		// a little further back, which is the side that is seen from the front
-		float nostril = length((place - NOSTRIL.xy - float2(0.0, 1.3)) / NOSTRIL.zw);
-		float in_nose = 1.0 - smoothstep(0.7, 1.02, nostril);
-		color *= lerp(float3(1.0), float3(0.3, 0.13, 0.1), in_nose);
-		// nor to where the wings of the nose meet the cheek
+		// hardly any light gets to where the wings of the nose meet the cheek. The nostrils are darkened by skin_layers.lua
 		float2 wing = (place - WING.xy) / WING.zw;
 		float wing_off = (length(wing) - 1.0) * WING.w * 0.45;
 		float in_wing = exp(-wing_off * wing_off / (wing_off < 0.0 ? 0.5 : 1.2)) * smoothstep(0.2, 0.75, wing.x / max(length(wing), 0.01)) * (1.0 - 0.85 * smoothstep(0.25, 0.8, wing.y / max(length(wing), 0.01)));
@@ -636,7 +600,7 @@ local EDIT_LAYER = "\t#define LAYER LAYER_NUMBER\n" .. EDIT .. table.concat(PLAC
 		color *= lerp(float3(1.0), float3(0.3, 0.22, 0.2), roots * lerp(0.18, 0.55, 1.0 - smoothstep(400.0, 412.0, place.y)));
 		// how open the skin is. What brows do to it comes later, as they are not at the same place on all faces
 		float open = (1.0 - 0.3 * crease) * (1.0 - 0.45 * smoothstep(-2.5, 1.5, depth.y));
-		open *= (1.0 - 0.97 * in_nose) * (1.0 - 0.4 * in_wing);
+		open *= 1.0 - 0.4 * in_wing;
 		return float4(from_linear(saturate(color * 0.5)), open);
 		#elif LAYER == 1
 		float4 marks = fetch_between(2, at);
@@ -716,7 +680,8 @@ local EDIT_PLAIN = "\t#define WIDTH " .. WIDTH * SCALE .. "\n\t#define SMALLER "
 		looks.grown = float4(0.0, 0.0, 0.0, 0.6);
 		looks.hair = float3(0.2, 0.15, 0.1);
 		looks.lid = 1.0;
-		looks.finish = float2(0.0);
+		looks.finish = float4(0.0, 0.0, 1.0, 1.0);
+		looks.lids = float3(0.0, 0.0, 1.0);
 		float2 place = (float2(position) + 0.5) * 4.0;
 		return float4(from_linear(mix_skin(base.rgb * share, marks * share, places * share, hairs * share, place.x, abs(place.y - 685.5), looks)), 1.0);
 	}
@@ -894,7 +859,9 @@ function skin.Update(material, data)
 	material:SetSkinWear(Color(data.wrinkles, data.dark, data.sockets, data.stubble))
 	material:SetSkinGrown(Color(data.moustache, data.below_lip, data.whole, data.scalp))
 	material:SetSkinHair(Color(data.hair[1], data.hair[2], data.hair[3], data.lid))
-	material:SetSkinFinish(Color(data.blush, data.smooth, 0, 0))
+	material:SetSkinFinish(Color(data.blush, data.smooth, 1 + data.nostrils, 1 + data.nostrils_size * 0.6))
+	material:SetSkinLids(Color(data.lid_line, data.lid_shade, 2 ^ data.lid_width, 0))
+	material:SetSkinFold(Color(data.fold * 0.5, 2 ^ data.fold_height, 1.5 * 3 ^ data.fold_soft, 0))
 	material:SetSkinBrowMove(Color(unpack(data.brow_move)))
 	material:SetSkinBrowForm(Color(unpack(data.brow_form)))
 	material:SetNormalTexture(data.wrinkles > 0 and made.normal or nil)
@@ -980,7 +947,18 @@ function skin.GetData(build)
 		warmth = looks.Get(build, "skin_warmth"),
 	}
 
-	for _, name in ipairs{"redness", "lips", "freckles", "moles", "sockets", "stubble", "blush", "smooth"} do
+	for _, name in ipairs{
+		"redness",
+		"lips",
+		"freckles",
+		"moles",
+		"sockets",
+		"stubble",
+		"blush",
+		"smooth",
+		"nostrils",
+		"nostrils_size",
+	} do
 		data[name] = looks.Get(build, "skin_" .. name)
 	end
 
@@ -989,6 +967,11 @@ function skin.GetData(build)
 	data.corner = math.round(math.clamp(0.4 + looks.GetVariation(build, "corner of the eye") * 0.6, 0, 1) * 10) / 10
 	-- how red the edge of the lids is, 1 for most
 	data.lid = 1 + looks.Get(build, "eyes_lid_redness") * 0.9
+
+	for _, name in ipairs{"lid_line", "lid_shade", "lid_width", "fold", "fold_height", "fold_soft"} do
+		data[name] = looks.Get(build, "eyes_" .. name)
+	end
+
 	-- they get deeper with the years
 	data.sockets = math.max(0.55 + data.sockets + looks.Get(build, "age") * 0.4, 0)
 

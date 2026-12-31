@@ -56,6 +56,12 @@ function skin_detail.GetGLSL()
 			bool drawn; // whether most creases are on a texture (skin_drawn_folds)
 		};
 
+		// how much is left of what keeps light out around an eye, which a closing lid pulls out. side is off the middle of the face
+		float skin_eye_unfolded(float side) {
+			SkinFaceParams p = SkinFaceParams(packUint2x32(uint2(uint(skin_detail_model.SkinFaceParamsLow), uint(skin_detail_model.SkinFaceParamsHigh))));
+			return 1.0 - smoothstep(0.05, 0.75, side > 0.0 ? p.v[6].x : p.v[6].y);
+		}
+
 		SkinFace get_skin_face() {
 			SkinFaceParams p = SkinFaceParams(packUint2x32(uint2(uint(skin_detail_model.SkinFaceParamsLow), uint(skin_detail_model.SkinFaceParamsHigh))));
 			SkinFace f;
@@ -791,6 +797,26 @@ function skin_detail.GetGLSL()
 				float folded = saturate(skin_below_fold(f, uv, 0.0, smoothstep(1.2, 2.0, brow_raised)) * 1.8);
 				s.specular *= 1.0 - 0.95 * folded;
 				s.secondary_specular *= 1.0 - 0.95 * folded;
+			}
+
+			float2 eye_fold = skin_get_eye_fold(uv);
+
+			if (eye_fold.y > 0.0) {
+				float deep = skin_detail_model.SkinFold.x * skin_eye_unfolded(q.y);
+				float soft = skin_detail_model.SkinFold.z;
+				float2 step = float2(0.4 / skin_detail_model.SkinSize, 0.0);
+				float high = skin_get_eye_fold_height(uv);
+				float2 rise = float2(skin_get_eye_fold_height(uv + step.xy), skin_get_eye_fold_height(uv + step.yx)) - high;
+				rise /= step.x * max(float2(length(along_u), length(along_v)) * size, float2(1e-3));
+				rise *= deep * (1.0 - smoothstep(0.6, 2.0, pixel));
+				s.N = normalize(s.N - tangent * rise.x - bitangent * rise.y);
+				// darkest right below what hangs over it, and softer down the lid than up
+				float off = eye_fold.x / soft;
+				float below = eye_fold.y * deep * (off > 0.0 ? exp(-off * off) : 0.65 * exp(-off * off / 2.0) + 0.35 * exp(off / 4.0));
+				s.albedo *= pow(float3(0.42, 0.25, 0.22), float3(below));
+				open *= 1.0 - 0.7 * saturate(below);
+				s.specular *= 1.0 - 0.7 * saturate(below);
+				s.secondary_specular *= 1.0 - 0.7 * saturate(below);
 			}
 
 			if (f.lips.y > 0.0) open *= 1.0 - skin_lips_occlusion(f, uv, float2(length(along_u), length(along_v)) * size);

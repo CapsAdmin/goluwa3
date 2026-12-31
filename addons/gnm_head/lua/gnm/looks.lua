@@ -24,6 +24,8 @@ style_feminine 0 =-1
 ~skin_wrinkles 0.12
 ~skin_sockets 0.4
 >~skin_stubble 0.5
+~skin_nostrils 0
+~skin_nostrils_size 0
 ~hair_dark 0
 >~hair_red 0
 >~hair_grey 0
@@ -51,6 +53,12 @@ eyes_iris_size 0
 ~eyes_ring_color 0
 ~eyes_pupil_size 0
 ~eyes_lid_redness 0
+>~eyes_lid_line 0
+>~eyes_lid_shade 0
+~eyes_lid_width 0
+>~eyes_fold 0
+~eyes_fold_height 0
+~eyes_fold_soft 0
 eyes_lash_length 0.2
 eyes_lash_density 0.25
 eyes_lash_curl 0.25
