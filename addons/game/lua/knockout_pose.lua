@@ -19,9 +19,18 @@ local SMOOTHING = 40
 local RAMP_RATE = 6
 -- what is held feels its weight, which a body in flight does not
 local HELD_WEIGHT = 30
+-- who is thrown flails, and less so the longer it takes or when they are dead
+local FLAIL = 0.8
+local FLAIL_RATE = 9
+local FLAIL_SPEED = 5
+local FLAIL_FADE = 0.8
+local FLAIL_DEAD = 0.4
+local MAX_SPIN = 9
 local rotation = Quat()
 local velocity = Vec3()
 local parent_rotation = Quat()
+local turn = Quat()
+local spin = Vec3()
 local offset = Vec3()
 local bone_matrix = Matrix44()
 local CORE_MASS = 0.55
@@ -131,7 +140,7 @@ function knockout_pose.GetCore(rig)
 	return core
 end
 
-function knockout_pose.Drive(state, rig, animator, entity_position, entity_rotation, dt, scale, held)
+function knockout_pose.Drive(state, rig, animator, entity_position, entity_rotation, dt, scale, held, dead)
 	if rig.held then return end
 
 	if state.entries and (state.rig ~= rig or animator.clip) then
@@ -204,13 +213,20 @@ function knockout_pose.Drive(state, rig, animator, entity_position, entity_rotat
 				entries[#entries + 1] = {
 					name = names[index + 1],
 					frequency = 6 + 14 * mass ^ 0.7,
-					damping = 0.35 + 0.6 * mass ^ 0.5,
+					damping = 0.2 + 0.75 * mass ^ 0.5,
 					kick = KICK * (CORE_PUSH + (1 - CORE_PUSH) * lightness),
 					drag = DRAG * (CORE_PUSH + (1 - CORE_PUSH) * lightness),
 					slack = {
 						hash(index, 1) * SLACK * lightness,
 						hash(index, 2) * SLACK * lightness,
 						hash(index, 3) * SLACK * lightness,
+					},
+					flail = FLAIL * lightness ^ 4,
+					flail_rate = FLAIL_RATE * (1 + 0.3 * hash(index, 4)),
+					flail_phase = {
+						hash(index, 5) * math.pi,
+						hash(index, 6) * math.pi,
+						hash(index, 7) * math.pi,
 					},
 					angle = {0, 0, 0},
 					speed = {0, 0, 0},
@@ -256,7 +272,16 @@ function knockout_pose.Drive(state, rig, animator, entity_position, entity_rotat
 		)
 	end
 
+	if state.rotation and dt > 0 then
+		Quat.SetMul(turn, entity_rotation, state.rotation:GetConjugated())
+		local sign = turn.w < 0 and -2 or 2
+		spin:Set(turn.x * sign / dt, turn.y * sign / dt, turn.z * sign / dt)
+	else
+		spin:Set(0, 0, 0)
+	end
+
 	animator.dirty = false
+	state.rotation = entity_rotation:Copy()
 	state.position = position
 	state.time = state.time + dt
 	local ramp = math.min(state.time * RAMP_RATE, 1)
@@ -273,6 +298,20 @@ function knockout_pose.Drive(state, rig, animator, entity_position, entity_rotat
 	end
 
 	local travel = inverse:VecMul(state.velocity)
+	local axis_spin = inverse:VecMul(spin)
+	local spin_rate = axis_spin:GetLength()
+
+	if spin_rate > MAX_SPIN then axis_spin = axis_spin * (MAX_SPIN / spin_rate) end
+
+	local spin_squared = axis_spin:Dot(axis_spin)
+	local core_x, core_y, core_z = world[state.core + 3], world[state.core + 7], world[state.core + 11]
+	local flail = held and
+		0 or
+		math.min(state.velocity:GetLength() / FLAIL_SPEED, 1) * math.exp(-state.time * FLAIL_FADE) * (
+			dead and
+			FLAIL_DEAD or
+			1
+		)
 	local step_time = math.min(dt, MAX_DT)
 	local steps = math.ceil(step_time / MAX_STEP)
 	local step = steps > 0 and step_time / steps or 0
@@ -290,9 +329,18 @@ function knockout_pose.Drive(state, rig, animator, entity_position, entity_rotat
 
 			if reach > 1e-5 then
 				dx, dy, dz = dx / reach, dy / reach, dz / reach
-				local fx = -acceleration.x * entry.kick - travel.x * entry.drag * ramp
-				local fy = -acceleration.y * entry.kick - travel.y * entry.drag * ramp
-				local fz = -acceleration.z * entry.kick - travel.z * entry.drag * ramp
+				-- a spinning body throws its limbs outwards
+				local rx, ry, rz = world[c + 3] - core_x, world[c + 7] - core_y, world[c + 11] - core_z
+				local along = rx * axis_spin.x + ry * axis_spin.y + rz * axis_spin.z
+				local fx = (
+						rx * spin_squared - axis_spin.x * along - acceleration.x
+					) * entry.kick - travel.x * entry.drag * ramp
+				local fy = (
+						ry * spin_squared - axis_spin.y * along - acceleration.y
+					) * entry.kick - travel.y * entry.drag * ramp
+				local fz = (
+						rz * spin_squared - axis_spin.z * along - acceleration.z
+					) * entry.kick - travel.z * entry.drag * ramp
 				local torque_x, torque_y, torque_z = dy * fz - dz * fy, dz * fx - dx * fz, dx * fy - dy * fx
 				-- the push is turned into the axes the bone had before its own override, which is what the override is applied in
 				local row_x = torque_x * world[o] + torque_y * world[o + 4] + torque_z * world[o + 8]
@@ -307,13 +355,14 @@ function knockout_pose.Drive(state, rig, animator, entity_position, entity_rotat
 
 		local frequency, damping = entry.frequency, entry.damping
 		local stiffness, brake = frequency * frequency, 2 * damping * frequency
+		local wave, phase, reach = state.time * entry.flail_rate, entry.flail_phase, entry.flail * flail
 
 		for _ = 1, steps do
 			for axis = 1, 3 do
 				local push = axis == 1 and push_x or axis == 2 and push_y or push_z
 				speed[axis] = speed[axis] + (
 						stiffness * (
-							rest[axis] * ramp - angle[axis]
+							rest[axis] * ramp + math.sin(wave + phase[axis]) * reach - angle[axis]
 						) - brake * speed[axis] + push
 					) * step
 				local value = angle[axis] + speed[axis] * step

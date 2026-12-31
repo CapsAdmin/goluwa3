@@ -74,8 +74,9 @@ local LANDING_OPTIONS = {IgnoreRigidBodies = false, IgnoreKinematicBodies = fals
 local TUMBLE_ANGLE = math.rad(112)
 local FLAT_TUMBLE_ANGLE = math.rad(165)
 local TUMBLE_MIN_RATE = 1.5
-local TUMBLE_MAX_RATE = 11
-local FLIP_SPEED = 8.5
+local TUMBLE_MAX_RATE = 14
+local SPIN_RATE = 4
+local SPIN_PER_SPEED = 0.6
 local TUMBLE_TWIST = 0.9
 local MIN_AIRTIME = 0.35
 local MAX_AIRTIME = 2
@@ -1301,7 +1302,7 @@ local function is_landing(entity)
 end
 
 -- the head goes along with the push and the feet stay behind, so a body lands on its back, face or side by how it was facing,
--- and it turns just fast enough to come down lying
+-- and it turns as fast as it was thrown, rounded to the flips that have it come down lying
 function META:GetTumble(velocity, position, rotation)
 	local length = math.sqrt(velocity.x * velocity.x + velocity.z * velocity.z)
 	local forward = self.box_rotation:VecMul(Vec3(0, 0, 1))
@@ -1324,9 +1325,16 @@ function META:GetTumble(velocity, position, rotation)
 	local up = rotation:VecMul(UP)
 	local tilt = math.atan2(up.x * x + up.z * z, up.y)
 	local angle = self.tumble_angle - tilt
-
-	if length > FLIP_SPEED then angle = angle + math.pi * 2 end
-
+	local flips = math.round(
+		(
+				(
+					SPIN_RATE + SPIN_PER_SPEED * velocity:GetLength()
+				) * airtime - angle
+			) / (
+				math.pi * 2
+			)
+	)
+	angle = angle + math.max(flips, 0) * math.pi * 2
 	local rate = math.clamp(angle / airtime, TUMBLE_MIN_RATE, TUMBLE_MAX_RATE)
 	local twist = math.randomf(-TUMBLE_TWIST, TUMBLE_TWIST)
 	return Vec3(z * rate + up.x * twist, up.y * twist, -x * rate + up.z * twist)
@@ -1446,7 +1454,8 @@ function META:DriveKnockout(rig, animator, dt)
 		self.drawn_rotation,
 		dt,
 		get_scale(self),
-		self:IsHeld()
+		self:IsHeld(),
+		self.Owner.health:IsDead()
 	)
 end
 
