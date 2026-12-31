@@ -398,6 +398,24 @@ end
 
 local ROUGH_MARGIN = 0.25
 
+-- a coat that is open in front and was made wider stands off there. What hangs under it would lie on that, as only the size of the trunk
+-- with all that is worn on it is known to what is simulated
+local function is_wide_open(piece, layers)
+	if piece.cloth then return false end
+
+	for _, layer in ipairs(piece.layers or {}) do
+		local is_wide = false
+
+		for _, shell in ipairs(layers[layer[2]].shells) do
+			is_wide = is_wide or shell.Halves and shell.sewn and next(shell.sewn.wider) ~= nil
+		end
+
+		if not is_wide then return false end
+	end
+
+	return piece.layers ~= nil and piece.layers[1] ~= nil
+end
+
 local function make(name, outfit, options, wait)
 	local body = bodies.Get(name)
 	local made = {clothes = {}, plans = {}, skin_material = OWN_SKIN}
@@ -421,6 +439,10 @@ local function make(name, outfit, options, wait)
 		)
 
 		if options.is_rough then made.layout.head = nil end
+
+		for _, piece in ipairs(made.clothes) do
+			piece.on_top = piece.on_top or is_wide_open(piece, layers)
+		end
 
 		return made
 	end

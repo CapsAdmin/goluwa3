@@ -88,8 +88,12 @@ local function get_handle(self, model, slot, part, x, y, z, is_whole)
 	local is_arm = limb == "upper_arm" or limb == "lower_arm"
 	x, y, z = x / shape.Scale, y / shape.Scale, z / shape.Scale
 
+	local function has(control)
+		return garment_controls.HasControl(garment, control)
+	end
+
 	if not is_whole then
-		if is_arm and edges.cuff and edges.cuff.limb == limb then
+		if is_arm and has("sleeves") and edges.cuff and edges.cuff.limb == limb then
 			local along, ax, ay, az = model:GetAlong(limb, x, y, z)
 
 			if edges.cuff.at - along < NEAR_CUFF then
@@ -97,7 +101,12 @@ local function get_handle(self, model, slot, part, x, y, z, is_whole)
 			end
 		end
 
-		if not is_arm and edges.hem and model:GetHeight(y) - edges.hem < NEAR_HEM then
+		if
+			not is_arm and
+			has("length") and
+			edges.hem and
+			model:GetHeight(y) - edges.hem < NEAR_HEM
+		then
 			if limb then
 				local _, ax, ay, az = model:GetAlong(limb, x, y, z)
 				return {control = "length", way = {ax, ay, az}}
@@ -106,7 +115,7 @@ local function get_handle(self, model, slot, part, x, y, z, is_whole)
 			return {control = "length", way = {0, -1, 0}}
 		end
 
-		if not is_arm and edges.neckline then
+		if not is_arm and has("neckline") and edges.neckline then
 			local neck = model.figure.neck
 			local ahead, up = x - neck[1], y - neck[2]
 			local far = math.sqrt(ahead * ahead + up * up + z * z)
@@ -116,7 +125,11 @@ local function get_handle(self, model, slot, part, x, y, z, is_whole)
 			end
 		end
 
-		if edges.collar and model:GetHeight(y) > edges.collar - NEAR_NECK * 1.5 then
+		if
+			has("collar") and
+			edges.collar and
+			model:GetHeight(y) > edges.collar - NEAR_NECK * 1.5
+		then
 			return {control = "collar", way = {0, 1, 0}}
 		end
 	end
@@ -308,8 +321,8 @@ function Target:Press(ray, options)
 	)
 
 	if handle.control == "width" then
-		grab.low, grab.high = LEAST_WIDTH, MOST_WIDTH
-		grab.value = math.clamp(garment_controls.GetWidth(garment, handle.limb, handle.at), LEAST_WIDTH, MOST_WIDTH)
+		grab.low, grab.high = LEAST_WIDTH, garment_controls.GetMostWidth(garment) or MOST_WIDTH
+		grab.value = math.clamp(garment_controls.GetWidth(garment, handle.limb, handle.at), LEAST_WIDTH, grab.high)
 	else
 		grab.low, grab.high = get_range(garment, handle.control)
 		grab.value = garment_controls.GetValue(garment, handle.control)

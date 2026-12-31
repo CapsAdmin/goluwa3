@@ -1,4 +1,5 @@
 local files = import("lua/body/garment_files.lua")
+local garment_panels = import("lua/body/garment_panels.lua")
 -- a few simple things that can be changed of any garment without knowing what it is made of: each moves some of its numbers by the same
 -- length from where the garment that it was made out of has them
 local garment_controls = {}
@@ -140,9 +141,13 @@ garment_controls.List = {
 	{key = "collar", low = -3, high = 2},
 }
 
+local function find_places(data, key)
+	return garment_panels.HasControl(data, key) and places[key](data) or {}
+end
+
 local function get_places(garment, key)
-	local own = places[key](files.GetGarment(garment))
-	local base = places[key](files.Garments:Read(files.GetGarmentName(garment)))
+	local own = find_places(files.GetGarment(garment), key)
+	local base = find_places(files.Garments:Read(files.GetGarmentName(garment)), key)
 	return own, base
 end
 
@@ -152,10 +157,10 @@ function garment_controls.Get(garment)
 	local base = files.Garments:Read(files.GetGarmentName(garment))
 
 	for _, info in ipairs(garment_controls.List) do
-		local first = places[info.key](base)[1]
+		local first = find_places(base, info.key)[1]
 
 		-- it can have been taken away from this one (garment_construction.lua)
-		if first and places[info.key](files.GetGarment(garment))[1] then
+		if first and find_places(files.GetGarment(garment), info.key)[1] then
 			local range = info.slots and info.slots[base.slot] or {info.low, info.high}
 			local low, high = range[1], range[2]
 			-- how far it can go until it is at its lowest
@@ -166,6 +171,18 @@ function garment_controls.Get(garment)
 			else
 				high = math.min(high, room)
 			end
+
+			-- the skirt of a long coat is no panel
+			local panel_room = first[1].kind ~= "skirt" and garment_panels.GetRoom(base, info.key)
+
+			if panel_room then low = math.max(low, -panel_room * 100) end
+
+			local most = info.key == "length" and
+				garment_panels.GetMostLength(base) or
+				info.key == "fit" and
+				garment_panels.GetMostWidth(base)
+
+			if most then high = math.min(high, most * 100) end
 
 			out[#out + 1] = {key = info.key, low = low, high = high}
 		end
@@ -197,7 +214,12 @@ function garment_controls.Make(name, data)
 	return changed
 end
 
-local function finish(changed)
+-- before is the garment that was changed
+local function finish(changed, before)
+	if before then
+		garment_panels.Move(changed.data, files.Garments:Read(changed.base), files.GetGarment(before))
+	end
+
 	return garment_controls.Make(changed.base, changed.data)
 end
 
@@ -222,7 +244,7 @@ function garment_controls.ChangeWidths(garment, get)
 		end
 	end
 
-	return finish(changed)
+	return finish(changed, garment)
 end
 
 -- where the numbers of a garment say how wide it is: {numbers, from, limb}, the widths are those from there to the fifth
@@ -298,11 +320,11 @@ function garment_controls.Reset(garment, key)
 		lower_trunk(changed.data, files.Garments:Read(changed.base))
 	end
 
-	return finish(changed)
+	return finish(changed, garment)
 end
 
 function garment_controls.HasControl(garment, key)
-	return places[key](files.GetGarment(garment))[1] ~= nil
+	return find_places(files.GetGarment(garment), key)[1] ~= nil
 end
 
 -- what cloth a garment can be made of: that of the others that are of cloth. Nil for one that is not
@@ -339,6 +361,12 @@ function garment_controls.ChangeMaterial(garment, material)
 	}
 	changed.data.material = material
 	return finish(changed)
+end
+
+-- how much wider a garment can be made, in centimeters, nil if nothing is in the way
+function garment_controls.GetMostWidth(garment)
+	local most = garment_panels.GetMostWidth(files.Garments:Read(files.GetGarmentName(garment)))
+	return most and most * 100
 end
 
 -- how much wider a garment is than it was made around a place, in centimeters
@@ -386,7 +414,7 @@ function garment_controls.Change(garment, key, value)
 
 	if key == "length" then lower_trunk(changed.data, files.Garments:Read(name)) end
 
-	return finish(changed)
+	return finish(changed, garment)
 end
 
 return garment_controls

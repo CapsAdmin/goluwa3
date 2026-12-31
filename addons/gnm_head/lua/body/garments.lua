@@ -19,6 +19,7 @@ local skirt = import("lua/body/skirt.lua")
 local shirt_collar = import("lua/body/shirt_collar.lua")
 local trace_break = import("goluwa/jit/tracebreak.lua")
 local lua_program = import("goluwa/render/lua_program.lua")
+local garment_panels = import("lua/body/garment_panels.lua")
 -- makes what a body wears out of data. An outfit lists garments from the inside out, a garment is a list of pieces and a
 -- piece a list of steps (garment_steps.lua). Each garment is described whole and fitted over what is under it, then what
 -- can not be seen is left out and the rest becomes one mesh per material
@@ -237,6 +238,7 @@ garments.SewnStitches = SEWN_STITCHES
 -- pads: {from, to, radius = {at the one, at the other}}, what is stuffed under the cloth, on both sides, as at the shoulders of a jacket.
 -- studs: {panel, degrees or at, y, side, radius, height, lift}, buttons on a panel, stud_material is what those are made of.
 -- A panel for an arm with pushed is a sleeve that is pushed up, and goes only as far down as that, with its folds from pushed_from on. The cuff has hold, and stays where it is.
+-- wider is how much wider the controls made it than its steps were, which garment_panels.lua writes.
 -- thread is the material of all of those. moving is false for what is too tight to move by itself
 local SEWN = {
 	cell = 0.009,
@@ -253,6 +255,7 @@ local SEWN = {
 	thread = "thread_ochre",
 	stud_material = "brass_old",
 	moving = {},
+	wider = {},
 }
 local SEWN_PATCH = {point = 0, tilt = 0, lift = 0.002}
 -- damping: how soon it stops moving on the body when it is worn, 1/s. What is thin and light does at once
@@ -2093,7 +2096,7 @@ function garments.Plan(outfit)
 
 		for n, piece in ipairs(garment.pieces) do
 			local kind = PIECES[piece.kind] or error("unknown piece " .. tostring(piece.kind), 0)
-			local resolved = steps.Resolve(piece.kind, piece, kind)
+			local resolved = steps.Resolve(piece.kind, garment_panels.GetPlain(piece), kind)
 			-- what sews it on is one more piece or two. The cloth does not change with them
 			local sewn = {}
 

@@ -40,6 +40,8 @@ local PUSH_ROUNDS = 1
 local NORMAL_ROUNDS = 8
 local OTHER_SHIFT_ROUNDS, OTHER_PUSHES, OTHER_PUSH_ROUNDS = 40, 8, 4
 local CELL = 0.05
+-- how many cells away it looks for the skin, and how many for what has none there, as the front of a wide jacket
+local RINGS, MOST_RINGS = 3, 8
 local HEAD = "Head1"
 local BODY_BONES = body_skeleton.Count
 -- cloth this far from the skin starts to and only follows the body evened out so often, so that it hangs over the hollows
@@ -944,7 +946,7 @@ function fitting.Attach(under, polygon)
 			local below = smoothstep(0, 0.03, under.crotch - y)
 			local kept = 0
 
-			for rings = 1, 3 do
+			for rings = 1, MOST_RINGS do
 				local from_x, to_x, from_y, to_y, from_z, depth = get_range(grid, rings, x, y, z)
 				kept = 0
 
@@ -995,7 +997,7 @@ function fitting.Attach(under, polygon)
 					end
 				end
 
-				if kept == NEAR then break end
+				if kept == NEAR or kept > 0 and rings >= RINGS then break end
 			end
 
 			assert(kept > 0, "too far away from the body")
