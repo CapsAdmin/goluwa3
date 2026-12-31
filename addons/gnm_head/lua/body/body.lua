@@ -232,14 +232,22 @@ add_cloth(
 		SeamShade = 0.25,
 	}
 )
+-- satin: so closely woven that it is smooth, thin, and it shines where it bends toward the light
 add_cloth(
-	"cotton_light_blue",
+	"satin_light_blue",
 	"denim",
-	{color = {0.62, 0.7, 0.79}, color_dark = {0.52, 0.6, 0.7}, bump = 0.0005},
+	{
+		color = {0.56, 0.65, 0.75},
+		color_dark = {0.52, 0.61, 0.71},
+		yarns = 140,
+		bump = 0.0001,
+	},
 	"cotton",
 	{
-		Sheen = 0.1,
-		SheenRoughness = 0.6,
+		RoughnessMultiplier = 0.52,
+		SpecularMultiplier = 1.4,
+		DoubleSided = true,
+		DiffuseTransmission = 0.1,
 		SeamDepth = 0.6,
 		SeamWidth = 0.07,
 		SeamShade = 0.25,
@@ -375,12 +383,34 @@ body.AddMaterial(
 	}
 )
 body.AddMaterial(
+	"button_pearl",
+	{
+		textures = {},
+		material = {
+			ColorMultiplier = Color(0.62, 0.68, 0.74, 1),
+			RoughnessMultiplier = 0.25,
+			MetallicMultiplier = 0,
+		},
+	}
+)
+body.AddMaterial(
 	"button_horn",
 	{
 		textures = {},
 		material = {
 			ColorMultiplier = Color(0.03, 0.026, 0.022, 1),
 			RoughnessMultiplier = 0.3,
+			MetallicMultiplier = 0,
+		},
+	}
+)
+body.AddMaterial(
+	"thread_white",
+	{
+		textures = {},
+		material = {
+			ColorMultiplier = Color(0.72, 0.72, 0.71, 1),
+			RoughnessMultiplier = 0.7,
 			MetallicMultiplier = 0,
 		},
 	}

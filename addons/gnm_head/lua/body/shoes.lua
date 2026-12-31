@@ -245,6 +245,28 @@ function shoes.Fit(pieces, body)
 	return pieces
 end
 
+-- how far the outside of any shoe is from the skin, and how high it is at most behind the instep
+local AROUND, LEG = 0.009, 0.1
+
+-- about how far a place is from the shoe on the right foot of a body, for what falls on it. Whatever shoe it is, as trousers are
+-- not made again for each
+function shoes.GetDistance(body)
+	local foot = get_foot(body)
+	return function(x, y, side)
+		local at = (x - foot.from) / (foot.to - foot.from)
+		local half = read(foot.half, at) + AROUND
+		local high = min(read(foot.height, at), LEG) + AROUND - steps.SHOE_MIDDLE
+		local across = (side - read(foot.middle, at)) / half
+		local up = max(y - steps.SHOE_MIDDLE, 0) / high
+		local d = (sqrt(across * across + up * up) - 1) * min(half, high)
+		local past = max(foot.from - AROUND - x, x - foot.to - AROUND)
+
+		if past > 0 then return sqrt(max(d, 0) ^ 2 + past * past) end
+
+		return max(d, past)
+	end
+end
+
 -- if a place on the skin of a body is where nothing is seen of a foot in shoes
 function shoes.IsInside(body, x, y, z)
 	local foot = get_foot(body)

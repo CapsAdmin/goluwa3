@@ -10,8 +10,59 @@ local EVENED = 40
 -- it starts this far above the lower edge of the shell, and this far outside of it, as it hides that
 local OVERLAP, OUTSIDE = 0.006, 0.0008
 
+-- the edges named hem of the panels of sewn cloth in front and behind: {name, from, to, height}. There is one front for each side
+local function get_hems(shell)
+	local wide = {}
+
+	for _, panel in ipairs(shell.sewn.panels) do
+		for _, edge in ipairs(panel.edges or {}) do
+			if
+				not panel.basted and
+				edge.name == "hem" and
+				(
+					panel.on == "front" or
+					panel.on == "back"
+				)
+			then
+				local a, b = edge.points[1], edge.points[#edge.points]
+				wide[panel.on] = {panel.name, a[1], b[1], a[2]}
+			end
+		end
+	end
+
+	return wide
+end
+
+-- the same as get_ring along those, and how high it is there
+local function get_sewn_ring(shell, detail)
+	local surface = shell.GetSurface(shell.sewn, detail)
+	local points, length, wide = {}, 0, get_hems(shell)
+
+	local function add(place, side, from, to)
+		for i = 0, AROUND / 4 do
+			local x = from + (to - from) * i / (AROUND / 4)
+			local p = surface.At(place[1], side, x, place[4] + OVERLAP, 0)
+			local before = points[#points]
+
+			if before then
+				length = length + sqrt((p[1] - before[1]) ^ 2 + (p[3] - before[2]) ^ 2)
+			end
+
+			local l = max(sqrt(p[4] ^ 2 + p[6] ^ 2), 1e-6)
+			points[#points + 1] = {p[1], p[3], length, p[4] / l, p[6] / l, p[2] - OVERLAP}
+		end
+	end
+
+	add(wide.front, 1, wide.front[2], wide.front[3])
+	add(wide.back, 1, wide.back[3], -wide.back[3])
+	add(wide.front, -1, wide.front[3], wide.front[2])
+	return points, length
+end
+
 -- where the shell is at a height, from the front edge on the right over the back to the left one: {{x, z, the way out, length}, ...}
-local function get_ring(shell, y)
+local function get_ring(shell, y, detail)
+	if shell.sewn then return get_sewn_ring(shell, detail or 1) end
+
 	local middle = shell.Middle(y)
 	local halves, layers = shell.Halves, shell.Layers
 	local edge = halves and halves.Edge(y) or 0
@@ -51,7 +102,13 @@ local function get_ring(shell, y)
 	return points, length
 end
 
-local function get_grid(data, around)
+local function get_grid(data, around, shell)
+	-- one that is sewn is as wide as it was cut, which is known before it is worn
+	if shell.sewn then
+		local wide = get_hems(shell)
+		around = (wide.front[3] - wide.front[2] + wide.back[3]) * 2
+	end
+
 	-- as wide as in the middle of its height
 	local wide = around + data.flare * data.length * pi * 0.9
 	return max(floor(wide / data.cell + 0.5), 8),
@@ -60,15 +117,18 @@ end
 
 -- how many particles it is
 function skirt.Count(data, shell)
-	local _, around = get_ring(shell, data.y)
-	local columns, rows = get_grid(data, around)
+	local _, around
+
+	if not shell.sewn then _, around = get_ring(shell, data.y) end
+
+	local columns, rows = get_grid(data, around, shell)
 	return (columns + 1) * (rows + 1)
 end
 
-function skirt.skirt(data, shell, tile)
+function skirt.skirt(data, shell, tile, detail)
 	local mesh = MeshBuilder.New()
-	local points, around = get_ring(shell, data.y)
-	local columns, rows = get_grid(data, around)
+	local points, around = get_ring(shell, data.y, detail)
+	local columns, rows = get_grid(data, around, shell)
 	local at = 1
 
 	local function read(s)
@@ -83,16 +143,17 @@ function skirt.skirt(data, shell, tile)
 		local t = min(max((length - a[3]) / (b[3] - a[3]), 0), 1)
 		local nx, nz = a[4] + (b[4] - a[4]) * t, a[5] + (b[5] - a[5]) * t
 		local l = sqrt(nx * nx + nz * nz)
-		return a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, nx / l, nz / l
+		local y = a[6] and a[6] + (b[6] - a[6]) * t or data.y
+		return a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, nx / l, nz / l, y
 	end
 
 	local first = mesh:Patch(columns, rows, function(s, t)
-		local x, z, nx, nz = read(s)
+		local x, z, nx, nz, y = read(s)
 		local down = t * (data.length + OVERLAP) - OVERLAP
 		-- it goes on as the shell ends, and then further out
 		local out = OUTSIDE + data.flare * max(down, 0) * min(max(down, 0) / 0.08, 1)
 		return x + nx * out,
-		data.y - down,
+		y - down,
 		z + nz * out,
 		-s * around / tile * (1 + data.flare * max(down, 0) * 2),
 		-down / tile

@@ -3,6 +3,29 @@ local sweep_cloth = import("lua/body/sweep_cloth.lua")
 local sin, cos, sqrt, min, max, pi = math.sin, math.cos, math.sqrt, math.min, math.max, math.pi
 local smoothstep, normalize, gradient = sweep_cloth.Smoothstep, sweep_cloth.Normalize, sweep_cloth.Gradient
 local along, settle = sweep_cloth.Along, sweep_cloth.Settle
+
+-- each of some points {x, y, z}, from 0 to count, nearer to the ones next to it. The ends stay
+local function smooth(points, count, passes)
+	for _ = 1, passes do
+		local new = {}
+
+		for i = 1, count - 1 do
+			local a, b, c = points[i - 1], points[i], points[i + 1]
+			new[i] = {}
+
+			for k = 1, 3 do
+				new[i][k] = (a[k] + b[k] * 2 + c[k]) / 4
+			end
+		end
+
+		for i = 1, count - 1 do
+			for k = 1, 3 do
+				points[i][k] = new[i][k]
+			end
+		end
+	end
+end
+
 -- a tie: what goes around the neck and the knot, which bend with the body, and the blade, which is simulated. shell is what is
 -- worn under it (garments.lua), tile the meters of a texture and detail how fine it is
 local tie = {}
@@ -80,7 +103,7 @@ function tie.tie(data, shell, tile, detail)
 	local count = max(math.floor(46 * detail + 0.5), 12)
 
 	for _, mirror in ipairs{1, -1} do
-		local points, length, before = {}, 0, nil
+		local points, outward, length, before = {}, {}, 0, nil
 
 		for i = 0, count do
 			local x, y, z = along(line, i / count)
@@ -88,14 +111,26 @@ function tie.tie(data, shell, tile, detail)
 
 			if i == 0 then z = 0 end
 
-			if before then
-				length = length + sqrt((x - before[1]) ^ 2 + (y - before[2]) ^ 2 + (z - before[3]) ^ 2)
-			end
-
-			before = {x, y, z, length}
-			points[i] = before
+			points[i] = {x, y, z}
 		end
 
+		-- the cloth under it has small folds that it goes over
+		smooth(points, count, 6)
+
+		for i = 0, count do
+			local p = points[i]
+
+			if before then
+				length = length + sqrt((p[1] - before[1]) ^ 2 + (p[2] - before[2]) ^ 2 + (p[3] - before[3]) ^ 2)
+			end
+
+			p[4], before = length, p
+			outward[i] = {gradient(solid, p[1], p[2], p[3])}
+
+			if i == 0 then outward[i][3] = 0 end
+		end
+
+		smooth(outward, count, 12)
 		local index = {}
 
 		for i = 0, count do
@@ -104,10 +139,7 @@ function tie.tie(data, shell, tile, detail)
 
 			if i == 0 then tx, ty, tz = 0, 0, 1 end
 
-			local ox, oy, oz = gradient(solid, p[1], p[2], p[3])
-
-			if i == 0 then oz = 0 end
-
+			local ox, oy, oz = normalize(outward[i][1], outward[i][2], outward[i][3])
 			local across_x, across_y, across_z = normalize(oy * tz - oz * ty, oz * tx - ox * tz, ox * ty - oy * tx)
 			local half = (data.width + (data.knot[1] * 0.5 - data.width) * smoothstep(0.8, 1, i / count)) / 2
 			index[i] = {}
@@ -118,15 +150,18 @@ function tie.tie(data, shell, tile, detail)
 				local c, s = cos(angle), sin(angle)
 				local w = c * half
 				local h = s * THICK / 2
+				-- its edges are not further in than its middle where the shirt is round
+				local x, y, z = p[1] + across_x * w, p[2] + across_y * w, p[3] + across_z * w
+				h = h + max(OVER + THICK / 2 - solid(x, y, z), 0)
 				local wx, wy, wz = normalize(
 					across_x * c * THICK + ox * s * half,
 					across_y * c * THICK + oy * s * half,
 					across_z * c * THICK + oz * s * half
 				)
 				index[i][k] = mesh:Vertex(
-					p[1] + across_x * w + ox * h,
-					p[2] + across_y * w + oy * h,
-					(p[3] + across_z * w + oz * h) * mirror,
+					x + ox * h,
+					y + oy * h,
+					(z + oz * h) * mirror,
 					wx,
 					wy,
 					wz * mirror,
@@ -170,7 +205,7 @@ function tie.blade(data, shell, tile)
 	for i = 1, rows do
 		local ny = y - step
 		-- it lies down on the shirt under the knot
-		local off = OVER + 0.006 + deep * 0.3 * (1 - smoothstep(0, 0.06, i * step))
+		local off = OVER + 0.01 + deep * 0.3 * (1 - smoothstep(0, 0.06, i * step))
 		local nx = max(on_front(solid, ny) + off, x - step * 0.35)
 		local l = step / sqrt((nx - x) ^ 2 + step * step)
 		x, y = x + (nx - x) * l, y - step * l

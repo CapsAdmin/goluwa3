@@ -640,7 +640,7 @@ function strips.studs(data, shell, tile, detail)
 
 	for _, stud in ipairs(data.studs) do
 		local x = stud.degrees and surface.GetAlong(stud.panel, stud.degrees) or stud.at
-		local p = surface.At(stud.panel, stud.side or 1, x, stud.y, 0)
+		local p = surface.At(stud.panel, stud.side or 1, x, stud.y, stud.lift or 0)
 		local nx, ny, nz = p[4], p[5], p[6]
 		local sx, sy, sz = normalize(nz, 0, -nx)
 		local tx, ty, tz = ny * sz - nz * sy, nz * sx - nx * sz, nx * sy - ny * sx

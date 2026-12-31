@@ -1,6 +1,7 @@
 local ffi = require("ffi")
 local sewing = import("lua/body/sewing.lua")
 local part_cache = import("lua/body/part_cache.lua")
+local shoes = import("lua/body/shoes.lua")
 local abs, floor, max, min, sqrt = math.abs, math.floor, math.max, math.min, math.sqrt
 local sin, cos, pi, exp = math.sin, math.cos, math.pi, math.exp
 -- lets cloth that is cut out of panels (sewing.lua) fall on a body, once, so that its folds are where they come from by themselves.
@@ -27,7 +28,7 @@ local NEAR_CLOTH, ON_SEWN = 0.02, 0.003
 
 -- makes the distances of a grid smaller around sewn cloth, which is not where its solid is. Next to each of its points it is a plane,
 -- of which it is the middle, as a step in it shakes the cloth on top
-local function add_cloth(data, nx, ny, nz, low, cloth, on_arm)
+local function add_cloth(data, nx, ny, nz, low, cloth, on_arm, room)
 	local P, N, on = cloth.P, ffi.new("double[?]", cloth.point_count * 3), {}
 	local triangles, point = cloth.triangles, cloth.point
 
@@ -58,14 +59,7 @@ local function add_cloth(data, nx, ny, nz, low, cloth, on_arm)
 		best[i] = NEAR_CLOTH * NEAR_CLOTH
 	end
 
-	for i in pairs(on) do
-		local o = i * 3
-		local turn = P[o + 2] < 0 and -1 or 1
-		local x, y, z = P[o], P[o + 1], P[o + 2] * turn
-		local ax, ay, az = N[o], N[o + 1], N[o + 2] * turn
-		local length = max(sqrt(ax * ax + ay * ay + az * az), 1e-12)
-		ax, ay, az = ax / length, ay / length, az / length
-
+	local function add(x, y, z, ax, ay, az)
 		for iz = max(floor((z - NEAR_CLOTH - low[3]) / CELL), 0), min(floor((z + NEAR_CLOTH - low[3]) / CELL) + 1, nz - 1) do
 			for iy = max(floor((y - NEAR_CLOTH - low[2]) / CELL), 0), min(floor((y + NEAR_CLOTH - low[2]) / CELL) + 1, ny - 1) do
 				for ix = max(floor((x - NEAR_CLOTH - low[1]) / CELL), 0), min(floor((x + NEAR_CLOTH - low[1]) / CELL) + 1, nx - 1) do
@@ -76,11 +70,24 @@ local function add_cloth(data, nx, ny, nz, low, cloth, on_arm)
 						local share = exp(-squared / (0.007 * 0.007))
 						best[at] = min(best[at], squared)
 						shares[at] = shares[at] + share
-						planes[at] = planes[at] + (dx * ax + dy * ay + dz * az - ON_SEWN) * share
+						planes[at] = planes[at] + (dx * ax + dy * ay + dz * az - room) * share
 					end
 				end
 			end
 		end
+	end
+
+	for i in pairs(on) do
+		local o = i * 3
+		local turn = P[o + 2] < 0 and -1 or 1
+		local x, y, z = P[o], P[o + 1], P[o + 2] * turn
+		local ax, ay, az = N[o], N[o + 1], N[o + 2] * turn
+		local length = max(sqrt(ax * ax + ay * ay + az * az), 1e-12)
+		ax, ay, az = ax / length, ay / length, az / length
+		add(x, y, z, ax, ay, az)
+
+		-- the other side is a mirror image, and in the middle they are the same, or cloth on top is pushed together there
+		if z < NEAR_CLOTH * 2 then add(x, y, -z, ax, ay, -az) end
 	end
 
 	for i = 0, nx * ny * nz - 1 do
@@ -92,7 +99,7 @@ local function add_cloth(data, nx, ny, nz, low, cloth, on_arm)
 end
 
 -- the distance f(x, y, side) in a box, to look up quickly
-local function make_grid(f, low, high, cloths, on_arm)
+local function make_grid(f, low, high, cloths, on_arm, room)
 	local nx, ny, nz = floor((high[1] - low[1]) / CELL) + 2,
 	floor((high[2] - low[2]) / CELL) + 2,
 	floor((high[3] - low[3]) / CELL) + 2
@@ -101,14 +108,15 @@ local function make_grid(f, low, high, cloths, on_arm)
 	for iz = 0, nz - 1 do
 		for iy = 0, ny - 1 do
 			for ix = 0, nx - 1 do
-				data[o] = f(low[1] + ix * CELL, low[2] + iy * CELL, low[3] + iz * CELL)
+				-- a solid is only there for one side
+				data[o] = f(low[1] + ix * CELL, low[2] + iy * CELL, abs(low[3] + iz * CELL))
 				o = o + 1
 			end
 		end
 	end
 
 	for _, cloth in ipairs(cloths) do
-		add_cloth(data, nx, ny, nz, low, cloth, on_arm)
+		add_cloth(data, nx, ny, nz, low, cloth, on_arm, room or ON_SEWN)
 	end
 
 	-- the distance and which way it gets larger
@@ -154,6 +162,14 @@ local function make_grid(f, low, high, cloths, on_arm)
 	end
 end
 
+-- how far a place is from sewn cloth on the trunk, or from its solid(x, y, z) where that is further out. For what lies on it
+function draping.GetField(solid, cloth)
+	local grid = make_grid(solid, {-0.3, 0.9, -0.02}, {0.3, 1.66, 0.36}, {cloth}, false, 0.003)
+	return function(x, y, z)
+		return (grid(x, y, abs(z)))
+	end
+end
+
 -- there are pockets and loops on what is worn under it, which are not in the distance from that
 local ON_CLOTH = 0.0055
 -- how much room there is for the cloth of both legs from the middle on, under the crotch
@@ -187,6 +203,7 @@ local function make_collider(worn, body, data)
 		end
 	end
 
+	local shoe = has_legs and shoes.GetDistance(body)
 	local trunk = make_grid(
 		function(x, y, side)
 			local d = union(worn.trunk(x, y, side), worn.leg(x, y, side))
@@ -195,7 +212,11 @@ local function make_collider(worn, body, data)
 			d = union(d, worn.neck(x, y, side))
 
 			-- the thighs almost touch, and cloth that is pinched between them gets knots
-			if has_legs then d = max(d, min(BETWEEN_LEGS - side, crotch - y)) end
+			if has_legs then
+				d = max(d, min(BETWEEN_LEGS - side, crotch - y))
+
+				if y < 0.2 then d = union(d, shoe(x, y, side)) end
+			end
 
 			return d
 		end,
@@ -757,8 +778,10 @@ local function get_place(data, joints, raised)
 		end
 
 		local turn = panel.on == "back" and -1 or 1
-		return {0.02 - 0.05 * up + forward * turn, y + 0.03 + 0.03 * up, side},
-		{cos(angle) * turn, 0, sin(angle)}
+		-- one of two halves with an open front between them
+		local half = panel.side == -1 and -1 or 1
+		return {0.02 - 0.05 * up + forward * turn, y + 0.03 + 0.03 * up, side * half},
+		{cos(angle) * turn, 0, sin(angle) * half}
 	end
 end
 
@@ -1048,7 +1071,12 @@ end
 
 local SOURCES = {
 	keep = 60,
-	sources = {"lua/body/draping.lua", "lua/body/garments.lua", "lua/body/part_cache.lua"},
+	sources = {
+		"lua/body/draping.lua",
+		"lua/body/shoes.lua",
+		"lua/body/garments.lua",
+		"lua/body/part_cache.lua",
+	},
 }
 -- the last ones, as the same is needed again for what is seen from further away
 local remembered, order = {}, {}

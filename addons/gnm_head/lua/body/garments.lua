@@ -292,18 +292,19 @@ garments.SewnStitches = SEWN_STITCHES
 -- an arm there are two. A panel with around has no edges: it is a band that is sewn to those edges of others, share of its length
 -- is how tight it is, and top the same for its upper edge. With snug it lies on the body, also in the hollow of a back.
 -- squash of a panel is instead of that of the fabric. fuller is a list of {at, radius, more, angle}: around there it is longer than
--- it is drawn by that share, in that direction (degrees, 90 is up), so it creases across it. turn = {height, lift}: where the panel ends it is turned up so far, and lies that much further out there.
+-- it is drawn by that share, in that direction (degrees, 90 is up), so it creases across it. One that is basted holds others together
+-- while they fall, as the two sides of an open front, and is not there after that. An edge with joined has no hem, as a skirt goes on from it. turn = {height, lift}: where the panel ends it is turned up so far, and lies that much further out there.
 -- seams: {panel.edge, panel.edge}, on both sides of the body. An edge that is sewn to itself is in the middle.
 -- lines are drawn on the panels: {panel, points or edge (the name of one of its edges)}, seam if it looks sewn together there, and what else
 -- SEWN_STITCHES has. The threads are to the left of where the line goes, which is inside for an edge. side is 1 or -1 for only the right
 -- or the left one of two panels.
 -- patches lie on them: {panel, at, size = {width, height}, point (how much longer it is in the middle), tilt (radians), lift}.
--- With degrees, a list of directions around the body, it is on a band, and at is how high up that. rows and so on are for its stitches.
+-- side is 1 or -1 for only one. With degrees, a list of directions around the body, it is on a band, and at is how high up that. rows and so on are for its stitches.
 -- ribs are knitted into panels that are a rectangle or a band: {panel, width, depth, from and to (0 to 1 of its height), lift}. More than one
 -- are layers of a collar that is folded over.
 -- tuck: {panels, line, y, squeeze}, the part of those panels below a line (from the middle to the side) is tucked into what is worn below
 -- it, whose edge is at the height y. squeeze is how much closer to the middle it is there.
--- studs: {panel, degrees or at, y, radius, height}, buttons of metal on a panel, stud_material is what those are made of.
+-- studs: {panel, degrees or at, y, side, radius, height, lift}, buttons on a panel, stud_material is what those are made of.
 -- A panel for an arm with pushed is a sleeve that is pushed up, and goes only as far down as that, with its folds from pushed_from on. The cuff has hold, and stays where it is.
 -- thread is the material of all of those. moving is false for what is too tight to move by itself
 local SEWN = {
@@ -1873,7 +1874,10 @@ local function make_sewn(piece, common)
 		local deep_a, deep_b, deep_c = get_deep(a), get_deep(b), get_deep(c)
 
 		-- what is tucked in would only come through what it is tucked into, so it is cut there
-		if max(deep_a, deep_b, deep_c) < TUCK_SEEN then
+		if cloth.panels[cloth.panel[a]].basted then
+
+		-- it only held the others together while they fell
+		elseif max(deep_a, deep_b, deep_c) < TUCK_SEEN then
 			mesh:Triangle(a, b, c)
 		elseif min(deep_a, deep_b, deep_c) < -TUCK_SEEN then
 			local corners, deep, left = {a, b, c}, {deep_a, deep_b, deep_c}, {}
@@ -1937,7 +1941,7 @@ local function make_sewn(piece, common)
 				end
 			end
 		else
-			for _, side in ipairs{1, -1} do
+			for _, side in ipairs(patch.side and {patch.side} or {1, -1}) do
 				add_patch(mesh, surface, patch, side, common.tile, common.detail, made_of)
 			end
 		end
@@ -2056,8 +2060,17 @@ end
 -- how far over what is worn under the jacket the lapels lie at least, and how softly they go over from one to the other
 local CLEAR, CLEAR_BLEND = 0.002, 0.01
 
+-- what a collar lies on
+local function get_ground(common)
+	local shell = common.shell
+
+	if not shell.sewn then return shell.Solid end
+
+	return draping.GetField(shell.Solid, shell.GetCloth(shell.sewn, common.detail))
+end
+
 function make.lapels(piece, common)
-	local solid, under = common.shell.Solid, common.shell.Under
+	local solid, under = get_ground(common), common.shell.Under
 	local mesh = lapels{
 		-- near its edge the jacket may be further in than that, and they would be under it as well
 		field = function(x, y, z)
@@ -2289,7 +2302,7 @@ end
 
 function make.shirt_collar(piece, common)
 	local mesh = shirt_collar{
-		field = common.shell.Solid,
+		field = get_ground(common),
 		tile = common.tile,
 		detail = common.detail,
 		fold = piece.fold,
@@ -2486,14 +2499,34 @@ local EVERYWHERE = {{{-10, -10, -10}, {10, 10, 10}}}
 local function get_worn(worn, below, body)
 	local trunk, arm, leg, neck = worn.trunk, worn.arm, worn.leg, worn.neck
 	local keys = {}
+	local sewn, on_cloth
 
 	for i, shell in ipairs(below) do
 		keys[i] = shell.key
+
+		if shell.sewn then
+			keys[i] = keys[i] .. table.serialize_sorted(get_cut(shell.sewn))
+
+			for _, panel in ipairs(shell.sewn.panels) do
+				-- the outermost one
+				if panel.on == "front" then sewn = shell end
+			end
+		end
+	end
+
+	local function on_solid(x, y, z)
+		local side = abs(z)
+		return min(trunk(x, y, side), arm(x, y, side), leg(x, y, side), neck(x, y, side))
 	end
 
 	local function solid(x, y, z)
-		local side = abs(z)
-		return min(trunk(x, y, side), arm(x, y, side), leg(x, y, side), neck(x, y, side))
+		-- it lies on the cloth, which goes on across an open neck where it is basted
+		if sewn then
+			on_cloth = on_cloth or draping.GetField(on_solid, sewn.GetCloth(sewn.sewn, 1))
+			return on_cloth(x, y, z)
+		end
+
+		return on_solid(x, y, z)
 	end
 
 	return {

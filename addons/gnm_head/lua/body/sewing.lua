@@ -401,6 +401,7 @@ local function get_panels(data)
 				snug = panel.snug,
 				squash = panel.squash,
 				fuller = panel.fuller,
+				basted = panel.basted,
 			}
 		else
 			local curves = {}
@@ -413,13 +414,18 @@ local function get_panels(data)
 				local edges = {}
 
 				for i, edge in ipairs(panel.edges) do
-					edges[#edges + 1] = {key = panel.name .. "." .. edge.name .. 1, curve = curves[i]}
+					edges[#edges + 1] = {
+						key = panel.name .. "." .. edge.name .. 1,
+						curve = curves[i],
+						joined = edge.joined,
+					}
 				end
 
 				for i = #curves, 1, -1 do
 					edges[#edges + 1] = {
 						key = panel.name .. "." .. panel.edges[i].name .. -1,
 						curve = mirrored(curves[i]),
+						joined = panel.edges[i].joined,
 					}
 				end
 
@@ -435,13 +441,18 @@ local function get_panels(data)
 					snug = panel.snug,
 					squash = panel.squash,
 					fuller = panel.fuller,
+					basted = panel.basted,
 				}
 			else
 				for _, side in ipairs{1, -1} do
 					local edges = {}
 
 					for i, edge in ipairs(panel.edges) do
-						edges[i] = {key = panel.name .. "." .. edge.name .. side, curve = curves[i]}
+						edges[i] = {
+							key = panel.name .. "." .. edge.name .. side,
+							curve = curves[i],
+							joined = edge.joined,
+						}
 					end
 
 					out[#out + 1] = {
@@ -456,6 +467,7 @@ local function get_panels(data)
 						snug = panel.snug,
 						squash = panel.squash,
 						fuller = panel.fuller,
+						basted = panel.basted,
 					}
 				end
 			end
@@ -513,10 +525,19 @@ function sewing.Cut(data, cell, place)
 		longest[root] = max(longest[root] or 0, length)
 	end
 
-	local sewn = {}
+	-- a cloth ends where something is only basted on
+	local sewn, basted = {}, {}
+
+	for _, panel in ipairs(panels) do
+		for _, edge in ipairs(panel.basted and panel.edges or {}) do
+			basted[edge.key] = true
+		end
+	end
 
 	for _, seam in ipairs(seams) do
-		sewn[seam[1]], sewn[seam[2]] = true, true
+		if not basted[seam[1]] and not basted[seam[2]] then
+			sewn[seam[1]], sewn[seam[2]] = true, true
+		end
 	end
 
 	for _, panel in ipairs(panels) do
@@ -557,7 +578,7 @@ function sewing.Cut(data, cell, place)
 			local open = {}
 
 			for _, edge in ipairs(panel.edges) do
-				if not sewn[edge.key] then open[#open + 1] = edge.curve end
+				if not sewn[edge.key] and not edge.joined then open[#open + 1] = edge.curve end
 			end
 
 			local points, faces = fill(
@@ -821,7 +842,9 @@ function sewing.Cut(data, cell, place)
 		lines[index] = {seam = {}, open = {}}
 
 		for _, edge in ipairs(panel.edges or {}) do
-			table.insert(lines[index][sewn[edge.key] and "seam" or "open"], edge.curve)
+			if not edge.joined then
+				table.insert(lines[index][sewn[edge.key] and "seam" or "open"], edge.curve)
+			end
 		end
 	end
 
