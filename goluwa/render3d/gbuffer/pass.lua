@@ -911,7 +911,7 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 			surface.strand_tilt = strand_tilt_at(displacement.uv);
 			#endif
 			#if SURFACE_PARAMS_SKIN_DETAIL
-			apply_skin_layers(surface, displacement.uv);
+			apply_skin_layers(surface, displacement.uv, 1.0 - in_vertex_color.z);
 			apply_skin_detail(surface, displacement.uv, tbn, in_vertex_color.x - in_vertex_color.y);
 			#endif
 			#if SURFACE_PARAMS_WRINKLES

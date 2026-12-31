@@ -25,6 +25,12 @@ return {
 		-- deep or high it is
 		{name = "SkinPoresTexture", kind = "texture", type = "render_texture"},
 		{name = "SkinLinesTexture", kind = "texture", type = "render_texture"},
+		-- which way the lines of the skin run and how much of it has pores, for skin whose lines are drawn out along one way (skin_along). It is not
+		-- filtered. The two above are of another kind with it: the slopes, how deep a pore or a line is, and the square of the slope
+		{name = "SkinWaysTexture", kind = "texture", type = "render_texture"},
+		-- the grooves of the lips, the same way, and where they are on the texture of the head: from where and how large, along u and v
+		{name = "SkinLipsTexture", kind = "texture", type = "render_texture"},
+		{name = "SkinLipsPlace", kind = "vec4", default = Color(0, 0, 1, 1)},
 		-- a normal map that goes on the one of the material
 		{name = "SkinReliefTexture", kind = "texture", type = "render_texture"},
 		-- the creases of skin that is pushed together, see skin_drawn_folds: their slopes along u and v, and how much of them stays at rest and how

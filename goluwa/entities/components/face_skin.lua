@@ -43,11 +43,42 @@ function FaceSkin:OnAnimatorBind(skeleton)
 	end
 end
 
+-- a material that knows by itself what is on its face has `face_detail` with Write(material) and WriteExpression(rig, lids, red). One that others have too is made again,
+-- `is_own` is one that only this has
+function FaceSkin:UseDetail(material)
+	if not material.is_own then
+		local recipe = material.procedural_recipe
+		local own = material.procedural_library.NewMaterial(recipe.kind, recipe.data)
+		own.is_own = true
+
+		for _, primitive in ipairs(self.Owner.visual.ModelPrimitives) do
+			if primitive:IsValid() and primitive:GetMaterial() == material then
+				primitive:SetMaterial(own)
+			end
+		end
+
+		material = own
+	end
+
+	self.material, self.source, self.source_version = material, nil, nil
+	self.detail, self.applied_rig = material.face_detail, nil
+	self.params_dirty = true
+end
+
 -- the face gets a material of its own, as its expression is. It follows the one it had, which may still be loading
 function FaceSkin:UpdateMaterial()
 	local current = self.face:GetMaterial()
 
 	if not current then return false end
+
+	if current == self.material and self.detail then return true end
+
+	if current.face_detail then
+		self:UseDetail(current)
+		return true
+	end
+
+	self.detail = nil
 
 	if current ~= self.material then
 		self.source, self.source_version = current, nil
@@ -102,36 +133,51 @@ function FaceSkin:UpdateMaterial()
 	return true
 end
 
+function FaceSkin:UpdateDetail()
+	local detail, eyes = self.detail, self.Owner.eyes
+
+	if self.params_dirty then
+		self.params_dirty = false
+		detail.wrinkles, detail.pores, detail.shine = self.Wrinkles, self.Pores, self.Shine
+		detail:Write(self.material)
+	end
+
+	local rig, red, lids = self.Owner.animator and self.Owner.animator.rig, 0, 0
+
+	if eyes then
+		local _
+		_, red, lids = eyes:GetWetness()
+	end
+
+	if
+		rig and
+		rig.flex_descriptors and
+		(
+			rig ~= self.applied_rig or
+			rig.version ~= self.applied_version or
+			red ~= self.applied_red or
+			lids ~= self.applied_lids
+		)
+	then
+		self.applied_rig, self.applied_version = rig, rig.version
+		self.applied_red, self.applied_lids = red, lids
+		detail:WriteExpression(rig, lids, red)
+	end
+end
+
 function FaceSkin:Update()
 	if not self.face or not self.face:IsValid() then return end
 
 	if not self:UpdateMaterial() then return end
 
+	if self.detail then
+		self:UpdateDetail()
+		return
+	end
+
 	if self.params_dirty then
 		self.params_dirty = false
-		local map, floats = self.map, self.floats
-		floats[0], floats[1], floats[2], floats[3] = map.brow, map.nose, map.mouth, map.size
-		floats[4], floats[5], floats[6], floats[7] = self.Wrinkles * (self.source.skin_wrinkles or 1), self.Pores, self.Shine, self.seed
-		local fold = self.source.skin_lid_fold
-		floats[26], floats[27] = fold and fold.from or 0, fold and fold.to or 0
-
-		for i = 1, 4 do
-			floats[27 + i] = map.lid[i]
-		end
-
-		for i = 1, 6 do
-			floats[31 + i] = self.source.skin_corner and self.source.skin_corner[i] or 0
-		end
-
-		floats[38] = self.source.skin_corner_flesh or 0.5
-
-		for i = 1, 5 do
-			floats[47 + i] = self.source.skin_lips and self.source.skin_lips[i] or 0
-		end
-
-		for i = 1, 8 do
-			floats[39 + i] = fold and fold[i] or 0
-		end
+		import("goluwa/render3d/animation/face_map.lua").WriteFace(self.floats, self.map, self.source, self.Wrinkles, self.Pores, self.Shine, self.seed)
 	end
 
 	local eyes = self.Owner.eyes

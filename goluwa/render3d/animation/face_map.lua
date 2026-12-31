@@ -42,7 +42,7 @@ local SLOTS = {
 	closed = {24, 25},
 }
 local FIRST_SLOT, LAST_SLOT = 8, 25
--- the flexes that show where the mouth and the brows are: those of Source models and those of makehuman
+-- the flexes that show where the mouth and the brows are: those of Source models and those of our people, which have the names of ARKit
 local MOUTH = {AU18 = true, mouthPucker = true}
 local BROWS = {AU1 = true, browInnerUp = true}
 local maps = table.weak("k")
@@ -223,53 +223,60 @@ local function get_lips(found, places)
 	return out
 end
 
-local function build(visual, skeleton, found, material)
-	local a, b = found.eyes[1].position, found.eyes[2].position
-	local size = math.sqrt((a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 + (a[3] - b[3]) ^ 2)
-	local middle = {(a[1] + b[1]) / 2, (a[2] + b[2]) / 2, (a[3] + b[3]) / 2}
-	local names = skeleton.Flex.DescNames
-	local pixels = ffi.new("float[?]", SIZE * SIZE * 4)
-
-	for _, primitive in ipairs(visual.ModelPrimitives) do
-		local polygon = primitive:IsValid() and primitive:GetPolygon3D()
-
-		if
-			polygon and
-			polygon.Skin and
-			polygon:GetLODLevel() == 0 and
-			primitive:GetMaterial() == material
-		then
-			local geometry = model_file.GetGeometry(polygon)
-
-			if geometry.indices then rasterize(pixels, geometry, middle, 1 / size) end
-		end
-	end
-
+-- the texture of the map, once all of the face is on the pixels
+local function finish(pixels)
 	spread(pixels)
 	smooth(pixels)
+	return Texture.New{
+		width = SIZE,
+		height = SIZE,
+		format = "r32g32b32a32_sfloat",
+		buffer = pixels,
+		mip_map_levels = 1,
+		sampler = {
+			min_filter = "linear",
+			mag_filter = "linear",
+			wrap_s = "clamp_to_edge",
+			wrap_t = "clamp_to_edge",
+		},
+	}
+end
 
-	local function to_face(height, default)
-		return height and (height - middle[2]) / size or default
+-- the same for a mesh of any kind: geometry has vertices (from 0, with position, normal and uv, x forward and z to their right), indices and index_count
+function face_map.MakeTexture(geometry, middle, size)
+	local pixels = ffi.new("float[?]", SIZE * SIZE * 4)
+	rasterize(pixels, geometry, middle, 1 / size)
+	return finish(pixels)
+end
+
+-- the floats of a face that are not of its expression, see material/skin_detail.lua. map is as from Get, material has what skin.lua gives it
+function face_map.WriteFace(floats, map, material, wrinkles, pores, shine, seed)
+	floats[0], floats[1], floats[2], floats[3] = map.brow, map.nose, map.mouth, map.size
+	floats[4], floats[5], floats[6], floats[7] = wrinkles * (material.skin_wrinkles or 1), pores, shine, seed
+	local fold = material.skin_lid_fold
+	floats[26], floats[27] = fold and fold.from or 0, fold and fold.to or 0
+
+	for i = 1, 4 do
+		floats[27 + i] = map.lid[i]
 	end
 
-	local mouth = to_face(get_height(found, names, MOUTH), -1.03)
-	local nose, front = -0.55, -math.huge
-
-	for i = 0, found.geometry.vertex_count - 1 do
-		local p = found.geometry.vertices[i].position
-		local height = (p[1] - middle[2]) / size
-
-		if
-			height < 0 and
-			height > mouth and
-			abs(p[2] - middle[3]) < size * 0.12 and
-			p[0] > front
-		then
-			nose, front = height, p[0]
-		end
+	for i = 1, 6 do
+		floats[31 + i] = material.skin_corner and material.skin_corner[i] or 0
 	end
 
-	-- every descriptor that pulls at something: its index, the floats it goes to and how much of it
+	floats[38] = material.skin_corner_flesh or 0.5
+
+	for i = 1, 5 do
+		floats[47 + i] = material.skin_lips and material.skin_lips[i] or 0
+	end
+
+	for i = 1, 8 do
+		floats[39 + i] = fold and fold[i] or 0
+	end
+end
+
+-- every descriptor that pulls at something: its index, the floats it goes to and how much of it. names are DescNames of a Flex
+function face_map.GetPulls(names)
 	local pulls = {}
 
 	for i, name in ipairs(names) do
@@ -294,6 +301,52 @@ local function build(visual, skeleton, found, material)
 		if side then add(NAMED[name:sub(1, -2)]) end
 	end
 
+	return pulls
+end
+
+local function build(visual, skeleton, found, material)
+	local a, b = found.eyes[1].position, found.eyes[2].position
+	local size = math.sqrt((a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2 + (a[3] - b[3]) ^ 2)
+	local middle = {(a[1] + b[1]) / 2, (a[2] + b[2]) / 2, (a[3] + b[3]) / 2}
+	local names = skeleton.Flex.DescNames
+	local pixels = ffi.new("float[?]", SIZE * SIZE * 4)
+
+	for _, primitive in ipairs(visual.ModelPrimitives) do
+		local polygon = primitive:IsValid() and primitive:GetPolygon3D()
+
+		if
+			polygon and
+			polygon.Skin and
+			polygon:GetLODLevel() == 0 and
+			primitive:GetMaterial() == material
+		then
+			local geometry = model_file.GetGeometry(polygon)
+
+			if geometry.indices then rasterize(pixels, geometry, middle, 1 / size) end
+		end
+	end
+
+	local function to_face(height, default)
+		return height and (height - middle[2]) / size or default
+	end
+
+	local mouth = to_face(get_height(found, names, MOUTH), -1.03)
+	local nose, front = -0.55, -math.huge
+
+	for i = 0, found.geometry.vertex_count - 1 do
+		local p = found.geometry.vertices[i].position
+		local height = (p[1] - middle[2]) / size
+
+		if
+			height < 0 and
+			height > mouth and
+			abs(p[2] - middle[3]) < size * 0.12 and
+			p[0] > front
+		then
+			nose, front = height, p[0]
+		end
+	end
+
 	-- the upper lid: how far to the side its inner and outer corners are, how high those are and how high its middle is
 	local lid = {math.huge, -math.huge, 0, -math.huge}
 
@@ -312,25 +365,13 @@ local function build(visual, skeleton, found, material)
 
 	lid[3] = (lid.inner + lid.outer) / 2
 	return {
-		texture = Texture.New{
-			width = SIZE,
-			height = SIZE,
-			format = "r32g32b32a32_sfloat",
-			buffer = pixels,
-			mip_map_levels = 1,
-			sampler = {
-				min_filter = "linear",
-				mag_filter = "linear",
-				wrap_s = "clamp_to_edge",
-				wrap_t = "clamp_to_edge",
-			},
-		},
+		texture = finish(pixels),
 		size = size,
 		brow = to_face(get_height(found, names, BROWS), 0.35),
 		nose = nose,
 		mouth = mouth,
 		lid = lid,
-		pulls = pulls,
+		pulls = face_map.GetPulls(names),
 		lips = material.skin_lips and get_lips(found, material.skin_lips),
 	}
 end

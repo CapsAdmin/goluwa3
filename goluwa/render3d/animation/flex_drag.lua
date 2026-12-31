@@ -107,7 +107,7 @@ end
 -- these move the whole of it to a side, they are not what is on that side
 local SIDEWAYS = {jaw = true, mouth = true}
 
--- what a slider is called without its side, which is before the name on source models and after it on makehuman people, or nil if it has
+-- what a slider is called without its side, which is before the name on source models and after it on our people, or nil if it has
 -- none. The second is whether it is the left one
 function flex_drag.GetSide(controller)
 	local side, name = controller:match("^(%l+)_(.+)$")

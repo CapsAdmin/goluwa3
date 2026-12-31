@@ -11,7 +11,7 @@ import("lua/examples/render3d/photo_studio.lua")
 import("lua/studio/face_lights.lua")
 local steam = import("goluwa/steam/steam.lua")
 local studio = import("lua/studio/studio.lua")
-local face = import("lua/body/face.lua")
+local face_flexes = import("lua/gnm/face_flexes.lua")
 local expressions = import("lua/expressions.lua")
 import("lua/components/face_performance.lua")
 
@@ -114,7 +114,7 @@ function compare.GetFlexes(name, amount)
 			out[key] = value * amount
 		end
 	elseif name ~= "neutral" then
-		local controllers = face.GetFlex().controllers
+		local controllers = face_flexes.GetFlex().controllers
 
 		if controllers[name] then
 			out[name] = amount

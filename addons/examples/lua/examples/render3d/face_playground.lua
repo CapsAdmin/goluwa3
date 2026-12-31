@@ -2,8 +2,8 @@
 -- It also plays the recorded acting of the characters of half-life alyx with their voices, and one of them can be next to it who does the same.
 -- The flexes show what is there of all that, and what is done to them goes on top of the feelings.
 -- Drag: both sides. Shift: only that side. Control: only the flex that gets the closest. Right click: resets what moves that place.
--- With "Shape" it is the face itself that is dragged, by the sliders of its build. Control is only the one that gets the closest there too, and a right
--- click sets those that move that place back to what a face has without them. The wheel turns what is held, and an eyeball holds the eye with its lids.
+-- With "Shape" it is the face itself that is dragged, as far as faces of people go. There a right click makes what is there average, and an eyeball holds the
+-- eye with its lids.
 -- An eyeball turns the gaze, next to the head it turns the camera and the wheel zooms
 local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
@@ -29,11 +29,12 @@ local MouseInput = import("goluwa/render2d/ui/components/mouse_input.lua")
 import("lua/examples/render3d/photo_studio.lua")
 import("lua/studio/face_lights.lua")
 local studio = import("lua/studio/studio.lua")
-local face = import("lua/body/face.lua")
+local face_flexes = import("lua/gnm/face_flexes.lua")
+local figure_shape = import("lua/gnm/figure.lua")
+local looks = import("lua/gnm/looks.lua")
 local shape_target = import("lua/body/shape_target.lua")
 local drag_tool = import("lua/drag_tool.lua")
 local flex_target = import("lua/flex_target.lua")
-local face_shapes = import("lua/body/face_shapes.lua")
 local expressions = import("lua/expressions.lua")
 import("lua/components/expression.lua")
 import("lua/components/face_performance.lua")
@@ -108,13 +109,8 @@ function playground.ResetShape()
 
 	if not target:IsValid() then return end
 
-	local values = {}
-
-	for _, info in ipairs(face_shapes.Sliders) do
-		if not info.is_skin then values[info.key] = target:GetPlain(info.key) end
-	end
-
-	figure.dressed_body:ChangeBuilds(values)
+	local plain = figure.dressed_body.look.plain_build[figure_shape.Shape]
+	figure.dressed_body:ChangeBuilds{[figure_shape.Shape] = plain or figure_shape.None}
 end
 
 function playground.SetLight(name)
@@ -351,7 +347,7 @@ do
 		}
 	end
 
-	local flex = face.GetFlex()
+	local flex = face_flexes.GetFlex()
 	local ranges = {}
 
 	for i, name in ipairs(flex.ControllerNames) do
@@ -510,9 +506,11 @@ do
 		add_section(
 			"What dragging changes",
 			{
-				add_buttons({"Expression", "Shape", "Reset shape"}, function(name)
+				add_buttons({"Expression", "Shape", "Reset shape", "Somebody else"}, function(name)
 					if name == "Reset shape" then
 						playground.ResetShape()
+					elseif name == "Somebody else" then
+						figure.dressed_body:ChangeBuild(looks.Seed, math.random(1, looks.MostSeed))
 					else
 						playground.SetShaping(name == "Shape")
 					end
@@ -547,7 +545,7 @@ do
 	end
 
 	children[#children + 1] = Text{
-		Text = "click a feeling to go over to it, or mix them\ndrag the skin or an eye, shift: one side, control: one flex or slider\nright click: reset there, wheel: zoom, or turn the shape that is held",
+		Text = "click a feeling to go over to it, or mix them\ndrag the skin or an eye, shift: one side, control: only one flex\nright click: reset there, wheel: zoom",
 		Color = "text_disabled",
 		IgnoreMouseInput = true,
 	}

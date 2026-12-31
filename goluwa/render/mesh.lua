@@ -287,7 +287,8 @@ function Mesh:CloneDynamic(vertex_buffer)
 	clone.index_buffer = self.index_buffer
 	clone.vertex_buffer = vertex_buffer or
 		VertexBuffer.New(
-			self.vertex_buffer.data,
+			-- the data of one that owns its vertices is only a pointer, which does not say how many there are
+			self.vertex_buffer.owner or self.vertex_buffer.data,
 			self.vertex_buffer.vertex_attributes,
 			build_mesh_buffer_name(self.debug_name, "dynamic vertices")
 		)

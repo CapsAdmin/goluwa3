@@ -1,5 +1,5 @@
 -- the color of the skin of a head, mixed out of textures that all faces share and the few numbers of one (the Skin params of
--- features/skin_detail.lua). addons/game/lua/body/head_skin.lua makes the textures and says what the numbers are
+-- features/skin_detail.lua). addons/gnm_head/lua/gnm/skin.lua makes the textures and says what the numbers are
 local skin_layers = {}
 
 -- of plain values, so that a texture can be made with it as well
@@ -8,7 +8,7 @@ function skin_layers.GetMixGLSL()
 		struct SkinLooks {
 			float4 tint; // how much redder than most the skin and the lips are, and how many freckles and moles it has
 			float4 wear; // how old it is, how dark, how deep the sockets of the eyes are and the shadow of a beard
-			float4 grown; // the hair on the upper lip, below the lower lip, on the whole jaw and on the head
+			float4 grown; // the hair on the upper lip, below the lower lip, on the whole jaw and on the head, there below 0 where the vertices say it
 			float3 hair; // its color, the skin is 1
 			float lid; // how red the edge of the lids is, 1 for most
 			float2 finish; // how much blush is on the cheeks and how even the skin is
@@ -55,7 +55,7 @@ function skin_layers.GetMixGLSL()
 			color = lerp(color, lerp(lid, shaded, upper), marks.a);
 			float beard = max(hairs.r * (down < 550.0 ? looks.grown.x : looks.grown.y), hairs.g * looks.grown.z);
 			color = skin_add_hair(color, looks.hair, max(beard, hairs.a * looks.wear.w) * 1.3);
-			color = skin_add_hair(color, looks.hair, hairs.b * looks.grown.w * 1.3);
+			color = skin_add_hair(color, looks.hair, hairs.b * max(looks.grown.w, 0.0) * 1.3);
 			return saturate(color * 0.5);
 		}
 	]]
@@ -75,7 +75,7 @@ function skin_layers.GetGLSL()
 		// where on the layers the brow is that is at this place on the face, both how far down it and how far off its middle in pixels of the
 		// layers. SkinBrowMove is how far off the middle its inner and its outer end are moved, and how far up the whole and the middle of it are. SkinBrowForm
 		// is how much thicker it is, how much thinner at its outer end, how far up that is and how dense it is. As get_bend of
-		// addons/game/lua/hair/eyebrows.lua
+		// addons/gnm_head/lua/hair/eyebrows.lua
 		float2 skin_get_brow_place(float2 at) {
 			const float first = 25.0, last = 124.0;
 			float4 by = skin_detail_model.SkinBrowMove;
@@ -89,7 +89,8 @@ function skin_layers.GetGLSL()
 			return float2(middle + (at.x + up - middle) / scale, first + t * (last - first));
 		}
 
-		void apply_skin_layers(inout Surface s, float2 uv) {
+		// scalp is how much hair the vertices have there, for a SkinGrown.w below 0
+		void apply_skin_layers(inout Surface s, float2 uv, float scalp) {
 			if (skin_detail_model.SkinBaseTexture == -1) return;
 
 			float3 color;
@@ -123,6 +124,9 @@ function skin_layers.GetGLSL()
 					abs(uv.y * skin_detail_model.SkinSize - skin_detail_model.SkinMiddle),
 					looks
 				);
+
+				if (looks.grown.w < 0.0) color = skin_add_hair(color * 2.0, looks.hair, saturate(scalp)) * 0.5;
+
 				// brows stand on the skin and keep light from it
 				s.occlusion = max(s.occlusion, 1.0 - base.a * (1.0 - 0.42 * saturate(places.r * 2.0)));
 				// nothing shines where hardly any light gets to, such as in the nostrils

@@ -28,7 +28,7 @@ outfit_source.Dressed = {
 		Outfit = "sweater_jeans",
 		Head = "mossman",
 	},
-	-- the body of makehuman with its own head
+	-- a body with its own head
 	{Name = "outfits/builtin/human", Outfit = "t_shirt", Head = heads.Own},
 	{Name = "outfits/builtin/cloud", Outfit = "cloud", Head = heads.Own},
 	{Name = "outfits/builtin/aerith", Outfit = "aerith", Head = heads.Own},

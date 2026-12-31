@@ -34,6 +34,9 @@ function guides.New(capsules, damping)
 			neighbours = {},
 			chains = {},
 			capsules = capsules or {},
+			-- what is in the body of who has the hair, instead of BODY: {bone, ax, ay, az, bx, by, bz, radius_a, radius_b} in the space of that bone. Neither
+			-- these nor the capsules are made smaller then, so there must be no hair in them at rest
+			body = nil,
 			damping = damping or 5,
 		},
 		GUIDES
@@ -391,6 +394,7 @@ function GUIDES:Serialize(add)
 		neighbours = self.neighbours,
 		chains = self.chains,
 		capsules = self.capsules,
+		body = self.body,
 		card_count = self.cards and self.card_count or nil,
 		cards = self.cards and add(self.cards, self.card_count * 4) or nil,
 	}
@@ -400,6 +404,7 @@ function guides.Deserialize(info, blob)
 	local self = guides.New(info.capsules, info.damping)
 	self.rest, self.inv_mass, self.swing = info.rest, info.inv_mass, info.swing
 	self.neighbours, self.chains, self.radii = info.neighbours, info.chains, info.radii
+	self.body = info.body
 
 	if info.cards then
 		self.card_count = info.card_count
@@ -435,8 +440,8 @@ do
 				-- only what gets as far down as the neck
 				has_body = bounds[2] < -0.02,
 				radii = {},
-				now = Doubles((#self.capsules + #BODY) * 6),
-				before = Doubles((#self.capsules + #BODY) * 6),
+				now = Doubles((#self.capsules + #(self.body or BODY)) * 6),
+				before = Doubles((#self.capsules + #(self.body or BODY)) * 6),
 			},
 			Wearer
 		)
@@ -452,6 +457,37 @@ do
 
 		local body = parent.transform:GetWorldMatrix()
 		local m, w = instance.to_model, instance.next_matrix
+
+		if self.guides.body then
+			local world = rig.world
+
+			for _, capsule in ipairs(self.guides.body) do
+				local o = rig.bone_indices[capsule[1]:lower()]
+
+				if o then
+					o = o * 12
+
+					for k = 0, 1 do
+						local ax, ay, az = capsule[2 + k * 3], capsule[3 + k * 3], capsule[4 + k * 3]
+						local x, y, z = body:TransformVectorUnpacked(
+							world[o] * ax + world[o + 1] * ay + world[o + 2] * az + world[o + 3],
+							world[o + 4] * ax + world[o + 5] * ay + world[o + 6] * az + world[o + 7],
+							world[o + 8] * ax + world[o + 9] * ay + world[o + 10] * az + world[o + 11]
+						)
+						x, y, z = x - w[3], y - w[7], z - w[11]
+						local to = count * 6 + k * 3
+						self.now[to] = m[0] * x + m[1] * y + m[2] * z
+						self.now[to + 1] = m[3] * x + m[4] * y + m[5] * z
+						self.now[to + 2] = m[6] * x + m[7] * y + m[8] * z
+					end
+
+					count = count + 1
+					self.radii[count] = self.radii[count] or {capsule[8], capsule[9]}
+				end
+			end
+
+			return count
+		end
 
 		for _, capsule in ipairs(BODY) do
 			local a, b = rig.bone_indices[capsule[1]:lower()], rig.bone_indices[capsule[2]:lower()]
@@ -514,7 +550,7 @@ do
 
 		if self.has_body then count = add_body(self, instance, count) end
 
-		if self.fitted ~= count then
+		if not self.guides.body and self.fitted ~= count then
 			fit(self, count)
 			self.fitted = count
 		end

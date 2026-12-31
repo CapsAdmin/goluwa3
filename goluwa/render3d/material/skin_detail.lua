@@ -149,6 +149,67 @@ function skin_detail.GetGLSL()
 			return sum;
 		}
 
+		// skin whose lines run the way they do on a face, by SkinWaysTexture. The texture of the head is cut into hexagons of about 7 millimeters, each
+		// looks up once which way that is and turns and moves the patches by it, and three neighbours are blended ("practical real-time
+		// hex-tiling" by Mikkelsen). The maps and most of the numbers are of photohuman, see models/gnm/source/gnm_fine.py of goluwa-assets.
+		// scale_u and scale_v are the gradients of u and v on the skin, along and across the tangent for each millimeter.
+		// Returns the slopes along those, how dark it is and how much of the slope is too small for a pixel
+		#define SKIN_WAYS 1400.0
+		#define SKIN_WAYS_SIZE 128.0
+		#define SKIN_HEXAGONS 90.0
+		// how many millimeters a patch is
+		#define SKIN_ALONG_TILE 16.0
+		float4 skin_along(float2 uv, float2 dx, float2 dy, float2 scale_u, float2 scale_v) {
+			float2 at = float2(uv.x - uv.y * 0.57735, uv.y * 1.154701) * SKIN_HEXAGONS;
+			float2 corner = floor(at);
+			float2 in_it = at - corner;
+			float rest = 1.0 - in_it.x - in_it.y;
+			bool lower = rest > 0.0;
+			float2 cells[3];
+			cells[0] = lower ? corner : corner + 1.0;
+			cells[1] = lower ? corner + float2(0.0, 1.0) : corner + float2(1.0, 0.0);
+			cells[2] = lower ? corner + float2(1.0, 0.0) : corner + float2(0.0, 1.0);
+			float3 share = lower ? float3(rest, in_it.y, in_it.x) : float3(-rest, 1.0 - in_it.y, 1.0 - in_it.x);
+			share = share * share * share;
+			share /= share.x + share.y + share.z;
+			share = max(share - 0.09, float3(0.0));
+			share /= share.x + share.y + share.z;
+			// a mix of patterns that differ is flatter than each of them
+			float flat = 1.0 / lerp(1.0, length(share), 0.8);
+			float4 sum = float4(0.0);
+
+			for (int i = 0; i < 3; i++) {
+				if (share[i] <= 0.0) continue;
+
+				float2 middle = float2(cells[i].x + cells[i].y * 0.5, cells[i].y * 0.8660254) / SKIN_HEXAGONS;
+				float2 texel = (clamp(floor(middle * SKIN_WAYS_SIZE), 0.0, SKIN_WAYS_SIZE - 1.0) + 0.5) / SKIN_WAYS_SIZE * float2(1.0, 0.5);
+				float4 way = (TEXTURE(skin_detail_model.SkinWaysTexture).SampleLevel(texel, 0.0) * 255.0 - 128.0) / 127.0 * SKIN_WAYS;
+				float3 kind = TEXTURE(skin_detail_model.SkinWaysTexture).SampleLevel(texel + float2(0.0, 0.5), 0.0).xyz;
+				float pored = smoothstep(0.12, 0.88, kind.x);
+				float strong = kind.y * 2.0;
+				float scale = 1.0 / (SKIN_ALONG_TILE * max(kind.z * 1.5, 0.3));
+				int3 cell = int3(int2(cells[i]), 3);
+				float3 moved = float3(skin_hash1(cell), skin_hash1(cell + int3(0, 0, 7)), skin_hash1(cell + int3(0, 0, 13)));
+				float2 off = uv - middle;
+				float2 place = float2(dot(way.xy, off), dot(way.zw, off)) * scale + moved.xy;
+				float2 x = float2(dot(way.xy, dx), dot(way.zw, dx)) * scale;
+				float2 y = float2(dot(way.xy, dy), dot(way.zw, dy)) * scale;
+				float4 pores = TEXTURE(skin_detail_model.SkinPoresTexture).SampleGrad(place, x, y);
+				float4 net = TEXTURE(skin_detail_model.SkinLinesTexture).SampleGrad(place + moved.yz, x, y);
+				pores.xy = pores.xy * 2.0 - 1.0;
+				net.xy = net.xy * 2.0 - 1.0;
+				float4 found = lerp(
+					float4(net.xy, net.z - 0.034, net.w - dot(net.xy, net.xy)),
+					float4(pores.xy, pores.z - 0.044, pores.w - dot(pores.xy, pores.xy)),
+					pored
+				);
+				float2 slope = found.x * (way.x * scale_u + way.y * scale_v) + found.y * (way.z * scale_u + way.w * scale_v);
+				sum += share[i] * float4(slope * flat * strong, found.z * strong, max(found.w, 0.0) * strong * strong);
+			}
+
+			return sum;
+		}
+
 		// a fold of skin over one unit of x: round between sharp valleys, which lie at whole numbers
 		float skin_fold(float x) {
 			float s = sin(x * PI);
@@ -165,8 +226,8 @@ function skin_detail.GetGLSL()
 			return smoothstep(low - soft, low + soft, x) * (1.0 - smoothstep(high - soft, high + soft, x));
 		}
 
-		// how high the skin is with the creases of the expression, in millimeters. Most lie where those of old skin do on the heads of
-		// makehuman (head_wrinkles.dds), as those come from the same folding, so that the two deepen each other
+		// how high the skin is with the creases of the expression, in millimeters. Most lie where those of old skin do on our
+		// heads (head_wrinkles.dds), as those come from the same folding, so that the two deepen each other
 		float skin_wrinkle_height(SkinFace f, float3 q, float3 wander) {
 			// the back of the head is as high and as far to the side as the face
 			if (q.z < -0.7) return 0.0;
@@ -521,7 +582,52 @@ function skin_detail.GetGLSL()
 			// how much higher than what is around it
 			float high = 0.0;
 
-			if (skin_detail_model.SkinPoresTexture != -1 && skin_detail_model.SkinLinesTexture != -1 && pixel < 4.0) {
+			// slopes along the tangent and across it
+			float2 fine = float2(0.0);
+			float lips_on = smoothstep(0.08, 0.45, skin_painted_lips);
+
+			if (skin_detail_model.SkinWaysTexture != -1 && pixel < 4.0) {
+				float real = size / SKIN_FOLDS_SCALE;
+				float real_pixel = pixel / SKIN_FOLDS_SCALE;
+				float u_length = max(length(along_u) * real, 1e-3);
+				float v_beside = dot(along_v, T) * real;
+				float v_across = max(dot(along_v, B) * real, 1e-3);
+				float2 scale_u = float2(1.0 / u_length, -v_beside / (u_length * v_across));
+				float2 scale_v = float2(0.0, 1.0 / v_across);
+				float age = saturate(skin_detail_model.SkinWear.x);
+				float much = detail * (1.0 - lips_on) * lerp(0.8, 1.15, age) * (1.0 - smoothstep(0.9, 1.5, real_pixel));
+
+				if (much > 0.0) {
+					// a pixel that is wider than a pore takes most of it away, what is left of it is lifted
+					float lift = lerp(1.0, 2.2, smoothstep(0.12, 0.34, real_pixel));
+					float4 along = skin_along(uv, dx, dy, scale_u, scale_v);
+					// light is spread below the skin here, which hides slopes as slight as they are, so that they are steeper. Less so where each
+					// of them is seen
+					fine += along.xy * lerp(1.4, 2.2, smoothstep(0.03, 0.09, real_pixel)) * much * lift;
+					dents = max(along.z, 0.0) * 2.0 * much;
+					dents /= 1.0 + 1.5 * dents;
+					high = -along.z * 0.7 * much;
+					rough = along.w * 0.5 * much * much;
+				}
+
+				if (skin_detail_model.SkinLipsTexture != -1 && lips_on > 0.01) {
+					float2 at = (uv - skin_detail_model.SkinLipsPlace.xy) / skin_detail_model.SkinLipsPlace.zw;
+
+					if (all(at > 0.0) && all(at < 1.0)) {
+						float4 groove = TEXTURE(skin_detail_model.SkinLipsTexture).SampleGrad(at, dx / skin_detail_model.SkinLipsPlace.zw, dy / skin_detail_model.SkinLipsPlace.zw);
+						groove.xy = groove.xy * 2.0 - 1.0;
+						// a smile stretches them flat
+						float k = lips_on * f.pores * lerp(1.0, 0.6, saturate(skin_detail_model.SkinFinish.g)) * lerp(0.65, 1.2, age);
+						k *= 1.0 - 0.45 * saturate(0.5 * (f.smile.x + f.smile.y));
+						// the slopes are in shares of 0.6
+						fine += groove.xy * 0.6 * k;
+						rough += max(groove.w - dot(groove.xy, groove.xy), 0.0) * 0.36 * k * k;
+						// they are redder than the skin between them
+						s.albedo *= 1.0 - groove.z * k * float3(0.05, 0.2, 0.17);
+						dents = max(dents, groove.z * k * 0.5);
+					}
+				}
+			} else if (skin_detail_model.SkinPoresTexture != -1 && skin_detail_model.SkinLinesTexture != -1 && pixel < 4.0) {
 				float scale = SKIN_EYE_DISTANCE / SKIN_GRAIN_TILE;
 				// sharper than the size of a pixel asks for, as what is this small is gone too soon otherwise
 				float sharp = scale * 0.6;
@@ -555,7 +661,7 @@ function skin_detail.GetGLSL()
 
 			float tone = (skin_noise(P / 1.7 + 11.0).w * (1.0 - smoothstep(0.5, 1.2, pixel)) + skin_noise(P / 5.3 + 7.0).w * (1.0 - smoothstep(1.5, 4.0, pixel))) * 0.5;
 			float valley = 0.0;
-			float2 bump = float2(dot(slope, T), dot(slope, B)) + lid_creases.xy * f.pores;
+			float2 bump = float2(dot(slope, T), dot(slope, B)) + fine + lid_creases.xy * f.pores;
 
 			if (f.wrinkles > 0.0 && pixel < 4.0) {
 				float3 wander = float3(skin_noise(q * 3.3 + f.seed).w, skin_noise(q * 3.3 + f.seed + 19.0).w, skin_noise(q * 2.1 + f.seed + 43.0).w);

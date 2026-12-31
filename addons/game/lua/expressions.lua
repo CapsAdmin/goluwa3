@@ -1,5 +1,5 @@
--- what feelings look like on the faces of makehuman people (body/face.lua). The expression component (components/expression.lua) shows them
-local face = import("lua/body/face.lua")
+-- what feelings look like on the faces of our people. The expression component (components/expression.lua) shows them
+local face_flexes = import("lua/gnm/face_flexes.lua")
 local expressions = {}
 -- each at its strongest. A flex without a side is on both. Eyes is what Eyes:SetMood takes
 expressions.List = {
@@ -170,7 +170,7 @@ end
 -- is even
 function expressions.Get(name, seed)
 	local info = expressions.List[name] or error("unknown expression " .. tostring(name), 2)
-	local flex = face.GetFlex()
+	local flex = face_flexes.GetFlex()
 	local out = {Flex = {}, Eyes = info.Eyes or {}}
 
 	for key, value in pairs(info.Flex) do
