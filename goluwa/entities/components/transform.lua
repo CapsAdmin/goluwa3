@@ -868,6 +868,7 @@ function META:SetFrozen(frozen)
 	if frozen then
 		self.FrozenWorldMatrix = self:GetWorldMatrix():Copy()
 		self.FrozenChildWorldMatrix = not self.ScaleChildren and self.ChildWorldMatrix:Copy() or nil
+		self.FrozenShift = Vec3()
 		matrix_version = matrix_version + 1
 		self.FrozenWorldMatrixVersion = matrix_version
 		return
@@ -875,6 +876,22 @@ function META:SetFrozen(frozen)
 
 	self.FrozenWorldMatrix = nil
 	self:ResetRenderHistory()
+end
+
+-- moves what is frozen away from where it froze
+function META:ShiftFrozen(x, y, z)
+	local world, children = self.FrozenWorldMatrix, self.FrozenChildWorldMatrix
+	local shift = self.FrozenShift
+	matrix_version = matrix_version + 1
+	self.FrozenWorldMatrixVersion = matrix_version
+
+	for _, matrix in ipairs{world, children} do
+		matrix.m30 = matrix.m30 - shift.x + x
+		matrix.m31 = matrix.m31 - shift.y + y
+		matrix.m32 = matrix.m32 - shift.z + z
+	end
+
+	shift:Set(x, y, z)
 end
 
 function META:ResetRenderHistory()

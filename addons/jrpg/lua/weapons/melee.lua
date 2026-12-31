@@ -1,5 +1,6 @@
 return {
 	Source = [=====[
+local event = import("goluwa/event.lua")
 local objects = import("goluwa/objects/objects.lua")
 local network = import("goluwa/network/network.lua")
 local system = import("goluwa/system.lua")
@@ -115,6 +116,7 @@ function META:StartMove(move, authority)
 	-- what a later press in the air goes on with
 	self.air_next = move.Vertical and move.Next or nil
 	self:GetRunner():Begin(move, move.Duration / weapon.RateMultiplier, self, authority)
+	event.Call("MoveStarted", holder, self.Moveset, move)
 	return true
 end
 
@@ -358,6 +360,23 @@ function META:Hit(move, hit, forward)
 		self:GetRunner():Rewind()
 	end
 
+	if landed then
+		local cut = Vec3(-forward.z, 0, forward.x) * hit.Cut.x + Vec3(0, hit.Cut.y, 0) + forward * hit.Cut.z
+
+		for _, victim_hit in ipairs(hits) do
+			if victim_hit.block ~= "block" and victim_hit.block ~= "parry" then
+				effects.Landed(
+					holder,
+					victim_hit.victim,
+					cut:GetNormalized(),
+					hit.Damage,
+					move.Name,
+					victim_hit.dealt
+				)
+			end
+		end
+	end
+
 	local knock = hit.Knock
 
 	for _, victim_hit in ipairs(hits) do
@@ -422,6 +441,8 @@ function META:Hit(move, hit, forward)
 		end
 
 		if hit.Hang and alive and movement then movement:Hang(hit.Hang) end
+
+		if not victim_hit.block then stagger.Stop(victim, holder, hit.Damage) end
 	end
 end
 
@@ -475,7 +496,8 @@ function META:Throw(event, f)
 	local weapon = self.Owner.weapon
 
 	if not victim.health:IsDead() then
-		damage.Deal(
+		local direction = throw:GetNormalized()
+		local dealt = damage.Deal(
 			victim,
 			{
 				Attacker = holder,
@@ -484,9 +506,10 @@ function META:Throw(event, f)
 				Type = "slash",
 				Attributes = weapon.Attributes,
 				Position = actors.GetCenter(victim),
-				Direction = throw:GetNormalized(),
+				Direction = direction,
 			}
 		)
+		effects.Landed(holder, victim, direction, event.Damage, self:GetRunner().move.Name, dealt)
 	end
 
 	-- the throw carries the grab's motion on, so the hitstop of the release and of the hits on its frame must not stop either fighter

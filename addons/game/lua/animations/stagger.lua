@@ -2,6 +2,7 @@ local Quat = import("goluwa/structs/quat.lua")
 local stumble_pose = import("lua/stumble_pose.lua")
 local guard_pose = import("lua/guard_pose.lua")
 local hit_pose = import("lua/hit_pose.lua")
+local reel_pose = import("lua/reel_pose.lua")
 local weakened_pose = import("lua/weakened_pose.lua")
 local turn_rotation = Quat()
 local CREATURE_SEQUENCES = {
@@ -48,6 +49,7 @@ local function push_springs(inst, pose)
 		pose.ActionTurn,
 		inst.strength
 	)
+	return push
 end
 
 return {
@@ -62,6 +64,8 @@ return {
 		Init = function(inst, pose)
 			set_push(inst, pose)
 			inst.stumble = stumble_pose.GetDirection(inst.push_x, inst.push_z)
+			reel_pose.Init(inst, inst.push_x, 0, inst.push_z, 0)
+			reel_pose.Throw(pose, inst)
 		end,
 		Bones = stumble_pose.Apply,
 	},
@@ -94,6 +98,28 @@ return {
 		Passive = true,
 		Exit = 0.15,
 		Init = push_springs,
+	},
+	-- a blade that does not stagger, see reel_pose.lua
+	reel = {
+		Kind = "action",
+		Group = "flinch",
+		Passive = true,
+		Exit = 0.2,
+		Init = function(inst, pose)
+			local cut = push_springs(inst, pose)
+			reel_pose.Init(inst, cut.x, cut.y, cut.z, pose.ActionTurn)
+			reel_pose.Throw(pose, inst)
+		end,
+		Bones = reel_pose.Apply,
+	},
+	-- thrown through the air by one
+	thrown = {
+		Kind = "state",
+		Enter = 0.08,
+		Exit = 0.3,
+		Locomotion = false,
+		Body = reel_pose.ApplyThrowBody,
+		Bones = reel_pose.ApplyThrow,
 	},
 	-- a hit that a guard took
 	guard_hit = {

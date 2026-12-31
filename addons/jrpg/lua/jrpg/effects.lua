@@ -88,6 +88,14 @@ effects.Guard = new_event(
 	end,
 	enabled
 )
+-- a blade that went through. direction is the way of the cut, strength 1 for a plain swing, move the name of the move
+effects.Landed = new_event(
+	"jrpg_landed",
+	function(attacker, victim, direction, strength, move, amount)
+		effects.ShowLanded(attacker, victim, direction, strength, move, amount)
+	end,
+	enabled
+)
 effects.LevelUp = new_event(
 	"jrpg_level_up",
 	function(entity, level)
@@ -923,7 +931,7 @@ local function collect_visuals(entity, out)
 end
 
 do
-	local FLASH_TIME = 0.06
+	local FLASH_TIME = 0.04
 	-- a hit is told of by what lands it and by the damage it deals, which is one flash
 	local SAME_HIT = 0.05
 	local flashes = setmetatable({}, {__mode = "k"})
@@ -1233,6 +1241,47 @@ function effects.ShowStagger(victim, attacker, hitstop, direction)
 			Blur = PUNCH_BLUR * strength,
 			Aberration = PUNCH_ABERRATION * strength,
 		}
+	end
+end
+
+do
+	local KICK = 0.022
+	local KICK_TIME = 0.16
+	local HEAVY_HIT = 1.6
+	local MAX_KICK = 3
+
+	-- whoever swung sees the view thrown along with the cut
+	function effects.ShowLanded(attacker, victim, direction, strength, move, amount)
+		event.Call("BladeLanded", attacker, victim, move, amount)
+
+		if not attacker:IsValid() or players.GetLocal() ~= attacker then return end
+
+		local way = render3d.GetCamera():GetRotation():GetConjugated():VecMul(direction)
+		local length = math.sqrt(way.x ^ 2 + way.y ^ 2)
+
+		if length < 0.2 then way, length = UP, 1 end
+
+		screen_shake.Add(
+			KICK * math.min(strength, MAX_KICK),
+			1.1,
+			KICK_TIME,
+			way.x / length,
+			way.y / length
+		)
+
+		if strength >= HEAVY_HIT and victim:IsValid() then
+			screen_fields.Add{
+				Position = actors.GetCenter(victim),
+				Duration = 0.22,
+				Attack = 0.15,
+				Radius = 200,
+				Expand = false,
+				Thickness = 1,
+				Zoom = PUNCH_ZOOM * 0.6,
+				Blur = PUNCH_BLUR * 0.4,
+				Aberration = PUNCH_ABERRATION * 0.5,
+			}
+		end
 	end
 end
 

@@ -12,7 +12,9 @@ local impacts = import("lua/impacts.lua")
 local footing_pose = import("lua/footing_pose.lua")
 local turn_pose = import("lua/turn_pose.lua")
 local aim_follow = import("lua/aim_follow.lua")
+local event = import("goluwa/event.lua")
 local hit_pose = import("lua/hit_pose.lua")
+local reel_pose = import("lua/reel_pose.lua")
 local weight_pose = import("lua/weight_pose.lua")
 -- metres that sliding feet go between two impacts, and how far ahead of the body they brake
 local SKID_SPACING = 0.18
@@ -94,6 +96,10 @@ local READY_MIN = 2
 local READY_MAX = 3
 local LAND_SOFT_SPEED = 2
 local LAND_HARD_SPEED = 11.5
+local LAND_STANCE = 0.85
+-- metres, and radians a second
+local STOP_SHAKE = 0.045
+local STOP_SHAKE_RATE = 190
 local UP = Vec3(0, 1, 0)
 
 local function find_instance(anims, def)
@@ -523,6 +529,19 @@ function META:EnableState(name, arg, weight)
 	inst.arg = arg
 end
 
+-- a move that puts the feet somewhere is how it lands
+local function get_land_give(anims)
+	local stance = 0
+
+	for i = 1, #anims do
+		if anims[i].def.StanceKeys then
+			stance = math.max(stance, anims[i].weight)
+		end
+	end
+
+	return 1 - stance * LAND_STANCE
+end
+
 local function get_land_strength(speed)
 	return math.clamp((speed - LAND_SOFT_SPEED) / (LAND_HARD_SPEED - LAND_SOFT_SPEED), 0, 1)
 end
@@ -634,7 +653,7 @@ function META:UpdateAirborne(velocity)
 		local strength = get_land_strength(-self.fall_speed)
 
 		if strength > 0 then
-			self:Trigger("land", strength)
+			self:Trigger("land", strength * get_land_give(self.anims))
 
 			if self.Owner.rigid_body then
 				local speed = -self.fall_speed * character_scale.Get(self.Owner)
@@ -735,6 +754,13 @@ function META:UpdateAnimations(dt)
 
 	if hold ~= self.render_held then self:SetRenderHeld(hold) end
 
+	-- who was hit rattles in place while time stands still for them
+	if hold and self.freeze_clock then
+		local way = self.ActionDirection
+		local reach = STOP_SHAKE * math.sin(self.freeze * STOP_SHAKE_RATE) * character_scale.Get(self.Owner)
+		self.Owner.transform:ShiftFrozen(way.x * reach, 0, way.z * reach)
+	end
+
 	if self.States ~= self.seen_states then
 		self.seen_states = self.States
 		table.clear(self.state_args)
@@ -824,6 +850,12 @@ function META:UpdateAnimations(dt)
 	end
 
 	if self.airborne then self:EnableState("air") end
+
+	local thrown = reel_pose.UpdateThrow(self, dt)
+
+	if thrown and thrown > 0 then event.Call("ThrownLanded", self.Owner, thrown) end
+
+	if reel_pose.IsThrown(self) then self:EnableState("thrown") end
 
 	local crouch_weight = 0
 	local forced_crouch = false
@@ -1014,11 +1046,20 @@ function META:OnTakeDamage(info)
 	-- the pellets of a shot are one hit
 	self.hit_damage = self.hit_damage + info.Damage
 	self:PlayAction(
-		"flinch",
-		FLINCH_DURATION,
+		info.Reel and "reel" or "flinch",
+		info.Reel and reel_pose.Duration or FLINCH_DURATION,
 		part and part.definition.Role == "head" and "head" or info.Part,
 		direction,
-		math.clamp(self.hit_damage / FLINCH_FULL_DAMAGE, FLINCH_MIN_STRENGTH, 1),
+		-- a swing of their own goes on through it
+			info.Reel and
+			info.Reel * (
+				self.Owner.move_runner and
+				self.Owner.move_runner:IsPlaying() and
+				0.5 or
+				1
+			)
+			or
+			math.clamp(self.hit_damage / FLINCH_FULL_DAMAGE, FLINCH_MIN_STRENGTH, 1),
 		direction and
 			info.Position and
 			hit_pose.GetTurn(

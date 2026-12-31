@@ -50,6 +50,19 @@ local function group(label, kind, indices, radians)
 end
 
 move_edit.TrackGroups = {
+	arc = {
+		group("direction", "number", {1}),
+		group("angle", "number", {2}),
+		group("lead", "number", {3}),
+		group("reach", "number", {4}),
+		group("position", "vec3", {5, 6, 7}),
+	},
+	torso = {group("pitch, yaw, roll", "ang3", {1, 2, 3}, true)},
+	free = {group("position", "vec3", {1, 2, 3})},
+	stance = {
+		group("right x, z", "vec2", {1, 2}),
+		group("left x, z", "vec2", {3, 4}),
+	},
 	aim = {group("yaw, pitch", "vec2", {1, 2}, true)},
 	hand = {
 		group("position", "vec3", {1, 2, 3}),

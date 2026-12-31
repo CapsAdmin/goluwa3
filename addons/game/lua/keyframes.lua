@@ -5,8 +5,17 @@ local animations = import("lua/animations.lua")
 local aim_pose = import("lua/aim_pose.lua")
 local body_pose = import("lua/body_pose.lua")
 local character_scale = import("lua/character_scale.lua")
+local swing_arc = import("lua/swing_arc.lua")
 local keyframes = {}
 keyframes.Tracks = {
+	-- what swing_arc.lua makes the arm, the chest, the hips and the free arm of, over their own keys
+	{
+		Name = "arc",
+		Overlay = true,
+		Key = "ArcKeys",
+		Rest = {180, 0, 0, 0.6, 0, 0, 0},
+		Labels = {"direction", "angle", "lead", "reach", "x", "y", "rise"},
+	},
 	{
 		Name = "aim",
 		Overlay = true,
@@ -27,9 +36,17 @@ keyframes.Tracks = {
 		Name = "torso",
 		Overlay = true,
 		Key = "TorsoKeys",
-		Rest = {0},
-		Labels = {"pitch"},
-		Radians = {1},
+		Rest = {0, 0, 0},
+		Labels = {"pitch", "yaw", "roll"},
+		Radians = {1, 2, 3},
+	},
+	-- the empty left hand from where it hangs, in the frame of the chest
+	{
+		Name = "free",
+		Overlay = true,
+		Key = "FreeKeys",
+		Rest = {0, 0, 0},
+		Labels = {"x", "y", "z"},
 	},
 	{
 		Name = "head",
@@ -46,6 +63,14 @@ keyframes.Tracks = {
 		Rest = {0, 0, 0, 0, 0, 0},
 		Labels = {"x", "y", "z", "yaw", "pitch", "roll"},
 		Radians = {4, 5, 6},
+	},
+	-- where each foot is put from where it stands
+	{
+		Name = "stance",
+		Overlay = true,
+		Key = "StanceKeys",
+		Rest = {0, 0, 0, 0},
+		Labels = {"right x", "right z", "left x", "left z"},
 	},
 	{
 		Name = "body",
@@ -646,6 +671,47 @@ do
 		return filled
 	end
 
+	local SWUNG = {"aim", "hand", "torso", "pelvis", "free"}
+	local added = {}
+
+	local function get_track(name)
+		for _, track in ipairs(keyframes.OverlayTracks) do
+			if track.Name == name then return track end
+		end
+	end
+
+	-- the arm is that of the arc, what the keys have for the rest is added to what the arc does with it
+	local function apply_arc(clip)
+		local keys = {}
+
+		for i, row in ipairs(clip.rows.arc or {{0, unpack(clip.values.arc)}}) do
+			keys[i] = {row[1], ease = row.ease, arc = {unpack(row, 2)}}
+		end
+
+		local swung = swing_arc.Bake(keys)
+
+		for _, name in ipairs(SWUNG) do
+			local track = get_track(name)
+			local own = clip.rows[name] or clip.values[name] and {{0, unpack(clip.values[name])}}
+
+			if own and name ~= "aim" and name ~= "hand" then
+				for _, row in ipairs(swung[name]) do
+					animations.SampleKeys(own, row[1], added, #track.Rest)
+
+					for i = 1, #track.Rest do
+						row[i + 1] = row[i + 1] + added[i]
+					end
+				end
+			end
+
+			clip.rows[name] = swung[name]
+		end
+
+		if not clip.rows.head and not clip.values.head then
+			clip.values.head = {swing_arc.HeadFollow, 0, 0, 0}
+		end
+	end
+
 	local function resolve_clip(pose, poses)
 		local clip = {Duration = pose.Duration or 0, values = {}, rows = {}}
 
@@ -676,6 +742,8 @@ do
 				end
 			end
 		end
+
+		if clip.rows.arc or clip.values.arc then apply_arc(clip) end
 
 		return clip
 	end

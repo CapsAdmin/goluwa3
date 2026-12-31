@@ -84,7 +84,11 @@ T.Test("moving, splitting and removing keys keeps the frames ordered and valid",
 end)
 
 T.Test("sampling a track returns the values in the units the file uses", function()
-	local move = movesets.Get("sword").Moves.dash
+	local move = {
+		Duration = 1,
+		Keys = {{0, motion = {40, 1.3, 0, 0}}, {1, motion = {40, 1.3, 0, 0}}},
+	}
+	move = keyframes.Compile(move)
 	local values = move_edit.Sample(move, "motion", 0.32)
 	T(values[1])["=="](40)
 	T(values[2])["=="](1.3)

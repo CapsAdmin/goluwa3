@@ -106,7 +106,9 @@ return {
 		Exit = 0.15,
 		Loop = false,
 		Sequence = function(inst, suffix, clips)
-			if not inst.on or inst.weight <= 0.5 then return end
+			if not inst.on or inst.weight <= 0.5 or inst.thrown and inst.thrown > 0.5 then
+				return
+			end
 
 			local start, start_redirect = clip_redirect.Resolve("jump_start", "jump_holding_jump", clips)
 

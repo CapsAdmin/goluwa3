@@ -56,6 +56,8 @@ local SLOTS = {
 }
 movesets.Slots = SLOTS
 local MOVE_KEYS = {
+	-- what it is called where the player reads it
+	Title = true,
 	Duration = true,
 	Stamina = true,
 	Reach = true,
@@ -261,6 +263,7 @@ local function validate_move(move, poses, gestures, path)
 	end
 
 	assert(type(move.Duration) == "number", path .. ".Duration must be a number")
+	assert(move.Title == nil or type(move.Title) == "string", path .. ".Title must be a string")
 	assert(
 		move.Rewind == nil or type(move.Rewind) == "boolean",
 		path .. ".Rewind must be a boolean"
@@ -826,6 +829,7 @@ function movesets.Register(name, def, path)
 
 	for move_name, move in pairs(def.Moves) do
 		move.Name = move_name
+		move.Title = move.Title or move_name:gsub("_", " "):gsub("^%l", string.upper)
 		move.Action = name .. "_" .. move_name
 		move.Group = move.Group or "melee"
 		move.PoseWeapon = move.PoseWeapon ~= false

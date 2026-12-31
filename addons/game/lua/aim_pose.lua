@@ -612,10 +612,42 @@ local function solve_hold(bones, pitch, weapon, arm, side)
 	shift:Set(0, 0, 0)
 end
 
-local function solve_neutral(bones, arm, side)
+local free_hand = Vec3()
+local free_sample = {0, 0, 0}
+
+-- where the actions have the empty left hand from where it hangs, turned as the shoulders are
+local function get_free(bones, pose, side)
+	local anims = pose.anims
+	local x, y, z = 0, 0, 0
+
+	for i = 1, #anims do
+		local inst = anims[i]
+		local keys = inst.def.FreeKeys
+
+		if keys then
+			animations.SampleKeys(keys, inst.phase, free_sample, 3)
+			x = x + free_sample[1] * inst.weight
+			y = y + free_sample[2] * inst.weight
+			z = z + free_sample[3] * inst.weight
+		end
+	end
+
+	local across_x, across_z = bones.upperarm_r.m30 - bones.upperarm_l.m30, bones.upperarm_r.m32 - bones.upperarm_l.m32
+	local length = math.sqrt(across_x * across_x + across_z * across_z)
+	local c, s = across_x / length, across_z / length
+	x = x * -side
+	return free_hand:Set(x * c - z * s, y, x * s + z * c)
+end
+
+local function solve_neutral(bones, pose, arm, side)
 	local upper = bones[arm.upper]
 	local neutral = aim_pose.NeutralHand
-	grip_target:Set(upper.m30 + neutral.x * side, upper.m31 + neutral.y, upper.m32 + neutral.z)
+	local free = get_free(bones, pose, side)
+	grip_target:Set(
+		upper.m30 + neutral.x * side + free.x,
+		upper.m31 + neutral.y + free.y,
+		upper.m32 + neutral.z + free.z
+	)
 	solve_arm(bones, arm, identity, nil, nil, side, nil, ZERO)
 end
 
@@ -748,7 +780,7 @@ do
 	end
 end
 
-local function solve_left_hold(bones, pitch, right, left)
+local function solve_left_hold(bones, pose, pitch, right, left)
 	if right and right:IsTwoHanded() then
 		set_support_turn(right)
 		solve_arm(bones, LEFT, pitch, nil, nil, -1, nil, right:GetSupportGrip(), left_roll)
@@ -758,7 +790,7 @@ local function solve_left_hold(bones, pitch, right, left)
 		set_support_turn(right)
 		solve_arm(bones, LEFT, pitch, nil, nil, -1, nil, hold_pose.Get(right).Support, left_roll)
 	elseif right then
-		solve_neutral(bones, LEFT, -1)
+		solve_neutral(bones, pose, LEFT, -1)
 	end
 end
 
@@ -918,7 +950,8 @@ end
 
 local apply_hand = {0, 0, 0, 0, 0, 0}
 local weighted_torso, weighted_aim = Quat(), Quat()
-local torso_sample = {0}
+local torso_sample = {0, 0, 0}
+local bend, bent = Quat(), Quat()
 local right_grip = Vec3()
 
 -- free_left is how much of an empty left hand is left to the animation while the right one holds a weapon
@@ -933,15 +966,21 @@ function aim_pose.Apply(bones, pose, right, left, free_left)
 
 	local shares = aim_pose.Shares
 	local torso_share = shares.waist + shares.spine + shares.chest + shares.back
-	local flinch = 0
+	-- as much on the spine as on the chest
+	local bend_pitch, bend_yaw, bend_roll = 0, 0, 0
 
 	for i = 1, #pose.anims do
-		if pose.anims[i].def.TorsoKeys then
-			animations.SampleKeys(pose.anims[i].def.TorsoKeys, pose.anims[i].phase, torso_sample, 1)
-			flinch = flinch + torso_sample[1] * pose.anims[i].weight
+		local inst = pose.anims[i]
+
+		if inst.def.TorsoKeys then
+			animations.SampleKeys(inst.def.TorsoKeys, inst.phase, torso_sample, 3)
+			bend_pitch = bend_pitch + torso_sample[1] * inst.weight
+			bend_yaw = bend_yaw + torso_sample[2] * inst.weight
+			bend_roll = bend_roll + torso_sample[3] * inst.weight
 		end
 	end
 
+	aim_pose.SetWrist(bend, bend_pitch, bend_yaw, bend_roll)
 	local head_follow, head_nod, head_turn, head_tilt = aim_pose.GetHead(pose)
 	hold_ready = animations.GetWeight(pose, "ready")
 	local hold = hold_pose.Get(right)
@@ -968,14 +1007,13 @@ function aim_pose.Apply(bones, pose, right, left, free_left)
 	for _, joint in ipairs(JOINTS) do
 		local name = joint[1]
 		local share = aim_pose.Shares[name]
-		local angle_pitch = torso
-
-		if flinch ~= 0 and (name == "spine" or name == "chest") then
-			angle_pitch = torso:Copy():RotatePitch(flinch / share)
-		end
 
 		if name ~= "neck" and name ~= "head" then
-			rotation:SetRotation(identity:GetLerped(share, angle_pitch):Normalize())
+			local turned = identity:GetLerped(share, torso):Normalize()
+
+			if name == "spine" or name == "chest" then turned = bent:SetMul(bend, turned) end
+
+			rotation:SetRotation(turned)
 			rotate_chain(bones, joint[2], #joint[2], bones[name], rotation)
 		elseif not stabilize then
 			local part = name == "neck" and
@@ -1050,7 +1088,7 @@ function aim_pose.Apply(bones, pose, right, left, free_left)
 		solve_hold(bones, hold_aim, right, RIGHT, 1)
 		right_grip:Set(grip_target.x, grip_target.y, grip_target.z)
 	elseif left then
-		solve_neutral(bones, RIGHT, 1)
+		solve_neutral(bones, pose, RIGHT, 1)
 	end
 
 	free_left = free_left or 0
@@ -1070,7 +1108,7 @@ function aim_pose.Apply(bones, pose, right, left, free_left)
 			aim_pose.CopyMatrix(left_start[i], bones[name])
 		end
 
-		solve_left_hold(bones, hold_aim, right, left)
+		solve_left_hold(bones, pose, hold_aim, right, left)
 
 		for i, name in ipairs(LEFT.shoulder_chain) do
 			aim_pose.CopyMatrix(left_hold[i], bones[name])
@@ -1083,7 +1121,7 @@ function aim_pose.Apply(bones, pose, right, left, free_left)
 			aim_pose.BlendMatrix(bones[name], left_hold[i], bones[name], block)
 		end
 	else
-		solve_left_hold(bones, hold_aim, right, left)
+		solve_left_hold(bones, pose, hold_aim, right, left)
 	end
 
 	if free_left > 0 then

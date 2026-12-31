@@ -318,7 +318,7 @@ function stumble_pose.Apply(bones, inst, pose)
 		foot[4] = -height * TOE_DROP
 	end
 
-	body_pose.Apply(bones, frame, inst.weight, pose)
+	body_pose.Apply(bones, frame, inst.weight * (1 - animations.GetWeight(pose, "thrown")), pose)
 end
 
 return stumble_pose

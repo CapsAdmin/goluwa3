@@ -3,15 +3,15 @@ return {
 	Duration = 0.1,
 	Tracks = {
 		streak_fade = {{0, 1}, {0.75, 1}, {1, 0}},
-		streak_length = {{0, 0.7}, {0.5, 1.1}, {1, 0.6}},
-		streak_travel = {{0, 0.6, "outCubic"}, {1, 1.9}},
-		streak_width = {{0, 0.09}, {1, 0.004}},
+		streak_length = {{0, 0.3}, {0.5, 0.5}, {1, 0.25}},
+		streak_travel = {{0, 0.35, "outCubic"}, {1, 1.2}},
+		streak_width = {{0, 0.035}, {1, 0.003}},
 	},
 	Events = {
 		{
 			0,
 			Emitter = "spark_jets",
-			Count = "240 * p.size",
+			Count = "110 * p.size",
 			Direction = "spew",
 			Side = "swing",
 			Tint = "element",

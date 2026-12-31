@@ -157,7 +157,9 @@ function footwork.Fly(bones, inst, pose)
 	set(flying["arm_" .. lead], -0.3 * fall * run, 0.25 * tuck + 0.75 * fall, 0.3 * tuck)
 	set(flying["arm_" .. other], 0.4 * tuck + 0.3 * fall, 0.2 * tuck + 0.6 * fall, 0.3 * tuck)
 	set(flying.spine, -0.2 * tuck, 0, 0)
-	body_pose.Apply(bones, flying, inst.weight, pose)
+	-- nobody who is thrown keeps their legs under them
+	inst.thrown = animations.GetWeight(pose, "thrown")
+	body_pose.Apply(bones, flying, inst.weight * (1 - inst.thrown), pose)
 end
 
 local SKID = {

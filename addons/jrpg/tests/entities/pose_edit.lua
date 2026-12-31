@@ -87,7 +87,8 @@ T.Test("a new pose starts at rest for every track, with a free valid name", func
 	T(pose_editor.AddPose(session, "my_new_pose"))["=="](true)
 	T(session.PoseName)["=="]("my_new_pose")
 	local pose = session.Data.Poses.shared.my_new_pose
-	T(pose.torso)["=="](0)
+	T(#pose.torso)["=="](3)
+	T(pose.arc)["=="](nil)
 	T(pose.aim[1] == 0 and pose.aim[2] == 0)["=="](true)
 	T(pose.head[1])["=="](1)
 	T(#pose.hand)["=="](6)

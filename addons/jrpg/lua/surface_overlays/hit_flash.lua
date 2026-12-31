@@ -1,6 +1,6 @@
 return {
-	FadeIn = 0.02,
-	FadeOut = 0.12,
+	FadeIn = 0.005,
+	FadeOut = 0.03,
 	Intensity = 0.5,
 	Scale = 1,
 	Speed = 1,

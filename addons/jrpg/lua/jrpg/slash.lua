@@ -11,6 +11,7 @@ local WORLD_SAMPLES = {-0.8, -0.4, 0, 0.4, 0.8}
 local WORLD_SPACING = 0.3
 local PROP_IMPULSE = 70
 local GROUND_NORMAL = 0.7
+local LEAST_REEL = 0.55
 
 local function to_attacker_side(normal, to_attacker)
 	normal = normal:GetNormalized()
@@ -153,8 +154,10 @@ function slash.Strike(
 				Force = cut * 5 * scale,
 				Part = part,
 				Direction = cut,
+				-- how much of a reel it is worth, see reel_pose.lua
+				Reel = math.clamp(LEAST_REEL + scale * 0.25, LEAST_REEL, 1),
 			}
-			damage.Deal(victim, info)
+			local dealt = damage.Deal(victim, info)
 			local back = (center - point):GetNormalized()
 
 			-- who dodged was not touched
@@ -203,6 +206,7 @@ function slash.Strike(
 					point = point,
 					normal = normal,
 					part = part,
+					dealt = dealt,
 					block = info.Block,
 				}
 				hit_any = true
@@ -221,6 +225,8 @@ function slash.Strike(
 			body:IsDynamic() and
 			not owner.health and
 			not owner.ragdoll_part and
+			-- somebody who is thrown, the knock of the hit is for them
+			not body.BoxRagdoll and
 			(
 				body:GetPosition() - strike
 			):GetLength() < range

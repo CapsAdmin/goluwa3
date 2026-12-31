@@ -287,7 +287,10 @@ function pose_editor.AddPose(session, name)
 	local pose = {}
 
 	for _, track in ipairs(keyframes.OverlayTracks) do
-		pose[track.Name] = #track.Rest == 1 and track.Rest[1] or table.copy(track.Rest)
+		-- an arc takes the arm over wherever there is one
+		if track.Name ~= "arc" then
+			pose[track.Name] = #track.Rest == 1 and track.Rest[1] or table.copy(track.Rest)
+		end
 	end
 
 	local source = session.Source or "shared"

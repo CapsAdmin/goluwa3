@@ -28,6 +28,7 @@ blade_effects.Names = {
 	"trail",
 	"hit",
 	"hit_ribbon",
+	"mark",
 	"slam",
 	"slam_steel",
 	"finish_steel",
@@ -134,6 +135,91 @@ do
 							left ^ 0.5
 						)
 					end
+				end
+			end,
+		}
+	)
+end
+
+do
+	-- the line a blade leaves on what it hit, which opens at once and closes to nothing. A heavy one is crossed by another
+	local OPEN = 0.12
+	local REACH = 1.15
+	local WIDTH = 0.034
+	local GLOW_WIDTH = 0.12
+	local TOWARDS_CAMERA = 0.35
+	local STAR = 0.4
+
+	local function add_line(batch, x, y, z, direction, length, width, color, f)
+		local open = 1 - (1 - math.min(f / OPEN, 1)) ^ 3
+		local left = 1 - math.max(f - OPEN, 0) / (1 - OPEN)
+		length = length * (open + f * 0.15)
+		batch:AddStreak(
+			x,
+			y,
+			z,
+			direction.x,
+			direction.y,
+			direction.z,
+			length,
+			GLOW_WIDTH * width * left ^ 2,
+			color.r * 5,
+			color.g * 5,
+			color.b * 5,
+			left * 0.6
+		)
+		batch:AddStreak(
+			x,
+			y,
+			z,
+			direction.x,
+			direction.y,
+			direction.z,
+			length * 0.96,
+			WIDTH * width * left ^ 1.5,
+			26,
+			26,
+			26,
+			1
+		)
+	end
+
+	clips.RegisterScript(
+		"blade_mark",
+		{
+			Setup = function(p, state)
+				state.batch = sprites.GetBatch()
+				local view = (render3d.GetCamera():GetPosition() - p.position):GetNormalized()
+				state.position = p.position + view * TOWARDS_CAMERA
+				state.cut = p.cut
+				state.cross = p.cut:GetCross(view)
+				state.reach = REACH
+
+				-- what goes along the view or nearly so leaves a star
+				if state.cross:GetLength() < STAR then
+					state.cut = UP
+					state.reach = REACH * 0.5
+					state.star = true
+				end
+
+				state.cross = state.cut:GetCross(view):GetNormalized()
+			end,
+			Update = function(p, v, state)
+				local at, size = state.position, p.size
+				add_line(state.batch, at.x, at.y, at.z, state.cut, state.reach * size, size, p.color, v.f)
+
+				if p.crossed or state.star then
+					add_line(
+						state.batch,
+						at.x,
+						at.y,
+						at.z,
+						state.cross,
+						REACH * size * 0.45,
+						size * 0.8,
+						p.color,
+						math.min(v.f * 1.35, 1)
+					)
 				end
 			end,
 		}
@@ -379,6 +465,11 @@ function blade_effects.Hit(
 	-- between the way the sparks leave and the one they turn to
 	p.fling = (p.spew + p.swing * 0.7):GetNormalized()
 	p.hot = element or p.hot
+
+	if back then
+		p.crossed = strength >= HEAVY
+		clips.Play("jrpg_blade_mark", p)
+	end
 
 	if pitch ~= 0 then
 		blade_sounds.Play(strength >= HEAVY and "hit_heavy" or "hit", position, p.volume, p.pitch)

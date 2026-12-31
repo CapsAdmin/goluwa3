@@ -20,6 +20,7 @@ local CharacterMovement = import("lua/components/character_movement.lua")
 local aim_pose = import("lua/aim_pose.lua")
 local knockout_pose = import("lua/knockout_pose.lua")
 local getup_pose = import("lua/getup_pose.lua")
+local reel_pose = import("lua/reel_pose.lua")
 local character_scale = import("lua/character_scale.lua")
 local META = objects.CreateTemplate("ragdoll")
 META.Network = {Limp = {"boolean", 0.1, "reliable", to_owner = true}}
@@ -1188,10 +1189,16 @@ function META:LaunchKnockdown(velocity, source)
 	self:StartFling(0)
 end
 
+-- what hits somebody who is down or on the way there throws them again
 function META:AddKnock(velocity)
-	if not self.knock then return false end
+	if self.knock then
+		self.knock = self.knock + velocity
+		return true
+	end
 
-	self.knock = self.knock + velocity
+	if not self.box_entity or self:IsHeld() then return false end
+
+	self:Throw(velocity)
 	return true
 end
 
@@ -1290,7 +1297,18 @@ function META:Throw(velocity)
 		return
 	end
 
-	if not self.box_entity then self:EnterBox() end
+	if not self.box_entity then
+		-- it goes on from how it is seen to lie in the air
+		if self.Owner.character_pose then
+			local transform = self.Owner.transform
+			local position, rotation = transform:GetPosition():Copy(), transform:GetRotation():Copy()
+			reel_pose.TurnBody(self.Owner.character_pose, position, rotation)
+			transform:SetPosition(position)
+			transform:SetRotation(rotation)
+		end
+
+		self:EnterBox()
+	end
 
 	local body = self.box_entity.rigid_body
 	self.box_time = 0

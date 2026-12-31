@@ -290,6 +290,13 @@ end
 
 leg_pose.FootYawFollow = 0.6
 leg_pose.HeadHold = 0.8
+leg_pose.StanceReach = 0.985
+-- how far a foot is lifted for every metre a second that a stance moves it, and at the most
+leg_pose.StanceLift = 0.03
+leg_pose.StanceLiftMost = 0.12
+local STANCE_STEP = 0.02
+local stance = {0, 0, 0, 0, 0, 0}
+local stance_sample, stance_before = {0, 0, 0, 0}, {0, 0, 0, 0}
 local pelvis = {0, 0, 0, 0, 0, 0}
 local pelvis_sample = {0, 0, 0, 0, 0, 0}
 local pelvis_rotation = Quat()
@@ -305,6 +312,28 @@ function leg_pose.NewState()
 	return {{x = 0, y = 0, z = 0}, {x = 0, y = 0, z = 0}, active = false}
 end
 
+-- feet that are far apart have the hips lower
+local function sink_to_reach(bones, state)
+	local sink = 0
+
+	for i = 1, 2 do
+		local leg, planted = LEGS[i], state[i]
+		local thigh = bones[leg.thigh]
+		local length = (
+				get_distance(thigh, bones[leg.calf]) + get_distance(bones[leg.calf], bones[leg.foot])
+			) * leg_pose.StanceReach
+		local x, z = thigh.m30 - planted.x, thigh.m32 - planted.z
+		local height = math.sqrt(math.max(length * length - x * x - z * z, 0))
+		sink = math.min(sink, planted.y + height - thigh.m31)
+	end
+
+	sink = math.max(sink, math.min(leg_pose.LowestHips - bones.body.m31, 0))
+
+	for _, name in ipairs(aim_pose.Bones) do
+		bones[name].m31 = bones[name].m31 + sink
+	end
+end
+
 -- shift is what else moves the hips, as the keys do but for its sides, which are its own
 function leg_pose.ApplyKeys(bones, pose, side, state, shift)
 	local anims = pose.anims
@@ -318,9 +347,27 @@ function leg_pose.ApplyKeys(bones, pose, side, state, shift)
 		pelvis[4], pelvis[5], pelvis[6] = shift[5] * side, shift[4], shift[6] * side
 	end
 
+	for i = 1, 6 do
+		stance[i] = 0
+	end
+
 	for i = 1, #anims do
 		local inst = anims[i]
 		local def = inst.def
+
+		if def.StanceKeys then
+			animations.SampleKeys(def.StanceKeys, inst.phase, stance_sample, 4)
+			animations.SampleKeys(def.StanceKeys, inst.phase - STANCE_STEP / inst.duration, stance_before, 4)
+
+			for j = 1, 2 do
+				local x, z = stance_sample[j * 2 - 1], stance_sample[j * 2]
+				local dx, dz = x - stance_before[j * 2 - 1], z - stance_before[j * 2]
+				local speed = math.sqrt(dx * dx + dz * dz) / STANCE_STEP
+				stance[j * 2 - 1] = stance[j * 2 - 1] + x * inst.weight
+				stance[j * 2] = stance[j * 2] + z * inst.weight
+				stance[4 + j] = stance[4 + j] + math.min(speed * leg_pose.StanceLift, leg_pose.StanceLiftMost) * inst.weight
+			end
+		end
 
 		if def.PelvisKeys then
 			animations.SampleKeys(def.PelvisKeys, inst.phase, pelvis_sample, 6)
@@ -342,7 +389,11 @@ function leg_pose.ApplyKeys(bones, pose, side, state, shift)
 	for i = 1, 2 do
 		local foot = bones[FEET[i]]
 		local planted = state[i]
-		planted.x, planted.y, planted.z = foot.m30, foot.m31, foot.m32
+		-- the feet of who holds it in the left hand are the other way around
+		local j = side == 1 and i or 3 - i
+		planted.x = foot.m30 + stance[j * 2 - 1] * side
+		planted.y = foot.m31 + stance[4 + j]
+		planted.z = foot.m32 + stance[j * 2]
 	end
 
 	state.active = true
@@ -360,6 +411,10 @@ function leg_pose.ApplyKeys(bones, pose, side, state, shift)
 		matrix.m30 = matrix.m30 + pelvis[1] * side
 		matrix.m31 = matrix.m31 + pelvis[2]
 		matrix.m32 = matrix.m32 + pelvis[3]
+	end
+
+	if stance[1] ~= 0 or stance[2] ~= 0 or stance[3] ~= 0 or stance[4] ~= 0 then
+		sink_to_reach(bones, state)
 	end
 
 	pelvis_inverse:Set(-pelvis_rotation.x, -pelvis_rotation.y, -pelvis_rotation.z, pelvis_rotation.w)

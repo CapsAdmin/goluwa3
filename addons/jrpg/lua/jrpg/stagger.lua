@@ -6,6 +6,7 @@ local actors = import("lua/actors.lua")
 local grab = import("lua/grab.lua")
 local animations = import("lua/animations.lua")
 local stumble_pose = import("lua/stumble_pose.lua")
+local reel_pose = import("lua/reel_pose.lua")
 local effects = import("lua/jrpg/effects.lua")
 import("lua/components/stagger.lua")
 local weakened_pose = import("lua/weakened_pose.lua")
@@ -32,6 +33,15 @@ stagger.HeldDuration = 0.8
 -- the length of a push is how far the feet step along with it, and they stay where they are
 local HELD_PUSH = 0.01
 local CUT_SHARE = 0.6
+-- seconds, for what a plain swing deals and on top of it for every time more
+local STOP = 0.03
+local STOP_DAMAGE = 0.028
+local MAX_STOP = 0.12
+-- how hard somebody has to be thrown to stay down, and how much of it is left where they land
+local THROWN_DOWN = 0.6
+local THROWN_LEFT = Vec3(0.45, 0, 0.45)
+-- the feet have stopped by then, the rest is still coming down
+local THROWN_FALL = Vec3(0, -5, 0)
 local TEXT = Color(1, 0.85, 0.35, 1)
 
 function stagger.GetThreshold(max_health)
@@ -96,12 +106,18 @@ function stagger.Apply(victim, attacker, push, hitstop, part, direction, cut)
 	if cut then pose:Freeze(freeze, true) end
 
 	local held = is_held(victim, attacker)
-	pose:PlayAction(
-		"stagger",
-		stagger.Duration,
-		part,
-		push * (held and HELD_PUSH or stagger.Knockback)
-	)
+
+	if pose.airborne then
+		pose:PlayAction("reel", reel_pose.Duration, part, direction)
+	else
+		pose:PlayAction(
+			"stagger",
+			stagger.Duration,
+			part,
+			push * (held and HELD_PUSH or stagger.Knockback)
+		)
+	end
+
 	local movement = victim.character_movement
 
 	if movement and not held then
@@ -173,6 +189,23 @@ function stagger.Hold(victim, attacker, hitstop, direction)
 	effects.Stagger(victim, attacker or victim, hitstop, direction or actors.GetForward(victim) * -1)
 end
 
+-- what a blow is worth holds still for a moment, both who struck and who was hit
+function stagger.Stop(victim, attacker, damage)
+	local time = math.clamp(STOP + damage * STOP_DAMAGE, STOP, MAX_STOP)
+
+	if
+		victim:IsValid() and
+		victim.character_pose and
+		not victim.character_pose:IsFrozen()
+	then
+		victim.character_pose:Freeze(time, true)
+	end
+
+	if attacker.character_pose and not attacker.character_pose:IsFrozen() then
+		attacker.character_pose:Freeze(time)
+	end
+end
+
 function stagger.Kill(victim, attacker, hitstop, direction)
 	victim.character_pose:Freeze(stagger.Duration * stagger.FreezeFraction, true)
 
@@ -187,6 +220,22 @@ function stagger.Kill(victim, attacker, hitstop, direction)
 
 	effects.Stagger(victim, attacker or victim, hitstop, direction)
 end
+
+event.AddListener("ThrownLanded", "jrpg_stagger", function(victim, power)
+	if not network.HasAuthority() or power < THROWN_DOWN then return end
+
+	if
+		victim.ai_controller and
+		victim.ragdoll and
+		not victim.health:IsDead()
+		and
+		not grab.IsHeld(victim)
+		and
+		not victim.ragdoll.Limp
+	then
+		victim.ragdoll:Knockdown(victim.rigid_body:GetVelocity() * THROWN_LEFT + THROWN_FALL)
+	end
+end)
 
 event.AddListener("HealthDamaged", "jrpg_stagger", function(victim, amount, max_health, info)
 	if not network.HasAuthority() then return end
