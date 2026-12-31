@@ -699,6 +699,8 @@ T.TestPhysics("walking into a corpse shoves it aside without knocking the walker
 end)
 
 local function freeze_gravity(ragdoll)
+	ragdoll.Owner.character_movement:SetGravity(0)
+
 	for _, part in ipairs(ragdoll.parts) do
 		part.body:SetGravityScale(0)
 		part.body:SetVelocity(Vec3())

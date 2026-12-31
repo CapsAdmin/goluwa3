@@ -38,13 +38,14 @@ local function create_character(position, health, ragdoll)
 	return entity
 end
 
-local function create_ground()
+local function create_ground(friction)
 	Entity.New{
 		transform = {Position = Vec3(0, -0.5, 0), Scale = Vec3(100, 1, 100)},
 		rigid_body = {
 			MotionType = "static",
 			WorldGeometry = true,
 			Shape = BoxShape.New(Vec3(1, 1, 1)),
+			Friction = friction,
 		},
 	}
 end
@@ -1086,7 +1087,7 @@ T.TestPhysics("a victim forced to flinch never staggers or gets thrown", functio
 end)
 
 T.TestPhysics("an unkillable victim reacts to a lethal hit, survives it and regenerates", function()
-	create_ground()
+	create_ground(0.85)
 	local attacker = create_character(Vec3(0, 0.05, 0))
 	local victim = create_character(Vec3(0, 0.05, -1.5), 100, true)
 	victim.health:SetUnkillable(true)

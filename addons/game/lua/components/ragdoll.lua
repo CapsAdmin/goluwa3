@@ -84,6 +84,7 @@ local LANDED_REST_SPEED = 0.5
 local LANDED_REST_TIME = 0.45
 local LANDED_MIN_TIME = 0.8
 local LANDED_MAX_TIME = 3
+local RISING_SPEED = 0.5
 local RELEASE_JITTER = 0.4
 local RELEASE_SPIN = 1.5
 local TOUCH_MARGIN = 0.02
@@ -139,6 +140,7 @@ function META:Initialize()
 	self.pose_rotation = Quat()
 	self.fling_side_x, self.fling_side_z = 1, 0
 	self.global_active = false
+	self.rising = false
 	self.previous_velocities = {}
 	self.dead_time = 0
 	self.corpse_age = 0
@@ -545,7 +547,7 @@ function META:Build()
 				MotionType = "kinematic",
 				Mass = definition.Mass * mass_scale,
 				AutomaticMass = false,
-				Friction = CharacterMovement.RagdollFriction,
+				Friction = self:GetFriction(),
 				FrictionCombineMode = "multiply",
 				LinearDamping = PART_LINEAR_DAMPING,
 				AngularDamping = PART_ANGULAR_DAMPING,
@@ -713,6 +715,39 @@ function META:SetCheapSleep(part)
 	body:SetSleepAngularThreshold(self.CheapSleepThreshold)
 end
 
+-- a body falls as heavily as the characters around it
+function META:GetGravityScale()
+	local movement = self.Owner.character_movement
+	return movement.Gravity * (
+			self.rising and
+			movement.RiseGravity or
+			movement.FallGravity
+		) / self.Owner.rigid_body:GetPhysics().Gravity:GetLength()
+end
+
+-- the extra weight does not shorten how far it slides
+function META:GetFriction()
+	return CharacterMovement.RagdollFriction / self:GetGravityScale()
+end
+
+function META:UpdateGravity(body)
+	local rising = body.Velocity.y > RISING_SPEED
+
+	if rising == self.rising then return end
+
+	self.rising = rising
+	local scale = self:GetGravityScale()
+
+	if self.box_entity then
+		body:SetGravityScale(scale)
+		return
+	end
+
+	for _, part in ipairs(self.parts) do
+		if part.dynamic then part.body:SetGravityScale(scale) end
+	end
+end
+
 function META:MakeDynamic(part, keep_pose, jitter)
 	local body = part.body
 	local cheap = self.CheapCorpse and (self.landed or self.Owner.health:IsDead())
@@ -800,6 +835,7 @@ function META:MakeDynamic(part, keep_pose, jitter)
 	if cheap and self.Owner.health:IsDead() then self:SetCheapSleep(part) end
 
 	body:SetMaxLinearSpeed(PART_MAX_SPEED)
+	body:SetGravityScale(self:GetGravityScale())
 	body:SetFrictionCombineMode("multiply")
 	body:SetRollingFriction(PART_ROLLING_FRICTION)
 	body:SetRollingFrictionCombineMode("max")
@@ -1033,6 +1069,7 @@ function META:Capture()
 	self.thrown = false
 	self.fling = 0
 	self.global_active = false
+	self.rising = false
 	self.previous_velocities = {}
 	self.dead_time = 0
 	self.corpse_age = 0
@@ -1272,11 +1309,15 @@ function META:GetTumble(velocity, position, rotation)
 
 	if length > 0.5 then x, z = velocity.x / length, velocity.z / length end
 
-	local gravity = -self.parts[1].body:GetPhysics().Gravity.y
+	local movement = self.Owner.character_movement
+	local rise, drop = movement.Gravity * movement.RiseGravity, movement.Gravity * movement.FallGravity
+	local up_speed, down_speed = math.max(velocity.y, 0), math.min(velocity.y, 0)
 	local hit = physics.RayCast(position, Vec3(0, -1, 0), GROUND_PROBE * 2, self.Owner, is_landing)
 	local fall = hit and math.max(hit.distance - self.box_half, 0) or GROUND_PROBE
 	local airtime = math.clamp(
-		(velocity.y + math.sqrt(velocity.y * velocity.y + 2 * gravity * fall)) / gravity,
+		up_speed / rise + (
+				down_speed + math.sqrt(down_speed * down_speed + 2 * drop * fall + up_speed * up_speed * drop / rise)
+			) / drop,
 		MIN_AIRTIME,
 		MAX_AIRTIME
 	)
@@ -1344,8 +1385,9 @@ function META:EnterBox()
 			MotionType = "dynamic",
 			Mass = owner.character_movement.BodyMass,
 			AutomaticMass = false,
-			Friction = CharacterMovement.RagdollFriction,
+			Friction = self:GetFriction(),
 			FrictionCombineMode = "multiply",
+			GravityScale = self:GetGravityScale(),
 			LinearDamping = PART_LINEAR_DAMPING,
 			AngularDamping = 0,
 			CollisionMask = -1,
@@ -1683,6 +1725,7 @@ function META:UpdateBox(dt)
 		return
 	end
 
+	self:UpdateGravity(body)
 	self.box_time = self.box_time + dt
 
 	if self:HasBoxLanded(body, dt) then self:LandBox() end
@@ -2182,6 +2225,8 @@ function META:OnPhysicsUpdate(dt)
 	if self.corpse_static and not owner.health:IsDead() then self:ThawCorpse() end
 
 	if self.global_active then
+		if not self.corpse_static then self:UpdateGravity(self.parts[1].body) end
+
 		if owner.health:IsDead() then
 			self:UpdateLimp(dt)
 
