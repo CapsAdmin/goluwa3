@@ -151,6 +151,7 @@ function META:Initialize()
 	self.walking = nil
 	self:AddGlobalEvent("PhysicsUpdate")
 	self:AddGlobalEvent("Update")
+	self:AddGlobalEvent("KeepDrawn", {event_name = "LateUpdate", priority = -200})
 end
 
 local function get_scale(self)
@@ -1418,11 +1419,69 @@ function META:EnterBox()
 	if self:GetRig() then self.bones = {} end
 end
 
-function META:FollowBox(body)
+function META:FollowBox(position, rotation)
 	local transform = self.Owner.transform
-	Quat.SetVecMul(world_offset, body.Rotation, self.box_offset)
-	transform:SetPosition(body.Position + world_offset)
-	transform:SetRotation(body.Rotation:Copy())
+	Quat.SetVecMul(world_offset, rotation, self.box_offset)
+	transform:SetPosition(position + world_offset)
+	transform:SetRotation(rotation:Copy())
+end
+
+-- The physics tick moves the character of a limp body at the end of a frame, after the rig was posed for where it was. So the
+-- tick has a placement of its own, and what is drawn stays where it was posed. A thrown body is placed between two ticks
+function META:PlaceDrawn()
+	local frame = system.GetFrameNumber()
+
+	if not self.tick_position or not self.Limp or self.placed_frame == frame then
+		return
+	end
+
+	local transform = self.Owner.transform
+	local box = self.box_entity
+
+	if box then
+		local position, rotation = box.transform:GetRenderPositionRotation()
+		self:FollowBox(position or box.rigid_body.Position, rotation or box.rigid_body.Rotation)
+	else
+		transform:SetPosition(self.tick_position:Copy())
+		transform:SetRotation(self.tick_rotation:Copy())
+	end
+
+	self.placed_frame = frame
+	self.placed_position = transform:GetPosition():Copy()
+	self.placed_rotation = transform:GetRotation():Copy()
+end
+
+function META:BeginTick()
+	if self.tick_position and self.Limp then
+		local transform = self.Owner.transform
+		transform:SetPosition(self.tick_position)
+		transform:SetRotation(self.tick_rotation)
+	end
+
+	self.tick_position, self.tick_rotation = nil, nil
+end
+
+function META:EndTick()
+	if not self.Limp or self.corpse_static then return end
+
+	local transform = self.Owner.transform
+	self.tick_position = transform:GetPosition():Copy()
+	self.tick_rotation = transform:GetRotation():Copy()
+end
+
+-- the last thing in a frame that moves it: a tick, or the result of one, may have come after it was placed
+function META:OnKeepDrawn()
+	if
+		not self.tick_position or
+		not self.Limp or
+		self.placed_frame ~= system.GetFrameNumber()
+	then
+		return
+	end
+
+	local transform = self.Owner.transform
+	transform:SetPosition(self.placed_position:Copy())
+	transform:SetRotation(self.placed_rotation:Copy())
 end
 
 function META:IsHeld()
@@ -1727,7 +1786,7 @@ function META:UpdateBox(dt)
 		self:DrivePart(self.box_proxy, true, body.Position, body.Rotation)
 	end
 
-	self:FollowBox(body)
+	self:FollowBox(body.Position, body.Rotation)
 
 	if self.box_held > 0 or body:IsStatic() then
 		self.box_time = 0
@@ -1755,6 +1814,7 @@ function META:RemoveBox()
 end
 
 function META:OnUpdate()
+	self:PlaceDrawn()
 	local animator = self.Owner.animator
 
 	if not animator then return end
@@ -2190,6 +2250,12 @@ end
 function META:OnPhysicsUpdate(dt)
 	if not network.HasAuthority() then return end
 
+	self:BeginTick()
+	self:UpdateTick(dt)
+	self:EndTick()
+end
+
+function META:UpdateTick(dt)
 	local owner = self.Owner
 	local movement = owner.character_movement
 
@@ -2611,6 +2677,7 @@ do
 
 	-- where the rig is drawn this frame
 	function META:RememberFrame()
+		self:PlaceDrawn()
 		self.drawn_rotation = get_entity_frame(self):Copy()
 		self.drawn_position = entity_position:Copy()
 	end
