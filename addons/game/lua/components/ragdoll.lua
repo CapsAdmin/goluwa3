@@ -73,9 +73,20 @@ local LANDED_MAX_SPIN = 12
 -- a body that comes down fast bounces off the ground once and goes on rolling, slippery and loose until it is slow
 local LOOSE_ANGULAR_DAMPING = 1
 local LOOSE_LINEAR_DAMPING = 0.3
-local LOOSE_FRICTION = 0.6
-local LOOSE_SPEED = 2
-local LOOSE_TIME = 1.2
+local LOOSE_FRICTION = 0.8
+local LOOSE_SPEED = 1.2
+local LOOSE_TIME = 1.8
+-- how fast the slide of a loose body turns into a roll, on the ground and in the hop before it, up to which spin, and how
+-- much of its travel that costs
+local ROLL_GRIP = 90
+local ROLL_AIR_GRIP = 63
+local ROLL_RADIUS = 0.3
+local ROLL_MAX_SPIN = 11
+local ROLL_BRAKE = 0.25
+-- a body that lies along the way it goes hardly rolls, it is turned across
+local ROLL_ALONG = 0.3
+local ROLL_TURN = 60
+local ROLL_TURN_SPEED = 7
 local BOUNCE_MIN_FALL = 3.5
 local BOUNCE_STOPPED = 0.4
 local BOUNCE = 0.32
@@ -1865,6 +1876,68 @@ function META:Bounce()
 	end
 end
 
+-- friction only holds back the part that touches, and the rest of a limp body folds over it instead of rolling
+function META:Roll(dt)
+	local mass, center, velocity, touches = 0, Vec3(), Vec3(), false
+
+	for _, part in ipairs(self.parts) do
+		local body = part.body
+		mass = mass + body.Mass
+		center = center + body.Position * body.Mass
+		velocity = velocity + body.Velocity * body.Mass
+		touches = touches or body.Grounded
+	end
+
+	center, velocity = center / mass, velocity / mass
+	velocity.y = 0
+	local speed = velocity:GetLength()
+
+	if speed < 0.5 then return end
+
+	local axis = UP:GetCross(velocity) / speed
+	local momentum, inertia, turning, turn_inertia = 0, 0, 0, 0
+
+	for _, part in ipairs(self.parts) do
+		local body = part.body
+		local arm = body.Position - center
+		local moment = arm:GetCross(body.Velocity - velocity) * body.Mass
+		momentum = momentum + moment:Dot(axis)
+		turning = turning + moment.y
+		inertia = inertia + (arm:Dot(arm) - arm:Dot(axis) ^ 2) * body.Mass
+		turn_inertia = turn_inertia + (arm.x ^ 2 + arm.z ^ 2) * body.Mass
+	end
+
+	local radius = ROLL_RADIUS * get_scale(self)
+	local wanted = math.min(speed / radius, ROLL_MAX_SPIN)
+	local root, head = self.parts[1].body.Position, self.part_by_name.head
+	local along, side = 0, 0
+
+	if head then
+		local long = (head.body.Position - root):GetNormalized()
+		along, side = long:Dot(velocity) / speed, long:Dot(axis)
+	end
+
+	local gain = math.clamp(
+		wanted - momentum / math.max(inertia, 1e-3),
+		0,
+		(
+				touches and
+				ROLL_GRIP or
+				ROLL_AIR_GRIP
+			) * dt * math.lerp(math.abs(along), 1, ROLL_ALONG)
+	)
+	local turn = along * (side < 0 and -1 or 1) * ROLL_TURN_SPEED
+	turn = math.clamp(turn - turning / math.max(turn_inertia, 1e-3), -ROLL_TURN * dt, ROLL_TURN * dt) * math.min(math.abs(along) * 2, 1)
+	local spin = axis * gain + UP * turn
+	local brake = velocity * (touches and -math.min(gain * radius * ROLL_BRAKE / speed, 1) or 0)
+
+	for _, part in ipairs(self.parts) do
+		local body = part.body
+		body:SetVelocity(body.Velocity + brake + spin:GetCross(body.Position - center))
+		body:SetAngularVelocity(body.AngularVelocity + spin)
+	end
+end
+
 function META:UpdateLanding(dt)
 	if self.grabs > 0 or self.frozen_count > 0 then
 		self.fall_speed = 0
@@ -1888,6 +1961,7 @@ function META:UpdateLanding(dt)
 	end
 
 	if self.loose then
+		self:Roll(dt)
 		self.loose_time = self.loose_time + dt
 
 		if
