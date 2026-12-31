@@ -1806,6 +1806,7 @@ end
 function META:LandBox()
 	local body = self.box_entity.rigid_body
 	local velocity, spin, center = body.Velocity:Copy(), body.AngularVelocity:Copy(), body.Position:Copy()
+	local start, turn = body.StepStartPosition:Copy(), body.StepStartRotation * body.Rotation:GetConjugated()
 	spin = spin * math.min(LANDED_MAX_SPIN / math.max(spin:GetLength(), 1e-3), 1)
 	read_drawn_bones(self)
 	self.landed = true
@@ -1821,7 +1822,10 @@ function META:LandBox()
 	self:UpdateLimp(0)
 
 	for _, part in ipairs(self.parts) do
-		part.body:SetAngularVelocity(spin)
+		local part_body = part.body
+		part_body:SetAngularVelocity(spin)
+		-- the parts go on from the step the box took, or they would be drawn standing still until their first one
+		part_body:SetStepStart(start + turn:VecMul(part_body.Position - center), turn * part_body.Rotation)
 	end
 
 	self.fall_speed = math.max(-velocity.y, 0)

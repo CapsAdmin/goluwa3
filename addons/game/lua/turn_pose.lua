@@ -23,6 +23,11 @@ function turn_pose.New()
 	return {offset = 0, rest = 0, phase = nil, side = nil, seen_yaw = nil}
 end
 
+function turn_pose.Reset(state)
+	state.offset, state.rest = 0, 0
+	state.phase, state.side, state.seen_yaw = nil, nil, nil
+end
+
 local function wrap(angle)
 	return (angle + math.pi) % (math.pi * 2) - math.pi
 end

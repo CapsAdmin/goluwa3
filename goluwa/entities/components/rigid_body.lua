@@ -319,8 +319,15 @@ function META:SetPreviousRotation(quat)
 	end
 end
 
+-- where a dynamic body is drawn from until the next step is taken
+function META:SetStepStart(position, rotation)
+	self.StepStartPosition:CopyFrom(position)
+	self.StepStartRotation:CopyFrom(rotation)
+end
+
 function META:Teleport(position, rotation)
 	RigidBody.Teleport(self, position, rotation)
+	self:SetStepStart(position, rotation)
 
 	if self.Handle then
 		mark_written(self, WRITTEN_POSE + WRITTEN_MOTION)

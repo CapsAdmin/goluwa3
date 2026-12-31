@@ -592,7 +592,18 @@ function META:UpdateFooting(dt, movement)
 	footing_pose.Update(self.footing, self.grounded and UP or self.Footing, dt)
 end
 
+-- a limp body is drawn where its parts are and not turned on top of that
+function META:IsLying()
+	local ragdoll = self.Owner.ragdoll
+	return ragdoll ~= nil and ragdoll.Limp and not ragdoll:IsHeld()
+end
+
 function META:UpdateTurn(dt)
+	if self:IsLying() then
+		turn_pose.Reset(self.turn)
+		return
+	end
+
 	local health = self.Owner.health
 	local transform = self.Owner.transform
 	local _, rotation = transform:GetRenderPositionRotation()
@@ -1132,6 +1143,8 @@ function META:OnUpdate(dt)
 	for i = 1, #anims do
 		if anims[i].def.Body then applied = true end
 	end
+
+	if self:IsLying() then applied = false end
 
 	if applied then
 		local position, rotation = transform:GetRenderPositionRotation()
