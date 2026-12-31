@@ -12,6 +12,8 @@ local WORLD_SPACING = 0.3
 local PROP_IMPULSE = 70
 local GROUND_NORMAL = 0.7
 local LEAST_REEL = 0.55
+-- metres from the middle of a body to where it is hit at most
+local BODY_REACH = 0.7
 
 local function to_attacker_side(normal, to_attacker)
 	normal = normal:GetNormalized()
@@ -106,7 +108,9 @@ function slash.Strike(
 			if stab then
 				normal = forward * -1
 			else
-				point = victim_center - normal * normal:Dot(victim_center - center)
+				-- who strikes from far above still cuts the body
+				local away = math.clamp(normal:Dot(victim_center - center), -BODY_REACH, BODY_REACH)
+				point = victim_center - normal * away
 			end
 
 			local trace = damage.Sweep(center, point - center, holder)
