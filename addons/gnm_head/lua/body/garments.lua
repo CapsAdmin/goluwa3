@@ -290,7 +290,9 @@ garments.SewnStitches = SEWN_STITCHES
 -- of them a round one. on is what the panel is put around first, "front", "back" or "arm": the height of one for the front or
 -- the back is that on the body, one for an arm goes down from the shoulder. Of a panel with mirror there is only the right half, of one for
 -- an arm there are two. A panel with around has no edges: it is a band that is sewn to those edges of others, share of its length
--- is how tight it is. turn = {height, lift}: where the panel ends it is turned up so far, and lies that much further out there.
+-- is how tight it is, and top the same for its upper edge. With snug it lies on the body, also in the hollow of a back.
+-- squash of a panel is instead of that of the fabric. fuller is a list of {at, radius, more, angle}: around there it is longer than
+-- it is drawn by that share, in that direction (degrees, 90 is up), so it creases across it. turn = {height, lift}: where the panel ends it is turned up so far, and lies that much further out there.
 -- seams: {panel.edge, panel.edge}, on both sides of the body. An edge that is sewn to itself is in the middle.
 -- lines are drawn on the panels: {panel, points or edge (the name of one of its edges)}, seam if it looks sewn together there, and what else
 -- SEWN_STITCHES has. The threads are to the left of where the line goes, which is inside for an edge. side is 1 or -1 for only the right
@@ -325,6 +327,8 @@ local FABRIC = {
 	weight = 0.19,
 	stretch = 2.5e-3,
 	squash = 5e-3,
+	-- how thick the air between the cloth and what it lies on is
+	gap = 0.0035,
 	bend = 1.5e-5,
 	band = 2,
 	damping = 20,

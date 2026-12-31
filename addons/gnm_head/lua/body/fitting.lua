@@ -26,7 +26,7 @@ local SLOPE_REACH = 0.015
 local GAP = 0.014
 -- what lies along the skin gets this even if it was closer, or inside, as a tight sweater is and a collar
 -- that the neck of the body it was made for is cut off under
-local INSIDE, TIGHT_GAP = -0.04, 0.003
+local INSIDE, TIGHT_GAP = -0.04, 0.0015
 local ALONG_FROM, ALONG_TO = 0.2, 0.7
 -- cloth this far in that does not lie along the skin is the lid of a collar, which stays where it is
 local LID = -0.001
@@ -845,6 +845,57 @@ local function get_skin(under, polygon, near, bends, same, positions)
 	}
 end
 
+-- a part of a mesh with at most so many vertices is a thread, which keeps its shape
+local SMALL_PART = 32
+
+-- what is pushed out of the skin is so by which way it faces, which would tear a thread apart. All of it goes as far as any of it does
+local function lift_small_parts(polygon, same, gaps, wanted)
+	local packed = polygon.packed
+	local count, indices = packed.vertex_count, packed.indices
+	local part, sizes, pushes = ffi.new("int32_t[?]", count), {}, {}
+
+	for i = 0, count - 1 do
+		part[i] = i
+	end
+
+	local function find(i)
+		while part[i] ~= i do
+			part[i] = part[part[i]]
+			i = part[i]
+		end
+
+		return i
+	end
+
+	for t = 0, packed.index_count - 1, 3 do
+		local a = find(same[indices[t]])
+
+		for k = 1, 2 do
+			local b = find(same[indices[t + k]])
+			part[max(a, b)] = min(a, b)
+			a = min(a, b)
+		end
+	end
+
+	for i = 0, count - 1 do
+		if same[i] == i then
+			local root = find(i)
+			sizes[root] = (sizes[root] or 0) + 1
+			pushes[root] = max(pushes[root] or 0, wanted[i] - gaps[i])
+		end
+	end
+
+	for i = 0, count - 1 do
+		if same[i] == i then
+			local root = find(i)
+
+			if sizes[root] <= SMALL_PART and pushes[root] > 0 then
+				wanted[i] = gaps[i] + pushes[root]
+			end
+		end
+	end
+end
+
 -- remembers for a mesh with a Skin that lies on a body (fitting.New) which vertices of it are near each of its own
 function fitting.Attach(under, polygon)
 	local grid, places, legs = get_grid(under), under.places, under.legs
@@ -997,6 +1048,7 @@ function fitting.Attach(under, polygon)
 		end
 	end
 
+	lift_small_parts(polygon, same, gaps, wanted)
 	return {
 		under = under,
 		polygon = polygon,

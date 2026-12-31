@@ -261,6 +261,20 @@ local function make_constraints(cloth, fabric)
 
 	local function get_length(a, b)
 		local x, y = (X[a] - X[b]) * (shorter[a] + shorter[b]) / 2, Y[a] - Y[b]
+
+		-- where a panel is fuller it is longer than it was cut, one way
+		for _, spot in ipairs(cloth.panels[cloth.panel[a]].fuller or {}) do
+			local away = ((X[a] + X[b]) / 2 - spot.at[1]) ^ 2 + ((Y[a] + Y[b]) / 2 - spot.at[2]) ^ 2
+			local share = max(1 - away / spot.radius ^ 2, 0) ^ 2
+
+			if share > 0 then
+				local angle = math.rad(spot.angle or 90)
+				local dx, dy = cos(angle), sin(angle)
+				local more = (x * dx + y * dy) * spot.more * share
+				x, y = x + dx * more, y + dy * more
+			end
+		end
+
 		return sqrt(x * x + y * y)
 	end
 
@@ -308,6 +322,7 @@ local function make_constraints(cloth, fabric)
 		edge_count = #edges,
 		edges = ffi.new("int32_t[?]", #edges * 2),
 		lengths = ffi.new("double[?]", #edges),
+		squash = ffi.new("double[?]", #edges),
 		bend_count = 0,
 		bends = ffi.new("int32_t[?]", #edges * 4),
 		weights = ffi.new("double[?]", #edges * 4),
@@ -325,6 +340,7 @@ local function make_constraints(cloth, fabric)
 		local length = edge.length / #edge
 		made.edges[i * 2 - 2], made.edges[i * 2 - 1], made.lengths[i - 1] = edge.p, edge.q, length
 		made.near[edge.p * count + edge.q] = true
+		made.squash[i - 1] = cloth.panels[edge[1].panel].squash or fabric.squash
 
 		if edge[2] then
 			local a, b = edge[1], edge[2]
@@ -348,6 +364,9 @@ local function make_constraints(cloth, fabric)
 	return made
 end
 
+-- how far a band that lies on the body is pulled there each time
+local SNUG = 0.0004
+
 -- count steps of dt seconds. planes has for each point the way out of what it lies on, and how far that way it has to be
 local function step(
 	x,
@@ -369,12 +388,13 @@ local function step(
 	lowest,
 	pins,
 	holds,
-	heavy
+	heavy,
+	snug
 )
 	local edges, lengths, inverse = made.edges, made.lengths, made.inverse
 	local bends, weights, softness = made.bends, made.weights, made.softness
 	local soft = 1 / (dt * dt)
-	local stretch, squash = fabric.stretch * soft, fabric.squash * soft
+	local stretch, squash = fabric.stretch * soft, made.squash
 
 	for _ = 1, steps do
 		for i = 0, count - 1 do
@@ -395,7 +415,7 @@ local function step(
 			local length = sqrt(dx * dx + dy * dy + dz * dz) + 1e-12
 			local over = length - lengths[i]
 			local wp, wq = inverse[p], inverse[q]
-			local s = -over / ((wp + wq + (over > 0 and stretch or squash)) * length)
+			local s = -over / ((wp + wq + (over > 0 and stretch or squash[i] * soft)) * length)
 			x[a], x[a + 1], x[a + 2] = x[a] + dx * s * wp, x[a + 1] + dy * s * wp, x[a + 2] + dz * s * wp
 			x[b], x[b + 1], x[b + 2] = x[b] - dx * s * wq, x[b + 1] - dy * s * wq, x[b + 2] - dz * s * wq
 		end
@@ -442,6 +462,9 @@ local function step(
 				tx, ty, tz = tx - nx * along, ty - ny * along, tz - nz * along
 				local held = min(rub * deep / (sqrt(tx * tx + ty * ty + tz * tz) + 1e-12), 1)
 				x[o], x[o + 1], x[o + 2] = x[o] - tx * held, x[o + 1] - ty * held, x[o + 2] - tz * held
+			elseif snug[i] > 0 then
+				local out = max(deep, -SNUG) * snug[i]
+				x[o], x[o + 1], x[o + 2] = x[o] + nx * out, x[o + 1] + ny * out, x[o + 2] + nz * out
 			end
 
 			if lowest and x[o + 1] < lowest[i] then x[o + 1] = lowest[i] end
@@ -539,8 +562,6 @@ local function find_pairs(cloth, near, thickness)
 	return found, found_count
 end
 
--- how thick the air between the cloth and what it lies on is
-local GAP = 0.0035
 -- where things are looked up again
 local EVERY = 1 / 500
 
@@ -569,7 +590,7 @@ local function run(cloth, made, collider, fabric, cell, info)
 			local d, nx, ny, nz = collider.Contact(px, py, pz)
 			local o = i * 4
 			planes[o], planes[o + 1], planes[o + 2] = nx, ny, nz
-			planes[o + 3] = px * nx + py * ny + pz * nz - d + GAP
+			planes[o + 3] = px * nx + py * ny + pz * nz - d + fabric.gap
 		end
 
 		if info.touch and round % 3 == 1 then
@@ -596,7 +617,8 @@ local function run(cloth, made, collider, fabric, cell, info)
 			cloth.lowest,
 			cloth.pins,
 			cloth.holds,
-			cloth.heavy
+			cloth.heavy,
+			cloth.snug
 		)
 	end
 
@@ -879,6 +901,8 @@ end
 
 -- how far the arms go up to sew it
 local RAISED = 0.6
+-- how much a waistband can go down, which it does where it lies in the hollow of a back
+local SETTLE = 0.006
 
 -- data: see garments.lua, worn: the distances of what it lies on, body: that of bodies.lua, rough: only the coarse part of it.
 -- Returns the cloth of sewing.Cut
@@ -895,7 +919,7 @@ function draping.Drape(data, worn, body, rough)
 	local function refine(size, stiffer)
 		local finer = sewing.Cut(data, size, place)
 
-		-- trousers are buttoned around the waist, which holds them where they are cut to be. Nothing else keeps them from sliding off
+		-- trousers are buttoned around the waist, which holds them about where they are cut to be. Nothing else keeps them from sliding off
 		if has_legs then
 			finer.lowest = ffi.new("double[?]", finer.point_count)
 			ffi.fill(finer.lowest, finer.point_count * 8)
@@ -903,7 +927,7 @@ function draping.Drape(data, worn, body, rough)
 			for i = 0, finer.count - 1 do
 				if finer.panels[finer.panel[i]].band then
 					local point = finer.point[i]
-					finer.lowest[point] = finer.P[point * 3 + 1]
+					finer.lowest[point] = finer.P[point * 3 + 1] - SETTLE
 				end
 			end
 		end
@@ -914,6 +938,12 @@ function draping.Drape(data, worn, body, rough)
 		-- what is pushed up an arm stays there, and does not slide down over the cuff
 		for i = 0, finer.count - 1 do
 			finer.heavy[finer.point[i]] = finer.panels[finer.panel[i]].pushed and 0.05 or 1
+		end
+
+		finer.snug = ffi.new("double[?]", finer.point_count)
+
+		for i = 0, finer.count - 1 do
+			if finer.panels[finer.panel[i]].snug then finer.snug[finer.point[i]] = 1 end
 		end
 
 		if cloth then sewing.Move(cloth, finer) end
@@ -1009,7 +1039,7 @@ local function get_sheet(data, worn, body, cloth)
 		local o = i * 4
 		local far
 		far, behind[o], behind[o + 1], behind[o + 2] = contact(sheet.P[i * 3], sheet.P[i * 3 + 1], sheet.P[i * 3 + 2])
-		behind[o + 3] = max(far - GAP, 0)
+		behind[o + 3] = max(far - data.fabric.gap, 0)
 	end
 
 	sheet.behind = behind
@@ -1033,7 +1063,7 @@ function draping.Get(data, worn, body, key, detail)
 
 		local function drape()
 			local cloth = draping.Drape(data, worn, body, rough)
-			cloth.V, cloth.lowest, cloth.pins, cloth.holds, cloth.heavy = nil, nil, nil, nil, nil
+			cloth.V, cloth.lowest, cloth.pins, cloth.holds, cloth.heavy, cloth.snug = nil, nil, nil, nil, nil, nil
 			cloth.sheet = get_sheet(data, worn, body, cloth)
 			return cloth
 		end

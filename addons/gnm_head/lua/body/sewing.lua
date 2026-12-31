@@ -398,6 +398,9 @@ local function get_panels(data)
 				pushed = panel.pushed,
 				pushed_from = panel.pushed_from,
 				hold = panel.hold,
+				snug = panel.snug,
+				squash = panel.squash,
+				fuller = panel.fuller,
 			}
 		else
 			local curves = {}
@@ -429,6 +432,9 @@ local function get_panels(data)
 					pushed = panel.pushed,
 					pushed_from = panel.pushed_from,
 					hold = panel.hold,
+					snug = panel.snug,
+					squash = panel.squash,
+					fuller = panel.fuller,
 				}
 			else
 				for _, side in ipairs{1, -1} do
@@ -447,6 +453,9 @@ local function get_panels(data)
 						pushed = panel.pushed,
 						pushed_from = panel.pushed_from,
 						hold = panel.hold,
+						snug = panel.snug,
+						squash = panel.squash,
+						fuller = panel.fuller,
 					}
 				end
 			end
@@ -695,7 +704,21 @@ function sewing.Cut(data, cell, place)
 
 				for row = 0, rows do
 					local up = row / rows * band.height
-					local i = add(index, along, up, 1 + (band.share - 1) * (row == 0 and 0.4 or 1))
+					local i = add(
+						index,
+						along,
+						up,
+						row == 0 and
+							1 + (
+								band.share - 1
+							) * 0.4 or
+							band.share + (
+								(
+									band.top or
+									band.share
+								) - band.share
+							) * row / rows
+					)
 					local inward = up * 0.4 / max(sqrt((x - middle[1]) ^ 2 + (z - middle[3]) ^ 2), 1e-6)
 					P[i] = {x + (middle[1] - x) * inward, y + up, z + (middle[3] - z) * inward}
 					out_of[i] = {x - middle[1], 0, z - middle[3]}
