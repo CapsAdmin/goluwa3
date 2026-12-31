@@ -2424,6 +2424,60 @@ do
 		return out
 	end
 
+	-- joints give way on a hard landing, so limbs only take their rotation from the bodies and each starts where the one above ends
+	local function begin_links(self, get_bone)
+		local frame = system.GetFrameNumber()
+
+		if not self.links or frame - self.link_frame > 1 then
+			local profile = self.profile
+			local bone_of = {}
+			self.links = {}
+
+			for _, definition in ipairs(profile.Parts) do
+				bone_of[definition.Name] = definition.Bone
+			end
+
+			for _, joint in ipairs(profile.Joints) do
+				local parent_bone = bone_of[joint.Parent]
+				local anchor, parent, child = get_bone(joint.Anchor), get_bone(parent_bone), get_bone(bone_of[joint.Child])
+
+				if anchor and parent and child then
+					self.links[joint.Child] = {
+						parent = joint.Parent,
+						parent_bone = parent_bone,
+						from = parent:GetRotation():GetConjugated():VecMul(Vec3(anchor.m30 - parent.m30, anchor.m31 - parent.m31, anchor.m32 - parent.m32)),
+						to = child:GetRotation():GetConjugated():VecMul(Vec3(anchor.m30 - child.m30, anchor.m31 - child.m31, anchor.m32 - child.m32)),
+					}
+				end
+			end
+		end
+
+		self.link_frame = frame
+		self.linked = {}
+	end
+
+	local function link_bone(self, part, get_bone, matrix)
+		local name = part.definition.Name
+		local link = self.links[name]
+		local position, rotation = Vec3(matrix.m30, matrix.m31, matrix.m32), matrix:GetRotation()
+
+		if link then
+			local parent = self.linked[link.parent]
+
+			if not parent then
+				local bone = get_bone(link.parent_bone)
+				parent = {position = Vec3(bone.m30, bone.m31, bone.m32), rotation = bone:GetRotation()}
+			end
+
+			local linked = parent.position + parent.rotation:VecMul(link.from) - rotation:VecMul(link.to)
+			position = linked + (position - linked) * (self.blend and math.min(self.blend, 1) or 0)
+			matrix:SetTranslation(position.x, position.y, position.z)
+		end
+
+		self.linked[name] = {position = position, rotation = rotation}
+		return matrix
+	end
+
 	-- a client gets part transforms from a server that placed the parts from its own pose, so each part's frame is fitted once, when the part first goes limp, to leave the bone where the animation had it
 	local function calibrate_frame(self, part, entity_rotation, bone)
 		local frame = self.frames[part.definition.Name]
@@ -2447,11 +2501,22 @@ do
 		local entity_rotation = get_entity_frame(self)
 		local limp = {}
 
+		local function get_bone(name)
+			return out[name]
+		end
+
+		begin_links(self, get_bone)
+
 		for _, part in ipairs(self:GetPresentParts()) do
 			if self:IsDriven(part) then
 				limp[part.definition.Name] = true
 				calibrate_frame(self, part, entity_rotation, out[part.definition.Bone])
-				get_part_bone(self, part, entity_rotation, out[part.definition.Bone])
+				link_bone(
+					self,
+					part,
+					get_bone,
+					get_part_bone(self, part, entity_rotation, out[part.definition.Bone])
+				)
 			else
 				self.frames[part.definition.Name].calibrated = nil
 			end
@@ -2549,6 +2614,12 @@ do
 			if not self.frames then self:BuildFrames() end
 
 			self:ReadPoseBones(rig)
+
+			local function get_bone(name)
+				return scale_bone(rig:GetBone(name), get_scale(self))
+			end
+
+			begin_links(self, get_bone)
 			local worlds, affected = begin_free(self, rig)
 
 			for _, part in ipairs(self:GetPresentParts()) do
@@ -2560,7 +2631,7 @@ do
 					set_rig_bone(
 						rig,
 						name,
-						get_part_bone(self, part, entity_rotation, worlds[index]),
+						link_bone(self, part, get_bone, get_part_bone(self, part, entity_rotation, worlds[index])),
 						get_scale(self)
 					)
 					affected[index] = true
@@ -2581,6 +2652,14 @@ do
 		end
 
 		local limp = {}
+
+		local function get_bone(name)
+			return biped.HasBone(rig, name) and
+				scale_bone(biped.GetBone(rig, name), get_scale(self)) or
+				nil
+		end
+
+		begin_links(self, get_bone)
 		local worlds, affected = begin_free(self, rig)
 
 		for _, part in ipairs(self:GetPresentParts()) do
@@ -2592,7 +2671,11 @@ do
 					local name = biped.GetBoneName(rig, key)
 					local index = rig.bone_indices[name:lower()]
 					calibrate_frame(self, part, entity_rotation, scale_bone(biped.GetBone(rig, key), get_scale(self)))
-					biped.ToRigFrame(rig, key, get_part_bone(self, part, entity_rotation, worlds[index]))
+					biped.ToRigFrame(
+						rig,
+						key,
+						link_bone(self, part, get_bone, get_part_bone(self, part, entity_rotation, worlds[index]))
+					)
 					set_rig_bone(rig, name, worlds[index], get_scale(self))
 					affected[index] = true
 				end
