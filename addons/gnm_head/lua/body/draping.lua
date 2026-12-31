@@ -22,8 +22,77 @@ local function union(a, b)
 	return min(a, b) - h * h * SOFT / 4
 end
 
+-- how far from sewn cloth that is worn below it is still known, and how much room there is on top of that for its pockets
+local NEAR_CLOTH, ON_SEWN = 0.02, 0.003
+
+-- makes the distances of a grid smaller around sewn cloth, which is not where its solid is. Next to each of its points it is a plane,
+-- of which it is the middle, as a step in it shakes the cloth on top
+local function add_cloth(data, nx, ny, nz, low, cloth, on_arm)
+	local P, N, on = cloth.P, ffi.new("double[?]", cloth.point_count * 3), {}
+	local triangles, point = cloth.triangles, cloth.point
+
+	for t = 0, cloth.triangle_count - 1 do
+		local a, b, c = point[triangles[t * 3]] * 3,
+		point[triangles[t * 3 + 1]] * 3,
+		point[triangles[t * 3 + 2]] * 3
+		local ux, uy, uz = P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]
+		local vx, vy, vz = P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]
+		local x, y, z = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+
+		for k = 0, 2 do
+			local o = k == 0 and a or k == 1 and b or c
+			N[o], N[o + 1], N[o + 2] = N[o] + x, N[o + 1] + y, N[o + 2] + z
+		end
+	end
+
+	for i = 0, cloth.count - 1 do
+		if (cloth.panels[cloth.panel[i]].on == "arm") == on_arm then
+			on[point[i]] = true
+		end
+	end
+
+	local best, planes = ffi.new("float[?]", nx * ny * nz), ffi.new("float[?]", nx * ny * nz)
+	local shares = ffi.new("float[?]", nx * ny * nz)
+
+	for i = 0, nx * ny * nz - 1 do
+		best[i] = NEAR_CLOTH * NEAR_CLOTH
+	end
+
+	for i in pairs(on) do
+		local o = i * 3
+		local turn = P[o + 2] < 0 and -1 or 1
+		local x, y, z = P[o], P[o + 1], P[o + 2] * turn
+		local ax, ay, az = N[o], N[o + 1], N[o + 2] * turn
+		local length = max(sqrt(ax * ax + ay * ay + az * az), 1e-12)
+		ax, ay, az = ax / length, ay / length, az / length
+
+		for iz = max(floor((z - NEAR_CLOTH - low[3]) / CELL), 0), min(floor((z + NEAR_CLOTH - low[3]) / CELL) + 1, nz - 1) do
+			for iy = max(floor((y - NEAR_CLOTH - low[2]) / CELL), 0), min(floor((y + NEAR_CLOTH - low[2]) / CELL) + 1, ny - 1) do
+				for ix = max(floor((x - NEAR_CLOTH - low[1]) / CELL), 0), min(floor((x + NEAR_CLOTH - low[1]) / CELL) + 1, nx - 1) do
+					local dx, dy, dz = low[1] + ix * CELL - x, low[2] + iy * CELL - y, low[3] + iz * CELL - z
+					local squared, at = dx * dx + dy * dy + dz * dz, (iz * ny + iy) * nx + ix
+
+					if squared < NEAR_CLOTH * NEAR_CLOTH then
+						local share = exp(-squared / (0.007 * 0.007))
+						best[at] = min(best[at], squared)
+						shares[at] = shares[at] + share
+						planes[at] = planes[at] + (dx * ax + dy * ay + dz * az - ON_SEWN) * share
+					end
+				end
+			end
+		end
+	end
+
+	for i = 0, nx * ny * nz - 1 do
+		if shares[i] > 0 then
+			local near = 1 - smoothstep(NEAR_CLOTH * 0.5, NEAR_CLOTH, sqrt(best[i]))
+			data[i] = data[i] + min(planes[i] / shares[i] - data[i], 0) * near
+		end
+	end
+end
+
 -- the distance f(x, y, side) in a box, to look up quickly
-local function make_grid(f, low, high)
+local function make_grid(f, low, high, cloths, on_arm)
 	local nx, ny, nz = floor((high[1] - low[1]) / CELL) + 2,
 	floor((high[2] - low[2]) / CELL) + 2,
 	floor((high[3] - low[3]) / CELL) + 2
@@ -36,6 +105,10 @@ local function make_grid(f, low, high)
 				o = o + 1
 			end
 		end
+	end
+
+	for _, cloth in ipairs(cloths) do
+		add_cloth(data, nx, ny, nz, low, cloth, on_arm)
 	end
 
 	-- the distance and which way it gets larger
@@ -83,28 +156,66 @@ end
 
 -- there are pockets and loops on what is worn under it, which are not in the distance from that
 local ON_CLOTH = 0.0055
+-- how much room there is for the cloth of both legs from the middle on, under the crotch
+local BETWEEN_LEGS = 0.012
+
+local function get_has_legs(data)
+	for _, panel in ipairs(data.panels) do
+		if panel.on == "leg_front" or panel.on == "leg_back" then return true end
+	end
+
+	return false
+end
 
 -- what the cloth lies on. raise(angle) turns the arms up at the shoulders, contact(x, y, z) is how far a place is from it and which
 -- way is out
-local function make_collider(worn, body)
+local function make_collider(worn, body, data)
+	local has_legs = get_has_legs(data)
+	-- what is sewn and worn below it
+	local cloths = worn.get_cloths and worn.get_cloths() or {}
 	local joints = body.Joints
+	local crotch = -math.huge
+
+	if has_legs then
+		crotch = joints.knee[2]
+
+		while
+			crotch < joints.hip[2] and
+			union(body.Trunk(0.02, crotch, 0), body.Leg(0.02, crotch, 0)) > 0
+		do
+			crotch = crotch + 0.002
+		end
+	end
+
 	local trunk = make_grid(
 		function(x, y, side)
 			local d = union(worn.trunk(x, y, side), worn.leg(x, y, side))
 			local over = union(body.Trunk(x, y, side), body.Leg(x, y, side)) - d
 			d = d - ON_CLOTH * smoothstep(0, 0.002, over)
-			return union(d, worn.neck(x, y, side))
+			d = union(d, worn.neck(x, y, side))
+
+			-- the thighs almost touch, and cloth that is pinched between them gets knots
+			if has_legs then d = max(d, min(BETWEEN_LEGS - side, crotch - y)) end
+
+			return d
 		end,
-		{-0.3, 0.6, -0.02},
-		{0.3, 1.66, 0.36}
+		{-0.3, has_legs and 0.04 or 0.6, -0.02},
+		{0.3, 1.66, 0.36},
+		cloths,
+		false
 	)
-	local arm = make_grid(worn.arm, {-0.24, 0.9, 0.06}, {0.16, 1.62, 0.7})
+	local arm = make_grid(worn.arm, {-0.24, 0.9, 0.06}, {0.16, 1.62, 0.7}, cloths, true)
 	local sy, sz = joints.shoulder[2], joints.shoulder[3]
 	local c, s = 1, 0
 	local self = {}
 
 	function self.Raise(angle)
 		c, s = cos(angle), sin(angle)
+	end
+
+	-- a direction along an arm, as it is now
+	function self.Turn(x, y, z)
+		return x, y * c + z * s, z * c - y * s
 	end
 
 	function self.Contact(x, y, z)
@@ -187,6 +298,9 @@ local function make_constraints(cloth, fabric)
 	end
 
 	local function get_stiffness(panel)
+		-- what is pushed up has to fold
+		if cloth.panels[panel].pushed then return min(5 / (fabric.stiffer or 1), 1) end
+
 		return cloth.panels[panel].band and fabric.band or 1
 	end
 
@@ -251,7 +365,11 @@ local function step(
 	keep,
 	fabric,
 	rub,
-	fastest
+	fastest,
+	lowest,
+	pins,
+	holds,
+	heavy
 )
 	local edges, lengths, inverse = made.edges, made.lengths, made.inverse
 	local bends, weights, softness = made.bends, made.weights, made.softness
@@ -261,7 +379,7 @@ local function step(
 	for _ = 1, steps do
 		for i = 0, count - 1 do
 			local o = i * 3
-			v[o + 1] = v[o + 1] - gravity * dt
+			v[o + 1] = v[o + 1] - gravity * dt * heavy[i]
 
 			for k = o, o + 2 do
 				last[k] = x[k]
@@ -326,6 +444,8 @@ local function step(
 				x[o], x[o + 1], x[o + 2] = x[o] - tx * held, x[o + 1] - ty * held, x[o + 2] - tz * held
 			end
 
+			if lowest and x[o + 1] < lowest[i] then x[o + 1] = lowest[i] end
+
 			local vx, vy, vz = (x[o] - last[o]) / dt, (x[o + 1] - last[o + 1]) / dt, (x[o + 2] - last[o + 2]) / dt
 			local speed = sqrt(vx * vx + vy * vy + vz * vz)
 
@@ -334,6 +454,39 @@ local function step(
 			end
 
 			v[o], v[o + 1], v[o + 2] = vx, vy, vz
+		end
+
+		if holds then
+			local axes, upper = holds.axes, holds.upper
+
+			for i = 0, holds.count - 1 do
+				local o, a, h = holds.points[i] * 3, holds.sides[i] * 9, i * 5
+				local far, loose = holds.along[h] + holds.along[h + 1] * holds.slack, holds.along[h + 2]
+				-- down the arm, which bends at the elbow little by little
+				local p, q = holds.along[h + 3], holds.along[h + 4]
+				local ux, uy, uz, lx, ly, lz = axes[a], axes[a + 1], axes[a + 2], axes[a + 3], axes[a + 4], axes[a + 5]
+				local ax, ay, az = ux * p + lx * q, uy * p + ly * q, uz * p + lz * q
+				local above, below = min(far, upper), max(far - upper, 0)
+				local off = (
+						axes[a + 6] + ux * above + lx * below - x[o]
+					) * ax + (
+						axes[a + 7] + uy * above + ly * below - x[o + 1]
+					) * ay + (
+						axes[a + 8] + uz * above + lz * below - x[o + 2]
+					) * az
+				off = off > 0 and max(off - loose, 0) or min(off + loose, 0)
+				x[o], x[o + 1], x[o + 2] = x[o] + ax * off, x[o + 1] + ay * off, x[o + 2] + az * off
+			end
+		end
+
+		if pins then
+			for i = 0, pins.count - 1 do
+				local o = pins.points[i] * 3
+
+				for k = 0, 2 do
+					x[o + k], v[o + k] = pins.places[i * 3 + k], 0
+				end
+			end
 		end
 	end
 end
@@ -405,6 +558,12 @@ local function run(cloth, made, collider, fabric, cell, info)
 	for round = 1, rounds do
 		if info.raise then collider.Raise(info.raise(round / rounds)) end
 
+		if cloth.holds then
+			cloth.holds.Turn(collider)
+
+			if info.push then cloth.holds.slack = info.push(round / rounds) end
+		end
+
 		for i = 0, count - 1 do
 			local px, py, pz = x[i * 3], x[i * 3 + 1], x[i * 3 + 2]
 			local d, nx, ny, nz = collider.Contact(px, py, pz)
@@ -433,7 +592,11 @@ local function run(cloth, made, collider, fabric, cell, info)
 			exp(-info.drag * info.dt),
 			fabric,
 			info.rub or 0,
-			info.fastest or 3
+			info.fastest or 3,
+			cloth.lowest,
+			cloth.pins,
+			cloth.holds,
+			cloth.heavy
 		)
 	end
 
@@ -444,6 +607,23 @@ end
 
 -- a function(panel, x, y) for sewing.Cut: how a panel is put around a body whose arms are raised by an angle. The height in a panel
 -- for the front or the back is that on the body, one for an arm goes down from the shoulder
+-- how much longer a sleeve is than how far down the arm it goes once it is pushed up
+local function get_slack(data)
+	local slack = 0
+
+	for _, panel in ipairs(data.panels) do
+		if panel.pushed then
+			for _, edge in ipairs(panel.edges) do
+				for _, p in ipairs(edge.points) do
+					slack = max(slack, panel.pushed - p[2])
+				end
+			end
+		end
+	end
+
+	return slack
+end
+
 local function get_place(data, joints, raised)
 	local widths = {}
 
@@ -455,6 +635,7 @@ local function get_place(data, joints, raised)
 		end
 	end
 
+	local slack = get_slack(data)
 	local S, E, W = joints.shoulder, joints.elbow, joints.wrist
 	local c, s = cos(raised), sin(raised)
 
@@ -464,10 +645,59 @@ local function get_place(data, joints, raised)
 	end
 
 	local elbow, wrist = raise(E), raise(W)
+	local H, K, F = joints.hip, joints.knee, joints.ankle
+
+	-- around a leg, and from the crotch up around the trunk. x is how far out it is from the middle of the leg, y the height
+	local function get_leg_place(panel, x, y)
+		local turn = panel.on == "leg_back" and -1 or 1
+		local a, b = H, K
+
+		if y < K[2] then a, b = K, F end
+
+		local t = max((a[2] - y) / (a[2] - b[2]), 0)
+		local cx, cz = a[1] + (b[1] - a[1]) * t, a[3] + (b[3] - a[3]) * t
+		local thick = y < K[2] and 0.055 or 0.055 + 0.04 * smoothstep(K[2], H[2] - 0.1, y)
+		local angle = max(min(x / (thick * 1.65), 1.1), -1.1) * pi / 2
+		local lx, lz = cx + cos(angle) * thick * turn, cz + sin(angle) * thick
+		-- the trunk is an oval around both
+		local side = max(x + 0.105, 0)
+		local wide, deep = 0.2, 0.135
+		angle = min(side / 0.27, 1) * pi / 2
+		local up = smoothstep(H[2] - 0.13, H[2] - 0.05, y)
+		local tx, tz = 0.01 + cos(angle) * deep * turn, sin(angle) * wide
+
+		-- what goes between the legs
+		if x < -0.105 then tx, tz = tx * max(1 + (x + 0.105) / 0.1, 0), 0 end
+
+		return {lx + (tx - lx) * up, y, (lz + (tz - lz) * up) * panel.side},
+		{
+			(
+				lx - cx
+			) * (
+				1 - up
+			) + tx * up,
+			0,
+			(
+				(
+					lz - cz
+				) * (
+					1 - up
+				) + tz * up
+			) * panel.side,
+		}
+	end
+
 	return function(panel, x, y)
 		local width = widths[panel.name]
 
+		if panel.on == "leg_front" or panel.on == "leg_back" then
+			return get_leg_place(panel, x, y)
+		end
+
 		if panel.on == "arm" then
+			-- it begins as long as it is, and is pushed up later
+			if panel.hold then y = y - slack end
+
 			local down = 0.05 - y
 			local ax, ay, az = elbow[1] - S[1], elbow[2] - S[2], elbow[3] - S[3]
 			local length = sqrt(ax * ax + ay * ay + az * az)
@@ -510,6 +740,143 @@ local function get_place(data, joints, raised)
 	end
 end
 
+-- what is tucked in stays between the body and what is worn on that: which points, and where they are
+local function get_pins(data, cloth, body)
+	local places, count = {}, 0
+
+	for i = 0, cloth.count - 1 do
+		local x, y = cloth.X[i], cloth.Y[i]
+		local deep = sewing.GetTucked(data.tuck, cloth.panels[cloth.panel[i]].name, x, y)
+
+		if deep and deep > 0 and not places[cloth.point[i]] then
+			local height, side = data.tuck.y - deep, x * data.tuck.squeeze
+			local forward = 0.3
+
+			while forward > 0 do
+				local d = union(body.Trunk(forward, height, abs(side)), body.Leg(forward, height, abs(side)))
+
+				if d < 0.001 then break end
+
+				forward = forward - max(d * 0.5, 0.0005)
+			end
+
+			-- it comes out over the edge
+			places[cloth.point[i]] = {forward + 0.004 * (1 - smoothstep(0, 0.012, deep)), height, side}
+			count = count + 1
+		end
+	end
+
+	if count == 0 then return end
+
+	local pins = {
+		count = count,
+		points = ffi.new("int32_t[?]", count),
+		places = ffi.new("double[?]", count * 3),
+	}
+	local n = 0
+
+	for point, place in pairs(places) do
+		pins.points[n] = point
+
+		for k = 0, 2 do
+			pins.places[n * 3 + k] = place[k + 1]
+		end
+
+		n = n + 1
+	end
+
+	return pins
+end
+
+-- how far a place of a sleeve that is pushed up can be from where it would be if all of it were as close together
+local LOOSE = 0.009
+-- how far down the arm the top of a sleeve begins
+local DOWN = 0.018
+
+-- a tight cuff stays as far down the arm as it is put. The sleeve that is pushed up behind it holds on to the arm all along, or it would slide
+-- over the cuff in one piece instead of folding
+local function get_holds(data, cloth, joints)
+	local S, E, W = joints.shoulder, joints.elbow, joints.wrist
+	local slack, found, count = get_slack(data), {}, 0
+	local ux, uy, uz = E[1] - S[1], E[2] - S[2], E[3] - S[3]
+	local lx, ly, lz = W[1] - E[1], W[2] - E[2], W[3] - E[3]
+	local upper, lower = sqrt(ux * ux + uy * uy + uz * uz), sqrt(lx * lx + ly * ly + lz * lz)
+	ux, uy, uz = ux / upper, uy / upper, uz / upper
+	lx, ly, lz = lx / lower, ly / lower, lz / lower
+
+	for i = 0, cloth.count - 1 do
+		local panel, point, y = cloth.panels[cloth.panel[i]], cloth.point[i], cloth.Y[i]
+		local far, own, loose
+
+		if panel.hold then
+			far, own, loose = DOWN - y, slack, 0
+		elseif panel.pushed and y < panel.pushed_from then
+			local lowest = panel.pushed - slack
+			far = DOWN - panel.pushed_from + (
+					panel.pushed_from - y
+				) * (
+					panel.pushed_from - panel.pushed
+				) / (
+					panel.pushed_from - lowest
+				)
+			-- not level, so that the folds are not rings
+			local down, around = (panel.pushed_from - y) / (panel.pushed_from - lowest), cloth.X[i] / 0.13 * pi
+			far = far + sin(down * pi) * (
+					0.011 * sin(around + 1 + panel.side * 0.9) + 0.006 * sin(around * 2 + down * 7 + panel.side)
+				)
+			own, loose = DOWN - y - far, LOOSE
+		end
+
+		if far and (not found[point] or loose == 0) then
+			if not found[point] then count = count + 1 end
+
+			found[point] = {far = far, slack = own, loose = loose, side = panel.side == 1 and 0 or 1}
+		end
+	end
+
+	if count == 0 then return end
+
+	local holds = {
+		count = count,
+		points = ffi.new("int32_t[?]", count),
+		sides = ffi.new("int32_t[?]", count),
+		-- how far down the arm, how much further before it is pushed up, how loose it is, how much of the direction of the upper and of the
+		-- lower arm
+		along = ffi.new("double[?]", count * 5),
+		-- down the upper arm, down the lower one and the shoulder, for each side
+		axes = ffi.new("double[?]", 18),
+		upper = upper,
+		-- how much of the slack there still is
+		slack = 1,
+	}
+	local n = 0
+
+	for point, at in pairs(found) do
+		holds.points[n], holds.sides[n] = point, at.side
+		local low = smoothstep(upper - 0.09, upper + 0.09, at.far)
+		local high = 1 - low
+		local length = sqrt(high * high + low * low + 2 * high * low * (ux * lx + uy * ly + uz * lz))
+		local h = n * 5
+		holds.along[h], holds.along[h + 1], holds.along[h + 2] = at.far, at.slack, at.loose
+		holds.along[h + 3], holds.along[h + 4] = high / length, low / length
+		n = n + 1
+	end
+
+	function holds.Turn(collider)
+		local ax, ay, az = collider.Turn(ux, uy, uz)
+		local bx, by, bz = collider.Turn(lx, ly, lz)
+
+		for side = 0, 1 do
+			local turn, o, axes = side == 0 and 1 or -1, side * 9, holds.axes
+			axes[o], axes[o + 1], axes[o + 2] = ax, ay, az * turn
+			axes[o + 3], axes[o + 4], axes[o + 5] = bx, by, bz * turn
+			axes[o + 6], axes[o + 7], axes[o + 8] = S[1], S[2], S[3] * turn
+		end
+	end
+
+	return holds
+end
+
 -- how far the arms go up to sew it
 local RAISED = 0.6
 
@@ -517,19 +884,42 @@ local RAISED = 0.6
 -- Returns the cloth of sewing.Cut
 function draping.Drape(data, worn, body, rough)
 	local joints = body.Joints
-	local collider, fabric = make_collider(worn, body), data.fabric
+	local collider, fabric = make_collider(worn, body, data), data.fabric
 	local place = get_place(data, joints, RAISED)
 	local cloth, made
 	local cell = rough and max(data.cell, 0.018) or data.cell
+	local has_legs = get_has_legs(data)
+	local pull = has_legs and GRAVITY or GRAVITY * 4
 
 	-- stiffer cloth does not fold over itself, which a coarse one could not undo
 	local function refine(size, stiffer)
 		local finer = sewing.Cut(data, size, place)
 
+		-- trousers are buttoned around the waist, which holds them where they are cut to be. Nothing else keeps them from sliding off
+		if has_legs then
+			finer.lowest = ffi.new("double[?]", finer.point_count)
+			ffi.fill(finer.lowest, finer.point_count * 8)
+
+			for i = 0, finer.count - 1 do
+				if finer.panels[finer.panel[i]].band then
+					local point = finer.point[i]
+					finer.lowest[point] = finer.P[point * 3 + 1]
+				end
+			end
+		end
+
+		finer.pins, finer.holds = get_pins(data, finer, body), get_holds(data, finer, joints)
+		finer.heavy = ffi.new("double[?]", finer.point_count)
+
+		-- what is pushed up an arm stays there, and does not slide down over the cuff
+		for i = 0, finer.count - 1 do
+			finer.heavy[finer.point[i]] = finer.panels[finer.panel[i]].pushed and 0.05 or 1
+		end
+
 		if cloth then sewing.Move(cloth, finer) end
 
 		local own = table.shallow_copy(fabric)
-		own.bend = fabric.bend * stiffer
+		own.bend, own.stiffer = fabric.bend * stiffer, stiffer
 		cloth, made = finer, make_constraints(finer, own)
 	end
 
@@ -550,15 +940,18 @@ function draping.Drape(data, worn, body, rough)
 		collider,
 		fabric,
 		0.02,
-		{seconds = 0.5, dt = 1 / 2500, gravity = GRAVITY * 4, drag = 8, rub = 0.02}
+		{seconds = 0.5, dt = 1 / 2500, gravity = pull, drag = 8, rub = 0.02}
 	)
 	local lowered = {
 		seconds = 0.8,
 		dt = 1 / 3000,
-		gravity = GRAVITY * 4,
+		gravity = pull,
 		drag = 8,
 		rub = 0.02,
 		touch = true,
+		push = function(t)
+			return 1 - smoothstep(0, 0.85, t)
+		end,
 		raise = function(t)
 			return RAISED * (1 - smoothstep(0, 0.7, t))
 		end,
@@ -573,6 +966,9 @@ function draping.Drape(data, worn, body, rough)
 	refine(middle, 6)
 	run(cloth, made, collider, fabric, middle, lowered)
 	refine(cell, 1)
+
+	if cloth.holds then cloth.holds.slack = 0 end
+
 	run(
 		cloth,
 		made,
@@ -607,7 +1003,7 @@ local function get_sheet(data, worn, body, cloth)
 
 	sewing.Move(cloth, sheet)
 	sheet.V = nil
-	local contact, behind = make_collider(worn, body).Contact, ffi.new("double[?]", sheet.point_count * 4)
+	local contact, behind = make_collider(worn, body, data).Contact, ffi.new("double[?]", sheet.point_count * 4)
 
 	for i = 0, sheet.point_count - 1 do
 		local o = i * 4
@@ -637,7 +1033,7 @@ function draping.Get(data, worn, body, key, detail)
 
 		local function drape()
 			local cloth = draping.Drape(data, worn, body, rough)
-			cloth.V = nil
+			cloth.V, cloth.lowest, cloth.pins, cloth.holds, cloth.heavy = nil, nil, nil, nil, nil
 			cloth.sheet = get_sheet(data, worn, body, cloth)
 			return cloth
 		end

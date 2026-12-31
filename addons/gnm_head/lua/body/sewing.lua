@@ -237,9 +237,33 @@ end
 
 -- how far from an open edge it is folded in and sewn down
 sewing.Hem = 0.018
+local curves = setmetatable({}, {__mode = "k"})
+
+-- how deep a place of a panel is tucked into what is worn below, by how far it is from the line that lies on the edge of that. Less than 0 is
+-- not, nil is far from it. tuck: see garments.lua
+function sewing.GetTucked(tuck, name, x, y)
+	for _, other in ipairs(tuck and tuck.panels or {}) do
+		if other == name then
+			curves[tuck] = curves[tuck] or get_curve(tuck.line)
+			local curve = curves[tuck]
+			x = abs(x)
+			local off, inside = sqrt(get_squared_distance(curve, x, y, true)), false
+
+			for i = 2, #curve do
+				local a, b = curve[i - 1], curve[i]
+
+				if x >= a[1] and x < b[1] then
+					inside = y < a[2] + (b[2] - a[2]) * (x - a[1]) / (b[1] - a[1])
+				end
+			end
+
+			return inside and off or -off
+		end
+	end
+end
 
 -- fills an outline with points that are about cell apart. Those near where the hem of an open edge is sewn are put on that line
-local function fill(outline, cell, open)
+local function fill(outline, cell, open, hem, get_tucked)
 	local points = {unpack(outline)}
 	local low, high = {math.huge, math.huge}, {-math.huge, -math.huge}
 
@@ -320,12 +344,26 @@ local function fill(outline, cell, open)
 
 	for i = fixed + 1, open[1] and #points or 0 do
 		local x, y = points[i][1], points[i][2]
-		local off = get_from_open(x, y) - sewing.Hem
+		local off = get_from_open(x, y) - hem
 
 		if abs(off) < cell * 0.45 then
 			local step = 1e-5
 			local dx, dy = get_from_open(x + step, y) - get_from_open(x - step, y),
 			get_from_open(x, y + step) - get_from_open(x, y - step)
+			local length = max(sqrt(dx * dx + dy * dy), 1e-12)
+			points[i] = {x - dx / length * off, y - dy / length * off}
+		end
+	end
+
+	-- it is cut where it is tucked in
+	for i = fixed + 1, #points do
+		local x, y = points[i][1], points[i][2]
+		local off = get_tucked(x, y)
+
+		if off and abs(off) < cell * 0.5 then
+			local step = 1e-5
+			local dx, dy = (get_tucked(x + step, y) or off) - (get_tucked(x - step, y) or off),
+			(get_tucked(x, y + step) or off) - (get_tucked(x, y - step) or off)
 			local length = max(sqrt(dx * dx + dy * dy), 1e-12)
 			points[i] = {x - dx / length * off, y - dy / length * off}
 		end
@@ -351,7 +389,16 @@ local function get_panels(data)
 
 	for _, panel in ipairs(data.panels) do
 		if panel.around then
-			out[#out + 1] = {name = panel.name, on = panel.on, side = 0, band = panel}
+			out[#out + 1] = {
+				name = panel.name,
+				on = panel.on,
+				side = 0,
+				band = panel,
+				turn = panel.turn,
+				pushed = panel.pushed,
+				pushed_from = panel.pushed_from,
+				hold = panel.hold,
+			}
 		else
 			local curves = {}
 
@@ -373,7 +420,16 @@ local function get_panels(data)
 					}
 				end
 
-				out[#out + 1] = {name = panel.name, on = panel.on, side = 0, edges = edges}
+				out[#out + 1] = {
+					name = panel.name,
+					on = panel.on,
+					side = 0,
+					edges = edges,
+					turn = panel.turn,
+					pushed = panel.pushed,
+					pushed_from = panel.pushed_from,
+					hold = panel.hold,
+				}
 			else
 				for _, side in ipairs{1, -1} do
 					local edges = {}
@@ -382,7 +438,16 @@ local function get_panels(data)
 						edges[i] = {key = panel.name .. "." .. edge.name .. side, curve = curves[i]}
 					end
 
-					out[#out + 1] = {name = panel.name, on = panel.on, side = side, edges = edges}
+					out[#out + 1] = {
+						name = panel.name,
+						on = panel.on,
+						side = side,
+						edges = edges,
+						turn = panel.turn,
+						pushed = panel.pushed,
+						pushed_from = panel.pushed_from,
+						hold = panel.hold,
+					}
 				end
 			end
 		end
@@ -418,8 +483,9 @@ function sewing.Cut(data, cell, place)
 	local seams = {}
 
 	for _, seam in ipairs(data.seams) do
-		for _, side in ipairs{1, -1} do
-			local a, b = seam[1] .. side, seam[2] .. side
+		-- an edge that is sewn to itself is in the middle, where the one on the right meets the one on the left
+		for _, side in ipairs(seam[1] == seam[2] and {1} or {1, -1}) do
+			local a, b = seam[1] .. side, seam[2] .. (seam[1] == seam[2] and -side or side)
 
 			if not lengths[a] or not lengths[b] then
 				error(("there is no edge %s or %s to sew"):format(seam[1], seam[2]), 0)
@@ -485,7 +551,15 @@ function sewing.Cut(data, cell, place)
 				if not sewn[edge.key] then open[#open + 1] = edge.curve end
 			end
 
-			local points, faces = fill(outline, cell, open)
+			local points, faces = fill(
+				outline,
+				cell,
+				open,
+				panel.turn and panel.turn.height or sewing.Hem,
+				function(x, y)
+					return sewing.GetTucked(data.tuck, panel.name, x, y)
+				end
+			)
 
 			for _, p in ipairs(points) do
 				add(index, p[1], p[2])
@@ -752,10 +826,9 @@ function sewing.Cut(data, cell, place)
 	return made
 end
 
--- the triangle of one cloth that each vertex of another one of the same panels is in: three points of from for each, and how
--- much of each of them
-function sewing.Locate(from, to)
-	local points, shares = ffi.new("int32_t[?]", to.count * 3), ffi.new("double[?]", to.count * 3)
+-- returns a function(panel, x, y) for which triangle of a cloth a place of a panel is in, how much it is of its second and third corner, and
+-- how far in it is
+local function get_finder(from)
 	local by_cell, SIZE = {}, 0.02
 
 	local function key(panel, x, y)
@@ -775,6 +848,30 @@ function sewing.Locate(from, to)
 		end
 	end
 
+	return function(panel, x, y)
+		local best, bt, bu, bv = -math.huge, nil, 0, 0
+
+		for _, t in ipairs(by_cell[key(panel, x, y)] or {}) do
+			local a, b, c = from.triangles[t * 3], from.triangles[t * 3 + 1], from.triangles[t * 3 + 2]
+			local ux, uy = from.X[b] - from.X[a], from.Y[b] - from.Y[a]
+			local vx, vy = from.X[c] - from.X[a], from.Y[c] - from.Y[a]
+			local px, py = x - from.X[a], y - from.Y[a]
+			local area = ux * vy - uy * vx
+			local u, v = (px * vy - py * vx) / area, (ux * py - uy * px) / area
+			local inside = min(u, v, 1 - u - v)
+
+			if inside > best then best, bt, bu, bv = inside, t, u, v end
+		end
+
+		return bt, bu, bv, best
+	end
+end
+
+-- the triangle of one cloth that each vertex of another one of the same panels is in: three points of from for each, and how
+-- much of each of them
+function sewing.Locate(from, to)
+	local points, shares = ffi.new("int32_t[?]", to.count * 3), ffi.new("double[?]", to.count * 3)
+	local find_triangle = get_finder(from)
 	-- a band is as long as its corners are apart, which is a bit different for each cell
 	local wide_from, wide_to = {}, {}
 
@@ -790,20 +887,7 @@ function sewing.Locate(from, to)
 
 		if to.panels[panel].band then x = x * wide_from[panel] / wide_to[panel] end
 
-		local best, bt, bu, bv = -math.huge, nil, 0, 0
-
-		for _, t in ipairs(by_cell[key(panel, x, y)] or {}) do
-			local a, b, c = from.triangles[t * 3], from.triangles[t * 3 + 1], from.triangles[t * 3 + 2]
-			local ux, uy = from.X[b] - from.X[a], from.Y[b] - from.Y[a]
-			local vx, vy = from.X[c] - from.X[a], from.Y[c] - from.Y[a]
-			local px, py = x - from.X[a], y - from.Y[a]
-			local area = ux * vy - uy * vx
-			local u, v = (px * vy - py * vx) / area, (ux * py - uy * px) / area
-			local inside = min(u, v, 1 - u - v)
-
-			if inside > best then best, bt, bu, bv = inside, t, u, v end
-		end
-
+		local bt, bu, bv = find_triangle(panel, x, y)
 		assert(bt, "a place of a panel is not in it")
 		-- next to a round edge it is a little outside
 		bu, bv = max(bu, 0), max(bv, 0)
@@ -840,6 +924,137 @@ function sewing.Move(from, to)
 	for o = 0, to.point_count * 3 - 1 do
 		to.P[o] = to.P[o] / met[floor(o / 3)]
 	end
+end
+
+-- a line drawn on a panel, or one of its edges, with places close to each other. line: {points} or {edge}
+function sewing.GetLine(data, line)
+	local points = line.points
+
+	if line.edge then
+		for _, panel in ipairs(data.panels) do
+			for _, edge in ipairs(panel.name == line.panel and panel.edges or {}) do
+				if edge.name == line.edge then points = edge.points end
+			end
+		end
+	end
+
+	if not points then error("there is no line on " .. tostring(line.panel), 0) end
+
+	local out = {}
+
+	for i, b in ipairs(get_curve(points)) do
+		local a = out[#out] or b
+		local count = max(math.ceil(sqrt((a[1] - b[1]) ^ 2 + (a[2] - b[2]) ^ 2) / 0.005), 1)
+
+		for k = i == 1 and count or 1, count do
+			out[#out + 1] = {a[1] + (b[1] - a[1]) * k / count, a[2] + (b[2] - a[2]) * k / count}
+		end
+	end
+
+	return out
+end
+
+function sewing.GetDistance(line, x, y)
+	return sqrt(get_squared_distance(line, x, y, true))
+end
+
+-- places on a cloth by where they are in its panels. Returns At(name, side, x, y, lift): {x, y, z, nx, ny, nz, is_off = where there is no
+-- cloth} and the vertex it is next to, and GetAlong(name, degrees) for how far along a band the place is that is in that direction,
+-- 0 is in front and more is to the right
+function sewing.GetSurface(cloth)
+	local find_triangle = get_finder(cloth)
+	local P, point, triangles = cloth.P, cloth.point, cloth.triangles
+	local N = ffi.new("double[?]", cloth.point_count * 3)
+	local index_of = {}
+
+	for i, panel in ipairs(cloth.panels) do
+		index_of[panel.name .. panel.side] = i
+	end
+
+	for t = 0, cloth.triangle_count - 1 do
+		local a, b, c = point[triangles[t * 3]] * 3,
+		point[triangles[t * 3 + 1]] * 3,
+		point[triangles[t * 3 + 2]] * 3
+		local ux, uy, uz = P[b] - P[a], P[b + 1] - P[a + 1], P[b + 2] - P[a + 2]
+		local vx, vy, vz = P[c] - P[a], P[c + 1] - P[a + 1], P[c + 2] - P[a + 2]
+		local nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+
+		for _, o in ipairs{a, b, c} do
+			N[o], N[o + 1], N[o + 2] = N[o] + nx, N[o + 1] + ny, N[o + 2] + nz
+		end
+	end
+
+	for i = 0, cloth.point_count - 1 do
+		local o = i * 3
+		local length = max(sqrt(N[o] ^ 2 + N[o + 1] ^ 2 + N[o + 2] ^ 2), 1e-12)
+		N[o], N[o + 1], N[o + 2] = N[o] / length, N[o + 1] / length, N[o + 2] / length
+	end
+
+	local self = {}
+
+	-- a panel that there are two of has a side, others are the same for both
+	function self.GetPanel(name, side)
+		return index_of[name .. side] or
+			index_of[name .. 0] or
+			error("there is no panel " .. tostring(name), 0)
+	end
+
+	function self.At(name, side, x, y, lift)
+		local t, u, v, inside = find_triangle(self.GetPanel(name, side), x, y)
+
+		if not t then return {0, 0, 0, 0, 1, 0, is_off = true} end
+
+		u, v = max(u, 0), max(v, 0)
+		local rest = max(1 - u - v, 0)
+		local all = u + v + rest
+		local out = {0, 0, 0, 0, 0, 0, is_off = inside < -0.5}
+
+		for k, share in ipairs{rest / all, u / all, v / all} do
+			local o = point[triangles[t * 3 + k - 1]] * 3
+
+			for n = 0, 2 do
+				out[n + 1] = out[n + 1] + P[o + n] * share
+				out[n + 4] = out[n + 4] + N[o + n] * share
+			end
+		end
+
+		local length = max(sqrt(out[4] ^ 2 + out[5] ^ 2 + out[6] ^ 2), 1e-12)
+
+		for n = 1, 3 do
+			out[n + 3] = out[n + 3] / length
+			out[n] = out[n] + out[n + 3] * lift
+		end
+
+		return out, triangles[t * 3]
+	end
+
+	function self.GetAlong(name, degrees)
+		local index = self.GetPanel(name, 0)
+		local cx, cz, count = 0, 0, 0
+
+		for i = 0, cloth.count - 1 do
+			if cloth.panel[i] == index then
+				cx, cz, count = cx + P[point[i] * 3], cz + P[point[i] * 3 + 2], count + 1
+			end
+		end
+
+		cx, cz = cx / count, cz / count
+		local x, z = math.cos(math.rad(degrees)), math.sin(math.rad(degrees))
+		local best, along = -math.huge, 0
+
+		for i = 0, cloth.count - 1 do
+			if cloth.panel[i] == index then
+				local dx, dz = P[point[i] * 3] - cx, P[point[i] * 3 + 2] - cz
+				local same = (dx * x + dz * z) / sqrt(dx * dx + dz * dz)
+
+				if same > best then best, along = same, cloth.X[i] end
+			end
+		end
+
+		return along
+	end
+
+	return self
 end
 
 return sewing

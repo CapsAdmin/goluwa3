@@ -236,7 +236,7 @@ function body_mesh.Sheet(mesh, options)
 				vertices[i * 8 + 4 + k] = floor(moving.shares[from * 3 + k] * 65535 + 0.5)
 			end
 
-			vertices[i * 8 + 3] = 65535
+			vertices[i * 8 + 3] = moving.moves and floor(moving.moves[from] * 65535 + 0.5) or 65535
 		end
 
 		moving.vertices = vertices
@@ -256,13 +256,13 @@ end
 
 -- the sheets that move of all that is in one mesh, as one, see worn_sheet.lua. skins is {first vertex, count, skin, moving}
 local function merge_sheets(skins, count)
-	local points, corners, id = 0, 0
+	local points, corners, id, damping, bend = 0, 0
 
 	for _, piece in ipairs(skins) do
 		local moving = piece[4]
 
 		if moving then
-			id = id or moving.id
+			id, damping, bend = id or moving.id, damping or moving.damping, bend or moving.bend
 			points, corners = points + moving.count, corners + ffi.sizeof(moving.triangles) / 2
 		end
 	end
@@ -272,6 +272,8 @@ local function merge_sheets(skins, count)
 	local out = {
 		Id = id,
 		Count = points,
+		Damping = damping,
+		Bend = bend,
 		Vertices = ffi.new("uint16_t[?]", count * 8),
 		Triangles = ffi.new("uint16_t[?]", corners),
 		Anchors = ffi.new("uint32_t[?]", points),
@@ -306,6 +308,31 @@ local function merge_sheets(skins, count)
 	end
 
 	return out
+end
+
+-- how far before and behind the joint of the toes a shoe bends
+local BEND = 0.03
+
+-- shoes go with the feet and the toes only, also where the leg is close
+local function get_shoe_follow(body)
+	local sides = {}
+
+	for _, bone in ipairs(body_skeleton.GetModelBones(body.Name)) do
+		local side = bone[1]:match("([LR])_Toe0$")
+
+		if side then
+			sides[bone[5] > 0 and 1 or -1] = {foot = side .. "_Foot", toes = side .. "_Toe0", x = bone[3] / shape.Scale}
+		end
+	end
+
+	return function(_, add, x, _, z)
+		local side = sides[z > 0 and 1 or -1]
+		local t = math.min(math.max((x - side.x + BEND) / (BEND * 2), 0), 1)
+		t = t * t * (3 - 2 * t)
+		add(side.foot, 1 - t)
+
+		if t > 0 then add(side.toes, t) end
+	end
 end
 
 -- how fine the model is further away, and from how many times its radius
@@ -405,6 +432,8 @@ function body_mesh.Finish(get_pieces, get_material, name, body, extra, is_rough)
 				end
 			elseif not entry.mesh:IsEmpty() then
 				-- the corners are further apart, so the same evening out needs fewer steps
+				if entry.stiff then entry.follow = get_shoe_follow(body) end
+
 				entry.skin = entry.skin or
 					skin.Bind(entry, math.ceil(entry.smoothing * info.detail), extra, body)
 				entries[#entries + 1] = entry

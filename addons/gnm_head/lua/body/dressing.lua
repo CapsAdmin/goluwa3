@@ -210,20 +210,24 @@ local function get_shape(build, body)
 	return shape
 end
 
--- the skin under the layers of garments.Plan: its layout, how far its vertices are pushed in. shoe is that of shoes.Get, head is another one
+-- the skin under the layers of garments.Plan: its layout, how far its vertices are pushed in. head is another one
 -- than its own (a name of heads.List). margin is how far under the edges of the clothes there still is some
-local function get_skin(body, layers, shoe, head, margin)
+local function get_skin(body, layers, head, margin)
 	local is_visible, is_bare = garments.GetVisible(layers, margin)
 	local places = body.Places
 	local hidden, sunk, at = {}, {}, places.places
-	local to_shoe = shoe and shoes.GetPlacer(shoe, body.Base.positions, places.count)
+	local has_shoes = false
+
+	for _, layer in ipairs(layers) do
+		has_shoes = has_shoes or layer.garment.stiff == true
+	end
 
 	for _, i in ipairs(places.list) do
 		local x, y, z = at[i * 3], at[i * 3 + 1], at[i * 3 + 2]
 
-		if to_shoe then x, z = to_shoe(x, y, z) end
-
-		if not is_visible(x, y, z) then hidden[i] = true end
+		if not is_visible(x, y, z) or has_shoes and shoes.IsInside(body, x, y, z) then
+			hidden[i] = true
+		end
 
 		if not is_bare(x, y, z) then sunk[i] = SINK end
 	end
@@ -249,9 +253,9 @@ function META:Move(attached)
 	return fitting.Move(attached, self.shape, self.body ~= self.wearer)
 end
 
--- shoes, shoe is that of shoes.Get
-function META:MoveStiff(mesh, shoe)
-	return shoes.Move(mesh, shoe, self.shape.positions, self.shape.person.model.skin_count)
+-- shoes
+function META:MoveStiff(mesh)
+	return shoes.Move(mesh, self.body, self.shape.positions, self.shape.person.model.skin_count)
 end
 
 -- what hangs, for a look at it that is not simulated. Its lower end can be far from the body, so Attach is not for that
@@ -402,14 +406,11 @@ local function make(name, outfit, options, wait)
 	local worn = {body = name, layers = outfit.layers}
 	made.skin_material = outfit.skin.material
 
-	-- the shoes are only known once they are made, and the skin in them goes by that
 	local function finish()
 		local _, _, _, layers = garments.Plan(worn)
-		made.shoe = shoes.Get(made.clothes)
 		made.layout, made.sunk = get_skin(
 			body,
 			layers,
-			made.shoe,
 			not options.has_head and outfit.skin.head or nil,
 			-- a hem can be dragged up from where it is there, see clothes_warp.lua
 			options.is_rough and ROUGH_MARGIN or nil
@@ -655,7 +656,7 @@ local function add_clothes(parts, on_top, made, wearer, finest, build, extra)
 		if not piece.cloth and (not finest or piece.mesh:GetLODLevel() == 0) then
 			moved[i] = piece.attached and
 				wearer:Move(piece.attached) or
-				wearer:MoveStiff(piece.mesh, made.shoe)
+				wearer:MoveStiff(piece.mesh)
 		end
 	end
 

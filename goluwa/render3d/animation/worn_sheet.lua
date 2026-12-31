@@ -6,7 +6,7 @@ local solver = import("goluwa/render3d/cloth/solver.lua")
 -- Where nothing presses or pulls on it the cloth is exactly the mesh.
 --
 -- Skin.Sheet has Count points, Triangles between them, Behind (for each point which way is out of what it lies on, and how far away that
--- is), Vertices (eight numbers of 16 bits for each vertex, see SheetVertices in skinning.lua), and an Id: meshes for further away with the same one
+-- is), Vertices (eight numbers of 16 bits for each vertex, see SheetVertices in skinning.lua), an Id, and if it has them Damping and Bend: meshes for further away with the same one
 -- go with the points of the finest
 local WornSheets = {}
 WornSheets.__index = WornSheets
@@ -18,7 +18,8 @@ WornSheets.DAMPING = 20
 WornSheets.ATTRACTION = 0.03
 -- how much shorter and longer it gets before it folds or pulls
 WornSheets.SHORTEST, WornSheets.LONGEST = 0.99, 1
-WornSheets.BEND_COMPLIANCE = 1e-2
+-- for cloth that is as hard to bend as BEND, harder cloth gives way less
+WornSheets.BEND_COMPLIANCE, WornSheets.BEND = 1e-2, 5e-6
 WornSheets.FRICTION = 0.25
 WornSheets.PRESSURE = 0.1
 -- how far from its shape it gets out from the body and along it, in units of the model
@@ -30,6 +31,7 @@ local descriptions = setmetatable({}, {__mode = "k"})
 -- the edges of a sheet, and across each the two corners that are not on it
 local function get_constraints(sheet, rest)
 	local out, opposite = {}, {}
+	local give = WornSheets.BEND_COMPLIANCE * WornSheets.BEND / (sheet.Bend or WornSheets.BEND)
 	local triangles, count = sheet.Triangles, ffi.sizeof(sheet.Triangles) / 2
 
 	local function add(a, b, shortest, longest, compliance)
@@ -53,7 +55,7 @@ local function get_constraints(sheet, rest)
 					opposite[key] = c
 					add(a, b, WornSheets.SHORTEST, WornSheets.LONGEST, 0)
 				elseif other ~= c then
-					add(other, c, 1, 1, WornSheets.BEND_COMPLIANCE)
+					add(other, c, 1, 1, give)
 				end
 			end
 		end
@@ -104,7 +106,7 @@ local function get_description(skin, polygon)
 			constraints = get_constraints(sheet, rest),
 			substep = WornSheets.SUBSTEP,
 			iterations = WornSheets.ITERATIONS,
-			damping = WornSheets.DAMPING,
+			damping = sheet.Damping or WornSheets.DAMPING,
 			pressure = WornSheets.PRESSURE,
 			skin = 0.1,
 			turbulence = 0.3,

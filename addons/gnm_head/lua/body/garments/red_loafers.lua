@@ -38,7 +38,7 @@ return {
 					inset = 0.003,
 					round = 0.018,
 				},
-				{kind = "floor", y = 0.007},
+				{kind = "floor", y = 0.011},
 				{
 					kind = "panel",
 					name = "On the toes",

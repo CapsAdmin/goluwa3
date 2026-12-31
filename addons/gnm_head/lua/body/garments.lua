@@ -8,6 +8,7 @@ local steps = import("lua/body/garment_steps.lua")
 local bodies = import("lua/body/bodies.lua")
 local wrinkles = import("lua/body/wrinkles.lua")
 local heads = import("lua/body/heads.lua")
+local shoes = import("lua/body/shoes.lua")
 local draping = import("lua/body/draping.lua")
 local sewing = import("lua/body/sewing.lua")
 local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
@@ -289,19 +290,50 @@ garments.SewnStitches = SEWN_STITCHES
 -- of them a round one. on is what the panel is put around first, "front", "back" or "arm": the height of one for the front or
 -- the back is that on the body, one for an arm goes down from the shoulder. Of a panel with mirror there is only the right half, of one for
 -- an arm there are two. A panel with around has no edges: it is a band that is sewn to those edges of others, share of its length
--- is how tight it is.
--- seams: {panel.edge, panel.edge}, on both sides of the body
+-- is how tight it is. turn = {height, lift}: where the panel ends it is turned up so far, and lies that much further out there.
+-- seams: {panel.edge, panel.edge}, on both sides of the body. An edge that is sewn to itself is in the middle.
+-- lines are drawn on the panels: {panel, points or edge (the name of one of its edges)}, seam if it looks sewn together there, and what else
+-- SEWN_STITCHES has. The threads are to the left of where the line goes, which is inside for an edge. side is 1 or -1 for only the right
+-- or the left one of two panels.
+-- patches lie on them: {panel, at, size = {width, height}, point (how much longer it is in the middle), tilt (radians), lift}.
+-- With degrees, a list of directions around the body, it is on a band, and at is how high up that. rows and so on are for its stitches.
+-- ribs are knitted into panels that are a rectangle or a band: {panel, width, depth, from and to (0 to 1 of its height), lift}. More than one
+-- are layers of a collar that is folded over.
+-- tuck: {panels, line, y, squeeze}, the part of those panels below a line (from the middle to the side) is tucked into what is worn below
+-- it, whose edge is at the height y. squeeze is how much closer to the middle it is there.
+-- studs: {panel, degrees or at, y, radius, height}, buttons of metal on a panel, stud_material is what those are made of.
+-- A panel for an arm with pushed is a sleeve that is pushed up, and goes only as far down as that, with its folds from pushed_from on. The cuff has hold, and stays where it is.
+-- thread is the material of all of those. moving is false for what is too tight to move by itself
 local SEWN = {
 	cell = 0.009,
 	thickness = 0.0014,
 	fabric = {},
 	panels = false,
 	seams = false,
+	lines = {},
+	patches = {},
+	ribs = {},
+	tuck = {},
+	studs = {},
+	thread = "thread_ochre",
+	stud_material = "brass_old",
+	moving = {},
 }
-local FABRIC = {weight = 0.19, stretch = 2.5e-3, squash = 5e-3, bend = 1.5e-5, band = 2}
+local SEWN_PATCH = {point = 0, tilt = 0, lift = 0.002}
+-- damping: how soon it stops moving on the body when it is worn, 1/s. What is thin and light does at once
+local FABRIC = {
+	weight = 0.19,
+	stretch = 2.5e-3,
+	squash = 5e-3,
+	bend = 1.5e-5,
+	band = 2,
+	damping = 20,
+}
 garments.Sewn, garments.Fabric = SEWN, FABRIC
 -- how far one can look into it
 local SEWN_SEEN = 0.07
+-- what is this far below the line that it is tucked in along is not there
+local TUCK_SEEN = 0.0005
 -- parts of a cloth melt into each other where they are close, down to here: how far that is under the crotch and the
 -- armpit of the body, how much room there is between them from there on (0 leaves them as they are), and how round the
 -- cloth is along that, or how softly a sleeve still goes over into the trunk where they are close
@@ -1234,7 +1266,8 @@ local make = {}
 local cover
 
 -- what of a cloth moves when it is worn, for body_mesh.Sheet
-local function get_moving(cloth, id)
+local function get_moving(cloth, id, data, made_of, placed, count)
+	local fabric = data.fabric
 	local sheet = cloth.sheet
 	local points, shares = sewing.Locate(sheet, cloth)
 	local triangles = ffi.new("uint16_t[?]", sheet.triangle_count * 3)
@@ -1254,23 +1287,518 @@ local function get_moving(cloth, id)
 		end
 	end
 
+	-- what is turned up goes with what it lies on
+	local all_points, all_shares = ffi.new("int32_t[?]", count * 3), ffi.new("double[?]", count * 3)
+
+	for i = 0, count - 1 do
+		local from = made_of[i] or i
+
+		for k = 0, 2 do
+			all_points[i * 3 + k], all_shares[i * 3 + k] = points[from * 3 + k], shares[from * 3 + k]
+		end
+	end
+
+	-- what is between the vertices of the cloth moves by where it is
+	local ids = {}
+
+	for i in pairs(placed) do
+		ids[#ids + 1] = i
+	end
+
+	if ids[1] then
+		local own = {
+			count = #ids,
+			panels = cloth.panels,
+			X = ffi.new("double[?]", #ids),
+			Y = ffi.new("double[?]", #ids),
+			panel = ffi.new("int32_t[?]", #ids),
+		}
+
+		for n, i in ipairs(ids) do
+			own.panel[n - 1], own.X[n - 1], own.Y[n - 1] = unpack(placed[i])
+		end
+
+		local points, shares = sewing.Locate(sheet, own)
+
+		for n, i in ipairs(ids) do
+			for k = 0, 2 do
+				all_points[i * 3 + k], all_shares[i * 3 + k] = points[n * 3 - 3 + k], shares[n * 3 - 3 + k]
+			end
+		end
+	end
+
+	-- what is tucked in does not move, and less so close to there
+	local moves
+
+	if data.tuck.panels then
+		moves = ffi.new("double[?]", count)
+
+		for i = 0, count - 1 do
+			local from = made_of[i] or i
+			local deep = sewing.GetTucked(
+				data.tuck,
+				cloth.panels[cloth.panel[from]].name,
+				placed[i] and placed[i][2] or cloth.X[from],
+				placed[i] and placed[i][3] or cloth.Y[from]
+			)
+			moves[i] = deep and max(min(-deep / 0.05, 1), 0) or 1
+		end
+	end
+
 	return {
 		id = id,
+		damping = fabric.damping,
+		bend = fabric.bend,
 		count = sheet.point_count,
 		triangles = triangles,
 		behind = sheet.behind,
 		anchors = anchors,
-		points = points,
-		shares = shares,
+		points = all_points,
+		shares = all_shares,
+		moves = moves,
 	}
 end
 
+-- the part of a panel that is turned up where it ends is one more layer on it, with a round edge at both ends. Returns which vertex each
+-- new one lies on
+local TURN_STEPS = 5
+
+local function turn_up(mesh, cloth, tile)
+	local made_of, copies = {}, {}
+	local s, point = cloth.from_open, cloth.point
+	local P, N = cloth.P, {}
+	local triangles, faces, sides = cloth.triangles, {}, {}
+
+	for i = 0, cloth.count - 1 do
+		local n = mesh.vertices[i].normal
+		N[i] = {n[0], n[1], n[2]}
+	end
+
+	local heights = {}
+
+	for index, panel in ipairs(cloth.panels) do
+		if panel.turn then
+			-- up to a row of corners
+			local best = 0
+
+			for i = 0, cloth.count - 1 do
+				if
+					cloth.panel[i] == index and
+					abs(s[i] - panel.turn.height) < abs(best - panel.turn.height)
+				then
+					best = s[i]
+				end
+			end
+
+			heights[index] = best
+		end
+	end
+
+	for t = 0, cloth.triangle_count - 1 do
+		local a, b, c = triangles[t * 3], triangles[t * 3 + 1], triangles[t * 3 + 2]
+		local height = heights[cloth.panel[a]]
+
+		if height and max(s[a], s[b], s[c]) < height + 1e-4 then
+			faces[#faces + 1] = {a, b, c}
+
+			for k, v in ipairs{{a, b}, {b, c}, {c, a}} do
+				sides[point[v[1]] * cloth.point_count + point[v[2]]] = true
+			end
+		end
+	end
+
+	-- which way is out of the turned part at its two ends, for each point there
+	local out, ends = {}, {}
+
+	for _, face in ipairs(faces) do
+		for k = 1, 3 do
+			local a, b, c = face[k], face[k % 3 + 1], face[(k + 1) % 3 + 1]
+
+			if not sides[point[b] * cloth.point_count + point[a]] then
+				ends[#ends + 1] = {a, b}
+				local pa, pb, pc = point[a] * 3, point[b] * 3, point[c] * 3
+				local bx, by, bz = P[pb] - P[pa], P[pb + 1] - P[pa + 1], P[pb + 2] - P[pa + 2]
+				local cx, cy, cz = P[pc] - P[pa], P[pc + 1] - P[pa + 1], P[pc + 2] - P[pa + 2]
+				local along = (bx * cx + by * cy + bz * cz) / max(bx * bx + by * by + bz * bz, 1e-12)
+				local x, y, z = bx * along - cx, by * along - cy, bz * along - cz
+				local length = max(sqrt(x * x + y * y + z * z), 1e-9)
+
+				for _, i in ipairs{point[a], point[b]} do
+					local o = out[i] or {0, 0, 0}
+					out[i] = o
+					o[1], o[2], o[3] = o[1] + x / length, o[2] + y / length, o[3] + z / length
+				end
+			end
+		end
+	end
+
+	local function add(i, turn, around)
+		local p, n, o = point[i] * 3, N[i], out[point[i]] or {0, 0, 0}
+		local lift = turn.lift
+		-- from on top around the edge down to the cloth it lies on
+		local angle = around * math.pi
+		local up, away = lift / 2 * (1 + math.cos(angle)), lift / 2 * math.sin(angle)
+		local length = max(sqrt(o[1] ^ 2 + o[2] ^ 2 + o[3] ^ 2), 1e-9)
+		local nx, ny, nz = n[1] * math.cos(angle) + o[1] / length * math.sin(angle),
+		n[2] * math.cos(angle) + o[2] / length * math.sin(angle),
+		n[3] * math.cos(angle) + o[3] / length * math.sin(angle)
+		-- the weave goes on around the edge
+		local panel = cloth.panel[i]
+		local back = cloth.panels[panel].band and 1 or -1
+		local further = s[i] < 1e-4 and -1 or 1
+		local id = mesh:Vertex(
+			P[p] + n[1] * up + o[1] / length * away,
+			P[p + 1] + n[2] * up + o[2] / length * away,
+			P[p + 2] + n[3] * up + o[3] / length * away,
+			nx,
+			ny,
+			nz,
+			cloth.X[i] / tile + panel * 2,
+			(cloth.Y[i] + back * (2 * s[i] + further * around * lift * 1.5)) / tile + panel * 3
+		)
+		mesh:SetVertexTextureBlend(id, 0)
+		made_of[id] = i
+		return id
+	end
+
+	local function get(i, k)
+		copies[i] = copies[i] or {}
+		copies[i][k] = copies[i][k] or add(i, cloth.panels[cloth.panel[i]].turn, k / TURN_STEPS)
+		return copies[i][k]
+	end
+
+	for _, face in ipairs(faces) do
+		mesh:Triangle(get(face[1], 0), get(face[2], 0), get(face[3], 0))
+	end
+
+	for _, side in ipairs(ends) do
+		local a, b = side[1], side[2]
+
+		for k = 1, TURN_STEPS do
+			local a0, b0, a1, b1 = get(a, k - 1), get(b, k - 1), get(a, k), get(b, k)
+			mesh:Triangle(b0, a0, a1)
+			mesh:Triangle(b0, a1, b1)
+		end
+	end
+
+	return made_of
+end
+
 -- a shell that is sewn out of panels. The cloth falls once, and what is seen from further away has fewer corners in the same places
+local PATCH_CELL = 0.006
+
+local function get_patch_place(patch, x, y)
+	local c, s = math.cos(patch.tilt), math.sin(patch.tilt)
+	return patch.at[1] + x * c - y * s, patch.at[2] + x * s + y * c
+end
+
+-- pockets and loops, which are on the cloth where its folds put it
+local function add_patch(mesh, surface, patch, side, tile, detail, made_of)
+	local half, height = patch.size[1] / 2, patch.size[2]
+	local columns = max(floor(half * 2 / PATCH_CELL * detail / 2 + 0.5), 1) * 2
+	local rows = max(floor(height / PATCH_CELL * detail + 0.5), 2)
+	local panel = surface.GetPanel(patch.panel, side)
+	local lift = patch.lift
+
+	-- out_x and out_y: which way is out of its edge, around: from on top (0) down to the cloth (1)
+	local function add(i, k, out_x, out_y, around)
+		local across = i / columns * 2 - 1
+		local x, y = across * half, height / 2 - k / rows * (height + patch.point * (1 - abs(across)))
+		local angle = around * math.pi / 2
+		local away = math.sin(angle) * lift * 0.5
+		local px, py = get_patch_place(patch, x + out_x * away, y + out_y * away)
+		local p, vertex = surface.At(patch.panel, side, px, py, lift * math.cos(angle) - 0.0004 * around)
+		local nx, ny, nz = p[4], p[5], p[6]
+
+		if around > 0 then
+			local qx, qy = get_patch_place(patch, x + out_x * 0.004, y + out_y * 0.004)
+			local rx, ry = get_patch_place(patch, x, y)
+			local q, r = surface.At(patch.panel, side, qx, qy, 0), surface.At(patch.panel, side, rx, ry, 0)
+			local dx, dy, dz = q[1] - r[1], q[2] - r[2], q[3] - r[3]
+			local length = max(sqrt(dx * dx + dy * dy + dz * dz), 1e-9)
+			local c, s = math.cos(angle), math.sin(angle)
+			nx, ny, nz = nx * c + dx / length * s, ny * c + dy / length * s, nz * c + dz / length * s
+			length = max(sqrt(nx * nx + ny * ny + nz * nz), 1e-9)
+			nx, ny, nz = nx / length, ny / length, nz / length
+		end
+
+		-- another part of the weave than what is beside it
+		local id = mesh:Vertex(
+			p[1],
+			p[2],
+			p[3],
+			nx,
+			ny,
+			nz,
+			px / tile + panel * 2 + 0.37,
+			py / tile + panel * 3 + 0.21
+		)
+		-- shade where it is sewn on
+		mesh:SetVertexTextureBlend(id, around)
+		made_of[id] = vertex or 0
+		return id, p
+	end
+
+	local ids, places = {}, {}
+
+	for i = 0, columns do
+		ids[i], places[i] = {}, {}
+
+		for k = 0, rows do
+			ids[i][k], places[i][k] = add(i, k, 0, 0, 0)
+		end
+	end
+
+	-- which way around is out
+	local a, b, c = places[0][0], places[0][1], places[1][0]
+	local ux, uy, uz = b[1] - a[1], b[2] - a[2], b[3] - a[3]
+	local vx, vy, vz = c[1] - a[1], c[2] - a[2], c[3] - a[3]
+	local out = (
+			uy * vz - uz * vy
+		) * a[4] + (
+			uz * vx - ux * vz
+		) * a[5] + (
+			ux * vy - uy * vx
+		) * a[6] > 0
+
+	local function quad(p, q, r, s)
+		if not out then q, s = s, q end
+
+		mesh:Triangle(p, q, r)
+		mesh:Triangle(p, r, s)
+	end
+
+	for i = 1, columns do
+		for k = 1, rows do
+			quad(ids[i - 1][k - 1], ids[i - 1][k], ids[i][k], ids[i][k - 1])
+		end
+	end
+
+	-- its edge, around once
+	local ring = {}
+
+	for k = 0, rows - 1 do
+		ring[#ring + 1] = {0, k, -1, k == 0 and 1 or 0}
+	end
+
+	for i = 0, columns - 1 do
+		ring[#ring + 1] = {i, rows, i == 0 and -1 or 0, -1}
+	end
+
+	for k = rows, 1, -1 do
+		ring[#ring + 1] = {columns, k, 1, k == rows and -1 or 0}
+	end
+
+	for i = columns, 1, -1 do
+		ring[#ring + 1] = {i, 0, i == columns and 1 or 0, 1}
+	end
+
+	local before = {}
+
+	for i, at in ipairs(ring) do
+		before[i] = ids[at[1]][at[2]]
+	end
+
+	for _, around in ipairs{0.5, 1} do
+		local now = {}
+
+		for i, at in ipairs(ring) do
+			now[i] = add(at[1], at[2], at[3], at[4], around)
+		end
+
+		for i = 1, #ring do
+			local other = i % #ring + 1
+			quad(before[i], now[i], now[other], before[other])
+		end
+
+		before = now
+	end
+end
+
+local surfaces = setmetatable({}, {__mode = "k"})
+
+local function get_surface(cloth)
+	surfaces[cloth] = surfaces[cloth] or sewing.GetSurface(cloth)
+	return surfaces[cloth]
+end
+
+local function resolve_sewn(data)
+	data = steps.Resolve("sewn", data, SEWN)
+	data.fabric = steps.Resolve("fabric", data.fabric, FABRIC)
+	return data
+end
+
+-- only what the cloth falls by, so that a pocket can be moved without that
+local function get_cut(data)
+	return {
+		cell = data.cell,
+		thickness = data.thickness,
+		fabric = data.fabric,
+		panels = data.panels,
+		seams = data.seams,
+		tuck = data.tuck.panels and
+			{
+				panels = data.tuck.panels,
+				line = data.tuck.line,
+				y = data.tuck.y,
+				squeeze = data.tuck.squeeze,
+			} or
+			nil,
+	}
+end
+
+-- how far ribs are apart along them
+local RIB_ROW = 0.007
+
+-- the ribs of a cuff as they are, not only in the texture. Each vertex is remembered in placed as {panel, x, y}
+local function add_ribs(mesh, surface, cloth, rib, side, tuck, tile, detail, made_of, placed)
+	local panel = surface.GetPanel(rib.panel, side)
+	local low, high = {math.huge, math.huge}, {-math.huge, -math.huge}
+
+	for i = 0, cloth.count - 1 do
+		if cloth.panel[i] == panel then
+			low[1], high[1] = min(low[1], cloth.X[i]), max(high[1], cloth.X[i])
+			low[2], high[2] = min(low[2], cloth.Y[i]), max(high[2], cloth.Y[i])
+		end
+	end
+
+	local wide, tall = high[1] - low[1], high[2] - low[2]
+	local count = floor(wide / rib.width + 0.5)
+	local each = max(floor(6 * detail + 0.5), 2)
+	local columns = count * each
+	local bottom, top = low[2] + tall * (rib.from or 0), low[2] + tall * (rib.to or 1)
+	local lift = rib.lift or 0
+	local round = min(lift + rib.depth, (top - bottom) * 0.4)
+	local rows, middle = {}, max(math.ceil((top - bottom - round * 2) / RIB_ROW * detail), 1)
+
+	-- both ends are round
+	for _, t in ipairs{0, 0.1, 0.4} do
+		rows[#rows + 1] = {bottom + round * t, sqrt(1 - (1 - t) ^ 2)}
+	end
+
+	for k = 0, middle do
+		rows[#rows + 1] = {bottom + round + (top - bottom - round * 2) * k / middle, 1}
+	end
+
+	for _, t in ipairs{0.4, 0.1, 0} do
+		rows[#rows + 1] = {top - round * t, sqrt(1 - (1 - t) ^ 2)}
+	end
+
+	local grid, normals, ids, hidden = {}, {}, {}, {}
+
+	for i = 0, columns do
+		grid[i], ids[i], hidden[i] = {}, {}, {}
+		local start = low[1] + wide * i / columns
+		local across = (i % each) / each * 2 - 1
+		local height = sqrt(1 - across * across * 0.94)
+
+		for k, row in ipairs(rows) do
+			local x = start
+			local deep = sewing.GetTucked(tuck, rib.panel, x, row[1])
+			hidden[i][k] = deep and deep > TUCK_SEEN
+
+			-- up to the line that it is tucked in along
+			if hidden[i][k] then
+				local from, to = abs(x), max(abs(low[1]), abs(high[1]))
+
+				for _ = 1, 16 do
+					local middle = (from + to) / 2
+
+					if (sewing.GetTucked(tuck, rib.panel, middle, row[1]) or -1) > 0 then
+						from = middle
+					else
+						to = middle
+					end
+				end
+
+				x = x < 0 and -to or to
+			end
+
+			local p, vertex = surface.At(rib.panel, side, x, row[1], 0.0003 + (lift + rib.depth * height) * row[2])
+			p.x, p.y, p.vertex, p.valley = x, row[1], vertex or 0, (1 - height) / 0.755
+			grid[i][k] = p
+		end
+	end
+
+	-- the ends meet, but for a panel that is sewn to another one at its sides
+	local first, last = grid[0][4], grid[columns][4]
+	local closed = (
+			first[1] - last[1]
+		) ^ 2 + (
+			first[2] - last[2]
+		) ^ 2 + (
+			first[3] - last[3]
+		) ^ 2 < 0.004 ^ 2
+	local out = 1
+
+	for i = 0, columns do
+		for k = 1, #rows do
+			local p = grid[i][k]
+			local a = grid[i > 0 and i - 1 or closed and columns - 1 or i][k]
+			local b = grid[i < columns and i + 1 or closed and 1 or i][k]
+			local c, d = grid[i][max(k - 1, 1)], grid[i][min(k + 1, #rows)]
+			local ux, uy, uz = b[1] - a[1], b[2] - a[2], b[3] - a[3]
+			local vx, vy, vz = d[1] - c[1], d[2] - c[2], d[3] - c[3]
+			local nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+			local length = max(sqrt(nx * nx + ny * ny + nz * nz), 1e-12)
+
+			if nx * p[4] + ny * p[5] + nz * p[6] < 0 then
+				length = -length
+
+				if k == 5 and i == 2 then out = -1 end
+			end
+
+			local id = mesh:Vertex(
+				p[1],
+				p[2],
+				p[3],
+				nx / length,
+				ny / length,
+				nz / length,
+				p.x / tile + panel * 2,
+				p.y / tile + panel * 3
+			)
+			-- dark between them
+			mesh:SetVertexTextureBlend(id, 0.8 + 0.2 * p.valley * (rib.shade or 0.8))
+			made_of[id], placed[id] = p.vertex, {panel, p.x, p.y}
+			ids[i][k] = id
+		end
+	end
+
+	for i = 1, columns do
+		for k = 2, #rows do
+			if
+				not (
+					hidden[i][k] and
+					hidden[i - 1][k] and
+					hidden[i][k - 1] and
+					hidden[i - 1][k - 1]
+				)
+			then
+				local a, b, c, d = ids[i - 1][k - 1], ids[i][k - 1], ids[i][k], ids[i - 1][k]
+
+				if out < 0 then b, d = d, b end
+
+				mesh:Triangle(a, b, c)
+				mesh:Triangle(a, c, d)
+			end
+		end
+	end
+end
+
 local function make_sewn(piece, common)
 	local shell, body = common.shell, common.body
-	local data = steps.Resolve("sewn", piece.sewn, SEWN)
-	data.fabric = steps.Resolve("fabric", data.fabric, FABRIC)
-	local cloth = draping.Get(data, shell.Worn, body, shell.key, common.detail)
+	local data = resolve_sewn(piece.sewn)
+	local cloth = shell.GetCloth(data, common.detail)
+	local lines = {}
+
+	for _, line in ipairs(data.lines) do
+		if line.seam then
+			lines[line.panel] = lines[line.panel] or {}
+			table.insert(lines[line.panel], {line = sewing.GetLine(data, line), side = line.side})
+		end
+	end
+
 	local mesh = MeshBuilder.New()
 	local from_open = cloth.from_open
 
@@ -1289,18 +1817,128 @@ local function make_sewn(piece, common)
 		local off = cloth.from_seam[i]
 
 		if not cloth.panels[panel].band then
-			off = min(off, abs(from_open[i] - sewing.Hem))
+			off = cloth.panels[panel].turn and off or min(off, abs(from_open[i] - sewing.Hem))
+		end
+
+		for _, line in ipairs(lines[cloth.panels[panel].name] or {}) do
+			if not line.side or line.side == cloth.panels[panel].side then
+				off = min(off, sewing.GetDistance(line.line, cloth.X[i], cloth.Y[i]))
+			end
 		end
 
 		mesh:SetVertexTextureBlend(i, max(1 - off / body_mesh.SeamReach, 0))
 	end
 
+	local function get_deep(i)
+		return sewing.GetTucked(data.tuck, cloth.panels[cloth.panel[i]].name, cloth.X[i], cloth.Y[i]) or
+			-1
+	end
+
+	-- the vertices along the cut: which one of the cloth each is next to, and where it is
+	local cuts, placed, by_edge = {}, {}, {}
+
+	local function cut_edge(a, b, share)
+		if a > b then a, b, share = b, a, 1 - share end
+
+		local key = a * cloth.count + b
+
+		if not by_edge[key] then
+			local p, q = cloth.point[a] * 3, cloth.point[b] * 3
+			local x, y = cloth.X[a] + (cloth.X[b] - cloth.X[a]) * share,
+			cloth.Y[a] + (cloth.Y[b] - cloth.Y[a]) * share
+			local panel = cloth.panel[a]
+			local id = mesh:Vertex(
+				cloth.P[p] + (cloth.P[q] - cloth.P[p]) * share,
+				cloth.P[p + 1] + (cloth.P[q + 1] - cloth.P[p + 1]) * share,
+				cloth.P[p + 2] + (cloth.P[q + 2] - cloth.P[p + 2]) * share,
+				0,
+				0,
+				0,
+				x / common.tile + panel * 2,
+				y / common.tile + panel * 3
+			)
+			mesh:SetVertexTextureBlend(id, 0)
+			by_edge[key], cuts[id], placed[id] = id, share < 0.5 and a or b, {panel, x, y}
+		end
+
+		return by_edge[key]
+	end
+
 	for t = 0, cloth.triangle_count - 1 do
-		mesh:Triangle(cloth.triangles[t * 3], cloth.triangles[t * 3 + 1], cloth.triangles[t * 3 + 2])
+		local a, b, c = cloth.triangles[t * 3], cloth.triangles[t * 3 + 1], cloth.triangles[t * 3 + 2]
+		local deep_a, deep_b, deep_c = get_deep(a), get_deep(b), get_deep(c)
+
+		-- what is tucked in would only come through what it is tucked into, so it is cut there
+		if max(deep_a, deep_b, deep_c) < TUCK_SEEN then
+			mesh:Triangle(a, b, c)
+		elseif min(deep_a, deep_b, deep_c) < -TUCK_SEEN then
+			local corners, deep, left = {a, b, c}, {deep_a, deep_b, deep_c}, {}
+
+			for k = 1, 3 do
+				local other = k % 3 + 1
+
+				if deep[k] <= 0 then left[#left + 1] = corners[k] end
+
+				if deep[k] * deep[other] < 0 then
+					left[#left + 1] = cut_edge(corners[k], corners[other], deep[k] / (deep[k] - deep[other]))
+				end
+			end
+
+			for k = 3, #left do
+				mesh:Triangle(left[1], left[k - 1], left[k])
+			end
+		end
 	end
 
 	mesh:BuildNormals()
 	mesh:WeldNormals()
+	local made_of = turn_up(mesh, cloth, common.tile)
+
+	for id, from in pairs(cuts) do
+		made_of[id] = from
+	end
+
+	for _, rib in ipairs(data.ribs) do
+		local surface = get_surface(cloth)
+		local both = surface.GetPanel(rib.panel, 1) ~= surface.GetPanel(rib.panel, -1)
+
+		for _, side in ipairs(both and {1, -1} or {1}) do
+			add_ribs(
+				mesh,
+				surface,
+				cloth,
+				rib,
+				side,
+				data.tuck,
+				common.tile,
+				common.detail,
+				made_of,
+				placed
+			)
+		end
+	end
+
+	for _, patch in ipairs(data.patches) do
+		patch = setmetatable(table.shallow_copy(patch), {__index = SEWN_PATCH})
+		local surface = get_surface(cloth)
+
+		if patch.degrees then
+			for _, degrees in ipairs(patch.degrees) do
+				patch.at = {surface.GetAlong(patch.panel, degrees), patch.y}
+				local p = surface.At(patch.panel, 1, patch.at[1], patch.at[2], 0)
+
+				-- one under something else would only come through that when it is bent
+				if not common.keep or common.keep(p[1], p[2], p[3]) then
+					add_patch(mesh, surface, patch, 1, common.tile, common.detail, made_of)
+				end
+			end
+		else
+			for _, side in ipairs{1, -1} do
+				add_patch(mesh, surface, patch, side, common.tile, common.detail, made_of)
+			end
+		end
+	end
+
 	local out = body_mesh.Sheet(
 		mesh,
 		{
@@ -1309,10 +1947,22 @@ local function make_sewn(piece, common)
 			follow = common.follow,
 			thickness = data.thickness,
 			is_seen = function(_, _, _, i)
+				-- a turned edge has no other side
+				if cuts[i] then return SEWN_SEEN end
+
+				if made_of[i] or cloth.panels[cloth.panel[i]].turn then return -1 end
+
 				return SEWN_SEEN - from_open[i]
 			end,
 			-- what lies on it would hold it, and it would come out through that
-			moving = not (common.outer and common.outer[1]) and get_moving(cloth, common.index) or nil,
+			moving = data.moving ~= false and
+				not (
+					common.outer and
+					common.outer[1]
+				)
+				and
+				get_moving(cloth, common.index, data, made_of, placed, mesh:GetVertexCount()) or
+				nil,
 		}
 	)
 
@@ -1514,6 +2164,88 @@ local function get_seam_stitches(shell)
 
 	return get_sewn(info, "back", yoke, 0, true),
 	get_sewn(info, "front", pockets, 0, true)
+end
+
+-- the threads of cloth that is sewn out of panels, along its lines and around its patches
+local function get_panel_stitches(shell)
+	local data, lines = resolve_sewn(shell.sewn), {}
+	local info
+
+	local function add(line, own, side)
+		info = steps.Resolve(
+			"stitches",
+			{rows = own.rows, inset = own.inset, apart = own.apart},
+			SEWN_STITCHES
+		)
+
+		for row = 1, info.rows do
+			lines[#lines + 1] = {
+				own.panel,
+				strips.GetBeside(line, info.inset + (row - 1) * info.apart),
+				side = side,
+			}
+		end
+	end
+
+	for _, line in ipairs(data.lines) do
+		add(sewing.GetLine(data, line), line, line.side)
+	end
+
+	for _, patch in ipairs(data.patches) do
+		if (patch.rows or 0) > 0 then
+			patch = setmetatable(table.shallow_copy(patch), {__index = SEWN_PATCH})
+			local half, top = patch.size[1] / 2, patch.size[2] / 2
+
+			for row = 1, patch.rows do
+				local inset = (patch.inset or SEWN_STITCHES.inset) + (row - 1) * (patch.apart or SEWN_STITCHES.apart)
+				local wide = half - inset
+				local middle = -top - patch.point + inset * sqrt(1 + (patch.point / half) ^ 2)
+				local low = middle + patch.point * wide / half
+				local line, before = {}
+
+				for _, at in ipairs{{-wide, top}, {-wide, low}, {0, middle}, {wide, low}, {wide, top}} do
+					if before then
+						local count = math.ceil(sqrt((at[1] - before[1]) ^ 2 + (at[2] - before[2]) ^ 2) / 0.005)
+
+						for k = 1, count do
+							line[#line + 1] = {
+								get_patch_place(
+									patch,
+									before[1] + (at[1] - before[1]) * k / count,
+									before[2] + (at[2] - before[2]) * k / count
+								),
+							}
+						end
+					end
+
+					before = at
+				end
+
+				lines[#lines + 1] = {patch.panel, line, lift = patch.lift}
+			end
+		end
+	end
+
+	if not lines[1] then return end
+
+	local out = get_sewn(info or SEWN_STITCHES, "panels", lines, 0, true)
+	out.sewn, out.material = data, data.thread
+	return out
+end
+
+-- the metal buttons of sewn cloth
+local function get_studs(shell)
+	local data = resolve_sewn(shell.sewn)
+
+	if not data.studs[1] then return end
+
+	return {
+		kind = "studs",
+		studs = data.studs,
+		sewn = data,
+		material = data.stud_material,
+		smoothing = 1,
+	}
 end
 
 -- the edge that a foot goes into a shoe by
@@ -1895,6 +2627,11 @@ function garments.Plan(outfit)
 
 	for i, data in ipairs(outfit.layers) do
 		local garment = steps.Resolve("garment", data, GARMENT)
+
+		if garment.stiff == true then
+			garment.pieces = shoes.Fit(garment.pieces, body)
+		end
+
 		local layer = {garment = garment, pieces = {}, shells = {}}
 		local shell
 		layers[i] = layer
@@ -1910,7 +2647,13 @@ function garments.Plan(outfit)
 			if piece.kind == "patch" then
 				sewn[1] = get_patch_stitches(resolved)
 			elseif piece.kind == "shell" then
-				sewn[1], sewn[2] = get_seam_stitches(resolved)
+				if resolved.sewn.panels then
+					sewn[1] = get_panel_stitches(resolved)
+					sewn[#sewn + 1] = get_studs(resolved)
+				else
+					sewn[1], sewn[2] = get_seam_stitches(resolved)
+				end
+
 				local foot = get_active(resolved.foot)
 
 				for _, step in ipairs(foot) do
@@ -1942,6 +2685,38 @@ function garments.Plan(outfit)
 				shell = compile_shell(resolved, worn, body)
 				shell.key = get_shell_key(resolved, below)
 				shell.own = table.serialize_sorted(resolved)
+				local own, sewn_below = shell, {}
+
+				if resolved.sewn.panels then own.sewn = resolve_sewn(resolved.sewn) end
+
+				for _, other in ipairs(below) do
+					if other.sewn then
+						sewn_below[#sewn_below + 1] = other
+						-- it falls differently when that changes
+						own.key = own.key .. "\n" .. table.serialize_sorted(get_cut(other.sewn)) .. other.key
+					end
+				end
+
+				function own.GetCloth(data, detail)
+					local worn = table.shallow_copy(own.Worn)
+
+					function worn.get_cloths()
+						local cloths = {}
+
+						for i, other in ipairs(sewn_below) do
+							cloths[i] = other.GetCloth(other.sewn, detail)
+						end
+
+						return cloths
+					end
+
+					return draping.Get(get_cut(data), worn, body, own.key, detail)
+				end
+
+				function own.GetSurface(data, detail)
+					return get_surface(own.GetCloth(data, detail))
+				end
+
 				shell.bounds = get_bounds(resolved)
 				layer.shells[#layer.shells + 1] = shell
 				on = shell
@@ -2012,7 +2787,10 @@ function garments.Plan(outfit)
 			local field, keep, skip, outer
 			local keys = ""
 
-			if piece.kind == "shell" then
+			if garment.stiff == true then
+				-- shoes do not give way to the trousers over them, and what is cut out of them there would be seen when those move
+				outer, field = {}, shell.Field
+			elseif piece.kind == "shell" then
 				outer, keys = get_outer(layers, i + 1, shell.bounds)
 				field = tuck(shell.Field, outer, body)
 				keep, skip = get_visible(outer)

@@ -469,7 +469,7 @@ local function get_straight(points)
 end
 
 -- a line as far to the side of another everywhere
-local function get_beside(line, distance)
+function strips.GetBeside(line, distance)
 	local out = {}
 
 	for i, at in ipairs(line) do
@@ -485,11 +485,15 @@ end
 -- bent through them. lines, instead of points, are several of such lists that have corners, as around a pocket
 function strips.stitches(data, shell, tile, detail)
 	local mesh = MeshBuilder.New()
-	local place = ON[data.on] or error("stitches are not on " .. tostring(data.on), 0)
+	-- on the panels of sewn cloth, lines are {panel, line} then
+	local surface = data.on == "panels" and shell.GetSurface(data.sewn, detail) or nil
+	local place = surface or ON[data.on] or error("stitches are not on " .. tostring(data.on), 0)
 	local on_leg = data.on == "outside" or data.on == "inside"
 	local lines = {}
 
-	if data.lines then
+	if surface then
+		lines = data.lines
+	elseif data.lines then
 		for i, points in ipairs(data.lines) do
 			lines[i] = get_straight(points)
 		end
@@ -497,7 +501,7 @@ function strips.stitches(data, shell, tile, detail)
 		local line = get_curve(data.points)
 
 		for row = 1, data.rows do
-			lines[row] = get_beside(line, (row - 1) * data.apart)
+			lines[row] = strips.GetBeside(line, (row - 1) * data.apart)
 		end
 	end
 
@@ -513,14 +517,23 @@ function strips.stitches(data, shell, tile, detail)
 	for _, side in ipairs(data.mirror and {1, -1} or {1}) do
 		for _, line in ipairs(lines) do
 			local places, lengths = {}, {0}
+			local panel, over = surface and line[1], surface and line.lift or 0
+
+			if surface then
+				-- one that is only on one side
+				line = line.side and line.side ~= side and {} or line[2]
+			end
 
 			for i, at in ipairs(line) do
 				local y, across = at[1], at[2]
-				local p = on_leg and
-					place(shell, y, across, lift, side) or
+				local p = surface and
+					surface.At(panel, side, at[1], at[2], lift + over) or
+					on_leg and
+					place(shell, y, across, lift, side)
+					or
 					place(shell, y, across * side, lift)
 
-				if not on_leg then
+				if not on_leg and not surface then
 					-- past the side of the body there is no cloth
 					p.is_off = abs(shell.Solid(p[1] - p[4] * lift, p[2] - p[5] * lift, p[3] - p[6] * lift)) > 0.002
 				end
@@ -536,7 +549,7 @@ function strips.stitches(data, shell, tile, detail)
 			-- it ends where the cloth does
 			for i = 1, #places do
 				local p = places[i]
-				p.is_off = p.is_off or shell.Cut(p[1], p[2], p[3]) > -0.002
+				p.is_off = p.is_off or not surface and shell.Cut(p[1], p[2], p[3]) > -0.002
 			end
 
 			local segment = 1
@@ -561,7 +574,7 @@ function strips.stitches(data, shell, tile, detail)
 				return out, b[1] - a[1], b[2] - a[2], b[3] - a[3], a.is_off or b.is_off
 			end
 
-			for i = 0, floor(lengths[#lengths] / step) - 1 do
+			for i = 0, places[2] and floor(lengths[#lengths] / step) - 1 or -1 do
 				local grid = {}
 
 				if select(5, get((i + 0.5 * share) * step)) then goto continue end
@@ -603,6 +616,60 @@ function strips.stitches(data, shell, tile, detail)
 				::continue::
 			end
 		end
+	end
+
+	return mesh
+end
+
+-- round buttons with a rim on the panels of sewn cloth
+function strips.studs(data, shell, tile, detail)
+	local mesh = MeshBuilder.New()
+	local surface = shell.GetSurface(data.sewn, detail)
+	-- from the middle out: how far of the radius, how much of the height
+	local PROFILE = {
+		{0, 0.72},
+		{0.35, 0.7},
+		{0.62, 0.62},
+		{0.72, 0.68},
+		{0.82, 1},
+		{0.92, 0.95},
+		{1, 0.6},
+		{0.97, -0.1},
+	}
+	local around_count = max(floor(28 * detail), 8)
+
+	for _, stud in ipairs(data.studs) do
+		local x = stud.degrees and surface.GetAlong(stud.panel, stud.degrees) or stud.at
+		local p = surface.At(stud.panel, stud.side or 1, x, stud.y, 0)
+		local nx, ny, nz = p[4], p[5], p[6]
+		local sx, sy, sz = normalize(nz, 0, -nx)
+		local tx, ty, tz = ny * sz - nz * sy, nz * sx - nx * sz, nx * sy - ny * sx
+		local grid = {}
+
+		for i = 0, around_count do
+			local angle = i / around_count * pi * 2
+			local c, s = cos(angle), sin(angle)
+			local ax, ay, az = sx * c + tx * s, sy * c + ty * s, sz * c + tz * s
+			grid[i + 1] = {}
+
+			for k, at in ipairs(PROFILE) do
+				local a, b = PROFILE[max(k - 1, 1)], PROFILE[min(k + 1, #PROFILE)]
+				local out, up = -(b[2] - a[2]) * stud.height, (b[1] - a[1]) * stud.radius
+				local r, h = at[1] * stud.radius, at[2] * stud.height
+				grid[i + 1][k] = {
+					p[1] + ax * r + nx * h,
+					p[2] + ay * r + ny * h,
+					p[3] + az * r + nz * h,
+					nx * up + ax * out,
+					ny * up + ay * out,
+					nz * up + az * out,
+					u = c * r,
+					v = s * r,
+				}
+			end
+		end
+
+		add_grid(mesh, face_out(grid), tile)
 	end
 
 	return mesh
@@ -803,22 +870,66 @@ end
 function strips.mouth(data, shell, tile, detail)
 	local mesh = MeshBuilder.New()
 	local field, read = shell.Solid, shape.Profile(data.stations)
-	local COUNT, SIDES, HALF = get_count(64, detail), detail < 0.6 and 4 or 7, 0.0021
+	-- it has tight corners at the instep, which it would cut across with fewer
+	local COUNT, SIDES, HALF = max(get_count(64, detail), 44), detail < 0.6 and 4 or 7, 0.0021
+	local FINE = 180
 	local mx, mz = -0.04, shell.Last(1, -0.04)
-	local places, grid = {}, {}
+	local fine, places, grid = {}, {}, {}
 
-	for i = 1, COUNT do
-		local angle = i / COUNT * 2 * pi
-		local c, s, r = cos(angle), sin(angle), 0.1
+	for i = 1, FINE do
+		local angle = i / FINE * 2 * pi
+		local c, s = cos(angle), sin(angle)
 
-		-- it is steep in front
-		for _ = 1, 300 do
+		local function is_inside(r)
 			local x = mx + c * r
-			r = r - field(x, read(1, x), mz + s * r) * 0.12
+			return field(x, read(1, x), mz + s * r) < 0
+		end
+
+		-- where it first comes out of the leather, as it is steep in front
+		local r, far = 0.01, 0.15
+
+		for step = 0.012, 0.15, 0.002 do
+			if not is_inside(step) then
+				far = step
+
+				break
+			end
+
+			r = step
+		end
+
+		for _ = 1, 12 do
+			local half = (r + far) / 2
+
+			if is_inside(half) then r = half else far = half end
 		end
 
 		local x, z = mx + c * r, mz + s * r
-		places[i] = {x, read(1, x), z}
+		fine[i] = {x, read(1, x), z}
+	end
+
+	-- even steps along it
+	local lengths = {[0] = 0}
+
+	for i = 1, FINE do
+		local a, b = fine[i], fine[i % FINE + 1]
+		lengths[i] = lengths[i - 1] + sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2 + (b[3] - a[3]) ^ 2)
+	end
+
+	do
+		local k = 1
+
+		for i = 1, COUNT do
+			local wanted = lengths[FINE] * (i - 1) / COUNT
+
+			while lengths[k] < wanted do
+				k = k + 1
+			end
+
+			local a, b = fine[k], fine[k % FINE + 1]
+			local t = (wanted - lengths[k - 1]) / (lengths[k] - lengths[k - 1])
+			places[i] = {a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t}
+		end
 	end
 
 	for i, p in ipairs(places) do
@@ -966,10 +1077,25 @@ function strips.soles(data, shell, tile, detail)
 		}
 	)
 	add_rows(ring, {{-0.001, get_top, 5}, {-0.005, get_top, 5}, {-0.012, get_top, 5}})
-	add_rows(
-		ring,
-		{{-0.0012, get_bottom, -5}, {-0.02, get_bottom, -5}, {-0.036, get_bottom, -5}}
-	)
+
+	-- all of what is below, from the edge to the line along the middle
+	local function add_ground(ring, inset, get)
+		local grid = {}
+
+		for i = 0, 3 do
+			grid[i + 1] = {}
+
+			for j, at in ipairs(ring) do
+				local x, z = at[1] - at[3] * inset, at[2] - at[4] * inset
+				z = z + (shell.Last(1, x) - z) * i / 3
+				grid[i + 1][j] = {x, get(x), z, 0, -1, 0, u = x, v = z}
+			end
+		end
+
+		add_both(mesh, grid, tile, true)
+	end
+
+	add_ground(ring, 0.0012, get_bottom)
 	-- the heel, straight in front
 	local heel, first, last = {}, nil, nil
 
@@ -1006,7 +1132,7 @@ function strips.soles(data, shell, tile, detail)
 			{-0.0006, up(get_bottom, 0.001), 0},
 		}
 	)
-	add_rows(heel, {{-0.0022, ground(0), -5}, {-0.02, ground(0), -5}, {-0.034, ground(0), -5}})
+	add_ground(heel, 0.0022, ground(0))
 	return mesh
 end
 

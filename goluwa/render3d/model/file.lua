@@ -159,7 +159,13 @@ function model_file.Serialize(model, has_morphs)
 
 	-- see render3d/animation/worn_sheet.lua
 	local function add_sheet(sheet)
-		local out = {id = sheet.Id, count = sheet.Count, arrays = {}}
+		local out = {
+			id = sheet.Id,
+			count = sheet.Count,
+			damping = sheet.Damping,
+			bend = sheet.Bend,
+			arrays = {},
+		}
 
 		for _, name in ipairs(SHEET_ARRAYS) do
 			local array = sheet[name[1]]
@@ -489,7 +495,12 @@ function model_file.Read(data)
 		local sheet
 
 		if info.sheet then
-			sheet = {Id = info.sheet.id, Count = info.sheet.count}
+			sheet = {
+				Id = info.sheet.id,
+				Count = info.sheet.count,
+				Damping = info.sheet.damping,
+				Bend = info.sheet.bend,
+			}
 
 			for _, name in ipairs(SHEET_ARRAYS) do
 				local array = info.sheet.arrays[name[1]]

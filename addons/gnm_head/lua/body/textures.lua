@@ -117,6 +117,35 @@ Surface surface_at(float2 uv) {
 ]],
 	}
 )
+-- the plain side of a knit: columns of stitches that lie in each other, each a v of two strands
+textures.AddKind(
+	"stockinette",
+	{
+		wrap = true,
+		width = 1024,
+		height = 1024,
+		defaults = {
+			color = {0.8, 0.76, 0.62},
+			roughness = 0.9,
+			bump = 0.005,
+			columns = 18,
+			stitches = 25,
+		},
+		glsl = [[
+Surface surface_at(float2 uv) {
+	float fuzz = fbm(uv * 160.0, int2(160), 3);
+	float across = frac(uv.x * COLUMNS);
+	float leg = pow(saturate(sin(frac(across * 2.0) * PI)), 0.5);
+	float outward = abs(across - 0.5) * 2.0;
+	float along = frac(uv.y * STITCHES - outward * 0.85 + (fuzz - 0.5) * 0.12);
+	float strand = pow(saturate(sin(along * PI)), 0.6);
+	float height = leg * 0.45 + strand * 0.4 * leg + fuzz * 0.15;
+	float3 albedo = COLOR * (0.46 + 0.3 * leg + 0.32 * strand * leg) * (0.92 + fuzz * 0.2);
+	return surface(albedo, 1.0, height, ROUGHNESS, 0.0);
+}
+]],
+	}
+)
 -- a silk tie: twill with thin stripes that go up to the right, and small sprigs in two columns between them
 textures.AddKind(
 	"tie",

@@ -159,8 +159,8 @@ add_cloth(
 )
 add_cloth(
 	"knit_wool",
-	"knit",
-	{color = {0.845, 0.81, 0.66}, ribs = 12, stitches = 20, bump = 0.006},
+	"stockinette",
+	{color = {0.845, 0.81, 0.66}},
 	"wool",
 	{
 		Sheen = 0.8,
@@ -171,6 +171,7 @@ add_cloth(
 		SeamDepth = 0.7,
 		SeamWidth = 0.12,
 		SeamShade = 0.3,
+		DoubleSided = true,
 	}
 )
 add_cloth(
@@ -392,6 +393,30 @@ body.AddMaterial(
 			ColorMultiplier = Color(0.42, 0.24, 0.09, 1),
 			RoughnessMultiplier = 0.7,
 			MetallicMultiplier = 0,
+		},
+	}
+)
+-- darker than the denim it is on
+body.AddMaterial(
+	"thread_olive",
+	{
+		textures = {},
+		material = {
+			ColorMultiplier = Color(0.06, 0.042, 0.02, 1),
+			RoughnessMultiplier = 0.7,
+			MetallicMultiplier = 0,
+		},
+	}
+)
+-- the button of jeans
+body.AddMaterial(
+	"brass_old",
+	{
+		textures = {},
+		material = {
+			ColorMultiplier = Color(0.42, 0.27, 0.13, 1),
+			RoughnessMultiplier = 0.42,
+			MetallicMultiplier = 1,
 		},
 	}
 )
