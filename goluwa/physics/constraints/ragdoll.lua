@@ -11,6 +11,16 @@ local LIMIT_KEYS = {
 	{"SwingZMin", "SwingZMax", "SwingFriction"},
 }
 
+-- the axis the twist turns around: halfway between where the limb points and where it would without any swing
+local function get_twist_axis(s0, s1)
+	local x, y, z = s0.xx + s1.xx, s0.xy + s1.xy, s0.xz + s1.xz
+	local length = math.sqrt(x * x + y * y + z * z)
+
+	if length < 0.1 then return s1.xx, s1.xy, s1.xz end
+
+	return x / length, y / length, z / length
+end
+
 function META.New(body_0, body_1, world_anchor, world_axis, config)
 	config = config or {}
 	local self = META:CreateObject{
@@ -67,7 +77,7 @@ function META:WarmStart()
 		local ax, ay, az
 
 		if axis == 1 then
-			ax, ay, az = s0.xx, s0.xy, s0.xz
+			ax, ay, az = get_twist_axis(s0, s1)
 		elseif axis == 2 then
 			ax, ay, az = s0.yx, s0.yy, s0.yz
 		else
@@ -181,14 +191,15 @@ do
 		local s0, s1 = self.State0, self.State1
 		local soft_mass_scale = 1 - joint_impulse_scale
 		local angles_0, angles_1, angles_2 = rows.GetSwingTwist(s0, s1)
+		local twist_x, twist_y, twist_z = get_twist_axis(s0, s1)
 		solve_axis(
 			self,
 			s0,
 			s1,
 			1,
-			s0.xx,
-			s0.xy,
-			s0.xz,
+			twist_x,
+			twist_y,
+			twist_z,
 			angles_0,
 			dt,
 			relax,
