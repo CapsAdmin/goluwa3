@@ -126,7 +126,6 @@ local function enum_node(self, key, label, help, options, value, default, set)
 end
 
 local SAME = "same as the garment"
-local NONE = "none"
 
 -- the rows of a list in a list, as a table
 local function table_node(self, key, info, list, origin)
@@ -323,28 +322,14 @@ local function add_field(self, out, prefix, info, data, defaults)
 		return
 	end
 
-	if
-		unit == "limb" or
-		unit == "around" or
-		unit == "part" or
-		unit == "weave" or
-		unit == "stitched"
-	then
+	if unit == "limb" or unit == "around" or unit == "part" or unit == "stitched" then
 		local options = unit == "limb" and
 			fields.Limbs or
 			unit == "around" and
 			fields.Around or
 			unit == "part" and
 			fields.Parts or
-			unit == "stitched" and
-			fields.Stitched or
-			fields.Weaves
-
-		if unit == "weave" then
-			options = {NONE, unpack(options)}
-			value, default = value or NONE, NONE
-		end
-
+			fields.Stitched
 		local labels, values = {}, {}
 
 		for i, name in ipairs(options) do
@@ -361,8 +346,7 @@ local function add_field(self, out, prefix, info, data, defaults)
 			prettify(value or default),
 			origin and prettify(before or default),
 			function(label)
-				local name = values[label]
-				set(name ~= NONE and name or nil)
+				set(values[label])
 			end
 		)
 		return
@@ -601,12 +585,7 @@ end
 -- where the numbers of a row are, in the meters of shape.lua on the body the clothes are cut on
 function META:GetGuides(node, side)
 	local data = node.Data
-	local kind = data and
-		(
-			data.kind or
-			node.ListKey == "outline" and
-			"rod"
-		)
+	local kind = data and (data.kind or node.ListKey == "outline" and "rod")
 	local surface
 
 	for id in pairs(node.Parts or {}) do
@@ -900,7 +879,7 @@ function META:garment_node(garment, layer)
 		Add = function()
 			local items = {}
 
-			for _, kind in ipairs{"patch", "buttons", "buttonholes", "band", "loops", "fly", "stitches"} do
+			for _, kind in ipairs{"stitches"} do
 				local info = fields.Pieces[kind]
 				items[#items + 1] = {
 					Text = info.name,

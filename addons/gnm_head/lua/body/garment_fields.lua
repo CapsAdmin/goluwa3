@@ -1,6 +1,6 @@
 -- what the numbers of garments are called and mean, for the editor. The data is in meters, shown are centimeters.
 -- A field is {key, label, help} and
--- unit: "cm" if not given, "plain" for a number without one, or "bool", "text", "material", "limb", "around", "part", "weave", "stitched", "body", "wearer", "head", "slot"
+-- unit: "cm" if not given, "plain" for a number without one, or "bool", "text", "material", "limb", "around", "part", "stitched", "body", "wearer", "head", "slot"
 -- parts: a list of numbers as one row for each with these labels, names: as one row with several boxes
 -- columns: a list of such lists, as a table. min: the smallest it can be, in what is shown
 local fields = {}
@@ -29,12 +29,6 @@ local BAND = field(
 local BAND_LIFT = field("lift", "Band stands out", "how far the band is over the rest")
 local ROLL = field("roll", "Round edge", "how round the end is, 0 is cut off flat")
 local AMOUNT = field("amount", "Strength", "how far the cloth moves")
-local PRESSED = field(
-	"amount",
-	"Strength",
-	"how much longer the cloth is than what it covers, 0.1 is a tenth. More makes deeper folds",
-	{unit = "plain", min = 0, max = 1}
-)
 local CELL = field(
 	"cell",
 	"Mesh size",
@@ -54,21 +48,6 @@ local PIECE_MATERIAL = field(
 	{unit = "material", optional = true}
 )
 local HEIGHT_SIDE = {names = {"height", "side"}}
--- threads that go with an edge or a seam
-local SEWN = {
-	field(
-		"rows",
-		"Rows",
-		"of thread, they go with what they are along. 0 is none",
-		{unit = "plain", integer = true, min = 0, max = 4}
-	),
-	field("inset", "From the edge", "how far away the first row is", {min = 0}),
-	field("apart", "Between rows", "", {min = 0.05}),
-	field("length", "Stitch", "how long one is", {min = 0.1}),
-	field("gap", "Gap", "between two stitches", {min = 0}),
-	field("thickness", "Thread", "how thick it is", {min = 0.02}),
-	field("material", "Material", "of the thread", {unit = "material"}),
-}
 local CURVE = {
 	columns = {{"Forward"}, {"Height"}, {"Side"}},
 }
@@ -97,61 +76,6 @@ fields.Garment = {
 			"on a thicker or thinner body, as shoes do",
 			{unit = "bool"}
 		),
-	},
-	groups = {
-		{
-			key = "weave",
-			name = "Direction of the weave",
-			fields = {
-				field(
-					"kind",
-					"Cut as",
-					"panels run along each part of the body, ribs go straight up and around the neck",
-					{unit = "weave"}
-				),
-				field("width", "Width of the trunk", "", {min = 1, default = 0.17}),
-				field("depth", "Depth of the trunk", "", {min = 1, default = 0.12}),
-				field(
-					"square",
-					"Squareness",
-					"2 is round",
-					{unit = "plain", min = 1, max = 8, default = 2.2}
-				),
-				field("neck", "Neck", "", {min = 1, default = 0.068}),
-				field("arm", "Sleeve", "", {min = 1, default = 0.05}),
-				field("leg", "Trouser leg", "", {min = 1, default = 0.08}),
-			},
-		},
-		{
-			key = "follow",
-			name = "Moving with the body",
-			fields = {
-				field(
-					"padding",
-					"Stiff shoulders",
-					"how much further out the shoulders go with the chest instead of the arms",
-					{min = 0, default = 0}
-				),
-				field(
-					"hang",
-					"Hangs below the hips",
-					"instead of being stretched over the legs",
-					{unit = "bool"}
-				),
-				field(
-					"span",
-					"Spans hollows",
-					"how much it is stretched over the hollows of the trunk instead of going into them, as thick cloth is",
-					{unit = "plain", min = 0, max = 1, default = 0}
-				),
-				field(
-					"neck",
-					"",
-					"a collar: between these heights it goes over from the chest to the neck",
-					{parts = {"Follows the neck from", "Follows the neck to"}}
-				),
-			},
-		},
 	},
 }
 fields.Pieces = {
@@ -216,33 +140,6 @@ fields.Pieces = {
 						{unit = "plain", min = 0, max = 1}
 					),
 				},
-			},
-			{
-				key = "seams",
-				name = "Seams of jeans",
-				needs = "seams",
-				open = true,
-				fields = {
-					field(
-						"yoke",
-						"",
-						"the seam across the back",
-						{parts = {"Yoke in the middle", "Yoke at the side"}}
-					),
-					field(
-						"pocket",
-						"",
-						"the round edge of the pockets in front",
-						{parts = {"Pocket height", "Pocket side", "Pocket depth", "Pocket width"}}
-					),
-				},
-			},
-			{
-				key = "stitches",
-				name = "Stitches of the yoke and pockets",
-				needs = "seams",
-				open = true,
-				fields = SEWN,
 			},
 			{
 				key = "crotch",
@@ -315,102 +212,10 @@ fields.Pieces = {
 			curve("lapel_edge", "Edge of the lapel", "from the button up", CURVE_UP),
 		},
 	},
-	patch = {
-		name = "Pocket",
-		icon = "component",
-		help = "A flat piece of cloth on the front or the back, and the stitches around it.",
-		new = {at = {1.1, 0.1}, size = {0.03, 0.09}, mirror = true},
-		fields = {
-			PIECE_MATERIAL,
-			field("at", "Middle", "height and side", HEIGHT_SIDE),
-			field("size", "Size", "height and width", {names = {"height", "width"}, min = 0.2}),
-			field("tilt", "Slope", "how much it rises to the side", {unit = "plain"}),
-			field("thickness", "Thickness", "", {min = 0.05}),
-			field("mirror", "On both sides", "", {unit = "bool"}),
-			field("behind", "On the back", "", {unit = "bool"}),
-			field("point", "Pointed", "how much further down it goes in the middle", {min = 0}),
-			CELL,
-			SMOOTHING,
-		},
-		groups = {
-			{
-				key = "stitches",
-				name = "Stitches",
-				open = true,
-				fields = SEWN,
-			},
-		},
-	},
-	buttons = {
-		name = "Buttons",
-		icon = "component",
-		help = "Round buttons on the front.",
-		new = {material = "button_horn", places = {{1.2, -0.004}, {1.1, -0.004}}},
-		fields = {
-			PIECE_MATERIAL,
-			field("radius", "Radius", "", {min = 0.2}),
-			field("lift", "Height", "off the cloth, for one on a waistband", {min = 0}),
-			field("places", "Buttons", "", {columns = {{"Height"}, {"Side"}}, least = 1}),
-			CELL,
-		},
-	},
-	band = {
-		name = "Waistband",
-		icon = "minus",
-		help = "A strip of cloth around the trunk. Its left end lies over the right one in front.",
-		new = {y = 1.006},
-		fields = {
-			PIECE_MATERIAL,
-			field("y", "Height", "of its middle"),
-			field("height", "Width", "", {min = 0.5}),
-			field("lap", "Overlap", "how far the end goes past the middle", {min = 0}),
-			field("thickness", "Thickness", "", {min = 0.05}),
-			SMOOTHING,
-		},
-	},
-	loops = {
-		name = "Belt loops",
-		icon = "component",
-		help = "Straps on a waistband that a belt goes through, the same on both sides.",
-		new = {y = 1.004, places = {{26}, {90}, {135}, {180}}},
-		fields = {
-			PIECE_MATERIAL,
-			field("y", "Height", "of their middle"),
-			field("height", "Length", "", {min = 1.5}),
-			field("width", "Width", "", {min = 0.2}),
-			field("thickness", "Thickness", "", {min = 0.05}),
-			field("lift", "Stands off", "how much room there is for the band under it", {min = 0}),
-			field(
-				"places",
-				"Loops",
-				"in degrees around the trunk, 0 is in front and 180 behind",
-				{
-					columns = {{"Around", unit = "plain", min = 0, max = 180}},
-					least = 1,
-				}
-			),
-			SMOOTHING,
-		},
-	},
-	fly = {
-		name = "Fly",
-		icon = "component",
-		help = "The fold in front of trousers, sewn on along a curve.",
-		new = {top = 0.99, bottom = 0.885},
-		fields = {
-			PIECE_MATERIAL,
-			field("top", "Starts at height", ""),
-			field("bottom", "Ends at height", ""),
-			field("width", "Width", "from the middle to the curve", {min = 0.8}),
-			field("lap", "Overlap", "how far the fold goes past the middle", {min = 0}),
-			field("thickness", "Thickness", "of the fold", {min = 0.05}),
-			SMOOTHING,
-		},
-	},
 	stitches = {
 		name = "Stitches",
 		icon = "minus",
-		help = "A line of thread on the cloth, the same on both sides. A pocket and the seams of jeans have their own, which go with them.",
+		help = "A line of thread on the cloth, the same on both sides.",
 		new = {material = "thread_ochre", points = {{0.94, 0.02}, {0.95, 0.12}}},
 		fields = {
 			PIECE_MATERIAL,
@@ -456,19 +261,6 @@ fields.Pieces = {
 			field("apart", "Holes from the middle", "", {min = 0.2}),
 			field("thickness", "Thickness", "", {min = 0.05}),
 			field("bow", "Bow", "how long its loops are, 0 for none", {min = 0}),
-			SMOOTHING,
-		},
-	},
-	buttonholes = {
-		name = "Buttonholes",
-		icon = "minus",
-		help = "Slits with thread around them, on the front.",
-		new = {material = "thread_brown", places = {{1.135, -0.012}}},
-		fields = {
-			PIECE_MATERIAL,
-			field("width", "Length", "", {min = 0.5}),
-			field("thickness", "Thread", "how thick it is", {min = 0.03}),
-			field("places", "Buttonholes", "", {columns = {{"Height"}, {"Side"}}, least = 1}),
 			SMOOTHING,
 		},
 	},
@@ -661,7 +453,6 @@ fields.Rod = {
 	lists = {outline = true},
 }
 local BODY = {trunk = true, arm = true, leg = true}
-local ANY = {trunk = true, arm = true, leg = true, foot = true, steps = true}
 local SOLID = {trunk = true, arm = true, leg = true, foot = true}
 local WHOLE = {steps = true}
 -- lists: which ones it can be in, new: what one starts with, by list if there is one of that name
@@ -845,110 +636,6 @@ fields.Steps = {
 			BLEND,
 		},
 	},
-	folds = {
-		name = "Folds",
-		icon = "wave",
-		help = "The cloth gathers in uneven rings around a limb.",
-		lists = {arm = true, leg = true, steps = true},
-		new = {
-			arm = {limb = "upper_arm", at = 0.25},
-			leg = {limb = "shin"},
-			steps = {limb = "shin"},
-		},
-		fields = {
-			LIMB,
-			AT,
-			field("reach", "Reach", "how far up and down from there", {min = 0.5}),
-			AMOUNT,
-		},
-	},
-	crease = {
-		name = "Pressed crease",
-		icon = "minus",
-		help = "A line down the front and the back of a limb, or a seam down its sides.",
-		lists = {arm = true, leg = true, steps = true},
-		fields = {
-			LIMB,
-			field("width", "Width", "", {min = 0.1}),
-			AMOUNT,
-			field("sides", "At the sides", "", {unit = "bool"}),
-		},
-	},
-	wrinkles = {
-		name = "Wrinkles",
-		icon = "wave",
-		help = "Fine folds around a limb or the trunk, drawn by the material. The shape does not change.",
-		lists = {trunk = true, arm = true, leg = true, steps = true},
-		new = {
-			trunk = {limb = "trunk", at = 1.08, reach = 0.12},
-			arm = {limb = "upper_arm", at = 0.27},
-			leg = {limb = "shin"},
-			steps = {limb = "shin"},
-		},
-		fields = {
-			field(
-				"limb",
-				"Around",
-				"which part of an arm or a leg they are on, or the trunk",
-				{unit = "around"}
-			),
-			field("at", "Where", "how far down the limb, or how high up the trunk"),
-			field("reach", "Reach", "how far up and down from there", {min = 0.5}),
-			PRESSED,
-			field(
-				"turn",
-				"Direction",
-				"in degrees. 0 goes around, 90 along, in between it winds",
-				{unit = "plain", min = -90, max = 90}
-			),
-			field(
-				"ahead",
-				"More in front",
-				"1 is only in front, -1 only behind",
-				{unit = "plain", min = -1, max = 1}
-			),
-		},
-	},
-	drawn = {
-		name = "Wrinkles to a place",
-		icon = "wave",
-		help = "Fine folds that run towards something that holds the cloth: a button, the crotch, an armpit. The shape does not change.",
-		lists = {trunk = true, arm = true, leg = true, steps = true},
-		new = {at = {0.08, 1.2, 0}},
-		fields = {
-			field("at", "Place", "forward, height and side", SPOT),
-			field("reach", "Reach", "", {min = 0.5}),
-			PRESSED,
-		},
-	},
-	pull = {
-		name = "Pull of a button",
-		icon = "wave",
-		help = "A button draws the cloth in, and folds run from it to the sides and down to the hips.",
-		lists = {trunk = true, steps = true},
-		fields = {
-			field("y", "Height", ""),
-			field("reach", "Reach", "how far from there", {min = 0.5}),
-			AMOUNT,
-			field("dent", "Drawn in by", "how far the cloth is pulled in at the button"),
-		},
-	},
-	noise = {
-		name = "Uneven cloth",
-		icon = "wave",
-		help = "Bends the whole surface a little.",
-		lists = ANY,
-		fields = {
-			AMOUNT,
-			field(
-				"scale",
-				"How often",
-				"forward, up and to the side. More makes smaller bumps",
-				{names = SPOT.names, unit = "plain", min = 0}
-			),
-			field("offset", "Variation", "another number is another pattern", {unit = "plain"}),
-		},
-	},
 	collar = {
 		name = "Rolled collar",
 		icon = "component",
@@ -968,28 +655,6 @@ fields.Steps = {
 				{unit = "bool"}
 			),
 			BLEND,
-		},
-	},
-	heel = {
-		name = "Heel",
-		icon = "component",
-		help = "The back of a shoe.",
-		lists = {foot = true},
-		fields = {
-			field("x", "Ends at", "how far forward"),
-			field("height", "Height", "", {min = 0}),
-			field("inset", "Inset", "how far inside the outline of the sole"),
-			BLEND,
-		},
-	},
-	sole = {
-		name = "Sole",
-		icon = "layers",
-		help = "Follows the outline of the sole.",
-		lists = {foot = true},
-		fields = {
-			field("height", "Thickness", "", {min = 0.1}),
-			field("arch", "", "", {parts = {"Arch from", "Arch to", "Arch height"}}),
 		},
 	},
 	floor = {
@@ -1067,18 +732,6 @@ fields.Steps = {
 		new = {stations = {{-0.12, 0.09}, {-0.02, 0.071}, {0.022, 0.116}, {0.05, 0.15}}},
 		fields = {
 			field("stations", "Edge", "", {columns = {{"Forward"}, {"Height"}}}),
-		},
-	},
-	toe_cap = {
-		name = "Toe cap",
-		icon = "minus",
-		help = "A line across the toes.",
-		lists = {foot = true},
-		fields = {
-			field("at", "Middle", "forward and side", {names = {"forward", "side"}}),
-			field("curve", "Curve", "", {unit = "plain"}),
-			field("width", "Width", "", {min = 0.05}),
-			AMOUNT,
 		},
 	},
 	hem = {
@@ -1184,17 +837,6 @@ fields.Steps = {
 			),
 		},
 	},
-	tucked = {
-		name = "Tucked in",
-		icon = "chevron_up",
-		help = "Puffs out over the edge of what it is tucked into.",
-		lists = {trunk = true, steps = true},
-		fields = {
-			field("y", "Edge at height", "where that ends"),
-			field("reach", "Reach", "how far up it is the widest", {min = 0.5}),
-			AMOUNT,
-		},
-	},
 	neck = {
 		name = "Hole for the neck",
 		icon = "component",
@@ -1213,6 +855,5 @@ fields.Steps = {
 fields.Limbs = {"upper_arm", "lower_arm", "thigh", "shin"}
 fields.Around = {"trunk", "upper_arm", "lower_arm", "thigh", "shin"}
 fields.Parts = {"trunk", "neck", "arm", "leg"}
-fields.Weaves = {"panels", "ribs"}
 fields.Stitched = {"front", "back", "outside", "inside"}
 return fields

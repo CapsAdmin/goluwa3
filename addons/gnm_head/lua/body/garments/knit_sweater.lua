@@ -3,14 +3,6 @@ return {
 	slot = "top",
 	material = "knit_wool",
 	tile = 0.11,
-	weave = {
-		kind = "ribs",
-		neck = 0.06127,
-		arm = 0.045226,
-		width = 0.155,
-		depth = 0.125,
-		square = 2.2,
-	},
 	follow = {neck = {1.49, 1.58}, span = 1},
 	pieces = {
 		{

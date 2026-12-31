@@ -147,11 +147,9 @@ local function thicken(mesh, thickness, is_seen)
 end
 
 -- options: material, cell (how fine it is), field (the distance), bounds (boxes), smoothing (of the weights), tile (meters of
--- a texture), chart and uv (how the texture lies, see iso_surface), follow (see skin.Bind), seam (how far a place is from a
--- line the corners should lie on), wrinkles (what presses the cloth together, see wrinkles.lua), keep and skip (what can
+-- a texture), follow (see skin.Bind), seam (how far a place is from a line the corners should lie on), keep and skip (what can
 -- be seen, a piece can end up empty), rim and uncut (see iso_surface). With layers it is several surfaces that are open, each
--- with its own field, rim, uncut, bounds and turn (the side it is on), thickness is that of all of them, for is_seen see
--- thicken
+-- with its own field, rim, uncut and bounds, thickness is that of all of them, for is_seen see thicken
 function body_mesh.Piece(options)
 	local mesh = MeshBuilder.New()
 	-- without a gpu it is worked out here, which takes longer
@@ -169,8 +167,6 @@ function body_mesh.Piece(options)
 					lipschitz = 1.7,
 					batch = batch,
 					tile = options.tile,
-					chart = options.chart,
-					uv = options.uv,
 					line = options.seam,
 					line_reach = SEAM_REACH,
 					rim = layer.rim,
@@ -184,20 +180,12 @@ function body_mesh.Piece(options)
 		end
 	end
 
-	local turns
-
 	if options.layers then
-		turns = {}
-
 		for _, layer in ipairs(options.layers) do
 			local sheet = MeshBuilder.New()
 			build(sheet, layer, true)
 			thicken(sheet, options.thickness, options.is_seen)
-			local first = mesh:Append(sheet)
-
-			if layer.turn then
-				turns[#turns + 1] = {first, sheet:GetVertexCount(), layer.turn}
-			end
+			mesh:Append(sheet)
 		end
 	else
 		build(mesh, options)
@@ -205,11 +193,10 @@ function body_mesh.Piece(options)
 
 	return {
 		mesh = mesh,
-		give = wrinkles.Apply(mesh, options.wrinkles),
+		give = wrinkles.Apply(mesh),
 		material = options.material,
 		smoothing = options.smoothing or 4,
 		follow = options.follow,
-		turns = turns,
 	}
 end
 

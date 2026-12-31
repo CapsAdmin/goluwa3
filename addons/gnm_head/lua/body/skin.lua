@@ -82,8 +82,7 @@ local function get_neighbours(mesh, place_of, point_count)
 end
 
 -- weights for the vertices of a piece (body_mesh.Piece), whose mesh it also makes as small as the characters are. Its
--- follow(place, add, x, y, z, turn) can change which bones a place follows: place(add, x, y, z) is what the skin there does, turn is
--- 1 or -1 on the right and left half of what is cut in two (the turns of the piece). extra has
+-- follow(place, add, x, y, z) can change which bones a place follows: place(add, x, y, z) is what the skin there does. extra has
 -- the bones on top of those of the body, body is that (bodies.lua). Returns what a polygon has as its Skin, with the
 -- give of the piece (wrinkles.lua) for the slopes of the weights. Hold has four numbers for each vertex, from
 -- hold(x, y, z) of the piece: how much of what goes with an upper arm goes with the chest instead, as the front of a jacket
@@ -110,21 +109,12 @@ function skin.Bind(piece, smoothing, extra, body)
 		weights[o] = weights[o] + weight
 	end
 
-	-- of which half of the cloth it is, for one that is cut in two
-	local turns = {}
-
-	for _, half in ipairs(piece.turns or {}) do
-		for i = half[1], half[1] + half[2] - 1 do
-			turns[place_of[i]] = half[3]
-		end
-	end
-
 	for p = 1, point_count do
 		row = p * bones
 		local x, y, z = points[p * 3], points[p * 3 + 1], points[p * 3 + 2]
 
 		if follow then
-			follow(body.AddWeights, add, x, y, z, turns[p])
+			follow(body.AddWeights, add, x, y, z)
 		else
 			body.AddWeights(add, x, y, z)
 		end

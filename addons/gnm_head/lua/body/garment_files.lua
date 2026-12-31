@@ -20,7 +20,6 @@ local ORDER = {
 	"material",
 	"head",
 	"tile",
-	"weave",
 	"follow",
 	"stiff",
 	"cell",

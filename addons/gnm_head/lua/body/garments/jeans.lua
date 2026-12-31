@@ -3,7 +3,6 @@ return {
 	slot = "legs",
 	material = "denim_olive",
 	tile = 0.11,
-	weave = {kind = "panels", leg = 0.075},
 	pieces = {
 		{
 			kind = "shell",

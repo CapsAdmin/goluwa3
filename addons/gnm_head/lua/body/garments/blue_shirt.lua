@@ -3,7 +3,6 @@ return {
 	slot = "top",
 	material = "satin_light_blue",
 	tile = 0.11,
-	weave = {kind = "panels", width = 0.16, depth = 0.115, square = 2.2, arm = 0.045},
 	pieces = {
 		{
 			kind = "shell",

@@ -228,46 +228,8 @@ function kinds.padding(self, step)
 	add_handle(self, "middle", ends[1], X)
 end
 
-function kinds.folds(self, step)
-	add_limb_ring(self, step.limb, step.at, nil, "at")
-	add_limb_ring(self, step.limb, step.at - step.reach)
-	add_limb_ring(self, step.limb, step.at + step.reach, nil, "reach")
-end
-
-function kinds.wrinkles(self, step)
-	if step.limb ~= "trunk" then return kinds.folds(self, step) end
-
-	add_level(self, "at", flat(step.at))
-	add_level(self, "reach", flat(step.at + step.reach))
-	add_level(self, nil, flat(step.at - step.reach))
-end
-
-function kinds.drawn(self, step)
-	local at, reach = {step.at[1], step.at[2], step.at[3] * self.side}, step.reach
-	add_ball(self, at, reach, reach, reach)
-	add_spot(self, "at", at)
-	add_handle(self, "reach", {at[1], at[2] + reach, at[3]}, Y)
-end
-
 function kinds.cuff(self, step)
 	add_limb_ring(self, step.limb, step.at, nil, "at")
-end
-
-function kinds.pull(self, step)
-	local at = {self.surface(step.y, 0), step.y, 0}
-
-	add_ring(self, nil, function(c, s)
-		local y, z = step.y + s * step.reach, c * step.reach
-		return self.surface(y, z), y, z
-	end)
-
-	add_handle(self, "y", at, Y)
-	add_handle(self, "reach", {self.surface(step.y + step.reach, 0), step.y + step.reach, 0}, Y)
-end
-
-function kinds.tucked(self, step)
-	add_level(self, "y", flat(step.y))
-	add_level(self, "reach", flat(step.y + step.reach))
 end
 
 -- a ring so far from the neck, leaning as it does
@@ -363,36 +325,6 @@ function kinds.floor(self, step)
 	add_level(self, "y", flat(step.y), FOOT)
 end
 
-function kinds.sole(self, step)
-	add_level(self, "height", flat(step.height), FOOT)
-	local z = FOOT.at * self.side
-	add_line(self, {{step.arch[1], step.arch[3], z}, {step.arch[2], step.arch[3], z}})
-	add_handle(self, "arch/1", {step.arch[1], step.arch[3], z}, X)
-	add_handle(self, "arch/2", {step.arch[2], step.arch[3], z}, X)
-	add_handle(self, "arch/3", {(step.arch[1] + step.arch[2]) / 2, step.arch[3], z}, Y)
-end
-
-function kinds.heel(self, step)
-	local z = FOOT.at * self.side
-	local x, y = step.x, step.height
-	add_line(self, {{x, 0, z}, {x, y, z}, {x - 0.1, y, z}})
-	add_handle(self, "x", {x, y / 2, z}, X)
-	add_handle(self, "height", {x - 0.05, y, z}, Y)
-end
-
-function kinds.toe_cap(self, step)
-	local points = {}
-
-	for i = -4, 4 do
-		local off = i * 0.01
-		points[#points + 1] = {step.at[1] - off * off * step.curve, 0.06, (step.at[2] + off) * self.side}
-	end
-
-	add_line(self, points)
-	add_handle(self, "at/1", {step.at[1], 0.06, step.at[2] * self.side}, X)
-	add_handle(self, "at/2", {step.at[1], 0.06, step.at[2] * self.side}, {0, 0, self.side})
-end
-
 function kinds.rod(self, step)
 	for i, key in ipairs{"from", "to"} do
 		local x, z, radius = step[key][1], step[key][2] * self.side, step.radius[i]
@@ -460,34 +392,6 @@ function kinds.halves(self, step)
 	add_handle(self, "slit", {-0.17, step.slit, 0}, Y)
 end
 
-function kinds.patch(self, step)
-	local y, z, half_y, half_z = step.at[1], step.at[2], step.size[1] / 2, step.size[2] / 2
-	local behind = step.behind == true
-	local out = behind and -0.005 or 0.005
-
-	for _, side in ipairs(step.mirror == true and {1, -1} or {1}) do
-		local points = {}
-
-		for i, corner in ipairs{{-1, -1}, {-1, 0}, {-1, 1}, {1, 1}, {1, -1}} do
-			local pz = z + corner[2] * half_z
-			local py = y + corner[1] * half_y + (abs(pz) - abs(z)) * step.tilt
-
-			if corner[2] == 0 then py = py - step.point end
-
-			points[i] = {self.surface(py, pz, behind) + out, py, pz * side}
-		end
-
-		add_line(self, points, nil, true)
-	end
-
-	local x = self.surface(y, z, behind) + out
-	add_handle(self, "at/1", {x, y, z}, Y)
-	add_handle(self, "at/2", {x, y, z}, Z)
-	-- it grows to both sides
-	add_handle(self, "size/1", {x, y - half_y, z}, {0, -1, 0}, nil, 2)
-	add_handle(self, "size/2", {x, y, z + half_z}, Z, nil, 2)
-end
-
 -- those along the sides of a leg are only in the table
 function kinds.stitches(self, step)
 	if step.on ~= "front" and step.on ~= "back" then return end
@@ -516,71 +420,6 @@ function kinds.stitches(self, step)
 
 		add_line(self, points)
 	end
-end
-
-function kinds.buttons(self, step)
-	for i, place in ipairs(step.places) do
-		local y, z = place[1], place[2]
-		local x = self.surface(y, z) + 0.004
-
-		add_ring(self, i, function(c, s)
-			return x, y + s * step.radius, z + c * step.radius
-		end)
-
-		add_handle(self, "places/" .. i .. "/1", {x, y, z}, Y, i)
-		add_handle(self, "places/" .. i .. "/2", {x, y, z}, Z, i)
-	end
-end
-
-function kinds.buttonholes(self, step)
-	for i, place in ipairs(step.places) do
-		local y, z = place[1], place[2]
-		local x = self.surface(y, z) + 0.004
-		add_line(self, {{x, y, z - step.width / 2}, {x, y, z + step.width / 2}}, i)
-		add_handle(self, "places/" .. i .. "/1", {x, y, z}, Y, i)
-		add_handle(self, "places/" .. i .. "/2", {x, y, z}, Z, i)
-	end
-end
-
-function kinds.band(self, step)
-	add_level(self, "y", flat(step.y))
-	add_level(self, nil, flat(step.y - step.height / 2))
-	-- it grows up and down
-	local y = step.y + step.height / 2
-	add_level(self, nil, flat(y))
-	add_handle(self, "height", {TRUNK.middle, y, TRUNK.side * self.side}, Y, nil, 2)
-end
-
-function kinds.loops(self, step)
-	add_level(self, "y", flat(step.y))
-
-	for _, place in ipairs(step.places) do
-		local angle = place[1] / 180 * pi
-		local x, z = TRUNK.middle + cos(angle) * TRUNK.forward, sin(angle) * TRUNK.side * self.side
-		add_line(self, {{x, step.y - step.height / 2, z}, {x, step.y + step.height / 2, z}})
-	end
-end
-
-function kinds.fly(self, step)
-	local z = -step.width
-
-	add_front_line(self, step.bottom, step.top, function()
-		return step.lap
-	end)
-
-	add_front_line(
-		self,
-		step.bottom,
-		step.top,
-		function(y)
-			local down = 1 - (y - step.bottom) / (step.top - step.bottom)
-			return z * sqrt(max(1 - down * down, 0))
-		end
-	)
-
-	add_handle(self, "top", {self.surface(step.top, 0), step.top, 0}, Y)
-	add_handle(self, "bottom", {self.surface(step.bottom, 0), step.bottom, 0}, Y)
-	add_handle(self, "width", {self.surface(step.top, z), step.top, z}, {0, 0, -1})
 end
 
 function kinds.lapels(self, step)
@@ -624,50 +463,6 @@ function kinds.shell(self, step)
 
 	if step.arm[1] and step.trunk[1] then
 		add_apart(self, step, "armpit", self.body.Armpit)
-	end
-
-	local yoke, pocket = step.seams.yoke, step.seams.pocket
-
-	if yoke then
-		local function get(side)
-			local y = garments.GetYoke(yoke, abs(side))
-			return {self.surface(y, side, true) - 0.005, y, side}
-		end
-
-		local points = {}
-
-		for i = -6, 6 do
-			points[#points + 1] = get(i / 6 * 0.135)
-		end
-
-		add_line(self, points)
-		add_handle(self, "seams/yoke/1", get(0), Y)
-		-- the number is for a place further out
-		add_handle(self, "seams/yoke/2", get(0.12 * self.side), Y, nil, 0.15 / 0.12)
-	end
-
-	if pocket then
-		local OUT = {0, 0, self.side}
-
-		local function get(share, side)
-			local y, z = garments.GetPocket(pocket, share, 0)
-			return {self.surface(y, z) + 0.005, y, z * side}
-		end
-
-		for side = -1, 1, 2 do
-			local points = {}
-
-			for i = 0, 8 do
-				points[i + 1] = get(i / 8, side)
-			end
-
-			add_line(self, points)
-		end
-
-		add_handle(self, "seams/pocket/1", get(0.5, self.side), Y)
-		add_handle(self, "seams/pocket/2", get(0.5, self.side), OUT)
-		add_handle(self, "seams/pocket/3", get(1, self.side), {0, -1, 0})
-		add_handle(self, "seams/pocket/4", get(0, self.side), {0, 0, -self.side})
 	end
 
 	local hole = step.armhole

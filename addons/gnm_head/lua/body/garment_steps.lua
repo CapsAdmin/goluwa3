@@ -14,8 +14,6 @@ steps.Kinds = kinds
 -- "shape": (d, x, y, side, z) returns the distance with the step added. What lies on the cloth lies on this
 -- "cut": (x, y, side, z) returns how far a place is past the edge that it cuts, less than 0 where there is cloth
 -- "halves": what cuts it into two halves, the last one counts
--- "wrinkle": (x, y, side, nx, ny, nz, add) calls add for how much the cloth is pressed together, see wrinkles.lua. The
--- shape does not change
 -- a step with off = true is left out, a name is what it is called in the editor, and a note says something to whoever edits it
 -- context has Body (bodies.lua), Worn (the parts of what is under the garment) and Outline (of the piece)
 local function add(kind, stage, defaults, build)
@@ -165,83 +163,6 @@ add(
 	end
 )
 
--- cloth gathers in rings around a limb, uneven and in few places
-add(
-	"folds",
-	"shape",
-	{limb = false, at = 0, reach = 0.1, amount = 0.004},
-	function(step, context)
-		local axes = get_limb(context, step.limb)[1].Local
-		local at, reach, amount = step.at, step.reach, step.amount
-		return function(d, x, y, side)
-			local s, u, v = axes(x, y, side)
-			local near = 1 - ((s - at) / reach) ^ 2
-
-			if near <= 0 then return d end
-
-			return d + amount * near * iso.Noise(s * 38 + u * 9, u * 11, v * 11 + s * 6)
-		end
-	end
-)
-
--- a pressed line down the front and the back of a limb, or down its sides, where a seam is
-add(
-	"crease",
-	"shape",
-	{limb = "shin", width = 0.006, amount = 0.0035, sides = {}},
-	function(step, context)
-		local axes, width, amount = get_limb(context, step.limb)[1].Local, step.width, step.amount
-		local sides = step.sides == true
-		return function(d, x, y, side)
-			local _, u, v = axes(x, y, side)
-
-			if sides then u, v = v, u end
-
-			return d - amount * exp(-(v / width) ^ 2) * smoothstep(0.02, 0.05, abs(u))
-		end
-	end
-)
-
--- a button draws the cloth in: dent is how far, and folds of amount run from it to the sides, more down to the hips than
--- up to the chest
-add(
-	"pull",
-	"shape",
-	{y = 1.135, reach = 0.16, amount = 0.004, dent = 0.005},
-	function(step)
-		local at, reach, amount, dent = step.y, step.reach, step.amount, step.dent
-		return function(d, x, y, side, z)
-			if x <= 0 then return d end
-
-			local up = y - at
-			local r = sqrt(up * up + side * side)
-
-			if r > reach * 1.8 then return d end
-
-			local angle = atan2(up, side + 0.002)
-			local near = exp(-(r / reach) ^ 2) * smoothstep(0, 0.04, x)
-			local fan = smoothstep(0.012, 0.05, r) * (
-					1 - smoothstep(0.35, 1.1, angle)
-				) * smoothstep(-1.5, -1.1, angle)
-			-- not the same on both sides
-			local fold = iso.Noise(angle * 3.4 + (z < 0 and 7.3 or 0), r * 6, 3.3)
-			return d + dent * exp(-(r / (reach * 0.45)) ^ 2) + amount * near * fan * fold
-		end
-	end
-)
-
-add(
-	"noise",
-	"shape",
-	{amount = 0.002, scale = {9, 6, 9}, offset = 4},
-	function(step)
-		local amount, scale, offset = step.amount, step.scale, step.offset
-		return function(d, x, y, side, z)
-			return d + amount * iso.Noise(x * scale[1] + offset, y * scale[2], z * scale[3])
-		end
-	end
-)
-
 -- a tube around the neck, folded over once: gap is how far it is from that, top is where it ends in the middle of the neck, higher at the nape by slope
 add(
 	"collar",
@@ -266,54 +187,6 @@ add(
 			local top = height - (x + 0.05) * slope
 			local r = gap + amount * smoothstep(top - fold, top - fold + 0.007, y) - 0.003 * smoothstep(top - 0.006, top, y)
 			return union(d, max(neck(x, y, side) - r, bottom - y), k)
-		end
-	end
-)
-
--- what is tucked into something puffs out over the edge of it, and gathers there: y is the height of that
-add(
-	"tucked",
-	"shape",
-	{y = 1.025, reach = 0.04, amount = 0.006},
-	function(step)
-		local at, reach, amount = step.y, step.reach, step.amount
-		return function(d, x, y, side, z)
-			if y <= at or y > at + reach * 5 then return d end
-
-			local up = (y - at) / reach
-			-- it comes out of there at once and is gone little by little
-			local near = up * exp(1 - up) * (1 - smoothstep(2, 5, up))
-			local fold = iso.Noise(atan2(z, x + 0.01) * 7, y * 9, 5.1)
-			return d - amount * near * (1 + 0.6 * fold)
-		end
-	end
-)
-
--- parts of a shoe: they follow the outline of the piece
-add(
-	"heel",
-	"shape",
-	{x = 0.02, height = 0.07, inset = 0.005, blend = 0.03},
-	function(step, context)
-		local outline = context.Outline
-		return function(d, x, y, side)
-			return union(d, max(outline(x, side) + step.inset, y - step.height, x - step.x), step.blend)
-		end
-	end
-)
-
-add(
-	"sole",
-	"shape",
-	{height = 0.021, arch = {-0.03, 0.05, 0.008}},
-	function(step, context)
-		local outline, half, arch = context.Outline, step.height / 2, step.arch
-		return function(d, x, y, side)
-			local sole = max(outline(x, side), abs(y - half) - half)
-
-			if x > arch[1] and x < arch[2] then sole = max(sole, arch[3] - y) end
-
-			return min(d, sole)
 		end
 	end
 )
@@ -500,18 +373,6 @@ add(
 			if k > 0 then return cut(d, y - height, k) end
 
 			return max(d, height - y)
-		end
-	end
-)
-
-add(
-	"toe_cap",
-	"shape",
-	{at = {0.105, 0.113}, curve = 9, width = 0.005, amount = 0.0014},
-	function(step)
-		local at = step.at
-		return function(d, x, y, side)
-			return d + step.amount * exp(-((x - at[1] + (side - at[2]) ^ 2 * step.curve) / step.width) ^ 2) * smoothstep(0.02, 0.03, y)
 		end
 	end
 )
@@ -735,90 +596,6 @@ add(
 	end
 )
 
--- wrinkles
--- how far around a limb its own cloth is at most, and from where on it is less and less of that
-local WIDE, NARROW = 0.17, 0.11
-
--- in rings around a limb, or the trunk, where at is a height. turn is how many degrees they are turned from that, 90 runs
--- along it. ahead is how much more there are of them in front than behind, from -1 to 1
-add(
-	"wrinkles",
-	"wrinkle",
-	{limb = false, at = 0, reach = 0.1, amount = 0.08, turn = 0, ahead = 0},
-	function(step, context)
-		local at, reach, amount, ahead = step.at, step.reach, step.amount, step.ahead
-		local along, around = math.cos(math.rad(step.turn)), math.sin(math.rad(step.turn))
-		local axes, dx, dy, dz = nil, 0, 1, 0
-
-		if step.limb ~= "trunk" then
-			axes = get_limb(context, step.limb)[1]
-			local x, y, z = axes.World(0, 0, 0)
-			dx, dy, dz = axes.World(1, 0, 0)
-			dx, dy, dz = dx - x, dy - y, dz - z
-			axes = axes.Local
-		end
-
-		return function(x, y, side, nx, ny, nz, add)
-			local s, near = y, 1
-
-			if axes then
-				local u, v
-				s, u, v = axes(x, y, side)
-				near = 1 - smoothstep(NARROW, WIDE, sqrt(u * u + v * v))
-			end
-
-			local t = 1 - ((s - at) / reach) ^ 2
-
-			if t <= 0 or near <= 0 then return end
-
-			near = near * t * t * (
-					1 - abs(ahead) * (
-						1 - smoothstep(-0.7, 0.7, ahead > 0 and nx or -nx)
-					)
-				)
-			-- down the limb on the cloth
-			local lean = dx * nx + dy * ny + dz * nz
-			local ax, ay, az = dx - nx * lean, dy - ny * lean, dz - nz * lean
-			local length = sqrt(ax * ax + ay * ay + az * az)
-
-			if length < 0.05 then return end
-
-			ax, ay, az = ax / length, ay / length, az / length
-			add(
-				amount * near,
-				ax * along + (ny * az - nz * ay) * around,
-				ay * along + (nz * ax - nx * az) * around,
-				az * along + (nx * ay - ny * ax) * around
-			)
-		end
-	end
-)
-
--- towards a place that holds the cloth, as a button, the crotch or an armpit
-add(
-	"drawn",
-	"wrinkle",
-	{at = false, reach = 0.12, amount = 0.08},
-	function(step)
-		local at, reach, amount = step.at, step.reach, step.amount
-		return function(x, y, side, nx, ny, nz, add)
-			x, y, side = x - at[1], y - at[2], side - at[3]
-			local r = sqrt(x * x + y * y + side * side) / reach
-
-			if r >= 1 then return end
-
-			-- around the place on the cloth
-			local ax, ay, az = ny * side - nz * y, nz * x - nx * side, nx * y - ny * x
-			local length = sqrt(ax * ax + ay * ay + az * az)
-
-			if length < 1e-4 then return end
-
-			local near = 1 - r * r
-			add(amount * near * near, ax / length, ay / length, az / length)
-		end
-	end
-)
-
 -- one function that runs several in a row, nil for none. It is written out instead of a loop over them: the compiler
 -- gives up on a short loop inside of a long one, and on all that is called from there. line is what is done with each,
 -- where f is the function, first what comes before and last what comes after
@@ -865,15 +642,9 @@ function steps.Resolve(name, data, defaults)
 	return out
 end
 
--- several of what a step for wrinkles does as one
-function steps.CombineWrinkles(functions)
-	local arguments = "x, y, side, nx, ny, nz, add"
-	return steps.Unroll(functions, arguments, "", "f(" .. arguments .. ")", "")
-end
-
--- a list of steps as {shape, cut, halves, wrinkle}, each a function or nil, but for halves, which is what the step returns
+-- a list of steps as {shape, cut, halves}, each a function or nil, but for halves, which is what the step returns
 function steps.Compile(list, context)
-	local by_stage = {shape = {}, cut = {}, halves = {}, wrinkle = {}}
+	local by_stage = {shape = {}, cut = {}, halves = {}}
 
 	for _, step in ipairs(list or {}) do
 		local info = kinds[step.kind] or error("unknown step " .. tostring(step.kind), 0)
@@ -893,7 +664,6 @@ function steps.Compile(list, context)
 			"d = max(d, f(x, y, side, z))",
 			"return d"
 		),
-		wrinkle = steps.CombineWrinkles(by_stage.wrinkle),
 	}
 end
 

@@ -3,14 +3,6 @@ return {
 	slot = "under",
 	material = "knit_slate",
 	tile = 0.11,
-	weave = {
-		kind = "ribs",
-		neck = 0.068,
-		arm = 0.036,
-		width = 0.15,
-		depth = 0.115,
-		square = 2.2,
-	},
 	follow = {neck = {1.52, 1.615}},
 	pieces = {
 		{

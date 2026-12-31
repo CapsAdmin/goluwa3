@@ -3,7 +3,6 @@ return {
 	slot = "jacket",
 	material = "tweed_brown_sewn",
 	tile = 0.11,
-	weave = {kind = "panels", arm = 0.055, width = 0.18, depth = 0.122, square = 2.4},
 	follow = {hang = true, padding = 0.024},
 	pieces = {
 		{
