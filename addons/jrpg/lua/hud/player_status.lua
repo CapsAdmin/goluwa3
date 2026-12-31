@@ -279,16 +279,13 @@ function PlayerStatus:DrawVignette(rig, w, h, now)
 	render2d.SetTexture(nil)
 end
 
-function PlayerStatus:Draw(rig, w, h, now, dt, hide_list)
+function PlayerStatus:Draw(rig, w, h, now, dt)
 	-- the vignette is all that shows when dead
 	if rig.health:IsDead() then return end
 
 	local S = h / 1080
 	self:DrawStatus(rig, w - STATUS_X * S, h - STATUS_Y * S, S, now, dt)
-
-	if not hide_list then
-		self.list:Draw(rig.weapon_holder, LIST_X * S, h - LIST_Y * S, S, dt)
-	end
+	self.list:Draw(rig.weapon_holder, LIST_X * S, h - LIST_Y * S, S, dt)
 end
 
 return PlayerStatus

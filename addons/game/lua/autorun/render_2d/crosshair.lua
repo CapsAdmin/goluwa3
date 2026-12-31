@@ -5,6 +5,7 @@ local render3d = RENDER_3D and import("goluwa/render3d/render3d.lua")
 local third_person = import("lua/third_person.lua")
 local theme = import("goluwa/render2d/ui/theme.lua")
 local camera_modes = import("lua/camera_modes.lua")
+local inventory_menu = import("lua/inventory_menu.lua")
 local RADIUS = 2.5
 local AIM_DISTANCE = 100
 local settings = third_person.Settings
@@ -14,7 +15,7 @@ event.AddListener("DrawHUD", "crosshair", function()
 
 	if not rig then return end
 
-	if camera_modes.GetActive() then return end
+	if camera_modes.GetActive() or inventory_menu.IsOpen() then return end
 
 	local w, h = render2d.GetSize()
 	local x, y = w / 2, h / 2

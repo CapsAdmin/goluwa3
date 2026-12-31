@@ -4,6 +4,7 @@ local usercmd = import("goluwa/network/usercmd.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local AIController = import("lua/components/ai_controller.lua")
+local weapons = import("lua/weapons.lua")
 local inventory_menu = {}
 local PARTY_FACTION = "friend"
 local PARTY_RADIUS = 25
@@ -103,6 +104,9 @@ end
 
 function inventory_menu.Close()
 	state.open = false
+
+	if weapons.Guide then weapons.Guide.Stop() end
+
 	event.Call("InventoryMenuChanged")
 end
 

@@ -14,6 +14,8 @@ local inventory_menu = import("lua/inventory_menu.lua")
 local player_stats = import("lua/player_stats.lua")
 local inventory_ui = {}
 local PANEL_WIDTH = 560
+-- of the one about the weapon, without the part that fades out
+local INFO_WIDTH = 480
 local PANEL_PADDING = 36
 local PANEL_FADE = 140
 local PLACE_NAMES = {right = "Right hand", left = "Left hand"}
@@ -25,6 +27,7 @@ local root = NULL
 local mounted
 local closing
 local panel = NULL
+local info_panel = NULL
 local appear_state = setmetatable({}, {__mode = "k"})
 
 local function pre_draw(entity)
@@ -35,6 +38,7 @@ local function post_draw()
 	render2d.PopAlphaMultiplier()
 end
 
+-- slides in from the left by distance, from the right when that is negative
 local function make_appear(entity, distance)
 	appear_state[entity] = {value = 0, distance = distance}
 	entity.transform:SetDrawPositionOffset(Vec2(-distance, 0))
@@ -64,6 +68,10 @@ end
 
 local function draw_backdrop(panel)
 	theme.active:DrawSidePanel(panel.transform:GetSize())
+end
+
+local function draw_info_backdrop(panel)
+	theme.active:DrawSidePanel(panel.transform:GetSize(), "right")
 end
 
 local function get_signature()
@@ -98,14 +106,125 @@ local function get_rarity_color(weapon)
 	return weapons.Roller and weapons.Roller.GetColor(weapon.weapon.Rarity) or "text"
 end
 
+local function get_summary(info)
+	local rarity = info.Rarity ~= "" and info.Rarity or "common"
+	local hands = info:IsTwoHanded() and "two hands" or info:IsOffhand() and "off hand" or "one hand"
+	return rarity:sub(1, 1):upper() .. rarity:sub(2) .. "  ·  " .. hands
+end
+
 local function get_stats(info)
-	return {
-		{"Rarity", info.Rarity ~= "" and info.Rarity or "common"},
-		{"Damage", string.format("x%.2f", info:GetDamageScale())},
-		{"Hands", info:IsTwoHanded() and "Two" or info:IsOffhand() and "Off" or "One"},
-		{"Attributes", #info.Attributes > 0 and table.concat(info.Attributes, ", ") or "none"},
-		{"Statuses", #info.Statuses > 0 and table.concat(info.Statuses, ", ") or "none"},
+	local stats = {}
+
+	if info:GetDamageScale() ~= 1 then
+		stats[#stats + 1] = {"Damage bonus", ("x%.2f"):format(info:GetDamageScale())}
+	end
+
+	if #info.Attributes > 0 then
+		stats[#stats + 1] = {"Attributes", table.concat(info.Attributes, ", ")}
+	end
+
+	if #info.Statuses > 0 then
+		stats[#stats + 1] = {"Statuses", table.concat(info.Statuses, ", ")}
+	end
+
+	if info:UsesAmmo() then
+		stats[#stats + 1] = {"Magazine", tostring(info.ClipSize)}
+		stats[#stats + 1] = {"Reload", ("%.1f s"):format(info.ReloadTime)}
+	end
+
+	if info.Category == "weapons" then
+		stats[#stats + 1] = {"Rate of fire", ("%.1f / s"):format(info.RateMultiplier / info.FireRate)}
+	end
+
+	return stats
+end
+
+local KEY_HEIGHT = 20
+local KEY_FONT_SIZE = 12
+local TITLE_FONT_SIZE = 18
+local STEP_FONT_SIZE = 13
+local COMBO_HEIGHT = 46
+local SEPARATOR = " › "
+local STAT_HEIGHT = 22
+
+local function get_key_width(key, font, weight)
+	return math.max(render2d.GetTextSize(key, font, KEY_FONT_SIZE, weight) + 12, KEY_HEIGHT)
+end
+
+-- its name and what to press on one line, the moves on the other. While it is being done, what was done is lit
+local function draw_combo(entity, combo)
+	local size = entity.transform:GetSize()
+	local active = theme.active
+	local font, weight = active:GetTextStyle("body")
+	local text, muted, accent = active:GetColor("text"), active:GetColor("text_disabled"), active:GetColor("primary")
+	local _, playing, at = weapons.Guide.GetPlaying()
+	at = playing == combo and at or nil
+	render2d.DrawText{
+		text = combo.Title,
+		x = 0,
+		y = 3,
+		font = font,
+		weight = weight,
+		size = TITLE_FONT_SIZE,
+		foreground_color = at and accent or text,
 	}
+	local x = size.x
+
+	for i = #combo.Steps, 1, -1 do
+		local keys = combo.Steps[i].Keys
+
+		for j = #keys, 1, -1 do
+			local width = get_key_width(keys[j], font, weight)
+			x = x - width
+			active:DrawKeycap(x, 4, width, KEY_HEIGHT, keys[j], KEY_FONT_SIZE, at and i > at and 0.35 or 1)
+			x = x - (j > 1 and 2 or 0)
+		end
+
+		x = x - 7
+	end
+
+	-- its only move has the name that is already there
+	if not combo.Steps[2] then
+		render2d.DrawText{
+			text = combo.Hint,
+			x = 0,
+			y = 28,
+			font = font,
+			weight = weight,
+			size = STEP_FONT_SIZE,
+			foreground_color = muted,
+		}
+		return
+	end
+
+	local separator = render2d.GetTextSize(SEPARATOR, font, STEP_FONT_SIZE, weight)
+	x = 0
+
+	for i, step in ipairs(combo.Steps) do
+		render2d.DrawText{
+			text = step.Title,
+			x = x,
+			y = 28,
+			font = font,
+			weight = weight,
+			size = STEP_FONT_SIZE,
+			foreground_color = at == i and text or at and i < at and accent or muted,
+		}
+		x = x + render2d.GetTextSize(step.Title, font, STEP_FONT_SIZE, weight)
+
+		if combo.Steps[i + 1] then
+			render2d.DrawText{
+				text = SEPARATOR,
+				x = x,
+				y = 28,
+				font = font,
+				weight = weight,
+				size = STEP_FONT_SIZE,
+				foreground_color = muted,
+			}
+			x = x + separator
+		end
+	end
 end
 
 local Appear = react.Component(
@@ -132,11 +251,91 @@ local Appear = react.Component(
 	end
 )
 local Stat = react.Component(
-	|props|->ui.Row{layout = {GrowWidth = 1, AlignmentY = "center"}}{
+	|props|->ui.Row{layout = {GrowWidth = 1, MinSize = Vec2(0, props.Height ?? 0), AlignmentY = "center"}}{
 		ui.Text{Text = props.Label, Color = "text_disabled"},
 		ui.Panel{layout = {GrowWidth = 1}},
 		ui.Text{Text = props.Value},
 	}
+)
+local StatBar = react.Component(
+	|props|->ui.Row{layout = {GrowWidth = 1, MinSize = Vec2(0, STAT_HEIGHT), AlignmentY = "center", ChildGap = "S"}}{
+		ui.Text{Text = props.Label, Color = "text_disabled", layout = {MinSize = Vec2(70, 0), FitWidth = false}},
+		ui.ProgressBar{
+			Value = props.Value,
+			Color = "primary",
+			transform = {Size = Vec2(100, 5)},
+			layout = {GrowWidth = 1, FitHeight = false, MinSize = Vec2(0, 5), MaxSize = Vec2(10000, 5)},
+		},
+		ui.Text{Text = props.Text, AlignX = 1, layout = {MinSize = Vec2(84, 0), FitWidth = false}},
+	}
+)
+local ComboRow = react.Component(
+	|props|-> do
+		local combo = props.Combo
+		return ui.Clickable{
+			Mode = "menu",
+			Padding = Rect(12, 3, 12, 3),
+			OnClick = props.OnClick,
+			layout = {Direction = "y", GrowWidth = 1, FitHeight = true, AlignmentX = "stretch"},
+		}{
+			ui.Panel{
+				transform = true,
+				visual = true,
+				OnDraw = |entity|->draw_combo(entity, combo),
+				layout = {GrowWidth = 1, MinSize = Vec2(0, COMBO_HEIGHT)},
+			},
+		}
+	end
+)
+-- about what is held in the selected place
+local WeaponInfo = react.Component(
+	|props|-> do
+		local weapon, subject = props.Weapon, props.Subject
+		local guide = weapons.Guide
+		local bars = guide && guide.GetStats(weapon) ?? {}
+		local combos = guide && guide.GetCombos(weapon)
+		local can_play = guide && props.Place == "right" && guide.CanPlay()
+		local rows = {}
+		local group
+
+		for i, combo in ipairs(combos ?? {}) do
+			if combo.Group ~= group then
+				group = combo.Group
+				rows[#rows + 1] = ui.Row{Key = group, layout = {GrowWidth = 1, MinSize = Vec2(0, 30), AlignmentY = "end"}}{
+					ui.Text{Text = group, Color = "text_disabled"},
+				}
+			end
+
+			rows[#rows + 1] = Appear{Key = "combo" .. i, Delay = 0.1 + math.min(i, 12) * 0.025, Time = 0.25, Distance = -24}{
+				ComboRow{Combo = combo, OnClick = can_play && (||->guide.Play(subject, weapon, combo)) ?? nil},
+			}
+		end
+
+		return ui.Column{layout = {GrowWidth = 1, GrowHeight = 1, FitHeight = false, ChildGap = "S", AlignmentX = "stretch"}}{
+			ui.Row{layout = {ChildGap = "S", AlignmentY = "center"}}{
+				ui.Icon{Icon = get_icon(weapon), IconColor = get_category(weapon).Color},
+				ui.Text{Text = get_title(weapon), FontSize = "L", Color = get_rarity_color(weapon)},
+			},
+			ui.Row{layout = {GrowWidth = 1, MinSize = Vec2(0, STAT_HEIGHT + 8), AlignmentY = "center"}}{
+				ui.Text{Text = get_summary(weapon.weapon), Color = "text_disabled"},
+			},
+			list.map(bars, |row|->StatBar{Key = row[1], Label = row[1], Text = row[2], Value = math.min(row[3], 1)}),
+			list.map(get_stats(weapon.weapon), |row|->Stat{Key = row[1], Label = row[1], Value = row[2], Height = STAT_HEIGHT}),
+			combos && ui.Row{layout = {GrowWidth = 1, MinSize = Vec2(0, 40), AlignmentY = "end"}}{
+				ui.Text{Text = "Combos", FontSize = "M"},
+				ui.Panel{layout = {GrowWidth = 1}},
+				can_play && ui.Text{Text = "click one to see it", Color = "text_disabled"},
+			},
+			combos && ui.ScrollablePanel{
+				Padding = "XS",
+				ScrollX = false,
+				ScrollY = true,
+				layout = {GrowWidth = 1, GrowHeight = 1, FitHeight = false},
+			}{
+				ui.Column{layout = {GrowWidth = 1, FitHeight = true, ChildGap = "XXS", AlignmentX = "stretch"}}{rows},
+			},
+		}
+	end
 )
 local InventoryMenu = react.Component(
 	||-> do
@@ -161,6 +360,15 @@ local InventoryMenu = react.Component(
 		for i, other in ipairs(subjects) do
 			names[i] = players.IsLocal(other) and "You" or (other:GetName() .. " " .. i)
 		end
+
+		react.UseLayoutEffect(
+			||-> do
+				if info_panel:IsValid() then
+					appear_to(info_panel, 1, OPEN_TIME, 0, "outExpo")
+				end
+			end,
+			{current ?? false}
+		)
 
 		return ui.Panel{
 			Ref = |entity|-> do
@@ -244,18 +452,6 @@ local InventoryMenu = react.Component(
 						),
 					},
 				},
-				current && Appear{Key = place .. ":" .. current:GetName(), Time = 0.3, Distance = 20}{
-					ui.Column{layout = {GrowWidth = 1, FitHeight = true, ChildGap = "XXS", AlignmentX = "stretch"}}{
-					ui.Row{layout = {ChildGap = "S", AlignmentY = "center"}}{
-						ui.Icon{Icon = get_icon(current), IconColor = get_category(current).Color},
-						ui.Text{Text = get_title(current), FontSize = "M", Color = get_rarity_color(current)},
-					},
-					list.map(
-						get_stats(current.weapon),
-						|row|->Stat{Key = row[1], Label = row[1], Value = row[2]}
-					),
-				},
-			},
 				players.IsLocal(subject) && Appear{Key = "stats", Delay = 0.2, Time = 0.3, Distance = 20}{
 					ui.Column{layout = {GrowWidth = 1, FitHeight = true, ChildGap = "S", AlignmentX = "stretch"}}{
 						list.map(
@@ -271,6 +467,32 @@ local InventoryMenu = react.Component(
 					},
 				},
 				ui.Button{Text = "Close", Padding = "S", OnClick = inventory_menu.Close},
+			},
+			ui.Panel{layout = {GrowWidth = 1}},
+			current && ui.Panel{
+				Key = place .. ":" .. current:GetName(),
+				Ref = |entity|-> do
+					info_panel = entity ?? NULL
+					if entity then make_appear(entity, -INFO_WIDTH * 0.4) end
+				end,
+				transform = true,
+				visual = true,
+				animation = true,
+				OnPreDraw = pre_draw,
+				OnPostDraw = post_draw,
+				OnDraw = draw_info_backdrop,
+				layout = {
+					Padding = Rect(PANEL_FADE, PANEL_PADDING, PANEL_PADDING, PANEL_PADDING),
+					Direction = "y",
+					GrowWidth = 0,
+					GrowHeight = 1,
+					FitHeight = false,
+					MinSize = Vec2(INFO_WIDTH + PANEL_FADE, 0),
+					MaxSize = Vec2(INFO_WIDTH + PANEL_FADE, 100000),
+					AlignmentX = "stretch",
+				},
+			}{
+				WeaponInfo{Weapon = current, Subject = subject, Place = place},
 			},
 		}
 	end
@@ -288,6 +510,11 @@ function inventory_ui.Sync()
 	elseif mounted and not closing then
 		closing = true
 		local closing_mount = mounted
+
+		if info_panel:IsValid() then
+			appear_to(info_panel, 0, CLOSE_TIME, 0, "inCubic")
+		end
+
 		appear_to(
 			panel,
 			0,

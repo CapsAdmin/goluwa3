@@ -14,6 +14,11 @@ local FADE_TIME = 0.5
 local parts_scratch = {}
 local killfeed_rows = {}
 
+-- how much of the corner the rows take
+function killfeed_rows.GetHeight(entries, screen_h)
+	return #entries * (ROW_HEIGHT + ROW_GAP) * screen_h / 1080
+end
+
 function killfeed_rows.Draw(entries, screen_w, screen_h, now)
 	while entries[1] and now - entries[1].time > killfeed.Duration + FADE_TIME do
 		table.remove(entries, 1)

@@ -9,7 +9,7 @@ local system = import("goluwa/system.lua")
 local render2d = import("goluwa/render2d/render2d.lua")
 local readiness = import("goluwa/readiness.lua")
 local stage = import("lua/examples/hud_stage.lua")
-local SHEET_W, SHEET_H = 2560, 1440
+local SHEET_W, SHEET_H = 2560, 1640
 local OUT = os.getenv("HUD_GALLERY_OUT")
 -- the moment of the loop that the saved picture shows
 local OUT_TIME = tonumber(os.getenv("HUD_GALLERY_TIME") or 1.05)

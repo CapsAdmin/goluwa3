@@ -52,7 +52,13 @@ event.AddListener("DrawHUD", "inventory_hud", function()
 	local strong_font, strong_weight = active:GetTextStyle("body_strong")
 	local screen_w, screen_h = render2d.GetSize()
 	local S = screen_h / 1080
-	local focus = render3d and inventory_menu.GetSocketPosition(subject, menu.place)
+	local focus = render3d and
+		not (
+			weapons.Guide and
+			weapons.Guide.GetPlaying()
+		)
+		and
+		inventory_menu.GetSocketPosition(subject, menu.place)
 
 	if focus then
 		local screen = render3d.GetMainCamera():WorldPositionToScreen(focus, screen_w, screen_h)

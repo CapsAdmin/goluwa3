@@ -14,6 +14,10 @@ local dialog = import("lua/dialog.lua")
 local PlayerStatus = import("lua/hud/player_status.lua")
 local entity_bar = import("lua/hud/entity_bar.lua")
 local boss_bar = import("lua/hud/boss_bar.lua")
+local ComboList = import("lua/hud/combo_list.lua")
+local combo = import("lua/jrpg/combo.lua")
+local killfeed = import("lua/killfeed.lua")
+local killfeed_rows = import("lua/hud/killfeed.lua")
 
 -- with and without rpg mode
 function third_person.IsDefaultHudReplaced(rig)
@@ -30,6 +34,7 @@ local LETTERBOX = 0.11
 local LETTERBOX_SPEED = 12
 local bounds = AABB(0, 0, 0, 0, 0, 0)
 local status = PlayerStatus.New()
+local combo_list = ComboList.New()
 local letterbox = 0
 local records = table.weak("k")
 local tracked = {}
@@ -154,6 +159,7 @@ event.AddListener("DrawHUD", "jrpg_hud", function(dt)
 	local now = system.GetElapsedTime()
 	local w, h = render2d.GetSize()
 	local camera = render3d.GetMainCamera()
+	combo.Local:Update(now, dt)
 	status:DrawVignette(rig, w, h, now)
 
 	if rig.rpg then draw_letterbox(w, h, dt) end
@@ -166,7 +172,11 @@ event.AddListener("DrawHUD", "jrpg_hud", function(dt)
 	-- the black bars would cut them off
 	if dialog.HasBars() and not rig.health:IsDead() then return end
 
-	status:Draw(rig, w, h, now, dt, inventory_menu.IsOpen())
+	-- its panels are where these are
+	if inventory_menu.IsOpen() then return end
+
+	status:Draw(rig, w, h, now, dt)
+	combo_list:Draw(combo.Local, w, h, now, dt, killfeed_rows.GetHeight(killfeed.Entries, h))
 end)
 
 if render3d then

@@ -13,6 +13,8 @@ local HealthBar = import("lua/hud/health_bar.lua")
 local WeaponBar = import("lua/hud/weapon_bar.lua")
 local ammo = import("lua/hud/ammo.lua")
 local killfeed_rows = import("lua/hud/killfeed.lua")
+local ComboList = import("lua/hud/combo_list.lua")
+local combo = import("lua/jrpg/combo.lua")
 local W, H = 1920, 1080
 -- whole screens are shown as a window of this size has them
 local SMALL_W, SMALL_H = 480, 270
@@ -302,6 +304,44 @@ function stage.UpdateShots(state, time, last)
 	if stage.At(3.4, time, last) then player.Hold("right", "Sword") end
 end
 
+-- name, hits, damage of each
+local COMBO = {
+	{"Opening Cut", 1, 31},
+	{"Return Cut", 1, 28},
+	{"Low Reaper", 1, 40},
+	{"Southern Cross", 2, 22},
+	{"Spiral", 5, 12},
+	{"Braver", 1, 120},
+}
+
+function stage.NewCombo()
+	local set = {Combo = {}}
+
+	for i, definition in ipairs(COMBO) do
+		local move = {Name = definition[1], Title = definition[1]}
+		set.Combo[i] = move
+	end
+
+	return set, combo.New()
+end
+
+function stage.UpdateCombo(state, time, last, now)
+	for i, definition in ipairs(COMBO) do
+		local move = state.set.Combo[i]
+		local at = i * 0.12
+
+		if stage.At(at, time, last) then state.combo:Start(state.set, move, now) end
+
+		for hit = 1, definition[2] do
+			if stage.At(at + 0.02 + hit * 0.015, time, last) then
+				state.combo:Hit(move.Name, definition[3], i > 4, now)
+			end
+		end
+	end
+
+	state.combo:Update(now, math.max(time - last, 0))
+end
+
 function stage.CurrentCells()
 	local cells = {}
 
@@ -379,6 +419,20 @@ function stage.CurrentCells()
 			end,
 			draw = function(state, now)
 				killfeed_rows.Draw(state.kills, W, H, now)
+			end,
+		}
+	)
+	add(
+		"combo",
+		{1500, 0, 420, 420},
+		{
+			setup = function(state)
+				state.set, state.combo = stage.NewCombo()
+				state.list = ComboList.New()
+			end,
+			update = stage.UpdateCombo,
+			draw = function(state, now, dt)
+				state.list:Draw(state.combo, W, H, now, dt, 0)
 			end,
 		}
 	)
