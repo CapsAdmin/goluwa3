@@ -66,6 +66,7 @@ local LIGHTS = {"Front", "Above"}
 local SECTIONS = {
 	{"Brows", {"^brow"}},
 	{"Eyes, cheeks and nose", {"^eye", "^cheek", "^nose"}},
+	{"Ears and scalp", {"^ear", "^scalp"}},
 	{"Mouth and jaw", {""}},
 }
 -- whose acting can be played, by their names in performances.lua

@@ -255,6 +255,7 @@ function model_file.Serialize(model, has_morphs)
 				DescNames = flex.DescNames,
 				DescCount = flex.DescCount,
 				rules = flex.rules,
+				scalp = flex.scalp,
 			}
 			local contact = flex.contact
 

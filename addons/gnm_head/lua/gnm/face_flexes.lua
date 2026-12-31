@@ -3,6 +3,7 @@ local eye_shader = import("goluwa/render3d/material/eye.lua")
 local flex_rules = import("goluwa/render3d/animation/flex_rules.lua")
 local flex_contact = import("goluwa/render3d/animation/flex_contact.lua")
 local teeth_contact = import("lua/gnm/teeth_contact.lua")
+local scalp_flexes = import("lua/gnm/scalp_flexes.lua")
 -- the expressions of a person of GNM, as flexes that the renderer has for all characters. They have the names of ARKit, as those of the other
 -- characters of the game do, so what moves the faces of those moves these. The shapes are single muscles that GNM has names for
 -- (models/gnm/source/gnm_face.py of goluwa-assets), and each is there for one side
@@ -56,6 +57,7 @@ AU18$ = mouthPucker& %lips$ *
 AU22$ = mouthFunnel& %lips$ * 1.25 *
 shut = mouthClose jawOpen min
 parted = jawOpen %shut - 7 * 1 min
+raised = %AU1R %AU1L + %AU2R + %AU2L + 0.25 *
 ]]
 -- how much there is of each shape, whose name has _l or _r at the end for a line with $
 -- The two squints push the same skin. Air goes out of the cheeks when the lips part
@@ -91,6 +93,14 @@ mouth_left = mouthLeft %aside *
 mouth_right = mouthRight %aside *
 cheek_puff$ = cheekPuff& 1 %parted 0.8 * - *
 tongue_out = tongueOut
+]]
+-- the same for those of scalp_flexes.lua. The muscle that lifts the brows is on the scalp and pulls it forward, and one behind the head pulls it
+-- back. The ears have muscles of their own, that go along a little with those and with a smile
+local SCALP_SHAPES = [[
+scalp_forward = %raised 0.6 * 1 scalpBack - *
+scalp_back = scalpBack
+ear_back$ = earBack& scalpBack 0.5 * + mouthSmile& 0.35 * + 1 min
+ear_up$ = earUp& %raised 0.3 * + 1 min
 ]]
 local SIDES = {"R", "L"}
 -- those that bring the lids over the eye, or push them against it
@@ -138,6 +148,18 @@ do
 		table.insert(
 			ENTRIES,
 			{desc = flex:AddRule(name, text), shape = get_name(name), targets = WHOLE}
+		)
+	end)
+
+	flex_rules.EachRule(SCALP_SHAPES, function(name, text)
+		table.insert(
+			ENTRIES,
+			{
+				desc = flex:AddRule(name, text),
+				shape = get_name(name),
+				targets = WHOLE,
+				is_scalp = true,
+			}
 		)
 	end)
 
@@ -314,7 +336,7 @@ local function get_contact(face)
 	for _, entry in ipairs(ENTRIES) do
 		local kind = entry.shape:match("^(.+)_[lr]$") or entry.shape
 
-		if not OF_LIDS[kind] and not entry.shape:find("^eyes_look") then
+		if not entry.is_scalp and not OF_LIDS[kind] and not entry.shape:find("^eyes_look") then
 			shapes[#shapes + 1] = {desc = entry.desc, ways = get_ways(model, entry.shape)}
 		end
 	end
@@ -331,6 +353,17 @@ function face_flexes.GetFlexOf(face)
 	end
 
 	out.contact = get_contact(face)
+	local skull = scalp_flexes.GetSkull(face)
+	local forward, back = scalp_flexes.GetTurns(skull)
+	-- what hair on the head goes along with: around which place of the model, by how much, and the descriptors of how much there is of each
+	out.scalp = {
+		x = skull.z * face.model.Scale,
+		y = skull.y * face.model.Scale,
+		forward = forward,
+		back = back,
+		forward_desc = flex.descs.scalp_forward,
+		back_desc = flex.descs.scalp_back,
+	}
 	return out
 end
 
@@ -427,8 +460,10 @@ function face_flexes.Measure(face, parts, iris)
 		end
 	end
 
+	local scalp = scalp_flexes.GetWays(face)
+
 	for _, entry in ipairs(ENTRIES) do
-		local ways = get_ways(model, entry.shape)
+		local ways = entry.is_scalp and scalp[entry.shape] or get_ways(model, entry.shape)
 		local kind, side = entry.shape:match("^(.+)_([lr])$")
 
 		if OF_LIDS[kind] then

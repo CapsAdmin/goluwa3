@@ -14,6 +14,7 @@ local live_clothes = RENDER_3D and import("lua/body/live_clothes.lua")
 local garment_controls = import("lua/body/garment_controls.lua")
 local heads = import("lua/body/heads.lua")
 local bodies = import("lua/body/bodies.lua")
+local body_skeleton = import("lua/body/skeleton.lua")
 local files = import("lua/body/garment_files.lua")
 local dressing = import("lua/body/dressing.lua")
 local looks = import("lua/gnm/looks.lua")
@@ -24,6 +25,10 @@ local own_materials = import("lua/body/own_materials.lua")
 local hanging_skirt = import("lua/components/hanging_skirt.lua")
 -- how long nothing has to change until the body is made again, or a slider that is dragged would make many
 local SETTLE = 0.3
+-- the hair is not moved for less than this turn of the scalp, in radians
+local LEAST_TURN = 0.0005
+-- hair that ends this far below the middle of the skull turns as much as the scalp, in meters, and longer hair less
+local HAIR_REACH = 0.1
 -- how many frames a body that has loaded may take to get its bones
 local BIND_FRAMES = 10
 -- a character made of parts: the head of one that has its own model (lua/body/heads.lua), with its hair, on a body of ours that
@@ -286,6 +291,12 @@ function META:PutOnHead(look)
 			transform = {Attachment = heads.Bone, Rotation = look.hair.rotation},
 			visual = {Visible = false, ModelConfig = look.hair.config, ModelPath = look.hair.model},
 		}
+		self.hair_place = {
+			rotation = look.hair.rotation,
+			position = Vec3(0, 0, 0),
+			bone = heads.GetBone(body_skeleton.GetModelBones(look.build.body)),
+			turn = 0,
+		}
 	end
 end
 
@@ -387,9 +398,48 @@ function META:MakeLiveFace(look)
 			if not (hair and hair:IsValid()) then return end
 
 			hair.transform:SetScale(Vec3(size[1], size[2], size[3]))
-			hair.transform:SetPosition(hair.transform:GetRotation():VecMul(Vec3(offset[1], offset[2], offset[3])))
+			self.hair_place.position = self.hair_place.rotation:VecMul(Vec3(offset[1], offset[2], offset[3]))
+			self:PlaceHair()
 		end
 	)
+end
+
+-- the hair where it is on the scalp, which turns around the middle of the skull
+function META:PlaceHair()
+	local place, scalp = self.hair_place, self.hair_place.scalp
+	local rotation, position = place.rotation, place.position
+
+	if place.turn ~= 0 then
+		local bone = place.bone
+		local to_bone = bone.rotation:GetConjugated()
+		-- to the side of the model, forward is x there
+		local turn = to_bone * Quat(0, 0, math.sin(place.turn / 2), math.cos(place.turn / 2)) * bone.rotation
+		local middle = to_bone:VecMul(Vec3(scalp.x, scalp.y, 0) - Vec3(unpack(bone.position)))
+		rotation, position = turn * rotation, turn:VecMul(position - middle) + middle
+	end
+
+	self.hair.transform:SetRotation(rotation)
+	self.hair.transform:SetPosition(position)
+end
+
+-- the hair goes along with the scalp
+function META:TurnHair()
+	local hair, animator = self.hair, self.Owner.animator
+	local rig = hair and hair:IsValid() and animator and animator:GetRig()
+	local scalp = rig and rig.skeleton.Flex and rig.skeleton.Flex.scalp
+
+	if not scalp then return end
+
+	local turn = rig:GetFlexAmount(scalp.back_desc) * scalp.back - rig:GetFlexAmount(scalp.forward_desc) * scalp.forward
+	-- the ends of long hair hang, and would swing far
+	local reach = scalp.y - self.hair_place.bone.position[2] - hair.visual:GetAABB().min_y
+
+	if reach > HAIR_REACH then turn = turn * HAIR_REACH / reach end
+
+	if math.abs(turn - self.hair_place.turn) < LEAST_TURN then return end
+
+	self.hair_place.turn, self.hair_place.scalp = turn, scalp
+	self:PlaceHair()
 end
 
 -- the skin and the hair of a head of its own have materials that only this one has
@@ -630,6 +680,7 @@ function META:OnUpdate()
 	self:KeepModel()
 	self:ApplyLooks(self.Owner.visual)
 	self:ShowParts()
+	self:TurnHair()
 
 	if self.clothes then self.clothes:Update() end
 

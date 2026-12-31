@@ -298,6 +298,11 @@ function Rig:GetFlex(name)
 	error("unknown flex " .. name, 2)]
 end
 
+-- how much there is of a descriptor of the flexes, as of the last time the rig was computed
+function Rig:GetFlexAmount(desc)
+	return self.flex_descriptors[desc] * self.flex_scale
+end
+
 function Rig:SetFlexScale(scale)
 	if self.held then return end
 
