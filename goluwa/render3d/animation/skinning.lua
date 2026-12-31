@@ -522,7 +522,6 @@ function skinning.Dispatch(cmd)
 
 	for i = 1, queued_count do
 		local rig = queue[i]
-		queue[i] = nil
 		rig.skin_queued = nil
 
 		if rig.removed then goto continue end
@@ -604,7 +603,24 @@ function skinning.Dispatch(cmd)
 		::continue::
 	end
 
-	queued_count = 0
+	local settling = 0
+
+	for i = 1, queued_count do
+		local rig = queue[i]
+		queue[i] = nil
+
+		if rig.settling then
+			rig.settling = nil
+
+			if not rig.removed then
+				settling = settling + 1
+				queue[settling] = rig
+				rig.skin_queued = true
+			end
+		end
+	end
+
+	queued_count = settling
 	cloth_solver.Dispatch(cmd, skinning.updated)
 
 	if jobs == 0 then return end

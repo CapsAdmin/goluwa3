@@ -145,6 +145,9 @@ function Rig:SetHeld(held)
 	if held then
 		self:Update()
 		self.held = true
+		-- skinned once more where it already is, or it goes on being blurred by how it moved last
+		self.settling = true
+		skinning.Queue(self)
 	else
 		self.held = nil
 		self:Invalidate()
