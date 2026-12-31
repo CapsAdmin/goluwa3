@@ -6,9 +6,13 @@ local U = import("goluwa/static_world/units.lua").meters
 local FORWARD = orientation.FORWARD_VECTOR
 local RIGHT = orientation.RIGHT_VECTOR
 local MAX_DISTANCE = 800 * U
+-- a hit throws its victim a lot further than a target is found
+local RELEASE_DISTANCE = 2400 * U
 local DEAD_HOLD = 2
 local targeting = {}
 local target
+-- picked by the player, who is the only one to let go of it
+local manual = false
 local dead_time = 0
 
 local function is_not_owner(entity, owner)
@@ -53,7 +57,12 @@ end
 
 function targeting.Set(body)
 	target = body
+	manual = false
 	dead_time = 0
+end
+
+function targeting.IsManual()
+	return manual
 end
 
 function targeting.Clear()
@@ -104,14 +113,6 @@ function targeting.Find(owner, from, camera_rotation, filter)
 	return found
 end
 
-function targeting.HasAny(owner, from)
-	for _, body in ipairs(physics.QueryBodiesInRadius(from, MAX_DISTANCE, nearby_bodies)) do
-		if get_visible_offset(body, owner, from) then return true end
-	end
-
-	return false
-end
-
 function targeting.Scroll(owner, from, camera_rotation, delta, filter)
 	local found = targeting.Find(owner, from, camera_rotation, filter)
 
@@ -143,6 +144,8 @@ function targeting.Scroll(owner, from, camera_rotation, delta, filter)
 	end
 
 	target = found[index].body
+	manual = true
+	dead_time = 0
 end
 
 function targeting.Toggle(owner, from, camera_rotation, filter)
@@ -161,14 +164,14 @@ function targeting.Validate(owner, from, dt)
 		return
 	end
 
+	if manual then return end
+
 	local health = target.Owner.health
 
 	if health and health:IsDead() then
 		dead_time = dead_time + dt
 
-		if dead_time > DEAD_HOLD or targeting.HasAny(owner, from) then
-			target = nil
-		end
+		if dead_time > DEAD_HOLD then target = nil end
 
 		return
 	end
@@ -178,8 +181,8 @@ function targeting.Validate(owner, from, dt)
 	if
 		not is_valid_target(target, owner) or
 		(
-			target:GetPosition() - from
-		):GetLength() > MAX_DISTANCE
+			targeting.GetPosition() - from
+		):GetLength() > RELEASE_DISTANCE
 	then
 		target = nil
 	end

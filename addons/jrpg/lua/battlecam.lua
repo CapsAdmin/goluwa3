@@ -204,29 +204,15 @@ local function update_blend(origin, look, fov, roll, time, dt)
 	return blend.active
 end
 
-local function blocks_camera(entity, owner, target)
-	if entity == owner or entity:ContainsParent(owner) then return false end
+local function is_character_part(entity)
+	return entity.character_movement or entity.ai_controller or entity.weapon
+end
 
-	if target and (entity == target or entity:ContainsParent(target)) then
-		return false
-	end
-
-	if entity.weapon then return false end
-
-	local movement = entity.character_movement
-
-	if movement and movement.latch and movement.latch.Grabber == owner then
-		return false
-	end
+local function blocks_camera(entity, target)
+	if entity == target or is_character_part(entity) then return false end
 
 	for _, parent in ipairs(entity:GetParentList()) do
-		if parent.weapon then return false end
-
-		movement = parent.character_movement
-
-		if movement and movement.latch and movement.latch.Grabber == owner then
-			return false
-		end
+		if parent == target or is_character_part(parent) then return false end
 	end
 
 	return true
@@ -314,8 +300,15 @@ function battlecam.AttackTarget(holder, target)
 	if not enabled or holder ~= state.owner then return end
 
 	local body = target.rigid_body
+	local locked = targeting.Get()
 
-	if body and body ~= targeting.Get() then
+	if locked and targeting.IsManual() then
+		local health = locked.Owner.health
+
+		if not (health and health:IsDead()) then return end
+	end
+
+	if body and body ~= locked then
 		targeting.Set(body)
 		state.cam_away = nil
 		state.target_pitch = 0
@@ -328,13 +321,13 @@ function battlecam.AddMouse(delta)
 end
 
 -- where the camera is without the walls between it and what it looks at
-local function trace_camera(origin, from, owner, target)
+local function trace_camera(origin, from, target)
 	local to_origin = origin - from
 	local length = to_origin:GetLength()
 
 	if length < 1e-4 then return origin end
 
-	local hit = raycast.CastClosestSolid(from, to_origin / length, length, blocks_camera, owner, target)
+	local hit = raycast.CastClosestSolid(from, to_origin / length, length, blocks_camera, target)
 
 	if not hit then return origin end
 
@@ -586,7 +579,7 @@ function battlecam.Update(owner, eye, view_offset, aim, aim_fov, velocity, dt)
 	local length = to_origin:GetLength()
 
 	if length > 1e-4 then
-		local hit = raycast.CastClosestSolid(pivot, to_origin / length, length, blocks_camera, owner, target and target.Owner)
+		local hit = raycast.CastClosestSolid(pivot, to_origin / length, length, blocks_camera, target and target.Owner)
 
 		if hit then
 			origin:CopyFrom(pivot + to_origin / length * math.max(hit.distance - TRACE_MARGIN, 0))
@@ -617,7 +610,7 @@ function battlecam.Update(owner, eye, view_offset, aim, aim_fov, velocity, dt)
 	end
 
 	local view_origin, view_look, view_fov, view_roll = read_view(blend.view)
-	view_origin = trace_camera(view_origin, view_look, owner, target and target.Owner)
+	view_origin = trace_camera(view_origin, view_look, target and target.Owner)
 	local rotation = Quat():SetLookDirection((view_look - view_origin):GetNormalized())
 	rotation:RotateRoll(view_roll)
 	return view_origin, rotation, view_fov, BLEND_NEAR
