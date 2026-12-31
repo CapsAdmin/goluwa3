@@ -1,5 +1,5 @@
 return {
-	note = "a plain shirt with short sleeves",
+	note = "a plain shirt with short sleeves, sewn out of panels",
 	slot = "top",
 	material = "cotton_white",
 	tile = 0.11,
@@ -43,35 +43,87 @@ return {
 				},
 				{kind = "cuff", limb = "upper_arm", at = 0.165},
 			},
+			sewn = {
+				cell = 0.007,
+				fabric = {bend = 5e-6},
+				panels = {
+					{
+						name = "front",
+						on = "front",
+						mirror = true,
+						edges = {
+							{name = "hem", points = {{0, 0.757}, {0.26, 0.757}}},
+							{
+								name = "side",
+								points = {{0.26, 0.757}, {0.258, 0.86}, {0.246, 1.03}, {0.254, 1.262}},
+							},
+							{
+								name = "armhole",
+								points = {{0.254, 1.262}, {0.216, 1.284}, {0.196, 1.335}, {0.196, 1.395}, {0.206, 1.452}},
+							},
+							{name = "shoulder", points = {{0.206, 1.452}, {0.1, 1.482}}},
+							{
+								name = "neck",
+								points = {{0.1, 1.482}, {0.092, 1.405}, {0.057, 1.35}, {0, 1.334}},
+							},
+						},
+					},
+					{
+						name = "back",
+						on = "back",
+						mirror = true,
+						edges = {
+							{name = "hem", points = {{0, 0.757}, {0.26, 0.757}}},
+							{
+								name = "side",
+								points = {{0.26, 0.757}, {0.258, 0.86}, {0.246, 1.03}, {0.254, 1.262}},
+							},
+							{
+								name = "armhole",
+								points = {{0.254, 1.262}, {0.221, 1.282}, {0.203, 1.335}, {0.201, 1.395}, {0.206, 1.452}},
+							},
+							{name = "shoulder", points = {{0.206, 1.452}, {0.1, 1.482}}},
+							{
+								name = "neck",
+								points = {{0.1, 1.482}, {0.084, 1.459}, {0.046, 1.447}, {0, 1.445}},
+							},
+						},
+					},
+					{
+						name = "sleeve",
+						on = "arm",
+						edges = {
+							{name = "hem", points = {{-0.158, -0.225}, {0.158, -0.225}}},
+							{name = "under_front", points = {{0.158, -0.225}, {0.172, -0.121}}},
+							{
+								name = "cap_front",
+								points = {{0.172, -0.121}, {0.117, -0.0944}, {0.0602, -0.0218}, {0, 0}},
+							},
+							{
+								name = "cap_back",
+								points = {{0, 0}, {-0.0602, -0.0218}, {-0.117, -0.0944}, {-0.172, -0.121}},
+							},
+							{name = "under_back", points = {{-0.172, -0.121}, {-0.158, -0.225}}},
+						},
+					},
+					{
+						name = "collar",
+						around = {"front.neck", "back.neck"},
+						height = 0.02,
+						share = 0.86,
+					},
+				},
+				seams = {
+					{"front.side", "back.side"},
+					{"front.shoulder", "back.shoulder"},
+					{"sleeve.cap_front", "front.armhole"},
+					{"sleeve.cap_back", "back.armhole"},
+					{"sleeve.under_front", "sleeve.under_back"},
+				},
+			},
 			steps = {
-				{kind = "noise", amount = 0.0025, scale = {11, 7, 11}, offset = 9},
-				{
-					kind = "drawn",
-					name = "From the armpit",
-					at = {-0.03, 1.37, 0.19},
-					reach = 0.17,
-					amount = 0.08,
-				},
-				{
-					kind = "wrinkles",
-					name = "At the waist",
-					limb = "trunk",
-					at = 1.12,
-					reach = 0.13,
-					amount = 0.05,
-					turn = 20,
-				},
-				{
-					kind = "wrinkles",
-					name = "Hanging down",
-					limb = "trunk",
-					at = 0.9,
-					reach = 0.13,
-					amount = 0.025,
-					turn = 90,
-				},
-				{kind = "neckline", front = 0.115, side = 0.085, back = 0.088},
-				{kind = "hem", y = 0.885},
+				{kind = "neckline", front = 0.13, side = 0.1, back = 0.1},
+				{kind = "hem", y = 0.93},
 			},
 		},
 	},

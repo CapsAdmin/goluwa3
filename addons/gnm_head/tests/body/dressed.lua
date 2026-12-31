@@ -120,7 +120,7 @@ T.Test("a shirt that is sewn out of panels falls around either body", function()
 	local draping = import("lua/body/draping.lua")
 	local garments = import("lua/body/garments.lua")
 	local files = import("lua/body/garment_files.lua")
-	local data = table.shallow_copy(files.Garments:Read("sewn_t_shirt").pieces[1].sewn)
+	local data = table.shallow_copy(files.Garments:Read("t_shirt").pieces[1].sewn)
 	data.fabric = garments.Fabric
 
 	for _, name in ipairs{"male", "female"} do
