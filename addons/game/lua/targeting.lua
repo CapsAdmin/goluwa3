@@ -46,14 +46,9 @@ function targeting.Get()
 end
 
 function targeting.GetPosition()
-	local owner = target.Owner
-	local ragdoll = owner.ragdoll
-
-	if ragdoll and ragdoll.box_entity and owner.health:IsDead() then
-		return ragdoll.box_entity.rigid_body:GetPosition()
-	end
-
-	return target:GetPosition()
+	local ragdoll = target.Owner.ragdoll
+	-- the capsule circles around a body that tumbles, alive or not
+	return ragdoll and ragdoll:GetBodyPosition() or target:GetPosition()
 end
 
 function targeting.Set(body)
