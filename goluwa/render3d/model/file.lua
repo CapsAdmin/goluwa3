@@ -256,6 +256,22 @@ function model_file.Serialize(model, has_morphs)
 				DescCount = flex.DescCount,
 				rules = flex.rules,
 			}
+			local contact = flex.contact
+
+			-- see animation/flex_contact.lua
+			if contact then
+				local info = {arrays = {}}
+
+				for key, value in pairs(contact) do
+					if key ~= "arrays" then info[key] = value end
+				end
+
+				for name, values in pairs(contact.arrays) do
+					info.arrays[name] = {add(values, ffi.sizeof(values)), ffi.sizeof(values) / 4}
+				end
+
+				header.skeleton.flex.contact = info
+			end
 		end
 	end
 
@@ -488,6 +504,14 @@ function model_file.Read(data)
 		if info.flex then
 			skeleton.Flex = info.flex
 			skeleton.Flex.Compute = flex_rules.Run
+
+			if info.flex.contact then
+				local arrays = info.flex.contact.arrays
+
+				for name, place in pairs(arrays) do
+					arrays[name] = copy("float", place[1], place[2])
+				end
+			end
 		end
 
 		return skeleton

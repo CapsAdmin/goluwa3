@@ -235,7 +235,10 @@ end
 -- for the construction of clothes in the character editor: a build (GetBuild), that wears what was made on a body. is_still is without the flexes of its face
 function dressing.GetWearer(build, body)
 	body = bodies.Get(body)
-	return setmetatable({body = body, wearer = bodies.Get(build.body), shape = get_shape(build, body)}, META)
+	return setmetatable(
+		{body = body, wearer = bodies.Get(build.body), shape = get_shape(build, body)},
+		META
+	)
 end
 
 function META:Attach(mesh)
@@ -271,7 +274,7 @@ local function add_face(extra, shape, origin)
 		out[#out + 1] = info
 	end
 
-	out.flex = face_flexes.GetFlex()
+	out.flex = face_flexes.GetFlexOf(shape.person)
 	return out
 end
 
@@ -314,7 +317,6 @@ local PLANS = {
 		"goluwa/render3d/model/cluster_lod/format.lua",
 	},
 }
-
 -- the hole of a neck or a sleeve is closed by a lid that is in the body. What is this far from the surface that a shell has without its holes is that
 local LID = 0.004
 
@@ -651,7 +653,9 @@ local function add_clothes(parts, on_top, made, wearer, finest, build, extra)
 
 	for i, piece in ipairs(made.clothes) do
 		if not piece.cloth and (not finest or piece.mesh:GetLODLevel() == 0) then
-			moved[i] = piece.attached and wearer:Move(piece.attached) or wearer:MoveStiff(piece.mesh, made.shoe)
+			moved[i] = piece.attached and
+				wearer:Move(piece.attached) or
+				wearer:MoveStiff(piece.mesh, made.shoe)
 		end
 	end
 
@@ -747,7 +751,11 @@ function dressing.Build(build, outfit, options)
 
 	local function get_base(id)
 		base = base or
-			person_mesh.Build(made.layout, bodies.Get(body).Base, {sunk = made.sunk, eye_bone = eye_bone, is_still = true})
+			person_mesh.Build(
+				made.layout,
+				bodies.Get(body).Base,
+				{sunk = made.sunk, eye_bone = eye_bone, is_still = true}
+			)
 
 		for _, part in ipairs(base) do
 			if part.id == id then return part.polygon end
@@ -771,7 +779,6 @@ function dressing.Build(build, outfit, options)
 			on_top[#parts] = part.is_hair
 		else
 			made.plans[id] = made.plans[id] or get_plan(id, body, mesh, get_base)
-
 			meshes, orders = levels.Build(mesh, made.plans[id])
 
 			for _, level in ipairs(meshes) do

@@ -1,6 +1,7 @@
 -- how the sliders of a face (flex controllers) become the amounts of its shapes (descriptors): a port of RunFlexRules of
 -- Source. A rule is {flex = descriptor from 0, ops = {operation, argument, ...}} for a small stack machine. A model with those can be
 -- written to a file (model/file.lua)
+local flex_contact = import("goluwa/render3d/animation/flex_contact.lua")
 local flex_rules = {}
 -- what the words of a rule that is written as text mean
 local OPERATIONS = {
@@ -223,6 +224,9 @@ function flex_rules.Run(flex, src, dest, inputs)
 
 		dest[rule.flex] = stack[1]
 	end
+
+	-- keeps the skin off the teeth, for a face that knows where those are
+	if flex.contact then flex_contact.Solve(flex.contact, dest) end
 end
 
 return flex_rules
