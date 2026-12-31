@@ -15,6 +15,8 @@ local Target, Grab = {Name = "face", Property = "Build"}, {}
 Target.__index, Grab.__index = Target, Grab
 -- how far in front of the skin it is looked for, in meters of a person
 local BEFORE = 0.03
+-- for body_target.lua, which is the same for a body
+shape_target.Target = Target
 
 -- the heads of other models have the face they have
 function shape_target.CanEdit(dressed)
@@ -37,9 +39,15 @@ end
 
 function Target:Update()
 	-- so that it is there when the first place is dragged
-	if self.component.Owner.animator:GetRig() then
+	if self:GetRig() then
 		self.component:PrepareLiveFace()
+
+		if not self.person then self:GetPerson() end
 	end
+end
+
+function Target:GetRig()
+	return self.component.Owner.animator:GetRig()
 end
 
 function Target:Snapshot()
@@ -107,6 +115,7 @@ function Target:GetPerson()
 			self.person.model == model and
 			self.person or
 			face.New(model)
+		self.person.is_body = self.is_body == true
 		figure.Apply(self.person, build)
 		local plain = table.copy(build)
 		plain[figure.Shape] = nil
@@ -131,10 +140,21 @@ function Target:Show()
 	self.key = table.serialize_sorted(self.component.look.build)
 end
 
+-- the first thing of a face that a ray hits, and whether it is an eye
+function Target:FindHit(ray)
+	local hit, _, is_eye = face_places.Find(self.component.Owner, ray, is_head)
+	return hit, is_eye
+end
+
+-- the place of the person at x, y, z, as it is seen from a way
+function Target:FindPlace(person, x, y, z, vx, vy, vz)
+	return person:Cast(x - vx * BEFORE, y - vy * BEFORE, z - vz * BEFORE, vx, vy, vz)
+end
+
 -- the first thing a ray hits: {hit, is_eye, person's hit, view, turn, place}
 function Target:Find(ray)
 	local owner = self.component.Owner
-	local hit, _, is_eye = face_places.Find(owner, ray, is_head)
+	local hit, is_eye = self:FindHit(ray)
 	local place = hit and hit.corners and flex_drag.FromHit(hit, true)
 
 	if not place then return end
@@ -158,7 +178,7 @@ function Target:Find(ray)
 	x, y, z = -z / scale, y / scale, x / scale
 	local _, along = face_places.ToModel(owner, hit.position, ray.origin)
 	local vx, vy, vz = to_person(turn, along.x, along.y, along.z)
-	local found = person:Cast(x - vx * BEFORE, y - vy * BEFORE, z - vz * BEFORE, vx, vy, vz)
+	local found = self:FindPlace(person, x, y, z, vx, vy, vz)
 
 	if not found then return end
 
@@ -193,7 +213,7 @@ function Target:Press(ray, options)
 end
 
 function Target:Hover(ray)
-	local hit, _, is_eye = face_places.Find(self.component.Owner, ray, is_head)
+	local hit, is_eye = self:FindHit(ray)
 
 	if not hit then return end
 
@@ -205,14 +225,14 @@ function Target:ResetAt(ray, options, done)
 
 	if not at then return end
 
-	self:GetPerson():ResetAt(at.found, options.Split)
+	self:GetPerson():ResetAt(at.found, options.Split, self.is_body and self.plain or nil)
 	self:Show()
-	done("face")
+	done(self.Name)
 end
 
 function Grab:IsValid()
 	local target = self.target
-	return target:IsValid() and target.component.Owner.animator:GetRig() == self.rig
+	return target:IsValid() and target:GetRig() == self.rig
 end
 
 function Grab:Move(goal, ray)
@@ -242,7 +262,7 @@ function Grab:Release()
 end
 
 function Grab:GetName()
-	return self.is_eye and "eye" or "face"
+	return self.is_eye and "eye" or self.target.Name
 end
 
 function Grab:GetTexts()

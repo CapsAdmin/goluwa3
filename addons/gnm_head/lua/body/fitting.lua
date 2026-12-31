@@ -1399,7 +1399,9 @@ local moves = setmetatable({}, {__mode = "k"})
 local function get_move(under, build)
 	local known = moves[build]
 
-	if known and known.under == under then return known end
+	if known and known.under == under and known.version == build.version then
+		return known
+	end
 
 	local body = to_array(build.positions, under.count)
 	local moved = ffi.new("double[?]", under.count * 3)
@@ -1412,6 +1414,7 @@ local function get_move(under, build)
 	local hang, most = get_hang(under, evened)
 	moves[build] = {
 		under = under,
+		version = build.version,
 		body = body,
 		normals = get_normals(under.source, body, under.count),
 		moved = moved,
@@ -1570,6 +1573,44 @@ function fitting.Move(attached, build, is_other)
 	end
 
 	return copy_mesh(polygon, vertices, attached.skin)
+end
+
+-- where the skin of a build is, for Follow
+function fitting.GetPlaces(under, build)
+	return to_array(build.positions, under.count)
+end
+
+-- returns a function that moves a mesh of Move by as much as the skin below each of its vertices has moved since then, which is a lot quicker. Its
+-- normals stay, and it is not pushed out of the skin. from is what GetPlaces returned for the build that it was made for, and it is called with that for another
+function fitting.Follow(attached, polygon, from)
+	local vertices, count = polygon.packed.vertices, polygon.packed.vertex_count
+	local near, shares, same = attached.near, attached.shares, attached.same
+	local start = ffi.new("float[?]", count * 3)
+
+	for i = 0, count - 1 do
+		local p = vertices[i].position
+		start[i * 3], start[i * 3 + 1], start[i * 3 + 2] = p[0], p[1], p[2]
+	end
+
+	return function(to)
+		for i = 0, count - 1 do
+			local first, x, y, z = same[i] * NEAR, 0, 0, 0
+
+			for k = first, first + NEAR - 1 do
+				if near[k] >= 0 then
+					local o, share = near[k] * 3, shares[k]
+					x = x + (to[o] - from[o]) * share
+					y = y + (to[o + 1] - from[o + 1]) * share
+					z = z + (to[o + 2] - from[o + 2]) * share
+				end
+			end
+
+			local p, o = vertices[i].position, i * 3
+			p[0], p[1], p[2] = start[o] + x * shape.Scale,
+			start[o + 1] + y * shape.Scale,
+			start[o + 2] + z * shape.Scale
+		end
+	end
 end
 
 -- how far a place on the body has moved on a build

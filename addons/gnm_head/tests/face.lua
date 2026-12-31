@@ -53,6 +53,28 @@ T.Test("a place that is dragged goes along, both sides the same, and the rest le
 	T(person:GetLength())["<"](1e-6)
 end)
 
+T.Test("a body that is dragged keeps its face", function()
+	local person = face.New(body_model.Get("female"))
+	person.is_body = true
+	-- the side of the waist, from the front
+	local hit = assert(person:Cast(0.1, 1.15, 1, 0, 0, -1))
+	local x = person:GetPosition(hit.corners, hit.shares)
+	local before = ffi.new("float[?]", person.model.point_count * 3)
+	ffi.copy(before, person.points, ffi.sizeof(before))
+	T(math.abs(person:Grab(hit, {0, 0, -1}):Pull(-0.01, 0, 0) - x + 0.01))["<"](0.001)
+	local moved = 0
+
+	for i = 0, person.model.skin_count - 1 do
+		if before[i * 3 + 1] > person:GetNeck() then
+			for axis = 0, 2 do
+				moved = math.max(moved, math.abs(person.points[i * 3 + axis] - before[i * 3 + axis]))
+			end
+		end
+	end
+
+	T(moved)["<"](0.001)
+end)
+
 T.Test("dragging again and again stays among people", function()
 	local person = face.New(load())
 

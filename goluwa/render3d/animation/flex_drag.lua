@@ -195,7 +195,9 @@ function flex_drag.FromHit(hit, is_any)
 	local poly = hit.poly
 	local rig = poly and poly.SkinRig
 
-	if not rig or not rig.flex_controllers or not poly.raycast_posed then return end
+	if not rig or not (is_any or rig.flex_controllers) or not poly.raycast_posed then
+		return
+	end
 
 	local corners, points = {}, {}
 

@@ -184,6 +184,8 @@ function figure.Update(shape, build)
 	figure.Apply(person, build)
 	turn(person.points, person.model.skin_count, shape.positions)
 	turn(person.normals, person.model.skin_count, shape.normals)
+	-- for who keeps something about it
+	shape.version = (shape.version or 0) + 1
 end
 
 local typical = {}

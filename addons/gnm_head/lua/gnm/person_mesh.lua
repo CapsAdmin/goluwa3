@@ -267,7 +267,6 @@ local function build_eyes(shape, options)
 	end
 
 	fill(vertices)
-
 	local polygon = new_polygon(
 		vertices,
 		count * 2,
@@ -279,7 +278,13 @@ local function build_eyes(shape, options)
 		options.origin
 	)
 	polygon:SetKeepDetail(true)
-	return {id = "eyes", polygon = polygon, vertices = vertices, count = count * 2, fill = fill}
+	return {
+		id = "eyes",
+		polygon = polygon,
+		vertices = vertices,
+		count = count * 2,
+		fill = fill,
+	}
 end
 
 local function build_mouth(shape, options, bone)
@@ -339,6 +344,9 @@ end
 
 -- moves the vertices of a part of Build to where they are after its shape was changed (figure.Update). The tangents stay
 function person_mesh.Move(part, scale, origin)
+	-- one that is sewn to the head of another model
+	if part.move then return part.move() end
+
 	local from, to = part.vertices, part.polygon.packed.vertices
 	local ox, oy, oz = 0, 0, 0
 
@@ -357,9 +365,8 @@ end
 -- lists of {id, polygon, material}, the last only for the hair on the face, whose materials go by its style. What is there besides that is for Move
 function person_mesh.Build(layout, shape, options)
 	if layout.joint then
-		return {
-			{id = "skin", polygon = neck.Build(layout.joint, shape, options.sunk)},
-		}
+		local polygon, move = neck.Build(layout.joint, shape, options.sunk)
+		return {{id = "skin", polygon = polygon, move = move}}
 	end
 
 	local bones = import("lua/body/skeleton.lua").GetIndices()

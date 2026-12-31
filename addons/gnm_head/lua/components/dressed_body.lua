@@ -251,22 +251,6 @@ end
 function META:PutOnHead(look)
 	self.looks = look
 	self:UpdateLooks()
-
-	if self.live then
-		if look.is_whole and self.worn and self.worn.slider_key == look.slider_key then
-			self.live:Follow(look.generator, look.config, look.build)
-		else
-			self.live:Remove()
-			self.live = nil
-
-			-- whoever moves one slider moves the next
-			if look.is_whole then
-				self.live = self:MakeLiveFace(look)
-				self.live:Prepare()
-			end
-		end
-	end
-
 	self.head = heads.List[look.head]
 	self.model = look.model
 	remove(self.hair)
@@ -290,13 +274,43 @@ function META:PutOnHead(look)
 	end
 end
 
+-- the model of a look takes the place of the one that is there
+function META:MoveLiveFace(look)
+	if not self.live then return end
+
+	if self.worn and self.worn.slider_key == look.slider_key then
+		self.live:Follow(look.generator, look.config, look.build)
+	else
+		self.live:Remove()
+		-- whoever moves one slider moves the next
+		self.live = self:MakeLiveFace(look)
+		self.live:Prepare()
+	end
+end
+
+-- the entity whose model is the body, which is another one below the head of another model
+function META:GetBodyEntity()
+	local entity = self.worn and (self.worn.is_whole and self.Owner or self.body)
+	return entity and entity:IsValid() and entity or nil
+end
+
+-- the bones of the body that is seen, which can be that of live_clothes.lua for now
+function META:GetBodyRig()
+	local visual = self.clothes and self.clothes:GetVisual()
+	local entity = visual and visual.Owner or self:GetBodyEntity()
+	return entity and entity.animator and entity.animator:GetRig() or nil
+end
+
 -- the colors of a look, and its face and body on the model that is there
 function META:ShowFace(look)
-	if not (self.looks and look.is_whole) then return end
+	if not self.looks then return end
 
 	self.looks = look
-	self:UpdateLooks()
-	local rig = self.Owner.animator and self.Owner.animator:GetRig()
+
+	if look.is_whole then self:UpdateLooks() end
+
+	local body = self:GetBodyEntity()
+	local rig = body and body.animator and body.animator:GetRig()
 
 	if not (RENDER_3D and rig and live_face.IsAvailable()) then return end
 
@@ -319,7 +333,7 @@ function META:PrepareLiveFace()
 	if not RENDER_3D or self.live or not live_face.IsAvailable() then return end
 
 	-- of the model that is there
-	if self.model and self.worn and self.worn.is_whole and self.looks then
+	if self.model and self.worn and self.looks then
 		self.live = self:MakeLiveFace(self.worn)
 		self.live:Prepare()
 	end
@@ -381,11 +395,14 @@ function META:MakeLiveFace(look)
 		look.slider_key,
 		look.data,
 		function(size, offset, worn)
-			if self.Owner.cloth then self.Owner.cloth:SetWorn(worn) end
+			local body = self:GetBodyEntity()
+
+			if body and body.cloth then body.cloth:SetWorn(worn) end
 
 			local hair = self.hair
 
-			if not (hair and hair:IsValid()) then return end
+			-- that of another model stays with its head
+			if not (look.is_whole and hair and hair:IsValid()) then return end
 
 			hair.transform:SetScale(Vec3(size[1], size[2], size[3]))
 			self.hair_place.position = self.hair_place.rotation:VecMul(Vec3(offset[1], offset[2], offset[3]))
@@ -674,6 +691,8 @@ function META:OnUpdate()
 
 	if self.clothes then self.clothes:Update() end
 
+	if self.live then self.live:Update() end
+
 	if self.is_held then return end
 
 	if self.due and system.GetElapsedTime() >= self.due then
@@ -705,6 +724,7 @@ function META:OnUpdate()
 	end
 
 	self.waiting = nil
+	self:MoveLiveFace(waiting.look)
 	remove(self.body)
 	self.body = waiting.body
 
@@ -913,6 +933,7 @@ do
 		self:PrepareLiveClothes()
 		local out = {}
 		build_rows.AddFaceDrag(out, self)
+		build_rows.AddBodyDrag(out, self)
 		add_clothes_buttons(self, out)
 		table.insert(
 			out,

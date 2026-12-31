@@ -1,6 +1,7 @@
 local ffi = require("ffi")
 local render = import("goluwa/render/render.lua")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
+local system = import("goluwa/system.lua")
 local thread_lane = import("goluwa/thread_lane.lua")
 local threads = import("goluwa/bindings/threads.lua")
 local POSITION = vertex_layout.Get("position").group_float_offset
@@ -15,6 +16,8 @@ local META = {}
 META.__index = META
 -- the gpu can still read what was written the last frames
 local BUFFERS = 3
+-- how long nothing has to change until the clothes are fitted to the body
+local SETTLE = 0.2
 local lane = thread_lane.New[[
 	return import("lua/body/live_face_job.lua").Run(...)
 ]]
@@ -85,7 +88,17 @@ end
 
 -- the face of another build, on the model that rig is of
 function META:Set(rig, build)
-	self.rig, self.wanted, self.has_clothes = rig, build, nil
+	self.rig, self.wanted, self.has_clothes, self.fit_at = rig, build, nil, nil
+	self:Run()
+end
+
+-- each frame, for one with clothes: they are fitted to the body once that stays as it is, as it takes long
+function META:Update()
+	if not self.fit_at or self.job or system.GetElapsedTime() < self.fit_at then
+		return
+	end
+
+	self.wanted, self.has_clothes, self.fit_at = self.shown, true, nil
 	self:Run()
 end
 
@@ -130,9 +143,8 @@ function META:Run()
 		elseif self.rig and not self.rig.removed then
 			is_kept = self:Show(result, blob)
 
-			-- the clothes come along when nothing else is to be seen
-			if is_kept and result.is_behind and not self.wanted then
-				self.wanted, self.has_clothes = self.input.to, true
+			if is_kept and result.is_behind then
+				self.fit_at = system.GetElapsedTime() + SETTLE
 			end
 		end
 
@@ -297,7 +309,7 @@ function META:Restore()
 
 	if self.blob then threads.release_blob(self.blob) end
 
-	self.blob, self.shown = nil, nil
+	self.blob, self.shown, self.fit_at = nil, nil, nil
 end
 
 -- back to how the model was made

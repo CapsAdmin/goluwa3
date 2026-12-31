@@ -73,7 +73,37 @@ local function get_form(build)
 	return table.serialize_sorted(out)
 end
 
--- what the clothes go by, besides `shape`: dragging the face hardly moves them
+-- of how many points one is looked at for whether a body was moved, and how far one has to be for the clothes to go along, in meters: dragging the face
+-- moves the body by less
+local EVERY, FAR = 7, 0.0007
+
+-- where the points of a body are
+local function get_places(shape)
+	local out, positions = {}, shape.positions
+	local neck = shape.person:GetNeck()
+
+	for i = 0, shape.person.model.skin_count - 1, EVERY do
+		local p = positions[i]
+
+		if p.y < neck then out[#out + 1] = {i, p.x, p.y, p.z} end
+	end
+
+	return out
+end
+
+local function is_moved(shape, places)
+	for _, place in ipairs(places) do
+		local p = shape.positions[place[1]]
+
+		if (p.x - place[2]) ^ 2 + (p.y - place[3]) ^ 2 + (p.z - place[4]) ^ 2 > FAR * FAR then
+			return true
+		end
+	end
+
+	return false
+end
+
+-- what the clothes go by, besides `shape`
 local function get_body(build)
 	local out = {}
 
@@ -93,6 +123,7 @@ local function make(self, input, build)
 	self.cores = {}
 	self.form = get_form(build)
 	self.body, self.shape = get_body(build), build[figure.Shape]
+	self.places = get_places(self.parts.shape)
 end
 
 -- counts has how many vertices each mesh of the model has
@@ -113,7 +144,7 @@ local function start(input)
 end
 
 -- input: key, version and build are of the model that this starts from, data is the outfit, nil for a head without a body, and `to` the build that it is to look like.
--- With has_clothes they come along although only `shape` is another, otherwise the result has is_behind when they did not
+-- The clothes are fitted to it with has_clothes, otherwise they are only about there and the result has is_behind if that makes a difference
 function live_face_job.Run(input)
 	if not state or state.key ~= input.key then
 		state = nil
@@ -128,15 +159,30 @@ function live_face_job.Run(input)
 	if self.form ~= get_form(build) then
 		make(self, input, build)
 	else
-		local has_clothes = input.has_clothes or self.body ~= get_body(build)
-		local cloth = self.parts.Move(build, has_clothes)
+		self.parts.Move(build)
 		local first, last = 1, #self.parts
 
-		if has_clothes then
-			self.cloth, self.body, self.shape = cloth, get_body(build), build[figure.Shape]
+		if input.has_clothes then
+			self.cloth = self.parts.MoveClothes(build)
+			self.body, self.shape = get_body(build), build[figure.Shape]
+			self.places = get_places(self.parts.shape)
+			self.is_following = false
 		else
-			last = self.parts.own_count
-			is_behind = self.shape ~= build[figure.Shape] and #self.parts > last
+			is_behind = #self.parts > self.parts.own_count and
+				(
+					self.shape ~= build[figure.Shape] or
+					self.body ~= get_body(build)
+				)
+
+			if is_moved(self.parts.shape, self.places) then
+				self.parts.FollowClothes()
+				self.is_following = true
+			elseif self.is_following then
+				self.parts.FollowClothes()
+				self.is_following = false
+			else
+				last = self.parts.own_count
+			end
 		end
 
 		for i = first, last do

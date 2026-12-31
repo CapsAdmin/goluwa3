@@ -274,15 +274,10 @@ local function get_gaps(joint, shape)
 	return gaps, shift
 end
 
--- the mesh of what Join returned on a shape, sunk has how far some of its points are pushed in
-function neck.Build(joint, shape, sunk)
-	local builder, ids, order = MeshBuilder.New(), {}, {}
-	local skins = shape.skins
+-- returns a function for where the vertices of a mesh are on a shape: position, normal, tint
+local function get_placer(joint, shape, sunk)
 	local gaps, shift = get_gaps(joint, shape)
-
-	local function add(vertex)
-		if ids[vertex] then return ids[vertex] end
-
+	return function(vertex)
 		local p, n = get_place(vertex, shape, sunk)
 		local near, tint = joint.near[vertex], WHITE
 
@@ -301,7 +296,21 @@ function neck.Build(joint, shape, sunk)
 			end
 		end
 
-		p = p * body_shape.Scale
+		return p * body_shape.Scale, n, tint
+	end
+end
+
+-- the mesh of what Join returned on a shape, sunk has how far some of its points are pushed in. The second is a function that moves its vertices to where
+-- they are after the shape was changed (figure.Update)
+function neck.Build(joint, shape, sunk)
+	local builder, ids, order = MeshBuilder.New(), {}, {}
+	local skins = shape.skins
+	local place = get_placer(joint, shape, sunk)
+
+	local function add(vertex)
+		if ids[vertex] then return ids[vertex] end
+
+		local p, n, tint = place(vertex)
 		builder:SetColor(tint[1], tint[2], tint[3])
 		ids[vertex] = builder:Vertex(p.x, p.y, p.z, n.x, n.y, n.z, vertex.u, vertex.v)
 		order[#order + 1] = vertex
@@ -336,7 +345,21 @@ function neck.Build(joint, shape, sunk)
 
 	local polygon = builder:Build{static = true, name = "person_skin"}
 	polygon.Skin = {BoneIndices = bone_indices, BoneWeights = bone_weights, Flexes = {}}
-	return polygon
+	return polygon,
+	function()
+		local place, vertices = get_placer(joint, shape, sunk), polygon.packed.vertices
+
+		for i, vertex in ipairs(order) do
+			local p, n = place(vertex)
+			local length = n:GetLength()
+			local to = vertices[i - 1]
+			to.position[0], to.position[1], to.position[2] = p.x, p.y, p.z
+
+			if length > 0 then
+				to.normal[0], to.normal[1], to.normal[2] = n.x / length, n.y / length, n.z / length
+			end
+		end
+	end
 end
 
 return neck

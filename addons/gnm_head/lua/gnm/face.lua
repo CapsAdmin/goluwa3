@@ -17,10 +17,14 @@ local EXACT, EXACT_DEPTH = 0.0002, 0.01
 -- how much is held still around a place: how far off it that starts, and how much what is further moves for one standard deviation of change, from
 -- a Hold of 0 to 1. Meters
 local HOLD_FROM, HOLD_LOOSE, HOLD_TIGHT = 0.03, 0.003, 0.0003
+-- the same for places on a body, whose parts are larger, and how still the head is held then, which is a face that somebody made
+local BODY_FROM, BODY_LOOSE, BODY_HEAD = 0.12, 0.0015, 0.0002
+-- how far under the eyes a head ends
+local UNDER_CHIN = 0.13
 -- of how many points one is looked at for that, and for what is reset
 local EVERY = 23
--- how far around a place it is reset, and how exactly
-local RESET_REACH, RESET_EXACT = 0.022, 0.0007
+-- how far around a place it is reset, on a face and on a body, and how exactly
+local RESET_REACH, BODY_RESET_REACH, RESET_EXACT = 0.022, 0.09, 0.0007
 local META = {}
 META.__index = META
 
@@ -33,6 +37,8 @@ function face.New(model)
 			normals = ffi.new("float[?]", model.point_count * 3),
 			limit = face.Limit,
 			hold = 0.5,
+			-- whether it is the body that is dragged and not the face
+			is_body = false,
 			version = 0,
 		},
 		META
@@ -275,6 +281,11 @@ end
 -- for matrices of others with only their lower half: Factor changes one in place, and then Solve makes x of matrix * out = x what comes out
 face.Factor, face.Solve = factor, solve
 
+-- how high the head begins, under the chin
+function META:GetNeck()
+	return self.model.mean[self.model.left_eye * 3 + 1] - UNDER_CHIN
+end
+
 -- what it costs to change the weights: themselves, and what moves that is not near one of the places
 function META:NewCosts(places)
 	local model, count = self.model, self.model.count
@@ -288,6 +299,15 @@ function META:NewCosts(places)
 
 	local still = HOLD_LOOSE * (HOLD_TIGHT / HOLD_LOOSE) ^ self.hold
 	local each = 1 / (still * still) / (model.skin_count / EVERY)
+	local each_head, reach = each, HOLD_FROM
+	local neck = math.huge
+
+	if self.is_body then
+		each = 1 / (BODY_LOOSE * BODY_LOOSE) / (model.skin_count / EVERY)
+		each_head, reach = 1 / (BODY_HEAD * BODY_HEAD) / (model.skin_count / EVERY), BODY_FROM
+		neck = self:GetNeck()
+	end
+
 	local row = ffi.new("double[?]", count)
 
 	for point = 0, model.skin_count - 1, EVERY do
@@ -301,13 +321,19 @@ function META:NewCosts(places)
 				) ^ 2 + (
 					self.points[o + 2] - place[3]
 				) ^ 2
-			near = math.max(near, math.exp(-far / (2 * HOLD_FROM * HOLD_FROM)))
+			near = math.max(near, math.exp(-far / (2 * reach * reach)))
 		end
 
 		for axis = 0, 2 do
 			ffi.fill(row, ffi.sizeof(row))
 			model:AddRow(point, axis, 1, row, self:GetEven())
-			add_square(matrix, count, row, 0, each * (1 - near))
+			add_square(
+				matrix,
+				count,
+				row,
+				0,
+				(self.points[o + 1] > neck and each_head or each) * (1 - near)
+			)
 		end
 	end
 
@@ -449,8 +475,8 @@ function Grab:Pull(x, y, z, is_quick)
 	return face:GetPosition(self.hit.corners, self.hit.shares)
 end
 
--- what is around the place of a hit goes to where it is on the average head, and the rest stays as well as it can
-function META:ResetAt(hit, split)
+-- what is around the place of a hit goes to where it is on the average person, or one with other weights, and the rest stays as well as it can
+function META:ResetAt(hit, split, weights)
 	local model, count = self.model, self.model.count
 	local x, y, z = self:GetPosition(hit.corners, hit.shares)
 	local places = {{x, y, z}}
@@ -459,6 +485,7 @@ function META:ResetAt(hit, split)
 
 	local matrix, change = self:NewCosts(places), ffi.new("double[?]", count)
 	local near = {}
+	local reach = self.is_body and BODY_RESET_REACH or RESET_REACH
 
 	for point = 0, model.skin_count - 1 do
 		local o = point * 3
@@ -472,7 +499,7 @@ function META:ResetAt(hit, split)
 					self.points[o + 2] - place[3]
 				) ^ 2
 
-			if far < RESET_REACH * RESET_REACH then
+			if far < reach * reach then
 				near[#near + 1] = point
 
 				break
@@ -482,7 +509,7 @@ function META:ResetAt(hit, split)
 
 	-- with its style
 	local average = model:GetPoints(
-		ffi.new("double[?]", count),
+		weights or ffi.new("double[?]", count),
 		ffi.new("float[?]", model.point_count * 3),
 		self.style
 	)

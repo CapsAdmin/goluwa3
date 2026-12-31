@@ -688,6 +688,7 @@ local function add_clothes(parts, on_top, made, wearer, finest, build, extra)
 				mesh = moved[i],
 				material = piece.material,
 				layers = piece.layers,
+				attached = piece.attached,
 			}
 			on_top[#parts] = piece.on_top
 		end
@@ -787,7 +788,7 @@ function dressing.Build(build, outfit, options)
 			end
 		end
 
-		if options.is_still and part.fill then
+		if options.is_still and (part.fill or part.move) then
 			movers[#movers + 1] = function()
 				person_mesh.Move(part, scale, origin)
 				move_levels(meshes, orders)
@@ -822,16 +823,34 @@ function dressing.Build(build, outfit, options)
 	end
 
 	if options.is_still then
-		-- the same for another build with the same hair, brows and lashes. The clothes only come along with has_clothes, which takes longer.
-		-- Returns what of them is simulated
-		function parts.Move(build, has_clothes)
+		local under = wearer.body.Places
+		-- where the skin was when the clothes were fitted to it, and what moves each of them from there
+		local fitted, followers = fitting.GetPlaces(under, wearer.shape), {}
+
+		-- the same for another build with the same hair, brows and lashes, without its clothes
+		function parts.Move(build)
 			figure.Update(wearer.shape, build)
 
 			for _, mover in ipairs(movers) do
 				mover()
 			end
+		end
 
-			if not has_clothes then return end
+		-- after that: the clothes about where they will be, by how the skin below them moved
+		function parts.FollowClothes()
+			local places = fitting.GetPlaces(under, wearer.shape)
+
+			for i = own_count + 1, #parts do
+				if parts[i].attached then
+					followers[i] = followers[i] or fitting.Follow(parts[i].attached, parts[i].mesh, fitted)
+					followers[i](places)
+				end
+			end
+		end
+
+		-- the same as they really are, which takes longer. Returns what of them is simulated
+		function parts.MoveClothes(build)
+			fitted, followers = fitting.GetPlaces(under, wearer.shape), {}
 
 			for i = #parts, own_count + 1, -1 do
 				parts[i], on_top[i] = nil, nil

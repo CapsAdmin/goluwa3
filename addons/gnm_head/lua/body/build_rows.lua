@@ -71,6 +71,23 @@ function build_rows.AddFaceDrag(out, component)
 	)
 end
 
+-- the same for the body, whichever head is on it, see body_target.lua
+function build_rows.AddBodyDrag(out, component)
+	if not (RENDER_3D and RENDER_2D) or not component.look then return end
+
+	import("lua/drag_tool.lua").AddRows(
+		out,
+		component,
+		{
+			text = "drag the body",
+			button = "Edit body",
+			key = "Body",
+			name = "body",
+			new = import("lua/body/body_target.lua").New,
+		}
+	)
+end
+
 local CATEGORIES = {
 	body = "body",
 	hair = "hair",
