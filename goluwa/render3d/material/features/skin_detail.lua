@@ -75,6 +75,8 @@ return {
 		{name = "SkinLids", kind = "vec4", default = Color(0, 0, 1, 0)},
 		-- see skin_get_eye_fold
 		{name = "SkinFold", kind = "vec4", default = Color(0, 1, 1, 0)},
+		-- see skin_get_eye_pouch
+		{name = "SkinPouch", kind = "vec4", default = Color(0, 1, 0, 0)},
 		-- how the brows are bent, see skin_get_brow_place
 		{name = "SkinBrowMove", kind = "vec4", default = Color(0, 0, 0, 0)},
 		{name = "SkinBrowForm", kind = "vec4", default = Color(0, 0, 0, 1)},

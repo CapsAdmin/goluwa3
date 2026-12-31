@@ -197,6 +197,31 @@ function skin_layers.GetGLSL()
 			return 0.8 * fold.y * smoothstep(-0.9 * soft, 0.9 * soft, fold.x) * exp(-max(fold.x, 0.0) / 6.0);
 		}
 
+		// The roll of muscle right below the lashes of the lower lid (aegyo sal). It lies around the eyeball: the crease below it is the outline of
+		// the ball, and the roll is what is between that and the lid, so it is thickest below the middle of the eye and ends at both corners.
+		// SkinPouch has how thick it is and how far down it goes, 1 for most. This is how far down the roll a place is, from 0 at the lashes to 1
+		// in the crease, and how much of a roll is there
+		float2 skin_get_eye_pouch(float2 uv) {
+			float2 p = float2(abs(uv.y * skin_detail_model.SkinSize - skin_detail_model.SkinMiddle), uv.x * skin_detail_model.SkinSize);
+
+			if (skin_detail_model.SkinPouch.x <= 0.0 || abs(p.x - 68.5) > 34.0 || abs(p.y - 425.0) > 30.0) return float2(0.0);
+
+			// pixels are 0.45 mm and the ball is 24 mm wide
+			float2 from = p - float2(68.5, 405.0);
+			float2 ball = float2(26.0, 12.0 + 11.5 * skin_detail_model.SkinPouch.y);
+			float out_there = length(from / ball);
+			float lid = max(skin_from_lids(p), 0.0);
+			float wide = lid + length(from) * (1.0 / max(out_there, 1e-3) - 1.0);
+			return float2(lid / max(wide, 2.0), smoothstep(2.0, 9.0, wide) * smoothstep(405.0, 412.0, p.y));
+		}
+
+		// in millimeters. It is full right from the lashes on and rounds off towards the crease
+		float skin_get_eye_pouch_height(float2 uv) {
+			float2 pouch = skin_get_eye_pouch(uv);
+			float t = saturate(pouch.x);
+			return pouch.y * lerp(0.75, 1.0, smoothstep(0.0, 0.6, t)) * (1.0 - t * t * t);
+		}
+
 		// scalp is how much hair the vertices have there, for a SkinGrown.w below 0
 		void apply_skin_layers(inout Surface s, float2 uv, float scalp) {
 			if (skin_detail_model.SkinBaseTexture == -1) return;

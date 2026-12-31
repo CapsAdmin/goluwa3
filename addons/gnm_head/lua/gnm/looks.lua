@@ -59,6 +59,8 @@ eyes_iris_size 0
 >~eyes_fold 0
 ~eyes_fold_height 0
 ~eyes_fold_soft 0
+>~eyes_pouch 0
+~eyes_pouch_size 0
 eyes_lash_length 0.2
 eyes_lash_density 0.25
 eyes_lash_curl 0.25

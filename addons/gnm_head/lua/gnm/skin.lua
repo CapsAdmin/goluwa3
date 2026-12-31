@@ -862,6 +862,7 @@ function skin.Update(material, data)
 	material:SetSkinFinish(Color(data.blush, data.smooth, 1 + data.nostrils, 1 + data.nostrils_size * 0.6))
 	material:SetSkinLids(Color(data.lid_line, data.lid_shade, 2 ^ data.lid_width, 0))
 	material:SetSkinFold(Color(data.fold * 0.5, 2 ^ data.fold_height, 1.5 * 3 ^ data.fold_soft, 0))
+	material:SetSkinPouch(Color(data.pouch, 2 ^ (data.pouch_size * 0.7), 0, 0))
 	material:SetSkinBrowMove(Color(unpack(data.brow_move)))
 	material:SetSkinBrowForm(Color(unpack(data.brow_form)))
 	material:SetNormalTexture(data.wrinkles > 0 and made.normal or nil)
@@ -968,7 +969,16 @@ function skin.GetData(build)
 	-- how red the edge of the lids is, 1 for most
 	data.lid = 1 + looks.Get(build, "eyes_lid_redness") * 0.9
 
-	for _, name in ipairs{"lid_line", "lid_shade", "lid_width", "fold", "fold_height", "fold_soft"} do
+	for _, name in ipairs{
+		"lid_line",
+		"lid_shade",
+		"lid_width",
+		"fold",
+		"fold_height",
+		"fold_soft",
+		"pouch",
+		"pouch_size",
+	} do
 		data[name] = looks.Get(build, "eyes_" .. name)
 	end
 

@@ -147,6 +147,7 @@ local LEFT_OUT = {
 	"SkinFinish",
 	"SkinLids",
 	"SkinFold",
+	"SkinPouch",
 	"SkinBrow",
 	"SkinShare",
 	"SkinSize",

@@ -819,6 +819,28 @@ function skin_detail.GetGLSL()
 				s.secondary_specular *= 1.0 - 0.7 * saturate(below);
 			}
 
+			float2 eye_pouch = skin_get_eye_pouch(uv);
+
+			if (eye_pouch.y > 0.0) {
+				// it is the muscle that a smile and a squint pull together
+				float pulled = q.y > 0.0 ? f.squint.x + f.smile.x * 0.5 : f.squint.y + f.smile.y * 0.5;
+				float deep = skin_detail_model.SkinPouch.x * (1.0 + 0.5 * saturate(pulled));
+				float2 step = float2(0.6 / skin_detail_model.SkinSize, 0.0);
+				float high = skin_get_eye_pouch_height(uv);
+				float2 rise = float2(skin_get_eye_pouch_height(uv + step.xy), skin_get_eye_pouch_height(uv + step.yx)) - high;
+				rise /= step.x * max(float2(length(along_u), length(along_v)) * size, float2(1e-3));
+				rise *= 0.75 * deep * (1.0 - smoothstep(0.8, 2.5, pixel));
+				s.N = normalize(s.N - tangent * rise.x - bitangent * rise.y);
+				// the crease, sharp towards the roll and soft down the cheek
+				float off = eye_pouch.x - 1.0;
+				off /= off > 0.0 ? 0.45 : 0.16;
+				float below = eye_pouch.y * deep * exp(-off * off);
+				s.albedo *= pow(float3(0.84, 0.7, 0.67), float3(below));
+				// the skin on it is stretched and pale, which also hides the shade below the lashes
+				s.albedo = lerp(s.albedo, min(s.albedo * float3(1.12, 1.2, 1.2), float3(0.9)), saturate(high * deep));
+				open *= 1.0 - 0.2 * saturate(below);
+			}
+
 			if (f.lips.y > 0.0) open *= 1.0 - skin_lips_occlusion(f, uv, float2(length(along_u), length(along_v)) * size);
 
 			s.specular *= skin_painted_open;
