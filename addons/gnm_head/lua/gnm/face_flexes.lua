@@ -3,6 +3,7 @@ local eye_shader = import("goluwa/render3d/material/eye.lua")
 local flex_rules = import("goluwa/render3d/animation/flex_rules.lua")
 local flex_contact = import("goluwa/render3d/animation/flex_contact.lua")
 local teeth_contact = import("lua/gnm/teeth_contact.lua")
+local mouth_lining = import("lua/gnm/mouth_lining.lua")
 local scalp_flexes = import("lua/gnm/scalp_flexes.lua")
 -- the expressions of a person of GNM, as flexes that the renderer has for all characters. They have the names of ARKit, as those of the other
 -- characters of the game do, so what moves the faces of those moves these. The shapes are single muscles that GNM has names for
@@ -460,7 +461,7 @@ function face_flexes.Measure(face, parts, iris)
 		end
 	end
 
-	local scalp = scalp_flexes.GetWays(face)
+	local scalp, lining = scalp_flexes.GetWays(face), {}
 
 	for _, entry in ipairs(ENTRIES) do
 		local ways = entry.is_scalp and scalp[entry.shape] or get_ways(model, entry.shape)
@@ -473,7 +474,7 @@ function face_flexes.Measure(face, parts, iris)
 			add(entry, entry.targets, ways, moves)
 			add(entry, entry.halfway or HALFWAY, ways, middle)
 		else
-			add(entry, entry.targets, ways, ways.moves)
+			add(entry, entry.targets, mouth_lining.Keep(face, ways, lining))
 		end
 	end
 

@@ -1,6 +1,8 @@
 local ffi = require("ffi")
 local dae = import("lua/codecs/dae.lua")
 local vfs = import("goluwa/vfs.lua")
+local codec = import("goluwa/codec.lua")
+local Texture = import("goluwa/render/texture.lua")
 local file_path = import("goluwa/filesystem/path.lua")
 local Color = import("goluwa/structs/color.lua")
 local Material = import("goluwa/render3d/material/material.lua")
@@ -12,6 +14,7 @@ local double_array_t = ffi.typeof("double[?]")
 local float_array_t = ffi.typeof("float[?]")
 local int_array_t = ffi.typeof("int32_t[?]")
 local uint32_array_t = ffi.typeof("uint32_t[?]")
+local uint8_array_t = ffi.typeof("uint8_t[?]")
 local uint16_array_t = ffi.typeof("uint16_t[?]")
 local UP_AXES = {
 	X_UP = {0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1},
@@ -124,6 +127,56 @@ local function resolve_image(directory, source)
 	end
 
 	logf("collada image %q not found\n", source)
+end
+
+-- what belongs to the diffuse texture of games made with unreal, which collada has no place for: hair_C.png is next to hair_A.png with how opaque it is,
+-- hair_N.png with the normals and hair_M_Roughness.png
+local function get_companion(texture, suffix)
+	local start, extension = texture:match("^(.*)_C(%.%w+)$")
+	local path = start and start .. suffix .. extension
+	return path and vfs.IsFile(path) and path or nil
+end
+
+-- the colors of one picture with the first channel of another as alpha, and whether any of it is see-through. nil if they do not fit together
+local function get_cutout(color_path, alpha_path)
+	local color, alpha = codec.DecodeFile(color_path), codec.DecodeFile(alpha_path)
+
+	if
+		not color or
+		not alpha or
+		color.width ~= alpha.width or
+		color.height ~= alpha.height
+	then
+		return
+	end
+
+	local count = color.width * color.height
+	local color_size, alpha_size = color.buffer:GetSize() / count, alpha.buffer:GetSize() / count
+
+	-- only 8 bits for each channel
+	if color_size < 3 or color_size > 4 or alpha_size > 4 then return end
+
+	local from, mask = color.buffer:GetBuffer(), alpha.buffer:GetBuffer()
+	local pixels, is_cut = uint8_array_t(count * 4), false
+
+	for i = 0, count - 1 do
+		pixels[i * 4] = from[i * color_size]
+		pixels[i * 4 + 1] = from[i * color_size + 1]
+		pixels[i * 4 + 2] = from[i * color_size + 2]
+		pixels[i * 4 + 3] = mask[i * alpha_size]
+		is_cut = is_cut or mask[i * alpha_size] < 128
+	end
+
+	if not is_cut then return end
+
+	return Texture.New{
+		width = color.width,
+		height = color.height,
+		format = "r8g8b8a8_srgb",
+		buffer = pixels,
+		srgb = true,
+		mip_map_levels = "auto",
+	}
 end
 
 local to_float
@@ -437,12 +490,23 @@ local function decode(path, full_path, mesh_callback, physics_callback, skeleton
 			local extension = texture and texture:lower():match("%.(%w+)$")
 			-- the first row of a texture is the top of the picture, but these are loaded from the bottom up like in the file
 			flips[id] = extension ~= "png" and extension ~= "bmp"
+			local alpha = texture and get_companion(texture, "_A")
+			local cutout = alpha and get_cutout(texture, alpha)
+			local normal = texture and get_companion(texture, "_N")
+			local roughness = texture and get_companion(texture, "_M_Roughness")
 			materials[id] = Material.New{
 				Name = info.Name or path,
 				ColorMultiplier = Color(color[1], color[2], color[3], 1),
 				MetallicMultiplier = 0,
-				RoughnessMultiplier = 0.6,
-				AlbedoTexture = texture and Material.SRGBTexture(texture),
+				RoughnessMultiplier = roughness and 1 or 0.6,
+				RoughnessTexture = roughness and Material.LinearTexture(roughness),
+				NormalTexture = normal and Material.LinearTexture(normal),
+				AlbedoTexture = cutout or texture and Material.SRGBTexture(texture),
+				-- hair and lace are single sheets
+				AlphaTest = cutout ~= nil,
+				AlphaCoverage = cutout ~= nil,
+				AlphaCutoff = cutout and 0.33 or nil,
+				DoubleSided = cutout ~= nil,
 			}
 		end
 

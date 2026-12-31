@@ -6,11 +6,13 @@ looks.Seed, looks.MostSeed = "face_seed", 9999
 -- what somebody random has of each in most cases is up to about this much, from 0
 local SPREAD = 0.36
 -- > is for those that only go up from 0, and ~ for those that only change materials. A number after a name is its own SPREAD, and what is after = is how much there is
--- of it when a build does not say it. The first three are of the shape too, see figure.lua
+-- of it when a build does not say it. The first five are of the shape too, see figure.lua
 local LIST = [[
 >age 0
 >african 0
 >asian 0
+>style_amount 0
+style_feminine 0 =-1
 ~skin_tone 0 =0.3
 ~skin_warmth 0.25 =0.15
 ~skin_redness 0.35
@@ -56,7 +58,10 @@ eyes_lash_angle 0
 ~eyes_lash_thickness 0.2
 ]]
 -- what is after = in LIST for one of the bodies
-local BODY_DEFAULTS = {male = {brows_thickness = -0.3, brows_density = -0.1}}
+local BODY_DEFAULTS = {
+	male = {brows_thickness = -0.3, brows_density = -0.1},
+	female = {style_feminine = 1},
+}
 -- {key, part, name, lowest, spread, default, is_material}, in the order they are listed
 looks.Sliders = {}
 local by_key = {}

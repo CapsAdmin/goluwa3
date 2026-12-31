@@ -42,7 +42,7 @@ function face.New(model)
 end
 
 function META:Update()
-	self.model:GetPoints(self.weights, self.points)
+	self.model:GetPoints(self.weights, self.points, self.style)
 	self.model:GetNormals(self.points, self.normals)
 	self.version = self.version + 1
 end
@@ -53,6 +53,16 @@ function META:SetWeights(weights)
 	end
 
 	self:Update()
+end
+
+-- how much of each style of body_model.lua is added to it, by their names. They do not count for how unusual it is. Update has to be called after it
+function META:SetStyle(style)
+	self.style = style
+end
+
+-- how much both sides are made the same by its style
+function META:GetEven()
+	return self.style and self.style.even or 0
 end
 
 function META:CopyWeights()
@@ -196,14 +206,14 @@ function META:GetPosition(corners, shares)
 end
 
 -- what one of each weight does to a place, along x, y and z
-local function get_rows(model, corners, shares)
+local function get_rows(model, corners, shares, even)
 	local rows = {}
 
 	for axis = 1, 3 do
 		local row = ffi.new("double[?]", model.count)
 
 		for i, corner in ipairs(corners) do
-			model:AddRow(corner, axis - 1, shares[i], row)
+			model:AddRow(corner, axis - 1, shares[i], row, even)
 		end
 
 		rows[axis] = row
@@ -262,6 +272,9 @@ local function solve(matrix, count, x)
 	end
 end
 
+-- for matrices of others with only their lower half: Factor changes one in place, and then Solve makes x of matrix * out = x what comes out
+face.Factor, face.Solve = factor, solve
+
 -- what it costs to change the weights: themselves, and what moves that is not near one of the places
 function META:NewCosts(places)
 	local model, count = self.model, self.model.count
@@ -293,7 +306,7 @@ function META:NewCosts(places)
 
 		for axis = 0, 2 do
 			ffi.fill(row, ffi.sizeof(row))
-			model:AddRow(point, axis, 1, row)
+			model:AddRow(point, axis, 1, row, self:GetEven())
 			add_square(matrix, count, row, 0, each * (1 - near))
 		end
 	end
@@ -316,7 +329,7 @@ function META:Grab(hit, view, split)
 			shares = shares,
 			side = side,
 			view = {view[1] * side, view[2], view[3]},
-			rows = get_rows(model, corners, shares),
+			rows = get_rows(model, corners, shares, self.face:GetEven()),
 			x,
 			y,
 			z,
@@ -467,6 +480,12 @@ function META:ResetAt(hit, split)
 		end
 	end
 
+	-- with its style
+	local average = model:GetPoints(
+		ffi.new("double[?]", count),
+		ffi.new("float[?]", model.point_count * 3),
+		self.style
+	)
 	local row = ffi.new("double[?]", count)
 	local every = math.max(math.floor(#near / 150), 1)
 	local weight = 1 / RESET_EXACT ^ 2 / math.ceil(#near / every)
@@ -474,9 +493,9 @@ function META:ResetAt(hit, split)
 	for i = 1, #near, every do
 		for axis = 0, 2 do
 			local at = near[i] * 3 + axis
-			local off = (model.mean[at] - self.points[at]) * weight
+			local off = (average[at] - self.points[at]) * weight
 			ffi.fill(row, ffi.sizeof(row))
-			model:AddRow(near[i], axis, 1, row)
+			model:AddRow(near[i], axis, 1, row, self:GetEven())
 			add_square(matrix, count, row, 0, weight)
 
 			for k = 0, count - 1 do

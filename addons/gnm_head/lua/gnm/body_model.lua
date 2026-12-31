@@ -8,6 +8,8 @@ local vfs = import("goluwa/vfs.lua")
 -- All weights at 0 are a typical man or woman. Meters of a person as large as people are, x is their left, y up, z forward
 local body_model = {}
 body_model.Path = "models/gnm/body.bin"
+-- what heads have that nobody could have, as moves of the points (GetStyles): models/gnm/source/gnm_styles.lua of goluwa-assets makes it
+body_model.StylesPath = "models/gnm/styles.bin"
 -- the characters are this much of the size of a person, the same as in lua/body/shape.lua
 body_model.Scale = 0.75
 local JOINTS = 4
@@ -62,6 +64,36 @@ local function flatten(rows)
 	end
 
 	return ffi.new("double[?]", #out, out)
+end
+
+-- the people in GNM hold their chin up by this much more than characters of games do, in degrees: their ears are below their eyes
+local NOD = math.rad(11)
+
+-- turns what is on the bone of the head forward around it
+local function nod(info, bones)
+	local c, s, middle = math.cos(NOD), math.sin(NOD), nil
+	local out = {turned = {}, final = {}}
+
+	for i, bone in ipairs(bones) do
+		local turned, final = info.turned[i], info.final[i]
+
+		if bone == "Head1" then
+			middle = middle or final
+			local y, z = final[2] - middle[2], final[3] - middle[3]
+			final = {final[1], middle[2] + y * c - z * s, middle[3] + y * s + z * c}
+			local r = turned
+			turned = {r[1], r[2], r[3]}
+
+			for k = 1, 3 do
+				turned[k + 3] = r[k + 3] * c - r[k + 6] * s
+				turned[k + 6] = r[k + 3] * s + r[k + 6] * c
+			end
+		end
+
+		out.turned[i], out.final[i] = turned, final
+	end
+
+	return setmetatable(out, {__index = info})
 end
 
 -- how a joint takes places onto the skeleton: turned around it, and then along with its anchors, which are the joint itself and the next ones
@@ -135,7 +167,11 @@ local function get_mouth_widths(self)
 end
 
 -- Cheeks are closer to the teeth on some people than on others, and come closer when the mouth opens or smiles. What they do then:
-local CHEEK_POSES = {{}, {jaw_drop = 0.8}, {lip_corner_puller = 1, jaw_drop = 0.4, upper_lip_raiser = 0.6}}
+local CHEEK_POSES = {
+	{},
+	{jaw_drop = 0.8},
+	{lip_corner_puller = 1, jaw_drop = 0.4, upper_lip_raiser = 0.6},
+}
 -- the teeth that can touch them, by how far behind the front ones they are, how far from a tooth its cheek is looked for up, down, forward and
 -- back, and the room that is left between them, in meters
 local CHEEK_FROM, CHEEK_TO, CHEEK_NEAR, CHEEK_ROOM = 0.008, 0.035, 0.004, 0.001
@@ -216,9 +252,7 @@ local function get_cheeks(self)
 						tooth = tooth,
 						cheek = cheek,
 						side = side,
-						move = (
-								(points[cheek * 3] - self.mean[cheek * 3]) - (points[t] - self.mean[t])
-							) * side,
+						move = ((points[cheek * 3] - self.mean[cheek * 3]) - (points[t] - self.mean[t])) * side,
 					}
 				end
 			end
@@ -273,7 +307,7 @@ local function new_model(file, body)
 	end
 
 	local info = assert(file.header.bodies[body], "no body " .. body)
-	self.pose = get_joints(info)
+	self.pose = get_joints(nod(info, file.header.bones))
 	self.fitted = add_shapes(
 		self,
 		file.mean,
@@ -298,6 +332,90 @@ local function new_model(file, body)
 	return self
 end
 
+local styles
+
+-- by name, "masculine" and "feminine": how far each of some points moves, on the skeleton and also for the eyeballs and their radii. They fit any person
+function body_model.GetStyles()
+	if styles then return styles end
+
+	styles = {}
+	local file = packed_file.Open(assert(vfs.Read(body_model.StylesPath)), 1)
+
+	for _, info in ipairs(file.Header.styles) do
+		styles[info.name] = {
+			count = info.points,
+			scale = info.scale,
+			points = file:Take("uint16_t", info.points),
+			moves = file:Take("int16_t", info.points * 3),
+		}
+	end
+
+	file:Close()
+	return styles
+end
+
+local function add_styles(points, amounts)
+	for name, amount in pairs(amounts) do
+		local style = body_model.GetStyles()[name]
+
+		if style and amount ~= 0 then
+			local by = style.scale * amount
+
+			for i = 0, style.count - 1 do
+				local o = style.points[i] * 3
+				points[o] = points[o] + style.moves[i * 3] * by
+				points[o + 1] = points[o + 1] + style.moves[i * 3 + 1] * by
+				points[o + 2] = points[o + 2] + style.moves[i * 3 + 2] * by
+			end
+		end
+	end
+end
+
+-- how far under the eyes both sides stop being made the same: under the chin
+local NECK_FROM, NECK_TO = 0.12, 0.155
+
+-- how much of it each point takes part in that
+local function get_even_shares(self)
+	if not self.even_shares then
+		local shares, mean = ffi.new("float[?]", self.point_count), self.mean
+
+		for point = 0, self.point_count - 1 do
+			local under = mean[self.left_eye * 3 + 1] - mean[point * 3 + 1]
+			local t = math.clamp((under - NECK_FROM) / (NECK_TO - NECK_FROM), 0, 1)
+			shares[point] = point >= self.skin_count and 1 or 1 - t * t * (3 - 2 * t)
+		end
+
+		self.even_shares = shares
+	end
+
+	return self.even_shares
+end
+
+-- brings the points from first to last this much closer to what is the same on both sides
+local function make_even(self, points, amount, first, last)
+	local shares, mirror = get_even_shares(self), self.mirror
+
+	for point = first, last do
+		local other = mirror[point]
+		local share = shares[point] * amount
+
+		if point == self.radii then
+			local o = point * 3
+			local off = (points[o + 1] - points[o]) / 2 * share
+			points[o], points[o + 1] = points[o] + off, points[o + 1] - off
+		elseif other >= point and share > 0 then
+			local a, b = point * 3, other * 3
+			local x = (points[a] + points[b]) / 2 * share
+			local y, z = (points[b + 1] - points[a + 1]) / 2 * share, (points[b + 2] - points[a + 2]) / 2 * share
+			points[a], points[a + 1], points[a + 2] = points[a] - x, points[a + 1] + y, points[a + 2] + z
+
+			if other ~= point then
+				points[b], points[b + 1], points[b + 2] = points[b] - x, points[b + 1] - y, points[b + 2] - z
+			end
+		end
+	end
+end
+
 local loaded
 local models = {}
 
@@ -315,7 +433,8 @@ function body_model.Get(body)
 	return models[body]
 end
 
-function META:GetPoints(weights, out)
+-- style has how much there is of each of GetStyles, and `even`, how much both sides of the head are made the same, or is nil
+function META:GetPoints(weights, out, style)
 	local unposed, first = add_shapes(self, self.typical, weights, self.unposed), self.first_joint * 3
 	local joints, shares, pose, anchor_shares = self.joints, self.shares, self.pose, self.anchor_shares
 
@@ -365,10 +484,26 @@ function META:GetPoints(weights, out)
 		out[eye * 3], out[eye * 3 + 1], out[eye * 3 + 2] = move(eye, head, 1)
 	end
 
+	for i = self.radii * 3, self.radii * 3 + 2 do
+		out[i] = unposed[i]
+	end
+
+	-- the teeth go by the cheeks
+	local even = style and style.even or 0
+
+	if even > 0 then make_even(self, out, even, 0, self.radii) end
+
+	if style then add_styles(out, style) end
+
 	local first_tooth, last_tooth, middle = self.mouth.first, self.mouth.last, 0
 
 	for point = first_tooth, last_tooth do
 		out[point * 3], out[point * 3 + 1], out[point * 3 + 2] = move(point, head, 1)
+	end
+
+	if even > 0 then make_even(self, out, even, first_tooth, last_tooth) end
+
+	for point = first_tooth, last_tooth do
 		middle = middle + out[point * 3] / (last_tooth - first_tooth + 1)
 	end
 
@@ -381,13 +516,21 @@ function META:GetPoints(weights, out)
 	if narrow > 0 then
 		for point = first_tooth, last_tooth do
 			-- 0 at the front and 1 at the back
-			local back = (FRONT_WIDTH - self.mouth_widths[point - first_tooth]) / (FRONT_WIDTH - BACK_WIDTH)
-			out[point * 3] = middle + (out[point * 3] - middle) * (1 - narrow * (NARROW_FRONT + (1 - NARROW_FRONT) * back))
+			local back = (
+					FRONT_WIDTH - self.mouth_widths[point - first_tooth]
+				) / (
+					FRONT_WIDTH - BACK_WIDTH
+				)
+			out[point * 3] = middle + (
+					out[point * 3] - middle
+				) * (
+					1 - narrow * (
+						NARROW_FRONT + (
+							1 - NARROW_FRONT
+						) * back
+					)
+				)
 		end
-	end
-
-	for i = self.radii * 3, self.radii * 3 + 2 do
-		out[i] = unposed[i]
 	end
 
 	return out
@@ -407,8 +550,19 @@ function META:GetHeadJoint()
 	return self.head_joint
 end
 
--- what one of each weight does to a point, along x, y or z (axis is 0 to 2): added to out, times a share
-function META:AddRow(point, axis, share, out)
+-- what one of each weight does to a point, along x, y or z (axis is 0 to 2): added to out, times a share. even is that of the style it has, if any
+function META:AddRow(point, axis, share, out, even)
+	local by = even and
+		even > 0 and
+		point ~= self.radii and
+		get_even_shares(self)[point] * even / 2 or
+		0
+
+	if by > 0 then
+		self:AddRow(self.mirror[point], axis, share * by * (axis == 0 and -1 or 1), out)
+		share = share * (1 - by)
+	end
+
 	local count, packed, scales, first = self.count, self.packed, self.scales, self.first_joint
 
 	local function add(from, turned, by)

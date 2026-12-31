@@ -89,7 +89,9 @@ end
 
 -- a way in the posed model as one of the person as it is made (face.lua)
 local function to_person(m, x, y, z)
-	local bx, by, bz = m[0] * x + m[4] * y + m[8] * z, m[1] * x + m[5] * y + m[9] * z, m[2] * x + m[6] * y + m[10] * z
+	local bx, by, bz = m[0] * x + m[4] * y + m[8] * z,
+	m[1] * x + m[5] * y + m[9] * z,
+	m[2] * x + m[6] * y + m[10] * z
 	return -bz, by, bx
 end
 
@@ -105,7 +107,7 @@ function Target:GetPerson()
 			self.person.model == model and
 			self.person or
 			face.New(model)
-		self.person:SetWeights(figure.GetWeights(build))
+		figure.Apply(self.person, build)
 		local plain = table.copy(build)
 		plain[figure.Shape] = nil
 		self.plain = figure.GetWeights(plain)
@@ -140,7 +142,9 @@ function Target:Find(ray)
 	local x, y, z = 0, 0, 0
 
 	for _, corner in ipairs(place.corners) do
-		x, y, z = x + corner.x * corner.share, y + corner.y * corner.share, z + corner.z * corner.share
+		x, y, z = x + corner.x * corner.share,
+		y + corner.y * corner.share,
+		z + corner.z * corner.share
 	end
 
 	-- a head without a body
@@ -223,10 +227,10 @@ function Grab:Move(goal, ray)
 	local bx, by, bz = (pz - held[3]) * scale, (py - held[2]) * scale, -(px - held[1]) * scale
 	self.at = owner.transform:GetWorldMatrix():TransformVector(
 		self.from + Vec3(
-			turn[0] * bx + turn[1] * by + turn[2] * bz,
-			turn[4] * bx + turn[5] * by + turn[6] * bz,
-			turn[8] * bx + turn[9] * by + turn[10] * bz
-		)
+				turn[0] * bx + turn[1] * by + turn[2] * bz,
+				turn[4] * bx + turn[5] * by + turn[6] * bz,
+				turn[8] * bx + turn[9] * by + turn[10] * bz
+			)
 	)
 	target:Show()
 end
@@ -244,7 +248,9 @@ end
 function Grab:GetTexts()
 	local along, limit = self.grab.along_way or 0, self.target.person.limit
 	return {
-		("%.1f of %.1f"):format(along, limit) .. (
+		(
+			"%.1f of %.1f"
+		):format(along, limit) .. (
 			along > limit * 0.97 and
 			", few people go further" or
 			""

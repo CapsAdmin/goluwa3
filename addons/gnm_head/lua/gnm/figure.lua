@@ -7,13 +7,14 @@ local looks = import("lua/gnm/looks.lua")
 local eyes = import("lua/gnm/eyes.lua")
 local ways = import("lua/gnm/build_ways.lua")
 -- the shape of somebody by the settings of a build: its `body`, how much `muscle` and `weight` there is (0 to 1, 0.5 is typical), `age`, `african` and `asian`,
--- somebody random (`face_seed`), and on top of that `shape`, which is what somebody dragged
+-- somebody random (`face_seed`), and on top of that `shape`, which is what somebody dragged.
+-- `style_amount` of a style that nobody could have is added to who that is, from the masculine to the feminine one with `style_feminine`
 local figure = {}
 figure.Shape = "shape"
 -- one that changes nothing
 figure.None = ""
 -- what these settings do to it, all others only change how it looks
-figure.Settings = {"muscle", "weight", "age", "african", "asian"}
+figure.Settings = {"muscle", "weight", "age", "african", "asian", "style_amount", "style_feminine"}
 -- somebody random is this far from typical, 1 for people as they are. The build has its own muscle and weight
 local RANDOM = 0.75
 -- a weight as three digits: STEPS for each standard deviation, up to 8 of them
@@ -95,6 +96,26 @@ function figure.GetWeights(build)
 	return out
 end
 
+-- how much of each style of body_model.lua there is: all of it is between the masculine and the feminine one, with both sides the same
+local function get_style(build)
+	local amount = looks.Get(build, "style_amount")
+
+	if amount == 0 then return end
+
+	local feminine = (looks.Get(build, "style_feminine") + 1) / 2
+	return {
+		masculine = amount * (1 - feminine),
+		feminine = amount * feminine,
+		even = amount,
+	}
+end
+
+-- makes a person of face.lua the one of a build
+function figure.Apply(person, build)
+	person:SetStyle(get_style(build))
+	person:SetWeights(figure.GetWeights(build))
+end
+
 -- the bones of each point: {{bone, share}, ...}
 local function get_skins(model)
 	if model.point_skins then return model.point_skins end
@@ -153,14 +174,14 @@ end
 
 function figure.New(build)
 	local person = face.New(body_model.Get(build.body))
-	person:SetWeights(figure.GetWeights(build))
+	figure.Apply(person, build)
 	return new_shape(person, build)
 end
 
 -- makes one of New that of another build of the same body
 function figure.Update(shape, build)
 	local person = shape.person
-	person:SetWeights(figure.GetWeights(build))
+	figure.Apply(person, build)
 	turn(person.points, person.model.skin_count, shape.positions)
 	turn(person.normals, person.model.skin_count, shape.normals)
 end

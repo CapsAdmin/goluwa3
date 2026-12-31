@@ -4,6 +4,7 @@ local skin = import("lua/gnm/skin.lua")
 -- the files that people are made from, which may have to be downloaded
 local paths = {
 	body_model.Path,
+	body_model.StylesPath,
 	eyes.Textures.fibers,
 	eyes.Textures.veins,
 	"textures/body/skin_young_male.dds",

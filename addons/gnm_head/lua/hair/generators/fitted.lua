@@ -13,7 +13,10 @@ import("lua/hair/generators/crop.lua")
 import("lua/hair/generators/modeled.lua")
 hair.AddMaterial(
 	"grown_locks",
-	{textures = grown_materials.locks.textures, material = grown_materials.locks.material}
+	{
+		textures = grown_materials.locks.textures,
+		material = grown_materials.locks.material,
+	}
 )
 local styles = {}
 local names = {}
@@ -75,9 +78,15 @@ local function build_grown(name, build)
 		figure.New(build).person,
 		name,
 		{
-			-(head[0] * x + head[4] * y + head[8] * z),
-			-(head[1] * x + head[5] * y + head[9] * z),
-			-(head[2] * x + head[6] * y + head[10] * z),
+			-(
+				head[0] * x + head[4] * y + head[8] * z
+			),
+			-(
+				head[1] * x + head[5] * y + head[9] * z
+			),
+			-(
+				head[2] * x + head[6] * y + head[10] * z
+			),
 		},
 		function(bone, x, y, z)
 			local m = skeleton.InverseBind + bones[bone] * 12
@@ -102,7 +111,7 @@ hair.AddGenerator(
 		},
 		-- one for each change of a slider
 		keep = 32,
-		assets = {body_model.Path, unpack(hair.ModeledPaths)},
+		assets = {body_model.Path, body_model.StylesPath, unpack(hair.ModeledPaths)},
 		fallback = "crop",
 		build = function(config)
 			local style = styles[config.style] or styles[names[1]]
