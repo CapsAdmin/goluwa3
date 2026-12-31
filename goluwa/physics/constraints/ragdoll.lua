@@ -21,6 +21,28 @@ local function get_twist_axis(s0, s1)
 	return x / length, y / length, z / length
 end
 
+-- how much the relative turn around each world axis changes the two swing angles. They are not the axes of the parent once the
+-- limb has swung far: around the one it points along by then it only twists
+local MIN_SINE = 0.25
+
+local function get_swing_axes(s0, y, z)
+	local angle = math.sqrt(y * y + z * z)
+
+	if angle < 1e-4 then return s0.yx, s0.yy, s0.yz, s0.zx, s0.zy, s0.zz end
+
+	local ny, nz = y / angle, z / angle
+	local scale = angle / math.max(math.sin(angle), MIN_SINE)
+	local across, along = math.cos(angle) * scale, math.sin(angle) * scale
+	local yy, yz, yx = ny * ny + nz * nz * across, ny * nz * (1 - across), -nz * along
+	local zz, zx = nz * nz + ny * ny * across, ny * along
+	return s0.yx * yy + s0.zx * yz + s0.xx * yx,
+	s0.yy * yy + s0.zy * yz + s0.xy * yx,
+	s0.yz * yy + s0.zz * yz + s0.xz * yx,
+	s0.yx * yz + s0.zx * zz + s0.xx * zx,
+	s0.yy * yz + s0.zy * zz + s0.xy * zx,
+	s0.yz * yz + s0.zz * zz + s0.xz * zx
+end
+
 function META.New(body_0, body_1, world_anchor, world_axis, config)
 	config = config or {}
 	local self = META:CreateObject{
@@ -71,6 +93,8 @@ function META:WarmStart()
 	local point = self.PointImpulse
 	rows.WarmStartPoint(s0, s1, point)
 	self:AddLinearImpulse(point[1], point[2], point[3])
+	local _, angle_y, angle_z = rows.GetSwingTwist(s0, s1)
+	local yx, yy, yz, zx, zy, zz = get_swing_axes(s0, angle_y, angle_z)
 
 	for axis = 1, 3 do
 		local along = self.FrictionImpulses[axis] + self.LowerImpulses[axis] - self.UpperImpulses[axis] + self.SpringImpulses[axis]
@@ -79,9 +103,9 @@ function META:WarmStart()
 		if axis == 1 then
 			ax, ay, az = get_twist_axis(s0, s1)
 		elseif axis == 2 then
-			ax, ay, az = s0.yx, s0.yy, s0.yz
+			ax, ay, az = yx, yy, yz
 		else
-			ax, ay, az = s0.zx, s0.zy, s0.zz
+			ax, ay, az = zx, zy, zz
 		end
 
 		ax, ay, az = ax * along, ay * along, az * along
@@ -192,6 +216,7 @@ do
 		local soft_mass_scale = 1 - joint_impulse_scale
 		local angles_0, angles_1, angles_2 = rows.GetSwingTwist(s0, s1)
 		local twist_x, twist_y, twist_z = get_twist_axis(s0, s1)
+		local yx, yy, yz, zx, zy, zz = get_swing_axes(s0, angles_1, angles_2)
 		solve_axis(
 			self,
 			s0,
@@ -212,9 +237,9 @@ do
 			s0,
 			s1,
 			2,
-			s0.yx,
-			s0.yy,
-			s0.yz,
+			yx,
+			yy,
+			yz,
 			angles_1,
 			dt,
 			relax,
@@ -227,9 +252,9 @@ do
 			s0,
 			s1,
 			3,
-			s0.zx,
-			s0.zy,
-			s0.zz,
+			zx,
+			zy,
+			zz,
 			angles_2,
 			dt,
 			relax,

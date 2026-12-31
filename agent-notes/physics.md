@@ -86,6 +86,7 @@ The simulation runs in its own LuaJIT `lua_State` (`goluwa/physics/worker.lua`) 
 - Velocity heuristics for free grounded bodies (`OnGroundedVelocityUpdate`) must skip jointed bodies; they fight the joint solver.
 - Joint accumulators stored as world vectors must drop their component along the free axis before each warm start (`rows.RemoveAxis`): the frame turns between substeps and the leftover would be reapplied unsolved every step.
 - A body with `SpinAxis` (wheels) integrates its spin about that axis first, so its axle follows its joint.
+- The swing limits of a ragdoll joint act around the gradients of the two swing angles (`get_swing_axes`), not around the axes of the parent, which only match them at small angles.
 - Hinge and ragdoll joints take an optional spring (`joint:SetSpring(neutral, hertz, limit_hertz, damping, zone)`, `rows.SpringRow`) that stiffens near the limits so limbs land on them softly. It is not solved in the relax pass (which would damp it dead) and only sees inertia about the body centres.
 - Mesh contacts: every contact path must agree on the same rest gap (collision margin plus slop), or a body gets two resting states and rocks awake. Contacts against meshes are grouped by normal into several manifolds (`ResolvePairClusters`) and reduced to points spanning the footprint. The relax pass treats every contact as touching, so open contacts must be filtered at creation.
 

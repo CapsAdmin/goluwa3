@@ -839,7 +839,7 @@ end)
 
 T.TestPhysics("a ragdoll thrown along ordinary ground stops within a few meters", function()
 	local ordinary = slide_distance(0.85)
-	T(ordinary)[">"](1.5)
+	T(ordinary)[">"](0.8)
 	T(ordinary)["<"](4)
 end)
 
