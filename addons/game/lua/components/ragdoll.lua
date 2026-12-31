@@ -21,6 +21,7 @@ local aim_pose = import("lua/aim_pose.lua")
 local knockout_pose = import("lua/knockout_pose.lua")
 local getup_pose = import("lua/getup_pose.lua")
 local reel_pose = import("lua/reel_pose.lua")
+local joint_range = import("lua/joint_range.lua")
 local character_scale = import("lua/character_scale.lua")
 local META = objects.CreateTemplate("ragdoll")
 META.Network = {Limp = {"boolean", 0.1, "reliable", to_owner = true}}
@@ -666,11 +667,86 @@ end
 
 -- limits are measured from the pose a joint is built in, which is why a part that joins a parent that has moved off its pose
 -- is placed where that parent now has it (attach_rotation turns what the pose says into what the parent does)
+-- where the frame of a joint of the rig is on a part
+local function get_part_frame(self, rig, name, part, frame)
+	local bone = rig:GetBone(biped.GetBoneName(rig, name)):GetRotation()
+	local fix = bone:GetConjugated() * biped.GetBone(rig, name):GetRotation()
+	return (fix * self.frames[part.definition.Name].rotation):GetConjugated() * frame
+end
+
+-- a joint of a person turns as far as theirs do, whatever pose they are in when they go limp
+function META:BuildRangedJoint(part, anchor)
+	local rig = self:GetRig()
+
+	if self.Profile ~= "humanoid" or not rig or not self.frames then
+		return nil
+	end
+
+	local parent = part.parent
+	local parent_name, name = parent.definition.Bone, part.definition.Bone
+	local range = joint_range.Get(
+		rig.skeleton,
+		name,
+		rig.skeleton:GetBoneIndex(biped.GetBoneName(rig, parent_name)),
+		part.definition.Name
+	)
+
+	if not range then return nil end
+
+	local parent_frame = get_part_frame(self, rig, parent_name, parent, range.parent_frame)
+	local frame = get_part_frame(self, rig, name, part, range.child_frame)
+	local world_frame = parent.body.Rotation * parent_frame
+	local limits = {}
+
+	for axis, value in ipairs{joint_range.GetAnglesBetween(world_frame, part.body.Rotation * frame)} do
+		limits[axis] = {math.min(range.limits[axis][1], value), math.max(range.limits[axis][2], value)}
+		limits[axis].value = value
+	end
+
+	local joint
+
+	if range.hinge then
+		joint = constraints.Hinge(
+			parent.body,
+			part.body,
+			anchor,
+			world_frame:VecMul(Vec3(1, 0, 0)),
+			{LowerAngle = limits[1][1], UpperAngle = limits[1][2], Friction = JOINT_FRICTION}
+		)
+		-- how far the limb is turned around itself stays as it is
+		parent_frame = parent.body.Rotation:GetConjugated() * part.body.Rotation * frame * QuatFromAxis(-limits[1].value, Vec3(1, 0, 0))
+	else
+		joint = constraints.Ragdoll(
+			parent.body,
+			part.body,
+			anchor,
+			world_frame:VecMul(Vec3(1, 0, 0)),
+			{
+				TwistMin = limits[1][1],
+				TwistMax = limits[1][2],
+				SwingYMin = limits[2][1],
+				SwingYMax = limits[2][2],
+				SwingZMin = limits[3][1],
+				SwingZMax = limits[3][2],
+				TwistFriction = JOINT_FRICTION,
+				SwingFriction = JOINT_FRICTION,
+			}
+		)
+	end
+
+	joint.LocalFrame0 = parent_frame
+	joint.LocalFrame1 = frame
+	return joint
+end
+
 function META:BuildJoint(part, attach_rotation)
 	local definition = part.joint_definition
 	local parent = part.parent
 	local entity_rotation = self.pose_rotation
 	local anchor = parent.body.Position + attach_rotation:VecMul(part.anchor_target - parent.target_position)
+	local ranged = self:BuildRangedJoint(part, anchor)
+
+	if ranged then return ranged end
 
 	if definition.Hinge then
 		local bend = math.acos(

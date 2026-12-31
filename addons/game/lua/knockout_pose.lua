@@ -1,6 +1,7 @@
 local Matrix44 = import("goluwa/structs/matrix44.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
+local joint_range = import("lua/joint_range.lua")
 local knockout_pose = {}
 local X, Y, Z = Vec3(1, 0, 0), Vec3(0, 1, 0), Vec3(0, 0, 1)
 local MIN_MASS = 0.006
@@ -34,6 +35,12 @@ local spin = Vec3()
 local offset = Vec3()
 local bone_matrix = Matrix44()
 local CORE_MASS = 0.55
+-- what hangs on a person without a joint of its own, such as fingers and clothes
+local LOOSE_LIMIT = 0.25
+-- how fast a pose beyond the range of a joint that an animation left it in is given up
+local RANGE_RATE = 8
+local ranged = Quat()
+local base_rotation = Quat()
 
 -- a bone weighs what the skin hangs on it and on everything below it, so the core is heavy and the tips of the limbs are light
 function knockout_pose.GetMasses(rig)
@@ -140,6 +147,50 @@ function knockout_pose.GetCore(rig)
 	return core
 end
 
+local function read_base(data, index)
+	local p = index * 7 + 3
+	base_rotation.x, base_rotation.y, base_rotation.z, base_rotation.w = data[p], data[p + 1], data[p + 2], data[p + 3]
+	return base_rotation
+end
+
+-- how far the pose it starts from is beyond each limit
+local function get_excess(joint, data, index)
+	local excess = {}
+
+	for axis, value in ipairs{joint_range.GetAngles(joint, read_base(data, index))} do
+		local limits = joint.limits[axis]
+		excess[axis] = {math.min(value - limits[1], 0), math.max(value - limits[2], 0)}
+	end
+
+	return excess
+end
+
+-- turns what is put on top of the pose so that the joint stays in its range, and tells whether it had to
+local function limit_joint(entry, data, on_top, left)
+	local joint, excess = entry.joint, entry.excess
+	local base = read_base(data, entry.index)
+	Quat.SetMul(ranged, base, on_top)
+	local a, b, c = joint_range.GetAngles(joint, ranged)
+	local limits = joint.limits
+	local x = math.clamp(a, limits[1][1] + excess[1][1] * left, limits[1][2] + excess[1][2] * left)
+	local y = math.clamp(b, limits[2][1] + excess[2][1] * left, limits[2][2] + excess[2][2] * left)
+	local z = math.clamp(c, limits[3][1] + excess[3][1] * left, limits[3][2] + excess[3][2] * left)
+
+	if x == a and y == b and z == c then return false end
+
+	joint_range.GetRotation(joint, x, y, z, ranged)
+	Quat.SetMul(on_top, base:GetConjugated(), ranged)
+	return true
+end
+
+-- the angles of a turn around y, then x, then z
+local function get_angles(q)
+	local x, y, z, w = q.x, q.y, q.z, q.w
+	return math.asin(math.clamp(2 * (w * x - y * z), -1, 1)),
+	math.atan2(2 * (x * z + w * y), 1 - 2 * (x * x + y * y)),
+	math.atan2(2 * (x * y + w * z), 1 - 2 * (x * x + z * z))
+end
+
 function knockout_pose.Drive(state, rig, animator, entity_position, entity_rotation, dt, scale, held, dead)
 	if rig.held then return end
 
@@ -208,7 +259,11 @@ function knockout_pose.Drive(state, rig, animator, entity_position, entity_rotat
 				end
 
 				local lightness = 1 - mass
+				local joint = joint_range.GetOfBone(skeleton, index)
 				local swing = SWING_LIMIT + (CORE_SWING_LIMIT - SWING_LIMIT) * mass
+
+				if not joint and joint_range.IsPerson(skeleton) then swing = LOOSE_LIMIT end
+
 				local twist_limit = TWIST_LIMIT + (CORE_TWIST_LIMIT - TWIST_LIMIT) * mass
 				entries[#entries + 1] = {
 					name = names[index + 1],
@@ -236,6 +291,8 @@ function knockout_pose.Drive(state, rig, animator, entity_position, entity_rotat
 						twist == 3 and twist_limit or swing,
 					},
 					index = index,
+					joint = joint,
+					excess = joint and get_excess(joint, rig.pose.data, index),
 					child = direction and heaviest,
 					matrix = Matrix44():Identity(),
 				}
@@ -382,6 +439,22 @@ function knockout_pose.Drive(state, rig, animator, entity_position, entity_rotat
 
 		Quat.SetMul(rotation, QuatFromAxis(angle[2], Y), QuatFromAxis(angle[1], X))
 		Quat.SetMul(rotation, rotation, QuatFromAxis(angle[3], Z))
+
+		if
+			entry.joint and
+			limit_joint(entry, rig.pose.data, rotation, math.exp(-state.time * RANGE_RATE))
+		then
+			local x, y, z = get_angles(rotation)
+
+			if step_time > 0 then
+				speed[1] = speed[1] + (x - angle[1]) / step_time
+				speed[2] = speed[2] + (y - angle[2]) / step_time
+				speed[3] = speed[3] + (z - angle[3]) / step_time
+			end
+
+			angle[1], angle[2], angle[3] = x, y, z
+		end
+
 		entry.matrix:Identity()
 		entry.matrix:SetRotation(rotation)
 		rig:SetBone(entry.name, entry.matrix, "local")
