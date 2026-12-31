@@ -1,0 +1,845 @@
+local ffi = require("ffi")
+local abs, floor, max, min, sqrt = math.abs, math.floor, math.max, math.min, math.sqrt
+local sin, cos, atan2, pi = math.sin, math.cos, math.atan2, math.pi
+-- cuts cloth out of flat panels, as they are in the files of garments, and sews them together around a body. What comes out is only
+-- where the cloth begins, draping.lua lets it fall
+local sewing = {}
+
+-- a line through points. Between two it is straight, through more of them it is round
+-- in the middle of a panel that is mirrored it goes over into its other half
+local function get_curve(points, mirror)
+	if #points == 2 then return points end
+
+	local out = {}
+	local STEPS = 12
+
+	for i = 1, #points - 1 do
+		local a, b, c, d = points[i - 1], points[i], points[i + 1], points[i + 2]
+
+		if mirror and not a and b[1] == 0 then a = {-c[1], c[2]} end
+
+		if mirror and not d and c[1] == 0 then d = {-b[1], b[2]} end
+
+		-- at the other ends it goes on as it was
+		a = a or {2 * b[1] - c[1], 2 * b[2] - c[2]}
+		d = d or {2 * c[1] - b[1], 2 * c[2] - b[2]}
+
+		for step = 0, STEPS - 1 do
+			local t = step / STEPS
+			local p = {}
+
+			for k = 1, 2 do
+				p[k] = 0.5 * (
+						2 * b[k] + (
+							c[k] - a[k]
+						) * t + (
+							2 * a[k] - 5 * b[k] + 4 * c[k] - d[k]
+						) * t * t + (
+							3 * b[k] - a[k] - 3 * c[k] + d[k]
+						) * t * t * t
+					)
+			end
+
+			out[#out + 1] = p
+		end
+	end
+
+	out[#out + 1] = points[#points]
+	return out
+end
+
+local function get_length(curve)
+	local length = 0
+
+	for i = 2, #curve do
+		length = length + sqrt((curve[i][1] - curve[i - 1][1]) ^ 2 + (curve[i][2] - curve[i - 1][2]) ^ 2)
+	end
+
+	return length
+end
+
+-- count + 1 points that are equally far from each other
+local function resample(curve, count)
+	local step, out = get_length(curve) / count, {curve[1]}
+	local gone, at = 0, 1
+
+	for i = 1, count - 1 do
+		local want = step * i
+
+		while true do
+			local a, b = curve[at], curve[at + 1]
+			local length = sqrt((b[1] - a[1]) ^ 2 + (b[2] - a[2]) ^ 2)
+
+			if gone + length >= want or at + 1 == #curve then
+				local t = min((want - gone) / max(length, 1e-12), 1)
+				out[i + 1] = {a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t}
+
+				break
+			end
+
+			gone, at = gone + length, at + 1
+		end
+	end
+
+	out[count + 1] = curve[#curve]
+	return out
+end
+
+local function is_inside(outline, x, y)
+	local inside, b = false, outline[#outline]
+
+	for _, a in ipairs(outline) do
+		if (a[2] > y) ~= (b[2] > y) and x < (b[1] - a[1]) * (y - a[2]) / (b[2] - a[2]) + a[1] then
+			inside = not inside
+		end
+
+		b = a
+	end
+
+	return inside
+end
+
+-- to a line, that is closed if it is not open
+local function get_squared_distance(outline, x, y, is_open)
+	local best, a = math.huge, outline[is_open and 1 or #outline]
+
+	for _, b in ipairs(outline) do
+		local dx, dy = b[1] - a[1], b[2] - a[2]
+		local t = max(min(((x - a[1]) * dx + (y - a[2]) * dy) / max(dx * dx + dy * dy, 1e-18), 1), 0)
+		best = min(best, (a[1] + dx * t - x) ^ 2 + (a[2] + dy * t - y) ^ 2)
+		a = b
+	end
+
+	return best
+end
+
+-- the triangles between points, {a, b, c} counterclockwise, where no point is in the circle around another triangle (Bowyer
+-- and Watson). Points that follow each other should be close
+local function triangulate(points)
+	local count = #points
+	local low, high = {math.huge, math.huge}, {-math.huge, -math.huge}
+	local X, Y = {}, {}
+
+	for i, p in ipairs(points) do
+		X[i], Y[i] = p[1], p[2]
+
+		for k = 1, 2 do
+			low[k], high[k] = min(low[k], p[k]), max(high[k], p[k])
+		end
+	end
+
+	local size = max(high[1] - low[1], high[2] - low[2]) * 50
+	local mx, my = (low[1] + high[1]) / 2, (low[2] + high[2]) / 2
+	X[count + 1], Y[count + 1] = mx - size, my - size
+	X[count + 2], Y[count + 2] = mx + size, my - size
+	X[count + 3], Y[count + 3] = mx, my + size
+	-- a triangle is its three corners and then the triangles on the other side of what is opposite to each
+	local triangles = {{count + 1, count + 2, count + 3, false, false, false}}
+	local last = triangles[1]
+
+	local function get_side(a, b, x, y)
+		return (X[b] - X[a]) * (y - Y[a]) - (Y[b] - Y[a]) * (x - X[a])
+	end
+
+	local function is_in_circle(t, x, y)
+		local ax, ay = X[t[1]] - x, Y[t[1]] - y
+		local bx, by = X[t[2]] - x, Y[t[2]] - y
+		local cx, cy = X[t[3]] - x, Y[t[3]] - y
+		return (
+				ax * ax + ay * ay
+			) * (
+				bx * cy - cx * by
+			) - (
+				bx * bx + by * by
+			) * (
+				ax * cy - cx * ay
+			) + (
+				cx * cx + cy * cy
+			) * (
+				ax * by - bx * ay
+			) > 0
+	end
+
+	for i = 1, count do
+		local x, y = X[i], Y[i]
+		local t = last
+
+		-- to the one it is in
+		for _ = 1, #triangles do
+			local further
+
+			for k = 1, 3 do
+				if get_side(t[k % 3 + 1], t[(k + 1) % 3 + 1], x, y) < 0 then
+					further = t[k + 3]
+
+					break
+				end
+			end
+
+			if not further then break end
+
+			t = further
+		end
+
+		local hole, todo, border = {[t] = true}, {t}, {}
+
+		while todo[1] do
+			local t = table.remove(todo)
+			t.gone = true
+
+			for k = 1, 3 do
+				local other = t[k + 3]
+
+				if not (other and hole[other]) then
+					if other and is_in_circle(other, x, y) then
+						hole[other] = true
+						todo[#todo + 1] = other
+					else
+						border[#border + 1] = {t[k % 3 + 1], t[(k + 1) % 3 + 1], other, t}
+					end
+				end
+			end
+		end
+
+		local from, to = {}, {}
+
+		for _, edge in ipairs(border) do
+			-- what was taken into the hole later is not a border of it
+			if not (edge[3] and hole[edge[3]]) then
+				local made = {i, edge[1], edge[2], edge[3], false, false}
+				from[edge[1]], to[edge[2]] = made, made
+				triangles[#triangles + 1] = made
+				last = made
+
+				if edge[3] then
+					for k = 4, 6 do
+						if edge[3][k] == edge[4] then edge[3][k] = made end
+					end
+				end
+			end
+		end
+
+		for a, made in pairs(from) do
+			made[5], made[6] = from[made[3]], to[made[2]]
+		end
+	end
+
+	local out = {}
+
+	for _, t in ipairs(triangles) do
+		if not t.gone and t[1] <= count and t[2] <= count and t[3] <= count then
+			out[#out + 1] = {t[1], t[2], t[3]}
+		end
+	end
+
+	return out
+end
+
+-- how far from an open edge it is folded in and sewn down
+sewing.Hem = 0.018
+
+-- fills an outline with points that are about cell apart. Those near where the hem of an open edge is sewn are put on that line
+local function fill(outline, cell, open)
+	local points = {unpack(outline)}
+	local low, high = {math.huge, math.huge}, {-math.huge, -math.huge}
+
+	for _, p in ipairs(outline) do
+		for k = 1, 2 do
+			low[k], high[k] = min(low[k], p[k]), max(high[k], p[k])
+		end
+	end
+
+	local fixed, near = #outline, (cell * 0.62) ^ 2
+
+	for row = 0, floor((high[2] - low[2]) / (cell * 0.866)) do
+		local columns = floor((high[1] - low[1]) / cell) + 1
+
+		for i = 0, columns do
+			local column = row % 2 == 0 and i or columns - i
+			-- not on circles with each other
+			local x = low[1] + (column + row % 2 * 0.5 + sin(column * 12.9 + row * 78.2) * 0.02) * cell
+			local y = low[2] + (row + sin(column * 39.3 + row * 11.1) * 0.02) * cell * 0.866
+
+			if is_inside(outline, x, y) and get_squared_distance(outline, x, y) > near then
+				points[#points + 1] = {x, y}
+			end
+		end
+	end
+
+	local triangles = {}
+
+	for _, t in ipairs(triangulate(points)) do
+		local a, b, c = points[t[1]], points[t[2]], points[t[3]]
+		local area = (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1])
+
+		if
+			area > cell * cell * 1e-3 and
+			is_inside(outline, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3)
+		then
+			triangles[#triangles + 1] = t
+		end
+	end
+
+	-- evens out the size of them
+	for _ = 1, 8 do
+		local sum = {}
+
+		for i = 1, #points do
+			sum[i] = {0, 0, 0}
+		end
+
+		for _, t in ipairs(triangles) do
+			for k = 1, 3 do
+				local s = sum[t[k]]
+
+				for n = 1, 2 do
+					local p = points[t[(k + n - 1) % 3 + 1]]
+					s[1], s[2], s[3] = s[1] + p[1], s[2] + p[2], s[3] + 1
+				end
+			end
+		end
+
+		for i = fixed + 1, #points do
+			local p, s = points[i], sum[i]
+
+			if s[3] > 0 then
+				points[i] = {(p[1] + s[1] / s[3]) / 2, (p[2] + s[2] / s[3]) / 2}
+			end
+		end
+	end
+
+	local function get_from_open(x, y)
+		local best = math.huge
+
+		for _, curve in ipairs(open) do
+			best = min(best, get_squared_distance(curve, x, y, true))
+		end
+
+		return sqrt(best)
+	end
+
+	for i = fixed + 1, open[1] and #points or 0 do
+		local x, y = points[i][1], points[i][2]
+		local off = get_from_open(x, y) - sewing.Hem
+
+		if abs(off) < cell * 0.45 then
+			local step = 1e-5
+			local dx, dy = get_from_open(x + step, y) - get_from_open(x - step, y),
+			get_from_open(x, y + step) - get_from_open(x, y - step)
+			local length = max(sqrt(dx * dx + dy * dy), 1e-12)
+			points[i] = {x - dx / length * off, y - dy / length * off}
+		end
+	end
+
+	return points, triangles
+end
+
+local function mirrored(curve)
+	local out = {}
+
+	for i = #curve, 1, -1 do
+		out[#out + 1] = {-curve[i][1], curve[i][2]}
+	end
+
+	return out
+end
+
+-- the panels as they are cut: what is only drawn as a half is whole, and what there is two of is there for both sides.
+-- side is 1 on the right, -1 on the left and 0 for what is on both. The key of an edge is panel.edge and the side it is on
+local function get_panels(data)
+	local out = {}
+
+	for _, panel in ipairs(data.panels) do
+		if panel.around then
+			out[#out + 1] = {name = panel.name, on = panel.on, side = 0, band = panel}
+		else
+			local curves = {}
+
+			for i, edge in ipairs(panel.edges) do
+				curves[i] = get_curve(edge.points, panel.mirror)
+			end
+
+			if panel.mirror then
+				local edges = {}
+
+				for i, edge in ipairs(panel.edges) do
+					edges[#edges + 1] = {key = panel.name .. "." .. edge.name .. 1, curve = curves[i]}
+				end
+
+				for i = #curves, 1, -1 do
+					edges[#edges + 1] = {
+						key = panel.name .. "." .. panel.edges[i].name .. -1,
+						curve = mirrored(curves[i]),
+					}
+				end
+
+				out[#out + 1] = {name = panel.name, on = panel.on, side = 0, edges = edges}
+			else
+				for _, side in ipairs{1, -1} do
+					local edges = {}
+
+					for i, edge in ipairs(panel.edges) do
+						edges[i] = {key = panel.name .. "." .. edge.name .. side, curve = curves[i]}
+					end
+
+					out[#out + 1] = {name = panel.name, on = panel.on, side = side, edges = edges}
+				end
+			end
+		end
+	end
+
+	return out
+end
+
+local function find(parents, key)
+	while parents[key] and parents[key] ~= key do
+		key = parents[key]
+	end
+
+	return key
+end
+
+-- place(panel, x, y) is where a place of a panel begins, and which way is out there. Returns the cloth as
+-- count, X, Y: where each vertex is in its panel, and panel, which one of panels that is
+-- point: which one of the points it is, that are where vertices are sewn together, and point_count
+-- triangles, triangle_count: counterclockwise from the outside
+-- P: three numbers for each point
+-- from_seam, from_open: how far each vertex is from where its panel is sewn to another, and from where it ends
+function sewing.Cut(data, cell, place)
+	local panels = get_panels(data)
+	local lengths, parents = {}, {}
+
+	for _, panel in ipairs(panels) do
+		for _, edge in ipairs(panel.edges or {}) do
+			lengths[edge.key] = get_length(edge.curve)
+		end
+	end
+
+	local seams = {}
+
+	for _, seam in ipairs(data.seams) do
+		for _, side in ipairs{1, -1} do
+			local a, b = seam[1] .. side, seam[2] .. side
+
+			if not lengths[a] or not lengths[b] then
+				error(("there is no edge %s or %s to sew"):format(seam[1], seam[2]), 0)
+			end
+
+			seams[#seams + 1] = {a, b}
+			parents[find(parents, a)] = find(parents, b)
+		end
+	end
+
+	-- both sides of a seam have as many corners
+	local longest = {}
+
+	for key, length in pairs(lengths) do
+		local root = find(parents, key)
+		longest[root] = max(longest[root] or 0, length)
+	end
+
+	local sewn = {}
+
+	for _, seam in ipairs(seams) do
+		sewn[seam[1]], sewn[seam[2]] = true, true
+	end
+
+	for _, panel in ipairs(panels) do
+		for _, name in ipairs(panel.band and panel.band.around or {}) do
+			sewn[name .. 1], sewn[name .. -1] = true, true
+		end
+	end
+
+	local X, Y, panel_of, triangles, edges = {}, {}, {}, {}, {}
+	-- how much shorter it is than it is drawn
+	local shorter = {}
+
+	local function add(panel, x, y, share)
+		local i = #X + 1
+		X[i], Y[i], panel_of[i], shorter[i] = x, y, panel, share or 1
+		return i
+	end
+
+	for index, panel in ipairs(panels) do
+		if panel.edges then
+			local outline, first = {}, #X
+
+			for _, edge in ipairs(panel.edges) do
+				local count = max(floor(longest[find(parents, edge.key)] / cell + 0.5), 2)
+				local own = {}
+
+				for i, p in ipairs(resample(edge.curve, count)) do
+					own[i] = first + #outline + 1
+
+					if i <= count then outline[#outline + 1] = p end
+				end
+
+				edges[edge.key] = own
+			end
+
+			local last = edges[panel.edges[#panel.edges].key]
+			last[#last] = first + 1
+			local open = {}
+
+			for _, edge in ipairs(panel.edges) do
+				if not sewn[edge.key] then open[#open + 1] = edge.curve end
+			end
+
+			local points, faces = fill(outline, cell, open)
+
+			for _, p in ipairs(points) do
+				add(index, p[1], p[2])
+			end
+
+			for _, t in ipairs(faces) do
+				triangles[#triangles + 1] = {first + t[1], first + t[2], first + t[3], index}
+			end
+		end
+	end
+
+	-- where each begins
+	local P, out_of = {}, {}
+
+	local function put(i)
+		local panel = panels[panel_of[i]]
+		P[i], out_of[i] = place(panel, X[i], Y[i])
+	end
+
+	for i = 1, #X do
+		put(i)
+	end
+
+	local same = {}
+
+	local function join(a, b)
+		a, b = find(same, a), find(same, b)
+
+		if a ~= b then same[max(a, b)] = min(a, b) end
+	end
+
+	local function get_apart(a, b)
+		local p, q = P[a], P[b]
+		return sqrt((p[1] - q[1]) ^ 2 + (p[2] - q[2]) ^ 2 + (p[3] - q[3]) ^ 2)
+	end
+
+	for _, seam in ipairs(seams) do
+		local a, b = edges[seam[1]], edges[seam[2]]
+		-- the ends that are closer to each other
+		local turn = get_apart(a[1], b[1]) + get_apart(a[#a], b[#b]) > get_apart(a[1], b[#b]) + get_apart(a[#a], b[1])
+
+		for i = 1, #a do
+			join(a[i], b[turn and #b + 1 - i or i])
+		end
+	end
+
+	-- the middle of what is sewn together
+	local function weld()
+		local sums = {}
+
+		for i = 1, #X do
+			local root = find(same, i)
+			local sum = sums[root] or {0, 0, 0, 0}
+			sums[root] = sum
+
+			for k = 1, 3 do
+				sum[k] = sum[k] + P[i][k]
+			end
+
+			sum[4] = sum[4] + 1
+		end
+
+		return sums
+	end
+
+	for index, panel in ipairs(panels) do
+		local band = panel.band
+
+		if band then
+			local sums, after = weld(), {}
+			local first, count = nil, 0
+
+			local function connect(a, b, length)
+				after[a] = after[a] or {}
+				table.insert(after[a], b)
+				after[a][b * -1] = length
+			end
+
+			for _, name in ipairs(band.around) do
+				for _, side in ipairs{1, -1} do
+					local key = name .. side
+					local own = edges[key] or error("there is no edge " .. name .. " for a band", 0)
+
+					for i = 2, #own do
+						local a, b = find(same, own[i - 1]), find(same, own[i])
+
+						if a ~= b then
+							local length = sqrt((X[own[i]] - X[own[i - 1]]) ^ 2 + (Y[own[i]] - Y[own[i - 1]]) ^ 2)
+							connect(a, b, length)
+							connect(b, a, length)
+							first = first or a
+						end
+					end
+				end
+			end
+
+			-- around once
+			local ring, before, at = {first}, nil, first
+
+			while true do
+				local near = after[at]
+
+				if #near ~= 2 then error("the edges of a band do not go around", 0) end
+
+				local other = near[1] == before and near[2] or near[1]
+
+				if other == first then break end
+
+				ring[#ring + 1] = other
+				before, at = at, other
+			end
+
+			count = #ring
+			local middle = {0, 0, 0}
+
+			for _, i in ipairs(ring) do
+				for k = 1, 3 do
+					middle[k] = middle[k] + sums[i][k] / sums[i][4] / count
+				end
+			end
+
+			local rows = max(floor(band.height / cell + 0.5), 2)
+			local grid = {}
+			local along = 0
+
+			for n = 0, count do
+				local root = ring[n % count + 1]
+				local sum = sums[root]
+				local x, y, z = sum[1] / sum[4], sum[2] / sum[4], sum[3] / sum[4]
+				grid[n] = {}
+
+				if n > 0 then along = along + after[root][-ring[n]] end
+
+				for row = 0, rows do
+					local up = row / rows * band.height
+					local i = add(index, along, up, 1 + (band.share - 1) * (row == 0 and 0.4 or 1))
+					local inward = up * 0.4 / max(sqrt((x - middle[1]) ^ 2 + (z - middle[3]) ^ 2), 1e-6)
+					P[i] = {x + (middle[1] - x) * inward, y + up, z + (middle[3] - z) * inward}
+					out_of[i] = {x - middle[1], 0, z - middle[3]}
+					grid[n][row] = i
+
+					if row == 0 then
+						join(i, root)
+					elseif n == count then
+						join(i, grid[0][row])
+					end
+				end
+			end
+
+			for n = 1, count do
+				for row = 1, rows do
+					local a, b, c, d = grid[n - 1][row - 1], grid[n][row - 1], grid[n][row], grid[n - 1][row]
+
+					if (n + row) % 2 == 0 then
+						triangles[#triangles + 1] = {a, b, c, index}
+						triangles[#triangles + 1] = {a, c, d, index}
+					else
+						triangles[#triangles + 1] = {a, b, d, index}
+						triangles[#triangles + 1] = {b, c, d, index}
+					end
+				end
+			end
+		end
+	end
+
+	-- a panel is turned around as a whole
+	local facing = {}
+
+	for _, t in ipairs(triangles) do
+		local a, b, c, out = P[t[1]], P[t[2]], P[t[3]], out_of[t[1]]
+		local ux, uy, uz = b[1] - a[1], b[2] - a[2], b[3] - a[3]
+		local vx, vy, vz = c[1] - a[1], c[2] - a[2], c[3] - a[3]
+		facing[t[4]] = (
+				facing[t[4]] or
+				0
+			) + (
+				uy * vz - uz * vy
+			) * out[1] + (
+				uz * vx - ux * vz
+			) * out[2] + (
+				ux * vy - uy * vx
+			) * out[3]
+	end
+
+	local count = #X
+	local made = {
+		panels = panels,
+		count = count,
+		X = ffi.new("double[?]", count),
+		Y = ffi.new("double[?]", count),
+		shorter = ffi.new("double[?]", count),
+		panel = ffi.new("int32_t[?]", count),
+		point = ffi.new("int32_t[?]", count),
+		triangles = ffi.new("int32_t[?]", #triangles * 3),
+		triangle_count = #triangles,
+		point_count = 0,
+		turned = {},
+	}
+	local ids = {}
+
+	for i = 1, count do
+		local root = find(same, i)
+
+		if not ids[root] then
+			ids[root] = made.point_count
+			made.point_count = made.point_count + 1
+		end
+
+		made.X[i - 1], made.Y[i - 1], made.shorter[i - 1] = X[i], Y[i], shorter[i]
+		made.panel[i - 1], made.point[i - 1] = panel_of[i], ids[root]
+	end
+
+	made.P = ffi.new("double[?]", made.point_count * 3)
+
+	for root, sum in pairs(weld()) do
+		for k = 1, 3 do
+			made.P[ids[root] * 3 + k - 1] = sum[k] / sum[4]
+		end
+	end
+
+	for index in ipairs(panels) do
+		made.turned[index] = facing[index] < 0
+	end
+
+	for i, t in ipairs(triangles) do
+		local o, turned = (i - 1) * 3, facing[t[4]] < 0
+		made.triangles[o] = t[1] - 1
+		made.triangles[o + 1] = t[turned and 3 or 2] - 1
+		made.triangles[o + 2] = t[turned and 2 or 3] - 1
+	end
+
+	made.from_seam, made.from_open = ffi.new("double[?]", count), ffi.new("double[?]", count)
+	local lines = {}
+
+	for index, panel in ipairs(panels) do
+		lines[index] = {seam = {}, open = {}}
+
+		for _, edge in ipairs(panel.edges or {}) do
+			table.insert(lines[index][sewn[edge.key] and "seam" or "open"], edge.curve)
+		end
+	end
+
+	local function get_nearest(curves, x, y)
+		local best = 1
+
+		for _, curve in ipairs(curves) do
+			best = min(best, get_squared_distance(curve, x, y, true))
+		end
+
+		return sqrt(best)
+	end
+
+	for i = 1, count do
+		local own, band = lines[panel_of[i]], panels[panel_of[i]].band
+
+		if band then
+			made.from_seam[i - 1], made.from_open[i - 1] = Y[i], band.height - Y[i]
+		else
+			made.from_seam[i - 1] = get_nearest(own.seam, X[i], Y[i])
+			made.from_open[i - 1] = get_nearest(own.open, X[i], Y[i])
+		end
+	end
+
+	return made
+end
+
+-- the triangle of one cloth that each vertex of another one of the same panels is in: three points of from for each, and how
+-- much of each of them
+function sewing.Locate(from, to)
+	local points, shares = ffi.new("int32_t[?]", to.count * 3), ffi.new("double[?]", to.count * 3)
+	local by_cell, SIZE = {}, 0.02
+
+	local function key(panel, x, y)
+		return panel * 1e6 + floor(x / SIZE + 500) * 1000 + floor(y / SIZE + 100)
+	end
+
+	for t = 0, from.triangle_count - 1 do
+		local a, b, c = from.triangles[t * 3], from.triangles[t * 3 + 1], from.triangles[t * 3 + 2]
+		local X, Y = from.X, from.Y
+
+		for x = floor(min(X[a], X[b], X[c]) / SIZE) - 1, floor(max(X[a], X[b], X[c]) / SIZE) + 1 do
+			for y = floor(min(Y[a], Y[b], Y[c]) / SIZE) - 1, floor(max(Y[a], Y[b], Y[c]) / SIZE) + 1 do
+				local k = key(from.panel[a], (x + 0.5) * SIZE, (y + 0.5) * SIZE)
+				by_cell[k] = by_cell[k] or {}
+				table.insert(by_cell[k], t)
+			end
+		end
+	end
+
+	-- a band is as long as its corners are apart, which is a bit different for each cell
+	local wide_from, wide_to = {}, {}
+
+	for _, pair in ipairs{{from, wide_from}, {to, wide_to}} do
+		for i = 0, pair[1].count - 1 do
+			local panel = pair[1].panel[i]
+			pair[2][panel] = max(pair[2][panel] or 0, pair[1].X[i])
+		end
+	end
+
+	for i = 0, to.count - 1 do
+		local x, y, panel = to.X[i], to.Y[i], to.panel[i]
+
+		if to.panels[panel].band then x = x * wide_from[panel] / wide_to[panel] end
+
+		local best, bt, bu, bv = -math.huge, nil, 0, 0
+
+		for _, t in ipairs(by_cell[key(panel, x, y)] or {}) do
+			local a, b, c = from.triangles[t * 3], from.triangles[t * 3 + 1], from.triangles[t * 3 + 2]
+			local ux, uy = from.X[b] - from.X[a], from.Y[b] - from.Y[a]
+			local vx, vy = from.X[c] - from.X[a], from.Y[c] - from.Y[a]
+			local px, py = x - from.X[a], y - from.Y[a]
+			local area = ux * vy - uy * vx
+			local u, v = (px * vy - py * vx) / area, (ux * py - uy * px) / area
+			local inside = min(u, v, 1 - u - v)
+
+			if inside > best then best, bt, bu, bv = inside, t, u, v end
+		end
+
+		assert(bt, "a place of a panel is not in it")
+		-- next to a round edge it is a little outside
+		bu, bv = max(bu, 0), max(bv, 0)
+		local rest = max(1 - bu - bv, 0)
+		local all = bu + bv + rest
+
+		for k = 0, 2 do
+			points[i * 3 + k] = from.point[from.triangles[bt * 3 + k]]
+		end
+
+		shares[i * 3], shares[i * 3 + 1], shares[i * 3 + 2] = rest / all, bu / all, bv / all
+	end
+
+	return points, shares
+end
+
+-- puts the points of one cloth where another one of the same panels is
+function sewing.Move(from, to)
+	local points, shares = sewing.Locate(from, to)
+	local met = ffi.new("double[?]", to.point_count)
+	ffi.fill(to.P, to.point_count * 24)
+
+	for i = 0, to.count - 1 do
+		local point = to.point[i]
+		met[point] = met[point] + 1
+
+		for k = i * 3, i * 3 + 2 do
+			for c = 0, 2 do
+				to.P[point * 3 + c] = to.P[point * 3 + c] + from.P[points[k] * 3 + c] * shares[k]
+			end
+		end
+	end
+
+	for o = 0, to.point_count * 3 - 1 do
+		to.P[o] = to.P[o] / met[floor(o / 3)]
+	end
+end
+
+return sewing

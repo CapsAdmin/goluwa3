@@ -1,6 +1,7 @@
 local ffi = require("ffi")
 local skinning = import("goluwa/render3d/animation/skinning.lua")
 local Cloth = import("goluwa/render3d/animation/cloth.lua")
+local WornSheets = import("goluwa/render3d/animation/worn_sheet.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local pose_version = import("goluwa/entities/pose_version.lua")
@@ -47,11 +48,13 @@ function Rig.New(skeleton, parts)
 
 	self.skinned = {}
 	self.cloth = skeleton.Cloth and Cloth.New(skeleton)
+	self.sheets = WornSheets.New(parts)
 	local weight_count = 0
 
 	for _, part in ipairs(parts) do
 		local count = part.vertex_buffer:GetVertexCount()
 		local slopes = skinning.GetSlopeBuffer(part.skin, count)
+		local sheet = self.sheets and skinning.GetSheetBuffer(part.skin)
 		local skinned = {
 			vertex_buffer = part.vertex_buffer,
 			bind_vertex_buffer = part.bind_vertex_buffer,
@@ -61,6 +64,8 @@ function Rig.New(skeleton, parts)
 			previous_address = part.vertex_buffer.previous_positions:GetDeviceAddress(),
 			bones_address = skinning.GetBoneBuffer(part.skin, count):GetDeviceAddress(),
 			slopes_address = slopes and slopes:GetDeviceAddress(),
+			sheet = sheet and part.skin.Sheet.Id,
+			sheet_vertices = sheet and sheet:GetDeviceAddress(),
 			skin = part.skin,
 		}
 		local morph = skeleton.Flex and skinning.GetMorphData(part.skin, count)
@@ -139,6 +144,8 @@ function Rig:Remove()
 	self.removed = true
 
 	if self.cloth then self.cloth:Remove() end
+
+	if self.sheets then self.sheets:Remove() end
 end
 
 function Rig:SetHeld(held)
@@ -503,13 +510,26 @@ function Rig:Compute()
 
 	if self.cloth then self.cloth:Apply(self) end
 
+	if self.sheets then self.sheets:Apply(self) end
+
 	self.dirty = false
 	self.needs_skin = true
 end
 
-function Rig:SimulateCloth(dt, matrix, owner)
-	self.cloth:Advance(dt, matrix, owner)
+-- distance is how far it is from who sees it
+function Rig:SimulateCloth(dt, matrix, owner, distance)
+	local sheets = self.sheets
+	local shown = sheets and sheets.share > 0
+
+	if self.cloth then self.cloth:Advance(dt, matrix, owner) end
+
+	if sheets then sheets:Advance(dt, matrix, distance) end
+
+	-- nothing of it moves that far away
+	if not self.cloth and not shown and sheets.share == 0 then return false end
+
 	self:Invalidate()
+	return true
 end
 
 -- where the vertices of a skin are before they are posed when that is not where its model has them, as something with GetVertexPosition

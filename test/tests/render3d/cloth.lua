@@ -282,3 +282,93 @@ T.Test3D("cloth behind a moving owner is as calm with uneven frames as with even
 	T(math.abs(high - even_high))["<"](0.05)
 	T(hitch_high - hitch_low)["<"](0.25)
 end)
+
+T.Test3D("cloth worn on bones stays as it is until they press it together, and then folds away from the body", function(draw)
+	local WornSheets = import("goluwa/render3d/animation/worn_sheet.lua")
+	local SIZE, CELL = 12, 0.03
+	local count = (SIZE + 1) ^ 2
+	local places, corners = {}, {}
+	local skin = {
+		BoneIndices = ffi.new("uint8_t[?]", count * 4),
+		BoneWeights = ffi.new("float[?]", count * 4),
+		Sheet = {
+			Id = 1,
+			Count = count,
+			Anchors = ffi.new("uint32_t[?]", count),
+			Behind = ffi.new("float[?]", count * 4),
+		},
+	}
+
+	-- upright, with the body 5 mm behind it, and from the lower bone to the upper one
+	for j = 0, SIZE do
+		for i = 0, SIZE do
+			local p = j * (SIZE + 1) + i
+			places[p + 1] = {i * CELL, j * CELL, 0}
+			skin.BoneIndices[p * 4 + 1] = 1
+			skin.BoneWeights[p * 4], skin.BoneWeights[p * 4 + 1] = 1 - j / SIZE, j / SIZE
+			skin.Sheet.Anchors[p] = p
+			skin.Sheet.Behind[p * 4 + 2], skin.Sheet.Behind[p * 4 + 3] = 1, 0.005
+
+			if i < SIZE and j < SIZE then
+				for _, v in ipairs{p, p + 1, p + SIZE + 2, p, p + SIZE + 2, p + SIZE + 1} do
+					corners[#corners + 1] = v
+				end
+			end
+		end
+	end
+
+	skin.Sheet.Triangles = ffi.new("uint16_t[?]", #corners, corners)
+	local sheets = WornSheets.New{
+		{
+			skin = skin,
+			polygon = {
+				GetLODLevel = function()
+					return 0
+				end,
+				GetVertexPosition = function(_, i)
+					return unpack(places[i])
+				end,
+			},
+		},
+	}
+	local entry = sheets.list[1]
+	local matrices = ffi.new("float[?]", 24)
+
+	for bone = 0, 1 do
+		for k = 0, 2 do
+			matrices[bone * 12 + k * 5] = 1
+		end
+	end
+
+	local function get_range(frames)
+		for _ = 1, frames do
+			sheets:Advance(1 / 60, Matrix44():Identity(), 1)
+			sheets:Apply{matrices = matrices}
+			draw()
+		end
+
+		render.GetDevice():WaitIdle()
+		local state, low, high = ffi.cast("float *", entry.instance.state:Map()), math.huge, -math.huge
+
+		for i = 0, count - 1 do
+			local z = state[i * 3 + 2]
+			low, high = math.min(low, z), math.max(high, z)
+		end
+
+		return low, high
+	end
+
+	local low, high = get_range(20)
+	T(low)[">"](-0.001)
+	T(high)["<"](0.001)
+	-- the upper bone comes down by a fifth
+	matrices[12 + 7] = -SIZE * CELL / 5
+	low, high = get_range(90)
+	T(low)[">"](-0.0051)
+	T(high)[">"](0.01)
+	T(high)["<"](WornSheets.REACH + 0.001)
+	-- further away it is only skinned
+	sheets:Advance(1 / 60, Matrix44():Identity(), WornSheets.FADE_TO + 1)
+	T(sheets:GetFrames(1))["=="](nil)
+	sheets:Remove()
+end)

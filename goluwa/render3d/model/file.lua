@@ -17,6 +17,12 @@ model_file.Extension = ".mesh"
 model_file.FileName = "model.mesh"
 local MAGIC = "GLWM"
 local VERSION = 4
+local SHEET_ARRAYS = {
+	{"Vertices", "uint16_t"},
+	{"Triangles", "uint16_t"},
+	{"Anchors", "uint32_t"},
+	{"Behind", "float"},
+}
 
 local function u32(value)
 	return string.char(
@@ -151,6 +157,18 @@ function model_file.Serialize(model, has_morphs)
 		return out
 	end
 
+	-- see render3d/animation/worn_sheet.lua
+	local function add_sheet(sheet)
+		local out = {id = sheet.Id, count = sheet.Count, arrays = {}}
+
+		for _, name in ipairs(SHEET_ARRAYS) do
+			local array = sheet[name[1]]
+			out.arrays[name[1]] = {add(array, ffi.sizeof(array)), ffi.sizeof(array) / ffi.sizeof(name[2])}
+		end
+
+		return out
+	end
+
 	for i, entry in ipairs(model.meshes) do
 		local polygon = entry.polygon
 		local geometry = assert(model_file.GetGeometry(polygon))
@@ -203,6 +221,7 @@ function model_file.Serialize(model, has_morphs)
 					slopes_offset = skin.WeightSlopes and add(skin.WeightSlopes, ffi.sizeof(skin.WeightSlopes)),
 					slopes_bytes = skin.WeightSlopes and ffi.sizeof(skin.WeightSlopes),
 					flexes = add_flexes(skin.Flexes),
+					sheet = skin.Sheet and add_sheet(skin.Sheet) or nil,
 				}
 				skin_ids[skin] = #header.skins
 
@@ -467,7 +486,19 @@ function model_file.Read(data)
 			if wait then wait() end
 		end
 
+		local sheet
+
+		if info.sheet then
+			sheet = {Id = info.sheet.id, Count = info.sheet.count}
+
+			for _, name in ipairs(SHEET_ARRAYS) do
+				local array = info.sheet.arrays[name[1]]
+				sheet[name[1]] = copy(name[2], array[1], array[2])
+			end
+		end
+
 		return {
+			Sheet = sheet,
 			BoneIndices = copy(
 				info.indices_type,
 				info.indices_offset,

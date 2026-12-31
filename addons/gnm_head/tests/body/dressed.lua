@@ -114,3 +114,36 @@ return {
 	T(table.serialize_sorted(data))["=="](table.serialize_sorted(before))
 	T(outfit_writer.GetData{Outfit = "nobody"})["=="](nil)
 end)
+
+T.Test("a shirt that is sewn out of panels falls around either body", function()
+	local bodies = import("lua/body/bodies.lua")
+	local draping = import("lua/body/draping.lua")
+	local garments = import("lua/body/garments.lua")
+	local files = import("lua/body/garment_files.lua")
+	local data = table.shallow_copy(files.Garments:Read("sewn_t_shirt").pieces[1].sewn)
+	data.fabric = garments.Fabric
+
+	for _, name in ipairs{"male", "female"} do
+		local body = bodies.Get(name)
+		local cloth = draping.Drape(
+			data,
+			{trunk = body.Trunk, arm = body.Arm, leg = body.Leg, neck = body.Neck},
+			body,
+			true
+		)
+		local deepest, lowest, highest = math.huge, math.huge, -math.huge
+
+		for i = 0, cloth.point_count - 1 do
+			local x, y, z = cloth.P[i * 3], cloth.P[i * 3 + 1], cloth.P[i * 3 + 2]
+			local side = math.abs(z)
+			deepest = math.min(deepest, body.Trunk(x, y, side), body.Arm(x, y, side))
+			lowest, highest = math.min(lowest, y), math.max(highest, y)
+		end
+
+		T(deepest)[">"](-0.004)
+		-- it hangs from the shoulders down over the hips
+		T(highest)[">"](body.Joints.shoulder[2])
+		T(lowest)["<"](body.Joints.hip[2])
+		T(lowest)[">"](body.Joints.knee[2])
+	end
+end)

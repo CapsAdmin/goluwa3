@@ -30,10 +30,14 @@ local Job = ffi.typeof([[struct {
 	uint32_t morph_weights[2];
 	uint32_t slopes[2];
 	uint32_t eyes[2];
+	uint32_t sheet[2];
+	uint32_t sheet_vertices[2];
 	uint32_t count;
 	uint32_t group_start;
 	uint32_t first;
 	float snap;
+	float sheet_share;
+	uint32_t unused;
 }]])
 local JobPtr = ffi.typeof("$ *", Job)
 local uint64_ptr = ffi.typeof("uint64_t *")
@@ -133,6 +137,10 @@ local skinning_pipeline = pipeline_registry.Register{
 				float4 rest;
 			};
 			struct SkinEyes_t { SkinEye e[]; }; typealias SkinEyes = Ptr<SkinEyes_t>;
+			// how the points of a simulated cloth have turned and moved (worn_sheet.lua), and which three of them a vertex goes with:
+			// their numbers, how much it moves at all, and how much of each, 16 bits each
+			struct SheetFrames_t { float4 v[]; }; typealias SheetFrames = Ptr<SheetFrames_t>;
+			struct SheetVertices_t { uint4 v[]; }; typealias SheetVertices = Ptr<SheetVertices_t>;
 			struct SkinJob {
 				uint2 bind;
 				uint2 destination;
@@ -144,10 +152,14 @@ local skinning_pipeline = pipeline_registry.Register{
 				uint2 morph_weights;
 				uint2 slopes;
 				uint2 eyes;
+				uint2 sheet;
+				uint2 sheet_vertices;
 				uint count;
 				uint group_start;
 				uint first;
 				float snap;
+				float sheet_share;
+				uint unused;
 			};
 			[vk::binding(0, 0)] StructuredBuffer<SkinJob, ScalarDataLayout> jobs;
 
@@ -300,6 +312,32 @@ local skinning_pipeline = pipeline_registry.Register{
 					pressed = packSnorm4x8(float4(get_pressed(uu), get_pressed((uu + vv) * 0.5 + uv), get_pressed(vv), get_pressed((uu + vv) * 0.5 - uv)) * 2.0 * give);
 				}
 
+				normal = normalize(mul(normal, float3x3(m)) + 1e-20);
+				tangent = normalize(mul(tangent, float3x3(m)) + 1e-20);
+
+				if (job.sheet_share > 0.0) {
+					uint4 near = SheetVertices(packUint2x32(job.sheet_vertices)).v[i];
+					float share = float(near.y >> 16u) / 65535.0 * job.sheet_share;
+
+					if (share > 0.0) {
+						SheetFrames frames = SheetFrames(packUint2x32(job.sheet));
+						uint3 points = uint3(near.x & 0xFFFFu, near.x >> 16u, near.y & 0xFFFFu);
+						float3 shares = float3(float(near.z & 0xFFFFu), float(near.z >> 16u), float(near.w & 0xFFFFu)) / 65535.0;
+						float4 q = float4(0.0, 0.0, 0.0, 1.0 - share);
+						float3 moved = float3(0.0);
+
+						for (uint k = 0u; k < 3u; k++) {
+							q += frames.v[points[k] * 2u] * (shares[k] * share);
+							moved += frames.v[points[k] * 2u + 1u].xyz * (shares[k] * share);
+						}
+
+						q = normalize(q);
+						position += moved;
+						normal += 2.0 * cross(q.xyz, cross(q.xyz, normal) + normal * q.w);
+						tangent += 2.0 * cross(q.xyz, cross(q.xyz, tangent) + tangent * q.w);
+					}
+				}
+
 				if (job.snap > 0.0) position = round(position / job.snap) * job.snap;
 
 				float3 previous = job.first != 0u ? position : skin_destination_position(destination, i);
@@ -308,8 +346,6 @@ local skinning_pipeline = pipeline_registry.Register{
 				previous_positions.v[i * 4u + 1u] = previous.y;
 				previous_positions.v[i * 4u + 2u] = previous.z;
 				previous_positions.v[i * 4u + 3u] = asfloat(pressed);
-				normal = normalize(mul(normal, float3x3(m)) + 1e-20);
-				tangent = normalize(mul(tangent, float3x3(m)) + 1e-20);
 
 				// lit in facets as well
 				if (job.snap > 0.0) normal = normalize(lerp(normal, normalize(round(normal * 1.5)), min(job.snap * 12.0, 1.0)) + 1e-20);
@@ -367,6 +403,23 @@ function skinning.GetSlopeBuffer(skin, vertex_count)
 			label = "skin weight slopes",
 		}
 	return skin.GpuSlopes
+end
+
+-- which points of a simulated cloth each vertex goes with (worn_sheet.lua), nil for a skin without one
+function skinning.GetSheetBuffer(skin)
+	local sheet = skin.Sheet
+
+	if not sheet then return nil end
+
+	skin.GpuSheet = skin.GpuSheet or
+		render.CreateBuffer{
+			byte_size = ffi.sizeof(sheet.Vertices),
+			buffer_usage = {"storage_buffer", "shader_device_address"},
+			memory_property = {"host_visible", "host_coherent"},
+			data = sheet.Vertices,
+			label = "skin sheet",
+		}
+	return skin.GpuSheet
 end
 
 -- how far the flexes move each vertex before the bones do, or nil if none does. morph_weights has two for each flex of the skin
@@ -565,6 +618,8 @@ function skinning.Dispatch(cmd)
 				)
 			end
 
+			local sheets = rig.sheets
+
 			for _, skinned in ipairs(rig.skinned) do
 				local job = b.job_data[job_base + jobs]
 				ffi.cast(uint64_ptr, job.bind)[0] = skinned.bind_address
@@ -587,6 +642,10 @@ function skinning.Dispatch(cmd)
 					ffi.cast(uint64_ptr, job.morph_ranges)[0] = 0
 				end
 
+				local frames = sheets and skinned.sheet and sheets:GetFrames(skinned.sheet)
+				job.sheet_share = frames and sheets.share or 0
+				ffi.cast(uint64_ptr, job.sheet)[0] = frames or 0
+				ffi.cast(uint64_ptr, job.sheet_vertices)[0] = frames and skinned.sheet_vertices or 0
 				skinning.updated[tonumber(skinned.destination_address)] = true
 				job.count = skinned.count
 				job.group_start = groups

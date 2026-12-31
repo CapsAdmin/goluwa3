@@ -193,7 +193,15 @@ add_cloth(
 	"knit",
 	{color = {0.66, 0.65, 0.62}, ribs = 100, stitches = 90, bump = 0.0008},
 	"cotton",
-	{Sheen = 0.1, SheenRoughness = 0.6}
+	{
+		Sheen = 0.1,
+		SheenRoughness = 0.6,
+		SeamDepth = 0.6,
+		SeamWidth = 0.06,
+		SeamShade = 0.35,
+		-- in a deep fold it is seen from behind
+		DoubleSided = true,
+	}
 )
 -- one layer, seen from both sides, with light coming through it
 add_cloth(

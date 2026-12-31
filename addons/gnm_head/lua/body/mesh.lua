@@ -7,11 +7,14 @@ local wrinkles = import("lua/body/wrinkles.lua")
 local weld = import("lua/body/weld.lua")
 local shape = import("lua/body/shape.lua")
 local lua_compute = import("goluwa/render/lua_compute.lua")
-local max, min, sqrt = math.max, math.min, math.sqrt
+local floor, max, min, sqrt = math.floor, math.max, math.min, math.sqrt
 -- meshes the pieces of what a body wears, and binds them to the bones
 local body_mesh = {}
 -- how far from a seam the texture blend ends, the SeamWidth of a material is a share of that
 local SEAM_REACH = 0.03
+-- the most points of cloth that can be simulated together (solver.MAX_PARTICLES)
+local SHEET_POINTS = 2048
+body_mesh.SeamReach = SEAM_REACH
 -- where the inside of a cloth ends it goes this much deeper little by little, or it would come out where a pose folds the cloth
 local INNER_FADE, INNER_DEPTH = 0.03, 0.008
 
@@ -20,10 +23,12 @@ function body_mesh.Sides(min, max)
 	return {{min, max}, {{min[1], min[2], -max[3]}, {max[1], max[2], -min[3]}}}
 end
 
--- cloth that ends at open edges gets a thickness: another side further in, and a round edge between the two. is_seen(x, y, z)
+-- cloth that ends at open edges gets a thickness: another side further in, and a round edge between the two. is_seen(x, y, z, vertex)
 -- is how far a place is from where the inside can not be seen anymore, it is only made where that is more than 0
 local function thicken(mesh, thickness, is_seen)
 	local count, index_count = mesh:GetVertexCount(), mesh:GetIndexCount()
+	-- which vertex each one that is added is behind
+	local made_of = {}
 	local positions = ffi.new("double[?]", count * 3)
 
 	for i = 0, count - 1 do
@@ -86,13 +91,14 @@ local function thicken(mesh, thickness, is_seen)
 			uv[1] + deeper * 9
 		)
 		mesh:SetVertexTextureBlend(made, blend)
+		made_of[made] = i
 		return made
 	end
 
 	local seen, share = ffi.new("bool[?]", count), ffi.new("double[?]", count)
 
 	for i = 0, count - 1 do
-		local reach = is_seen(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2])
+		local reach = is_seen(positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2], i)
 		seen[i], share[i] = reach > 0, min(reach / INNER_FADE, 1)
 	end
 
@@ -136,6 +142,8 @@ local function thicken(mesh, thickness, is_seen)
 			triangle(mb, ia, ib)
 		end
 	end
+
+	return made_of
 end
 
 -- options: material, cell (how fine it is), field (the distance), bounds (boxes), smoothing (of the weights), tile (meters of
@@ -205,6 +213,101 @@ function body_mesh.Piece(options)
 	}
 end
 
+-- a piece of cloth that is only one side of it so far. its folds are in its shape, so
+-- there are none from the wrinkle map on it. options: material, smoothing, follow, thickness is_seen (see thicken),
+-- and moving, what of it moves when it is worn: {id, count, triangles, behind (four numbers for each point), anchors (the vertex that
+-- is each point), points and shares (three points for each vertex)}
+function body_mesh.Sheet(mesh, options)
+	local give = wrinkles.Flatten(mesh)
+	local count = mesh:GetVertexCount()
+	local made_of = thicken(mesh, options.thickness, options.is_seen)
+	local moving = options.moving
+
+	if moving then
+		local size = mesh:GetVertexCount()
+		-- three points and how much of all that a vertex moves, then how much of each point
+		local vertices = ffi.new("uint16_t[?]", size * 8)
+
+		for i = 0, size - 1 do
+			local from = made_of[i] or i
+
+			for k = 0, 2 do
+				vertices[i * 8 + k] = moving.points[from * 3 + k]
+				vertices[i * 8 + 4 + k] = floor(moving.shares[from * 3 + k] * 65535 + 0.5)
+			end
+
+			vertices[i * 8 + 3] = 65535
+		end
+
+		moving.vertices = vertices
+	end
+
+	local all = ffi.new("float[?]", mesh:GetVertexCount())
+	ffi.copy(all, give, count * 4)
+	return {
+		mesh = mesh,
+		give = all,
+		material = options.material,
+		smoothing = options.smoothing,
+		follow = options.follow,
+		moving = moving,
+	}
+end
+
+-- the sheets that move of all that is in one mesh, as one, see worn_sheet.lua. skins is {first vertex, count, skin, moving}
+local function merge_sheets(skins, count)
+	local points, corners, id = 0, 0
+
+	for _, piece in ipairs(skins) do
+		local moving = piece[4]
+
+		if moving then
+			id = id or moving.id
+			points, corners = points + moving.count, corners + ffi.sizeof(moving.triangles) / 2
+		end
+	end
+
+	if points == 0 or points > SHEET_POINTS then return end
+
+	local out = {
+		Id = id,
+		Count = points,
+		Vertices = ffi.new("uint16_t[?]", count * 8),
+		Triangles = ffi.new("uint16_t[?]", corners),
+		Anchors = ffi.new("uint32_t[?]", points),
+		Behind = ffi.new("float[?]", points * 4),
+	}
+	points, corners = 0, 0
+
+	for _, piece in ipairs(skins) do
+		local first, size, moving = piece[1], piece[2], piece[4]
+
+		if moving then
+			for i = 0, size - 1 do
+				for k = 0, 7 do
+					out.Vertices[(first + i) * 8 + k] = moving.vertices[i * 8 + k] + (k < 3 and points or 0)
+				end
+			end
+
+			for i = 0, ffi.sizeof(moving.triangles) / 2 - 1 do
+				out.Triangles[corners + i] = moving.triangles[i] + points
+			end
+
+			for i = 0, moving.count - 1 do
+				out.Anchors[points + i] = first + moving.anchors[i]
+
+				for k = 0, 3 do
+					out.Behind[(points + i) * 4 + k] = moving.behind[i * 4 + k] * (k == 3 and shape.Scale or 1)
+				end
+			end
+
+			points, corners = points + moving.count, corners + ffi.sizeof(moving.triangles) / 2
+		end
+	end
+
+	return out
+end
+
 -- how fine the model is further away, and from how many times its radius
 local LEVELS = {
 	{detail = 1, distance = 0},
@@ -243,7 +346,7 @@ local function merge(entries)
 		end
 
 		local first = found.mesh:Append(entry.mesh)
-		table.insert(found.skins, {first, entry.mesh:GetVertexCount(), entry.skin})
+		table.insert(found.skins, {first, entry.mesh:GetVertexCount(), entry.skin, entry.moving})
 		-- from which vertex on it is of which layer, and of which piece of that
 		table.insert(found.layers, {first, entry.layer, entry.piece})
 	end
@@ -267,6 +370,7 @@ local function merge(entries)
 			Flexes = {},
 			Give = give,
 			Hold = hold,
+			Sheet = merge_sheets(found.skins, count / 4),
 		}
 	end
 

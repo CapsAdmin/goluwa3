@@ -42,6 +42,13 @@ A generator returns `parts.cloth = {sheets = {part, ...}, ropes = {{part = i, po
 - With `capsules` in the spec the cloth is worn: `cloth/followers.lua` moves its pins and capsules with the bones of the model it is part of (points are `{x, y, z, bones = {{name, weight}, ...}}`). The component steps in `LateUpdate` after `bone_merge`, as clothes get their bones there.
 - The wearer's own bodies (hit capsules, `TraceOwner`) are not colliders, the capsules are. They would fill up `MAX_COLLIDERS`.
 
+## Worn sheets
+
+- `goluwa/render3d/animation/worn_sheet.lua` folds clothes that lie on a body and are skinned with it. A skin with `Sheet` has a coarse cloth whose points are vertices of its finest mesh, so fitting it to another body moves them too. The rig poses them on the CPU, the solver gives how far each point moved and turned from there (`offsets`), and the skinning shader blends that of three points into each vertex. At rest the offset is 0, so the drape of the mesh stays.
+- No capsules: each point knows which way is out of the body behind it and how far away that is (`Behind`), and does not go further in. It gets out by `REACH` but along the body only by `SLIDE`. With more than that, folds go through each other and show as black holes, as there is no self collision.
+- The cloth is drawn from both sides, or the back of a deep fold is a hole.
+- It fades out between `FADE_FROM` and `FADE_TO` meters, where it is only skinned.
+
 ## Pitfalls
 
 - A scratch scene that follows a character has to read `transform:GetWorldMatrix()`: `GetPosition()` is that of the last physics tick, and a camera on it jitters by centimeters against what is drawn.

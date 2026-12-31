@@ -841,6 +841,7 @@ local function get_skin(under, polygon, near, bends, same, positions)
 			same,
 			skin.Give
 		),
+		Sheet = skin.Sheet,
 	}
 end
 

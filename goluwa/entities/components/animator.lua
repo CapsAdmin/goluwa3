@@ -369,6 +369,7 @@ function Animator:Bind(skeleton)
 					bind_vertex_buffer = polygon.mesh.vertex_buffer,
 					vertex_buffer = clone.mesh.vertex_buffer,
 					skin = polygon.Skin,
+					polygon = polygon,
 				}
 			end
 		end
@@ -737,7 +738,7 @@ function Animator:Animate(dt)
 		end
 	end
 
-	if rig.cloth then self.cloth_moved = true end
+	if rig.cloth or rig.sheets then self.cloth_moved = true end
 
 	if not (pose_changed or rig.dirty or rig.needs_skin) then
 		return self:Settle()
@@ -800,16 +801,24 @@ end
 
 function Animator:OnFirstCreated()
 	event.AddListener("LateUpdate", "animator_cloth", function()
+		local render3d = import("goluwa/render3d/render3d.lua")
+		local camera = render3d.GetCamera():GetPosition()
+		local view_scale = render3d.GetViewScale()
+
 		for _, animator in ipairs(Animator.Instances) do
 			if animator.cloth_moved then
 				local time = physics.GetMovedTime()
-				animator.rig:SimulateCloth(
+				local m = animator.Owner.transform:GetWorldMatrix()
+				local dx, dy, dz = m.m30 - camera.x, m.m31 - camera.y, m.m32 - camera.z
+				local moves = animator.rig:SimulateCloth(
 					time - (animator.cloth_time or time),
-					animator.Owner.transform:GetWorldMatrix(),
-					animator.Owner
+					m,
+					animator.Owner,
+					math.sqrt(dx * dx + dy * dy + dz * dz) / view_scale
 				)
 				animator.cloth_time, animator.cloth_moved = time, nil
-				animator:Refresh()
+
+				if moves then animator:Refresh() end
 			end
 		end
 	end)

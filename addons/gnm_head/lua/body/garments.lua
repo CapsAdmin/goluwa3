@@ -1,3 +1,4 @@
+local ffi = require("ffi")
 local iso = import("goluwa/render3d/model/iso_surface.lua")
 local body_mesh = import("lua/body/mesh.lua")
 local body_skeleton = import("lua/body/skeleton.lua")
@@ -7,6 +8,9 @@ local steps = import("lua/body/garment_steps.lua")
 local bodies = import("lua/body/bodies.lua")
 local wrinkles = import("lua/body/wrinkles.lua")
 local heads = import("lua/body/heads.lua")
+local draping = import("lua/body/draping.lua")
+local sewing = import("lua/body/sewing.lua")
+local MeshBuilder = import("goluwa/render3d/model/mesh_builder.lua")
 local strips = import("lua/body/strips.lua")
 local scarf = import("lua/body/scarf.lua")
 local tie = import("lua/body/tie.lua")
@@ -63,6 +67,9 @@ local PIECES = {
 		hold = 0.012,
 		-- how thick it is where one can look into it, as in a shoe. 0 is closed there
 		wall = 0,
+		-- panels that are sewn together and fall on what is under them, see SEWN. The lists of steps then only say where the cloth
+		-- is about, for what is under it and what lies on it
+		sewn = {},
 		-- how close to the neck a collar presses what is under it, 0 for not at all
 		grip = 0,
 		armhole = {},
@@ -276,6 +283,25 @@ local SEWN_STITCHES = {
 	thickness = PIECES.stitches.thickness,
 }
 garments.SewnStitches = SEWN_STITCHES
+-- cell: how fine the cloth is that falls. fabric: its weight (kg for a square meter), how much an edge gives way when it is pulled
+-- and pressed together (meters for a newton), how hard it is to bend (newton meters) and how much harder a band is.
+-- panels: flat, with edges that go around counterclockwise, each begins where the last ended, {name, points}. Two points are a straight edge, more
+-- of them a round one. on is what the panel is put around first, "front", "back" or "arm": the height of one for the front or
+-- the back is that on the body, one for an arm goes down from the shoulder. Of a panel with mirror there is only the right half, of one for
+-- an arm there are two. A panel with around has no edges: it is a band that is sewn to those edges of others, share of its length
+-- is how tight it is.
+-- seams: {panel.edge, panel.edge}, on both sides of the body
+local SEWN = {
+	cell = 0.009,
+	thickness = 0.0014,
+	fabric = {},
+	panels = false,
+	seams = false,
+}
+local FABRIC = {weight = 0.19, stretch = 2.5e-3, squash = 5e-3, bend = 1.5e-5, band = 2}
+garments.Sewn, garments.Fabric = SEWN, FABRIC
+-- how far one can look into it
+local SEWN_SEEN = 0.07
 -- parts of a cloth melt into each other where they are close, down to here: how far that is under the crotch and the
 -- armpit of the body, how much room there is between them from there on (0 leaves them as they are), and how round the
 -- cloth is along that, or how softly a sleeve still goes over into the trunk where they are close
@@ -435,7 +461,12 @@ end
 local function compile_shell(piece, worn, body)
 	local context = {Body = body, Worn = worn, Outline = get_outline(piece.outline)}
 	-- what is worn under it, as it is before the shell itself is put over that
-	local shell = {piece = piece, Under = worn.trunk, Body = body}
+	local shell = {
+		piece = piece,
+		Under = worn.trunk,
+		Body = body,
+		Worn = {trunk = worn.trunk, arm = worn.arm, leg = worn.leg, neck = worn.neck},
+	}
 	local trunk = steps.Compile(piece.trunk, context)
 	local arm = steps.Compile(piece.arm, context)
 	local leg = steps.Compile(piece.leg, context)
@@ -1200,8 +1231,99 @@ local function get_bounds(piece)
 end
 
 local make = {}
+local cover
+
+-- what of a cloth moves when it is worn, for body_mesh.Sheet
+local function get_moving(cloth, id)
+	local sheet = cloth.sheet
+	local points, shares = sewing.Locate(sheet, cloth)
+	local triangles = ffi.new("uint16_t[?]", sheet.triangle_count * 3)
+
+	for i = 0, sheet.triangle_count * 3 - 1 do
+		triangles[i] = sheet.point[sheet.triangles[i]]
+	end
+
+	-- the vertex that is the most of it
+	local anchors, best = ffi.new("uint32_t[?]", sheet.point_count), ffi.new("double[?]", sheet.point_count)
+
+	for i = 0, cloth.count * 3 - 1 do
+		local point = points[i]
+
+		if shares[i] > best[point] then
+			best[point], anchors[point] = shares[i], floor(i / 3)
+		end
+	end
+
+	return {
+		id = id,
+		count = sheet.point_count,
+		triangles = triangles,
+		behind = sheet.behind,
+		anchors = anchors,
+		points = points,
+		shares = shares,
+	}
+end
+
+-- a shell that is sewn out of panels. The cloth falls once, and what is seen from further away has fewer corners in the same places
+local function make_sewn(piece, common)
+	local shell, body = common.shell, common.body
+	local data = steps.Resolve("sewn", piece.sewn, SEWN)
+	data.fabric = steps.Resolve("fabric", data.fabric, FABRIC)
+	local cloth = draping.Get(data, shell.Worn, body, shell.key, common.detail)
+	local mesh = MeshBuilder.New()
+	local from_open = cloth.from_open
+
+	for i = 0, cloth.count - 1 do
+		local p, panel = cloth.point[i] * 3, cloth.panel[i]
+		mesh:Vertex(
+			cloth.P[p],
+			cloth.P[p + 1],
+			cloth.P[p + 2],
+			0,
+			0,
+			0,
+			cloth.X[i] / common.tile + panel * 2,
+			cloth.Y[i] / common.tile + panel * 3
+		)
+		local off = cloth.from_seam[i]
+
+		if not cloth.panels[panel].band then
+			off = min(off, abs(from_open[i] - sewing.Hem))
+		end
+
+		mesh:SetVertexTextureBlend(i, max(1 - off / body_mesh.SeamReach, 0))
+	end
+
+	for t = 0, cloth.triangle_count - 1 do
+		mesh:Triangle(cloth.triangles[t * 3], cloth.triangles[t * 3 + 1], cloth.triangles[t * 3 + 2])
+	end
+
+	mesh:BuildNormals()
+	mesh:WeldNormals()
+	local out = body_mesh.Sheet(
+		mesh,
+		{
+			material = common.material,
+			smoothing = piece.smoothing,
+			follow = common.follow,
+			thickness = data.thickness,
+			is_seen = function(_, _, _, i)
+				return SEWN_SEEN - from_open[i]
+			end,
+			-- what lies on it would hold it, and it would come out through that
+			moving = not (common.outer and common.outer[1]) and get_moving(cloth, common.index) or nil,
+		}
+	)
+
+	if common.keep then cover(out.mesh, common.outer, common.keep) end
+
+	return out
+end
 
 function make.shell(piece, common)
+	if piece.sewn.panels then return make_sewn(piece, common) end
+
 	local shell = common.shell
 	local chart, uv = get_weave(common.weave, shell, common.body, common.tile)
 	local cell, bounds = piece.cell / common.detail, common.bounds
@@ -1494,7 +1616,7 @@ function make.patch(piece, common)
 end
 
 -- leaves out what is hidden by the shells over it, and pushes the rest in where they cover it
-local function cover(mesh, outer, keep)
+function cover(mesh, outer, keep)
 	local vertices, indices, count = mesh.vertices, mesh.indices, mesh:GetVertexCount()
 	local kept = {}
 
@@ -1921,6 +2043,7 @@ function garments.Plan(outfit)
 							weave = garment.weave,
 							follow = shell.Halves and get_half_follow(follow, shell.Halves) or follow,
 							detail = detail,
+							index = i,
 							field = field,
 							outer = outer,
 							keep = keep,

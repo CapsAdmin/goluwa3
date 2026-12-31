@@ -35,6 +35,8 @@ local FLAG_RESET = 1
 local FLAG_TOWARD_TARGET = 2
 -- what is drawn to its shape, and how it is slowed down, go along with the owner
 local FLAG_GOES_ALONG = 4
+-- what comes out is how each particle has moved and turned from its shape, for a mesh that is skinned (animation/worn_sheet.lua)
+local FLAG_OFFSETS = 8
 -- a rotation and an offset for each particle
 local FRAME_BYTES = 32
 local Job = ffi.typeof([[struct {
@@ -73,6 +75,9 @@ local Job = ffi.typeof([[struct {
 	uint32_t flags;
 	uint32_t neighbours[2];
 	uint32_t frames[2];
+	uint32_t behind[2];
+	float reach;
+	float slide;
 }]])
 local JobPtr = ffi.typeof("$ *", Job)
 local uint64_ptr = ffi.typeof("uint64_t *")
@@ -236,6 +241,9 @@ local pipeline_entry = pipeline_registry.Register{
 				uint flags;
 				uint2 neighbours;
 				uint2 frames;
+				uint2 behind;
+				float reach;
+				float slide;
 			};
 			[vk::binding(0, 0)] StructuredBuffer<ClothJob, ScalarDataLayout> jobs;
 
@@ -421,6 +429,22 @@ local pipeline_entry = pipeline_registry.Register{
 				return x;
 			}
 
+			// what lies on a body stays near its shape, and out of what is behind that
+			float3 keep_near(ClothJob job, uint i, float3 x, inout float3 previous, float3 shape, float3 moved, bool friction) {
+				float4 behind = ClothFrames(packUint2x32(job.behind)).v[i];
+				float3 offset = x - shape;
+				float height = dot(offset, behind.xyz);
+				float3 along = offset - behind.xyz * height;
+				float far = length(along);
+
+				// folds that go further than that along it would go through each other
+				if (far > job.slide) along *= job.slide / far;
+
+				if (friction && height < -behind.w) apply_friction(job, x, previous, moved, behind.xyz);
+
+				return shape + along + behind.xyz * clamp(height, -min(behind.w, job.reach), job.reach);
+			}
+
 			void main() {
 				ClothJob job = jobs[uint(compute.job_base) + workgroup_id.x];
 				uint tid = workgroup_thread_id.x;
@@ -496,6 +520,7 @@ local pipeline_entry = pipeline_registry.Register{
 				}
 
 				GroupMemoryBarrierWithGroupSync();
+				bool lies_on = any(job.behind != uint2(0u));
 				float h = job.substep;
 				float inverse_h2 = 1.0 / (h * h);
 
@@ -559,6 +584,18 @@ local pipeline_entry = pipeline_registry.Register{
 					GroupMemoryBarrierWithGroupSync();
 
 					for (uint iteration = 0u; iteration < job.iterations; iteration++) {
+						if (lies_on) {
+							for (int j = 0; j < PER_THREAD; j++) {
+								uint i = tid + uint(j) * LOCAL_SIZE;
+
+								if (i >= n || particles.p[i].inv_mass <= 0.0) continue;
+
+								set_position(i, keep_near(job, i, get_position(i), previous[j], shape_start[j] + shape_step[j] * float(step), shape_step[j], iteration == 0u));
+							}
+
+							GroupMemoryBarrierWithGroupSync();
+						}
+
 						if (job.collider_count > 0u) {
 							for (int j = 0; j < PER_THREAD; j++) {
 								uint i = tid + uint(j) * LOCAL_SIZE;
@@ -624,6 +661,17 @@ local pipeline_entry = pipeline_registry.Register{
 						GroupMemoryBarrierWithGroupSync();
 					}
 
+					if (lies_on) {
+						for (int j = 0; j < PER_THREAD; j++) {
+							uint i = tid + uint(j) * LOCAL_SIZE;
+
+							if (i >= n || particles.p[i].inv_mass <= 0.0) continue;
+
+							set_position(i, keep_near(job, i, get_position(i), previous[j], shape_start[j] + shape_step[j] * float(step), shape_step[j], false));
+						}
+
+						GroupMemoryBarrierWithGroupSync();
+					}
 				}
 
 				float3 rendered[PER_THREAD];
@@ -672,7 +720,48 @@ local pipeline_entry = pipeline_registry.Register{
 					}
 				}
 
-				if (any(job.frames != uint2(0u))) {
+				if ((job.flags & 8u) != 0u) {
+					ClothFrames frames = ClothFrames(packUint2x32(job.frames));
+					float3 turned[PER_THREAD];
+
+					for (int j = 0; j < PER_THREAD; j++) {
+						uint i = tid + uint(j) * LOCAL_SIZE;
+						turned[j] = float3(0.0);
+
+						if (i >= n) continue;
+
+						// seen from where its shape was at the last step, or it would shake as its shape goes on until this frame
+						turned[j] = load_vec3(state, i) - (shape_start[j] + shape_step[j] * float(job.steps));
+						set_position(i, get_target(job, particles.p[i], i, 1.0));
+					}
+
+					GroupMemoryBarrierWithGroupSync();
+					float3 normals[PER_THREAD];
+
+					for (int j = 0; j < PER_THREAD; j++) {
+						uint i = tid + uint(j) * LOCAL_SIZE;
+						normals[j] = i < n ? normalize(surface_normal(adjacency, particles.p[i], i) + 1e-20) : float3(0.0);
+					}
+
+					GroupMemoryBarrierWithGroupSync();
+
+					for (int j = 0; j < PER_THREAD; j++) {
+						uint i = tid + uint(j) * LOCAL_SIZE;
+
+						if (i < n) set_position(i, get_position(i) + turned[j]);
+					}
+
+					GroupMemoryBarrierWithGroupSync();
+
+					for (int j = 0; j < PER_THREAD; j++) {
+						uint i = tid + uint(j) * LOCAL_SIZE;
+
+						if (i >= n) continue;
+
+						frames.v[i * 2u] = rotation_between(normals[j], normalize(surface_normal(adjacency, particles.p[i], i) + 1e-20));
+						frames.v[i * 2u + 1u] = float4(turned[j], 0.0);
+					}
+				} else if (any(job.frames != uint2(0u))) {
 					ClothFrames frames = ClothFrames(packUint2x32(job.frames));
 					ClothPairs neighbours = ClothPairs(packUint2x32(job.neighbours));
 
@@ -797,7 +886,9 @@ do
 	-- the way to after they are), substep, iterations, damping, pressure, skin, thickness, friction, turbulence, toward_target,
 	-- neighbours = {before, after, ...} (optional, n of them: an instance has frames then, how each particle has moved and turned from how it was at rest),
 	-- goes_along (attraction and damping are seen from the owner, and not from the world), rest_down (which way down was for the shape that attraction
-	-- draws it to, that already hangs)
+	-- draws it to, that already hangs),
+	-- offsets (an instance has frames, which are how each particle has moved and turned from its shape), reach and slide (how far from its shape a particle can get, out and along what is behind it,
+	-- if the instance says what is behind each of them, in instance.behind)
 	function solver.NewDescription(desc)
 		local n = desc.particles
 		assert(
@@ -928,6 +1019,9 @@ do
 			outputs_address = address + output_offset * 4,
 			neighbours_address = desc.neighbours and address + neighbour_offset * 4 or nil,
 			goes_along = desc.goes_along or false,
+			offsets = desc.offsets or false,
+			reach = desc.reach or 0,
+			slide = desc.slide or 0,
 			rest_down = desc.rest_down,
 			substep = substep,
 			iterations = desc.iterations,
@@ -956,7 +1050,11 @@ do
 			label = "cloth state",
 		}
 		-- those of the last two frames it was simulated in
-		local frames = description.neighbours_address and
+		local frames = (
+				description.neighbours_address or
+				description.offsets
+			)
+			and
 			render.CreateBuffer{
 				byte_size = n * FRAME_BYTES * 2,
 				buffer_usage = {"storage_buffer", "shader_device_address"},
@@ -1322,7 +1420,7 @@ function solver.Dispatch(cmd, updated)
 		instance.queued = nil
 		local description = instance.description
 		local n = description.particles
-		local target_bytes = instance.targets_end and n * 24 or 0
+		local target_bytes = (instance.targets_end and n * 24 or 0) + (instance.behind and n * 16 or 0)
 		local collider_bytes = instance.collider_count * COLLIDER_FLOATS * 4
 		local mesh_bytes = #instance.meshes * MESH_WORDS * 4
 
@@ -1350,7 +1448,7 @@ function solver.Dispatch(cmd, updated)
 			ffi.cast(uint64_ptr, job.state)[0] = instance.state_address
 
 			if instance.targets_end then
-				local offset = allocate(target_bytes)
+				local offset = allocate(n * 24)
 				local floats = ffi.cast(FloatPtr, b.frame_data + frame_base + offset)
 				local start, finish = instance.targets_start, instance.targets_end
 
@@ -1363,6 +1461,16 @@ function solver.Dispatch(cmd, updated)
 			else
 				ffi.cast(uint64_ptr, job.targets)[0] = 0
 			end
+
+			if instance.behind then
+				local offset = allocate(n * 16)
+				ffi.copy(b.frame_data + frame_base + offset, instance.behind, n * 16)
+				ffi.cast(uint64_ptr, job.behind)[0] = address + offset
+			else
+				ffi.cast(uint64_ptr, job.behind)[0] = 0
+			end
+
+			job.reach, job.slide = description.reach, description.slide
 
 			if instance.collider_count > 0 then
 				local offset = allocate(collider_bytes)
@@ -1456,13 +1564,21 @@ function solver.Dispatch(cmd, updated)
 					description.goes_along and
 					FLAG_GOES_ALONG or
 					0
+				) + (
+					description.offsets and
+					FLAG_OFFSETS or
+					0
 				)
 			ffi.cast(uint64_ptr, job.neighbours)[0] = description.neighbours_address or 0
 
 			if instance.frames then
 				local serial = system.GetFrameNumber()
 				instance.frames_follow = not instance.reset and instance.frames_serial == serial - 1
-				instance.frames_serial, instance.frames_at = serial, 1 - instance.frames_at
+				instance.frames_serial = serial
+
+				-- offsets are only read in the frame they are written in, and always at one place
+				if not description.offsets then instance.frames_at = 1 - instance.frames_at end
+
 				ffi.cast(uint64_ptr, job.frames)[0] = instance.frames:GetDeviceAddress() + instance.frames_at * n * FRAME_BYTES
 			else
 				ffi.cast(uint64_ptr, job.frames)[0] = 0
