@@ -466,7 +466,10 @@ void rq_Initialize(inout rq_query q, uint64_t tlas, uint flags, uint cull_mask, 
 	q.blas = 0ull;
 	q.stack_count = 0u;
 	q.blas_stack = 0u;
-	q.node = scene.live > 0u ? scene.root : RQ_NONE;
+	// a ray with NaN misses in hardware. Here no box would turn it away, as min and max lose NaN, and it would visit the whole
+	// scene. Testing the bits of the exponent did nothing in the real passes, this sum does
+	bool finite = dot(origin, origin) + dot(direction, direction) < 1e30;
+	q.node = finite && scene.live > 0u ? scene.root : RQ_NONE;
 	q.instance = RQ_NONE;
 	q.in_instance = false;
 	q.instance_flags = 0u;

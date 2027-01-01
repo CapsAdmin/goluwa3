@@ -603,7 +603,8 @@ local SURFACE_GLSL = glsl_common.GetConstantsGLSL() .. glsl_common.GetHashGLSL()
 
 			float3 q_N = normalize(gbuffer_normal(q));
 
-			if (dot(q_N, pull) < 0.99 && abs(dot(P - get_world_pos((float2(q) + 0.5) / float2(gsize), q_depth), q_N)) < offset) {
+			// the other way around is the same plane seen from behind, and adding it up leaves nothing
+			if (abs(dot(q_N, pull)) < 0.99 && abs(dot(P - get_world_pos((float2(q) + 0.5) / float2(gsize), q_depth), q_N)) < offset) {
 				pull += q_N;
 				crease = true;
 			}
