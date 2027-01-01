@@ -412,7 +412,6 @@ dds.thread_job = [[
 
 	return meta, data
 ]]
-
 local FOURCC_DX10 = 0x30315844
 
 function dds.ThreadCost(str)
@@ -420,11 +419,53 @@ function dds.ThreadCost(str)
 
 	local header = ffi.cast(UInt32Ptr, str)
 
-	if band(header[20], DDPF_FOURCC) == 0 or header[21] == FOURCC_ATI2 then return #str end
+	if band(header[20], DDPF_FOURCC) == 0 or header[21] == FOURCC_ATI2 then
+		return #str
+	end
 
-	if header[21] == FOURCC_DX10 and (header[32] < 70 or header[32] > 99) then return #str end
+	if header[21] == FOURCC_DX10 and (header[32] < 70 or header[32] > 99) then
+		return #str
+	end
 
 	return 0
+end
+
+dds.mips_job = [[return import("goluwa/codecs/dds.lua").ReadMips(...)]]
+
+-- the mips of a block compressed texture that are at most max_size large, as far as there are any. Nil for all other files
+function dds.ReadMips(file, offset, size, max_size)
+	file:seek("set", offset)
+	local str = file:read(math.min(size, 148))
+
+	if #str < 148 or dds.ThreadCost(str) ~= 0 then return nil end
+
+	local header = ffi.cast(UInt32Ptr, str)
+
+	if header[31] == CRYTEK_MAGIC then return nil end
+
+	local meta = dds.DecodeBuffer(Buffer.New(str, #str))
+	local mip_info = meta.mip_info
+	local last = mip_info[#mip_info]
+	local data_offset = header[21] == FOURCC_DX10 and 148 or 128
+	local data_size = last.offset + last.size
+
+	if meta.array_size ~= 1 or meta.depth ~= 1 or data_offset + data_size > size then
+		return nil
+	end
+
+	local first = 1
+
+	while
+		first < #mip_info and
+		math.max(mip_info[first].width, mip_info[first].height) > max_size
+	do
+		first = first + 1
+	end
+
+	meta.first_mip = first - 1
+	meta.data_size = data_size
+	file:seek("set", offset + data_offset + mip_info[first].offset)
+	return meta, file:read(data_size - mip_info[first].offset)
 end
 
 function dds.DecodeBuffer(inputBuffer, opts)

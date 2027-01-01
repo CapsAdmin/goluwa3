@@ -1,7 +1,6 @@
 local ffi = require("ffi")
 local lz4 = import("goluwa/codecs/lz4.lua")
 local bc = import("goluwa/codecs/bc.lua")
-local Buffer = import("goluwa/structs/buffer.lua")
 local vtex_c = {}
 vtex_c.file_extensions = {"vtex_c"}
 vtex_c.returns_blob = true
@@ -30,6 +29,8 @@ local FORMAT = {
 local FLAG_CUBE = 0x10
 local FLAG_VOLUME = 0x20
 local EXTRA_COMPRESSED_MIP_SIZE = 4
+-- of the files, in bytes: most have less than that before their mips
+local HEAD_SIZE = 4096
 
 local function mip_size(info, width, height, depth)
 	if info.block then
@@ -46,63 +47,29 @@ vtex_c.thread_job = [[
 	local meta, data = vtex_c.DecodeBuffer(Buffer.New(input, #input))
 	return meta, data
 ]]
-local decode
 
--- sRGB encoded, from the smallest mip right after the header, so a prefix of the file is enough; nil when not decoded
-function vtex_c.GetMeanColor(bytes)
-	local meta, data = decode(Buffer.New(bytes, #bytes), 1)
-
-	if not meta then return nil end
-
-	local mip = meta.mip_info[1]
-	local pixels = mip.width * mip.height
-	local rgba
-
-	if meta.is_compressed then
-		local format = meta.vulkan_format:match("^(bc%d)")
-		local ok, decoded = pcall(bc.Decode, format, data + mip.offset, mip.width, mip.height)
-
-		if not ok then return nil end
-
-		rgba = decoded
-	elseif meta.vulkan_format == "r8g8b8a8_unorm" then
-		rgba = data + mip.offset
-	else
-		return nil
-	end
-
-	local r, g, b = 0, 0, 0
-
-	for i = 0, pixels - 1 do
-		r = r + rgba[i * 4]
-		g = g + rgba[i * 4 + 1]
-		b = b + rgba[i * 4 + 2]
-	end
-
-	return r / pixels / 255, g / pixels / 255, b / pixels / 255
-end
-
-function decode(buffer, tail_mips)
-	local src = buffer:GetBuffer()
-	local total = buffer:GetSize()
+-- where the DATA block ends, after which the mips are, and where it starts
+local function find_data_block(src)
 	local header = ffi.cast(u32_t, src)
 	local block_offset, block_count = header[2], header[3]
-	local data_block
 
 	for i = 0, block_count - 1 do
 		local p = 8 + block_offset + i * 12
 
 		if ffi.string(src + p, 4) == "DATA" then
-			data_block = {
-				offset = p + 4 + ffi.cast(u32_t, src + p + 4)[0],
-				size = ffi.cast(u32_t, src + p + 8)[0],
-			}
+			local start = p + 4 + ffi.cast(u32_t, src + p + 4)[0]
+			return start + ffi.cast(u32_t, src + p + 8)[0], start
 		end
 	end
+end
 
-	if not data_block then return nil, "vtex_c has no DATA block" end
+-- the meta and mips of the whole texture, with the size each mip has in the file when it is compressed
+local function read_info(src)
+	local data_end, data_start = find_data_block(src)
 
-	local d = src + data_block.offset
+	if not data_end then return nil, "vtex_c has no DATA block" end
+
+	local d = src + data_start
 	local version = ffi.cast(u16_t, d)[0]
 
 	if version ~= 1 then return nil, "unknown vtex version " .. version end
@@ -145,49 +112,19 @@ function decode(buffer, tail_mips)
 
 	local faces = bit.band(flags, FLAG_CUBE) ~= 0 and 6 or 1
 	local is_volume = bit.band(flags, FLAG_VOLUME) ~= 0
-	local mips = {}
-	local out_size = 0
-	local first_mip = tail_mips and math.max(mip_count - tail_mips, 0) or 0
+	local mip_info, stored_sizes = {}, {}
+	local data_size = 0
 
-	for m = first_mip, mip_count - 1 do
+	for m = 0, mip_count - 1 do
 		local w, h = math.max(1, bit.rshift(width, m)), math.max(1, bit.rshift(height, m))
 		local dp = is_volume and math.max(1, bit.rshift(depth, m)) or depth
 		local size = mip_size(info, w, h, dp * faces)
-		mips[m] = {width = w, height = h, depth = dp, size = size, offset = out_size}
-		out_size = out_size + size
-	end
+		mip_info[m + 1] = {width = w, height = h, depth = dp, size = size, offset = data_size}
+		data_size = data_size + size
 
-	local out = ffi.new("uint8_t[?]", out_size)
-	local read_pos = data_block.offset + data_block.size
-
-	for m = mip_count - 1, first_mip, -1 do
-		local mip = mips[m]
-		local stored = mip.size
-		local csize = compressed_sizes and compressed_sizes[m]
-
-		if read_pos + (csize and csize < mip.size and csize or mip.size) > total then
-			return nil,
-			"vtex_c mip " .. m .. " is out of bounds (format " .. format .. ", " .. width .. "x" .. height .. ")"
+		if compression == 1 and compressed_sizes[m] and compressed_sizes[m] < size then
+			stored_sizes[m + 1] = compressed_sizes[m]
 		end
-
-		if compression == 1 and csize and csize < mip.size then
-			ffi.copy(
-				out + mip.offset,
-				lz4.DecodeBlock(src, read_pos, read_pos + csize, mip.size),
-				mip.size
-			)
-			stored = csize
-		else
-			ffi.copy(out + mip.offset, src + read_pos, mip.size)
-		end
-
-		read_pos = read_pos + stored
-	end
-
-	local mip_info = {}
-
-	for m = first_mip, mip_count - 1 do
-		mip_info[m - first_mip + 1] = mips[m]
 	end
 
 	return {
@@ -203,16 +140,140 @@ function decode(buffer, tail_mips)
 		block_size = info.block,
 		bytes_per_pixel = info.pixel,
 		mip_info = mip_info,
-		data_size = out_size,
-		frame_stride = out_size,
+		data_size = data_size,
+		frame_stride = data_size,
 		reflectivity = {refl[0], refl[1], refl[2]},
 		vtex_format = format,
 	},
-	out
+	stored_sizes,
+	data_end
+end
+
+-- src has the file from its start, at least up to the end of the mips from first_mip on: the smallest is the first in the file
+local function decode_mips(src, total, meta, stored_sizes, read_pos, first_mip)
+	local mip_info = meta.mip_info
+	local base = mip_info[first_mip + 1].offset
+	local out = ffi.new("uint8_t[?]", meta.data_size - base)
+
+	for i = #mip_info, first_mip + 1, -1 do
+		local mip = mip_info[i]
+		local stored = stored_sizes[i] or mip.size
+
+		if read_pos + stored > total then
+			return nil,
+			"vtex_c mip " .. i - 1 .. " is out of bounds (format " .. meta.vtex_format .. ", " .. meta.width .. "x" .. meta.height .. ")"
+		end
+
+		if stored_sizes[i] then
+			ffi.copy(
+				out + (mip.offset - base),
+				lz4.DecodeBlock(src, read_pos, read_pos + stored, mip.size),
+				mip.size
+			)
+		else
+			ffi.copy(out + (mip.offset - base), src + read_pos, mip.size)
+		end
+
+		read_pos = read_pos + stored
+	end
+
+	return meta, out
+end
+
+-- sRGB encoded, from the smallest mip right after the header, so a prefix of the file is enough; nil when not decoded
+function vtex_c.GetMeanColor(bytes)
+	local src = ffi.cast(u8_t, bytes)
+	local meta, stored_sizes, data_end = read_info(src)
+
+	if not meta then return nil end
+
+	local mip = meta.mip_info[meta.mip_count]
+	local data
+	meta, data = decode_mips(src, #bytes, meta, stored_sizes, data_end, meta.mip_count - 1)
+
+	if not meta then return nil end
+
+	local pixels = mip.width * mip.height
+	local rgba
+
+	if meta.is_compressed then
+		local format = meta.vulkan_format:match("^(bc%d)")
+		local ok, decoded = pcall(bc.Decode, format, data, mip.width, mip.height)
+
+		if not ok then return nil end
+
+		rgba = decoded
+	elseif meta.vulkan_format == "r8g8b8a8_unorm" then
+		rgba = data
+	else
+		return nil
+	end
+
+	local r, g, b = 0, 0, 0
+
+	for i = 0, pixels - 1 do
+		r = r + rgba[i * 4]
+		g = g + rgba[i * 4 + 1]
+		b = b + rgba[i * 4 + 2]
+	end
+
+	return r / pixels / 255, g / pixels / 255, b / pixels / 255
+end
+
+vtex_c.mips_job = [[return import("lua/codecs/vtex_c.lua").ReadMips(...)]]
+
+-- the mips that are at most max_size large, as far as there are any. Nil for what is not a block compressed 2D texture
+function vtex_c.ReadMips(file, offset, size, max_size)
+	file:seek("set", offset)
+	local str = file:read(math.min(size, HEAD_SIZE))
+	local data_end = find_data_block(ffi.cast(u8_t, str))
+
+	if not data_end then return nil end
+
+	if data_end > #str then str = str .. file:read(data_end - #str) end
+
+	local meta, stored_sizes = read_info(ffi.cast(u8_t, str))
+
+	if not meta or not meta.is_compressed or meta.array_size ~= 1 or meta.depth ~= 1 then
+		return nil
+	end
+
+	local mip_info = meta.mip_info
+	local first = 1
+
+	while
+		first < #mip_info and
+		math.max(mip_info[first].width, mip_info[first].height) > max_size
+	do
+		first = first + 1
+	end
+
+	local needed = data_end
+
+	for i = first, #mip_info do
+		needed = needed + (stored_sizes[i] or mip_info[i].size)
+	end
+
+	if needed > size then return nil end
+
+	if needed > #str then str = str .. file:read(needed - #str) end
+
+	meta.first_mip = first - 1
+	local data
+	-- not a tail call, which would leave nothing that holds the string
+	meta, data = decode_mips(ffi.cast(u8_t, str), #str, meta, stored_sizes, data_end, first - 1)
+	return meta, data
 end
 
 function vtex_c.DecodeBuffer(buffer)
-	return decode(buffer)
+	local src = buffer:GetBuffer()
+	local meta, stored_sizes, data_end = read_info(src)
+
+	if not meta then return nil, stored_sizes end
+
+	local data
+	meta, data = decode_mips(src, buffer:GetSize(), meta, stored_sizes, data_end, 0)
+	return meta, data
 end
 
 return vtex_c

@@ -39,6 +39,8 @@ local streaming_enabled = pvars.Setup2{
 pvars.EndGroup()
 local texture_cache = {}
 local DEFAULT_SAMPLER_ANISOTROPY = 16
+-- larger than any texture
+local MAX_SIZE = 2 ^ 20
 local sampler_config_keys = {
 	"min_filter",
 	"mag_filter",
@@ -449,7 +451,8 @@ end
 local function crop_mips(info, data, drop)
 	local mip_info = info.mip_info
 	local base = mip_info[drop + 1]
-	local kept = setmetatable({}, {__index = info})
+	local first_offset = mip_info[(info.first_mip or 0) + 1].offset
+	local kept = setmetatable({first_mip = 0}, {__index = info})
 	kept.width = base.width
 	kept.height = base.height
 	kept.mip_count = info.mip_count - drop
@@ -467,7 +470,7 @@ local function crop_mips(info, data, drop)
 	end
 
 	kept.data_size = info.data_size - base.offset
-	return kept, ffi.cast("uint8_t *", data) + base.offset
+	return kept, ffi.cast("uint8_t *", data) + (base.offset - first_offset)
 end
 
 function Texture.New(config)
@@ -506,6 +509,12 @@ function Texture.New(config)
 		sync_sampler_config(self)
 	end
 
+	local size_limit = max_texture_size:Get()
+
+	if size_limit == 0 then size_limit = math.huge end
+
+	local base_size = config.stream and streaming_enabled:Get() and stream_base_size:Get()
+
 	local function load(img_or_err)
 		local reflectivity = nil
 		local buffer_data = nil
@@ -537,23 +546,18 @@ function Texture.New(config)
 		if (config.path or config.decoded) and can_crop(vulkan_info, is_compressed) then
 			local mip_info = vulkan_info.mip_info
 			local last = vulkan_info.mip_count - 1
-			local limit = max_texture_size:Get()
 			local drop = 0
 
-			if limit > 0 then
-				while
-					drop < last and
-					math.max(mip_info[drop + 1].width, mip_info[drop + 1].height) > limit
-				do
-					drop = drop + 1
-				end
+			while
+				drop < last and
+				math.max(mip_info[drop + 1].width, mip_info[drop + 1].height) > size_limit
+			do
+				drop = drop + 1
 			end
 
 			local cap_drop = drop
 
-			if config.stream and streaming_enabled:Get() then
-				local base_size = stream_base_size:Get()
-
+			if base_size then
 				while
 					drop < last and
 					math.max(mip_info[drop + 1].width, mip_info[drop + 1].height) > base_size
@@ -792,24 +796,28 @@ function Texture.New(config)
 
 		local function start_loading()
 			resource.Download(config.path):Then(function(p)
-				codec.DecodeFileAsync(p, function(img, err)
-					if not self:IsValid() then return end
+				codec.DecodeFileAsync(
+					p,
+					function(img, err)
+						if not self:IsValid() then return end
 
-					if img then
-						local started = startup.Start()
-						self.resolved_path = p
-						load(img)
+						if img then
+							local started = startup.Start()
+							self.resolved_path = p
+							load(img)
 
-						if not self.animated_image then codec.ReleaseBlob(img) end
+							if not self.animated_image then codec.ReleaseBlob(img) end
 
-						startup.Add("texture upload", started)
-						import("goluwa/event.lua").Call("TextureViewChanged", self)
-					else
-						print("Warning: Failed to load texture:", config.path, err)
-						evict_texture_cache_entry(self)
-						self:MakeReady()
-					end
-				end)
+							startup.Add("texture upload", started)
+							import("goluwa/event.lua").Call("TextureViewChanged", self)
+						else
+							print("Warning: Failed to load texture:", config.path, err)
+							evict_texture_cache_entry(self)
+							self:MakeReady()
+						end
+					end,
+					math.min(size_limit, base_size or math.huge, MAX_SIZE)
+				)
 			end):Catch(function(err)
 				print("Warning: Failed to download texture:", config.path, err)
 				evict_texture_cache_entry(self)
@@ -1354,43 +1362,47 @@ do
 		stream.loading = true
 		stream.target = drop
 
-		codec.DecodeFileAsync(self.resolved_path, function(img, err)
-			stream.loading = false
-
-			if not self:IsValid() then return end
-
-			if not img then
-				wlog("texture stream %s: %s", tostring(self.config.path), tostring(err))
-				stream.target = nil
-				return
-			end
-
-			-- the decoded file has every mip, the new image gets the ones from `drop` on
-			local kept, data = crop_mips(img, img.data, drop)
-			local size = kept.data_size
-			local staging = take_staging(size)
-			stream.loading = true
-
-			-- ahead of the files waiting to be decoded, this one is nearly done
-			thread_pool.Run(COPY_JOB, format_copy(staging:Map(), data, size), size, true):OnDone(function(job)
+		codec.DecodeFileAsync(
+			self.resolved_path,
+			function(img, err)
 				stream.loading = false
-				codec.ReleaseBlob(img)
 
-				if job.err or not self:IsValid() then
-					if job.err then
-						wlog("texture stream %s: %s", tostring(self.config.path), tostring(job.err))
-					end
+				if not self:IsValid() then return end
 
-					give_staging_back(staging)
+				if not img then
+					wlog("texture stream %s: %s", tostring(self.config.path), tostring(err))
 					stream.target = nil
 					return
 				end
 
-				if render.stats then render_stats.AddUploadedBytes(size) end
+				-- the decoded file has every mip, the new image gets the ones from `drop` on
+				local kept, data = crop_mips(img, img.data, drop)
+				local size = kept.data_size
+				local staging = take_staging(size)
+				stream.loading = true
 
-				stream.pending = {info = kept, staging = staging}
-			end)
-		end)
+				-- ahead of the files waiting to be decoded, this one is nearly done
+				thread_pool.Run(COPY_JOB, format_copy(staging:Map(), data, size), size, true):OnDone(function(job)
+					stream.loading = false
+					codec.ReleaseBlob(img)
+
+					if job.err or not self:IsValid() then
+						if job.err then
+							wlog("texture stream %s: %s", tostring(self.config.path), tostring(job.err))
+						end
+
+						give_staging_back(staging)
+						stream.target = nil
+						return
+					end
+
+					if render.stats then render_stats.AddUploadedBytes(size) end
+
+					stream.pending = {info = kept, staging = staging}
+				end)
+			end,
+			math.max(stream.file_mips[drop + 1].width, stream.file_mips[drop + 1].height)
+		)
 	end
 
 	function Texture:DropPendingStreamLevel()

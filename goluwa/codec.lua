@@ -101,7 +101,9 @@ function codec.AttachBlob(img, blob)
 	img.blob = blob
 	img.data = blob.ptr
 
-	if img.data_size then img.buffer = Buffer.New(blob.ptr, img.data_size) end
+	if img.data_size then
+		img.buffer = Buffer.New(blob.ptr, math.min(img.data_size, blob.len))
+	end
 
 	local attached = img.attached_image
 
@@ -224,16 +226,27 @@ end
 
 local range_job_sources = {}
 
-local function get_range_job_source(job_source)
-	local source = range_job_sources[job_source]
+local function get_range_job_source(mod)
+	local source = range_job_sources[mod]
 
 	if not source then
 		source = [[
-			return assert(load(]] .. string.format("%q", job_source) .. [[, "=thread_pool_job"))(
-				import("goluwa/filesystem/file_source.lua").Read(...)
+			local source = ...
+			local read_mips = ]] .. string.format("%q", mod.mips_job or "") .. [[
+
+			if read_mips ~= "" and not source.inflated then
+				local file = assert(io.open(source.path, "rb"))
+				local meta, data = assert(load(read_mips, "=thread_pool_job"))(file, source.offset, source.size, source.max_size)
+				file:close()
+
+				if meta then return meta, data end
+			end
+
+			return assert(load(]] .. string.format("%q", mod.thread_job) .. [[, "=thread_pool_job"))(
+				import("goluwa/filesystem/file_source.lua").Read(source)
 			)
 		]]
-		range_job_sources[job_source] = source
+		range_job_sources[mod] = source
 	end
 
 	return source
@@ -241,8 +254,10 @@ end
 
 local decode_file_async
 
--- a file on disk or inside an archive is read by the worker that decodes it, so the main thread never copies its bytes
-function codec.DecodeFileAsync(path, callback)
+-- a file on disk or inside an archive is read by the worker that decodes it, so the main thread never copies its bytes.
+-- With max_size the mips of a texture that are larger than that may be left out: the result has all of them in mip_info, and the
+-- data starts with the one after first_mip
+function codec.DecodeFileAsync(path, callback, max_size)
 	local thread_pool = import("goluwa/thread_pool.lua")
 	local file_path, offset, size, inflated_size = vfs.GetReadLocation(path, true)
 	local mod = file_path and codec.GuessFormatFromPath(path)
@@ -254,13 +269,14 @@ function codec.DecodeFileAsync(path, callback)
 		size >= thread_pool.inline_threshold
 	then
 		thread_pool.Run(
-			get_range_job_source(mod.thread_job),
+			get_range_job_source(mod),
 			{
 				path = file_path,
 				offset = offset,
 				stored_size = size,
 				inflated = inflated_size ~= nil,
 				size = inflated_size or size,
+				max_size = max_size or 2 ^ 20,
 			},
 			size
 		):OnDone(function(job)
