@@ -1,43 +1,32 @@
 local ray_query_emulation = {}
-ray_query_emulation.LEAF_TRIANGLES = 4
-ray_query_emulation.BLAS_HEADER_BYTES = 32
-ray_query_emulation.NODE_BYTES = 24
+ray_query_emulation.BLAS_HEADER_BYTES = 192
+ray_query_emulation.NODE_BYTES = 56
 ray_query_emulation.TLAS_HEADER_BYTES = 32
 ray_query_emulation.INSTANCE_BYTES = 136
-ray_query_emulation.LEAF_INSTANCES = 4
-ray_query_emulation.MORTON_BITS = 5
+-- the builder keeps trees within these depths, so the stack of a ray always has room
+ray_query_emulation.BLAS_LEVELS = 28
+ray_query_emulation.TLAS_LEVELS = 20
+ray_query_emulation.BUILD_LANES = 256
 ray_query_emulation.INDEX_UINT16 = 0
 ray_query_emulation.INDEX_UINT32 = 1
 ray_query_emulation.INDEX_NONE = 2
+local BUILD_SCRATCH_WORDS = 15
 
-function ray_query_emulation.GetLeafCount(triangle_count)
-	local leaves = 1
-
-	while leaves * ray_query_emulation.LEAF_TRIANGLES < triangle_count do
-		leaves = leaves * 2
-	end
-
-	return leaves
+local function get_nodes_size(count)
+	return math.max(count - 1, 1) * ray_query_emulation.NODE_BYTES
 end
 
 function ray_query_emulation.GetTLASLayout(capacity)
-	local leaves = 1
-
-	while leaves * ray_query_emulation.LEAF_INSTANCES < capacity do
-		leaves = leaves * 2
-	end
-
-	local order_offset = ray_query_emulation.TLAS_HEADER_BYTES + capacity * ray_query_emulation.INSTANCE_BYTES
-	local node_offset = order_offset + capacity * 4
-	return order_offset,
-	node_offset,
-	node_offset + (2 * leaves - 1) * ray_query_emulation.NODE_BYTES
+	local node_offset = ray_query_emulation.TLAS_HEADER_BYTES + capacity * ray_query_emulation.INSTANCE_BYTES
+	return node_offset, node_offset + get_nodes_size(capacity)
 end
 
 function ray_query_emulation.GetBLASSize(triangle_count)
-	return ray_query_emulation.BLAS_HEADER_BYTES + (
-			2 * ray_query_emulation.GetLeafCount(triangle_count) - 1
-		) * ray_query_emulation.NODE_BYTES
+	return ray_query_emulation.BLAS_HEADER_BYTES + get_nodes_size(triangle_count)
+end
+
+function ray_query_emulation.GetBuildScratchSize(count)
+	return math.max(count, 1) * BUILD_SCRATCH_WORDS * 4
 end
 
 ray_query_emulation.TRIANGLE_GLSL = [[
@@ -78,9 +67,300 @@ ray_query_emulation.STRUCTS_GLSL = [[
 		uint stride;
 		uint index_kind;
 		uint triangle_count;
-		uint leaf_count;
-		float nodes[];
+		uint level_count;
+		float box[6];
+		uint root;
+		uint pad;
+		uint levels[32];
+		uint nodes[];
 	}; typealias rq_blas_ref = Ptr<rq_blas_ref_t>;
+
+	// a node has the boxes of its two children, min and max of each, and then what they are: a node, or a triangle or
+	// instance with the top bit set
+	static const uint RQ_NODE_WORDS = 14u;
+	static const uint RQ_LEAF = 0x80000000u;
+	static const uint RQ_NONE = 0xFFFFFFFFu;
+	struct rq_words_ref_t { uint v[]; }; typealias rq_words_ref = Ptr<rq_words_ref_t>;
+]]
+-- builds a tree in one workgroup by parallel locally-ordered clustering, the merging of H-PLOC (Benthin et al. 2024): what
+-- is in the tree is sorted along a morton curve, then neighbours on it that are each other's best match by the surface of
+-- the box around both are merged until one is left. The nodes of a merging round only have nodes of earlier ones as
+-- children, so a refit goes through the rounds in order. The shader has rq_get_leaf(i, lo, hi), which returns the index
+-- of the triangle or instance
+ray_query_emulation.BUILD_GLSL = [[
+	#define RQ_LANES ]] .. ray_query_emulation.BUILD_LANES .. [[u
+	#define RQ_CLUSTER_WORDS 7u
+	groupshared uint rq_counts[16 * ]] .. ray_query_emulation.BUILD_LANES .. [[];
+	groupshared uint2 rq_sums[]] .. ray_query_emulation.BUILD_LANES .. [[];
+	groupshared float3 rq_lows[]] .. ray_query_emulation.BUILD_LANES .. [[];
+	groupshared float3 rq_highs[]] .. ray_query_emulation.BUILD_LANES .. [[];
+
+	void rq_sync() {
+		DeviceMemoryBarrier();
+		GroupMemoryBarrierWithGroupSync();
+	}
+
+	// rq_sums of all lanes before this one, rq_sums of the last lane includes its own afterwards
+	uint2 rq_scan_sums(uint lane) {
+		uint2 own = rq_sums[lane];
+		GroupMemoryBarrierWithGroupSync();
+
+		for (uint stride = 1u; stride < RQ_LANES; stride <<= 1u) {
+			uint2 add = lane >= stride ? rq_sums[lane - stride] : uint2(0u);
+			GroupMemoryBarrierWithGroupSync();
+			rq_sums[lane] += add;
+			GroupMemoryBarrierWithGroupSync();
+		}
+
+		return rq_sums[lane] - own;
+	}
+
+	uint rq_spread_bits(uint x) {
+		x = (x | (x << 16u)) & 0x030000FFu;
+		x = (x | (x << 8u)) & 0x0300F00Fu;
+		x = (x | (x << 4u)) & 0x030C30C3u;
+		return (x | (x << 2u)) & 0x09249249u;
+	}
+
+	void rq_store_box(rq_words_ref words, uint at, float3 lo, float3 hi) {
+		words.v[at] = asuint(lo.x);
+		words.v[at + 1u] = asuint(lo.y);
+		words.v[at + 2u] = asuint(lo.z);
+		words.v[at + 3u] = asuint(hi.x);
+		words.v[at + 4u] = asuint(hi.y);
+		words.v[at + 5u] = asuint(hi.z);
+	}
+
+	void rq_load_box(rq_words_ref words, uint at, out float3 lo, out float3 hi) {
+		lo = asfloat(uint3(words.v[at], words.v[at + 1u], words.v[at + 2u]));
+		hi = asfloat(uint3(words.v[at + 3u], words.v[at + 4u], words.v[at + 5u]));
+	}
+
+	// the node count is max(count - 1, 1) and the last node is the root. levels gets the end of the nodes of every round
+	uint rq_build_tree(uint lane, uint count, uint max_levels, rq_words_ref nodes, rq_words_ref scratch, rq_words_ref levels, bool store_levels) {
+		float3 lo, hi;
+
+		if (count < 2u) {
+			if (lane == 0u) {
+				uint leaf = RQ_NONE;
+				lo = float3(1e30);
+				hi = float3(-1e30);
+
+				if (count == 1u) leaf = rq_get_leaf(0u, lo, hi) | RQ_LEAF;
+
+				rq_store_box(nodes, 0u, lo, hi);
+				rq_store_box(nodes, 6u, float3(1e30), float3(-1e30));
+				nodes.v[12] = leaf;
+				nodes.v[13] = RQ_NONE;
+
+				if (store_levels) levels.v[0] = 1u;
+			}
+
+			rq_sync();
+			return 1u;
+		}
+
+		uint chunk = (count + RQ_LANES - 1u) / RQ_LANES;
+		uint begin = min(count, lane * chunk);
+		uint end = min(count, begin + chunk);
+		float3 low = float3(1e30);
+		float3 high = float3(-1e30);
+
+		for (uint i = begin; i < end; i++) {
+			rq_get_leaf(i, lo, hi);
+
+			if (lo.x <= hi.x) {
+				float3 center = (lo + hi) * 0.5;
+				low = min(low, center);
+				high = max(high, center);
+			}
+		}
+
+		rq_lows[lane] = low;
+		rq_highs[lane] = high;
+		GroupMemoryBarrierWithGroupSync();
+
+		for (uint i = 0u; i < RQ_LANES; i++) {
+			low = min(low, rq_lows[i]);
+			high = max(high, rq_highs[i]);
+		}
+
+		uint from = count * RQ_CLUSTER_WORDS;
+		uint to = from + count * 2u;
+		float3 scale = 1024.0 / max(high - low, float3(1e-20));
+
+		for (uint i = begin; i < end; i++) {
+			rq_get_leaf(i, lo, hi);
+			uint key = 0x3FFFFFFFu;
+
+			if (lo.x <= hi.x) {
+				uint3 cell = uint3(clamp(((lo + hi) * 0.5 - low) * scale, float3(0.0), float3(1023.0)));
+				key = rq_spread_bits(cell.x) | (rq_spread_bits(cell.y) << 1u) | (rq_spread_bits(cell.z) << 2u);
+			}
+
+			scratch.v[from + i] = key;
+			scratch.v[from + count + i] = i;
+		}
+
+		// a stable radix sort of 4 bits at a time, every lane has a run of its own
+		for (uint shift = 0u; shift < 32u; shift += 4u) {
+			uint digits[16];
+
+			for (uint d = 0u; d < 16u; d++) digits[d] = 0u;
+
+			rq_sync();
+
+			for (uint i = begin; i < end; i++) digits[(scratch.v[from + i] >> shift) & 15u]++;
+
+			for (uint d = 0u; d < 16u; d++) rq_counts[d * RQ_LANES + lane] = digits[d];
+
+			GroupMemoryBarrierWithGroupSync();
+			uint sum = 0u;
+
+			for (uint k = 0u; k < 16u; k++) sum += rq_counts[lane * 16u + k];
+
+			rq_sums[lane] = uint2(sum, 0u);
+			uint offset = rq_scan_sums(lane).x;
+
+			for (uint k = 0u; k < 16u; k++) {
+				uint amount = rq_counts[lane * 16u + k];
+				rq_counts[lane * 16u + k] = offset;
+				offset += amount;
+			}
+
+			GroupMemoryBarrierWithGroupSync();
+
+			for (uint d = 0u; d < 16u; d++) digits[d] = rq_counts[d * RQ_LANES + lane];
+
+			for (uint i = begin; i < end; i++) {
+				uint key = scratch.v[from + i];
+				uint slot = digits[(key >> shift) & 15u]++;
+				scratch.v[to + slot] = key;
+				scratch.v[to + count + slot] = scratch.v[from + count + i];
+			}
+
+			uint swap = from;
+			from = to;
+			to = swap;
+		}
+
+		rq_sync();
+
+		for (uint i = begin; i < end; i++) {
+			uint index = rq_get_leaf(scratch.v[from + count + i], lo, hi);
+			scratch.v[i * RQ_CLUSTER_WORDS] = index | RQ_LEAF;
+			rq_store_box(scratch, i * RQ_CLUSTER_WORDS + 1u, lo, hi);
+		}
+
+		rq_sync();
+		from = 0u;
+		to = count * RQ_CLUSTER_WORDS;
+		uint matches = to * 2u;
+		uint node_count = 0u;
+		uint level = 0u;
+		uint n = count;
+
+		while (n > 1u && level < max_levels) {
+			// pairs everything once merging best matches could take more rounds than there are levels left
+			bool pair = n > (1u << (max_levels - level - 1u));
+			chunk = (n + RQ_LANES - 1u) / RQ_LANES;
+			begin = min(n, lane * chunk);
+			end = min(n, begin + chunk);
+
+			for (uint i = begin; i < end; i++) {
+				uint match = (i ^ 1u) < n ? i ^ 1u : i;
+
+				if (!pair) {
+					rq_load_box(scratch, from + i * RQ_CLUSTER_WORDS + 1u, lo, hi);
+					float best = 3.402823e38;
+					uint best_order = RQ_NONE;
+					uint last = min(n - 1u, i + 8u);
+
+					for (uint j = i > 8u ? i - 8u : 0u; j <= last; j++) {
+						if (j == i) continue;
+
+						float3 other_lo, other_hi;
+						rq_load_box(scratch, from + j * RQ_CLUSTER_WORDS + 1u, other_lo, other_hi);
+						float3 extent = max(max(hi, other_hi) - min(lo, other_lo), float3(0.0));
+						float area = extent.x * extent.y + extent.y * extent.z + extent.z * extent.x;
+						// the same for both of a pair and different for all others of either, so even among equal boxes, as in
+						// a grid, many are each other's best
+						uint order = i ^ j;
+
+						if (area < best || (area == best && order < best_order)) {
+							best = area;
+							best_order = order;
+							match = j;
+						}
+					}
+				}
+
+				scratch.v[matches + i] = match;
+			}
+
+			rq_sync();
+			uint2 amount = uint2(0u);
+
+			for (uint i = begin; i < end; i++) {
+				uint match = scratch.v[matches + i];
+				bool merged = match != i && scratch.v[matches + match] == i;
+
+				if (!merged || i < match) amount.x++;
+
+				if (merged && i < match) amount.y++;
+			}
+
+			rq_sums[lane] = amount;
+			uint2 offset = rq_scan_sums(lane);
+
+			for (uint i = begin; i < end; i++) {
+				uint match = scratch.v[matches + i];
+				bool merged = match != i && scratch.v[matches + match] == i;
+
+				if (merged && i > match) continue;
+
+				uint source = from + i * RQ_CLUSTER_WORDS;
+				uint target = to + offset.x * RQ_CLUSTER_WORDS;
+				uint reference = scratch.v[source];
+				rq_load_box(scratch, source + 1u, lo, hi);
+				offset.x++;
+
+				if (merged) {
+					uint other = from + match * RQ_CLUSTER_WORDS;
+					float3 other_lo, other_hi;
+					rq_load_box(scratch, other + 1u, other_lo, other_hi);
+					uint node = node_count + offset.y;
+					uint at = node * RQ_NODE_WORDS;
+					rq_store_box(nodes, at, lo, hi);
+					rq_store_box(nodes, at + 6u, other_lo, other_hi);
+					nodes.v[at + 12u] = reference;
+					nodes.v[at + 13u] = scratch.v[other];
+					reference = node;
+					lo = min(lo, other_lo);
+					hi = max(hi, other_hi);
+					offset.y++;
+				}
+
+				scratch.v[target] = reference;
+				rq_store_box(scratch, target + 1u, lo, hi);
+			}
+
+			rq_sync();
+			uint2 total = rq_sums[RQ_LANES - 1u];
+			n = total.x;
+			node_count += total.y;
+
+			if (store_levels && lane == 0u) levels.v[level] = node_count;
+
+			level++;
+			uint swap = from;
+			from = to;
+			to = swap;
+			GroupMemoryBarrierWithGroupSync();
+		}
+
+		return level;
+	}
 ]]
 ray_query_emulation.PRELUDE = [[
 ]] .. ray_query_emulation.STRUCTS_GLSL .. [[
@@ -102,7 +382,7 @@ static const uint rq_CommittedIntersectionTriangle = 1u;
 static const uint rq_CommittedIntersectionGenerated = 2u;
 static const uint rq_CandidateIntersectionTriangle = 0u;
 static const uint rq_CandidateIntersectionAABB = 1u;
-static const uint RQ_NONE = 0xFFFFFFFFu;
+static const uint RQ_STACK_SIZE = ]] .. ray_query_emulation.BLAS_LEVELS + ray_query_emulation.TLAS_LEVELS .. [[u;
 static const uint RQ_INSTANCE_FACING_CULL_DISABLE = 1u;
 static const uint RQ_INSTANCE_FLIP_FACING = 2u;
 static const uint RQ_INSTANCE_FORCE_OPAQUE = 4u;
@@ -112,24 +392,20 @@ struct rq_tlas_ref_t {
 	uint64_t self;
 	uint count;
 	uint live;
-	uint leaf_count;
-	uint order_offset;
+	uint root;
 	uint node_offset;
-	uint pad;
+	uint2 pad;
 	rq_instance instances[];
 }; typealias rq_tlas_ref = Ptr<rq_tlas_ref_t>;
 
-struct rq_uints_ref_t { uint v[]; }; typealias rq_uints_ref = Ptr<rq_uints_ref_t>;
-struct rq_floats_ref_t { float v[]; }; typealias rq_floats_ref = Ptr<rq_floats_ref_t>;
-
 ]] .. ray_query_emulation.TRIANGLE_GLSL .. [[
 
-bool rq_slab(float3 lo, float3 hi, float3 origin, float3 inverse_direction, float tmin, float t_far) {
+bool rq_slab(float3 lo, float3 hi, float3 origin, float3 inverse_direction, float tmin, float t_far, out float near) {
 	float3 t0 = (lo - origin) * inverse_direction;
 	float3 t1 = (hi - origin) * inverse_direction;
 	float3 near3 = min(t0, t1);
 	float3 far3 = max(t0, t1);
-	float near = max(max(near3.x, near3.y), max(near3.z, tmin));
+	near = max(max(near3.x, near3.y), max(near3.z, tmin));
 	float far = min(min(far3.x, far3.y), min(far3.z, t_far));
 	// conservative so rays along a box face or edge are not lost to rounding
 	return near <= far * 1.0000004 + 1e-7;
@@ -147,19 +423,16 @@ struct rq_query {
 	float3 direction;
 	float tmin;
 	float tmax;
-	uint64_t order;
 	uint64_t tlas_nodes;
-	uint live;
-	uint tlas_first_leaf;
-	uint tlas_node;
-	uint leaf_item;
-	uint instance;
-	uint node;
-	uint triangle;
-	uint instance_flags;
 	uint64_t blas;
-	uint first_leaf;
-	uint triangle_count;
+	// what is left to visit, first of the scene and above blas_stack of the mesh the ray is in
+	uint stack[]] .. ray_query_emulation.BLAS_LEVELS + ray_query_emulation.TLAS_LEVELS .. [[];
+	uint stack_count;
+	uint blas_stack;
+	uint node;
+	uint instance;
+	bool in_instance;
+	uint instance_flags;
 	float3 object_origin;
 	float3 object_direction;
 	float3 inverse_direction;
@@ -189,19 +462,14 @@ void rq_Initialize(inout rq_query q, uint64_t tlas, uint flags, uint cull_mask, 
 	q.tmin = tmin;
 	q.tmax = tmax;
 	rq_tlas_ref scene = rq_tlas_ref(tlas);
-	q.live = scene.live;
-	q.tlas_first_leaf = scene.leaf_count - 1u;
-	q.order = tlas + uint64_t(scene.order_offset);
 	q.tlas_nodes = tlas + uint64_t(scene.node_offset);
-	q.tlas_node = q.live > 0u ? 0u : RQ_NONE;
-	q.leaf_item = RQ_NONE;
+	q.blas = 0ull;
+	q.stack_count = 0u;
+	q.blas_stack = 0u;
+	q.node = scene.live > 0u ? scene.root : RQ_NONE;
 	q.instance = RQ_NONE;
-	q.node = RQ_NONE;
-	q.triangle = RQ_NONE;
+	q.in_instance = false;
 	q.instance_flags = 0u;
-	q.blas = 0ul;
-	q.first_leaf = 0u;
-	q.triangle_count = 0u;
 	q.object_origin = float3(0.0);
 	q.object_direction = float3(0.0);
 	q.inverse_direction = float3(0.0);
@@ -228,7 +496,10 @@ bool rq_enter_instance(inout rq_query q, float t_far) {
 
 	if (((tlas.instances[index].custom_and_mask >> 24u) & q.cull_mask) == 0u) return false;
 
-	if (!rq_slab(tlas.instances[index].box_min, tlas.instances[index].box_max, q.origin, q.world_inverse_direction, q.tmin, t_far)) return false;
+	float near;
+
+	// what was hit since it was pushed can be in front of it
+	if (!rq_slab(tlas.instances[index].box_min, tlas.instances[index].box_max, q.origin, q.world_inverse_direction, q.tmin, t_far, near)) return false;
 
 	float inv[12] = tlas.instances[index].inverse;
 	float3x3 to_object = float3x3(inv[0], inv[4], inv[8], inv[1], inv[5], inv[9], inv[2], inv[6], inv[10]);
@@ -237,9 +508,9 @@ bool rq_enter_instance(inout rq_query q, float t_far) {
 	q.object_direction = d;
 	q.instance_flags = tlas.instances[index].flags >> 24u;
 	q.blas = tlas.instances[index].blas;
-	rq_blas_ref blas = rq_blas_ref(q.blas);
-	q.first_leaf = blas.leaf_count - 1u;
-	q.triangle_count = blas.triangle_count;
+	q.node = rq_blas_ref(q.blas).root;
+	q.blas_stack = q.stack_count;
+	q.in_instance = true;
 	q.inverse_direction = rq_inverse_direction(d);
 	float3 a = abs(d);
 	uint kz = a.x > a.y ? (a.x > a.z ? 0u : 2u) : (a.y > a.z ? 1u : 2u);
@@ -257,18 +528,33 @@ bool rq_enter_instance(inout rq_query q, float t_far) {
 	return true;
 }
 
-bool rq_box(rq_query q, float t_far) {
-	rq_blas_ref blas = rq_blas_ref(q.blas);
-	uint at = q.node * 6u;
-	float3 lo = float3(blas.nodes[at], blas.nodes[at + 1u], blas.nodes[at + 2u]);
-	float3 hi = float3(blas.nodes[at + 3u], blas.nodes[at + 4u], blas.nodes[at + 5u]);
+// goes on with the nearest child the ray goes through and leaves the other for later
+void rq_visit_node(inout rq_query q, float t_far) {
+	rq_words_ref nodes = rq_words_ref(q.in_instance ? q.blas + uint64_t(]] .. ray_query_emulation.BLAS_HEADER_BYTES .. [[u) : q.tlas_nodes);
+	uint at = q.node * RQ_NODE_WORDS;
+	float3 origin = q.in_instance ? q.object_origin : q.origin;
+	float3 inverse_direction = q.in_instance ? q.inverse_direction : q.world_inverse_direction;
+	float3 lo0 = asfloat(uint3(nodes.v[at], nodes.v[at + 1u], nodes.v[at + 2u]));
+	float3 hi0 = asfloat(uint3(nodes.v[at + 3u], nodes.v[at + 4u], nodes.v[at + 5u]));
+	float3 lo1 = asfloat(uint3(nodes.v[at + 6u], nodes.v[at + 7u], nodes.v[at + 8u]));
+	float3 hi1 = asfloat(uint3(nodes.v[at + 9u], nodes.v[at + 10u], nodes.v[at + 11u]));
+	float near0, near1;
+	bool hit0 = rq_slab(lo0, hi0, origin, inverse_direction, q.tmin, t_far, near0) && lo0.x <= hi0.x;
+	bool hit1 = rq_slab(lo1, hi1, origin, inverse_direction, q.tmin, t_far, near1) && lo1.x <= hi1.x;
+	uint child0 = nodes.v[at + 12u];
+	uint child1 = nodes.v[at + 13u];
 
-	if (lo.x > hi.x) return false;
-
-	return rq_slab(lo, hi, q.object_origin, q.inverse_direction, q.tmin, t_far);
+	if (hit0 && hit1) {
+		bool swap = near1 < near0;
+		q.stack[q.stack_count] = swap ? child0 : child1;
+		q.stack_count++;
+		q.node = swap ? child1 : child0;
+	} else {
+		q.node = hit0 ? child0 : (hit1 ? child1 : RQ_NONE);
+	}
 }
 
-bool rq_triangle(rq_query q, uint primitive, float t_far, out float t, out float2 barycentrics, out bool front) {
+bool rq_triangle(inout rq_query q, uint primitive, float t_far, out float t, out float2 barycentrics, out bool front) {
 	t = 0.0;
 	barycentrics = float2(0.0);
 	front = false;
@@ -309,55 +595,6 @@ bool rq_triangle(rq_query q, uint primitive, float t_far, out float t, out float
 	return true;
 }
 
-uint rq_next_in_tree(uint node) {
-	while (node != 0u && (node & 1u) == 0u) {
-		node = (node - 1u) >> 1u;
-	}
-
-	return node == 0u ? RQ_NONE : node + 1u;
-}
-
-void rq_next_node(inout rq_query q) {
-	q.node = rq_next_in_tree(q.node);
-}
-
-bool rq_next_instance(inout rq_query q, float t_far) {
-	while (q.tlas_node != RQ_NONE) {
-		if (q.leaf_item == RQ_NONE) {
-			rq_floats_ref nodes = rq_floats_ref(q.tlas_nodes);
-			uint at = q.tlas_node * 6u;
-			float3 lo = float3(nodes.v[at], nodes.v[at + 1u], nodes.v[at + 2u]);
-			float3 hi = float3(nodes.v[at + 3u], nodes.v[at + 4u], nodes.v[at + 5u]);
-
-			if (lo.x > hi.x || !rq_slab(lo, hi, q.origin, q.world_inverse_direction, q.tmin, t_far)) {
-				q.tlas_node = rq_next_in_tree(q.tlas_node);
-				continue;
-			}
-
-			if (q.tlas_node < q.tlas_first_leaf) {
-				q.tlas_node = q.tlas_node * 2u + 1u;
-				continue;
-			}
-
-			q.leaf_item = (q.tlas_node - q.tlas_first_leaf) * ]] .. ray_query_emulation.LEAF_INSTANCES .. [[u;
-		}
-
-		uint end = min(q.live, (q.tlas_node - q.tlas_first_leaf + 1u) * ]] .. ray_query_emulation.LEAF_INSTANCES .. [[u);
-
-		while (q.leaf_item < end) {
-			q.instance = rq_uints_ref(q.order).v[q.leaf_item];
-			q.leaf_item += 1u;
-
-			if (rq_enter_instance(q, t_far)) return true;
-		}
-
-		q.leaf_item = RQ_NONE;
-		q.tlas_node = rq_next_in_tree(q.tlas_node);
-	}
-
-	return false;
-}
-
 bool rq_Proceed(inout rq_query q) {
 	if (q.done) return false;
 
@@ -368,90 +605,82 @@ bool rq_Proceed(inout rq_query q) {
 
 	while (true) {
 		if (q.node == RQ_NONE) {
-			if (!rq_next_instance(q, q.committed ? q.committed_t : q.tmax)) {
+			if (q.in_instance && q.stack_count == q.blas_stack) q.in_instance = false;
+
+			if (q.stack_count == 0u) {
 				q.done = true;
 				return false;
 			}
 
-			q.node = 0u;
-			q.triangle = RQ_NONE;
+			q.stack_count--;
+			q.node = q.stack[q.stack_count];
 		}
 
 		float t_far = q.committed ? q.committed_t : q.tmax;
 
-		if (q.triangle == RQ_NONE) {
-			if (!rq_box(q, t_far)) {
-				rq_next_node(q);
-				continue;
-			}
-
-			if (q.node < q.first_leaf) {
-				q.node = q.node * 2u + 1u;
-				continue;
-			}
-
-			q.triangle = (q.node - q.first_leaf) * ]] .. ray_query_emulation.LEAF_TRIANGLES .. [[u;
+		if ((q.node & RQ_LEAF) == 0u) {
+			rq_visit_node(q, t_far);
+			continue;
 		}
 
-		uint end = min(q.triangle_count, ((q.node - q.first_leaf) + 1u) * ]] .. ray_query_emulation.LEAF_TRIANGLES .. [[u);
+		uint primitive = q.node & ~RQ_LEAF;
+		q.node = RQ_NONE;
 
-		while (q.triangle < end) {
-			uint primitive = q.triangle;
-			q.triangle += 1u;
-			float t;
-			float2 barycentrics;
-			bool front;
-
-			if (!rq_triangle(q, primitive, t_far, t, barycentrics, front)) continue;
-
-			if ((q.instance_flags & RQ_INSTANCE_FLIP_FACING) != 0u) front = !front;
-
-			if ((q.instance_flags & RQ_INSTANCE_FACING_CULL_DISABLE) == 0u) {
-				if ((q.flags & rq_flags_CullBackFacingTriangles) != 0u && !front) continue;
-
-				if ((q.flags & rq_flags_CullFrontFacingTriangles) != 0u && front) continue;
-			}
-
-			// the geometry of every emulated bottom level is non opaque, like the hardware builds
-			bool opaque = (q.instance_flags & RQ_INSTANCE_FORCE_OPAQUE) != 0u;
-
-			if ((q.instance_flags & RQ_INSTANCE_FORCE_NO_OPAQUE) != 0u) opaque = false;
-
-			if ((q.flags & rq_flags_Opaque) != 0u) opaque = true;
-
-			if ((q.flags & rq_flags_NoOpaque) != 0u) opaque = false;
-
-			if (opaque && (q.flags & rq_flags_CullOpaque) != 0u) continue;
-
-			if (!opaque && (q.flags & rq_flags_CullNoOpaque) != 0u) continue;
-
-			if (opaque) {
-				q.committed = true;
-				q.committed_t = t;
-				q.committed_barycentrics = barycentrics;
-				q.committed_instance = q.instance;
-				q.committed_primitive = primitive;
-				q.committed_front = front;
-
-				if ((q.flags & rq_flags_TerminateOnFirstHit) != 0u) {
-					q.done = true;
-					return false;
-				}
-
-				t_far = t;
-				continue;
-			}
-
-			q.candidate_t = t;
-			q.candidate_barycentrics = barycentrics;
-			q.candidate_instance = q.instance;
-			q.candidate_primitive = primitive;
-			q.candidate_front = front;
-			return true;
+		if (!q.in_instance) {
+			q.instance = primitive;
+			rq_enter_instance(q, t_far);
+			continue;
 		}
 
-		q.triangle = RQ_NONE;
-		rq_next_node(q);
+		float t;
+		float2 barycentrics;
+		bool front;
+
+		if (!rq_triangle(q, primitive, t_far, t, barycentrics, front)) continue;
+
+		if ((q.instance_flags & RQ_INSTANCE_FLIP_FACING) != 0u) front = !front;
+
+		if ((q.instance_flags & RQ_INSTANCE_FACING_CULL_DISABLE) == 0u) {
+			if ((q.flags & rq_flags_CullBackFacingTriangles) != 0u && !front) continue;
+
+			if ((q.flags & rq_flags_CullFrontFacingTriangles) != 0u && front) continue;
+		}
+
+		// the geometry of every emulated bottom level is non opaque, like the hardware builds
+		bool opaque = (q.instance_flags & RQ_INSTANCE_FORCE_OPAQUE) != 0u;
+
+		if ((q.instance_flags & RQ_INSTANCE_FORCE_NO_OPAQUE) != 0u) opaque = false;
+
+		if ((q.flags & rq_flags_Opaque) != 0u) opaque = true;
+
+		if ((q.flags & rq_flags_NoOpaque) != 0u) opaque = false;
+
+		if (opaque && (q.flags & rq_flags_CullOpaque) != 0u) continue;
+
+		if (!opaque && (q.flags & rq_flags_CullNoOpaque) != 0u) continue;
+
+		if (opaque) {
+			q.committed = true;
+			q.committed_t = t;
+			q.committed_barycentrics = barycentrics;
+			q.committed_instance = q.instance;
+			q.committed_primitive = primitive;
+			q.committed_front = front;
+
+			if ((q.flags & rq_flags_TerminateOnFirstHit) != 0u) {
+				q.done = true;
+				return false;
+			}
+
+			continue;
+		}
+
+		q.candidate_t = t;
+		q.candidate_barycentrics = barycentrics;
+		q.candidate_instance = q.instance;
+		q.candidate_primitive = primitive;
+		q.candidate_front = front;
+		return true;
 	}
 
 	return false;

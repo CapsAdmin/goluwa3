@@ -245,3 +245,250 @@ T.Test3D("Graphics render3d ray queries follow the vulkan rules for faces, flags
 	instances.Remove(see_through)
 	instances.Remove(turned)
 end)
+
+-- meshes of a few sizes, one a flat grid where most boxes are equal, many instances of them and some that are not there
+T.Test3D("Graphics render3d emulated ray queries find the closest triangle before and after a refit", function()
+	if not render.GetDevice().ray_query_emulated then
+		return T.Unavailable("ray queries are not emulated")
+	end
+
+	local Random = import("goluwa/math/random.lua")
+	local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
+	local offset = vertex_layout.Get("position").offset
+	local STRIDE = 32
+	local GRID = 32
+	local INSTANCES = 60
+	local rng = Random.New(4)
+	local buffers = {}
+
+	local function between(a, b)
+		return rng:Range(a, b)
+	end
+
+	local function create_buffer(size)
+		local buffer = render.CreateBuffer{
+			byte_size = size,
+			buffer_usage = {"storage_buffer", "shader_device_address"},
+			memory_property = {"host_visible", "host_coherent"},
+			label = "ray_query_test_mesh",
+		}
+		buffers[#buffers + 1] = buffer
+		return buffer
+	end
+
+	local function create_mesh(positions, indices)
+		local vertex_buffer = create_buffer(#positions * STRIDE + offset)
+		local index_buffer = indices and create_buffer(math.ceil(#indices / 2) * 4)
+
+		if indices then
+			local words = ffi.cast("uint16_t*", index_buffer:Map())
+
+			for i, index in ipairs(indices) do
+				words[i - 1] = index
+			end
+		end
+
+		local mesh = {
+			positions = positions,
+			indices = indices,
+			record = {
+				vertex_address = vertex_buffer:GetDeviceAddress(),
+				vertex_stride = STRIDE,
+				index_address = index_buffer and index_buffer:GetDeviceAddress() or 0,
+				index_is_32 = false,
+				triangle_count = #(indices or positions) / 3,
+			},
+		}
+
+		function mesh.Write()
+			for i, p in ipairs(mesh.positions) do
+				local at = ffi.cast("float*", ffi.cast("uint8_t*", vertex_buffer:Map()) + (i - 1) * STRIDE + offset)
+				at[0], at[1], at[2] = p[1], p[2], p[3]
+			end
+		end
+
+		mesh.Write()
+		return mesh
+	end
+
+	local test_meshes = {}
+
+	for _, count in ipairs{1, 2, 3, 9, 300} do
+		local positions = {}
+
+		for _ = 1, count do
+			local x, y, z = between(-1, 1), between(-1, 1), between(-1, 1)
+
+			for _ = 1, 3 do
+				positions[#positions + 1] = {x + between(-0.4, 0.4), y + between(-0.4, 0.4), z + between(-0.4, 0.4)}
+			end
+		end
+
+		test_meshes[#test_meshes + 1] = create_mesh(positions)
+	end
+
+	do
+		local positions, indices = {}, {}
+
+		for y = 0, GRID do
+			for x = 0, GRID do
+				positions[#positions + 1] = {x / GRID * 2 - 1, 0, y / GRID * 2 - 1}
+			end
+		end
+
+		for y = 0, GRID - 1 do
+			for x = 0, GRID - 1 do
+				local a = y * (GRID + 1) + x
+				local b, c, d = a + 1, a + GRID + 1, a + GRID + 2
+
+				for _, index in ipairs{a, b, c, b, d, c} do
+					indices[#indices + 1] = index
+				end
+			end
+		end
+
+		test_meshes[#test_meshes + 1] = create_mesh(positions, indices)
+	end
+
+	local placed = {}
+
+	for i = 1, INSTANCES do
+		placed[i] = {
+			mesh = test_meshes[i % #test_meshes + 1],
+			at = {between(-6, 6), between(-6, 6), between(-6, 6)},
+			scale = between(0.5, 2),
+			mask = i % 11 == 0 and 0 or 0xFF,
+			missing = i % 13 == 0,
+		}
+	end
+
+	local rays = {}
+
+	for i = 1, 400 do
+		local target = placed[i % INSTANCES + 1].at
+		local origin = {between(-9, 9), between(-9, 9), between(-9, 9)}
+		local dir = {
+			target[1] + between(-0.5, 0.5) - origin[1],
+			target[2] + between(-0.5, 0.5) - origin[2],
+			target[3] + between(-0.5, 0.5) - origin[3],
+		}
+		local length = math.sqrt(dir[1] ^ 2 + dir[2] ^ 2 + dir[3] ^ 2)
+		rays[i] = {
+			origin = origin,
+			dir = {dir[1] / length, dir[2] / length, dir[3] / length},
+			flags = FLAGS.opaque,
+		}
+	end
+
+	local function hit_triangle(ray, v0, v1, v2, scale, at)
+		local ox, oy, oz = ray.origin[1], ray.origin[2], ray.origin[3]
+		local dx, dy, dz = ray.dir[1], ray.dir[2], ray.dir[3]
+		local ax, ay, az = v0[1] * scale + at[1], v0[2] * scale + at[2], v0[3] * scale + at[3]
+		local e1x, e1y, e1z = (v1[1] - v0[1]) * scale, (v1[2] - v0[2]) * scale, (v1[3] - v0[3]) * scale
+		local e2x, e2y, e2z = (v2[1] - v0[1]) * scale, (v2[2] - v0[2]) * scale, (v2[3] - v0[3]) * scale
+		local hx, hy, hz = dy * e2z - dz * e2y, dz * e2x - dx * e2z, dx * e2y - dy * e2x
+		local det = e1x * hx + e1y * hy + e1z * hz
+		local sx, sy, sz = ox - ax, oy - ay, oz - az
+		local u = (sx * hx + sy * hy + sz * hz) / det
+		local qx, qy, qz = sy * e1z - sz * e1y, sz * e1x - sx * e1z, sx * e1y - sy * e1x
+		local v = (dx * qx + dy * qy + dz * qz) / det
+		local t = (e2x * qx + e2y * qy + e2z * qz) / det
+
+		if u >= 0 and v >= 0 and u + v <= 1 and t > 0 then return t end
+
+		return math.huge
+	end
+
+	local function check()
+		local instance_buffer = create_buffer(INSTANCES * accel.INSTANCE_BYTE_SIZE)
+		local cmd = render.GetCommandPool():AllocateCommandBuffer()
+		cmd:Begin()
+		local records = {}
+
+		for i, mesh in ipairs(test_meshes) do
+			records[i] = mesh.record
+		end
+
+		accel.BuildBLASes(cmd, records, #records)
+
+		for i, instance in ipairs(placed) do
+			local row = ffi.cast(
+				"uint32_t*",
+				ffi.cast("uint8_t*", instance_buffer:Map()) + (i - 1) * accel.INSTANCE_BYTE_SIZE
+			)
+			local m = ffi.cast("float*", row)
+
+			for k = 0, 11 do
+				m[k] = k % 5 == 0 and instance.scale or 0
+			end
+
+			m[3], m[7], m[11] = instance.at[1], instance.at[2], instance.at[3]
+			row[12] = bit.bor(i, bit.lshift(instance.mask, 24))
+			row[13] = accel.INSTANCE_FACING_CULL_DISABLE
+			ffi.cast("uint64_t*", row + 14)[0] = instance.missing and 0 or instance.mesh.record.address
+		end
+
+		local read = trace(accel.BuildTLAS(cmd, instance_buffer, INSTANCES), cmd, rays)
+		cmd:End()
+		render.SubmitAndWait(cmd)
+		cmd:Remove()
+		local hits, wrong = 0, 0
+
+		for i, result in ipairs(read()) do
+			local closest = math.huge
+
+			for _, instance in ipairs(placed) do
+				if instance.mask ~= 0 and not instance.missing then
+					local positions, indices = instance.mesh.positions, instance.mesh.indices
+
+					for k = 1, #(indices or positions), 3 do
+						local a, b, c = k, k + 1, k + 2
+
+						if indices then
+							a, b, c = indices[a] + 1, indices[b] + 1, indices[c] + 1
+						end
+
+						closest = math.min(
+							closest,
+							hit_triangle(rays[i], positions[a], positions[b], positions[c], instance.scale, instance.at)
+						)
+					end
+				end
+			end
+
+			if result.hit then hits = hits + 1 end
+
+			if result.hit ~= (closest < 100) or result.hit and not near(result.t, closest) then
+				wrong = wrong + 1
+			end
+		end
+
+		T(hits)[">"](50)
+		T(wrong)["=="](0)
+		return hits
+	end
+
+	check()
+	local addresses = {}
+
+	for i, mesh in ipairs(test_meshes) do
+		addresses[i] = mesh.record.address
+
+		for _, p in ipairs(mesh.positions) do
+			p[1], p[2], p[3] = p[1] * 1.5 + p[2] * 0.5, p[2] + math.sin(p[1] * 4) * 0.5, p[3] * 0.7 + 0.3
+		end
+
+		mesh.Write()
+	end
+
+	check()
+
+	for i, mesh in ipairs(test_meshes) do
+		T(mesh.record.address == addresses[i])["=="](true)
+		accel.ReleaseBLAS(mesh.record)
+	end
+
+	for _, buffer in ipairs(buffers) do
+		buffer:Remove()
+	end
+end)

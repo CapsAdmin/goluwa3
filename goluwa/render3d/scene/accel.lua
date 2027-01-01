@@ -198,133 +198,217 @@ end
 
 local function remove_nothing() end
 
+local get_emulated_scratch
+
 do
-	local LOCAL_SIZE = 256
+	local MIN_SIZE = 1024 * 1024
+	local buffer
+	local retired = {}
+
+	-- a buffer that is too small can still be used by frames in flight or by what is being recorded
+	function get_emulated_scratch(size)
+		local frame = system.GetFrameNumber()
+		local delay = render.GetSwapchainImageCount() + 1
+
+		for i = #retired, 1, -1 do
+			if retired[i].frame <= frame - delay then
+				retired[i].buffer:Remove()
+				table.remove(retired, i)
+			end
+		end
+
+		if buffer and buffer:GetSize() >= size then return buffer end
+
+		if buffer then retired[#retired + 1] = {buffer = buffer, frame = frame} end
+
+		buffer = render.CreateBuffer{
+			byte_size = math.max(size, MIN_SIZE),
+			buffer_usage = {"storage_buffer", "shader_device_address", "transfer_dst"},
+			memory_property = {"device_local"},
+			label = "scene_emulated_build_scratch",
+		}
+		return buffer
+	end
+end
+
+do
+	-- the trees of several meshes are built at once as long as their scratch memory fits in this
+	local EMULATED_SCRATCH_BUDGET = 64 * 1024 * 1024
 	local INDEX_KINDS = {
 		[true] = ray_query_emulation.INDEX_UINT32,
 		[false] = ray_query_emulation.INDEX_UINT16,
 	}
 	local emulated_blas = {Remove = remove_nothing}
-	local pipeline
+	local pipelines = {}
 	local current
+	local current_scratch
+	local DECLARATIONS = ray_query_emulation.STRUCTS_GLSL .. ray_query_emulation.TRIANGLE_GLSL .. [[
+		uint rq_get_leaf(uint i, out float3 lo, out float3 hi) {
+			float3 v0, v1, v2;
+			rq_triangle_vertices(compute.vertices, compute.indices, uint(compute.stride), uint(compute.index_kind), i, v0, v1, v2);
+			lo = min(float3(1e30), min(v0, min(v1, v2)));
+			hi = max(float3(-1e30), max(v0, max(v1, v2)));
+			return i;
+		}
 
-	local function get_pipeline()
-		if pipeline then return pipeline end
+		void rq_store_source(rq_blas_ref blas) {
+			blas.vertices = compute.vertices;
+			blas.indices = compute.indices;
+			blas.stride = uint(compute.stride);
+			blas.index_kind = uint(compute.index_kind);
+			blas.triangle_count = uint(compute.triangle_count);
+			blas.root = uint(max(compute.triangle_count - 1, 1) - 1);
+		}
 
-		pipeline = EasyPipelineCompute.New{
-			Name = "scene_blas_emulated_build",
+		void rq_store_bounds(rq_blas_ref blas) {
+			uint at = blas.root * RQ_NODE_WORDS;
+
+			for (uint a = 0u; a < 3u; a++) {
+				blas.box[a] = min(asfloat(blas.nodes[at + a]), asfloat(blas.nodes[at + 6u + a]));
+				blas.box[a + 3u] = max(asfloat(blas.nodes[at + 3u + a]), asfloat(blas.nodes[at + 9u + a]));
+			}
+		}
+	]]
+	local SHADERS = {
+		build = {
+			declarations = ray_query_emulation.BUILD_GLSL,
+			shader = [[
+				void main() {
+					rq_blas_ref blas = rq_blas_ref(compute.blas);
+					uint lane = workgroup_thread_id.x;
+					uint levels = rq_build_tree(
+						lane,
+						uint(compute.triangle_count),
+						]] .. ray_query_emulation.BLAS_LEVELS .. [[u,
+						rq_words_ref(compute.blas + uint64_t(]] .. ray_query_emulation.BLAS_HEADER_BYTES .. [[u)),
+						rq_words_ref(compute.scratch),
+						rq_words_ref(compute.blas + 64ull),
+						true
+					);
+
+					if (lane == 0u) {
+						rq_store_source(blas);
+						blas.level_count = levels;
+						rq_store_bounds(blas);
+					}
+				}
+			]],
+		},
+		-- the vertices moved: the boxes follow them, what is in which node stays
+		refit = {
+			declarations = "",
+			shader = [[
+				void main() {
+					rq_blas_ref blas = rq_blas_ref(compute.blas);
+					uint lane = workgroup_thread_id.x;
+					uint levels = blas.level_count;
+					uint first = 0u;
+
+					for (uint level = 0u; level < levels; level++) {
+						uint end = blas.levels[level];
+
+						for (uint node = first + lane; node < end; node += ]] .. ray_query_emulation.BUILD_LANES .. [[u) {
+							uint at = node * RQ_NODE_WORDS;
+
+							for (uint c = 0u; c < 2u; c++) {
+								uint child = blas.nodes[at + 12u + c];
+
+								if (child == RQ_NONE) continue;
+
+								float3 lo, hi;
+
+								if ((child & RQ_LEAF) != 0u) {
+									rq_get_leaf(child & ~RQ_LEAF, lo, hi);
+								} else {
+									uint b = child * RQ_NODE_WORDS;
+									lo = min(
+										asfloat(uint3(blas.nodes[b], blas.nodes[b + 1u], blas.nodes[b + 2u])),
+										asfloat(uint3(blas.nodes[b + 6u], blas.nodes[b + 7u], blas.nodes[b + 8u]))
+									);
+									hi = max(
+										asfloat(uint3(blas.nodes[b + 3u], blas.nodes[b + 4u], blas.nodes[b + 5u])),
+										asfloat(uint3(blas.nodes[b + 9u], blas.nodes[b + 10u], blas.nodes[b + 11u]))
+									);
+								}
+
+								for (uint a = 0u; a < 3u; a++) {
+									blas.nodes[at + c * 6u + a] = asuint(lo[a]);
+									blas.nodes[at + c * 6u + 3u + a] = asuint(hi[a]);
+								}
+							}
+						}
+
+						first = end;
+						DeviceMemoryBarrier();
+						GroupMemoryBarrierWithGroupSync();
+					}
+
+					if (lane == 0u) {
+						rq_store_source(blas);
+						rq_store_bounds(blas);
+					}
+				}
+			]],
+		},
+	}
+
+	local function get_pipeline(name)
+		if pipelines[name] then return pipelines[name] end
+
+		pipelines[name] = EasyPipelineCompute.New{
+			Name = "scene_blas_emulated_" .. name,
 			DescriptorSetCount = 1,
-			LocalSize = {x = LOCAL_SIZE, y = 1, z = 1},
+			LocalSize = {x = ray_query_emulation.BUILD_LANES, y = 1, z = 1},
 			Block = {
 				{"blas", "uint64_t"},
 				{"vertices", "uint64_t"},
 				{"indices", "uint64_t"},
+				{"scratch", "uint64_t"},
 				{"stride", "int"},
 				{"index_kind", "int"},
 				{"triangle_count", "int"},
-				{"leaf_count", "int"},
 			},
 			Write = function(self, block)
 				block.blas = current.address
 				block.vertices = current.vertex_address + POSITION_FIELD.offset
 				block.indices = current.index_address
+				block.scratch = current_scratch
 				block.stride = current.vertex_stride
 				block.index_kind = current.index_address ~= 0 and
 					INDEX_KINDS[not not current.index_is_32] or
 					ray_query_emulation.INDEX_NONE
 				block.triangle_count = current.triangle_count
-				block.leaf_count = ray_query_emulation.GetLeafCount(current.triangle_count)
 				return block
 			end,
-			CustomDeclarations = ray_query_emulation.TRIANGLE_GLSL .. [[
-				struct rq_blas_out_t {
-					uint64_t vertices;
-					uint64_t indices;
-					uint stride;
-					uint index_kind;
-					uint triangle_count;
-					uint leaf_count;
-					float nodes[];
-				}; typealias rq_blas_out = Ptr<rq_blas_out_t>;
-
-				void rq_store_node(rq_blas_out blas, uint node, float3 lo, float3 hi) {
-					uint at = node * 6u;
-					blas.nodes[at] = lo.x;
-					blas.nodes[at + 1u] = lo.y;
-					blas.nodes[at + 2u] = lo.z;
-					blas.nodes[at + 3u] = hi.x;
-					blas.nodes[at + 4u] = hi.y;
-					blas.nodes[at + 5u] = hi.z;
-				}
-			]],
-			Shader = [[
-				void main() {
-					rq_blas_out blas = rq_blas_out(compute.blas);
-					uint lane = workgroup_thread_id.x;
-					uint leaves = uint(compute.leaf_count);
-					uint first_leaf = leaves - 1u;
-					uint stride = uint(compute.stride);
-					uint index_kind = uint(compute.index_kind);
-					uint triangle_count = uint(compute.triangle_count);
-
-					if (lane == 0u) {
-						blas.vertices = compute.vertices;
-						blas.indices = compute.indices;
-						blas.stride = stride;
-						blas.index_kind = index_kind;
-						blas.triangle_count = triangle_count;
-						blas.leaf_count = leaves;
-					}
-
-					for (uint leaf = lane; leaf < leaves; leaf += ]] .. LOCAL_SIZE .. [[u) {
-						float3 lo = float3(1e30);
-						float3 hi = float3(-1e30);
-
-						for (uint k = 0u; k < ]] .. ray_query_emulation.LEAF_TRIANGLES .. [[u; k++) {
-							uint primitive = leaf * ]] .. ray_query_emulation.LEAF_TRIANGLES .. [[u + k;
-
-							if (primitive >= triangle_count) break;
-
-							float3 v0, v1, v2;
-							rq_triangle_vertices(compute.vertices, compute.indices, stride, index_kind, primitive, v0, v1, v2);
-							lo = min(lo, min(v0, min(v1, v2)));
-							hi = max(hi, max(v0, max(v1, v2)));
-						}
-
-						rq_store_node(blas, first_leaf + leaf, lo, hi);
-					}
-
-					for (uint count = leaves >> 1u; count > 0u; count >>= 1u) {
-						DeviceMemoryBarrier();
-						GroupMemoryBarrierWithGroupSync();
-
-						for (uint j = lane; j < count; j += ]] .. LOCAL_SIZE .. [[u) {
-							uint node = count - 1u + j;
-							uint left = (node * 2u + 1u) * 6u;
-							uint right = left + 6u;
-							float3 lo = min(
-								float3(blas.nodes[left], blas.nodes[left + 1u], blas.nodes[left + 2u]),
-								float3(blas.nodes[right], blas.nodes[right + 1u], blas.nodes[right + 2u])
-							);
-							float3 hi = max(
-								float3(blas.nodes[left + 3u], blas.nodes[left + 4u], blas.nodes[left + 5u]),
-								float3(blas.nodes[right + 3u], blas.nodes[right + 4u], blas.nodes[right + 5u])
-							);
-							rq_store_node(blas, node, lo, hi);
-						}
-					}
-				}
-			]],
+			CustomDeclarations = DECLARATIONS .. SHADERS[name].declarations,
+			Shader = SHADERS[name].shader,
 		}
-		return pipeline
+		return pipelines[name]
+	end
+
+	local function get_scratch_size(job)
+		return math.ceil(ray_query_emulation.GetBuildScratchSize(job.triangle_count) / 256) * 256
 	end
 
 	function accel.BuildEmulatedBLASes(cmd, jobs, count)
-		local compute = get_pipeline()
+		local largest, total = 0, 0
+
+		for i = 1, count do
+			if jobs[i].blas == nil then
+				local size = get_scratch_size(jobs[i])
+				largest = math.max(largest, size)
+				total = total + size
+			end
+		end
+
+		local scratch_size = math.max(math.min(total, EMULATED_SCRATCH_BUDGET), largest)
+		local scratch = total > 0 and get_emulated_scratch(scratch_size):GetDeviceAddress() or 0
+		local used = 0
 		cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "compute", memoryBarrier = true}
 
 		for i = 1, count do
 			local job = jobs[i]
+			current = job
 
 			if job.blas == nil then
 				local pool, offset, units = pool_alloc(ray_query_emulation.GetBLASSize(job.triangle_count))
@@ -333,10 +417,20 @@ do
 				job.units = units
 				job.blas = emulated_blas
 				job.address = pool.buffer:GetDeviceAddress() + offset * BLAS_ALIGN
-			end
+				local size = get_scratch_size(job)
 
-			current = job
-			compute:Dispatch(cmd, 1, 1, 1, 1)
+				if used + size > scratch_size then
+					cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
+					used = 0
+				end
+
+				current_scratch = scratch + used
+				used = used + size
+				get_pipeline("build"):Dispatch(cmd, 1, 1, 1, 1)
+			else
+				current_scratch = 0
+				get_pipeline("refit"):Dispatch(cmd, 1, 1, 1, 1)
+			end
 		end
 
 		current = nil
@@ -684,7 +778,7 @@ end
 
 local function create_emulated_tlas_slot(capacity)
 	local slot = {capacity = capacity}
-	slot.order_offset, slot.node_offset, slot.size = ray_query_emulation.GetTLASLayout(capacity)
+	slot.node_offset, slot.size = ray_query_emulation.GetTLASLayout(capacity)
 	slot.buffer = render.CreateBuffer{
 		byte_size = slot.size,
 		buffer_usage = {"storage_buffer", "shader_device_address"},
@@ -700,18 +794,12 @@ local build_emulated_tlas
 
 do
 	local LOCAL_SIZE = 64
-	local SCAN_SIZE = 1024
-	local BUCKETS = 2 ^ (3 * ray_query_emulation.MORTON_BITS)
-	local BUCKET_BASE = 8
+	-- the bounds of a live instance are in its row, scratch has their count and then their rows in no order
+	local LIST_BASE = 64
 	local current = {}
 	local pipelines = {}
-	local scratch
 	local DECLARATIONS = ray_query_emulation.STRUCTS_GLSL .. [[
-		#define RQ_NONE 0xFFFFFFFFu
-		#define RQ_BUCKETS ]] .. BUCKETS .. [[u
-		#define RQ_BUCKET_BASE ]] .. BUCKET_BASE .. [[u
-		#define RQ_KEY_BASE (RQ_BUCKET_BASE + RQ_BUCKETS)
-		#define RQ_LEAF_INSTANCES ]] .. ray_query_emulation.LEAF_INSTANCES .. [[u
+		#define RQ_LIST_BASE ]] .. LIST_BASE .. [[u
 
 		struct rq_source_instance {
 			float m[12];
@@ -725,30 +813,18 @@ do
 			uint64_t self;
 			uint count;
 			uint live;
-			uint leaf_count;
-			uint order_offset;
+			uint root;
 			uint node_offset;
-			uint pad;
+			uint2 pad;
 			rq_instance instances[];
 		}; typealias rq_tlas_out = Ptr<rq_tlas_out_t>;
-		struct rq_uints_out_t { uint v[]; }; typealias rq_uints_out = Ptr<rq_uints_out_t>;
-		struct rq_floats_out_t { float v[]; }; typealias rq_floats_out = Ptr<rq_floats_out_t>;
-
-		uint rq_order_float(float f) {
-			uint bits = asuint(f);
-			return (bits & 0x80000000u) != 0u ? ~bits : bits | 0x80000000u;
-		}
-
-		float rq_unorder_float(uint u) {
-			return asfloat((u & 0x80000000u) != 0u ? u & 0x7FFFFFFFu : ~u);
-		}
 	]]
 	local BLOCK = {
 		{"source", "uint64_t"},
 		{"tlas", "uint64_t"},
 		{"scratch", "uint64_t"},
 		{"count", "int"},
-		{"order_offset", "int"},
+		{"capacity", "int"},
 		{"node_offset", "int"},
 	}
 
@@ -757,7 +833,7 @@ do
 		block.tlas = current.tlas
 		block.scratch = current.scratch
 		block.count = current.count
-		block.order_offset = current.order_offset
+		block.capacity = current.capacity
 		block.node_offset = current.node_offset
 		return block
 	end
@@ -773,9 +849,8 @@ do
 					if (i == 0u) {
 						tlas.self = compute.tlas;
 						tlas.count = uint(compute.count);
-						tlas.order_offset = uint(compute.order_offset);
 						tlas.node_offset = uint(compute.node_offset);
-						tlas.pad = 0u;
+						tlas.pad = uint2(0u);
 					}
 
 					if (i >= uint(compute.count)) return;
@@ -791,8 +866,8 @@ do
 
 					if (source.blas != 0ul && (source.custom_and_mask >> 24u) != 0u) {
 						rq_blas_ref blas = rq_blas_ref(source.blas);
-						lo = float3(blas.nodes[0], blas.nodes[1], blas.nodes[2]);
-						hi = float3(blas.nodes[3], blas.nodes[4], blas.nodes[5]);
+						lo = float3(blas.box[0], blas.box[1], blas.box[2]);
+						hi = float3(blas.box[3], blas.box[4], blas.box[5]);
 					}
 
 					float m[12] = source.m;
@@ -818,170 +893,47 @@ do
 							inv[0][1], inv[1][1], inv[2][1], inv_translation.y,
 							inv[0][2], inv[1][2], inv[2][2], inv_translation.z
 						);
-						rq_uints_out bounds = rq_uints_out(compute.scratch);
-						atomic_min(bounds.v[0], rq_order_float(center.x));
-						atomic_min(bounds.v[1], rq_order_float(center.y));
-						atomic_min(bounds.v[2], rq_order_float(center.z));
-						atomic_max(bounds.v[3], rq_order_float(center.x));
-						atomic_max(bounds.v[4], rq_order_float(center.y));
-						atomic_max(bounds.v[5], rq_order_float(center.z));
+						rq_words_ref scratch = rq_words_ref(compute.scratch);
+						uint slot = atomic_add(scratch.v[0], 1u);
+						scratch.v[RQ_LIST_BASE + slot] = i;
 					}
 
 					tlas.instances[i] = row;
 				}
 			]],
 		},
-		keys = {
-			local_size = LOCAL_SIZE,
-			shader = [[
-				uint rq_spread(uint x) {
-					uint r = 0u;
-
-					for (uint k = 0u; k < ]] .. ray_query_emulation.MORTON_BITS .. [[u; k++) {
-						r |= ((x >> k) & 1u) << (3u * k);
-					}
-
-					return r;
-				}
-
-				void main() {
-					uint i = thread_id.x;
-
-					if (i >= uint(compute.count)) return;
-
-					rq_tlas_out tlas = rq_tlas_out(compute.tlas);
-					rq_uints_out scratch = rq_uints_out(compute.scratch);
-
-					if ((tlas.instances[i].custom_and_mask >> 24u) == 0u) {
-						scratch.v[RQ_KEY_BASE + i] = RQ_NONE;
-						return;
-					}
-
-					float3 lo = float3(rq_unorder_float(scratch.v[0]), rq_unorder_float(scratch.v[1]), rq_unorder_float(scratch.v[2]));
-					float3 hi = float3(rq_unorder_float(scratch.v[3]), rq_unorder_float(scratch.v[4]), rq_unorder_float(scratch.v[5]));
-					float3 center = (tlas.instances[i].box_min + tlas.instances[i].box_max) * 0.5;
-					float cells = float(1u << ]] .. ray_query_emulation.MORTON_BITS .. [[u);
-					uint3 cell = uint3(clamp((center - lo) / max(hi - lo, float3(1e-20)) * cells, float3(0.0), float3(cells - 1.0)));
-					uint key = rq_spread(cell.x) | (rq_spread(cell.y) << 1u) | (rq_spread(cell.z) << 2u);
-					scratch.v[RQ_KEY_BASE + i] = key;
-					atomic_add(scratch.v[RQ_BUCKET_BASE + key], 1u);
-				}
-			]],
-		},
-		scan = {
-			local_size = SCAN_SIZE,
-			shader = [[
-				groupshared uint rq_sums[]] .. SCAN_SIZE .. [[];
-
-				void main() {
-					uint lane = workgroup_thread_id.x;
-					uint per_lane = RQ_BUCKETS / ]] .. SCAN_SIZE .. [[u;
-					rq_uints_out scratch = rq_uints_out(compute.scratch);
-					uint sum = 0u;
-
-					for (uint k = 0u; k < per_lane; k++) {
-						sum += scratch.v[RQ_BUCKET_BASE + lane * per_lane + k];
-					}
-
-					rq_sums[lane] = sum;
-					GroupMemoryBarrierWithGroupSync();
-
-					for (uint stride = 1u; stride < ]] .. SCAN_SIZE .. [[u; stride <<= 1u) {
-						uint add = lane >= stride ? rq_sums[lane - stride] : 0u;
-						GroupMemoryBarrierWithGroupSync();
-						rq_sums[lane] += add;
-						GroupMemoryBarrierWithGroupSync();
-					}
-
-					uint offset = rq_sums[lane] - sum;
-
-					for (uint k = 0u; k < per_lane; k++) {
-						uint at = RQ_BUCKET_BASE + lane * per_lane + k;
-						uint count = scratch.v[at];
-						scratch.v[at] = offset;
-						offset += count;
-					}
-
-					if (lane == ]] .. SCAN_SIZE - 1 .. [[u) {
-						rq_tlas_out tlas = rq_tlas_out(compute.tlas);
-						uint live = rq_sums[lane];
-						uint leaves = 1u;
-
-						while (leaves * RQ_LEAF_INSTANCES < live) leaves <<= 1u;
-
-						tlas.live = live;
-						tlas.leaf_count = leaves;
-					}
-				}
-			]],
-		},
-		scatter = {
-			local_size = LOCAL_SIZE,
-			shader = [[
-				void main() {
-					uint i = thread_id.x;
-
-					if (i >= uint(compute.count)) return;
-
-					rq_uints_out scratch = rq_uints_out(compute.scratch);
-					uint key = scratch.v[RQ_KEY_BASE + i];
-
-					if (key == RQ_NONE) return;
-
-					uint slot = atomic_add(scratch.v[RQ_BUCKET_BASE + key], 1u);
-					rq_uints_out(compute.tlas + uint64_t(compute.order_offset)).v[slot] = i;
-				}
-			]],
-		},
 		tree = {
-			local_size = 256,
-			shader = [[
-				void rq_store_node(rq_floats_out nodes, uint node, float3 lo, float3 hi) {
-					uint at = node * 6u;
-					nodes.v[at] = lo.x;
-					nodes.v[at + 1u] = lo.y;
-					nodes.v[at + 2u] = lo.z;
-					nodes.v[at + 3u] = hi.x;
-					nodes.v[at + 4u] = hi.y;
-					nodes.v[at + 5u] = hi.z;
-				}
-
-				void main() {
-					uint lane = workgroup_thread_id.x;
+			local_size = ray_query_emulation.BUILD_LANES,
+			declarations = [[
+				uint rq_get_leaf(uint i, out float3 lo, out float3 hi) {
+					uint index = rq_words_ref(compute.scratch).v[RQ_LIST_BASE + i];
 					rq_tlas_out tlas = rq_tlas_out(compute.tlas);
-					rq_uints_out order = rq_uints_out(compute.tlas + uint64_t(compute.order_offset));
-					rq_floats_out nodes = rq_floats_out(compute.tlas + uint64_t(compute.node_offset));
-					uint live = tlas.live;
-					uint leaves = tlas.leaf_count;
-					uint first_leaf = leaves - 1u;
+					lo = tlas.instances[index].box_min;
+					hi = tlas.instances[index].box_max;
+					return index;
+				}
+			]] .. ray_query_emulation.BUILD_GLSL,
+			shader = [[
+				void main() {
+					rq_tlas_out tlas = rq_tlas_out(compute.tlas);
+					rq_words_ref scratch = rq_words_ref(compute.scratch);
+					uint lane = workgroup_thread_id.x;
+					uint live = scratch.v[0];
 
-					for (uint leaf = lane; leaf < leaves; leaf += 256u) {
-						float3 lo = float3(1e30);
-						float3 hi = float3(-1e30);
-						uint end = min(live, (leaf + 1u) * RQ_LEAF_INSTANCES);
-
-						for (uint item = leaf * RQ_LEAF_INSTANCES; item < end; item++) {
-							uint index = order.v[item];
-							lo = min(lo, tlas.instances[index].box_min);
-							hi = max(hi, tlas.instances[index].box_max);
-						}
-
-						rq_store_node(nodes, first_leaf + leaf, lo, hi);
+					if (lane == 0u) {
+						tlas.live = live;
+						tlas.root = max(live, 2u) - 2u;
 					}
 
-					for (uint count = leaves >> 1u; count > 0u; count >>= 1u) {
-						DeviceMemoryBarrier();
-						GroupMemoryBarrierWithGroupSync();
-
-						for (uint j = lane; j < count; j += 256u) {
-							uint node = count - 1u + j;
-							uint left = (node * 2u + 1u) * 6u;
-							uint right = left + 6u;
-							float3 lo = min(float3(nodes.v[left], nodes.v[left + 1u], nodes.v[left + 2u]), float3(nodes.v[right], nodes.v[right + 1u], nodes.v[right + 2u]));
-							float3 hi = max(float3(nodes.v[left + 3u], nodes.v[left + 4u], nodes.v[left + 5u]), float3(nodes.v[right + 3u], nodes.v[right + 4u], nodes.v[right + 5u]));
-							rq_store_node(nodes, node, lo, hi);
-						}
-					}
+					rq_build_tree(
+						lane,
+						live,
+						]] .. ray_query_emulation.TLAS_LEVELS .. [[u,
+						rq_words_ref(compute.tlas + uint64_t(compute.node_offset)),
+						rq_words_ref(compute.scratch + uint64_t(RQ_LIST_BASE + uint(compute.capacity)) * 4ull),
+						scratch,
+						false
+					);
 				}
 			]],
 		},
@@ -997,57 +949,33 @@ do
 			LocalSize = {x = info.local_size, y = 1, z = 1},
 			Block = BLOCK,
 			Write = write,
-			CustomDeclarations = DECLARATIONS,
+			CustomDeclarations = DECLARATIONS .. (info.declarations or ""),
 			Shader = info.shader,
 		}
 		return pipelines[name]
 	end
 
-	local function between_passes(cmd)
-		cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
-	end
-
 	function build_emulated_tlas(cmd, slot, instance_buffer, count)
-		local scratch_size = (BUCKET_BASE + BUCKETS + slot.capacity) * 4
-
-		if not scratch or scratch:GetSize() < scratch_size then
-			if scratch then
-				render.GetDevice():WaitIdle()
-				scratch:Remove()
-			end
-
-			scratch = render.CreateBuffer{
-				byte_size = scratch_size,
-				buffer_usage = {"storage_buffer", "shader_device_address", "transfer_dst"},
-				memory_property = {"device_local"},
-				label = "scene_tlas_emulated_scratch",
-			}
-		end
-
+		local scratch = get_emulated_scratch(
+			(
+					LIST_BASE + slot.capacity
+				) * 4 + ray_query_emulation.GetBuildScratchSize(slot.capacity)
+		)
 		current.source = instance_buffer and instance_buffer:GetDeviceAddress() or 0
 		current.tlas = slot.buffer:GetDeviceAddress()
 		current.scratch = scratch:GetDeviceAddress()
 		current.count = count
-		current.order_offset = slot.order_offset
+		current.capacity = slot.capacity
 		current.node_offset = slot.node_offset
-		local groups = math.max(math.ceil(count / LOCAL_SIZE), 1)
 		cmd:PipelineBarrier{
 			srcStage = {"host", "compute", "transfer", "fragment"},
 			dstStage = {"compute", "transfer"},
 			memoryBarrier = true,
 		}
-		cmd:FillBuffer(scratch, 0, 12, 0xFFFFFFFF)
-		cmd:FillBuffer(scratch, 12, 12, 0)
-		cmd:FillBuffer(scratch, BUCKET_BASE * 4, BUCKETS * 4, 0)
+		cmd:FillBuffer(scratch, 0, 4, 0)
 		cmd:PipelineBarrier{srcStage = "transfer", dstStage = "compute", memoryBarrier = true}
-		get_pipeline("rows"):Dispatch(cmd, groups, 1, 1, 1)
-		between_passes(cmd)
-		get_pipeline("keys"):Dispatch(cmd, groups, 1, 1, 1)
-		between_passes(cmd)
-		get_pipeline("scan"):Dispatch(cmd, 1, 1, 1, 1)
-		between_passes(cmd)
-		get_pipeline("scatter"):Dispatch(cmd, groups, 1, 1, 1)
-		between_passes(cmd)
+		get_pipeline("rows"):Dispatch(cmd, math.max(math.ceil(count / LOCAL_SIZE), 1), 1, 1, 1)
+		cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
 		get_pipeline("tree"):Dispatch(cmd, 1, 1, 1, 1)
 		cmd:PipelineBarrier{
 			srcStage = "compute",
