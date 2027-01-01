@@ -494,7 +494,13 @@ function CONTEXT:TranslateArchivePath(file_info)
 	return file_info.archive_path
 end
 
--- the os file, offset and size holding the bytes of an entry, nothing for entries that are stored in the archive's directory
+-- how many bytes an entry takes in the archive, and how many they inflate to if they are deflated. Nil if they are stored in any other way
+function CONTEXT:GetStoredSize(file_info)
+	return file_info.size
+end
+
+-- the os file, offset and size holding the bytes of an entry, and the size they inflate to if they are deflated. False for an entry
+-- that can not be read from there, nil if there is none
 function CONTEXT:GetReadLocation(path_info)
 	local tree, relative, archive_path = self:GetFileTree(path_info)
 
@@ -502,23 +508,24 @@ function CONTEXT:GetReadLocation(path_info)
 
 	local file_info = tree:GetEntry(relative)
 
+	if not file_info or not Tree.IsLeaf(file_info) then return end
+
+	local stored_size, inflated_size = self:GetStoredSize(file_info)
+	local os_path = self:TranslateArchivePath(file_info, archive_path)
+
 	if
-		not file_info or
-		not Tree.IsLeaf(file_info)
+		not stored_size or
+		not os_path:starts_with("os:")
 		or
 		(
 			file_info.preload_data and
 			#file_info.preload_data > 0
 		)
 	then
-		return
+		return false
 	end
 
-	local os_path = self:TranslateArchivePath(file_info, archive_path)
-
-	if os_path:starts_with("os:") then
-		return os_path:sub(4), file_info.offset, file_info.size
-	end
+	return os_path:sub(4), file_info.offset, stored_size, inflated_size
 end
 
 local cache = table.weak("kv")

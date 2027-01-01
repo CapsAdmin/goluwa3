@@ -441,8 +441,9 @@ end
 
 import.loaded["goluwa/filesystem/vfs.lua"] = vfs
 
--- the os file, offset and size that hold the bytes of a file, for a loose file or an entry of an archive
-function vfs.GetReadLocation(path)
+-- the os file, offset and size that hold the bytes of a file, for a loose file or an entry of an archive. With allow_deflated also of an
+-- entry that is deflated, and the size it inflates to
+function vfs.GetReadLocation(path, allow_deflated)
 	for _, data in ipairs(vfs.TranslatePath(path)) do
 		local context = data.context
 
@@ -452,9 +453,11 @@ function vfs.GetReadLocation(path)
 
 			if attributes then return full_path, 0, attributes.size end
 		elseif context.GetReadLocation then
-			local location, offset, size = context:CreateObject():GetReadLocation(data.path_info)
+			local location, offset, size, inflated_size = context:CreateObject():GetReadLocation(data.path_info)
 
-			if location then return location, offset, size end
+			if location == false or inflated_size and not allow_deflated then return nil end
+
+			if location then return location, offset, size, inflated_size end
 		end
 	end
 end

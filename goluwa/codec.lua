@@ -17,7 +17,6 @@ local function get_codec_modules()
 	if codec_modules then return codec_modules end
 
 	codec_modules = {}
-
 	local directories = {{path = "goluwa/codecs/", import_prefix = "goluwa/codecs/"}}
 
 	for _, root in ipairs(vfs.GetAddonLuaRoots()) do
@@ -230,12 +229,9 @@ local function get_range_job_source(job_source)
 
 	if not source then
 		source = [[
-			local path, offset, size = (...):match("^(.-)\n(%d+)\n(%d+)$")
-			local file = assert(io.open(path, "rb"))
-			file:seek("set", tonumber(offset))
-			local content = file:read(tonumber(size))
-			file:close()
-			return assert(load(]] .. string.format("%q", job_source) .. [[, "=thread_pool_job"))(content)
+			return assert(load(]] .. string.format("%q", job_source) .. [[, "=thread_pool_job"))(
+				import("goluwa/filesystem/file_source.lua").Read(...)
+			)
 		]]
 		range_job_sources[job_source] = source
 	end
@@ -248,7 +244,7 @@ local decode_file_async
 -- a file on disk or inside an archive is read by the worker that decodes it, so the main thread never copies its bytes
 function codec.DecodeFileAsync(path, callback)
 	local thread_pool = import("goluwa/thread_pool.lua")
-	local file_path, offset, size = vfs.GetReadLocation(path)
+	local file_path, offset, size, inflated_size = vfs.GetReadLocation(path, true)
 	local mod = file_path and codec.GuessFormatFromPath(path)
 
 	if
@@ -259,7 +255,13 @@ function codec.DecodeFileAsync(path, callback)
 	then
 		thread_pool.Run(
 			get_range_job_source(mod.thread_job),
-			file_path .. "\n" .. offset .. "\n" .. size,
+			{
+				path = file_path,
+				offset = offset,
+				stored_size = size,
+				inflated = inflated_size ~= nil,
+				size = inflated_size or size,
+			},
 			size
 		):OnDone(function(job)
 			if job.err or not job.meta then

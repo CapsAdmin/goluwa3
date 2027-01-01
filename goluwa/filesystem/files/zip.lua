@@ -138,21 +138,16 @@ function CONTEXT:ParseZipData(file_data, archive_path, base_offset)
 	return true
 end
 
+function CONTEXT:GetStoredSize(file_info)
+	if file_info.compressionMethod == 0 then return file_info.size end
+
+	if file_info.compressionMethod == 8 then
+		return file_info.compressedSize, file_info.size
+	end
+end
+
 local inflate_job_source = [=[
-	local input = ...
-	local ffi = require("ffi")
-	local deflate = import("goluwa/codecs/deflate.lua")
-	local Buffer = import("goluwa/structs/buffer.lua")
-	local file = assert(io.open(input.path, "rb"))
-	file:seek("set", input.offset)
-	local compressed = assert(file:read(input.compressed_size))
-	file:close()
-	local out = deflate.Decode(
-		compressed,
-		"raw",
-		Buffer.New(ffi.new("uint8_t[?]", input.size), input.size):MakeWritable()
-	)
-	return {}, out:ReadBytes(input.size)
+	return {}, import("goluwa/filesystem/file_source.lua").Read(...)
 ]=]
 
 function CONTEXT:Prefetch(path_info, callback)
@@ -183,7 +178,8 @@ function CONTEXT:Prefetch(path_info, callback)
 		{
 			path = os_path:sub(4),
 			offset = file_info.offset,
-			compressed_size = file_info.compressedSize,
+			stored_size = file_info.compressedSize,
+			inflated = true,
 			size = file_info.size,
 		},
 		file_info.size
