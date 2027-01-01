@@ -3,6 +3,7 @@ local Entity = import("goluwa/entities/entity.lua")
 local event = import("goluwa/event.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local BoxShape = import("goluwa/physics/shapes/box.lua")
+local vfs = import("goluwa/filesystem/vfs.lua")
 local fishing = import("lua/fishing.lua")
 import("addons/fishingmod/lua/autorun/fishing.lua")
 
@@ -149,6 +150,13 @@ end)
 
 T.TestPhysics("the merchant lays out a ware for every bait that sells it when used", function()
 	local shop = import("lua/fishing/shop.lua")
+
+	for _, class in ipairs(shop.GetBaits()) do
+		if not vfs.IsFile(fishing.GetInfo(class).Models[1]) then
+			return T.Unavailable("the models of the baits are not mounted")
+		end
+	end
+
 	local player = new_player()
 	local merchant = Entity.New{Name = "merchant", transform = {}, prefab = {Path = "fishing_merchant"}}
 	local ware

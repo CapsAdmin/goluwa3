@@ -301,9 +301,10 @@ do
 			slow_step_time = slow_step_time or physics.instance.SlowStepTime
 			-- a slow tick (jit warmup, validation layers, other test files) would put islands to sleep and make results depend on machine speed
 			physics.instance.SlowStepTime = math.huge
-			cb()
+			local result = cb()
 			physics.instance.SlowStepTime = slow_step_time
 			clear_world(physics)
+			return result
 		end)
 	end
 end

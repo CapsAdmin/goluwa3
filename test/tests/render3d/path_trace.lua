@@ -34,6 +34,8 @@ local function with_scene(settings, build, check)
 	local saved = {}
 	-- none of the passes below draws fog, so the paths must not go through any either
 	settings.path_trace_fog = false
+	-- the floors lie at sea level, where the waves would flood them after a while
+	render3d.SetOceanEnabled(false)
 
 	for key, value in pairs(settings) do
 		saved[key] = pvars.Get(key)

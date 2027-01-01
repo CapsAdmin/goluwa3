@@ -6,6 +6,18 @@ local memory = import("goluwa/bindings/memory.lua")
 local cpuid = import("goluwa/moondust/cpuid.lua")
 local R = Assembler.Registers
 
+-- a test that runs what it assembles
+local function test_code(name, cb)
+	T.Test(
+		name,
+		ffi.arch == "x64" and
+			cb or
+			function()
+				return T.Unavailable("x86-64 code only runs on x64")
+			end
+	)
+end
+
 local function fails(func, msg)
 	attest.fails(func, msg:patternsafe())
 end
@@ -275,7 +287,7 @@ T.Test("moondust disassemble", function()
 	T(asm:GetHex())["contains"]("48 8B 44 8B E0")
 end)
 
-T.Test("moondust cpuid", function()
+test_code("moondust cpuid", function()
 	local info = cpuid.GetInfo()
 	T(#info.vendor)["=="](12)
 	T(info.features.sse2)["=="](true)
@@ -287,7 +299,7 @@ T.Test("moondust cpuid", function()
 	end
 end)
 
-T.Test("moondust syscall", function()
+test_code("moondust syscall", function()
 	if ffi.os ~= "Linux" then
 		return T.Unavailable("syscall numbers are linux only")
 	end
@@ -300,7 +312,7 @@ T.Test("moondust syscall", function()
 	T(asm:Build("int64_t (*)(void)")())["=="](ffi.cast("int64_t", ffi.C.getpid()))
 end)
 
-T.Test("moondust call library function", function()
+test_code("moondust call library function", function()
 	local asm = Assembler()
 	asm:sub(R.rsp, 8)
 	asm:call(asm:Address(memory.GetSymbolAddress("labs")))
@@ -309,7 +321,7 @@ T.Test("moondust call library function", function()
 	T(asm:Build("int64_t (*)(int64_t)")(-5))["=="](5LL)
 end)
 
-T.Test("moondust assemble with globals", function()
+test_code("moondust assemble with globals", function()
 	local func = Assembler.Assemble(
 		function()
 			local values = ffi.new("int64_t[2]", 40, 2)
@@ -327,7 +339,7 @@ T.Test("moondust assemble with globals", function()
 	T(func())["=="](42LL)
 end)
 
-T.Test("moondust mov imm to reg", function()
+test_code("moondust mov imm to reg", function()
 	for _, reg in ipairs(general_registers) do
 		for _, val in ipairs(test_values) do
 			local asm = Assembler()
@@ -347,7 +359,7 @@ T.Test("moondust mov imm to reg", function()
 	end
 end)
 
-T.Test("moondust mov reg to reg", function()
+test_code("moondust mov reg to reg", function()
 	local val = 0x1234567890ABCDEFLL
 
 	for _, src in ipairs(general_registers) do
@@ -373,7 +385,7 @@ T.Test("moondust mov reg to reg", function()
 	end
 end)
 
-T.Test("moondust mov through absolute addresses", function()
+test_code("moondust mov through absolute addresses", function()
 	for _, val in ipairs(test_values) do
 		local mem = ffi.new("uint64_t[1]", 0)
 		local asm = Assembler()
@@ -397,7 +409,7 @@ T.Test("moondust mov through absolute addresses", function()
 	end
 end)
 
-T.Test("moondust displacement and sib addressing", function()
+test_code("moondust displacement and sib addressing", function()
 	local mem = ffi.new("uint64_t[64]")
 	local val = 0x1234567890ABCDEFULL
 
@@ -423,7 +435,7 @@ T.Test("moondust displacement and sib addressing", function()
 	end
 end)
 
-T.Test("moondust jumps", function()
+test_code("moondust jumps", function()
 	local asm = Assembler()
 	asm:xor(R.rax, R.rax)
 	asm:Jump("skip")
@@ -531,7 +543,7 @@ T.Test("moondust breakpoints", function()
 	end
 end)
 
-T.Test("moondust basic operations", function()
+test_code("moondust basic operations", function()
 	local asm = Assembler()
 	local results = {}
 
@@ -579,7 +591,7 @@ T.Test("moondust basic operations", function()
 	T(results["xor self"])["=="](0ULL)
 end)
 
-T.Test("moondust xor with memory", function()
+test_code("moondust xor with memory", function()
 	local mem = ffi.new("uint64_t[3]", 12, 15, 255)
 	local asm = Assembler()
 	asm:mov(R.rax, 5)
@@ -593,7 +605,7 @@ T.Test("moondust xor with memory", function()
 	T(mem[2])["=="](85ULL)
 end)
 
-T.Test("moondust sse vec3 length", function()
+test_code("moondust sse vec3 length", function()
 	local x, y, z = 10.5, 23, 123
 	local input = ffi.new("double[3]", x, y, z)
 	local output = ffi.new("double[1]", 0)
@@ -613,7 +625,7 @@ T.Test("moondust sse vec3 length", function()
 	T(output[0])["=="](math.sqrt(x * x + y * y + z * z))
 end)
 
-T.Test("moondust sse arguments and return values", function()
+test_code("moondust sse arguments and return values", function()
 	local asm = Assembler()
 	asm:subsd(R.xmm0, R.xmm1)
 	asm:cvtsi2sd(R.xmm1, R.rdi)
@@ -648,7 +660,7 @@ T.Test("moondust simd register validation", function()
 	end, "is not a valid combination")
 end)
 
-T.Test("moondust byte registers and sized memory operands", function()
+test_code("moondust byte registers and sized memory operands", function()
 	local buf = ffi.new("uint8_t[8]", 250)
 	local wide = ffi.new("uint64_t[1]", 0xFFFFFFFFULL)
 	local asm = Assembler()
@@ -670,7 +682,7 @@ T.Test("moondust byte registers and sized memory operands", function()
 	T(wide[0])["=="](0ULL)
 end)
 
-T.Test("moondust imul forms", function()
+test_code("moondust imul forms", function()
 	local asm = Assembler()
 	asm:mov(R.rax, R.rdi)
 	asm:imul(R.rax, R.rsi)
@@ -683,12 +695,16 @@ T.Test("moondust imul forms", function()
 	asm:imul(R.rsi)
 	asm:ret()
 	T(asm:Build("int64_t (*)(int64_t, int64_t)")(-6, 7))["=="](-42LL)
-	fails(function()
-		Assembler():imul(R.al, R.cl)
-	end, "imul needs a 32 or 64-bit destination register")
+
+	fails(
+		function()
+			Assembler():imul(R.al, R.cl)
+		end,
+		"imul needs a 32 or 64-bit destination register"
+	)
 end)
 
-T.Test("moondust shift by cl", function()
+test_code("moondust shift by cl", function()
 	local asm = Assembler()
 	asm:mov(R.rax, 3)
 	asm:mov(R.cl, 4)
@@ -732,7 +748,7 @@ T.Test("moondust operand size validation", function()
 	)
 end)
 
-T.Test("moondust zero and sign extension", function()
+test_code("moondust zero and sign extension", function()
 	local data = ffi.new("int8_t[4]", -2)
 	local words = ffi.new("int16_t[1]", -300)
 	local asm = Assembler()
@@ -761,7 +777,7 @@ T.Test("moondust zero and sign extension", function()
 	end, "is not a valid combination")
 end)
 
-T.Test("moondust condition codes", function()
+test_code("moondust condition codes", function()
 	local values = {-5LL, -1LL, 0LL, 1LL, 7LL, 0x7FFFFFFFFFFFFFFFLL}
 	local conditions = {
 		l = {
