@@ -151,9 +151,11 @@ function test_chart.GetGLSL()
 				float3 palette[%d] = float3[%d](%s);
 				float2 cell = area * float2(%d.0, %d.0);
 				float2 inside = frac(cell);
-				int2 index = int2(floor(cell));
+				int2 place = int2(floor(cell));
+				// with a uv that is a constant outside of the area this is compiled to a constant too, which has to be valid
+				int index = clamp(place.y * %d + place.x, 0, %d);
 
-				if (all((inside > float2(%.9f))) && all((inside < float2(%.9f)))) color = palette[index.y * %d + index.x];
+				if (all((inside > float2(%.9f))) && all((inside < float2(%.9f)))) color = palette[index];
 			}
 		}]],
 			region.x,
@@ -165,9 +167,10 @@ function test_chart.GetGLSL()
 			vec3_list(region.colors),
 			region.cols,
 			region.rows,
+			region.cols,
+			#region.colors - 1,
 			PATCH_MARGIN,
-			1 - PATCH_MARGIN,
-			region.cols
+			1 - PATCH_MARGIN
 		)
 	end
 
