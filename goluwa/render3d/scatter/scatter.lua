@@ -2286,9 +2286,14 @@ local function upload_placed(cmd, b, unit, proto, frame)
 		"transfer_write",
 		{"shader_read", "shader_write"}
 	)
-	unit.conform_frame = nil
+	unit.conform_epoch = nil
 	return true
 end
+
+-- weathering prototypes look around with rays at bake time (nooks, low spots, sky) and conforming ones find the ground
+-- with rays, so both are stale once the static scene around them changed, or were made before that geometry reached the
+-- ray traced scene; they are made again half a second after the static scene stops changing
+local static_epoch = 0
 
 local function update_placed(cmd, b, passes, frame, camera)
 	list.clear(active_placed)
@@ -2349,7 +2354,7 @@ local function update_placed(cmd, b, passes, frame, camera)
 					proto.conform and
 					conforms < scatter.PLACED_CONFORMS and
 					(
-						not unit.conform_frame or
+						unit.conform_epoch ~= static_epoch or
 						frame - unit.conform_frame > scatter.PLACED_CONFORM_INTERVAL
 					)
 				then
@@ -2366,6 +2371,7 @@ local function update_placed(cmd, b, passes, frame, camera)
 
 					conforms = conforms + 1
 					unit.conform_frame = frame
+					unit.conform_epoch = static_epoch
 					passes.conform.source = unit.source:GetDeviceAddress()
 					passes.conform.unit_offset = unit.offset
 					passes.conform.unit_count = unit.n
@@ -2384,24 +2390,23 @@ local function update_placed(cmd, b, passes, frame, camera)
 	end
 end
 
--- weathering prototypes look around with rays at bake time (nooks, low spots, sky), so what they baked is stale once the
--- static scene around them changed, or was baked before that geometry reached the ray traced scene; their surfaces are
--- baked again half a second after the static scene stops changing
-local weathering_epoch = 0
-
 do
 	local dirty_queue
 	local changed_at
 
-	function scatter.UpdateWeatheringEpoch()
+	function scatter.UpdateStaticEpoch()
 		dirty_queue = dirty_queue or bridge.CreateDirtyQueue(true)
 		local all, boxes = bridge.ConsumeDirty(dirty_queue)
 
 		if all or boxes[1] then changed_at = system.GetElapsedTime() end
 
-		if changed_at and system.GetElapsedTime() - changed_at > 0.5 then
+		if
+			changed_at and
+			system.GetElapsedTime() - changed_at > 0.5 and
+			meshes.GetPendingCount() == 0
+		then
 			changed_at = nil
-			weathering_epoch = weathering_epoch + 1
+			static_epoch = static_epoch + 1
 		end
 	end
 end
@@ -2477,7 +2482,7 @@ local function collect_bakes(candidates, camera, reach, frame)
 				state.min_y, state.max_y = surface.min_y, surface.max_y
 				local signature = surface.signature + (
 						surface.set.has_weathering and
-						weathering_epoch * 29 or
+						static_epoch * 29 or
 						0
 					)
 
@@ -2717,7 +2722,7 @@ end
 
 event.AddListener("PreSceneBuild", "scatter", function(cmd)
 	if render3d.HasPipelineVariants("gbuffer_multi_draw") then
-		scatter.UpdateWeatheringEpoch()
+		scatter.UpdateStaticEpoch()
 		gpu_timing.BeginScope(cmd, "scatter")
 		pre_draw(cmd)
 		gpu_timing.EndScope(cmd, "scatter")
