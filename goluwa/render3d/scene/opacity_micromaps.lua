@@ -51,6 +51,7 @@ opacity_micromaps.built = 0
 opacity_micromaps.version = 0
 local waiting = {}
 local all_variants = setmetatable({}, {__mode = "k"})
+local texture_variants = setmetatable({}, {__mode = "k"})
 local retiring = {}
 local hit
 local pipeline
@@ -290,15 +291,14 @@ local function get_drop(texture)
 end
 
 event.AddListener("TextureViewChanged", "opacity_micromaps", function(texture)
-	for record in pairs(all_variants) do
+	local variants = texture_variants[texture]
+
+	if not variants then return end
+
+	for record in pairs(variants) do
 		local state = record.omm
 
-		if
-			state.texture == texture and
-			state.micromap and
-			not state.stale and
-			get_drop(texture) < state.drop
-		then
+		if state.micromap and not state.stale and get_drop(texture) < state.drop then
 			state.stale = true
 			waiting[#waiting + 1] = record
 		end
@@ -380,14 +380,17 @@ function opacity_micromaps.GetRow(record, material)
 	if not level then return record.row end
 
 	local variant = meshes.GetVariant(record.row)
+	local texture = material:GetAlbedoTexture()
 	variant.omm = {
-		texture = material:GetAlbedoTexture(),
+		texture = texture,
 		cutoff = material:GetAlphaCutoff(),
 		alpha = get_alpha(material),
 		level = level,
 	}
 	variants[#variants + 1] = variant
 	all_variants[variant] = true
+	texture_variants[texture] = texture_variants[texture] or setmetatable({}, {__mode = "k"})
+	texture_variants[texture][variant] = true
 	waiting[#waiting + 1] = variant
 	return variant.row
 end
