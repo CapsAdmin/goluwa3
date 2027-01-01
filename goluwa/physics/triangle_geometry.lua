@@ -1,4 +1,5 @@
 local convex_manifold = import("goluwa/physics/convex_manifold.lua")
+local Vec3 = import("goluwa/structs/vec3.lua")
 local triangle_geometry = {}
 
 do
@@ -77,116 +78,126 @@ function triangle_geometry.GetTriangleEdges(a, b, c, out)
 	return out
 end
 
-function triangle_geometry.ClosestPointOnTriangle(point, a, b, c)
+-- the coordinates of the point of a triangle that is closest to x, y, z. Differences are worked out again where they are needed: more values than there
+-- are registers at a branch, and its side traces are not compiled
+function triangle_geometry.GetClosestOnTriangle(x, y, z, a, b, c)
 	local d1 = (
 			b.x - a.x
 		) * (
-			point.x - a.x
+			x - a.x
 		) + (
 			b.y - a.y
 		) * (
-			point.y - a.y
+			y - a.y
 		) + (
 			b.z - a.z
 		) * (
-			point.z - a.z
+			z - a.z
 		)
 	local d2 = (
 			c.x - a.x
 		) * (
-			point.x - a.x
+			x - a.x
 		) + (
 			c.y - a.y
 		) * (
-			point.y - a.y
+			y - a.y
 		) + (
 			c.z - a.z
 		) * (
-			point.z - a.z
+			z - a.z
 		)
 
-	if d1 <= 0 and d2 <= 0 then return a end
+	if d1 <= 0 and d2 <= 0 then return a.x, a.y, a.z end
 
 	local d3 = (
 			b.x - a.x
 		) * (
-			point.x - b.x
+			x - b.x
 		) + (
 			b.y - a.y
 		) * (
-			point.y - b.y
+			y - b.y
 		) + (
 			b.z - a.z
 		) * (
-			point.z - b.z
+			z - b.z
 		)
 	local d4 = (
 			c.x - a.x
 		) * (
-			point.x - b.x
+			x - b.x
 		) + (
 			c.y - a.y
 		) * (
-			point.y - b.y
+			y - b.y
 		) + (
 			c.z - a.z
 		) * (
-			point.z - b.z
+			z - b.z
 		)
 
-	if d3 >= 0 and d4 <= d3 then return b end
+	if d3 >= 0 and d4 <= d3 then return b.x, b.y, b.z end
 
 	local vc = d1 * d4 - d3 * d2
 
 	if vc <= 0 and d1 >= 0 and d3 <= 0 then
 		local v = d1 / (d1 - d3)
-		return a + (b - a) * v
+		return a.x + (b.x - a.x) * v, a.y + (b.y - a.y) * v, a.z + (b.z - a.z) * v
 	end
 
 	local d5 = (
 			b.x - a.x
 		) * (
-			point.x - c.x
+			x - c.x
 		) + (
 			b.y - a.y
 		) * (
-			point.y - c.y
+			y - c.y
 		) + (
 			b.z - a.z
 		) * (
-			point.z - c.z
+			z - c.z
 		)
 	local d6 = (
 			c.x - a.x
 		) * (
-			point.x - c.x
+			x - c.x
 		) + (
 			c.y - a.y
 		) * (
-			point.y - c.y
+			y - c.y
 		) + (
 			c.z - a.z
 		) * (
-			point.z - c.z
+			z - c.z
 		)
 
-	if d6 >= 0 and d5 <= d6 then return c end
+	if d6 >= 0 and d5 <= d6 then return c.x, c.y, c.z end
 
 	local vb = d5 * d2 - d1 * d6
 
 	if vb <= 0 and d2 >= 0 and d6 <= 0 then
 		local w = d2 / (d2 - d6)
-		return a + (c - a) * w
+		return a.x + (c.x - a.x) * w, a.y + (c.y - a.y) * w, a.z + (c.z - a.z) * w
 	end
 
 	local va = d3 * d6 - d5 * d4
 
 	if va <= 0 and (d4 - d3) >= 0 and (d5 - d6) >= 0 then
-		return b + (c - b) * ((d4 - d3) / ((d4 - d3) + (d5 - d6)))
+		local u = (d4 - d3) / ((d4 - d3) + (d5 - d6))
+		return b.x + (c.x - b.x) * u, b.y + (c.y - b.y) * u, b.z + (c.z - b.z) * u
 	end
 
 	local denom = 1 / (va + vb + vc)
-	return a + (b - a) * (vb * denom) + (c - a) * (vc * denom)
+	local v, w = vb * denom, vc * denom
+	return a.x + (b.x - a.x) * v + (c.x - a.x) * w,
+	a.y + (b.y - a.y) * v + (c.y - a.y) * w,
+	a.z + (b.z - a.z) * v + (c.z - a.z) * w
+end
+
+function triangle_geometry.ClosestPointOnTriangle(point, a, b, c)
+	return Vec3(triangle_geometry.GetClosestOnTriangle(point.x, point.y, point.z, a, b, c))
 end
 
 do

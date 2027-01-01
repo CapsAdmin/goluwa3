@@ -671,7 +671,9 @@ end
 
 do
 	local PROJECTED_POINT = Vec3()
+	local FACE_DISTANCES = {}
 	local FACE_NORMAL = Vec3()
+	local get_closest_on_triangle = triangle_geometry.GetClosestOnTriangle
 	local NORMAL = Vec3()
 
 	-- a sweep evaluates many points against one pose of the target
@@ -728,6 +730,8 @@ do
 
 				if distance > limit then return nil end
 
+				FACE_DISTANCES[i] = distance
+
 				if distance > best_distance then
 					best_distance = distance
 					best_face = face
@@ -745,7 +749,6 @@ do
 			point.y - best_y * best_distance,
 			point.z - best_z * best_distance
 		)
-		local surface = PROJECTED_POINT
 
 		if best_distance > 0 then
 			local indices = best_face.indices
@@ -769,35 +772,41 @@ do
 			end
 
 			if not over_face then
+				local px, py, pz = point.x, point.y, point.z
 				local closest_distance = math.huge
-				local closest
+				local x, y, z
 
-				for _, face in ipairs(faces) do
-					local face_indices = face.indices
-					local face_first = vertices[face_indices[1]]
+				-- what is closest is on a face that the point is in front of
+				for i = 1, #faces do
+					if FACE_DISTANCES[i] > -EPSILON then
+						local face_indices = faces[i].indices
+						local face_first = vertices[face_indices[1]]
 
-					for i = 2, #face_indices - 1 do
-						local candidate = triangle_geometry.ClosestPointOnTriangle(
-							point,
-							face_first,
-							vertices[face_indices[i]],
-							vertices[face_indices[i + 1]]
-						)
-						local candidate_distance = (point - candidate):GetLength()
+						for k = 2, #face_indices - 1 do
+							local cx, cy, cz = get_closest_on_triangle(px, py, pz, face_first, vertices[face_indices[k]], vertices[face_indices[k + 1]])
+							local dx, dy, dz = px - cx, py - cy, pz - cz
+							local distance = dx * dx + dy * dy + dz * dz
 
-						if candidate_distance < closest_distance then
-							closest_distance = candidate_distance
-							closest = candidate
+							if distance < closest_distance then
+								closest_distance = distance
+								x, y, z = cx, cy, cz
+							end
 						end
 					end
 				end
 
+				closest_distance = math.sqrt(closest_distance)
+
 				if closest_distance > radius + EPSILON then return nil end
 
-				surface = closest
+				PROJECTED_POINT:Set(x, y, z)
 
 				if closest_distance > EPSILON then
-					best_normal = (point - closest) / closest_distance
+					NORMAL:Set(
+						(px - x) / closest_distance,
+						(py - y) / closest_distance,
+						(pz - z) / closest_distance
+					)
 				end
 			end
 		end
@@ -810,7 +819,7 @@ do
 
 		out = out or {normal = Vec3(), position = Vec3(), point = Vec3()}
 		out.normal:CopyFrom(best_normal)
-		out.position:CopyFrom(surface)
+		out.position:CopyFrom(PROJECTED_POINT)
 		out.point:Set(
 			point.x - best_normal.x * radius,
 			point.y - best_normal.y * radius,
