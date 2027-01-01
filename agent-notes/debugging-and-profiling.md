@@ -90,6 +90,24 @@ A LuaJIT fork in `local_stuff/LuaJIT-Profiler` adds `require("jit.log")`, which 
 - Never move `storage/shader_source` aside to get a fresh dump: its `pipelines/<pid>.tsv` files name the pipelines of recorded Nsight traces and `codecs/ngfx_gputrace.lua` fails without them. Copy the files out, or diff by modification time.
 - Register pressure: on GPUs listed in `pipeline_statistics.GPUS` (`goluwa/render/vulkan/internal/pipeline_statistics.lua`) pipelines that spill log `[pipeline] ... uses n registers ... and spills b bytes`; `GOLUWA_PIPELINE_STATS=1` logs every statistic on any GPU. Code that never runs still costs registers. Ray tracing pipeline register counts are only in `ngfx` traces.
 
+## GPU time and counters on a Mac
+
+Nsight does not exist there and the `gpu_timing` scopes of compute passes read 0 on KosmicKrisp, but `xcrun xctrace` (comes with Xcode) records the GPU from the shell. Use it for anything under about 10%: its times per pass repeat within 0.4 ms, frame times vary by 5 to 15 ms.
+
+- Hold one view still in an engine run (`--3d --background --exit-on-error`, weather time scale 0), wait for the scene and its shaders, then record a second: `xcrun xctrace record --template "Metal System Trace" --attach <pid> --time-limit 1s --output x.trace`. A second is some 600 MB of xml, minutes can't be exported.
+- Export: `xcrun xctrace export --input x.trace --xpath '/trace-toc/run/data/table[@schema="metal-gpu-intervals"]'`. Each row is an encoder with its start, duration, channel (Vertex, Fragment, Compute) and label. Values are given once with an `id` and after that as `ref`. Sum the durations per label and divide by the number of frames.
+- The driver puts many passes into one encoder and names none. To get one encoder per pass with its name, wrap `gpu_timing.BeginScope` and `EndScope` in the script: after the original call, outside of `BeginRendering`/`EndRendering`, set the name of the command buffer with `device:SetObjectName(cmd.ptr[0], "command_buffer", "P:" .. name)`, then reset two queries of a dummy timestamp pool (`QueryPool.New(device, "timestamp", 2000)`, one for everything, a pool per call runs out of memory), which ends the encoder. Use another prefix in `EndScope`. In a label "X & Y" the work is that of X, and work after a nested scope ended has the name of that nested scope: what is called the end of `light_occlusion` is `lighting_direct`.
+- Shader samples and counters (occupancy, limiters, ALU, memory traffic) need a template of your own. Copy `GPU.instrdst/Contents/Templates/Metal System Trace.tracetemplate` out of Instruments (a binary plist, python's `plistlib` reads and writes it) and set `shaderprofiler` and `shaderprofilerinternal` to true and `counterprofile` and `counterprofileinternal` to 3. An M2 takes only 3 and 4. The tables are `metal-gpu-counter-intervals` and `gpu-shader-profiler-sample`; the samples are addresses, which nothing maps to a shader or a line.
+- Cost per line exists only in Xcode's window: `MESA_KK_GPU_CAPTURE=1 MTL_CAPTURE_ENABLED=1` and `MESA_KK_GPU_CAPTURE_DIRECTORY` write a `.gputrace`. `MESA_KK_DEBUG=msl` prints the Metal source of pipelines that are not in `storage/cache/vulkan_pipeline_cache`.
+- To find what in a shader costs, leave parts of it out and compare the pass's time. `render3d.ReloadPasses` compiles in the background, so wait 7 s before recording, and record the unchanged shader first and last: the machine gets slower as it warms up.
+- `MESA_KK_DEBUG=precise_timestamps` makes the scopes readable but hung the GPU on a large scene.
+
+What was slow there and is not on an NVIDIA card:
+
+- Too many live values. Low occupancy, low ALU use and far more memory writes than the targets need mean that registers go through memory. Code behind a branch that is never taken counts too, so take it out of the shader (`lighting/rare_tiles.lua`) or out of the loop.
+- `discard`. The GPU shades only what ends up visible, unless the shader holds a discard, taken or not (`SOLID` in `gbuffer/shader_features.lua`).
+- Starting a large shader for every pixel to return at once: 4 ms at 1600x900. Dispatch tiles indirectly.
+
 # Game speed
 
 - The `time_scale` pvar (`system.SetTimeScale`) scales the game clock: `Update` `dt`, `system.GetFrameTime()` and `system.GetElapsedTime()` follow it. 0 freezes the world (`dt` is 0, so dividing by it is a bug).

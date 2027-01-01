@@ -23,6 +23,7 @@ Re-measure before trusting any number, including numbers in commit messages or e
 - Freezing elapsed time blocks `Shot.WaitLoaded`: unfreeze while a view loads. Starting `jit.log` flushes all traces, so the first seconds are inflated. Per frame GPU readback probes (`store.Download`) serialize the GPU and can hide timing bugs: check free-running too.
 - Never `pkill -f` a pattern that matches the calling shell. Other sessions' engines share the GPU: concurrent runs fail with `failed to allocate memory for small buffers`, rerun that file alone before judging.
 - Splitting a spilling shader into passes helps when the stalls are memory or spills, not when they are ray core stalls (`long_scoreboard_rtcore`). Check `[pipeline] ... spills` (`GOLUWA_PIPELINE_STATS=1`) and the Nsight stall reasons before tuning math or splitting.
+- On a Mac time passes with `xctrace`, see "GPU time and counters on a Mac" in [debugging-and-profiling.md](debugging-and-profiling.md).
 
 ## Screenshot A/B
 
