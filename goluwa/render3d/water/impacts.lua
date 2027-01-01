@@ -3,7 +3,7 @@ local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
 local render = import("goluwa/render/render.lua")
 local fluid = import("goluwa/physics/fluid.lua")
-local remote = import("goluwa/physics/remote.lua")
+local RigidBody = import("goluwa/physics/rigid_body.lua")
 local buoyancy = import("goluwa/physics/buoyancy.lua")
 -- Rigid bodies disturbing the water. Where a body enters, leaves, bobs in or moves along the surface, a source is put on the
 -- water and the surface around it rings as deep water does after an initial hump (Cauchy-Poisson): long waves run ahead of
@@ -572,7 +572,7 @@ function impacts.Update(time)
 
 	if not fluid.HasRegions() then return end
 
-	for _, body in pairs(remote.bodies) do
+	for _, body in ipairs(RigidBody.GetMovableBodies()) do
 		if body.Awake ~= false or (states[body] and states[body].wet) then
 			update_body(body, time)
 		end
