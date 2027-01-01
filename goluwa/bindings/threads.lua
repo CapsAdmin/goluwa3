@@ -603,24 +603,21 @@ end
 function threads.pointer_encode_owned(obj, blob, blob_len)
 	local buf = buffer.new()
 	buf:encode(obj)
-
-	if type(blob) == "string" then
-		buf:put(blob)
-	elseif blob then
-		buf:putcdata(blob, blob_len)
-	end
-
 	local ptr, len = buf:ref()
-	local alloc_len = tonumber(len)
+	len = tonumber(len)
+	local alloc_len = len + (blob and blob_len or 0)
 
 	if alloc_len == 0 then return nil, 0 end
 
-	local mem = ffi.C.malloc(alloc_len)
+	local mem = ffi.cast("char *", ffi.C.malloc(alloc_len))
 
 	if mem == nil then error("failed to allocate thread buffer", 2) end
 
-	ffi.copy(mem, ptr, alloc_len)
-	return ffi.cast("char *", mem), alloc_len
+	ffi.copy(mem, ptr, len)
+
+	if blob then ffi.copy(mem + len, blob, blob_len) end
+
+	return mem, alloc_len
 end
 
 function threads.pointer_decode(ptr, len)
@@ -714,7 +711,7 @@ local worker_bootstrap = [=[
 		end
 
 		local input = threads.pointer_decode(data.input_buffer, tonumber(data.input_buffer_len))
-		local ptr, len = threads.pointer_encode_owned(run(input))
+		local ptr, len = threads.pointer_encode_owned((run(input)))
 
 		data.output_buffer = ptr
 		data.output_buffer_len = len
