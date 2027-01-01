@@ -223,7 +223,7 @@ function pack_shape(shape)
 	elseif name == "physics_shape_capsule" then
 		return {_w = "capsule", radius = shape:GetRadius(), height = shape:GetHeight()}
 	elseif name == "physics_shape_convex" then
-		return {_w = "convex", hull = convex_hull.ToPlain(shape:GetResolvedHull())}
+		return {_w = "convex", hull = convex_hull.Serialize(shape:GetResolvedHull())}
 	elseif name == "physics_shape_compound" then
 		local children = {}
 
@@ -259,7 +259,7 @@ local function unpack_shape(t, kind)
 	if kind == "capsule" then return CapsuleShape.New(t.radius, t.height) end
 
 	if kind == "convex" then
-		return ConvexShape.New(convex_hull.FromPlain(t.hull))
+		return ConvexShape.New(convex_hull.Deserialize(t.hull))
 	end
 
 	if kind == "compound" then

@@ -92,14 +92,12 @@ local function add_mesh(children, mesh, pose)
 			if not index then
 				index = #chunk.vertices
 				chunk.remap[source_index] = index
-				chunk.vertices[index + 1] = {
-					pos = to_engine(
-						vertices[source_index * 3],
-						vertices[source_index * 3 + 1],
-						vertices[source_index * 3 + 2],
-						pose
-					),
-				}
+				chunk.vertices[index + 1] = to_engine(
+					vertices[source_index * 3],
+					vertices[source_index * 3 + 1],
+					vertices[source_index * 3 + 2],
+					pose
+				)
 			end
 
 			chunk.indices[#chunk.indices + 1] = index
@@ -128,7 +126,7 @@ local HULL_JOB = [=[
 		local child = convex_hull.FromPolygon3D({Vertices = vertices})
 		out[i] = child and
 			{
-				hull = convex_hull.ToPlain(child.ConvexHull),
+				hull = convex_hull.Serialize(child.ConvexHull),
 				position = {child.Position.x, child.Position.y, child.Position.z},
 			} or
 			false
@@ -157,7 +155,7 @@ local function build_hulls(children, hulls, slots)
 		for i, built in ipairs((entry.job:Await())) do
 			children[slots[entry.first + i - 1]] = built and
 				{
-					ConvexHull = convex_hull.FromPlain(built.hull),
+					ConvexHull = convex_hull.Deserialize(built.hull),
 					Position = Vec3(built.position[1], built.position[2], built.position[3]),
 				} or
 				false

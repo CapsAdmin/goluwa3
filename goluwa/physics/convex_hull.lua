@@ -1,3 +1,4 @@
+local ffi = require("ffi")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local triangle_mesh = import("goluwa/physics/triangle_mesh.lua")
 local convex_hull = {}
@@ -221,6 +222,7 @@ local function finalize_convex_hull(points, faces, indices, epsilon)
 		bounds_min = min_bounds,
 		bounds_max = max_bounds,
 		epsilon = epsilon,
+		is_finished = true,
 	}
 end
 
@@ -762,8 +764,13 @@ local function build_convex_hull(points, epsilon)
 	return build_faces(points, plane_groups, plane_epsilon, epsilon)
 end
 
+-- a finished hull is returned as it is, so many shapes can have the same one: hulls are not edited
 function convex_hull.Normalize(hull, epsilon)
 	if not hull then return nil end
+
+	if hull.is_finished and (not epsilon or epsilon == hull.epsilon) then
+		return hull
+	end
 
 	if hull.vertices and hull.faces and hull.indices and hull.edges then
 		return finalize_convex_hull(
@@ -824,6 +831,129 @@ function convex_hull.FromPlain(plain)
 		bounds_max = Vec3(plain.bounds_max[1], plain.bounds_max[2], plain.bounds_max[3]),
 		epsilon = plain.epsilon,
 	}
+end
+
+do
+	local DoublePointer = ffi.typeof("const double *")
+	local DoubleArray = ffi.typeof("double[?]")
+	local HEADER = 11
+	local capacity = 1024
+	local numbers = DoubleArray(capacity)
+
+	-- a finished hull as a string of doubles, for other threads: a fraction of the work of encoding and decoding its tables
+	function convex_hull.Serialize(hull)
+		if hull.serialized then return hull.serialized end
+
+		local vertices, faces, indices, edges = hull.vertices, hull.faces, hull.indices, hull.edges
+		local size = HEADER + #vertices * 3 + #indices + #edges * 2
+
+		for i = 1, #faces do
+			size = size + 4 + #faces[i].indices
+		end
+
+		if size > capacity then
+			capacity = size * 2
+			numbers = DoubleArray(capacity)
+		end
+
+		local min, max = hull.bounds_min, hull.bounds_max
+		numbers[0], numbers[1], numbers[2], numbers[3] = #vertices, #faces, #indices, #edges
+		numbers[4] = hull.epsilon
+		numbers[5], numbers[6], numbers[7] = min.x, min.y, min.z
+		numbers[8], numbers[9], numbers[10] = max.x, max.y, max.z
+		local at = HEADER
+
+		for i = 1, #vertices do
+			local vertex = vertices[i]
+			numbers[at], numbers[at + 1], numbers[at + 2] = vertex.x, vertex.y, vertex.z
+			at = at + 3
+		end
+
+		for i = 1, #faces do
+			local normal, face_indices = faces[i].normal, faces[i].indices
+			numbers[at], numbers[at + 1], numbers[at + 2] = normal.x, normal.y, normal.z
+			numbers[at + 3] = #face_indices
+			at = at + 4
+
+			for j = 1, #face_indices do
+				numbers[at] = face_indices[j]
+				at = at + 1
+			end
+		end
+
+		for i = 1, #indices do
+			numbers[at] = indices[i]
+			at = at + 1
+		end
+
+		for i = 1, #edges do
+			numbers[at], numbers[at + 1] = edges[i].a, edges[i].b
+			at = at + 2
+		end
+
+		hull.serialized = ffi.string(numbers, size * 8)
+		return hull.serialized
+	end
+
+	local function unpack_geometry(hull)
+		local numbers = ffi.cast(DoublePointer, hull.serialized)
+		local vertices, faces, indices, edges = {}, {}, {}, {}
+		local at = HEADER
+
+		for i = 1, numbers[0] do
+			vertices[i] = Vec3(numbers[at], numbers[at + 1], numbers[at + 2])
+			at = at + 3
+		end
+
+		for i = 1, numbers[1] do
+			local normal, face_indices = Vec3(numbers[at], numbers[at + 1], numbers[at + 2]), {}
+			local count = numbers[at + 3]
+			at = at + 4
+
+			for j = 1, count do
+				face_indices[j] = numbers[at]
+				at = at + 1
+			end
+
+			faces[i] = {indices = face_indices, normal = normal}
+		end
+
+		for i = 1, numbers[2] do
+			indices[i] = numbers[at]
+			at = at + 1
+		end
+
+		for i = 1, numbers[3] do
+			edges[i] = {a = numbers[at], b = numbers[at + 1]}
+			at = at + 2
+		end
+
+		hull.vertices, hull.faces, hull.indices, hull.edges = vertices, faces, indices, edges
+	end
+
+	local Packed = {
+		__index = function(hull, key)
+			setmetatable(hull, nil)
+			unpack_geometry(hull)
+			return hull[key]
+		end,
+	}
+
+	-- most hulls of a map are only looked at by the physics state, or for their bounds, so the geometry stays packed until something asks
+	-- for it: its many small tables take the collector longer than all else that a map has
+	function convex_hull.Deserialize(str)
+		local numbers = ffi.cast(DoublePointer, str)
+		return setmetatable(
+			{
+				bounds_min = Vec3(numbers[5], numbers[6], numbers[7]),
+				bounds_max = Vec3(numbers[8], numbers[9], numbers[10]),
+				epsilon = numbers[4],
+				is_finished = true,
+				serialized = str,
+			},
+			Packed
+		)
+	end
 end
 
 function convex_hull.BuildFromPlanes(points, planes, epsilon)
