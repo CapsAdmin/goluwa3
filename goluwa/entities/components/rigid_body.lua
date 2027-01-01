@@ -128,9 +128,10 @@ for _, info in ipairs(FORWARDED) do
 	local base_set = RigidBody[info.set_name]
 	local key = info.var_name
 	META[info.set_name] = function(self, value)
+		local is_sent_by_callback = (key == "Shape" or key == "Shapes") and value ~= self[key]
 		base_set(self, value)
 
-		if self.Handle then
+		if self.Handle and not is_sent_by_callback then
 			remote.Send("set", self.Handle, key, pack_property(key, self[key]))
 		end
 
