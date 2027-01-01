@@ -461,7 +461,14 @@ local function get_state()
 	local levels = {}
 
 	for level = 0, air_grid.LEVELS - 1 do
-		levels[level] = {origin = {math.huge, math.huge, math.huge}, keys = {}, dirty = {}, version = 0}
+		levels[level] = {
+			origin = {math.huge, math.huge, math.huge},
+			keys = {},
+			dirty = {},
+			-- there may be missing or dirty bricks
+			pending = true,
+			version = 0,
+		}
 	end
 
 	local bits = render.CreateBuffer{
@@ -571,6 +578,7 @@ local function mark_dirty_box(box)
 
 					if key and key[1] == x and key[2] == y and key[3] == z then
 						info.dirty[slot_index(x, y, z)] = true
+						info.pending = true
 					end
 				end
 			end
@@ -593,9 +601,15 @@ function air_grid.Update(cmd)
 	for level = 0, air_grid.LEVELS - 1 do
 		local info = s.levels[level]
 		local size = level_brick_size(level)
-		info.origin[1] = math.floor(cam.x / size + 0.5) - 4
-		info.origin[2] = math.floor(cam.y / size + 0.5) - 4
-		info.origin[3] = math.floor(cam.z / size + 0.5) - 4
+		local x = math.floor(cam.x / size + 0.5) - 4
+		local y = math.floor(cam.y / size + 0.5) - 4
+		local z = math.floor(cam.z / size + 0.5) - 4
+		local origin = info.origin
+
+		if origin[1] ~= x or origin[2] ~= y or origin[3] ~= z then
+			origin[1], origin[2], origin[3] = x, y, z
+			info.pending = true
+		end
 	end
 
 	-- around the camera the grid is not built (a start, a teleport): lookups there have nothing to gate them
@@ -617,6 +631,8 @@ function air_grid.Update(cmd)
 			for slot in pairs(s.levels[level].keys) do
 				s.levels[level].dirty[slot] = true
 			end
+
+			s.levels[level].pending = true
 		end
 	else
 		for _, box in ipairs(boxes) do
@@ -640,7 +656,7 @@ function air_grid.Update(cmd)
 		local active = true
 
 		for level = 0, air_grid.LEVELS - 1 do
-			s.levels[level].scan = 1
+			s.levels[level].scan = s.levels[level].pending and 1 or SLOTS + 1
 		end
 
 		while active and count < budget do
@@ -679,6 +695,12 @@ function air_grid.Update(cmd)
 					end
 				end
 			end
+		end
+	end
+
+	if count < budget then
+		for level = 0, air_grid.LEVELS - 1 do
+			s.levels[level].pending = false
 		end
 	end
 
