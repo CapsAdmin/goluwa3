@@ -389,7 +389,29 @@ do
 
 		meta.FieldLayout = layout
 		meta.field_layout_built = true
+		local fields = {}
+
+		for i = 1, #layout do
+			fields[i] = string.format("[%q] = false", layout[i])
+		end
+
+		meta.new_with_layout = assert(loadstring("return {" .. table.concat(fields, ", ") .. "}", "=object layout"))
 		return layout
+	end
+
+	-- the same as apply_field_layout on an empty table, which would grow by a rehash for every power of two
+	local function create_with_layout(meta)
+		if not meta.field_layout_built then build_field_layout(meta) end
+
+		local layout = meta.FieldLayout
+		local self = meta.new_with_layout()
+
+		for i = 1, #layout do
+			local key = layout[i]
+			rawset(self, key, rawget(meta, key))
+		end
+
+		return self
 	end
 
 	-- insert every key in one order so all instances share one hash layout (HREFK guards), keys without a default
@@ -425,9 +447,15 @@ do
 
 		if not meta.__gc then meta.__gc = remove_callback end
 
-		local self = setmetatable(override or {}, meta)
+		local self
 
-		if meta.FieldLayout then apply_field_layout(self, meta) end
+		if meta.FieldLayout and not override then
+			self = setmetatable(create_with_layout(meta), meta)
+		else
+			self = setmetatable(override or {}, meta)
+
+			if meta.FieldLayout then apply_field_layout(self, meta) end
+		end
 
 		if meta.copy_variables then
 			for _, info in ipairs(meta.copy_variables) do
