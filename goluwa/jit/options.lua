@@ -147,4 +147,15 @@ function jit_options.SetOptimized()
 	)
 end
 
+-- how often code has to run before it is compiled. What is compiled already stays
+function jit_options.SetEager(eager)
+	if not jit then return end
+
+	local options = last_options.options
+	jit.opt.start(
+		"hotloop=" .. (eager and options.hotloop or 1000),
+		"hotexit=" .. (eager and options.hotexit or 200)
+	)
+end
+
 return jit_options

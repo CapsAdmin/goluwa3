@@ -113,6 +113,7 @@ Cold start: `rm -rf storage/cache/shaders storage/cache/vulkan_pipeline_cache`. 
 - Readiness is decided by `goluwa/render3d/core/startup_ready.lua` (ray tracing scene built, nothing loading or spawning, the instance set unchanged for a quiet period). It does not wait for GI or exposure convergence. `GOLUWA_STARTUP_REPORT=1` prints the report; the STARTUP tab of PERF shows it.
 - Measure by loading a map from a script, exiting when `startup.IsReady()` and printing `startup.GetReport()`; compare several runs.
 - Threaded model decoders: `model_loader.AddThreadedDecoder(id, {Gather, job, Finish})`. `Gather` and `Finish` run on the main thread (workers have no vfs mounts), `job` on a worker. Meshes made this way are packed until `GetVertices()`. `model_loader.Preload(paths)` starts jobs ahead of the loads that consume them. See animation-and-source.md "Threaded codecs" for `thread_pool`.
+- `goluwa/loading_mode.lua` raises the GC pause and makes the JIT compile later, from launch until the first frames are through and during each scene load. Code that loads runs only a few times, so compiling it eagerly costs more than it gains.
 
 ## Device lost
 

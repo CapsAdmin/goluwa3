@@ -224,6 +224,9 @@ local NON_INTERACTIVE_COMMANDS = {
 
 local function run_game(startup_command)
 	startup.Begin("run_game")
+
+	if RENDER_3D then import("goluwa/loading_mode.lua").Begin() end
+
 	startup.Begin("pvars and repl")
 	local pvars = import("goluwa/cli/pvars.lua")
 	pvars.Initialize()

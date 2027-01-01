@@ -7,19 +7,22 @@ local scene_rt = import("goluwa/render3d/scene/rt.lua")
 local instances = import("goluwa/render3d/scene/instances.lua")
 local scene_loading = import("goluwa/render3d/core/scene_loading.lua")
 local pvars = import("goluwa/cli/pvars.lua")
+local loading_mode = import("goluwa/loading_mode.lua")
 local QUIET_TIME = 1.5
 local MAX_FRAME_TIME = 0.2
 local last_version
 local quiet_since
 local snapshot
-local normal_gc_pause
+-- the first frames create what is only created once
+local STARTUP_FRAMES = 60
+local collect_pending = false
 local collector_stopped = false
 local COLLECT_TIME = 0.1
 local COLLECT_STEP = 256
 pvars.StartGroup("Engine", "Loading", {prefix = "loading_"})
 pvars.Setup2{
 	key = "r_loading_gc_pause",
-	default = 1000,
+	default = loading_mode.GC_PAUSE,
 	type = "number",
 	min = 100,
 	max = 10000,
@@ -29,14 +32,21 @@ pvars.Setup2{
 pvars.EndGroup()
 
 event.AddListener("SceneLoad", "startup_gc_pause", function()
-	normal_gc_pause = normal_gc_pause or collectgarbage("setpause", pvars.Get("r_loading_gc_pause"))
+	collect_pending = true
+	loading_mode.Begin(pvars.Get("r_loading_gc_pause"))
 end)
 
 -- what a load leaves behind takes the collector seconds of work, which is noticed less right when the load ends than
 -- spread over the first minute of play. Like the load itself it is done in one go or in slices,
 -- between which the window keeps responding
 event.AddListener("Update", "startup_collect", function()
-	if not normal_gc_pause or scene_loading.at_once then return end
+	if scene_loading.at_once then return end
+
+	if not collect_pending then
+		if system.GetFrameNumber() >= STARTUP_FRAMES then loading_mode.End() end
+
+		return
+	end
 
 	if scene_loading.IsLoading() or scene.IsSpawning() then
 		if collector_stopped then
@@ -48,11 +58,11 @@ event.AddListener("Update", "startup_collect", function()
 	end
 
 	-- the end of the cycle decides when the next one starts
-	collectgarbage("setpause", normal_gc_pause)
+	loading_mode.End()
 
 	if loaders.LoadsAtOnce() then
 		collectgarbage()
-		normal_gc_pause = nil
+		collect_pending = false
 		collector_stopped = false
 		return
 	end
@@ -61,7 +71,7 @@ event.AddListener("Update", "startup_collect", function()
 
 	repeat
 		if collectgarbage("step", COLLECT_STEP) then
-			normal_gc_pause = nil
+			collect_pending = false
 			collector_stopped = false
 			return
 		end	
@@ -80,7 +90,7 @@ event.AddListener("Update", "startup_ready", function(dt)
 	if
 		scene_loading.IsLoading() or
 		scene.IsSpawning() or
-		normal_gc_pause or
+		collect_pending or
 		instances.structure_version ~= last_version
 	then
 		last_version = instances.structure_version
@@ -102,7 +112,7 @@ local startup_ready = {}
 
 -- until what the load left behind is collected too
 function startup_ready.IsLoadingScene()
-	return normal_gc_pause ~= nil or scene_loading.IsLoading() or scene.IsSpawning()
+	return collect_pending or scene_loading.IsLoading() or scene.IsSpawning()
 end
 
 return startup_ready
