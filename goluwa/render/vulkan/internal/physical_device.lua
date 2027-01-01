@@ -70,9 +70,17 @@ function PhysicalDevice:SupportsSurface(surface)
 	return false
 end
 
+function PhysicalDevice:GetMemoryProperties()
+	if not self.memory_properties then
+		self.memory_properties = vulkan.vk.VkPhysicalDeviceMemoryProperties()
+		vulkan.lib.vkGetPhysicalDeviceMemoryProperties(self.ptr[0], self.memory_properties)
+	end
+
+	return self.memory_properties
+end
+
 function PhysicalDevice:FindMemoryType(typeFilter, properties)
-	local memProperties = vulkan.vk.VkPhysicalDeviceMemoryProperties()
-	vulkan.lib.vkGetPhysicalDeviceMemoryProperties(self.ptr[0], memProperties)
+	local memProperties = self:GetMemoryProperties()
 	local e = vulkan.vk.e.VkMemoryPropertyFlagBits(properties)
 
 	for i = 0, memProperties.memoryTypeCount - 1 do
@@ -89,8 +97,7 @@ end
 
 -- bytes of the largest heap of the gpu's own memory
 function PhysicalDevice:GetDeviceLocalMemory()
-	local properties = vulkan.vk.VkPhysicalDeviceMemoryProperties()
-	vulkan.lib.vkGetPhysicalDeviceMemoryProperties(self.ptr[0], properties)
+	local properties = self:GetMemoryProperties()
 	local device_local = vulkan.vk.e.VkMemoryHeapFlagBits({"device_local"})
 	local size = 0
 
@@ -106,8 +113,7 @@ function PhysicalDevice:GetDeviceLocalMemory()
 end
 
 function PhysicalDevice:FindFastHostMemoryType(typeFilter, min_heap_size)
-	local memProperties = vulkan.vk.VkPhysicalDeviceMemoryProperties()
-	vulkan.lib.vkGetPhysicalDeviceMemoryProperties(self.ptr[0], memProperties)
+	local memProperties = self:GetMemoryProperties()
 	local e = vulkan.vk.e.VkMemoryPropertyFlagBits({"device_local", "host_visible", "host_coherent"})
 
 	for i = 0, memProperties.memoryTypeCount - 1 do
