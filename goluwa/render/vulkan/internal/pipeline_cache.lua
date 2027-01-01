@@ -17,7 +17,8 @@ local function address(pointer)
 	return tonumber(ffi.cast("uintptr_t", ffi.cast("void *", pointer)))
 end
 
-function PipelineCache:RunCreate(create, info, out, kind, name, shader_modules, persist)
+-- state is what tells pipelines with the same shaders apart, if the driver does not, see pipeline_cache_job.lua
+function PipelineCache:RunCreate(create, info, out, kind, name, shader_modules, state)
 	if self.device.capture_pipeline_statistics then
 		info[0].flags = bit.bor(
 			info[0].flags,
@@ -32,14 +33,8 @@ function PipelineCache:RunCreate(create, info, out, kind, name, shader_modules, 
 	end
 
 	table.sort(shaders)
-	local path, temp_path
-
-	if persist ~= false then
-		path = self.directory .. kind .. "_" .. crypto.CRC32(table.concat(shaders, "\0")) .. ".bin"
-		self.temp_serial = self.temp_serial + 1
-		temp_path = path .. "." .. self.process_tag .. "_" .. self.temp_serial .. ".tmp"
-	end
-
+	self.temp_serial = self.temp_serial + 1
+	local binaries = self.binary_functions or {}
 	local job = thread_pool.Run(
 		CREATE_JOB,
 		{
@@ -51,8 +46,13 @@ function PipelineCache:RunCreate(create, info, out, kind, name, shader_modules, 
 			info = address(info),
 			out = address(out),
 			ray_tracing = kind == "ray_tracing",
-			path = path,
-			temp_path = temp_path,
+			path = self.directory .. kind .. "_" .. crypto.CRC32(table.concat(shaders, "\0") .. (state or "")),
+			temp_suffix = "." .. self.process_tag .. "_" .. self.temp_serial .. ".tmp",
+			get_key = binaries.get_key,
+			create_binaries = binaries.create_binaries,
+			get_binary_data = binaries.get_binary_data,
+			destroy_binary = binaries.destroy_binary,
+			release_captured = binaries.release_captured,
 		},
 		math.huge,
 		true
@@ -103,12 +103,25 @@ function PipelineCache.New(device, directory)
 	local uuid = ffi.string(properties.pipelineCacheUUID, 16):gsub(".", function(c)
 		return ("%02x"):format(c:byte())
 	end)
+	local binary_functions
+
+	if device.pipeline_binaries_supported then
+		binary_functions = {
+			get_key = address(device:GetExtension("vkGetPipelineKeyKHR")),
+			create_binaries = address(device:GetExtension("vkCreatePipelineBinariesKHR")),
+			get_binary_data = address(device:GetExtension("vkGetPipelineBinaryDataKHR")),
+			destroy_binary = address(device:GetExtension("vkDestroyPipelineBinaryKHR")),
+			release_captured = address(device:GetExtension("vkReleaseCapturedPipelineDataKHR")),
+		}
+	end
+
 	directory = (
 		"%s%d_%x_%x_%s/"
 	):format(directory, LAYOUT_VERSION, properties.vendorID, properties.deviceID, uuid)
 	assert(fs.create_directory_recursive(directory))
 	return PipelineCache:CreateObject{
 		device = device,
+		binary_functions = binary_functions,
 		directory = directory,
 		process_tag = tostring(system.GetTimeNS()):strip_suffix("ULL"),
 		temp_serial = 0,

@@ -258,8 +258,7 @@ function ComputePipeline.New(vulkan_instance, raw_config)
 			vulkan_instance.device,
 			shader,
 			pipeline_layout,
-			config.name,
-			config.persist_pipeline
+			config.name
 		)
 	end
 

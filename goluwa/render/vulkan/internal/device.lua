@@ -49,6 +49,8 @@ local VkPhysicalDeviceRobustness2FeaturesEXTBox = ffi.typeof("$[1]", vulkan.vk.V
 local VkPhysicalDeviceAccelerationStructureFeaturesBox = ffi.typeof("$[1]", vulkan.vk.VkPhysicalDeviceAccelerationStructureFeaturesKHR)
 local VkPhysicalDeviceRayTracingPipelineFeaturesBox = ffi.typeof("$[1]", vulkan.vk.VkPhysicalDeviceRayTracingPipelineFeaturesKHR)
 local VkPhysicalDeviceRayQueryFeaturesBox = ffi.typeof("$[1]", vulkan.vk.VkPhysicalDeviceRayQueryFeaturesKHR)
+local VkPhysicalDevicePipelineBinaryFeaturesBox = ffi.typeof("$[1]", vulkan.vk.VkPhysicalDevicePipelineBinaryFeaturesKHR)
+local VkPhysicalDeviceMaintenance5FeaturesBox = ffi.typeof("$[1]", vulkan.vk.VkPhysicalDeviceMaintenance5Features)
 local VkPhysicalDeviceOpacityMicromapFeaturesEXTBox = ffi.typeof("$[1]", vulkan.vk.VkPhysicalDeviceOpacityMicromapFeaturesEXT)
 local VkPhysicalDeviceClusterAccelerationStructureFeaturesNVBox = ffi.typeof("$[1]", vulkan.vk.VkPhysicalDeviceClusterAccelerationStructureFeaturesNV)
 local VkRayTracingInvocationReorderFeaturesBoxes = {
@@ -399,12 +401,13 @@ function Device.New(physical_device, extensions, graphicsQueueFamily, computeQue
 	)
 	pNextChain = vulkan12Features
 	local has_null_descriptor = false
+	local robust_buffers = false
 
 	if table.has_value(available_extensions, "VK_EXT_robustness2") then
 		table.insert(finalExtensions, "VK_EXT_robustness2")
 		local robustness2Features = physical_device:GetRobustness2Features()
 		local validating = os.getenv("GOLUWA_VALIDATE") == "1"
-		local robust_buffers = validating and
+		robust_buffers = validating and
 			robustness2Features.robustBufferAccess2 == 1 and
 			physical_features.robustBufferAccess == 1
 		has_null_descriptor = robustness2Features.nullDescriptor == 1
@@ -459,6 +462,27 @@ function Device.New(physical_device, extensions, graphicsQueueFamily, computeQue
 				pipelineExecutableInfo = 1,
 			}
 		)
+	end
+
+	-- compiled pipelines are stored by these, see pipeline_cache_job.lua
+	local pipeline_binaries_supported = os.getenv("GOLUWA_NO_PIPELINE_BINARIES") ~= "1" and
+		table.has_value(available_extensions, "VK_KHR_pipeline_binary") and
+		table.has_value(available_extensions, "VK_KHR_maintenance5") and
+		physical_device:GetPipelineBinaryFeatures().pipelineBinaries == 1
+
+	local maintenance5_features = VkPhysicalDeviceMaintenance5FeaturesBox()
+	local binary_features = VkPhysicalDevicePipelineBinaryFeaturesBox()
+
+	if pipeline_binaries_supported then
+		table.insert(finalExtensions, "VK_KHR_maintenance5")
+		table.insert(finalExtensions, "VK_KHR_pipeline_binary")
+		maintenance5_features[0].sType = vulkan.vk.VkStructureType.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES
+		maintenance5_features[0].pNext = pNextChain
+		maintenance5_features[0].maintenance5 = 1
+		binary_features[0].sType = vulkan.vk.VkStructureType.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_BINARY_FEATURES_KHR
+		binary_features[0].pNext = maintenance5_features
+		binary_features[0].pipelineBinaries = 1
+		pNextChain = binary_features
 	end
 
 	local queueFamilies = {graphicsQueueFamily, computeQueueFamily}
@@ -663,6 +687,7 @@ function Device.New(physical_device, extensions, graphicsQueueFamily, computeQue
 		has_color_blend_enable_dynamic_state = has_color_blend_enable_dynamic_state,
 		has_color_blend_equation_dynamic_state = has_color_blend_equation_dynamic_state,
 		nullDescriptorEnabled = has_null_descriptor,
+		robust_buffers = robust_buffers,
 		last_submission_serial = 0,
 		completed_submission_serial = 0,
 		deferred_releases = {},
@@ -681,6 +706,7 @@ function Device.New(physical_device, extensions, graphicsQueueFamily, computeQue
 		visibility_buffer_supported = fragment_barycentric_supported and
 			compute_derivatives_supported and
 			availableVulkan12Features.shaderBufferInt64Atomics == 1,
+		pipeline_binaries_supported = pipeline_binaries_supported,
 		capture_pipeline_statistics = capture_pipeline_statistics,
 		pipeline_statistics_gpu = pipeline_statistics_gpu,
 		queue_family_count = #queueFamilies,
@@ -748,6 +774,7 @@ end
 
 -- what another thread has to know about a device for compute
 local SHARED = {
+	"pipeline_binaries_supported",
 	"supports_depth_bias_clamp",
 	"nullDescriptorEnabled",
 	"independent_blend",

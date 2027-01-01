@@ -14,7 +14,7 @@
 ## Keeping tests fast
 
 - A cold pipeline cache (new machine, new driver, edited shaders) makes the first run slower, as the big pipelines take the driver up to two minutes. One worker compiles a pipeline while the others that need it wait for its file. Use the same driver as for the engine. More `--jobs` than the default is not necessarily faster.
-- Tests run with `__GL_SHADER_DISK_CACHE=0`, see [performance.md](performance.md) for what NVIDIA's disk cache does to our pipeline files. `storage/cache/vulkan_pipeline_cache_test` is kept below 256 MB, the pipelines of all tests are about 64 MB.
+- `storage/cache/vulkan_pipeline_cache_test` (see [performance.md](performance.md)) is kept below 256 MB, the pipelines of all tests are about 64 MB, and 170 MB with those of `--slow`.
 - To find a slow pipeline look for `[pipeline] the driver compiled` in the output, or run one file as the runner does with `luajit glw test --worker=<path>`.
 - Tests that need game content (gmod) start with `T.HasGmod()` and return `T.Unavailable(...)` / `T.Skip(...)` without it.
 - `Texture:GetPixel` downloads the whole texture on every call. Read many pixels from one `texture:Download()`.

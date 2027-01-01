@@ -9,6 +9,7 @@ local u8_array_t = ffi.typeof("uint8_t[?]")
 local u16_array_t = ffi.typeof("uint16_t[?]")
 local u32_array_t = ffi.typeof("uint32_t[?]")
 local FRAME_MAGIC = 0xFD2FB528
+local DICTIONARY_MAGIC = 0xEC30A437
 local PAD = 8
 local MAX_BLOCK = 128 * 1024
 
@@ -881,14 +882,83 @@ function zstd.GetContentSize(src, src_size)
 	return read_u32(src, at) + read_u32(src, at + 4) * 4294967296
 end
 
-function zstd.Decompress(src, src_size, dst, dst_capacity)
+-- the id of the dictionary a frame was compressed with, 0 without one
+function zstd.GetDictionaryID(src, src_size)
+	src = ffi.cast("const uint8_t *", src)
+
+	if src_size < 10 or read_u32(src, 0) ~= FRAME_MAGIC then return 0 end
+
+	local at = 5 + (band(src[4], 0x20) ~= 0 and 0 or 1)
+	local id = 0
+
+	for i = ({0, 1, 2, 4})[band(src[4], 3) + 1] - 1, 0, -1 do
+		id = id * 256 + src[at + i]
+	end
+
+	return id
+end
+
+function zstd.IsDictionary(src, src_size)
+	return src_size > 8 and read_u32(ffi.cast("const uint8_t *", src), 0) == DICTIONARY_MAGIC
+end
+
+-- starts a frame with the tables of a dictionary, its content is in front of the output
+local function load_dictionary(ctx, p, size)
+	local at = 8
+	at = at + read_huffman_table(ctx, p, at, size)
+	at = at + read_fse_description(p, at, size, ctx.of, 31, 8)
+	at = at + read_fse_description(p, at, size, ctx.ml, 52, 9)
+	at = at + read_fse_description(p, at, size, ctx.ll, 35, 9)
+	ctx.ll_table, ctx.ml_table, ctx.of_table = ctx.ll, ctx.ml, ctx.of
+
+	for i = 0, 2 do
+		ctx.rep[i] = read_u32(p, at + i * 4)
+	end
+end
+
+-- a frame that is not compressed, for what only reads zstd
+function zstd.Store(src, size)
+	src = ffi.cast("const uint8_t *", src)
+	local blocks = math.max(math.ceil(size / MAX_BLOCK), 1)
+	local out_size = 9 + blocks * 3 + size
+	local out = bytes_t(out_size)
+	local head = ffi.cast("uint32_t *", out)
+	head[0] = FRAME_MAGIC
+	-- a single segment with a content size of 4 bytes
+	out[4] = 0xA0
+	ffi.copy(out + 5, ffi.new("uint32_t[1]", size), 4)
+	local at = 9
+
+	for i = 0, blocks - 1 do
+		local count = math.min(size - i * MAX_BLOCK, MAX_BLOCK)
+		local header = bor(lshift(count, 3), i == blocks - 1 and 1 or 0)
+		out[at], out[at + 1], out[at + 2] = band(header, 255), band(rshift(header, 8), 255), rshift(header, 16)
+		ffi.copy(out + at + 3, src + i * MAX_BLOCK, count)
+		at = at + 3 + count
+	end
+
+	return out, out_size
+end
+
+function zstd.Decompress(src, src_size, dst, dst_capacity, dictionary, dictionary_size)
+	if dictionary then
+		-- matches reach back into the content of the dictionary, as if it was in front of the output
+		dictionary = ffi.cast("const uint8_t *", dictionary)
+		local buffer = bytes_t(dictionary_size + dst_capacity)
+		ffi.copy(buffer, dictionary, dictionary_size)
+		local written = zstd.Decompress(src, src_size, buffer, dictionary_size + dst_capacity, nil, dictionary_size) - dictionary_size
+		ffi.copy(dst, buffer + dictionary_size, written)
+		return written
+	end
+
 	local padded = bytes_t(src_size + PAD * 2)
 	ffi.copy(padded + PAD, src, src_size)
 	local p = padded
 	local at = PAD
 	local stop = PAD + src_size
-	local out = 0
 	dst = ffi.cast("uint8_t *", dst)
+	-- here it already is in front of the output, see above
+	local out = dictionary_size or 0
 	local ctx = new_context()
 
 	while at < stop do
@@ -903,20 +973,14 @@ function zstd.Decompress(src, src_size, dst, dst_capacity)
 			local fcs_flag = rshift(descriptor, 6)
 			local single = band(descriptor, 0x20) ~= 0
 			local checksum = band(descriptor, 4) ~= 0
-			local dict_flag = band(descriptor, 3)
+			local dictionary_id = zstd.GetDictionaryID(p + at, stop - at)
 
 			if band(descriptor, 8) ~= 0 then error("zstd: reserved frame header bit set") end
 
-			local header = 5 + (single and 0 or 1) + ({0, 1, 2, 4})[dict_flag + 1]
+			local header = 5 + (single and 0 or 1) + ({0, 1, 2, 4})[band(descriptor, 3) + 1]
 
-			if dict_flag ~= 0 then
-				local id = 0
-
-				for i = dict_flag == 3 and 3 or dict_flag - 1, 0, -1 do
-					id = id * 256 + p[at + 5 + (single and 0 or 1) + i]
-				end
-
-				if id ~= 0 then error("zstd: dictionaries are not supported") end
+			if dictionary_id ~= 0 and (not dictionary_size or read_u32(dst, 4) ~= dictionary_id) then
+				error("zstd: made with the dictionary " .. dictionary_id .. ", which is not there")
 			end
 
 			if fcs_flag == 0 then
@@ -929,6 +993,8 @@ function zstd.Decompress(src, src_size, dst, dst_capacity)
 			ctx.huf_ready = false
 			ctx.ll_table, ctx.ml_table, ctx.of_table = nil, nil, nil
 			ctx.rep[0], ctx.rep[1], ctx.rep[2] = 1, 4, 8
+
+			if dictionary_id ~= 0 then load_dictionary(ctx, dst, dictionary_size) end
 
 			while true do
 				if at + 3 > stop then error("zstd: truncated block header") end

@@ -166,7 +166,16 @@ function RayTracingPipeline.New(device, config)
 		ptr,
 		"ray_tracing",
 		config.name,
-		shader_modules
+		shader_modules,
+		table.concat(
+			{
+				group_count,
+				create_info.maxPipelineRayRecursionDepth,
+				create_info.flags,
+				tostring(device.robust_buffers),
+			},
+			" "
+		)
 	)
 	local self = RayTracingPipeline:CreateObject{
 		name = config.name,

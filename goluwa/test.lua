@@ -1616,12 +1616,6 @@ commands.Add({
 		process.setenv("GOLUWA_RAY_QUERY_EMULATE", "auto")
 	end
 
-	-- with it the files in our pipeline cache are 20 times larger, and all of them are unusable now and then, see
-	-- pipeline_cache_job.lua
-	if not os.getenv("__GL_SHADER_DISK_CACHE") then
-		process.setenv("__GL_SHADER_DISK_CACHE", "0")
-	end
-
 	if name_pattern == "" or name_pattern == "all" then name_pattern = nil end
 
 	path_pattern = flags["path-pattern"] or path_pattern

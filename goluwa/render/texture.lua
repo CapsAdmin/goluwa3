@@ -1992,7 +1992,6 @@ void main() {
 			}
 			pipeline = render.CreateComputePipeline{
 				name = config.name or "shade_" .. debug.getinfo(2, "S").short_src:match("([^/]+)%.lua$"),
-				persist_pipeline = false,
 				shader_stages = {
 					{
 						type = "compute",

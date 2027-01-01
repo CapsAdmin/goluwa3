@@ -19,6 +19,7 @@ local VkPhysicalDeviceAccelerationStructureFeaturesBox = ffi.typeof("$[1]", vulk
 local VkPhysicalDeviceRayTracingPipelineFeaturesBox = ffi.typeof("$[1]", vulkan.vk.VkPhysicalDeviceRayTracingPipelineFeaturesKHR)
 local VkPhysicalDeviceOpacityMicromapFeaturesEXTBox = ffi.typeof("$[1]", vulkan.vk.VkPhysicalDeviceOpacityMicromapFeaturesEXT)
 local VkPhysicalDeviceClusterAccelerationStructureFeaturesNVBox = ffi.typeof("$[1]", vulkan.vk.VkPhysicalDeviceClusterAccelerationStructureFeaturesNV)
+local VkPhysicalDevicePipelineBinaryFeaturesBox = ffi.typeof("$[1]", vulkan.vk.VkPhysicalDevicePipelineBinaryFeaturesKHR)
 local VkPhysicalDeviceClusterAccelerationStructurePropertiesNVBox = ffi.typeof("$[1]", vulkan.vk.VkPhysicalDeviceClusterAccelerationStructurePropertiesNV)
 local VkRayTracingInvocationReorderFeatures = {
 	ext = vulkan.vk.VkPhysicalDeviceRayTracingInvocationReorderFeaturesEXT,
@@ -417,6 +418,18 @@ function PhysicalDevice:GetOpacityMicromapFeatures()
 	}
 	vulkan.lib.vkGetPhysicalDeviceFeatures2(self.ptr[0], query)
 	return vulkan.vk.VkPhysicalDeviceOpacityMicromapFeaturesEXT(features[0])
+end
+
+function PhysicalDevice:GetPipelineBinaryFeatures()
+	local features = VkPhysicalDevicePipelineBinaryFeaturesBox()
+	features[0].sType = vulkan.vk.VkStructureType.VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PIPELINE_BINARY_FEATURES_KHR
+	local query = vulkan.vk.s.PhysicalDeviceFeatures2{
+		sType = "physical_device_features_2",
+		pNext = features,
+		features = vulkan.vk.VkPhysicalDeviceFeatures(),
+	}
+	vulkan.lib.vkGetPhysicalDeviceFeatures2(self.ptr[0], query)
+	return vulkan.vk.VkPhysicalDevicePipelineBinaryFeaturesKHR(features[0])
 end
 
 function PhysicalDevice:GetClusterAccelerationStructureFeatures()
