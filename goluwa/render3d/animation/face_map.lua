@@ -223,10 +223,7 @@ local function get_lips(found, places)
 	return out
 end
 
--- the texture of the map, once all of the face is on the pixels
-local function finish(pixels)
-	spread(pixels)
-	smooth(pixels)
+function face_map.MakeTexture(pixels)
 	return Texture.New{
 		width = SIZE,
 		height = SIZE,
@@ -242,11 +239,13 @@ local function finish(pixels)
 	}
 end
 
--- the same for a mesh of any kind: geometry has vertices (from 0, with position, normal and uv, x forward and z to their right), indices and index_count
-function face_map.MakeTexture(geometry, middle, size)
+-- what MakeTexture takes for a mesh of any kind: geometry has vertices (from 0, with position, normal and uv, x forward and z to their right), indices and index_count
+function face_map.GetPixels(geometry, middle, size)
 	local pixels = ffi.new("float[?]", SIZE * SIZE * 4)
 	rasterize(pixels, geometry, middle, 1 / size)
-	return finish(pixels)
+	spread(pixels)
+	smooth(pixels)
+	return pixels
 end
 
 -- the floats of a face that are not of its expression, see material/skin_detail.lua. map is as from Get, material has what skin.lua gives it
@@ -364,8 +363,10 @@ local function build(visual, skeleton, found, material)
 	end
 
 	lid[3] = (lid.inner + lid.outer) / 2
+	spread(pixels)
+	smooth(pixels)
 	return {
-		texture = finish(pixels),
+		texture = face_map.MakeTexture(pixels),
 		size = size,
 		brow = to_face(get_height(found, names, BROWS), 0.35),
 		nose = nose,

@@ -76,6 +76,18 @@ function source_version.Get(paths, ignored)
 	return versions[key]
 end
 
+-- text that is different when one of these files of the vfs is another one, by size and date, for those that are too large to read for this
+function source_version.GetOfAssets(paths)
+	local out = {}
+
+	for i, path in ipairs(paths) do
+		local attributes = fs.get_attributes(assert(vfs.GetAbsolutePath(path), path))
+		out[i] = path .. " " .. attributes.size .. " " .. attributes.last_modified
+	end
+
+	return table.concat(out, "\n")
+end
+
 -- to call when a file was written while the engine runs
 function source_version.Forget(path)
 	files[path] = nil

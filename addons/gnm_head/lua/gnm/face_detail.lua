@@ -1,10 +1,13 @@
 local ffi = require("ffi")
 local Color = import("goluwa/structs/color.lua")
 local assets = import("goluwa/assets.lua")
+local source_version = import("goluwa/source_version.lua")
 local face_map = import("goluwa/render3d/animation/face_map.lua")
 local skin_detail = import("goluwa/render3d/material/skin_detail.lua")
 local surface_programs = import("goluwa/render3d/material/surface_programs.lua")
 local face_flexes = import("lua/gnm/face_flexes.lua")
+local body_model = import("lua/gnm/body_model.lua")
+local part_cache = import("lua/body/part_cache.lua")
 -- pores, fine lines, uneven shine and creases on the skin of a head (render3d/material/skin_detail.lua). For the characters of the game
 -- components/face_skin.lua does this, which knows a face by its flexes. Here it is known by its points, which are at the same places for everybody,
 -- and face_skin only says what the expression is
@@ -24,7 +27,16 @@ local NOT_FILTERED = {
 }
 local META = {}
 META.__index = META
-local maps = table.weak("k")
+local maps = {}
+-- the map of a body is kept on disk, so that somebody whose meshes are there as well needs nothing of body_model.lua, which takes long to load
+local SOURCES = {
+	keep = 4,
+	sources = {
+		"lua/gnm/face_detail.lua",
+		"lua/gnm/body_model.lua",
+		"goluwa/render3d/animation/face_map.lua",
+	},
+}
 
 local function get_texture(name, sampler)
 	return assets.GetTexture("textures/gnm/" .. name, {config = {srgb = false, sampler = sampler}})
@@ -63,7 +75,7 @@ local function build(model, lips)
 		brow = BROW,
 		pulls = face_map.GetPulls(face_flexes.GetFlex().DescNames),
 	}
-	map.texture = face_map.MakeTexture(
+	map.pixels = face_map.GetPixels(
 		{vertices = vertices, indices = model.indices, index_count = index_count},
 		middle,
 		size
@@ -112,12 +124,26 @@ local function build(model, lips)
 	return map
 end
 
--- material is from skin.lua, lips is where on the texture they meet
-function face_detail.New(model, material, lips)
-	maps[model] = maps[model] or build(model, lips)
+local function get_map(body, lips)
+	local key = table.concat({body, lips[1], lips[2], source_version.GetOfAssets{body_model.Path}}, " ")
+	local map = part_cache.Get(
+		"face_maps",
+		key,
+		SOURCES,
+		function()
+			return build(body_model.Get(body), lips)
+		end
+	)
+	map.texture, map.pixels = face_map.MakeTexture(map.pixels), nil
+	return map
+end
+
+-- body is "male" or "female", material is from skin.lua, lips is where on the texture they meet
+function face_detail.New(body, material, lips)
+	maps[body] = maps[body] or get_map(body, lips)
 	local self = setmetatable(
 		{
-			map = maps[model],
+			map = maps[body],
 			wrinkles = 1,
 			pores = 1,
 			shine = 1,

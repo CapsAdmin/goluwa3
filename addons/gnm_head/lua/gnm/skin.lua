@@ -5,11 +5,12 @@ local texture_compress = import("goluwa/render/texture_compress.lua")
 local families = import("goluwa/render3d/material/families.lua")
 local skin_layers = import("goluwa/render3d/material/skin_layers.lua")
 local codec = import("goluwa/codec.lua")
+local source_version = import("goluwa/source_version.lua")
 local vfs = import("goluwa/vfs.lua")
 local assets = import("goluwa/assets.lua")
+local part_cache = import("lua/body/part_cache.lua")
 local looks = import("lua/gnm/looks.lua")
 local face_detail = import("lua/gnm/face_detail.lua")
-local body_model = import("lua/gnm/body_model.lua")
 local hair_colors = import("lua/hair/colors.lua")
 local fuzz = import("lua/gnm/hair/fuzz.lua")
 local eyebrows = import("lua/gnm/hair/eyebrows.lua")
@@ -747,22 +748,35 @@ local function get_layer(name)
 	return layers[name]
 end
 
-local function bake(sources, width, height, edit, format, kind, params)
-	local info = assert(
-		codec.DecodeData(
-			"skin.dds",
-			texture_compress.Recompress{
-				sources = sources,
-				width = width,
-				height = height,
-				edit = edit,
-				params = params,
-				format = format,
-				kind = kind,
+local BAKED = {keep = 22, sources = {"goluwa/render/texture_compress.lua"}}
+
+-- from disk if it was made before with the same code. get_sources returns the textures it is made of: the layers or what EDIT_LAYER made of them
+local function bake(get_sources, width, height, edit, format, kind, params)
+	local version = source_version.GetOfAssets{skin.Layers.male, skin.Layers.female, skin.Layers.marks, skin.Layers.wrinkles}
+	local key = table.concat({edit, EDIT_LAYER, width, height, format, kind, params[1], version}, "\n")
+	local kept = part_cache.Get(
+		"head_skins",
+		key,
+		BAKED,
+		function()
+			return {
+				dds = texture_compress.Recompress{
+					sources = get_sources(),
+					width = width,
+					height = height,
+					edit = edit,
+					params = params,
+					format = format,
+					kind = kind,
+				},
 			}
-		)
+		end
 	)
-	return Texture.New{decoded = info, srgb = kind == "srgb", sampler = SAMPLER}
+	return Texture.New{
+		decoded = assert(codec.DecodeData("skin.dds", kept.dds)),
+		srgb = kind == "srgb",
+		sampler = SAMPLER,
+	}
 end
 
 -- what all faces of a sex share, made once: the layers of skin_layers.lua, how the skin of everybody and old skin are bent and what stands in for the mix
@@ -771,11 +785,14 @@ local shared = {}
 local function get_shared(body)
 	if shared[body] then return shared[body] end
 
-	local sources = {
-		{texture = get_layer(body)},
-		{texture = get_layer("wrinkles")},
-		{texture = get_layer("marks")},
-	}
+	local function get_sources()
+		return {
+			{texture = get_layer(body)},
+			{texture = get_layer("wrinkles")},
+			{texture = get_layer("marks")},
+		}
+	end
+
 	local params = {body == "female" and 1 or 0}
 	local made = {}
 
@@ -785,7 +802,7 @@ local function get_shared(body)
 		made[name] = other and
 			shared[other][name] or
 			bake(
-				sources,
+				get_sources,
 				WIDTH * SCALE,
 				SIZE * SCALE,
 				EDIT_LAYER:gsub("LAYER_NUMBER", i - 1),
@@ -798,7 +815,7 @@ local function get_shared(body)
 	made.relief = next(shared) and
 		shared[next(shared)].relief or
 		bake(
-			sources,
+			get_sources,
 			WIDTH * SCALE,
 			SIZE * SCALE,
 			EDIT_LAYER:gsub("LAYER_NUMBER", 4),
@@ -806,14 +823,16 @@ local function get_shared(body)
 			"normal",
 			params
 		)
-	made.normal = bake(sources, SIZE, SIZE, EDIT_NORMAL, "bc5", "normal", params)
+	made.normal = bake(get_sources, SIZE, SIZE, EDIT_NORMAL, "bc5", "normal", params)
 	made.plain = bake(
-		{
-			{texture = made.base},
-			{texture = made.marks},
-			{texture = made.places},
-			{texture = made.hairs},
-		},
+		function()
+			return {
+				{texture = made.base},
+				{texture = made.marks},
+				{texture = made.places},
+				{texture = made.hairs},
+			}
+		end,
 		SIZE / 4,
 		SIZE / 4,
 		EDIT_PLAIN,
@@ -889,7 +908,6 @@ end
 
 -- of the head
 function skin.New(data)
-	local model = body_model.Get(data.body)
 	local material = new_material()
 	material:SetName("body/head_skin")
 	material:SetSkinShare(WIDTH / SIZE)
@@ -901,7 +919,7 @@ function skin.New(data)
 	material.skin_corner = CORNER
 	-- the mesh has no pocket above the upper lids and none between the lips, so nothing is darkened there (skin_lid_fold and
 	-- skin_lips of render3d/animation/face_map.lua)
-	material.face_detail = face_detail.New(model, material, LIPS_MEET)
+	material.face_detail = face_detail.New(data.body, material, LIPS_MEET)
 	skin.Update(material, data)
 	return material
 end
