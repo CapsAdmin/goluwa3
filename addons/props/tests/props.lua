@@ -7,9 +7,21 @@ do
 	local Vec3 = import("goluwa/structs/vec3.lua")
 	local physics = import("goluwa/physics.lua")
 	local helpers = import("test/physics_helpers.lua")
+	local loader = import("goluwa/render3d/model/loader.lua")
 	local RAYS = {IgnoreRigidBodies = false, IgnoreKinematicBodies = false}
 
 	local function drop(path)
+		local loaded = false
+
+		-- until its collision is loaded the body would settle on the shape it has without
+		loader.LoadModel(path, function()
+			loaded = true
+		end)
+
+		T.WaitUntilReal(function()
+			return loaded
+		end, 10, "the collision of " .. path)
+
 		local entity = Entity.New{
 			Name = path,
 			transform = {Position = Vec3(0, 0.3, 0)},

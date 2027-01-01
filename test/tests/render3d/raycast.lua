@@ -403,6 +403,7 @@ T.Test3D("Raycast finds a dynamic visual at rest, and at once where it or its pa
 	parent:AddComponent("rigid_body", {MotionType = "kinematic"})
 	local child = shapes.Box{Position = Vec3(4, 0, 0), Size = Vec3(1, 1, 1), Collision = false}
 	child:SetParent(parent)
+	T.WaitForScene()
 	T(hits(parent, 500))["=="](true)
 	local frame = system.GetFrameNumber()
 

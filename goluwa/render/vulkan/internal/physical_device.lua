@@ -38,6 +38,24 @@ function PhysicalDevice.New(ptr)
 	return PhysicalDevice:CreateObject({ptr = ptr_boxed})
 end
 
+-- without a surface any of them will do
+function PhysicalDevice.SelectBest(physical_devices, surface)
+	local best, best_score = nil, -1
+
+	for _, device in ipairs(physical_devices) do
+		if not surface or device:SupportsSurface(surface) then
+			local score = 10
+			local type = device:GetProperties().deviceType
+
+			if type == 2 then score = 1000 elseif type == 1 then score = 100 end
+
+			if score > best_score then best, best_score = device, score end
+		end
+	end
+
+	return best
+end
+
 function PhysicalDevice:SupportsSurface(surface)
 	local queue_families = self:GetQueueFamilyProperties()
 

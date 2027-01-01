@@ -1,6 +1,7 @@
 local ffi = require("ffi")
 local fs = import("goluwa/bindings/filesystem.lua")
 local get_time = import("goluwa/bindings/time.lua")
+local process_lock = import("goluwa/process_lock.lua")
 local CreateInfo = ffi.typeof([[struct {
 	uint32_t sType;
 	const void *pNext;
@@ -52,19 +53,36 @@ local function write_file(path, temp_path, data, size)
 	end
 end
 
--- each pipeline has its own small cache file, so a compile reads and writes only its own entries
-return function(input)
+-- while the nvidia driver has a disk cache of its own, it compresses what it puts in ours with a dictionary trained on that,
+-- and adds the 2 mb of it to every file. without that disk cache, or once it has trained another dictionary, it can't read
+-- them anymore, and as it does find the pipeline in there it never replaces them. they are made anew when it is turned off
+local function read_cached(path)
+	local data, size = read_file(path)
+
+	if not data then return nil end
+
+	if
+		os.getenv("__GL_SHADER_DISK_CACHE") == "0" and
+		ffi.string(data, size):find("_NVDICT_", 1, true)
+	then
+		return nil
+	end
+
+	return data, size
+end
+
+local function create(input)
 	local device = ffi.cast("void *", input.device)
 	local cache
 	local size_box = SizeBox()
 	local cached_size = 0
 
 	if input.path then
-		local data, size = read_file(input.path)
+		local data, size = read_cached(input.path)
 		local box = HandleBox()
 		local result = ffi.cast(CreatePipelineCache, input.create_cache)(
 			device,
-			CreateInfo(VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, nil, 0, size, data),
+			CreateInfo(VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO, nil, 0, size or 0, data),
 			nil,
 			box
 		)
@@ -123,4 +141,21 @@ return function(input)
 	if result ~= 0 then error("failed to create pipeline: VkResult " .. result) end
 
 	return milliseconds
+end
+
+-- each pipeline has its own small cache file, so a compile reads and writes only its own entries. one that is not there
+-- yet is made by one process while the others that need it wait, as some take the driver a minute
+return function(input)
+	if not input.path then return create(input) end
+
+	local locked = process_lock.Acquire(input.path, function()
+		return read_cached(input.path)
+	end)
+	local ok, result = pcall(create, input)
+
+	if locked then process_lock.Release(input.path) end
+
+	if not ok then error(result, 0) end
+
+	return result
 end

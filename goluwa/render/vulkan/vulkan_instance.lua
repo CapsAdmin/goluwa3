@@ -93,32 +93,7 @@ function VulkanInstance.New(surface_handle, display_handle, pipeline_cache_direc
 		self.surface = nil
 	end
 
-	local physical_devices = self.instance:GetPhysicalDevices()
-	self.physical_device = nil
-	local best_score = -1
-
-	for i, device in ipairs(physical_devices) do
-		local props = device:GetProperties()
-		local device_name = ffi.string(props.deviceName)
-		local supports_requirements = is_headless or device:SupportsSurface(self.surface)
-
-		if supports_requirements then
-			local score = 0
-
-			if props.deviceType == 2 then
-				score = 1000
-			elseif props.deviceType == 1 then
-				score = 100
-			else
-				score = 10
-			end
-
-			if score > best_score then
-				self.physical_device = device
-				best_score = score
-			end
-		end
-	end
+	self.physical_device = PhysicalDevice.SelectBest(self.instance:GetPhysicalDevices(), self.surface)
 
 	if not self.physical_device then
 		local error_msg = is_headless and

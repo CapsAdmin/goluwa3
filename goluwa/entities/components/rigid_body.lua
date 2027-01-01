@@ -3,6 +3,7 @@ local event = import("goluwa/event.lua")
 local objects = import("goluwa/objects/objects.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local Entity = import("goluwa/entities/entity.lua")
+local spatial = import("goluwa/entities/spatial.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local Collider = import("goluwa/physics/collider.lua")
@@ -481,6 +482,10 @@ function META:InvalidateTransform()
 	if transform then
 		transform.LocalMatrixDirty = true
 		transform.WorldMatrixDirty = true
+		transform.InterpolatedFrame = nil
+
+		if self.Owner.spatial_indexed then spatial.NoteMoved(self.Owner) end
+
 		local visual = self.Owner.visual
 
 		if visual then visual.Library.Loosen(visual) end

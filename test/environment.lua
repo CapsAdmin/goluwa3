@@ -32,6 +32,7 @@ do
 		end,
 		Set = function(text)
 			clipboard = tostring(text)
+			return true
 		end,
 	}
 end
@@ -237,6 +238,7 @@ T.Test2DFrames = function(name, frame_count, cb, after_frame)
 		test_render.Draw2DFrames(frame_count, cb, after_frame)
 	end)
 end
+T.WaitForScene = test_render.WaitForScene
 T.Test3D = function(name, cb)
 	if not has_rendering then
 		return T.Unavailable("Vulkan library not available, skipping render3d tests.")

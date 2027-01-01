@@ -19,6 +19,7 @@ function ui_driver.Attach()
 
 	window.ui_driver_attached = true
 	window.ui_driver_position = window:GetMousePosition() and window:GetMousePosition():Copy() or Vec2(0, 0)
+	window.ui_driver_replaced = rawget(window, "GetMousePosition")
 	window.GetMousePosition = function(self)
 		return self.ui_driver_position
 	end
@@ -31,7 +32,8 @@ function ui_driver.Detach()
 	if not window.ui_driver_attached then return end
 
 	window.ui_driver_attached = nil
-	window.GetMousePosition = nil
+	window.GetMousePosition = window.ui_driver_replaced
+	window.ui_driver_replaced = nil
 end
 
 function ui_driver.WaitFrames(count)

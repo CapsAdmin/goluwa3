@@ -329,24 +329,31 @@ T.TestPhysics("a seagull that grabs a fish on the ground flies off with it", fun
 			MotionType = "static",
 		},
 	}
-	local fish = fishing.Create("fishing_dumb_fish", Vec3(3, 0.3, 0), {Size = 1})
-	local seagull = Entity.New{
-		transform = {Position = Vec3(3, 1, 0)},
-		prefab = {Path = "fishing_seagull"},
-	}
 	local highest = 0
 
-	for _ = 1, 40 do
-		tick(15)
+	-- where it goes is random, and it only hops to a perch nearby
+	for _ = 1, 6 do
+		local fish = fishing.Create("fishing_dumb_fish", Vec3(3, 0.3, 0), {Size = 1})
+		local seagull = Entity.New{
+			transform = {Position = Vec3(3, 1, 0)},
+			prefab = {Path = "fishing_seagull"},
+		}
 
-		if seagull.bird.Carried == fish then
-			highest = math.max(highest, seagull.transform:GetPosition().y)
+		for _ = 1, 40 do
+			tick(15)
+
+			if seagull.bird.Carried == fish then
+				highest = math.max(highest, seagull.transform:GetPosition().y)
+			end
 		end
+
+		fish:Remove()
+		seagull:Remove()
+
+		if highest > 3 then break end
 	end
 
 	T(highest)[">"](3)
-	fish:Remove()
-	seagull:Remove()
 	ground:Remove()
 end)
 

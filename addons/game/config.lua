@@ -1,1 +1,1 @@
-return {dependencies = {"source_loader", "procedural"}}
+return {dependencies = {"source_loader", "procedural"}, imports = {"gnm_head"}}

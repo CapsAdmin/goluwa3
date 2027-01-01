@@ -7,6 +7,8 @@ local base_directory = vfs.GetStorageDirectory("storage") .. "logs/network_e2e/"
 local working_directory = vfs.GetStorageDirectory("working_directory")
 local PROCESS_LIFETIME = 90
 local scenarios = {}
+-- a server and two clients for each scenario, which have to keep up with each other
+T.RunAlone()
 
 local function read_file(path)
 	local file = io.open(path, "rb")

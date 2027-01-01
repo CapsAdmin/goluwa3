@@ -7,8 +7,13 @@ local function new_pipeline()
 	return {push_constant_cache_by_cmd = setmetatable({}, {__mode = "k"})}
 end
 
+-- a true is followed by the push itself, which the command buffer counts
 local function push(pipeline, cmd, key, stage, offset, data)
-	return EasyPipeline.ShouldPushConstants(pipeline, cmd, key, stage, offset, data, ffi.sizeof(data))
+	local should_push = EasyPipeline.ShouldPushConstants(pipeline, cmd, key, stage, offset, data, ffi.sizeof(data))
+
+	if should_push then cmd.push_serial = (cmd.push_serial or 0) + 1 end
+
+	return should_push
 end
 
 T.Test("EasyPipeline ShouldPushConstants only pushes what changed since the command buffer started recording", function()
@@ -29,6 +34,10 @@ T.Test("EasyPipeline ShouldPushConstants only pushes what changed since the comm
 	T(push(pipeline, cmd, key, "vertex", 0, data))["=="](true)
 	T(push(pipeline, cmd, key, "vertex", 0, data))["=="](false)
 	T(push(pipeline, {recording_serial = 1}, key, "vertex", 0, data))["=="](true)
+	-- another pipeline writes over what this one pushed
+	T(push(new_pipeline(), cmd, {}, "vertex", 0, data))["=="](true)
+	T(push(pipeline, cmd, key, "vertex", 0, data))["=="](true)
+	T(push(pipeline, cmd, key, "vertex", 0, data))["=="](false)
 end)
 
 T.Test("EasyPipeline ShouldPushConstants reuses its entries instead of allocating new ones", function()

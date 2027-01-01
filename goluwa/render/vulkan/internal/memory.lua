@@ -8,7 +8,29 @@ Memory.total_freed_count = Memory.total_freed_count or 0
 Memory.total_freed_bytes = Memory.total_freed_bytes or 0
 Memory.pending_release_bytes = Memory.pending_release_bytes or 0
 Memory.pending_release_by_name = Memory.pending_release_by_name or {}
+-- of the gpu's own memory, not freed yet
+Memory.local_bytes = Memory.local_bytes or 0
+Memory.peak_local_bytes = Memory.peak_local_bytes or 0
 vulkan.SetupDebugFunctions(Memory, vulkan.vk.VkObjectType.VK_OBJECT_TYPE_DEVICE_MEMORY)
+local local_types = setmetatable({}, {__mode = "k"})
+
+local function is_device_local(device, type_index)
+	local types = local_types[device]
+
+	if not types then
+		types = {}
+		local_types[device] = types
+		local properties = vulkan.vk.VkPhysicalDeviceMemoryProperties()
+		vulkan.lib.vkGetPhysicalDeviceMemoryProperties(device.physical_device.ptr[0], properties)
+		local device_local = vulkan.vk.e.VkMemoryPropertyFlagBits({"device_local"})
+
+		for i = 0, properties.memoryTypeCount - 1 do
+			types[i] = bit.band(properties.memoryTypes[i].propertyFlags, device_local) ~= 0
+		end
+	end
+
+	return types[tonumber(type_index)]
+end
 
 function Memory.New(device, config)
 	local ptr = VkDeviceMemoryBox()
@@ -59,11 +81,15 @@ function Memory.New(device, config)
 	end
 
 	vulkan.assert(result, msg)
+	local local_size = is_device_local(device, config.type_index) and tonumber(config.size) or 0
+	Memory.local_bytes = Memory.local_bytes + local_size
+	Memory.peak_local_bytes = math.max(Memory.peak_local_bytes, Memory.local_bytes)
 	return Memory:CreateObject{
 		ptr = ptr,
 		device = device,
 		size = config.size,
 		type_index = config.type_index,
+		local_size = local_size,
 	}
 end
 
@@ -74,6 +100,7 @@ function Memory:OnRemove()
 		local memory_ptr = self.ptr[0]
 		self.ptr[0] = nil
 		local size = tonumber(self.size) or 0
+		local local_size = self.local_size
 		Memory.pending_release_bytes = Memory.pending_release_bytes + size
 		local name = self.debug_name or "(unnamed)"
 		local pending = Memory.pending_release_by_name
@@ -82,6 +109,7 @@ function Memory:OnRemove()
 		device:DeferRelease(
 			function()
 				vulkan.lib.vkFreeMemory(device_ptr, memory_ptr, nil)
+				Memory.local_bytes = Memory.local_bytes - local_size
 				Memory.pending_release_bytes = Memory.pending_release_bytes - size
 				pending[name] = pending[name] - size
 

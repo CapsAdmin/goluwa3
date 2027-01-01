@@ -32,6 +32,8 @@ end
 
 local function with_scene(settings, build, check)
 	local saved = {}
+	-- none of the passes below draws fog, so the paths must not go through any either
+	settings.path_trace_fog = false
 
 	for key, value in pairs(settings) do
 		saved[key] = pvars.Get(key)

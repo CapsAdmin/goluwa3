@@ -8,6 +8,7 @@ thread_pool.inline_threshold = thread_pool.inline_threshold or 16384
 local MAX_THREADS = 8
 -- workers a background job never takes, so that a file someone waits for does not wait for one of those first
 local FOREGROUND_THREADS = 2
+local SHUT_DOWN_ERROR = "thread pool was shut down"
 
 if thread_pool.pool then thread_pool.pool:shutdown() end
 
@@ -83,12 +84,18 @@ end
 
 function thread_pool.Shutdown()
 	local pool = thread_pool.pool
+	-- a callback below can run another job, as a compiled shader does for its pipeline, which nothing would finish anymore
+	thread_pool.shutting_down = true
 
 	if pool then
 		-- a running job cannot be cancelled and may own memory the caller is about to free, let it finish
-		for thread_id, job in pairs(thread_pool.inflight) do
-			local meta, err, blob = pool:wait(thread_id)
-			finish(job, meta, err, blob)
+		for thread_id = 1, pool.num_threads do
+			local job = thread_pool.inflight[thread_id]
+
+			if job then
+				local meta, err, blob = pool:wait(thread_id)
+				finish(job, meta, err, blob)
+			end
 		end
 
 		pool:shutdown()
@@ -96,11 +103,11 @@ function thread_pool.Shutdown()
 	end
 
 	for i = thread_pool.queue_head, thread_pool.queue_tail do
-		finish(thread_pool.queue[i], nil, "thread pool was shut down", nil)
+		finish(thread_pool.queue[i], nil, SHUT_DOWN_ERROR, nil)
 	end
 
 	for i = thread_pool.background_head, thread_pool.background_tail do
-		finish(thread_pool.background[i], nil, "thread pool was shut down", nil)
+		finish(thread_pool.background[i], nil, SHUT_DOWN_ERROR, nil)
 	end
 
 	thread_pool.inflight = {}
@@ -112,6 +119,7 @@ function thread_pool.Shutdown()
 	thread_pool.background_head = 1
 	thread_pool.background_tail = 0
 	thread_pool.background_inflight = 0
+	thread_pool.shutting_down = false
 end
 
 local function has_queued()
@@ -220,6 +228,12 @@ jit.off(thread_pool.Update)
 function thread_pool.Run(source, input, size, urgent, background)
 	assert(type(source) == "string", "thread_pool.Run requires a job source string")
 	local job = setmetatable({source = source, input = input, background = background, done = false}, job_meta)
+
+	if thread_pool.shutting_down then
+		finish(job, nil, SHUT_DOWN_ERROR, nil)
+		return job
+	end
+
 	local max_threads = thread_pool.GetMaxThreads()
 	size = size or (type(input) == "string" and #input) or math.huge
 

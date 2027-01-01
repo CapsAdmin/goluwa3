@@ -66,7 +66,8 @@ T.Test3D("frame generation makes a frame between two of a still scene that looks
 	local r, g, b = real:GetPixel(x, y)
 	local gr, gg, gb = generated:GetPixel(x, y)
 	T(r + g + b)[">"](0)
-	T(math.abs(gr - r) + math.abs(gg - g) + math.abs(gb - b))["<"](0.05 * (r + g + b))
+	-- each channel can be rounded to the step next to it, which is a lot of a dark pixel
+	T(math.abs(gr - r) + math.abs(gg - g) + math.abs(gb - b))["<="](3 + 0.05 * (r + g + b))
 	view:Remove()
 	block:Remove()
 	ground:Remove()

@@ -35,6 +35,8 @@ end
 
 function radiance_specular_helpers.Measure(draw, roughness, metallic, frames, build)
 	local settings = {
+		-- none of the passes here draws fog, so the paths must not go through any either
+		path_trace_fog = false,
 		r_pass_path_trace = true,
 		path_trace_bounces = 2,
 		path_trace_view = "path",

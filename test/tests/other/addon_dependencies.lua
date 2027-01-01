@@ -54,6 +54,11 @@ T.Test("addons only import from addons they declare", function()
 			end
 		end
 
+		-- what is imported from an addon that depends on this one, which the order they mount in can't follow
+		for _, name in ipairs(info.imports or {}) do
+			if by_name[name] then set[by_name[name]] = true end
+		end
+
 		allowed[info] = set
 	end
 

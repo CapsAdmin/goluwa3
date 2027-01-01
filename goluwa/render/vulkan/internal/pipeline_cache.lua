@@ -71,7 +71,10 @@ function PipelineCache:WaitForJob(job, kind, name)
 		thread_pool.Update()
 	end
 
-	if not job:IsDone() then
+	local is_slow = not job:IsDone()
+
+	if is_slow then
+		event.Call("PipelineWait", true, system.GetTime() - start)
 		logf(
 			"[pipeline] the driver is compiling %s pipeline %s, this can take a while...\n",
 			kind,
@@ -80,6 +83,9 @@ function PipelineCache:WaitForJob(job, kind, name)
 	end
 
 	local milliseconds = job:Block()
+
+	if is_slow then event.Call("PipelineWait", false, system.GetTime() - start) end
+
 	startup.Add("pipeline: " .. kind .. " wait", start)
 
 	if milliseconds >= 50 then

@@ -460,6 +460,9 @@ function META:TeleportTo(position)
 	local body = self.Owner.rigid_body
 	self:MoveBodyBy(body, position - body:GetOriginPosition())
 	body:SetVelocity(Vec3())
+	-- there at once, or it is drawn on its way there, and found there by others for as long as it then stands still
+	body:SetStepStart(body.Position, body.Rotation)
+	body:InvalidateTransform()
 	self.previous_valid = false
 end
 

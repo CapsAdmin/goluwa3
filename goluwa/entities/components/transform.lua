@@ -234,6 +234,7 @@ function META:InvalidateMatrices()
 	self.ShouldUseInterpolatedPhysicsTransformCached = nil
 	self.IsFrameDynamicFrame = nil
 	self.IsFrameDynamicCached = nil
+	self.InterpolatedFrame = nil
 	event.Call("OnTransformChanged", self)
 
 	if self.Owner and self.Owner.visual then

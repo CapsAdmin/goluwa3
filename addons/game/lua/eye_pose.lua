@@ -401,19 +401,23 @@ function eye_pose.Compute(state, bones, owner, dt)
 
 		if not grounded then
 			side.planted = world:TransformVector(home_local - smoothed * 0.08)
+			side.on_ground = false
 			side.step_time = nil
 
 			if pose.airborne then side.fall = math.max(side.fall, -pose.vertical_speed) end
 
 			foot = side.planted
 		elseif not side.planted or (side.planted - home):GetLength() > LEG_LENGTH * 2 then
-			side.planted = ground_foot(side, target_foot, owner, scale)
+			local hit
+			side.planted, hit = ground_foot(side, target_foot, owner, scale)
+			side.on_ground = hit ~= nil
 			side.step_time = nil
 			side.fall = 0
 			foot = side.planted
 		elseif side.fall > 0 then
 			local hit
 			side.planted, hit = ground_foot(side, side.planted, owner, scale)
+			side.on_ground = hit ~= nil
 
 			if hit then impacts.FireFootstep(owner, side.part, hit, side.fall) end
 
@@ -425,6 +429,7 @@ function eye_pose.Compute(state, bones, owner, dt)
 			if side.step_time >= 1 then
 				local hit
 				side.planted, hit = ground_foot(side, target_foot, owner, scale)
+				side.on_ground = hit ~= nil
 
 				if hit then
 					impacts.FireFootstep(owner, side.part, hit, math.pi * STEP_LIFT / step_duration)
@@ -439,6 +444,17 @@ function eye_pose.Compute(state, bones, owner, dt)
 				foot.y = foot.y + math.sin(side.step_time * math.pi) * STEP_LIFT
 			end
 		else
+			-- the ray of a foot that was just put down may not be back yet, and until it is the foot is only as low as
+			-- the character was
+			if not side.on_ground then
+				local lowered, hit = ground_foot(side, side.planted:Copy(), owner, scale)
+
+				if hit then
+					side.planted = lowered
+					side.on_ground = true
+				end
+			end
+
 			foot = side.planted
 			local gap = math.sqrt((foot.x - target_foot.x) ^ 2 + (foot.z - target_foot.z) ^ 2)
 			local other = state.sides[3 - i]

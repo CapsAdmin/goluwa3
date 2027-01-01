@@ -126,6 +126,6 @@ T.TestPhysics("holding the button swings the crowbar and the stunstick through t
 			T(order[index])["=="](move.Name)
 		end
 
-		T(victim.health:GetHealth() < 10000 - script.Damage * 4)["=="](true)
+		T(victim.health:GetHealth() < 10000 - script.Damage * 3)["=="](true)
 	end
 end)

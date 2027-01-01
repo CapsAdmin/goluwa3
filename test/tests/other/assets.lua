@@ -137,8 +137,14 @@ T.Test("Assets folder enumeration lists immediate child folders by category", fu
 	vfs.Mount(mount_root, "")
 	local roots = assets.EnumerateFolders("models")
 	local children = assets.EnumerateFolders("models", {prefix = "models/browser/"})
-	T(#roots)[">="](1)
-	T(roots[1].path)["=="]("models/browser/")
+	local found = 0
+
+	-- addons and games that are mounted have folders of their own
+	for _, root in ipairs(roots) do
+		if root.path == "models/browser/" then found = found + 1 end
+	end
+
+	T(found)["=="](1)
 	T(#children)["=="](1)
 	T(children[1].path)["=="]("models/browser/props_c17/")
 	vfs.Unmount(mount_root, "")

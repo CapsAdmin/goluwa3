@@ -1,7 +1,7 @@
 local ffi = require("ffi")
 local fs = import("goluwa/filesystem/fs.lua")
 local crypto = import("goluwa/crypto.lua")
-local threads = import("goluwa/bindings/threads.lua")
+local process_lock = import("goluwa/process_lock.lua")
 local slang = import("goluwa/bindings/slang.lua")
 local spirv_cache = {}
 local shaders_disk_cache_dir = "./storage/cache/shaders/"
@@ -139,50 +139,25 @@ local function save_disk_cache(path, glsl, capabilities, spirv_data, spirv_size)
 	logf("[shader] could not write %s\n", path)
 end
 
--- processes that miss the cache together (test workers, a client and its server) would all compile the same shader, so the
--- first takes a lock directory next to the cache file and the others wait for the file; a lock left by a crash goes stale
-local LOCK_STALE_SECONDS = 60
-
 function spirv_cache.Compile(path, glsl, type, capabilities)
 	ensure_disk_cache_dir()
-	local lock = path .. ".lock"
-	local waited
+	local locked, waited, spirv_data, spirv_size = process_lock.Acquire(path, function()
+		return spirv_cache.Load(path, glsl, capabilities)
+	end)
 
-	while true do
-		if fs.create_directory(lock) then
-			local spirv_data, spirv_size = spirv_cache.Load(path, glsl, capabilities)
+	if not locked then return spirv_data, spirv_size, waited end
 
-			if spirv_data then
-				fs.remove_directory(lock)
-				return spirv_data, spirv_size, waited or 0
-			end
+	local ok, compiled_data, compiled_size = pcall(slang.compile, glsl, type, capabilities)
 
-			local ok, compiled_data, compiled_size = pcall(slang.compile, glsl, type, capabilities)
-
-			if ok then
-				save_disk_cache(path, glsl, capabilities, compiled_data, compiled_size)
-			end
-
-			fs.remove_directory(lock)
-
-			if not ok then error(compiled_data, 0) end
-
-			return compiled_data, compiled_size
-		end
-
-		local spirv_data, spirv_size = spirv_cache.Load(path, glsl, capabilities)
-
-		if spirv_data then return spirv_data, spirv_size, waited or 0 end
-
-		local attributes = fs.get_attributes(lock)
-
-		if attributes and os.time() - attributes.last_modified > LOCK_STALE_SECONDS then
-			fs.remove_directory(lock)
-		else
-			threads.sleep(10)
-			waited = (waited or 0) + 10
-		end
+	if ok then
+		save_disk_cache(path, glsl, capabilities, compiled_data, compiled_size)
 	end
+
+	process_lock.Release(path)
+
+	if not ok then error(compiled_data, 0) end
+
+	return compiled_data, compiled_size
 end
 
 return spirv_cache

@@ -766,7 +766,7 @@ T.Test3D("a cluster hierarchy saved in a model file is used again without buildi
 	end
 	local state = cluster_lod.Request(loaded, false)
 	T(state.ready)["=="](false)
-	event.Call("Update")
+	event.Call("Update", 1 / 60)
 	thread_pool.Run = run
 	T(jobs)["=="](0)
 	T(cluster_lod.GetState(loaded) ~= nil)["=="](true)

@@ -32,8 +32,10 @@ local add, dot, cross, normalize = face.Add, face.Dot, face.Cross, face.Normaliz
 
 -- where a bone is in the model as it is bound
 local function get_bone_position(skeleton, name)
+	name = name:lower()
+
 	for i, other in ipairs(skeleton.BoneNames) do
-		if other == name then
+		if other:lower() == name then
 			local m = skeleton.InverseBind + (i - 1) * 12
 			local x, y, z = m[3], m[7], m[11]
 			return {

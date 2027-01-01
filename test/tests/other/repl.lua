@@ -1,3 +1,5 @@
+-- has a clipboard of its own, or this would overwrite the one of whoever runs it
+import("test/environment.lua")
 local test = import("goluwa/test.lua")
 local attest = import("goluwa/attest.lua")
 local commands = import("goluwa/cli/commands.lua")

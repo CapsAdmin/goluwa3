@@ -202,6 +202,10 @@ function test.IsSlowRun()
 	return RUN_SLOW
 end
 
+-- in a file that starts a game of its own or otherwise depends on how fast things go, called at the top. the runner looks
+-- for the call in the source, and runs the file when nothing else does
+function test.RunAlone() end
+
 function test.Slow(define, name, cb)
 	if RUN_SLOW then return define(name, cb) end
 
@@ -528,12 +532,15 @@ do
 		end
 	end
 
+	-- gives up when that much time has passed both in the game and for real. the game's runs ahead while it waits for
+	-- threads, the more the busier the computer is
 	function test.WaitUntil(condition, timeout)
 		timeout = timeout or 10
-		local start_time = system.GetElapsedTime()
-		local end_time = start_time + timeout
+		local end_time = system.GetElapsedTime() + timeout
+		local real_end_time = system.GetTime() + timeout
+		test.ExtendTimeout(timeout + TEST_TIMEOUT)
 
-		while system.GetElapsedTime() < end_time do
+		while system.GetElapsedTime() < end_time or system.GetTime() < real_end_time do
 			if condition() then return true end
 
 			test.Yield()
@@ -1262,12 +1269,95 @@ local colors = import("goluwa/cli/colors.lua")
 local commands = import("goluwa/cli/commands.lua")
 local json = import("goluwa/codecs/json.lua")
 local vfs = import("goluwa/vfs.lua")
+local test_budget = import("goluwa/test_budget.lua")
 -- eight render test processes at once trip the metal command queue timeout on apple integrated gpus
 local MAX_PARALLEL_FILES = jit.os == "OSX" and 4 or math.max(1, math.floor(threads.get_thread_count() / 2))
-local MIN_MEMORY_HEADROOM = 4 * 1024 ^ 3
+local MAX_FILE_MEMORY = 12 * 1024 ^ 3
+local MEMORY_POLL_SECONDS = 0.1
+local PIPELINES_GPU_MEMORY = 0.45 * 1024 ^ 3
+-- the pipelines of all tests are about 64 mb
+local MAX_PIPELINE_CACHE_BYTES = 256 * 1024 ^ 2
 local UNKNOWN_FILE_DURATION = 5
-local KILL_FILE_SECONDS = tonumber(os.getenv("GOLUWA_TEST_KILL_SECONDS")) or 120
+local KILL_FILE_SECONDS = 120
+local KILL_SLOW_FILE_SECONDS = 600
+-- a file that waits for the driver to compile is given this much longer. what it has to compile depends on the caches,
+-- not on the file, and one pipeline alone can take more than a minute
+local MAX_COMPILE_SECONDS = 300
 local RESULT_MARKER = "@@goluwa test result@@"
+local COMPILING_MARKER = "@@goluwa test compiling@@"
+local COMPILED_MARKER = "@@goluwa test compiled@@"
+
+-- an instance without a device is enough to ask how much of the gpu's memory is free
+local function create_gpu_memory_query()
+	local instance
+	local ok, physical_device = pcall(function()
+		instance = import("goluwa/render/vulkan/internal/instance.lua").New()
+		return import("goluwa/render/vulkan/internal/physical_device.lua").SelectBest(instance:GetPhysicalDevices())
+	end)
+
+	if not ok or not physical_device then return nil end
+
+	local memory_budget = import("goluwa/render/vulkan/internal/memory_budget.lua")
+	return function()
+		-- the device is gone with its instance, so this has to hold on to it
+		if not instance:IsValid() then return nil end
+
+		return memory_budget.Get(physical_device)
+	end
+end
+
+-- the most this process had of the gpu's memory. what the driver took for itself is only known for now, so that is added
+-- to the peak of what was allocated through it
+local function get_peak_gpu_memory()
+	local Memory = import.loaded["goluwa/render/vulkan/internal/memory.lua"]
+
+	if not Memory or Memory.peak_local_bytes == 0 then return 0 end
+
+	local physical_device = import("goluwa/render/render.lua").GetPhysicalDevice()
+	local _, _, used = import("goluwa/render/vulkan/internal/memory_budget.lua").Get(physical_device)
+	local peak = Memory.peak_local_bytes + math.max((used or 0) - Memory.local_bytes, 0)
+	-- and what it doesn't tell about, for the pipelines of a scene
+	return peak > PIPELINES_GPU_MEMORY and peak + PIPELINES_GPU_MEMORY or peak
+end
+
+-- every change to a shader leaves the pipelines made from the old one behind
+local function trim_pipeline_cache()
+	local files = {}
+	local total = 0
+
+	for _, path in ipairs(
+		fs.get_files_recursive(vfs.GetStorageDirectory("storage") .. "cache/vulkan_pipeline_cache_test/")
+	) do
+		local attributes = fs.get_attributes(path)
+
+		if attributes then
+			total = total + attributes.size
+			table.insert(
+				files,
+				{
+					path = path,
+					size = attributes.size,
+					used = math.max(attributes.last_accessed, attributes.last_modified),
+				}
+			)
+		end
+	end
+
+	table.sort(files, function(a, b)
+		return a.used < b.used
+	end)
+
+	for _, file in ipairs(files) do
+		if total <= MAX_PIPELINE_CACHE_BYTES then break end
+
+		if fs.remove_file(file.path) then total = total - file.size end
+	end
+end
+
+local function read_json(path)
+	local content = fs.read_file(path)
+	return content and content ~= "" and json.decode(content) or {}
+end
 
 function test.FormatTimingReport(file_reports, info)
 	local tests = {}
@@ -1345,6 +1435,114 @@ function test.FormatTimingReport(file_reports, info)
 	"slowest test files:\n" .. format_files(10)
 end
 
+local function run_worker(path, verbose, name_pattern, failures_only)
+	local item
+
+	for _, test_item in ipairs(test.FindTests(path)) do
+		if test_item.path == path then item = test_item end
+	end
+
+	assert(item, "no test file " .. path)
+	local shutdown_code = nil
+	system.ShutDown = function(code)
+		shutdown_code = code or 0
+	end
+	test.BeginTests(true, false, nil, verbose, true, name_pattern, failures_only)
+	test.SetTestPaths({item})
+	local ok, has_tests = pcall(test.RunSingleTestSet, item)
+
+	if not ok then
+		io.write(colors.red(tostring(has_tests)), "\n")
+		io.flush()
+		os.realexit(1)
+	end
+
+	local run_start = system.GetTime()
+	local gpu_memory = 0
+
+	event.AddListener("PipelineWait", "tests", function(is_waiting, seconds)
+		io.stderr:write(is_waiting and COMPILING_MARKER or COMPILED_MARKER, seconds, "\n")
+
+		if not is_waiting then test.ExtendTimeout(TEST_TIMEOUT) end
+	end)
+
+	if has_tests then
+		-- raw tasks created inside tests can outlive the test tasks and keep the file running, only count test tasks
+		tasks.IsBusy = function(exclude)
+			for task in pairs(tasks.created) do
+				if task ~= exclude and task.is_test_task then return true end
+			end
+
+			return false
+		end
+		local next_warn = run_start + 10
+
+		while shutdown_code == nil do
+			local now = system.GetTime()
+
+			if now >= test.GetCurrentFileTimeoutDeadline() then
+				io.stderr:write(
+					string.format(
+						"[timeout] file '%s' stalled while running '%s'\n",
+						item.name,
+						test.GetCurrentRunningTestName()
+					)
+				)
+				shutdown_code = 1
+
+				break
+			end
+
+			if now >= next_warn then
+				local waiting_for = test.GetCurrentWaitDescription()
+				io.stderr:write(
+					string.format(
+						"[warning] %s: '%s' has been running for %ds%s\n",
+						item.name,
+						test.GetCurrentRunningTestName(),
+						math.floor(now - run_start),
+						waiting_for and (", waiting for " .. waiting_for) or ""
+					)
+				)
+				next_warn = now + 10
+			end
+
+			system.SetElapsedTime(system.GetElapsedTime() + 0.016)
+			event.CallUpdate(0.016)
+			system.Sleep(0.001)
+		end
+
+		gpu_memory = get_peak_gpu_memory()
+		event.Call("ShutDown")
+	elseif test.GetSkippedFileReason() then
+		io.write(string.format("%s skipped: %s\n", item.name, test.GetSkippedFileReason()))
+	end
+
+	test.EndTests(true)
+	local timings = {}
+	local exit_code = shutdown_code or 0
+
+	for i, res in ipairs(test.GetFileResults(item.name) and test.GetFileResults(item.name).tests or {}) do
+		timings[i] = {name = res.name, time = res.time}
+
+		if res.success == false and not res.unavailable_reason then exit_code = 1 end
+	end
+
+	io.write(
+		RESULT_MARKER,
+		json.encode{
+			test_count = #timings,
+			test_file_count = has_tests and 1 or 0,
+			timings = timings,
+			run_time = system.GetTime() - run_start,
+			gpu_memory = gpu_memory,
+		},
+		"\n"
+	)
+	io.flush()
+	os.realexit(exit_code)
+end
+
 commands.Add({
 	aliases = "test",
 	argtypes = "string|nil",
@@ -1368,6 +1566,14 @@ commands.Add({
 		jobs = {
 			type = "number",
 			description = "Maximum number of test files running at once (default half the cores, 4 on macOS)",
+		},
+		memory = {
+			type = "number",
+			description = "GB of memory the test files running at once may take (default half of it, less if it is not free)",
+		},
+		["gpu-memory"] = {
+			type = "number",
+			description = "GB of the gpu's memory the test files running at once may take (default what is free, except an eighth of it)",
 		},
 		["no-parallel"] = {
 			type = "boolean",
@@ -1410,108 +1616,22 @@ commands.Add({
 		process.setenv("GOLUWA_RAY_QUERY_EMULATE", "auto")
 	end
 
+	-- with it the files in our pipeline cache are 20 times larger, and all of them are unusable now and then, see
+	-- pipeline_cache_job.lua
+	if not os.getenv("__GL_SHADER_DISK_CACHE") then
+		process.setenv("__GL_SHADER_DISK_CACHE", "0")
+	end
+
 	if name_pattern == "" or name_pattern == "all" then name_pattern = nil end
 
 	path_pattern = flags["path-pattern"] or path_pattern
 
 	if flags.worker then
-		local item
-
-		for _, test_item in ipairs(test.FindTests(flags.worker)) do
-			if test_item.path == flags.worker then item = test_item end
-		end
-
-		assert(item, "no test file " .. flags.worker)
-		local shutdown_code = nil
-		system.ShutDown = function(code)
-			shutdown_code = code or 0
-		end
-		test.BeginTests(true, false, nil, verbose, true, name_pattern, failures_only)
-		test.SetTestPaths({item})
-		local ok, has_tests = pcall(test.RunSingleTestSet, item)
-
-		if not ok then
-			io.write(colors.red(tostring(has_tests)), "\n")
-			io.flush()
-			os.realexit(1)
-		end
-
-		local run_start = system.GetTime()
-
-		if has_tests then
-			-- raw tasks created inside tests can outlive the test tasks and keep the file running, only count test tasks
-			tasks.IsBusy = function(exclude)
-				for task in pairs(tasks.created) do
-					if task ~= exclude and task.is_test_task then return true end
-				end
-
-				return false
-			end
-			local next_warn = run_start + 10
-
-			while shutdown_code == nil do
-				local now = system.GetTime()
-
-				if now >= test.GetCurrentFileTimeoutDeadline() then
-					io.stderr:write(
-						string.format(
-							"[timeout] file '%s' stalled while running '%s'\n",
-							item.name,
-							test.GetCurrentRunningTestName()
-						)
-					)
-					shutdown_code = 1
-
-					break
-				end
-
-				if now >= next_warn then
-					local waiting_for = test.GetCurrentWaitDescription()
-					io.stderr:write(
-						string.format(
-							"[warning] %s: '%s' has been running for %ds%s\n",
-							item.name,
-							test.GetCurrentRunningTestName(),
-							math.floor(now - run_start),
-							waiting_for and (", waiting for " .. waiting_for) or ""
-						)
-					)
-					next_warn = now + 10
-				end
-
-				system.SetElapsedTime(system.GetElapsedTime() + 0.016)
-				event.CallUpdate(0.016)
-				system.Sleep(0.001)
-			end
-
-			event.Call("ShutDown")
-		elseif test.GetSkippedFileReason() then
-			io.write(string.format("%s skipped: %s\n", item.name, test.GetSkippedFileReason()))
-		end
-
-		test.EndTests(true)
-		local timings = {}
-		local exit_code = shutdown_code or 0
-
-		for i, res in ipairs(test.GetFileResults(item.name) and test.GetFileResults(item.name).tests or {}) do
-			timings[i] = {name = res.name, time = res.time}
-
-			if res.success == false and not res.unavailable_reason then exit_code = 1 end
-		end
-
-		io.write(
-			RESULT_MARKER,
-			json.encode{
-				test_count = #timings,
-				test_file_count = has_tests and 1 or 0,
-				timings = timings,
-				run_time = system.GetTime() - run_start,
-			},
-			"\n"
-		)
+		local _, err = xpcall(run_worker, debug.traceback, flags.worker, verbose, name_pattern, failures_only)
+		-- it exits by itself when nothing went wrong
+		io.write(colors.red(tostring(err)), "\n")
 		io.flush()
-		os.realexit(exit_code)
-		return
+		os.realexit(1)
 	end
 
 	if separate then
@@ -1544,14 +1664,17 @@ commands.Add({
 			math.min(flags.jobs or MAX_PARALLEL_FILES, threads.get_thread_count()) or
 			1
 		local durations_path = vfs.GetStorageDirectory("storage") .. "logs/test_durations.json"
-		local durations = {}
-		local durations_content = fs.read_file(durations_path)
-
-		if durations_content and durations_content ~= "" then
-			durations = json.decode(durations_content)
-		end
+		local durations = read_json(durations_path)
+		local costs_path = vfs.GetStorageDirectory("storage") .. "logs/test_memory.json"
+		local budget = test_budget.New{
+			costs = read_json(costs_path),
+			memory = flags.memory and flags.memory * 1024 ^ 3,
+			gpu_memory = flags["gpu-memory"] and flags["gpu-memory"] * 1024 ^ 3,
+			get_free_gpu_memory = max_running > 1 and create_gpu_memory_query() or nil,
+		}
 
 		for i, test_item in ipairs(tests) do
+			test_item.cost = budget:GetCost(test_item.name, fs.read_file(test_item.path) or "")
 			pending[i] = test_item
 		end
 
@@ -1564,19 +1687,48 @@ commands.Add({
 			return a.name < b.name
 		end)
 
-		print("Running " .. max_running .. " test files at once, one process each...")
+		local kill_seconds = tonumber(os.getenv("GOLUWA_TEST_KILL_SECONDS")) or
+			(
+				RUN_SLOW and
+				KILL_SLOW_FILE_SECONDS or
+				KILL_FILE_SECONDS
+			)
+		print(
+			"Running up to " .. max_running .. " test files at once, one process each" .. (
+					budget.memory and
+					string.format(", in %.1f GB of memory", budget.memory / 1024 ^ 3) or
+					""
+				) .. (
+					budget.gpu_memory and
+					string.format(" and %.1f GB of the gpu's", budget.gpu_memory / 1024 ^ 3) or
+					""
+				) .. "..."
+		)
+		local next_memory_poll = 0
 		local executable = process.get_executable_path()
 		local script = vfs.GetStorageDirectory("root") .. "glw"
 
 		while #pending > 0 or #running > 0 do
-			while #running < max_running and #pending > 0 do
-				if #running > 0 then
-					local memory = system.GetMemoryInfo()
+			local poll_memory = system.GetTime() >= next_memory_poll
 
-					if memory and memory.limit - memory.used < MIN_MEMORY_HEADROOM then break end
+			if poll_memory then
+				next_memory_poll = system.GetTime() + MEMORY_POLL_SECONDS
+				budget:Refresh()
+			end
+
+			while poll_memory and #running < max_running and #pending > 0 do
+				local test_item
+
+				for i, item in ipairs(pending) do
+					if budget:Fits(item.cost) then
+						test_item = table.remove(pending, i)
+
+						break
+					end
 				end
 
-				local test_item = table.remove(pending, 1)
+				if not test_item then break end
+
 				local args = {script, "test", "--worker=" .. test_item.path}
 
 				if name_pattern then args[#args + 1] = "--name-pattern=" .. name_pattern end
@@ -1587,22 +1739,32 @@ commands.Add({
 
 				if RUN_SLOW then args[#args + 1] = "--slow" end
 
-				table.insert(
-					running,
-					{
-						proc = assert(process.spawn{command = executable, args = args, stdout = "pipe", stderr = "pipe"}),
-						test_name = test_item.name,
-						start_time = system.GetTime(),
-						next_warn_time = system.GetTime() + 30,
-						stdout = {},
-						stderr = {},
-						stderr_line = "",
-					}
-				)
+				local job = {
+					proc = assert(process.spawn{command = executable, args = args, stdout = "pipe", stderr = "pipe"}),
+					test_name = test_item.name,
+					cost = test_item.cost,
+					start_time = system.GetTime(),
+					next_warn_time = system.GetTime() + 30,
+					stdout = {},
+					stderr = {},
+					stderr_line = "",
+					compile_time = 0,
+				}
+				budget:Start(job)
+				table.insert(running, job)
 			end
 
 			for i = #running, 1, -1 do
 				local job = running[i]
+
+				if poll_memory then
+					local kilobytes = job.proc:get_residential_memory_kb()
+
+					if kilobytes and kilobytes > 0 then
+						budget:SetMemory(job, kilobytes * 1024)
+					end
+				end
+
 				local done, exit_code = job.proc:try_wait()
 
 				repeat
@@ -1619,6 +1781,11 @@ commands.Add({
 							io.write(colors.yellow(line))
 							io.flush()
 							job.next_warn_time = system.GetTime() + 15
+						elseif line:starts_with(COMPILING_MARKER) then
+							job.compiling_since = system.GetTime() - tonumber(line:sub(#COMPILING_MARKER + 1))
+						elseif line:starts_with(COMPILED_MARKER) then
+							job.compile_time = job.compile_time + tonumber(line:sub(#COMPILED_MARKER + 1))
+							job.compiling_since = nil
 						else
 							job.stderr[#job.stderr + 1] = line
 						end
@@ -1641,13 +1808,21 @@ commands.Add({
 					job.next_warn_time = system.GetTime() + 10
 				end
 
-				if
-					not done and
-					not job.killed and
-					system.GetTime() - job.start_time > KILL_FILE_SECONDS
-				then
-					job.proc:kill(process.SIGKILL)
-					job.killed = true
+				if not done and not job.killed then
+					local elapsed = system.GetTime() - job.start_time
+					local compile_time = job.compile_time + (
+							job.compiling_since and
+							system.GetTime() - job.compiling_since or
+							0
+						)
+
+					if elapsed - math.min(compile_time, MAX_COMPILE_SECONDS) > kill_seconds then
+						job.killed = string.format("killed after %ds", elapsed)
+					elseif job.memory > MAX_FILE_MEMORY then
+						job.killed = string.format("killed, it took more than %d GB of memory", MAX_FILE_MEMORY / 1024 ^ 3)
+					end
+
+					if job.killed then job.proc:kill(process.SIGKILL) end
 				end
 
 				if done then
@@ -1658,13 +1833,14 @@ commands.Add({
 					local output = table.concat(job.stdout)
 					local result_json = output:match(RESULT_MARKER .. "([^\n]*)\n")
 					local result = result_json and json.decode(result_json)
+					budget:Finish(job, result and not name_pattern, result and result.gpu_memory)
 					output = output:gsub(RESULT_MARKER .. "[^\n]*\n", ""):gsub("#tests=%d+\n", "") .. table.concat(job.stderr)
 
 					if exit_code ~= 0 then
 						total_exit_code = 1
 						failed_files = failed_files + 1
 						local reason = job.killed and
-							string.format(" (killed after %ds)", KILL_FILE_SECONDS) or
+							" (" .. job.killed .. ")" or
 							exit_code > 128 and
 							string.format(" (crashed, signal %d)", exit_code - 128)
 							or
@@ -1722,7 +1898,13 @@ commands.Add({
 			if not existing_names[name] then durations[name] = nil end
 		end
 
+		for name in pairs(budget.costs) do
+			if not existing_names[name] then budget.costs[name] = nil end
+		end
+
 		fs.write_file(durations_path, json.encode(durations))
+		fs.write_file(costs_path, json.encode(budget.costs))
+		trim_pipeline_cache()
 		local report_path = vfs.GetStorageDirectory("storage") .. "logs/test_report.txt"
 		local report, slowest_files = test.FormatTimingReport(
 			file_reports,

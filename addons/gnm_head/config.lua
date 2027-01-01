@@ -1,1 +1,1 @@
-return {dependencies = {"props", "editor", "examples", "game"}}
+return {dependencies = {"props", "editor", "examples", "game", "dae_loader"}}

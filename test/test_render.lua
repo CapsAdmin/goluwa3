@@ -4,6 +4,9 @@ local Entity = import("goluwa/entities/entity.lua")
 local Panel = import("goluwa/render2d/ui/panel.lua")
 local commands = import("goluwa/cli/commands.lua")
 local system = import("goluwa/system.lua")
+local tasks = import("goluwa/tasks.lua")
+local test = import("goluwa/test.lua")
+local scene_loading = import("goluwa/render3d/core/scene_loading.lua")
 local gine = import("addons/gmod/lua/gine.lua")
 local Rect = import("goluwa/structs/rect.lua")
 local Quat = import("goluwa/structs/quat.lua")
@@ -105,7 +108,20 @@ function test_render.Draw2DFrames(frame_count, cb, after_frame)
 	end
 end
 
+local function is_scene_loaded()
+	return not scene_loading.IsLoading()
+end
+
+-- the meshes of shapes and models are made on threads. drawing waits for them, as what a test looks at in the picture has
+-- to be in it, one that looks at them without drawing calls this
+function test_render.WaitForScene()
+	if not is_scene_loaded() and tasks.GetActiveTask() then
+		test.WaitUntilReal(is_scene_loaded)
+	end
+end
+
 local function draw_3d_func()
+	test_render.WaitForScene()
 	render3d.FinishPipelineRebuilds()
 	system.SetFrameNumber(system.GetFrameNumber() + 1)
 	render.Draw(1)

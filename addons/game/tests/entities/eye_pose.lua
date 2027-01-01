@@ -20,7 +20,12 @@ local npcs = import("lua/npcs.lua")
 local function create_ground(height)
 	return Entity.New{
 		transform = {Position = Vec3(0, (height or 0) - 0.5, 0), Scale = Vec3(100, 1, 100)},
-		rigid_body = {MotionType = "static", Shape = BoxShape.New(Vec3(1, 1, 1))},
+		-- the feet look for the ground with rays, which only see what is part of the world
+		rigid_body = {
+			MotionType = "static",
+			WorldGeometry = true,
+			Shape = BoxShape.New(Vec3(1, 1, 1)),
+		},
 	}
 end
 

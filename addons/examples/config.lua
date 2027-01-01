@@ -9,4 +9,5 @@ return {
 		"source_loader",
 		"led_screen",
 	},
+	imports = {"gnm_head"},
 }
