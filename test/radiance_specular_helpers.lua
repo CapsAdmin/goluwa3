@@ -42,6 +42,8 @@ function radiance_specular_helpers.Measure(draw, roughness, metallic, frames, bu
 		path_trace_view = "path",
 		screen_space_shadows = false,
 	}
+	-- the floors lie at sea level, where the waves would flood them after a while
+	render3d.SetOceanEnabled(false)
 	local saved = {}
 
 	for key, value in pairs(settings) do
