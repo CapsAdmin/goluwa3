@@ -3,6 +3,7 @@ local callstack = import("goluwa/debug/callstack.lua")
 local tasks = import("goluwa/tasks.lua")
 local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
+local dumpstack = require("jit.profile").dumpstack
 local callback = {}
 
 local function pump_blocking_get()
@@ -258,7 +259,8 @@ do
 				funcs = {resolved = {}, rejected = {}, done = {}},
 				children = {},
 				warn_unhandled = true,
-				debug_trace = debug.traceback("creation trace:"),
+				-- many are made while a map loads, and this takes a fraction of debug.traceback
+				debug_trace = "creation trace:\n" .. dumpstack("pl\n", 16),
 			},
 			meta
 		)
