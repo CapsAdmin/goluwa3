@@ -169,6 +169,52 @@ end
 
 buffer_template.AddBasicFunctions(META)
 buffer_template.AddBasicDataTypes(META)
+
+-- the template reads a number through a string of its bytes. Here they are read where they are, but only from a buffer that is
+-- not written to: the JIT takes a write of bytes and a read of another type from the same place as independent
+do
+	local template = [[
+		local ffi, slow = ...
+		local cast = ffi.cast
+		local pointer = ffi.typeof("const TYPE *")
+		local words = ffi.typeof("const int32_t *")
+		local band = bit.band
+
+		return function(self)
+			local pos = self.Position
+
+			if self.Writable or pos + SIZE > self.ByteSize then return slow(self) end
+
+			self.Position = pos + SIZE
+			NAN_CHECK
+			return cast(pointer, self.Buffer + pos)[0]
+		end
+	]]
+	-- most other nans can't be a lua number
+	local float_nan_check = [[
+		local word = cast(words, self.Buffer + pos)[0]
+
+		if band(word, 0x7F800000) == 0x7F800000 and band(word, 0x7FFFFF) ~= 0 then
+			return 0 / 0
+		end
+	]]
+	local is_little_endian = ffi.abi("le")
+
+	for name, type in pairs{
+		U32 = "uint32_t",
+		I32 = "int32_t",
+		U16 = "uint16_t",
+		I16 = "int16_t",
+		Float = "float",
+	} do
+		local code = template:gsub("NAN_CHECK", type == "float" and float_nan_check or ""):gsub("TYPE", type):gsub("SIZE", tostring(ffi.sizeof(type)))
+
+		for _, key in ipairs(is_little_endian and {"Read" .. name, "Read" .. name .. "LE"} or {"Read" .. name}) do
+			META[key] = assert(loadstring(code, "=buffer " .. key))(ffi, META[key])
+		end
+	end
+end
+
 buffer_template.AddStringFunctions(META)
 buffer_template.AddPushPopFunctions(META)
 buffer_template.AddBitFunctions(META)
