@@ -20,6 +20,7 @@ function fly.Init(agent, definition)
 	agent.ground_y = -math.huge
 	agent.ground_time = 0
 	agent.probe_time = math.randomf(0, PROBE_INTERVAL)
+	agent.ahead, agent.below = {}, {}
 	agent.avoid_x, agent.avoid_y, agent.avoid_z = 0, 0, 0
 end
 
@@ -48,7 +49,22 @@ function fly.Step(agent, definition, dt)
 
 		if agent.probe_time <= 0 then
 			agent.probe_time = PROBE_INTERVAL
-			local hit = npc_motor.TraceAhead(agent.x, agent.y, agent.z, agent.hx, agent.hy, agent.hz, PROBE_DISTANCE, true)
+			npc_motor.AskAhead(
+				agent.ahead,
+				agent.x,
+				agent.y,
+				agent.z,
+				agent.hx,
+				agent.hy,
+				agent.hz,
+				PROBE_DISTANCE,
+				true
+			)
+		end
+
+		if agent.ahead.done then
+			agent.ahead.done = false
+			local hit = agent.ahead.result
 			agent.avoid_x, agent.avoid_y, agent.avoid_z = 0, 0, 0
 
 			if hit then
@@ -73,7 +89,12 @@ function fly.Step(agent, definition, dt)
 
 	if agent.ground_time <= 0 then
 		agent.ground_time = GROUND_INTERVAL
-		local hit = npc_motor.TraceDown(agent.x, agent.y + 1, agent.z, definition.HeightMax * 2 + 50, true)
+		npc_motor.AskDown(agent.below, agent.x, agent.y + 1, agent.z, definition.HeightMax * 2 + 50, true)
+	end
+
+	if agent.below.done then
+		agent.below.done = false
+		local hit = agent.below.result
 		agent.ground_y = hit and hit.position.y or -math.huge
 	end
 

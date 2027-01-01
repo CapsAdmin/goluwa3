@@ -27,6 +27,7 @@ function swim.Init(agent, definition)
 	agent.ground_time = 0
 	agent.probe_time = math.randomf(0, PROBE_INTERVAL)
 	agent.avoid_x, agent.avoid_y, agent.avoid_z = 0, 0, 0
+	agent.ahead, agent.below = {}, {}
 end
 
 function swim.Step(agent, definition, dt)
@@ -45,7 +46,19 @@ function swim.Step(agent, definition, dt)
 
 	if agent.ground_time <= 0 then
 		agent.ground_time = GROUND_INTERVAL
-		local hit = npc_motor.TraceDown(agent.x, water, agent.z, water - agent.y + definition.HeightMax + 10, true)
+		npc_motor.AskDown(
+			agent.below,
+			agent.x,
+			water,
+			agent.z,
+			water - agent.y + definition.HeightMax + 10,
+			true
+		)
+	end
+
+	if agent.below.done then
+		agent.below.done = false
+		local hit = agent.below.result
 		agent.ground_y = hit and hit.position.y or agent.y - definition.HeightMax
 	end
 
@@ -71,17 +84,23 @@ function swim.Step(agent, definition, dt)
 			local dz = agent.hz * PROBE_DISTANCE + math.randomf(-0.8, 0.8)
 			local dy = agent.hy * PROBE_DISTANCE
 			local length = math.sqrt(dx * dx + dy * dy + dz * dz)
-			local hit = npc_motor.TraceAhead(agent.x, agent.y, agent.z, dx, dy, dz, length, true)
+			agent.ahead.length = length
+			npc_motor.AskAhead(agent.ahead, agent.x, agent.y, agent.z, dx, dy, dz, length, true)
+		end
+	end
 
-			if hit and hit.distance > 0 then
-				local n = hit.normal
-				local dot = agent.hx * n.x + agent.hy * n.y + agent.hz * n.z
-				local rx, ry, rz = agent.hx - 2 * dot * n.x, agent.hy - 2 * dot * n.y, agent.hz - 2 * dot * n.z
-				local r = math.sqrt(rx * rx + ry * ry + rz * rz)
-				local w = 1 - hit.distance / length
-				w = w * w * definition.AvoidLand * OBSTACLE_WEIGHT
-				agent.avoid_x, agent.avoid_y, agent.avoid_z = (rx / r + n.x) * w, (ry / r + n.y) * 0.2 * w, (rz / r + n.z) * w
-			end
+	if agent.ahead.done then
+		agent.ahead.done = false
+		local hit = agent.ahead.result
+
+		if hit and hit.distance > 0 then
+			local n = hit.normal
+			local dot = agent.hx * n.x + agent.hy * n.y + agent.hz * n.z
+			local rx, ry, rz = agent.hx - 2 * dot * n.x, agent.hy - 2 * dot * n.y, agent.hz - 2 * dot * n.z
+			local r = math.sqrt(rx * rx + ry * ry + rz * rz)
+			local w = 1 - hit.distance / agent.ahead.length
+			w = w * w * definition.AvoidLand * OBSTACLE_WEIGHT
+			agent.avoid_x, agent.avoid_y, agent.avoid_z = (rx / r + n.x) * w, (ry / r + n.y) * 0.2 * w, (rz / r + n.z) * w
 		end
 	end
 

@@ -33,6 +33,7 @@ function ground.Init(agent)
 	agent.probe_time = math.randomf(0, PROBE_INTERVAL)
 	agent.step_time = 0
 	agent.ground_y = agent.y
+	agent.ahead, agent.wall, agent.floor = {}, {}, {}
 end
 
 function ground.Step(agent, definition, dt)
@@ -64,7 +65,9 @@ function ground.Step(agent, definition, dt)
 			local dx, dz = agent.hx * reach + math.randomf(-0.25, 0.25),
 			agent.hz * reach + math.randomf(-0.25, 0.25)
 			local length = math.sqrt(dx * dx + dz * dz)
-			local hit = npc_motor.TraceAhead(
+			agent.ahead.length = length
+			npc_motor.AskAhead(
+				agent.ahead,
 				x + agent.hx * reach * 0.5,
 				agent.y + definition.Center.y,
 				z + agent.hz * reach * 0.5,
@@ -73,11 +76,16 @@ function ground.Step(agent, definition, dt)
 				dz,
 				length
 			)
+		end
+
+		if agent.ahead.done then
+			agent.ahead.done = false
+			local hit = agent.ahead.result
 
 			if hit and hit.distance > 0 then
 				local nx, nz = hit.normal.x, hit.normal.z
 				local dot = agent.hx * nx + agent.hz * nz
-				local weight = (1 - hit.distance / length) * OBSTACLE_FORCE
+				local weight = (1 - hit.distance / agent.ahead.length) * OBSTACLE_FORCE
 				agent.avoid_x = agent.avoid_x + (agent.hx - 2 * dot * nx + nx) * weight
 				agent.avoid_z = agent.avoid_z + (agent.hz - 2 * dot * nz + nz) * weight
 			end
@@ -92,7 +100,8 @@ function ground.Step(agent, definition, dt)
 	if agent.step_time <= 0 then
 		agent.step_time = STEP_INTERVAL
 		local ahead = math.max(agent.speed, definition.MinSpeed) * STEP_INTERVAL
-		local blocked = npc_motor.TraceAhead(
+		npc_motor.AskAhead(
+			agent.wall,
 			x,
 			agent.y + definition.Center.y,
 			z,
@@ -101,9 +110,23 @@ function ground.Step(agent, definition, dt)
 			agent.hz,
 			ahead + definition.Size.z * 0.5
 		)
-		local ahead_x, ahead_z = x + agent.hx * ahead, z + agent.hz * ahead
-		local ground_y = not blocked and
-			npc_motor.FindGround(ahead_x, agent.y + STEP_HEIGHT, ahead_z, STEP_HEIGHT + DROP_HEIGHT)
+		agent.floor_x, agent.floor_z = x + agent.hx * ahead, z + agent.hz * ahead
+		npc_motor.AskDown(
+			agent.floor,
+			agent.floor_x,
+			agent.y + STEP_HEIGHT,
+			agent.floor_z,
+			STEP_HEIGHT + DROP_HEIGHT
+		)
+	end
+
+	if agent.wall.done and agent.floor.done then
+		agent.wall.done, agent.floor.done = false, false
+		local hit = agent.floor.result
+		local ground_y = not agent.wall.result and
+			hit and
+			hit.normal.y >= npc_motor.MinGroundNormalY and
+			hit.position.y
 
 		if
 			ground_y and
@@ -112,7 +135,7 @@ function ground.Step(agent, definition, dt)
 				not fluid.HasRegions()
 				or
 				(
-					fluid.GetDepth(ahead_x, ground_y + 0.05, ahead_z) or
+					fluid.GetDepth(agent.floor_x, ground_y + 0.05, agent.floor_z) or
 					0
 				) <= 0
 			)

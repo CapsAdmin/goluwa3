@@ -305,12 +305,32 @@ function npc_motor.FindGround(x, y, z, drop)
 	return hit.position.y
 end
 
-function npc_motor.TraceAhead(x, y, z, dx, dy, dz, length, world_only)
-	if world_only then
-		return physics.RayCast(Vec3(x, y, z), Vec3(dx, dy, dz), length)
+do
+	local origin, direction = Vec3(), Vec3()
+
+	-- traced by the physics thread next to its steps, so no frame waits for it: query.done is true once query.result is there, a frame or so later.
+	-- Who takes it sets done to false
+	function npc_motor.AskAhead(query, x, y, z, dx, dy, dz, length, world_only)
+		origin:Set(x, y, z)
+		direction:Set(dx, dy, dz)
+
+		if world_only then
+			physics.QueueRayCast(query, origin, direction, length)
+		else
+			physics.QueueRayCast(query, origin, direction, length, nil, is_ground, GROUND_OPTIONS)
+		end
 	end
 
-	return physics.RayCast(Vec3(x, y, z), Vec3(dx, dy, dz), length, nil, is_ground, GROUND_OPTIONS)
+	function npc_motor.AskDown(query, x, y, z, drop, world_only)
+		npc_motor.AskAhead(query, x, y, z, 0, -1, 0, drop, world_only)
+	end
+
+	-- for one that asks every frame: what is there now, or what was there the frame before while the physics thread is busy
+	function npc_motor.FollowAhead(key, x, y, z, dx, dy, dz, length)
+		origin:Set(x, y, z)
+		direction:Set(dx, dy, dz)
+		return physics.RayCastAsync(key, origin, direction, length, nil, is_ground, GROUND_OPTIONS)
+	end
 end
 
 function npc_motor.GetWaterLevelAt(x, y, z)

@@ -31,31 +31,13 @@ end
 function hop.Init(agent, definition)
 	land(agent, definition)
 	agent.hop_wait = math.randomf(0, MAX_REST_TIME)
+	agent.ahead = {}
 end
 
 local function jump(agent, definition)
-	local hx, hz = agent.ax, agent.az
-	local length = math.sqrt(hx * hx + hz * hz)
-
-	if length < 0.0001 then hx, hz, length = agent.hx, agent.hz, 1 end
-
-	hx, hz = hx / length + math.randomf(-AIM_JITTER, AIM_JITTER),
-	hz / length + math.randomf(-AIM_JITTER, AIM_JITTER)
-
-	for _ = 1, OBSTACLE_RETRIES do
-		if
-			not definition.ObstacleAvoidance or
-			not npc_motor.TraceAhead(agent.x, agent.y + definition.Size.y, agent.z, hx, 0, hz, definition.Size.z * 5)
-		then
-			break
-		end
-
-		local angle = math.randomf(0, math.pi * 2)
-		hx, hz = math.cos(angle), math.sin(angle)
-	end
-
+	local hx, hz = agent.aim_x, agent.aim_z
 	local up = 0.5 + math.randomf(0, 0.6)
-	length = math.sqrt(hx * hx + up * up + hz * hz)
+	local length = math.sqrt(hx * hx + up * up + hz * hz)
 	local speed = math.lerp(
 		agent.Fear,
 		math.randomf(definition.MinSpeed, definition.MaxSpeed),
@@ -66,7 +48,54 @@ local function jump(agent, definition)
 	agent.hx, agent.hy, agent.hz = hx / horizontal, 0, hz / horizontal
 	agent.speed = speed
 	agent.on_ground = false
+	-- what was there the frame before says nothing in the first frame of a hop
+	agent.wall, agent.floor = {}, {}
 	npc_motor.Play(agent, definition.WalkClip, definition.AnimSpeed, false)
+end
+
+local function ask_aim(agent, definition)
+	agent.ahead.done = false
+	npc_motor.AskAhead(
+		agent.ahead,
+		agent.x,
+		agent.y + definition.Size.y,
+		agent.z,
+		agent.aim_x,
+		0,
+		agent.aim_z,
+		definition.Size.z * 5
+	)
+end
+
+-- looks where it is going to land, and somewhere else when something is in the way, a frame for each look
+local function aim(agent, definition)
+	if not agent.retries then
+		local hx, hz = agent.ax, agent.az
+		local length = math.sqrt(hx * hx + hz * hz)
+
+		if length < 0.0001 then hx, hz, length = agent.hx, agent.hz, 1 end
+
+		agent.aim_x = hx / length + math.randomf(-AIM_JITTER, AIM_JITTER)
+		agent.aim_z = hz / length + math.randomf(-AIM_JITTER, AIM_JITTER)
+		agent.retries = definition.ObstacleAvoidance and OBSTACLE_RETRIES or 0
+
+		if agent.retries > 0 then ask_aim(agent, definition) end
+	end
+
+	while agent.retries > 0 do
+		if not agent.ahead.done then return false end
+
+		if not agent.ahead.result then break end
+
+		local angle = math.randomf(0, math.pi * 2)
+		agent.aim_x, agent.aim_z = math.cos(angle), math.sin(angle)
+		agent.retries = agent.retries - 1
+
+		if agent.retries > 0 then ask_aim(agent, definition) end
+	end
+
+	agent.retries = nil
+	return true
 end
 
 function hop.Step(agent, definition, dt)
@@ -75,11 +104,15 @@ function hop.Step(agent, definition, dt)
 		agent.pausing = agent.hop_wait > 0
 
 		if
-			agent.Mood == "afraid" or
 			(
-				agent.hop_wait <= 0 and
-				not agent.resting
+				agent.Mood == "afraid" or
+				(
+					agent.hop_wait <= 0 and
+					not agent.resting
+				)
 			)
+			and
+			aim(agent, definition)
 		then
 			jump(agent, definition)
 		end
@@ -92,7 +125,8 @@ function hop.Step(agent, definition, dt)
 	local nx, ny, nz = x + agent.vx * dt, y + agent.vy * dt, z + agent.vz * dt
 
 	if
-		npc_motor.TraceAhead(
+		npc_motor.FollowAhead(
+			agent.wall,
 			x,
 			y + definition.Size.y,
 			z,
@@ -106,7 +140,17 @@ function hop.Step(agent, definition, dt)
 		agent.vx, agent.vz = 0, 0
 	end
 
-	local ground = npc_motor.FindGround(nx, math.max(y, ny) + STEP_HEIGHT, nz, STEP_HEIGHT + math.max(y - ny, 0) + 1)
+	local hit = npc_motor.FollowAhead(
+		agent.floor,
+		nx,
+		math.max(y, ny) + STEP_HEIGHT,
+		nz,
+		0,
+		-1,
+		0,
+		STEP_HEIGHT + math.max(y - ny, 0) + 1
+	)
+	local ground = hit and hit.normal.y >= npc_motor.MinGroundNormalY and hit.position.y
 	agent.x, agent.y, agent.z = nx, ny, nz
 
 	if ground and ny <= ground then
