@@ -1,6 +1,7 @@
 local event = import("goluwa/event.lua")
 local get_time = import("goluwa/bindings/time.lua")
 local traceback = import("goluwa/debug/traceback.lua")
+local finalizer_proxy = import("goluwa/table/finalizer_proxy.lua")
 local objects = {}
 import.loaded["goluwa/objects/objects.lua"] = objects
 objects.registered = objects.registered or {}
@@ -351,13 +352,7 @@ local function remove_callback(self)
 	if objects.created_objects then objects.created_objects[self] = nil end
 end
 
-do
-	local function noop() end
-
-	function objects.DisableFinalizer(self)
-		getmetatable(rawget(self, "__gc_proxy")).__gc = noop
-	end
-end
+objects.DisableFinalizer = finalizer_proxy.Disable
 
 do
 	local DEBUG = DEBUG or DEBUG_OPENGL

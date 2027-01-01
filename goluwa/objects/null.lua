@@ -1,4 +1,5 @@
 local objects = import("goluwa/objects/objects.lua")
+local finalizer_proxy = import("goluwa/table/finalizer_proxy.lua")
 
 do
 	local NULL = {}
@@ -29,13 +30,7 @@ do
 end
 
 function objects.MakeNULL(tbl)
-	local proxy = rawget(tbl, "__gc_proxy")
-
-	if proxy then
-		local meta = getmetatable(proxy)
-		meta.__gc = nil
-		meta.__div = nil
-	end
+	if rawget(tbl, "__gc_proxy") then finalizer_proxy.Disable(tbl) end
 
 	table.clear(tbl)
 	tbl.Type = "null"
