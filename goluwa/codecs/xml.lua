@@ -229,7 +229,6 @@ function xml.Decode(s)
 
 					if tag_name then
 						local attrs = {}
-						local orderedattrs = {n = 0}
 						local attr_pos = skip_whitespace(p, name_end)
 						local self_closing = false
 
@@ -265,13 +264,11 @@ function xml.Decode(s)
 
 							local attr_value = sub(s, value_start, value_end - 1)
 							attrs[attr_name] = attr_value
-							orderedattrs.n = orderedattrs.n + 1
-							orderedattrs[orderedattrs.n] = {name = attr_name, value = attr_value}
 							attr_pos = skip_whitespace(p, value_end + 1)
 						end
 
 						t.n = t.n + 1
-						t[t.n] = {tag = tag_name, attrs = attrs, children = {n = 0}, orderedattrs = orderedattrs}
+						t[t.n] = {tag = tag_name, attrs = attrs, children = {n = 0}}
 
 						if not self_closing then
 							l.n = l.n + 1
