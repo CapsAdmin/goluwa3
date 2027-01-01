@@ -303,6 +303,58 @@ local function is_under_nested_visual(entity, owner)
 	return false
 end
 
+local new_bounds, get_bone_bounds
+
+do
+	local by_polygon = table.weak("k")
+
+	function new_bounds(count)
+		local bounds = ffi.new("double[?]", count * 6)
+
+		for o = 0, count * 6 - 1, 6 do
+			bounds[o], bounds[o + 1], bounds[o + 2] = math.huge, math.huge, math.huge
+			bounds[o + 3], bounds[o + 4], bounds[o + 5] = -math.huge, -math.huge, -math.huge
+		end
+
+		return bounds
+	end
+
+	-- the box around the vertices of a mesh that each bone moves the most, the same for everybody with that mesh
+	function get_bone_bounds(polygon, count)
+		if by_polygon[polygon] then return by_polygon[polygon] end
+
+		local bounds = new_bounds(count)
+		local indices, weights = polygon.Skin.BoneIndices, polygon.Skin.BoneWeights
+
+		for i = 1, polygon:GetVertexCount() do
+			local first = (i - 1) * 4
+			local bone, best_weight = indices[first], weights[first]
+
+			for j = first + 1, first + 3 do
+				if weights[j] > best_weight then bone, best_weight = indices[j], weights[j] end
+			end
+
+			local o = bone * 6
+			local x, y, z = polygon:GetVertexPosition(i)
+
+			if x < bounds[o] then bounds[o] = x end
+
+			if y < bounds[o + 1] then bounds[o + 1] = y end
+
+			if z < bounds[o + 2] then bounds[o + 2] = z end
+
+			if x > bounds[o + 3] then bounds[o + 3] = x end
+
+			if y > bounds[o + 4] then bounds[o + 4] = y end
+
+			if z > bounds[o + 5] then bounds[o + 5] = z end
+		end
+
+		by_polygon[polygon] = bounds
+		return bounds
+	end
+end
+
 function Animator:Bind(skeleton)
 	self:Unbind()
 
@@ -377,40 +429,16 @@ function Animator:Bind(skeleton)
 
 	self.rig = Rig.New(skeleton, parts)
 	self.rig.visual = self.Owner.visual
-	local bone_bounds = ffi.new("double[?]", skeleton.BoneCount * 6)
-
-	for bone = 0, skeleton.BoneCount - 1 do
-		local o = bone * 6
-		bone_bounds[o], bone_bounds[o + 1], bone_bounds[o + 2] = math.huge, math.huge, math.huge
-		bone_bounds[o + 3], bone_bounds[o + 4], bone_bounds[o + 5] = -math.huge, -math.huge, -math.huge
-	end
+	local bone_bounds = new_bounds(skeleton.BoneCount)
 
 	for _, target in ipairs(self.targets) do
-		local polygon = target.original
-		local indices, weights = polygon.Skin.BoneIndices, polygon.Skin.BoneWeights
+		local bounds = get_bone_bounds(target.original, skeleton.BoneCount)
 
-		for i = 1, polygon:GetVertexCount() do
-			local first = (i - 1) * 4
-			local bone, best_weight = indices[first], weights[first]
-
-			for j = first + 1, first + 3 do
-				if weights[j] > best_weight then bone, best_weight = indices[j], weights[j] end
+		for o = 0, skeleton.BoneCount * 6 - 1, 6 do
+			for c = o, o + 2 do
+				bone_bounds[c] = math.min(bone_bounds[c], bounds[c])
+				bone_bounds[c + 3] = math.max(bone_bounds[c + 3], bounds[c + 3])
 			end
-
-			local o = bone * 6
-			local x, y, z = polygon:GetVertexPosition(i)
-
-			if x < bone_bounds[o] then bone_bounds[o] = x end
-
-			if y < bone_bounds[o + 1] then bone_bounds[o + 1] = y end
-
-			if z < bone_bounds[o + 2] then bone_bounds[o + 2] = z end
-
-			if x > bone_bounds[o + 3] then bone_bounds[o + 3] = x end
-
-			if y > bone_bounds[o + 4] then bone_bounds[o + 4] = y end
-
-			if z > bone_bounds[o + 5] then bone_bounds[o + 5] = z end
 		end
 	end
 
