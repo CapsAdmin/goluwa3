@@ -437,7 +437,8 @@ do
 
 		local entry = body_entries[body]
 
-		if not entry then return true end
+		-- one without collision is never tracked and nothing finds it. It is marked again when that changes
+		if not entry then return body.CollisionEnabled end
 
 		if not is_entry_moved(entry, body) then return false end
 
