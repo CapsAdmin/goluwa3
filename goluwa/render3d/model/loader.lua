@@ -1,3 +1,4 @@
+local protected_call = import("goluwa/protected_call.lua")
 local model_loader = {}
 import.loaded["goluwa/render3d/model/loader.lua"] = model_loader
 local callback = import("goluwa/callback.lua")
@@ -203,32 +204,29 @@ function model_loader.LoadModel(path, callback, callback2, on_fail, config)
 		end
 
 		local function create()
-			local ok, err = xpcall(
-				function()
-					local out = {}
-					local primitives = entry.value.create_primitives(config or {})
+			local ok, err = protected_call.call(function()
+				local out = {}
+				local primitives = entry.value.create_primitives(config or {})
 
-					for _, primitive in ipairs(primitives) do
-						local ext = {
-							mesh = primitive.mesh,
-							material = primitive.material,
-							position = primitive.position,
-							rotation = primitive.rotation,
-							scale = primitive.scale,
-						}
-						loads:Emit(key, "mesh", ext)
-						list.insert(out, ext)
-					end
+				for _, primitive in ipairs(primitives) do
+					local ext = {
+						mesh = primitive.mesh,
+						material = primitive.material,
+						position = primitive.position,
+						rotation = primitive.rotation,
+						scale = primitive.scale,
+					}
+					loads:Emit(key, "mesh", ext)
+					list.insert(out, ext)
+				end
 
-					out.physics = primitives.physics
-					out.skeleton = primitives.skeleton
-					out.cloth = primitives.cloth
-					out.weathering = primitives.weathering
-					out.planar_card = primitives.planar_card and not primitives.has_planar_card
-					loads:Finish(key, out)
-				end,
-				debug.traceback
-			)
+				out.physics = primitives.physics
+				out.skeleton = primitives.skeleton
+				out.cloth = primitives.cloth
+				out.weathering = primitives.weathering
+				out.planar_card = primitives.planar_card and not primitives.has_planar_card
+				loads:Finish(key, out)
+			end)
 
 			if not ok then fail_model_load(loads, key, err) end
 		end
