@@ -417,6 +417,8 @@ function face_map.GetLipsApart(map, rig)
 
 	for _, skinned in ipairs(rig.skinned) do
 		if skinned.skin == lips.skin and skinned.morph then
+			rig:UpdateWeights(skinned)
+
 			for _, move in ipairs(lips.moves) do
 				local o = skinned.weight_offset + move[1]
 				apart = apart + rig.morph_weights[o] * move[2] + rig.morph_weights[o + 1] * move[3]

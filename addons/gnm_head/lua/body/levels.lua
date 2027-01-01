@@ -8,8 +8,11 @@ local RecordPointer = ffi.typeof("$ *", format.ClusterRecord)
 -- simplified to are triangles between the same vertices, which keep their bones. The edges of a mesh mostly stay as they
 -- are, so that those next to each other have at most a hairline between them
 local levels = {}
--- from how many times the radius of the model, and how far off the surface may be there, which is one or two pixels
-local LEVELS = {{distance = 5, error = 0.006}, {distance = 13, error = 0.02}}
+-- from how many times the radius of the model. That of somebody is a bit over 2 meters, as it has room for all they could do, so they begin
+-- at 5 and at 17 meters. Clothes have the same (mesh.lua)
+levels.Distances = {2.5, 8}
+-- how far off the surface may be there, which is about a pixel
+local ERRORS = {0.006, 0.02}
 
 -- the triangles of the coarsest clusters that are not further off than this
 local function get_indices(records, indices, count, error)
@@ -108,8 +111,8 @@ local function extract(polygon, indices, level, distance)
 end
 
 -- the triangles of the coarser meshes of one, which takes a while. They also do for another one with the same vertices that
--- are elsewhere
-function levels.Plan(polygon)
+-- are elsewhere. exactness is how many times closer to the surface they stay, 1 if it is left out
+function levels.Plan(polygon, exactness)
 	local packed = polygon.packed
 	local meta, blob = cluster_build.Build{
 		vertices = packed.vertices,
@@ -122,10 +125,10 @@ function levels.Plan(polygon)
 	local indices = ffi.cast("const uint32_t *", blob + meta.cluster_count * format.RECORD_SIZE)
 	local plan = {}
 
-	for i, level in ipairs(LEVELS) do
+	for i, error in ipairs(ERRORS) do
 		plan[i] = {
-			indices = get_indices(records, indices, meta.cluster_count, level.error),
-			distance = level.distance,
+			indices = get_indices(records, indices, meta.cluster_count, error / (exactness or 1)),
+			distance = levels.Distances[i],
 		}
 	end
 

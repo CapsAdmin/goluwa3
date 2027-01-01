@@ -6,6 +6,9 @@ local system = import("goluwa/system.lua")
 local RENDER_NOOP = _G.RENDER_NOOP or false
 local Device = objects.CreateTemplate("vulkan_device")
 Device.GetQueue = import("goluwa/render/vulkan/internal/queue.lua").New
+local PhysicalDevice = import("goluwa/render/vulkan/internal/physical_device.lua")
+-- how many threads can use the gpu besides the game
+local THREAD_QUEUES = 4
 local ConstCharArray = ffi.typeof("$[?]", ffi.typeof("const char*"))
 local VkDescriptorBufferInfoArray = ffi.typeof("$[?]", vulkan.vk.VkDescriptorBufferInfo)
 local VkDescriptorImageInfoArray = ffi.typeof("$[?]", vulkan.vk.VkDescriptorImageInfo)
@@ -458,16 +461,36 @@ function Device.New(physical_device, extensions, graphicsQueueFamily, computeQue
 		)
 	end
 
-	local queuePriority = ffi.new("float[2]", 1.0, 1.0)
 	local queueFamilies = {graphicsQueueFamily, computeQueueFamily}
 	local queueCreateInfo = VkDeviceQueueCreateInfoArray(#queueFamilies)
-	local graphics_queue_count = math.min(2, physical_device:GetQueueFamilyProperties()[graphicsQueueFamily + 1].queueCount)
+	local family_properties = physical_device:GetQueueFamilyProperties()
+	local queue_counts = {
+		[graphicsQueueFamily] = math.min(2, family_properties[graphicsQueueFamily + 1].queueCount),
+	}
+
+	if computeQueueFamily then queue_counts[computeQueueFamily] = 1 end
+
+	-- those that other threads can have, see Device:Share. They matter less than what is seen
+	local thread_family, thread_queues = computeQueueFamily or graphicsQueueFamily, {}
+	local queuePriority = ffi.new("float[?]", 2 + THREAD_QUEUES, 0.1)
+	queuePriority[0], queuePriority[1] = 1, thread_family == graphicsQueueFamily and 1 or 0.1
+
+	for _ = 1, THREAD_QUEUES do
+		local index = queue_counts[thread_family]
+
+		if index < family_properties[thread_family + 1].queueCount then
+			table.insert(thread_queues, 1, index)
+			queue_counts[thread_family] = index + 1
+		end
+	end
+
+	local graphicsPriority = ffi.new("float[?]", 2 + THREAD_QUEUES, 1)
 
 	for i, family in ipairs(queueFamilies) do
 		queueCreateInfo[i - 1] = vulkan.vk.s.DeviceQueueCreateInfo{
 			queueFamilyIndex = family,
-			queueCount = family == graphicsQueueFamily and graphics_queue_count or 1,
-			pQueuePriorities = queuePriority,
+			queueCount = queue_counts[family],
+			pQueuePriorities = family == thread_family and queuePriority or graphicsPriority,
 			flags = 0,
 		}
 	end
@@ -662,6 +685,8 @@ function Device.New(physical_device, extensions, graphicsQueueFamily, computeQue
 		pipeline_statistics_gpu = pipeline_statistics_gpu,
 		queue_family_count = #queueFamilies,
 		queue_family_indices = UInt32Array(#queueFamilies, queueFamilies),
+		thread_family = thread_family,
+		thread_queues = thread_queues,
 	}
 	device.vkSetDebugUtilsObjectNameEXT = device:TryGetExtension("vkSetDebugUtilsObjectNameEXT")
 	device.vkSetDebugUtilsObjectTagEXT = device:TryGetExtension("vkSetDebugUtilsObjectTagEXT")
@@ -718,6 +743,73 @@ function Device.New(physical_device, extensions, graphicsQueueFamily, computeQue
 		vulkan.ext.vkCmdEndConditionalRenderingEXT = device:TryGetExtension("vkCmdEndConditionalRenderingEXT")
 	end
 
+	return device
+end
+
+-- what another thread has to know about a device for compute
+local SHARED = {
+	"supports_depth_bias_clamp",
+	"nullDescriptorEnabled",
+	"independent_blend",
+	"ray_tracing_supported",
+	"ray_query_supported",
+	"ray_query_emulated",
+	"ray_reorder",
+	"opacity_micromap_supported",
+	"cluster_acceleration_structure_supported",
+	"buffer_int64_atomics_supported",
+	"enabled_extensions",
+}
+
+-- what Device.Adopt makes this device of on another thread, with a queue that nothing else uses until Unshare, or nil if there is none left. The
+-- device has to stay until then
+function Device:Share()
+	local queue = table.remove(self.thread_queues)
+
+	if not queue then return end
+
+	local fields = {}
+
+	for _, name in ipairs(SHARED) do
+		fields[name] = self[name]
+	end
+
+	return {
+		device = tonumber(ffi.cast("uintptr_t", self.ptr[0])),
+		physical_device = tonumber(ffi.cast("uintptr_t", self.physical_device.ptr[0])),
+		family = self.thread_family,
+		queue = queue,
+		fields = fields,
+	}
+end
+
+function Device:Unshare(shared)
+	table.insert(self.thread_queues, shared.queue)
+end
+
+function Device.Adopt(shared)
+	local ptr = VkDeviceBox()
+	ptr[0] = ffi.cast(vulkan.vk.VkDevice, shared.device)
+	local device = Device:CreateObject{
+		ptr = ptr,
+		is_adopted = true,
+		physical_device = PhysicalDevice.New(ffi.cast(vulkan.vk.VkPhysicalDevice, shared.physical_device)),
+		last_submission_serial = 0,
+		completed_submission_serial = 0,
+		deferred_releases = {},
+		frame_releases = {},
+		recording_frame = false,
+		queue_family_count = 1,
+		queue_family_indices = UInt32Array(1, shared.family),
+		thread_queues = {},
+	}
+
+	for name, value in pairs(shared.fields) do
+		device[name] = value
+	end
+
+	device.extensions = device.enabled_extensions
+	device.queue = device:GetQueue(shared.family, shared.queue)
 	return device
 end
 
@@ -833,11 +925,16 @@ function Device:MarkSubmissionCompleted(serial)
 end
 
 function Device:OnRemove()
-	if not RENDER_NOOP then vulkan.lib.vkDeviceWaitIdle(self.ptr[0]) end
+	if self.is_adopted then
+		vulkan.lib.vkQueueWaitIdle(self.queue.ptr[0])
+	elseif not RENDER_NOOP then
+		vulkan.lib.vkDeviceWaitIdle(self.ptr[0])
+	end
 
 	self.completed_submission_serial = math.huge
 	self:FlushDeferredReleases(true)
-	vulkan.lib.vkDestroyDevice(self.ptr[0], nil)
+
+	if not self.is_adopted then vulkan.lib.vkDestroyDevice(self.ptr[0], nil) end
 end
 
 function Device:TryGetExtension(name)
@@ -860,6 +957,13 @@ end
 
 function Device:WaitIdle()
 	if RENDER_NOOP then return end
+
+	-- the others are not ours
+	if self.is_adopted then
+		vulkan.lib.vkQueueWaitIdle(self.queue.ptr[0])
+		self:FlushDeferredReleases(true)
+		return
+	end
 
 	-- vkDeviceWaitIdle needs every queue externally synchronized, including the one the frame pacer's present thread owns
 	if self.present_thread then self.present_thread:Pause() end

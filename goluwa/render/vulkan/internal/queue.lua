@@ -6,6 +6,7 @@ local Queue = objects.CreateTemplate("vulkan_queue")
 local VkQueueBox = ffi.typeof("$[1]", vulkan.vk.VkQueue)
 local VkSemaphoreArray = ffi.typeof("$[?]", vulkan.vk.VkSemaphore)
 local UInt32Array = ffi.typeof("uint32_t[?]")
+local VkCommandBufferArray = ffi.typeof("$[?]", vulkan.vk.VkCommandBuffer)
 
 function Queue.New(device, family, index)
 	local ptr = VkQueueBox()
@@ -144,6 +145,41 @@ function Queue:SubmitNoWait(commandBuffer, fence)
 				pWaitDstStageMask = nil,
 				commandBufferCount = 1,
 				pCommandBuffers = commandBuffer.ptr,
+				signalSemaphoreCount = 0,
+				pSignalSemaphores = nil,
+			},
+			fence.ptr[0]
+		),
+		"failed to submit queue"
+	)
+	return submission
+end
+
+-- runs them after each other. One that was begun as "simultaneous" can be there more than once
+function Queue:SubmitMany(commandBuffers, fence)
+	local submission = self:TrackSubmission(commandBuffers[1], fence, commandBuffers)
+
+	if RENDER_NOOP then
+		self:RetireFence(submission.fence)
+		return
+	end
+
+	local list = VkCommandBufferArray(#commandBuffers)
+
+	for i, cmd in ipairs(commandBuffers) do
+		list[i - 1] = cmd.ptr[0]
+	end
+
+	vulkan.assert(
+		vulkan.lib.vkQueueSubmit(
+			self.ptr[0],
+			1,
+			vulkan.vk.s.SubmitInfo{
+				waitSemaphoreCount = 0,
+				pWaitSemaphores = nil,
+				pWaitDstStageMask = nil,
+				commandBufferCount = #commandBuffers,
+				pCommandBuffers = list,
 				signalSemaphoreCount = 0,
 				pSignalSemaphores = nil,
 			},

@@ -72,42 +72,108 @@ function table.count(tbl)
 end
 
 do
-	local function sort_keys(a, b)
-		local a_type, b_type = type(a), type(b)
+	local buffer = require("string.buffer").new()
+	-- the keys of a list of each length in the order they are in: as text, 10 is before 2
+	local orders = {}
 
-		if a_type ~= b_type then return a_type < b_type end
-
+	local function is_before(a, b)
 		return tostring(a) < tostring(b)
+	end
+
+	local function get_order(count)
+		if not orders[count] then
+			local order = {}
+
+			for i = 1, count do
+				order[i] = i
+			end
+
+			table.sort(order, is_before)
+			orders[count] = order
+		end
+
+		return orders[count]
+	end
+
+	local function is_list(value, count)
+		for i = 1, count do
+			if value[i] == nil then return false end
+		end
+
+		local total = 0
+
+		for _ in pairs(value) do
+			total = total + 1
+		end
+
+		return total == count
+	end
+
+	-- by type and then as text
+	local function get_keys(value)
+		local count = #value
+
+		if count < 64 and is_list(value, count) then return get_order(count) end
+
+		local by_type, types, keys = {}, {}, {}
+
+		for key in pairs(value) do
+			local kind = type(key)
+
+			if not by_type[kind] then
+				by_type[kind] = {}
+				types[#types + 1] = kind
+			end
+
+			table.insert(by_type[kind], key)
+		end
+
+		table.sort(types)
+
+		for _, kind in ipairs(types) do
+			local own = by_type[kind]
+
+			if kind == "string" then
+				table.sort(own)
+			else
+				table.sort(own, is_before)
+			end
+
+			for _, key in ipairs(own) do
+				keys[#keys + 1] = key
+			end
+		end
+
+		return keys
 	end
 
 	local function serialize(value, seen)
 		local value_type = type(value)
 
-		if value_type == "string" then return "string:" .. value end
-
-		if value_type ~= "table" then return value_type .. ":" .. tostring(value) end
+		if value_type ~= "table" then
+			buffer:put(value_type, ":", tostring(value))
+			return
+		end
 
 		assert(not seen[value], "cannot serialize a table that contains itself")
 		seen[value] = true
-		local keys = {}
+		buffer:put("table:{")
 
-		for key in pairs(value) do
-			keys[#keys + 1] = key
-		end
-
-		table.sort(keys, sort_keys)
-		local parts = {}
-
-		for i, key in ipairs(keys) do
-			parts[i] = "[" .. serialize(key, seen) .. "]=" .. serialize(value[key], seen)
+		for i, key in ipairs(get_keys(value)) do
+			buffer:put(i > 1 and ",[" or "[")
+			serialize(key, seen)
+			buffer:put("]=")
+			serialize(value[key], seen)
 		end
 
 		seen[value] = nil
-		return "table:{" .. table.concat(parts, ",") .. "}"
+		buffer:put("}")
 	end
 
 	function table.serialize_sorted(value)
-		return serialize(value, {})
+		buffer:reset()
+		serialize(value, {})
+		return buffer:get()
 	end
 end
 

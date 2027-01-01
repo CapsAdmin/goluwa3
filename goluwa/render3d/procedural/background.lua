@@ -112,6 +112,23 @@ function background.Build(library, name, config, done, is_draft, is_smooth, is_q
 	return job
 end
 
+-- makes a model there and nothing else, so that the thread has all it needs for the next one like it. Returns what Cancel takes
+function background.Warm(library, name, config, done, is_quick)
+	local lane = lanes[is_quick and 2 or 1]
+	return {
+		lane = lane,
+		running = lane:Run({
+			module = library.module,
+			name = name,
+			config = config,
+			version = library.GetVersion(name),
+			is_draft = true,
+		}, function()
+			if done then done() end
+		end),
+	}
+end
+
 function background.Cancel(job)
 	job.is_cancelled = true
 	job.lane:Cancel(job.running)

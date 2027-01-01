@@ -182,43 +182,38 @@ local function pose(description, matrices, targets, behind)
 	local places, bones, weights, rest_behind = description.places, description.bones, description.weights, description.behind
 
 	for i = 0, description.count - 1 do
-		local o, h, s = i * 3, i * 4, i * 4
+		local o, h = i * 3, i * 4
+		local a, b, c, d = bones[h] * 12, bones[h + 1] * 12, bones[h + 2] * 12, bones[h + 3] * 12
+		local u, v, w, t = weights[h], weights[h + 1], weights[h + 2], weights[h + 3]
+		-- one without a weight counts for nothing, whichever it is
+		local m00 = matrices[a] * u + matrices[b] * v + matrices[c] * w + matrices[d] * t
+		local m01 = matrices[a + 1] * u + matrices[b + 1] * v + matrices[c + 1] * w + matrices[d + 1] * t
+		local m02 = matrices[a + 2] * u + matrices[b + 2] * v + matrices[c + 2] * w + matrices[d + 2] * t
+		local m03 = matrices[a + 3] * u + matrices[b + 3] * v + matrices[c + 3] * w + matrices[d + 3] * t
+		local m10 = matrices[a + 4] * u + matrices[b + 4] * v + matrices[c + 4] * w + matrices[d + 4] * t
+		local m11 = matrices[a + 5] * u + matrices[b + 5] * v + matrices[c + 5] * w + matrices[d + 5] * t
+		local m12 = matrices[a + 6] * u + matrices[b + 6] * v + matrices[c + 6] * w + matrices[d + 6] * t
+		local m13 = matrices[a + 7] * u + matrices[b + 7] * v + matrices[c + 7] * w + matrices[d + 7] * t
+		local m20 = matrices[a + 8] * u + matrices[b + 8] * v + matrices[c + 8] * w + matrices[d + 8] * t
+		local m21 = matrices[a + 9] * u + matrices[b + 9] * v + matrices[c + 9] * w + matrices[d + 9] * t
+		local m22 = matrices[a + 10] * u + matrices[b + 10] * v + matrices[c + 10] * w + matrices[d + 10] * t
+		local m23 = matrices[a + 11] * u + matrices[b + 11] * v + matrices[c + 11] * w + matrices[d + 11] * t
 		local x, y, z = places[o], places[o + 1], places[o + 2]
-		local nx, ny, nz = rest_behind[h], rest_behind[h + 1], rest_behind[h + 2]
-		local px, py, pz, qx, qy, qz = 0, 0, 0, 0, 0, 0
-
-		for k = s, s + 3 do
-			local w = weights[k]
-
-			if w > 0 then
-				local m = bones[k] * 12
-				local a, b, c, d, e, f, g, j, l = matrices[m],
-				matrices[m + 1],
-				matrices[m + 2],
-				matrices[m + 4],
-				matrices[m + 5],
-				matrices[m + 6],
-				matrices[m + 8],
-				matrices[m + 9],
-				matrices[m + 10]
-				px = px + (a * x + b * y + c * z + matrices[m + 3]) * w
-				py = py + (d * x + e * y + f * z + matrices[m + 7]) * w
-				pz = pz + (g * x + j * y + l * z + matrices[m + 11]) * w
-				qx = qx + (a * nx + b * ny + c * nz) * w
-				qy = qy + (d * nx + e * ny + f * nz) * w
-				qz = qz + (g * nx + j * ny + l * nz) * w
-			end
-		end
-
-		targets[o], targets[o + 1], targets[o + 2] = px, py, pz
-		local scale = 1 / math.max(math.sqrt(qx * qx + qy * qy + qz * qz), 1e-6)
-		behind[h], behind[h + 1], behind[h + 2], behind[h + 3] = qx * scale, qy * scale, qz * scale, rest_behind[h + 3]
+		targets[o] = m00 * x + m01 * y + m02 * z + m03
+		targets[o + 1] = m10 * x + m11 * y + m12 * z + m13
+		targets[o + 2] = m20 * x + m21 * y + m22 * z + m23
+		x, y, z = rest_behind[h], rest_behind[h + 1], rest_behind[h + 2]
+		local nx, ny, nz = m00 * x + m01 * y + m02 * z,
+		m10 * x + m11 * y + m12 * z,
+		m20 * x + m21 * y + m22 * z
+		local scale = 1 / math.max(math.sqrt(nx * nx + ny * ny + nz * nz), 1e-6)
+		behind[h], behind[h + 1], behind[h + 2], behind[h + 3] = nx * scale, ny * scale, nz * scale, rest_behind[h + 3]
 	end
 end
 
--- after the matrices of the rig are known. Without time that has passed it stays as it is
+-- after the matrices of the rig are known. Without time that has passed it stays as it is, and it returns false
 function WornSheets:Apply(rig)
-	if not self.moved then return end
+	if not self.moved then return false end
 
 	self.moved = false
 
@@ -228,6 +223,8 @@ function WornSheets:Apply(rig)
 		entry.ready = true
 		solver.Queue(entry.instance)
 	end
+
+	return true
 end
 
 -- the address of how the points of one have moved, nil as long as they have not

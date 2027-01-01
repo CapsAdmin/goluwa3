@@ -336,6 +336,8 @@ function shoes.Move(mesh, body, positions, count)
 
 	local out = Polygon3D.New()
 	out:UploadVertexArray(vertices, packed.vertex_count, packed.indices, packed.index_count, true)
+	out:SetLODLevel(mesh:GetLODLevel())
+	out:SetLODDistance(mesh:GetLODDistance())
 	out:SetName(mesh:GetName())
 	out.Skin = mesh.Skin
 	return out

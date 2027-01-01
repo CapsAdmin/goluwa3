@@ -477,16 +477,38 @@ function bodies.Get(name)
 		names[index] = bone
 	end
 
+	local function get_arm(x, y, z)
+		local side = abs(z)
+
+		if side <= 0.08 or y <= 0.7 then return 0 end
+
+		local rest = min(self.Trunk(x, y, side), self.Leg(x, y, side))
+		return smoothstep(-0.015, 0.015, rest - self.Arm(x, y, side))
+	end
+
 	-- calls add(name of a bone, how much) for a place on the body or on what it wears
 	function self.AddWeights(add, x, y, z)
-		local side, arm = abs(z), 0
+		fitting.AddWeights(self.Places, names, get_arm(x, y, z), add, x, y, z)
+	end
 
-		if side > 0.08 and y > 0.7 then
-			local rest = min(self.Trunk(x, y, side), self.Leg(x, y, side))
-			arm = smoothstep(-0.015, 0.015, rest - self.Arm(x, y, side))
-		end
+	-- an AddWeights for who asks for up to so many places in the same order as ask(add_weights) does, which may be quicker
+	function self.PrepareWeights(most, ask)
+		local places, count = ffi.new("float[?]", most * 4), 0
 
-		fitting.AddWeights(self.Places, names, arm, add, x, y, z)
+		ask(function(_, x, y, z)
+			local o = count * 4
+			assert(count < most)
+			places[o], places[o + 1], places[o + 2], places[o + 3] = x, y, z, get_arm(x, y, z)
+			count = count + 1
+		end)
+
+		local add_weights, at = fitting.GetWeights(self.Places, names, places, count), -1
+		return add_weights and
+			function(add)
+				at = at + 1
+				add_weights(add, at)
+			end or
+			self.AddWeights
 	end
 
 	made[name] = self

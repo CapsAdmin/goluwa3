@@ -25,11 +25,27 @@ local function remove(entity)
 	if entity and entity:IsValid() then entity:Remove() end
 end
 
--- loads what it needs, so that the first change is as quick as the others
+-- makes the same as a change does, so that the first one is as quick as the others. config has all of its garments as if they were changed
 function META:Prepare(config)
 	if self.job or self.is_prepared then return end
 
-	self:Make(config, function() end)
+	self.is_prepared = true
+	local library, job = import("lua/body/body.lua"), {}
+	self.job = job
+	job.running = background.Warm(
+		library,
+		GENERATOR,
+		config,
+		function()
+			if self.job ~= job then return end
+
+			self.job = nil
+			self:Run()
+		end,
+		true
+	)
+	-- what comes after that when the slider is let go
+	background.Warm(library, "dressed", config)
 end
 
 function META:Make(config, done)

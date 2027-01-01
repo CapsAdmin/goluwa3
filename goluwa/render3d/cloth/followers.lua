@@ -39,19 +39,64 @@ function Followers.New(description, rig)
 
 	-- one row for each bone of a point
 	self.starts, self.bones, self.weights, self.points = {0}, {}, {}, points
+	local point_of = {}
 
 	for i, point in ipairs(points) do
 		for _, bone in ipairs(point.bones) do
 			self.bones[#self.bones + 1] = assert(rig.bone_indices[bone[1]:lower()], bone[1])
 			self.weights[#self.bones] = bone[2]
+			point_of[#self.bones] = i - 1
 		end
 
 		self.starts[i + 1] = #self.bones
 	end
 
+	-- the same for all points at once
+	local count = #self.bones
+	self.row_count, self.point_count = count, #points
+	self.row_bones, self.row_points, self.row_weights = ffi.new("int32_t[?]", count), ffi.new("int32_t[?]", count), Doubles(count)
+
+	for k = 1, count do
+		self.row_bones[k - 1] = self.bones[k] * 12
+		self.row_points[k - 1] = point_of[k] * 3
+		self.row_weights[k - 1] = self.weights[k]
+	end
+
+	self.places = Doubles(#points * 3)
+	self:PutPlaces()
 	self.now, self.before = Doubles(#points * 3), Doubles(#points * 3)
 	self.targets = Doubles(description.particles * 3)
 	return self
+end
+
+function Followers:PutPlaces()
+	local moved = self.moved
+
+	for i, point in ipairs(self.points) do
+		local at = moved and moved[point] or point
+		self.places[i * 3 - 3], self.places[i * 3 - 2], self.places[i * 3 - 1] = at[1], at[2], at[3]
+	end
+end
+
+-- where the bones take all points
+function Followers:MoveAll(out)
+	local matrices, places = self.rig.matrices, self.places
+	local bones, points, weights = self.row_bones, self.row_points, self.row_weights
+	ffi.fill(out, self.point_count * 3 * 8)
+
+	for k = 0, self.row_count - 1 do
+		local m, o, w = bones[k], points[k], weights[k]
+		local x, y, z = places[o], places[o + 1], places[o + 2]
+		out[o] = out[o] + (
+				matrices[m] * x + matrices[m + 1] * y + matrices[m + 2] * z + matrices[m + 3]
+			) * w
+		out[o + 1] = out[o + 1] + (
+				matrices[m + 4] * x + matrices[m + 5] * y + matrices[m + 6] * z + matrices[m + 7]
+			) * w
+		out[o + 2] = out[o + 2] + (
+				matrices[m + 8] * x + matrices[m + 9] * y + matrices[m + 10] * z + matrices[m + 11]
+			) * w
+	end
 end
 
 -- where the bones of a point take a place of the bound model
@@ -79,6 +124,7 @@ end
 -- they are of, whose radii count instead
 function Followers:SetMoved(moved, capsules)
 	self.moved = moved
+	self:PutPlaces()
 
 	for i, radii in ipairs(self.capsules) do
 		local capsule = capsules and capsules[i] or self.first_capsules[i]
@@ -88,25 +134,20 @@ end
 
 -- frame is what Prepare of the instance returned, writes the first colliders of it and returns how many
 function Followers:Apply(instance, frame)
-	local now, before, moved = self.now, self.before, self.moved
+	local now, before = self.now, self.before
 	self.rig:Update()
+	self:MoveAll(now)
 
-	for i, point in ipairs(self.points) do
-		local at = moved and moved[point] or point
-		local x, y, z = self:Move(i, at[1], at[2], at[3])
-		local o = i * 3 - 3
-		-- where it was, seen from where the model is now
-		local bx, by, bz = before[o], before[o + 1], before[o + 2]
-
-		if instance.reset then
-			before[o], before[o + 1], before[o + 2] = x, y, z
-		else
-			before[o] = frame[0] * bx + frame[1] * by + frame[2] * bz + frame[3]
-			before[o + 1] = frame[4] * bx + frame[5] * by + frame[6] * bz + frame[7]
-			before[o + 2] = frame[8] * bx + frame[9] * by + frame[10] * bz + frame[11]
+	if instance.reset then
+		ffi.copy(before, now, self.point_count * 3 * 8)
+	else
+		-- where they were, seen from where the model is now
+		for o = 0, self.point_count * 3 - 1, 3 do
+			local x, y, z = before[o], before[o + 1], before[o + 2]
+			before[o] = frame[0] * x + frame[1] * y + frame[2] * z + frame[3]
+			before[o + 1] = frame[4] * x + frame[5] * y + frame[6] * z + frame[7]
+			before[o + 2] = frame[8] * x + frame[9] * y + frame[10] * z + frame[11]
 		end
-
-		now[o], now[o + 1], now[o + 2] = x, y, z
 	end
 
 	local targets = self.targets

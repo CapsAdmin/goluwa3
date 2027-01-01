@@ -329,6 +329,13 @@ function instances.SetPart(id, part)
 	part_table:Get()[id] = part
 end
 
+-- the least and the most of what the distance to the camera is multiplied by to choose a level of detail, of the camera and of rays
+function instances.GetTracedLODRange()
+	local traced = 1 / rt_lod_scale:Get()
+	local culled = traced * rt_culled_lod_scale:Get()
+	return math.min(1, traced, culled), math.max(1, traced, culled)
+end
+
 function instances.IsLevelShown(id, camera_position)
 	local data = data_table:Get()[id]
 	local level = bit.band(bit.rshift(data.mask_lod, 8), 0xFF)

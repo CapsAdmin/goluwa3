@@ -70,6 +70,8 @@ assert(ffi.sizeof(SkinPoint) == ffi.sizeof(StaticPoint))
 strands.SKIN_REACH = 0.005
 local rows = {}
 strands.rows = rows
+-- counted up by each row that is another one
+strands.version = 0
 local STRAND = {}
 STRAND.__index = STRAND
 
@@ -430,6 +432,12 @@ function strands.SetRow(id, entry, material, fuzz)
 	local row = rows[id]
 
 	if row and row.entry == entry and row.polygon3d == entry.polygon3d then
+		-- the same model with other vertices
+		if row.mesh ~= entry.polygon3d.mesh then
+			row.mesh = entry.polygon3d.mesh
+			strands.version = strands.version + 1
+		end
+
 		row.material, row.fuzz = material, fuzz
 		return
 	end
@@ -447,9 +455,11 @@ function strands.SetRow(id, entry, material, fuzz)
 		source = strands.Get(entry.polygon3d)
 	end
 
+	strands.version = strands.version + 1
 	rows[id] = {
 		entry = entry,
 		polygon3d = entry.polygon3d,
+		mesh = entry.polygon3d.mesh,
 		material = material,
 		fuzz = fuzz,
 		source = source,
@@ -459,6 +469,7 @@ function strands.SetRow(id, entry, material, fuzz)
 end
 
 function strands.ClearRow(id, is_fuzz)
+	strands.version = strands.version + 1
 	rows[is_fuzz and "fuzz" .. id or id] = nil
 end
 

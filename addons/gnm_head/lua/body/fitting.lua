@@ -4,6 +4,7 @@ local body_skeleton = import("lua/body/skeleton.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local weld = import("lua/body/weld.lua")
+local skin_kernel = import("lua/body/skin_kernel.lua")
 local weight_slopes = import("goluwa/render3d/animation/weight_slopes.lua")
 local max, min, sqrt, exp, floor, abs = math.max, math.min, math.sqrt, math.exp, math.floor, math.abs
 -- moves clothes from the body that they were made on (bodies.lua) to any build of it. Cloth remembers the vertices of the
@@ -513,6 +514,36 @@ function fitting.AddWeights(under, names, arm, add, x, y, z)
 	end
 end
 
+-- the same for many places at once, or nil where that is not quicker. places is {x, y, z, arm, ...} as floats. Returns add_weights(add, i) for one
+-- of them
+function fitting.GetWeights(under, names, places, count)
+	if count == 0 or not skin_kernel.IsAvailable() then return end
+
+	local sums = skin_kernel.GetWeights(
+		under,
+		get_grid(under),
+		places,
+		count,
+		{
+			near = NEAR,
+			bones = BODY_BONES,
+			rings = 3,
+			cell = CELL,
+			crotch = under.crotch,
+			apart = APART,
+			bend_reach = BEND_REACH,
+			loose_bend_reach = LOOSE_BEND_REACH,
+		}
+	)
+	return function(add, i)
+		for bone = 0, BODY_BONES - 1 do
+			local share = sums[i * BODY_BONES + bone]
+
+			if share > 0 then add(names[bone], share) end
+		end
+	end
+end
+
 -- how far a place is out of the skin around it: near are its vertices, reach how far they count
 local function get_distance(positions, normals, near, from, x, y, z, reach)
 	local sum, total, nx, ny, nz = 0, 1e-30, 0, 0, 0
@@ -590,9 +621,90 @@ local function mix(values, sums, totals, count)
 	end
 end
 
+-- a part of a mesh with at most so many vertices is a thread, which keeps its shape
+local SMALL_PART = 32
+
+-- which vertices hang together: the first one of the part that each is of, and how many it has
+local function get_parts(packed, same)
+	local count, indices = packed.vertex_count, packed.indices
+	local roots, sizes = ffi.new("int32_t[?]", count), ffi.new("int32_t[?]", count)
+
+	for i = 0, count - 1 do
+		roots[i] = i
+	end
+
+	local function find(i)
+		while roots[i] ~= i do
+			roots[i] = roots[roots[i]]
+			i = roots[i]
+		end
+
+		return i
+	end
+
+	for t = 0, packed.index_count - 1, 3 do
+		local a = find(same[indices[t]])
+
+		for k = 1, 2 do
+			local b = find(same[indices[t + k]])
+			roots[max(a, b)] = min(a, b)
+			a = min(a, b)
+		end
+	end
+
+	for i = 0, count - 1 do
+		if same[i] == i then
+			roots[i] = find(i)
+			sizes[roots[i]] = sizes[roots[i]] + 1
+		end
+	end
+
+	return {roots = roots, sizes = sizes}
+end
+
+-- after that many rounds a small part is the same all over: what counts there is how many edges each vertex has. Does that, and returns the
+-- edges of the rest
+local function level_small_parts(rows, width, count, edges, parts, same)
+	local roots, sizes, totals = parts.roots, parts.sizes, edges.totals
+	local sums, all = ffi.new("double[?]", count), ffi.new("double[?]", count)
+
+	for i = 0, count - 1 do
+		if same[i] == i then all[roots[i]] = all[roots[i]] + totals[i] end
+	end
+
+	for column = 0, width - 1 do
+		ffi.fill(sums, count * 8)
+
+		for i = 0, count - 1 do
+			if same[i] == i then
+				sums[roots[i]] = sums[roots[i]] + rows[i * width + column] * totals[i]
+			end
+		end
+
+		for i = 0, count - 1 do
+			if same[i] == i and sizes[roots[i]] <= SMALL_PART and all[roots[i]] > 0 then
+				rows[i * width + column] = sums[roots[i]] / all[roots[i]]
+			end
+		end
+	end
+
+	local from, to, left = ffi.new("int32_t[?]", edges.count), ffi.new("int32_t[?]", edges.count), 0
+
+	for edge = 0, edges.count - 1 do
+		if sizes[roots[edges.from[edge]]] > SMALL_PART then
+			from[left], to[left] = edges.from[edge], edges.to[edge]
+			left = left + 1
+		end
+	end
+
+	return {from = from, to = to, totals = totals, count = left}
+end
+
 -- a row of numbers for each vertex, each round mixes half of the neighbours into it. One column after the other, as luajit
 -- does not always compile a short loop over the columns within a long one, and then this takes four times as long
 local function even_out_rows(rows, width, count, edges, rounds)
+	if edges.count == 0 then return end
+
 	local values, sums = ffi.new("double[?]", count), ffi.new("double[?]", count)
 
 	for column = 0, width - 1 do
@@ -666,7 +778,7 @@ end
 
 -- how the mesh bends: like the skin under it, but for bones that the skin does not have, as those of a skirt. That is
 -- evened out over the cloth, or it tears where the skin goes from one bone to another
-local function get_skin(under, polygon, near, bends, same, positions)
+local function get_skin(under, polygon, near, bends, same, positions, parts)
 	local packed, skin = polygon.packed, polygon.Skin
 	local count, indices = packed.vertex_count, packed.indices
 	local body_bones, bone_shares = under.bones, under.bone_shares
@@ -814,13 +926,13 @@ local function get_skin(under, polygon, near, bends, same, positions)
 	end
 
 	-- where the skin has them from one of its vertices to the next is too uneven to see how they change
-	even_out_rows(
-		weights,
-		width,
-		count,
-		edges,
-		floor((SLOPE_REACH / (0.5 * edges.length)) ^ 2 + 0.5)
-	)
+	local rounds = floor((SLOPE_REACH / (0.5 * edges.length)) ^ 2 + 0.5)
+
+	if rounds > SMALL_PART then
+		edges = level_small_parts(weights, width, count, edges, parts, same)
+	end
+
+	even_out_rows(weights, width, count, edges, rounds)
 	local scaled = ffi.new("double[?]", count * 3)
 
 	for i = 0, count * 3 - 1 do
@@ -847,99 +959,67 @@ local function get_skin(under, polygon, near, bends, same, positions)
 	}
 end
 
--- a part of a mesh with at most so many vertices is a thread, which keeps its shape
-local SMALL_PART = 32
-
 -- what is pushed out of the skin is so by which way it faces, which would tear a thread apart. All of it goes as far as any of it does
-local function lift_small_parts(polygon, same, gaps, wanted)
-	local packed = polygon.packed
-	local count, indices = packed.vertex_count, packed.indices
-	local part, sizes, pushes = ffi.new("int32_t[?]", count), {}, {}
+local function lift_small_parts(parts, same, count, gaps, wanted)
+	local pushes = {}
 
 	for i = 0, count - 1 do
-		part[i] = i
-	end
-
-	local function find(i)
-		while part[i] ~= i do
-			part[i] = part[part[i]]
-			i = part[i]
-		end
-
-		return i
-	end
-
-	for t = 0, packed.index_count - 1, 3 do
-		local a = find(same[indices[t]])
-
-		for k = 1, 2 do
-			local b = find(same[indices[t + k]])
-			part[max(a, b)] = min(a, b)
-			a = min(a, b)
-		end
-	end
-
-	for i = 0, count - 1 do
-		if same[i] == i then
-			local root = find(i)
-			sizes[root] = (sizes[root] or 0) + 1
+		if same[i] == i and parts.sizes[parts.roots[i]] <= SMALL_PART then
+			local root = parts.roots[i]
 			pushes[root] = max(pushes[root] or 0, wanted[i] - gaps[i])
 		end
 	end
 
 	for i = 0, count - 1 do
 		if same[i] == i then
-			local root = find(i)
+			local push = pushes[parts.roots[i]]
 
-			if sizes[root] <= SMALL_PART and pushes[root] > 0 then
-				wanted[i] = gaps[i] + pushes[root]
-			end
+			if push and push > 0 then wanted[i] = gaps[i] + push end
 		end
 	end
 end
 
--- remembers for a mesh with a Skin that lies on a body (fitting.New) which vertices of it are near each of its own
-function fitting.Attach(under, polygon)
+-- which vertices of the skin are the nearest to each place, the closest first and -1 after the last, and how far away they are, squared
+local function find_near(under, positions, same, skin, count)
 	local grid, places, legs = get_grid(under), under.places, under.legs
-	local starts, grid_vertices, ny, nz = grid.starts, grid.vertices, grid.ny, grid.nz
-	local bones, bone_shares = under.bones, under.bone_shares
-	local vertices, count = polygon.packed.vertices, polygon.packed.vertex_count
-	local skin = polygon.Skin
-	local near, shares = ffi.new("int32_t[?]", count * NEAR, -1), ffi.new("double[?]", count * NEAR)
-	local bends = ffi.new("double[?]", count * NEAR)
-	-- how far it is from the skin, and how far it has to stay at least
-	local wanted = ffi.new("double[?]", count)
-	local gaps = ffi.new("double[?]", count)
-	-- how much it hangs, see get_hang
-	local hangs = ffi.new("double[?]", count)
-	-- how much it spans the hollows, see get_span
-	local spans = skin.Hold and ffi.new("double[?]", count) or nil
-	local positions = ffi.new("double[?]", count * 3)
 
-	for i = 0, count - 1 do
-		local p = vertices[i].position
-		positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2] = p[0] / shape.Scale, p[1] / shape.Scale, p[2] / shape.Scale
+	if skin_kernel.IsAvailable() then
+		return skin_kernel.FindNear(
+			under,
+			grid,
+			positions,
+			same,
+			skin.BoneIndices,
+			skin.BoneWeights,
+			count,
+			{
+				near = NEAR,
+				bones = BODY_BONES,
+				rings = RINGS,
+				most_rings = MOST_RINGS,
+				cell = CELL,
+				crotch = under.crotch,
+				apart = APART,
+				bend_reach = BEND_REACH,
+				loose_bend_reach = LOOSE_BEND_REACH,
+			}
+		)
 	end
 
-	-- vertices at one place are one, whatever their uv
-	local same = weld(positions, count, 1e-5)
+	local starts, grid_vertices, ny, nz = grid.starts, grid.vertices, grid.ny, grid.nz
+	local bones, bone_shares = under.bones, under.bone_shares
+	local near, all_squares = ffi.new("int32_t[?]", count * NEAR, -1), ffi.new("double[?]", count * NEAR)
 	-- how much it goes with each bone
 	local own = ffi.new("double[256]")
-	-- the nearest so far, the closest first
-	local found, squares = ffi.new("int32_t[?]", NEAR), ffi.new("double[?]", NEAR)
 
 	for i = 0, count - 1 do
 		if same[i] == i then
 			local x, y, z = positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]
-			local own_bones, arm = 0, 0
+			local found, squares = near + i * NEAR, all_squares + i * NEAR
 
 			for slot = i * 4, i * 4 + 3 do
-				local weight, bone = skin.BoneWeights[slot], skin.BoneIndices[slot]
-
-				if weight > 0 then
-					own[bone] = weight
-
-					if bone >= BODY_BONES then own_bones = own_bones + weight end
+				if skin.BoneWeights[slot] > 0 then
+					own[skin.BoneIndices[slot]] = skin.BoneWeights[slot]
 				end
 			end
 
@@ -1000,12 +1080,58 @@ function fitting.Attach(under, polygon)
 				if kept == NEAR or kept > 0 and rings >= RINGS then break end
 			end
 
-			assert(kept > 0, "too far away from the body")
-
 			for slot = i * 4, i * 4 + 3 do
 				own[skin.BoneIndices[slot]] = 0
 			end
+		end
+	end
 
+	return near, all_squares
+end
+
+-- remembers for a mesh with a Skin that lies on a body (fitting.New) which vertices of it are near each of its own
+function fitting.Attach(under, polygon)
+	local places = under.places
+	local vertices, count = polygon.packed.vertices, polygon.packed.vertex_count
+	local skin = polygon.Skin
+	local near, shares = ffi.new("int32_t[?]", count * NEAR, -1), ffi.new("double[?]", count * NEAR)
+	local bends = ffi.new("double[?]", count * NEAR)
+	-- how far it is from the skin, and how far it has to stay at least
+	local wanted = ffi.new("double[?]", count)
+	local gaps = ffi.new("double[?]", count)
+	-- how much it hangs, see get_hang
+	local hangs = ffi.new("double[?]", count)
+	-- how much it spans the hollows, see get_span
+	local spans = skin.Hold and ffi.new("double[?]", count) or nil
+	local positions = ffi.new("double[?]", count * 3)
+
+	for i = 0, count - 1 do
+		local p = vertices[i].position
+		positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2] = p[0] / shape.Scale, p[1] / shape.Scale, p[2] / shape.Scale
+	end
+
+	-- vertices at one place are one, whatever their uv
+	local same = weld(positions, count, 1e-5)
+	local nearest, all_squares = find_near(under, positions, same, skin, count)
+
+	for i = 0, count - 1 do
+		if same[i] == i then
+			local x, y, z = positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]
+			local own_bones, arm = 0, 0
+
+			for slot = i * 4, i * 4 + 3 do
+				local weight, bone = skin.BoneWeights[slot], skin.BoneIndices[slot]
+
+				if weight > 0 and bone >= BODY_BONES then own_bones = own_bones + weight end
+			end
+
+			local found, squares, kept = nearest + i * NEAR, all_squares + i * NEAR, 0
+
+			while kept < NEAR and found[kept] >= 0 do
+				kept = kept + 1
+			end
+
+			assert(kept > 0, "too far away from the body")
 			local closest = sqrt(squares[0])
 			local reach, total = REACH + closest * LOOSE_REACH, 0
 			local bend_reach, bend_total = BEND_REACH + closest * LOOSE_BEND_REACH, 0
@@ -1050,7 +1176,8 @@ function fitting.Attach(under, polygon)
 		end
 	end
 
-	lift_small_parts(polygon, same, gaps, wanted)
+	local parts = get_parts(polygon.packed, same)
+	lift_small_parts(parts, same, count, gaps, wanted)
 	return {
 		under = under,
 		polygon = polygon,
@@ -1060,7 +1187,7 @@ function fitting.Attach(under, polygon)
 		wanted = wanted,
 		hangs = hangs,
 		spans = spans,
-		skin = get_skin(under, polygon, near, bends, same, positions),
+		skin = get_skin(under, polygon, near, bends, same, positions, parts),
 		same = same,
 	}
 end

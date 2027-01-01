@@ -118,9 +118,10 @@ end
 local function triangulate(points)
 	local count = #points
 	local low, high = {math.huge, math.huge}, {-math.huge, -math.huge}
-	local X, Y = {}, {}
+	local X, Y = ffi.new("double[?]", count + 4), ffi.new("double[?]", count + 4)
 
-	for i, p in ipairs(points) do
+	for i = 1, count do
+		local p = points[i]
 		X[i], Y[i] = p[1], p[2]
 
 		for k = 1, 2 do
@@ -133,18 +134,22 @@ local function triangulate(points)
 	X[count + 1], Y[count + 1] = mx - size, my - size
 	X[count + 2], Y[count + 2] = mx + size, my - size
 	X[count + 3], Y[count + 3] = mx, my + size
-	-- a triangle is its three corners and then the triangles on the other side of what is opposite to each
-	local triangles = {{count + 1, count + 2, count + 3, false, false, false}}
-	local last = triangles[1]
+	-- a triangle is its three corners and then the triangles on the other side of what is opposite to each, -1 for none
+	local room = count * 16 + 64
+	local T, gone = ffi.new("int32_t[?]", room * 6), ffi.new("uint8_t[?]", room)
+	T[0], T[1], T[2], T[3], T[4], T[5] = count + 1, count + 2, count + 3, -1, -1, -1
+	local made_count, last = 1, 0
 
-	local function get_side(a, b, x, y)
-		return (X[b] - X[a]) * (y - Y[a]) - (Y[b] - Y[a]) * (x - X[a])
+	local function is_outside(t, k, x, y)
+		local a, b = T[t * 6 + (k + 1) % 3], T[t * 6 + (k + 2) % 3]
+		return (X[b] - X[a]) * (y - Y[a]) - (Y[b] - Y[a]) * (x - X[a]) < 0
 	end
 
 	local function is_in_circle(t, x, y)
-		local ax, ay = X[t[1]] - x, Y[t[1]] - y
-		local bx, by = X[t[2]] - x, Y[t[2]] - y
-		local cx, cy = X[t[3]] - x, Y[t[3]] - y
+		local a, b, c = T[t * 6], T[t * 6 + 1], T[t * 6 + 2]
+		local ax, ay = X[a] - x, Y[a] - y
+		local bx, by = X[b] - x, Y[b] - y
+		local cx, cy = X[c] - x, Y[c] - y
 		return (
 				ax * ax + ay * ay
 			) * (
@@ -160,75 +165,112 @@ local function triangulate(points)
 			) > 0
 	end
 
+	-- the triangles that go for a point, for which point they were taken last, and the edges around them: from, to, what is on
+	-- the other side, and what was on this one
+	local todo, hole = ffi.new("int32_t[?]", room), ffi.new("int32_t[?]", room)
+	local border = ffi.new("int32_t[?]", room * 4)
+	-- the new triangle that has each corner as its second and as its third
+	local from, to = ffi.new("int32_t[?]", count + 4), ffi.new("int32_t[?]", count + 4)
+
+	local function make_room()
+		local function get_larger(array, kind, size)
+			local larger = ffi.new(kind .. "[?]", room * 2 * size)
+			ffi.copy(larger, array, ffi.sizeof(array))
+			return larger
+		end
+
+		T, gone, hole = get_larger(T, "int32_t", 6),
+		get_larger(gone, "uint8_t", 1),
+		get_larger(hole, "int32_t", 1)
+		todo, border = get_larger(todo, "int32_t", 1), get_larger(border, "int32_t", 4)
+		room = room * 2
+	end
+
 	for i = 1, count do
 		local x, y = X[i], Y[i]
 		local t = last
 
+		-- those that are not gone could all make room for one point
+		if made_count + count * 2 + 8 > room then make_room() end
+
 		-- to the one it is in
-		for _ = 1, #triangles do
-			local further
+		for _ = 1, made_count do
+			local further = -1
 
-			for k = 1, 3 do
-				if get_side(t[k % 3 + 1], t[(k + 1) % 3 + 1], x, y) < 0 then
-					further = t[k + 3]
-
-					break
-				end
+			if is_outside(t, 0, x, y) then
+				further = T[t * 6 + 3]
+			elseif is_outside(t, 1, x, y) then
+				further = T[t * 6 + 4]
+			elseif is_outside(t, 2, x, y) then
+				further = T[t * 6 + 5]
 			end
 
-			if not further then break end
+			if further < 0 then break end
 
 			t = further
 		end
 
-		local hole, todo, border = {[t] = true}, {t}, {}
+		local todo_count, border_count = 1, 0
+		todo[0], hole[t] = t, i
 
-		while todo[1] do
-			local t = table.remove(todo)
-			t.gone = true
+		while todo_count > 0 do
+			todo_count = todo_count - 1
+			local t = todo[todo_count]
+			gone[t] = 1
 
-			for k = 1, 3 do
-				local other = t[k + 3]
+			for k = 0, 2 do
+				local other = T[t * 6 + 3 + k]
 
-				if not (other and hole[other]) then
-					if other and is_in_circle(other, x, y) then
-						hole[other] = true
-						todo[#todo + 1] = other
+				if other < 0 or hole[other] ~= i then
+					if other >= 0 and is_in_circle(other, x, y) then
+						hole[other] = i
+						todo[todo_count] = other
+						todo_count = todo_count + 1
 					else
-						border[#border + 1] = {t[k % 3 + 1], t[(k + 1) % 3 + 1], other, t}
+						local o = border_count * 4
+						border[o], border[o + 1] = T[t * 6 + (k + 1) % 3], T[t * 6 + (k + 2) % 3]
+						border[o + 2], border[o + 3] = other, t
+						border_count = border_count + 1
 					end
 				end
 			end
 		end
 
-		local from, to = {}, {}
+		local first = made_count
 
-		for _, edge in ipairs(border) do
+		for n = 0, border_count - 1 do
+			local a, b, other, own = border[n * 4], border[n * 4 + 1], border[n * 4 + 2], border[n * 4 + 3]
+
 			-- what was taken into the hole later is not a border of it
-			if not (edge[3] and hole[edge[3]]) then
-				local made = {i, edge[1], edge[2], edge[3], false, false}
-				from[edge[1]], to[edge[2]] = made, made
-				triangles[#triangles + 1] = made
+			if other < 0 or hole[other] ~= i then
+				local made = made_count
+				local o = made * 6
+				made_count = made + 1
+				T[o], T[o + 1], T[o + 2], T[o + 3] = i, a, b, other
+				from[a], to[b] = made, made
 				last = made
 
-				if edge[3] then
-					for k = 4, 6 do
-						if edge[3][k] == edge[4] then edge[3][k] = made end
+				if other >= 0 then
+					for k = other * 6 + 3, other * 6 + 5 do
+						if T[k] == own then T[k] = made end
 					end
 				end
 			end
 		end
 
-		for a, made in pairs(from) do
-			made[5], made[6] = from[made[3]], to[made[2]]
+		for made = first, made_count - 1 do
+			local o = made * 6
+			T[o + 4], T[o + 5] = from[T[o + 2]], to[T[o + 1]]
 		end
 	end
 
 	local out = {}
 
-	for _, t in ipairs(triangles) do
-		if not t.gone and t[1] <= count and t[2] <= count and t[3] <= count then
-			out[#out + 1] = {t[1], t[2], t[3]}
+	for t = 0, made_count - 1 do
+		local a, b, c = T[t * 6], T[t * 6 + 1], T[t * 6 + 2]
+
+		if gone[t] == 0 and a <= count and b <= count and c <= count then
+			out[#out + 1] = {a, b, c}
 		end
 	end
 
@@ -913,13 +955,10 @@ local function get_finder(from)
 	end
 end
 
--- the triangle of one cloth that each vertex of another one of the same panels is in: three points of from for each, and how
--- much of each of them
-function sewing.Locate(from, to)
-	local points, shares = ffi.new("int32_t[?]", to.count * 3), ffi.new("double[?]", to.count * 3)
-	local find_triangle = get_finder(from)
-	-- a band is as long as its corners are apart, which is a bit different for each cell
-	local wide_from, wide_to = {}, {}
+-- how many times as long the bands of one cloth are as those of another, by panel. A band is as long as its corners are apart, which is a bit
+-- different for each cell
+local function get_band_scales(from, to)
+	local wide_from, wide_to, scales = {}, {}, {}
 
 	for _, pair in ipairs{{from, wide_from}, {to, wide_to}} do
 		for i = 0, pair[1].count - 1 do
@@ -928,12 +967,22 @@ function sewing.Locate(from, to)
 		end
 	end
 
+	for panel, wide in pairs(wide_to) do
+		scales[panel] = to.panels[panel].band and wide_from[panel] / wide or 1
+	end
+
+	return scales
+end
+
+-- the triangle of one cloth that each vertex of another one of the same panels is in: three points of from for each, and how
+-- much of each of them
+function sewing.Locate(from, to)
+	local points, shares = ffi.new("int32_t[?]", to.count * 3), ffi.new("double[?]", to.count * 3)
+	local find_triangle, scales = get_finder(from), get_band_scales(from, to)
+
 	for i = 0, to.count - 1 do
-		local x, y, panel = to.X[i], to.Y[i], to.panel[i]
-
-		if to.panels[panel].band then x = x * wide_from[panel] / wide_to[panel] end
-
-		local bt, bu, bv = find_triangle(panel, x, y)
+		local panel = to.panel[i]
+		local bt, bu, bv = find_triangle(panel, to.X[i] * scales[panel], to.Y[i])
 		assert(bt, "a place of a panel is not in it")
 		-- next to a round edge it is a little outside
 		bu, bv = max(bu, 0), max(bv, 0)
@@ -969,6 +1018,64 @@ function sewing.Move(from, to)
 
 	for o = 0, to.point_count * 3 - 1 do
 		to.P[o] = to.P[o] / met[floor(o / 3)]
+	end
+end
+
+-- about the same for panels that have another shape than those of from. What is outside of one of those is as far from it as place, see Cut,
+-- puts it
+function sewing.Adapt(from, to, place)
+	local find_triangle, scales = get_finder(from), get_band_scales(from, to)
+	local met, P = ffi.new("double[?]", to.point_count), to.P
+	ffi.fill(P, to.point_count * 24)
+
+	local function find_nearest(panel, x, y)
+		local nearest, best = math.huge, nil
+
+		for i = 0, from.count - 1 do
+			if from.panel[i] == panel then
+				local squared = (from.X[i] - x) ^ 2 + (from.Y[i] - y) ^ 2
+
+				if squared < nearest then nearest, best = squared, i end
+			end
+		end
+
+		return best
+	end
+
+	for i = 0, to.count - 1 do
+		local panel, o = to.panel[i], to.point[i] * 3
+		local x, y = to.X[i] * scales[panel], to.Y[i]
+		local bt, bu, bv, inside = find_triangle(panel, x, y)
+		local fx, fy, px, py, pz = 0, 0, 0, 0, 0
+
+		if bt then
+			bu, bv = max(bu, 0), max(bv, 0)
+			local rest = max(1 - bu - bv, 0)
+			local all = bu + bv + rest
+
+			for k = 0, 2 do
+				local corner = from.triangles[bt * 3 + k]
+				local share, q = (k == 0 and rest or k == 1 and bu or bv) / all, from.point[corner] * 3
+				fx, fy = fx + from.X[corner] * share, fy + from.Y[corner] * share
+				px, py, pz = px + from.P[q] * share, py + from.P[q + 1] * share, pz + from.P[q + 2] * share
+			end
+		else
+			local corner = find_nearest(panel, x, y)
+			local q = from.point[corner] * 3
+			fx, fy, px, py, pz, inside = from.X[corner], from.Y[corner], from.P[q], from.P[q + 1], from.P[q + 2], -1
+		end
+
+		if inside < 0 and not to.panels[panel].band then
+			local a, b = place(to.panels[panel], x, y), place(to.panels[panel], fx, fy)
+			px, py, pz = px + a[1] - b[1], py + a[2] - b[2], pz + a[3] - b[3]
+		end
+
+		met[to.point[i]] = met[to.point[i]] + 1
+		P[o], P[o + 1], P[o + 2] = P[o] + px, P[o + 1] + py, P[o + 2] + pz
+	end
+
+	for o = 0, to.point_count * 3 - 1 do
+		P[o] = P[o] / met[floor(o / 3)]
 	end
 end
 

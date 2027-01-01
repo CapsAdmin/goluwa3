@@ -35,7 +35,10 @@ local META = {}
 META.__index = META
 
 function data_files.New(directory, key_priority)
-	return setmetatable({Directory = directory, KeyPriority = key_priority, Source = {}}, META)
+	return setmetatable(
+		{Directory = directory, KeyPriority = key_priority, Source = {}, Compiled = {}},
+		META
+	)
 end
 
 -- a name can come from another player and what it finds is run: it stays in the directory
@@ -53,10 +56,20 @@ function META:GetPath(name)
 	return self.Directory .. name .. ".lua"
 end
 
+-- what the file says now, as a table of its own. It is only compiled again when that is something else
 function META:Read(name)
 	local path = self:GetPath(name)
-	-- loadfile without a path reads what is typed in
-	return assert(loadfile(vfs.GetAbsolutePath(path) or error("there is no " .. path, 2)))()
+	local file = assert(io.open(vfs.GetAbsolutePath(path) or error("there is no " .. path, 2), "rb"))
+	local source = file:read("*a")
+	file:close()
+	local compiled = self.Compiled[name]
+
+	if not compiled or compiled.source ~= source then
+		compiled = {source = source, run = assert(loadstring(source, "@" .. path))}
+		self.Compiled[name] = compiled
+	end
+
+	return compiled.run()
 end
 
 -- nil when it has no file

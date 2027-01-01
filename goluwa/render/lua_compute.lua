@@ -19,8 +19,20 @@ local enabled = pvars.Setup2{
 	friendly = "make procedural meshes on the gpu",
 }
 
+-- a thread has the device of the game with a queue of its own (thread_lane.lua), so that neither waits for the other. One more device would stop
+-- the game for as long as the driver makes it. It is only set up when something needs it
+local function adopt(shared)
+	_G.thread_gpu = false
+	render.Adopt(shared)
+	_G.on_thread_exit = render.Shutdown
+end
+
 function lua_compute.IsAvailable()
-	return enabled:Get() and render.IsInitialized() and not RENDER_NOOP
+	if not enabled:Get() or RENDER_NOOP then return false end
+
+	if _G.thread_gpu then adopt(_G.thread_gpu) end
+
+	return render.IsInitialized()
 end
 
 local function get_buffer(name, count)
@@ -139,7 +151,9 @@ local function get_pipeline()
 			local lines = {("case %d: {"):format(code - 1)}
 
 			for i = 1, count do
-				lines[#lines + 1] = ("float %s = read_operand(%s, %d);"):format(
+				lines[#lines + 1] = (
+					"float %s = read_operand(%s, %d);"
+				):format(
 					("abcdefghijk"):sub(i, i),
 					i == 1 and "word" or "program[at + " .. math.floor(i / 2) .. "]",
 					i == 1 and 1 or i % 2
@@ -159,7 +173,9 @@ local function get_pipeline()
 					"true" or
 					"false"
 				)
-			cases[code] = ("case %d: at = %s ? program[at + 1] : at + 2; break;"):format(code - 1, condition)
+			cases[code] = (
+				"case %d: at = %s ? program[at + 1] : at + 2; break;"
+			):format(code - 1, condition)
 		end
 	end
 
@@ -181,11 +197,21 @@ local function get_pipeline()
 			void main() {
 				uint id = thread_id.x;
 
-				if (id >= program[0]) return;
+				if (id >= (program[0] & 0x7fffffffu)) return;
 
-				registers[0] = places[id * 3];
-				registers[1] = places[id * 3 + 1];
-				registers[2] = places[id * 3 + 2];
+				if ((program[0] & 0x80000000u) != 0u) {
+					// the places of a grid: where it starts, how large a cell is and how many there are along x and y
+					uint row = uint(places[4]);
+					uint slice = row * uint(places[5]);
+					registers[0] = places[0] + float(id % row) * places[3];
+					registers[1] = places[1] + float(id % slice / row) * places[3];
+					registers[2] = places[2] + float(id / slice) * places[3];
+				} else {
+					registers[0] = places[id * 3];
+					registers[1] = places[id * 3 + 1];
+					registers[2] = places[id * 3 + 2];
+				}
+
 				uint at = 1;
 
 				while (true) {
@@ -217,9 +243,8 @@ local function update_grids()
 	end
 end
 
--- writes what f(x, y, z) gives at places {x, y, z, x, ...} (doubles from 1) into values (doubles from 1). True is 1 and
--- false is 0
-function lua_compute.Run(f, places, count, values)
+-- runs f for count places, which put(floats) writes. Returns the results, until the next time
+local function run(f, count, numbers_put, put, is_grid)
 	local info = translated[f]
 
 	if not info then
@@ -228,11 +253,11 @@ function lua_compute.Run(f, places, count, values)
 		translated[f] = info
 	end
 
-	local input = get_buffer("places", count * 3)
+	put(get_buffer("places", numbers_put).data)
 	local output = get_buffer("results", count)
 	local numbers = get_buffer("numbers", #info.numbers)
 	local program = ffi.cast("uint32_t*", get_buffer("program", #info.words + 1).data)
-	program[0] = count
+	program[0] = count + (is_grid and 0x80000000 or 0)
 	update_grids()
 
 	for i, word in ipairs(info.words) do
@@ -241,12 +266,6 @@ function lua_compute.Run(f, places, count, values)
 
 	for i, value in ipairs(info.numbers) do
 		numbers.data[i - 1] = value
-	end
-
-	local data = input.data
-
-	for i = 0, count * 3 - 1 do
-		data[i] = places[i + 1]
 	end
 
 	local pipeline = get_pipeline()
@@ -262,11 +281,40 @@ function lua_compute.Run(f, places, count, values)
 	cmd:PipelineBarrier{srcStage = "compute", dstStage = "host", memoryBarrier = true}
 	cmd:End()
 	render.SubmitAndWait(cmd)
-	local results = output.data
+	return output.data
+end
+
+-- writes what f(x, y, z) gives at places {x, y, z, x, ...} (doubles from 1) into values (doubles from 1). True is 1 and
+-- false is 0
+function lua_compute.Run(f, places, count, values)
+	local results = run(
+		f,
+		count,
+		count * 3,
+		function(data)
+			for i = 0, count * 3 - 1 do
+				data[i] = places[i + 1]
+			end
+		end
+	)
 
 	for i = 0, count - 1 do
 		values[i + 1] = results[i]
 	end
+end
+
+-- the same for the places of a grid that starts at low, into the floats of data, first along x, then y and then z
+function lua_compute.RunGrid(f, low, cell, nx, ny, nz, data)
+	local results = run(
+		f,
+		nx * ny * nz,
+		6,
+		function(numbers)
+			numbers[0], numbers[1], numbers[2], numbers[3], numbers[4], numbers[5] = low[1], low[2], low[3], cell, nx, ny
+		end,
+		true
+	)
+	ffi.copy(data, results, nx * ny * nz * 4)
 end
 
 -- Run as the batch of iso_surface.Build. A function that can not be translated is an error, or it would only be slow

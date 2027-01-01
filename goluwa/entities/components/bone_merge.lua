@@ -61,6 +61,7 @@ function BoneMerge:OnLateUpdate()
 		self.shared = {}
 		self.own = {}
 		self.sized = {}
+		self.source_version = nil
 		local skeleton = rig.skeleton
 		local is_shared = {}
 
@@ -97,6 +98,17 @@ function BoneMerge:OnLateUpdate()
 		end
 	end
 
+	if source_rig.dirty then source_rig:Compute() end
+
+	-- neither has moved since the last time
+	if
+		self.source_version == source_rig.bones_version and
+		self.changes == rig.changes and
+		self.merged_reach == self.Reach
+	then
+		return
+	end
+
 	local pose = self.Owner.bone_pose
 	local sized = self.sized
 
@@ -130,6 +142,7 @@ function BoneMerge:OnLateUpdate()
 
 	-- the bones only this model has can be placed from the others now
 	self.Owner:CallLocalEvent("OnBonesMerged", rig, source_rig)
+	self.source_version, self.changes, self.merged_reach = source_rig.bones_version, rig.changes, self.Reach
 	animator:Refresh()
 end
 

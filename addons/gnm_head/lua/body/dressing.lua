@@ -357,12 +357,11 @@ local function make_clothes(body, worn, wait, options)
 	local clothes = {}
 
 	for i, part in ipairs(parts) do
-		local attached = not part.stiff and
-			not part.cloth and
-			fitting.Attach(body.Places, part.mesh) or
-			nil
-
-		if attached then free_lid(part, attached, shells) end
+		-- a part whose pieces are the same as the last time is the same one
+		if not part.attached and not part.stiff and not part.cloth then
+			part.attached = fitting.Attach(body.Places, part.mesh)
+			free_lid(part, part.attached, shells)
+		end
 
 		clothes[i] = {
 			material = part.material,
@@ -370,7 +369,7 @@ local function make_clothes(body, worn, wait, options)
 			cloth = part.cloth,
 			on_top = part.on_top,
 			layers = part.layers,
-			attached = attached,
+			attached = part.attached,
 		}
 
 		if wait then wait() end
@@ -560,6 +559,9 @@ function dressing.GetHead(build)
 	}
 end
 
+-- faces are looked at the most
+local EXACTNESS = {head = 2, mouth = 2}
+
 -- the plan of levels.lua for a mesh. It is always that of the body as it is without a build, whoever is made first, which get_base(id) returns
 local function get_plan(id, body, mesh, get_base)
 	local packed = mesh.packed
@@ -575,7 +577,7 @@ local function get_plan(id, body, mesh, get_base)
 		id .. " " .. body .. " " .. packed.vertex_count .. " " .. part_cache.GetHash(uvs),
 		PLANS,
 		function()
-			return levels.Plan(get_base(id))
+			return levels.Plan(get_base(id), EXACTNESS[id])
 		end
 	)
 end
@@ -811,6 +813,8 @@ function dressing.Build(build, outfit, options)
 		end
 
 		if finest or part.is_hair or id == "eyes" then
+			-- hairs are too thin to be seen from further away, but not what is painted below them
+			mesh:SetLODKeep(id == "eyes" or id == "eyebrow_paint")
 			parts[#parts + 1] = {id = id, mesh = mesh, material = material}
 			on_top[#parts] = part.is_hair
 		else
@@ -836,6 +840,7 @@ function dressing.Build(build, outfit, options)
 		end
 
 		local mesh, held = beard.BuildOn(get_found(head), build.beard, get_found(get_base("head")))
+		mesh:SetLODKeep(true)
 
 		if options.is_still then
 			movers[#movers + 1] = get_follower(mesh, held, head)

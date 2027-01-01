@@ -6,6 +6,7 @@ local skin = import("lua/body/skin.lua")
 local wrinkles = import("lua/body/wrinkles.lua")
 local weld = import("lua/body/weld.lua")
 local shape = import("lua/body/shape.lua")
+local levels = import("lua/body/levels.lua")
 local lua_compute = import("goluwa/render/lua_compute.lua")
 local floor, max, min, sqrt = math.floor, math.max, math.min, math.sqrt
 -- meshes the pieces of what a body wears, and binds them to the bones
@@ -325,13 +326,55 @@ end
 -- how fine the model is further away, and from how many times its radius
 local LEVELS = {
 	{detail = 1, distance = 0},
-	{detail = 0.5, distance = 5},
-	{detail = 0.3, distance = 13},
+	{detail = 0.5, distance = levels.Distances[1]},
+	{detail = 0.3, distance = levels.Distances[2]},
 }
 local ROUGH = {{detail = 0.35, distance = 0}}
 
--- puts the pieces of one material into one mesh, {mesh, skin, material}. What is on top of the rest is one of its own
-local function merge(entries)
+-- puts a piece into the mesh of its material
+local function append(found, entry)
+	local first = found.mesh:Append(entry.mesh)
+	table.insert(found.skins, {first, entry.mesh:GetVertexCount(), entry.skin, entry.moving})
+	-- from which vertex on it is of which layer, and of which piece of that
+	table.insert(found.layers, {first, entry.layer, entry.piece})
+end
+
+local function get_merged_skin(found)
+	local count = found.mesh:GetVertexCount() * 4
+	local indices, weights = ffi.new("uint8_t[?]", count), ffi.new("float[?]", count)
+	local give, hold = ffi.new("float[?]", count / 4), ffi.new("float[?]", count)
+
+	for _, piece in ipairs(found.skins) do
+		local first, size, skinned = piece[1] * 4, piece[2] * 4, piece[3]
+		ffi.copy(indices + first, skinned.BoneIndices, size)
+		ffi.copy(weights + first, skinned.BoneWeights, size * 4)
+		ffi.copy(give + piece[1], skinned.Give, piece[2] * 4)
+		ffi.copy(hold + first, skinned.Hold, size * 4)
+	end
+
+	return {
+		BoneIndices = indices,
+		BoneWeights = weights,
+		Flexes = {},
+		Give = give,
+		Hold = hold,
+		Sheet = merge_sheets(found.skins, count / 4),
+	}
+end
+
+local function is_same(a, b)
+	if #a ~= #b then return false end
+
+	for i, value in ipairs(a) do
+		if b[i] ~= value then return false end
+	end
+
+	return true
+end
+
+-- puts the pieces of one material into one mesh, and returns those as {mesh, material, stiff, on_top, layers}. What is on top of the rest is one
+-- of its own. make_mesh(builder) finishes one
+local function merge(entries, get_material, make_mesh)
 	local out, by_material = {}, {}
 
 	for _, entry in ipairs(entries) do
@@ -344,48 +387,43 @@ local function merge(entries)
 				" on top" or
 				""
 			)
-		local found = by_material[key]
 
-		if not found then
-			found = {
-				material = entry.material,
-				stiff = entry.stiff,
-				on_top = entry.on_top,
-				mesh = MeshBuilder.New(),
-				skins = {},
-				layers = {},
-			}
-			by_material[key] = found
-			out[#out + 1] = found
+		if not by_material[key] then
+			by_material[key] = {}
+			out[#out + 1] = by_material[key]
 		end
 
-		local first = found.mesh:Append(entry.mesh)
-		table.insert(found.skins, {first, entry.mesh:GetVertexCount(), entry.skin, entry.moving})
-		-- from which vertex on it is of which layer, and of which piece of that
-		table.insert(found.layers, {first, entry.layer, entry.piece})
+		table.insert(by_material[key], entry)
 	end
 
-	for _, found in ipairs(out) do
-		local count = found.mesh:GetVertexCount() * 4
-		local indices, weights = ffi.new("uint8_t[?]", count), ffi.new("float[?]", count)
-		local give, hold = ffi.new("float[?]", count / 4), ffi.new("float[?]", count)
+	for i, own in ipairs(out) do
+		local entry = own[1]
+		-- when one garment is changed the pieces of the others are the same ones as before (garments.Build), and so is what they were put
+		-- into
+		local before = entry.merged
 
-		for _, piece in ipairs(found.skins) do
-			local first, size, skinned = piece[1] * 4, piece[2] * 4, piece[3]
-			ffi.copy(indices + first, skinned.BoneIndices, size)
-			ffi.copy(weights + first, skinned.BoneWeights, size * 4)
-			ffi.copy(give + piece[1], skinned.Give, piece[2] * 4)
-			ffi.copy(hold + first, skinned.Hold, size * 4)
+		if not (before and is_same(before.entries, own)) then
+			local found = {mesh = MeshBuilder.New(), skins = {}, layers = {}}
+
+			for _, other in ipairs(own) do
+				append(found, other)
+			end
+
+			local mesh = make_mesh(found.mesh)
+			mesh.Skin = get_merged_skin(found)
+			entry.merged = {
+				entries = own,
+				part = {
+					mesh = mesh,
+					material = get_material(entry.material),
+					stiff = entry.stiff,
+					on_top = entry.on_top,
+					layers = found.layers,
+				},
+			}
 		end
 
-		found.skin = {
-			BoneIndices = indices,
-			BoneWeights = weights,
-			Flexes = {},
-			Give = give,
-			Hold = hold,
-			Sheet = merge_sheets(found.skins, count / 4),
-		}
+		out[i] = entry.merged.part
 	end
 
 	return out
@@ -427,22 +465,18 @@ function body_mesh.Finish(get_pieces, get_material, name, body, extra, is_rough)
 			end
 		end
 
-		for _, entry in ipairs(merge(entries)) do
-			local polygon = entry.mesh:Build{
+		local merged = merge(entries, get_material, function(builder)
+			return builder:Build{
 				static = true,
 				name = name,
 				lod_level = level - 1,
 				lod_distance = info.distance,
 				tangents_by_area = true,
 			}
-			polygon.Skin = entry.skin
-			parts[#parts + 1] = {
-				mesh = polygon,
-				material = get_material(entry.material),
-				stiff = entry.stiff,
-				on_top = entry.on_top,
-				layers = entry.layers,
-			}
+		end)
+
+		for _, part in ipairs(merged) do
+			parts[#parts + 1] = part
 		end
 	end
 

@@ -188,6 +188,10 @@ end
 local function pose_rig(rig, source)
 	if source.dirty then source:Compute() end
 
+	for _, skinned in ipairs(source.skinned) do
+		source:UpdateWeights(skinned)
+	end
+
 	ffi.copy(rig.matrices, source.matrices, ffi.sizeof(rig.matrices))
 
 	if rig.morph_weight_count == source.morph_weight_count then

@@ -150,7 +150,9 @@ function flex_drag.NewPlace(rig, skin, source, corners, shares)
 	local by_vertex, offset = {}, nil
 
 	for _, skinned in ipairs(rig.skinned) do
-		if skinned.skin == skin and skinned.morph then offset = skinned.weight_offset end
+		if skinned.skin == skin and skinned.morph then
+			offset, self.skinned = skinned.weight_offset, skinned
+		end
 	end
 
 	for i, vertex in ipairs(corners) do
@@ -238,6 +240,8 @@ end
 
 -- where it is in the model, as the rig is now
 function Place:Get()
+	if self.skinned then self.rig:UpdateWeights(self.skinned) end
+
 	local weights, matrices = self.rig.morph_weights, self.rig.matrices
 	local px, py, pz = 0, 0, 0
 

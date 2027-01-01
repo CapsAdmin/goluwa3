@@ -376,6 +376,7 @@ function Animator:Bind(skeleton)
 	end
 
 	self.rig = Rig.New(skeleton, parts)
+	self.rig.visual = self.Owner.visual
 	local bone_bounds = ffi.new("double[?]", skeleton.BoneCount * 6)
 
 	for bone = 0, skeleton.BoneCount - 1 do

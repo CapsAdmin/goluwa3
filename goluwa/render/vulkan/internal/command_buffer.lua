@@ -328,6 +328,7 @@ function CommandBuffer:OnRemove()
 	end
 end
 
+-- reusable can be "simultaneous" for one that is submitted again while it still runs
 function CommandBuffer:Begin(reusable)
 	self.bound_pipelines = {}
 	self.bound_descriptor_sets = {}
@@ -341,7 +342,11 @@ function CommandBuffer:Begin(reusable)
 		vulkan.lib.vkBeginCommandBuffer(
 			self.ptr[0],
 			vulkan.vk.s.CommandBufferBeginInfo{
-				flags = not reusable and "one_time_submit" or nil,
+				flags = not reusable and
+					"one_time_submit" or
+					reusable == "simultaneous" and
+					"simultaneous_use" or
+					nil,
 			}
 		),
 		"failed to begin command buffer"

@@ -8,6 +8,9 @@ local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local cloth_solver = import("goluwa/render3d/cloth/solver.lua")
 local weight_slopes = import("goluwa/render3d/animation/weight_slopes.lua")
 local morph_data = import("goluwa/render3d/animation/morph_data.lua")
+local lod = import("goluwa/render3d/model/lod.lua")
+-- these need this file
+local render3d, instances, strands
 local skinning = {}
 skinning.MAX_JOBS = 4096
 skinning.MAX_MATRIX_FLOATS = 12 * 65536
@@ -47,6 +50,11 @@ local queued_count = 0
 local buffers = nil
 local pipeline = nil
 skinning.updated = {}
+-- rigs with parts that were left out while they were posed, as no view showed their level of detail
+local stale_rigs = {}
+-- how much sooner a level is posed than it is shown, as a share of the distance it begins or ends at: the camera moves on after this, and
+-- a part has no motion in the first frame it is posed again
+skinning.LEVEL_MARGIN = 0.08
 local job_base = 0
 local frame_stamp = -1
 local frame_jobs = 0
@@ -542,7 +550,123 @@ function skinning.GetMorphData(skin, vertex_count)
 	return skinning.SetMorphData(skin, vertex_count, ranges, entries, total)
 end
 
-function skinning.Queue(rig)
+-- the vertices that strands grow on. Those are drawn by how large they are, whichever level of detail of the model is, so these always
+-- have to be where they belong
+local grown_on, grown_version = {}, nil
+
+local function find_grown_on()
+	if grown_version == strands.version then return end
+
+	grown_version = strands.version
+	table.clear(grown_on)
+
+	for _, row in pairs(strands.rows) do
+		local mesh = row.polygon3d.mesh
+
+		if mesh and mesh.vertex_buffer then grown_on[mesh.vertex_buffer] = true end
+	end
+end
+
+-- from which to which distance the parts of a rig are drawn, in radii of the model
+local function find_ranges(rig, entries)
+	rig.level_entries, rig.shown_version = entries, nil
+	local ranges = {}
+
+	for _, entry in ipairs(entries) do
+		local mesh = entry.polygon3d.mesh
+		local buffer = mesh and mesh.vertex_buffer
+
+		if buffer then
+			local range = ranges[buffer] or {near = math.huge, far = 0}
+			ranges[buffer] = range
+			local level = entry.lod_level or 0
+			local is_last = level == (entry.lod_last or 0) or entry.lod_before_billboard
+			range.near = math.min(range.near, level > 0 and entry.lod_near or 0)
+			range.far = math.max(range.far, is_last and math.huge or entry.lod_far)
+		end
+	end
+
+	for _, skinned in ipairs(rig.skinned) do
+		local range = ranges[skinned.vertex_buffer]
+		skinned.shown_from, skinned.shown_to = range and range.near or 0, range and range.far or math.huge
+	end
+end
+
+-- which parts of a rig are of a level of detail that is seen from there, by the rules of the shaders that choose (scene/draw.lua and
+-- scene/instances.lua). It is only about the distance, as shadows and rays also see what is not in the view
+local function find_shown(rig, camera)
+	local visual = rig.visual
+	local box = visual and visual:IsValid() and visual.scene_aabb
+	local skinned = rig.skinned
+
+	if not box or lod.GetForcedLevel() >= 0 then
+		rig.shown_version = nil
+
+		for i = 1, #skinned do
+			skinned[i].is_shown = true
+
+			if skinned[i].has_old_weights then rig:UpdateWeights(skinned[i]) end
+		end
+
+		return
+	end
+
+	local entries = visual:GetLODRenderEntries()
+
+	if rig.level_entries ~= entries then find_ranges(rig, entries) end
+
+	local x = (box.min_x + box.max_x) * 0.5 - camera.x
+	local y = (box.min_y + box.max_y) * 0.5 - camera.y
+	local z = (box.min_z + box.max_z) * 0.5 - camera.z
+	local ex, ey, ez = box.max_x - box.min_x, box.max_y - box.min_y, box.max_z - box.min_z
+	local radius = math.sqrt(ex * ex + ey * ey + ez * ez) * 0.5
+	local ratio = math.sqrt(x * x + y * y + z * z) / (math.max(radius, 0.001) * lod.GetScale())
+	-- rays can see levels sooner or later than the camera
+	local least, most = instances.GetTracedLODRange()
+	local margin = lod.GetFadeWidth() + skinning.LEVEL_MARGIN
+	least, most = ratio * least / (1 + margin), ratio * most / math.max(1 - margin, 0.01)
+
+	-- the same ones as the last time, as neither end of it has passed one of theirs
+	if
+		rig.shown_version == grown_version and
+		most >= rig.most_from and
+		most < rig.most_to and
+		least > rig.least_from and
+		least <= rig.least_to
+	then
+		return
+	end
+
+	local most_from, most_to, least_from, least_to = -math.huge, math.huge, -math.huge, math.huge
+
+	for i = 1, #skinned do
+		local part = skinned[i]
+		local from, to = part.shown_from, part.shown_to
+		part.is_shown = from <= most and to >= least or grown_on[part.vertex_buffer] or false
+
+		if part.is_shown and part.has_old_weights then rig:UpdateWeights(part) end
+
+		if from <= most then
+			most_from = math.max(most_from, from)
+		else
+			most_to = math.min(most_to, from)
+		end
+
+		if to >= least then
+			least_to = math.min(least_to, to)
+		else
+			least_from = math.max(least_from, to)
+		end
+	end
+
+	rig.shown_version = grown_version
+	rig.most_from, rig.most_to, rig.least_from, rig.least_to = most_from, most_to, least_from, least_to
+end
+
+-- only_moved is for one that knows which of its skins have moved, by moved_bones, moved_flexes and moved_sheets
+function skinning.Queue(rig, only_moved)
+	if not only_moved then rig.moved_bones = true end
+
 	if rig.skin_queued then return end
 
 	rig.skin_queued = true
@@ -550,7 +674,52 @@ function skinning.Queue(rig)
 	queue[queued_count] = rig
 end
 
+local JOB_SIZE = ffi.sizeof(Job)
+local JobArray = ffi.typeof("$[1]", Job)
+
+-- what of the job of a skin is the same every time
+local function get_job(skinned)
+	local job = JobArray()
+	ffi.cast(uint64_ptr, job[0].destination)[0] = skinned.destination_address
+	ffi.cast(uint64_ptr, job[0].previous)[0] = skinned.previous_address
+	ffi.cast(uint64_ptr, job[0].bones)[0] = skinned.bones_address
+	ffi.cast(uint64_ptr, job[0].slopes)[0] = skinned.slopes_address or 0
+	job[0].count = skinned.count
+	skinned.job = job
+	skinned.updated_key = tonumber(skinned.destination_address)
+	skinned.group_count = math.ceil(skinned.count / LOCAL_SIZE)
+	return job
+end
+
+-- the rigs that were posed since the last time, and of the others the parts that come into view
+local function queue_stale(camera)
+	find_grown_on()
+
+	for i = 1, queued_count do
+		find_shown(queue[i], camera)
+	end
+
+	for rig in pairs(stale_rigs) do
+		if rig.removed then
+			stale_rigs[rig] = nil
+		elseif not rig.skin_queued then
+			find_shown(rig, camera)
+
+			for _, skinned in ipairs(rig.skinned) do
+				if skinned.is_stale and skinned.is_shown then
+					skinning.Queue(rig, true)
+
+					break
+				end
+			end
+		end
+	end
+end
+
 function skinning.Dispatch(cmd)
+	render3d = render3d or import("goluwa/render3d/render3d.lua")
+	instances = instances or import("goluwa/render3d/scene/instances.lua")
+	strands = strands or import("goluwa/render3d/strands/strands.lua")
 	local frame = system.GetFrameNumber()
 
 	if frame ~= frame_stamp then
@@ -559,6 +728,8 @@ function skinning.Dispatch(cmd)
 		frame_floats = 0
 		table.clear(skinning.updated)
 	end
+
+	queue_stale(render3d.GetCamera():GetPosition())
 
 	if queued_count == 0 then
 		cloth_solver.Dispatch(cmd, skinning.updated)
@@ -619,15 +790,40 @@ function skinning.Dispatch(cmd)
 			end
 
 			local sheets = rig.sheets
+			local by_bones, by_flexes, by_sheets = rig.moved_bones, rig.moved_flexes, rig.moved_sheets
+			local has_stale = false
+			rig.moved_bones, rig.moved_flexes, rig.moved_sheets = false, false, false
 
 			for _, skinned in ipairs(rig.skinned) do
+				local is_moved = by_bones or
+					by_flexes and
+					skinned.morph ~= nil or
+					by_sheets and
+					skinned.sheet ~= nil or
+					skinned.skinned_once == nil
+
+				if not skinned.is_shown and skinned.skinned_once ~= nil then
+					skinned.is_stale = skinned.is_stale or is_moved
+					has_stale = has_stale or skinned.is_stale
+
+					goto next_part
+				end
+
+				-- one that does not move anymore is skinned once more where it already is, or it goes on being blurred by how it moved last
+				if not is_moved and not skinned.is_stale and not skinned.has_moved then
+					goto next_part
+				end
+
+				if skinned.is_stale then
+					skinned.is_stale, skinned.skinned_once = false, false
+				end
+
+				skinned.has_moved = is_moved
 				local job = b.job_data[job_base + jobs]
+				ffi.copy(job, skinned.job or get_job(skinned), JOB_SIZE)
+				-- it can be somewhere else while a shape is changed (live_face.lua)
 				ffi.cast(uint64_ptr, job.bind)[0] = skinned.bind_address
-				ffi.cast(uint64_ptr, job.destination)[0] = skinned.destination_address
-				ffi.cast(uint64_ptr, job.previous)[0] = skinned.previous_address
-				ffi.cast(uint64_ptr, job.bones)[0] = skinned.bones_address
 				ffi.cast(uint64_ptr, job.matrices)[0] = matrix_address
-				ffi.cast(uint64_ptr, job.slopes)[0] = skinned.slopes_address or 0
 				ffi.cast(uint64_ptr, job.eyes)[0] = skinned.morph and
 					eye_count > 0 and
 					rig.eyes_turned and
@@ -638,24 +834,24 @@ function skinning.Dispatch(cmd)
 					ffi.cast(uint64_ptr, job.morph_ranges)[0] = skinned.morph.ranges_address
 					ffi.cast(uint64_ptr, job.morph_entries)[0] = skinned.morph.entries_address
 					ffi.cast(uint64_ptr, job.morph_weights)[0] = weights_address + skinned.weight_offset * 4
-				else
-					ffi.cast(uint64_ptr, job.morph_ranges)[0] = 0
 				end
 
 				local frames = sheets and skinned.sheet and sheets:GetFrames(skinned.sheet)
 				job.sheet_share = frames and sheets.share or 0
 				ffi.cast(uint64_ptr, job.sheet)[0] = frames or 0
 				ffi.cast(uint64_ptr, job.sheet_vertices)[0] = frames and skinned.sheet_vertices or 0
-				skinning.updated[tonumber(skinned.destination_address)] = true
-				job.count = skinned.count
+				skinning.updated[skinned.updated_key] = true
 				job.group_start = groups
 				job.first = skinned.skinned_once and 0 or 1
 				job.snap = rig.snap
 				skinned.skinned_once = true
-				groups = groups + math.ceil(skinned.count / LOCAL_SIZE)
+				groups = groups + skinned.group_count
 				jobs = jobs + 1
+
+				::next_part::
 			end
 
+			stale_rigs[rig] = has_stale or nil
 			floats = floats + matrix_count + weight_count + eye_count
 		end
 

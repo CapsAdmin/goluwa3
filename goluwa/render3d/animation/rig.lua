@@ -5,17 +5,57 @@ local WornSheets = import("goluwa/render3d/animation/worn_sheet.lua")
 local Matrix44 = import("goluwa/structs/matrix44.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local pose_version = import("goluwa/entities/pose_version.lua")
+local max, min = math.max, math.min
 local Rig = {}
 Rig.__index = Rig
+-- a flex is there from the first of its four targets on, all of it from the second to the third, and nothing of it from the last on
+local ramps = setmetatable({}, {__mode = "k"})
 
-local function flex_ramp(weight, target0, target1, target2, target3)
-	if weight <= target0 or weight >= target3 then return 0 end
+local function get_ramps(flexes)
+	local found = ramps[flexes]
 
-	if weight < target1 then return (weight - target0) / (target1 - target0) end
+	if found then return found end
 
-	if weight <= target2 then return 1 end
+	local count = #flexes
+	found = {
+		count = count,
+		first = ffi.new("int32_t[?]", count),
+		second = ffi.new("int32_t[?]", count),
+		from = ffi.new("double[?]", count),
+		rise = ffi.new("double[?]", count),
+		to = ffi.new("double[?]", count),
+		fall = ffi.new("double[?]", count),
+	}
 
-	return (target3 - weight) / (target3 - target2)
+	for i, flex in ipairs(flexes) do
+		local t = flex.Targets
+		found.first[i - 1] = flex.Desc
+		found.second[i - 1] = flex.Pair ~= 0 and flex.Pair or flex.Desc
+		found.from[i - 1], found.to[i - 1] = t[1], t[4]
+		-- a step where two are the same
+		found.rise[i - 1] = t[2] > t[1] and 1 / (t[2] - t[1]) or 1e30
+		found.fall[i - 1] = t[4] > t[3] and 1 / (t[4] - t[3]) or 1e30
+	end
+
+	ramps[flexes] = found
+	return found
+end
+
+-- how much there is of each flex of a skin, two for each. Returns if there is any
+local function write_weights(list, descriptors, scale, weights, offset)
+	local first, second, from, rise, to, fall = list.first, list.second, list.from, list.rise, list.to, list.fall
+	local sum = 0
+
+	for i = 0, list.count - 1 do
+		local a, b = descriptors[first[i]], descriptors[second[i]]
+		a = max(min((a - from[i]) * rise[i], (to[i] - a) * fall[i], 1), 0)
+		b = max(min((b - from[i]) * rise[i], (to[i] - b) * fall[i], 1), 0)
+		weights[offset + i * 2] = a * scale
+		weights[offset + i * 2 + 1] = b * scale
+		sum = sum + a + b
+	end
+
+	return sum > 0
 end
 
 local function lid_position(descriptors, descs, targets, pitch)
@@ -37,7 +77,12 @@ function Rig.New(skeleton, parts)
 	self.overrides = skeleton:CreateBoneOverrides()
 	self.bone_indices = {}
 	self.version = 0
+	-- something is to be computed again, and whether the bones are too: a face can move without them
 	self.dirty = true
+	self.bones_dirty = true
+	-- how often the bones were computed, and how often they were said to be somewhere else
+	self.bones_version = 0
+	self.changes = 0
 	self.needs_skin = false
 	self.removed = false
 	self.snap = 0
@@ -137,6 +182,8 @@ end
 -- the bones are to be computed again
 function Rig:Invalidate()
 	self.dirty = true
+	self.bones_dirty = true
+	self.changes = self.changes + 1
 	pose_version.value = pose_version.value + 1
 end
 
@@ -471,46 +518,53 @@ function Rig:ComputeFlex()
 		end
 	end
 
-	local weights = self.morph_weights
-	local scale = self.flex_scale
-
 	for _, skinned in ipairs(self.skinned) do
-		local morph = skinned.morph
+		if skinned.morph then
+			-- those of a level of detail that is not seen can wait
+			skinned.has_old_weights = true
 
-		if morph then
-			local active = false
-			local o = skinned.weight_offset
-
-			for i, entry in ipairs(skinned.skin.Flexes) do
-				local t = entry.Targets
-				local w1 = flex_ramp(descriptors[entry.Desc], t[1], t[2], t[3], t[4])
-				local w2 = entry.Pair ~= 0 and
-					flex_ramp(descriptors[entry.Pair], t[1], t[2], t[3], t[4]) or
-					w1
-				weights[o + i * 2 - 2] = w1 * scale
-				weights[o + i * 2 - 1] = w2 * scale
-
-				if w1 ~= 0 or w2 ~= 0 then active = true end
-			end
-
-			skinned.morph_active = active
+			if skinned.is_shown ~= false then self:UpdateWeights(skinned) end
 		end
 	end
 end
 
-function Rig:Compute()
-	if self.flex_dirty then self:ComputeFlex() end
+-- the weights of one of its skins as of when it was computed the last time. It is for whoever reads morph_weights
+function Rig:UpdateWeights(skinned)
+	if not skinned.has_old_weights then return end
 
-	self.skeleton:ComputeSkinMatrices(
-		self.pose.data,
-		self.matrices,
-		self.world,
-		self.overrides.count > 0 and self.overrides or nil
+	skinned.has_old_weights = false
+	skinned.morph_active = write_weights(
+		get_ramps(skinned.skin.Flexes),
+		self.flex_descriptors,
+		self.flex_scale,
+		self.morph_weights,
+		skinned.weight_offset
 	)
+end
 
-	if self.cloth then self.cloth:Apply(self) end
+-- what is computed again says which of its skins are to be skinned again (skinning.lua)
+function Rig:Compute()
+	if self.flex_dirty then
+		self:ComputeFlex()
+		self.moved_flexes = true
+	end
 
-	if self.sheets then self.sheets:Apply(self) end
+	if self.bones_dirty then
+		self.skeleton:ComputeSkinMatrices(
+			self.pose.data,
+			self.matrices,
+			self.world,
+			self.overrides.count > 0 and self.overrides or nil
+		)
+
+		if self.cloth then self.cloth:Apply(self) end
+
+		self.bones_dirty = false
+		self.bones_version = self.bones_version + 1
+		self.moved_bones = true
+	end
+
+	if self.sheets and self.sheets:Apply(self) then self.moved_sheets = true end
 
 	self.dirty = false
 	self.needs_skin = true
@@ -528,7 +582,8 @@ function Rig:SimulateCloth(dt, matrix, owner, distance)
 	-- nothing of it moves that far away
 	if not self.cloth and not shown and sheets.share == 0 then return false end
 
-	self:Invalidate()
+	if self.cloth then self:Invalidate() else self.dirty = true end
+
 	return true
 end
 
@@ -544,7 +599,10 @@ end
 function Rig:GetMorphWeights(skin)
 	for _, skinned in ipairs(self.skinned) do
 		if skinned.skin == skin then
-			return skinned.morph and self.morph_weights + skinned.weight_offset or nil
+			if not skinned.morph then return end
+
+			self:UpdateWeights(skinned)
+			return self.morph_weights + skinned.weight_offset
 		end
 	end
 end
@@ -552,7 +610,7 @@ end
 function Rig:Skin()
 	self.needs_skin = false
 	self.version = self.version + 1
-	skinning.Queue(self)
+	skinning.Queue(self, true)
 end
 
 function Rig:Update()

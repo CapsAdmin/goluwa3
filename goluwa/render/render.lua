@@ -375,6 +375,31 @@ function render.Initialize(config)
 	render.ready = true
 end
 
+-- in place of Initialize on another thread, for compute on the device of the game. shared comes from Share of that
+function render.Adopt(shared)
+	if not slang.initialized then
+		import("goluwa/render/slang_locator.lua").Locate()
+	end
+
+	vulkan_instance = VulkanInstance.Adopt(shared, vfs.GetStorageDirectory("cache") .. "vulkan_pipeline_cache/")
+	-- there is nothing to draw to
+	render.target = {
+		image_count = 1,
+		config = {offscreen = true},
+		IsValid = function()
+			return true
+		end,
+		GetCurrentFrame = function()
+			return 1
+		end,
+		GetSwapchainImageCount = function()
+			return 1
+		end,
+		Remove = function() end,
+	}
+	refresh_bindless_descriptor_capacities()
+end
+
 function render.IsReady()
 	return render.ready == true
 end

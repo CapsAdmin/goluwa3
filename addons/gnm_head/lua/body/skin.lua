@@ -109,17 +109,28 @@ function skin.Bind(piece, smoothing, extra, body)
 		weights[o] = weights[o] + weight
 	end
 
-	for p = 1, point_count do
-		row = p * bones
-		local x, y, z = points[p * 3], points[p * 3 + 1], points[p * 3 + 2]
+	local function add_all(add_weights, add)
+		for p = 1, point_count do
+			row = p * bones
+			local x, y, z = points[p * 3], points[p * 3 + 1], points[p * 3 + 2]
 
-		if follow then
-			follow(body.AddWeights, add, x, y, z)
-		else
-			body.AddWeights(add, x, y, z)
+			if follow then
+				follow(add_weights, add, x, y, z)
+			else
+				add_weights(add, x, y, z)
+			end
 		end
 	end
 
+	local add_weights = body.AddWeights
+
+	if body.PrepareWeights then
+		add_weights = body.PrepareWeights(point_count, function(ask)
+			add_all(ask, function() end)
+		end)
+	end
+
+	add_all(add_weights, add)
 	-- a piece goes with few of the bones, the others are left out from here on
 	local used = {}
 

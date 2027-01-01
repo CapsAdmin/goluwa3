@@ -138,6 +138,7 @@ function tear_line.Write(line, rig, angles, floats)
 
 	for _, skinned in ipairs(rig.skinned) do
 		if skinned.skin == line.skin and skinned.morph then
+			rig:UpdateWeights(skinned)
 			offset = skinned.weight_offset
 		end
 	end

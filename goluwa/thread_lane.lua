@@ -6,7 +6,7 @@ local thread_pool = import("goluwa/thread_pool.lua")
 -- a blob, and what it imports stays loaded until Reset
 local thread_lane = {}
 -- files are found and lua is compiled as in the game, and nothing in there starts threads of its own
-local PRELUDE = [[
+thread_lane.Prelude = [[
 	if not _G.thread_pool_job then
 		_G.thread_pool_job = true
 		import("goluwa/jit/options.lua").SetOptimized()
@@ -23,9 +23,24 @@ local lanes = table.weak("k")
 local busy = {}
 
 function thread_lane.New(source)
-	local self = setmetatable({source = PRELUDE .. source, queue = {}}, META)
+	local self = setmetatable(
+		{
+			source = thread_lane.Prelude .. "if _G.thread_gpu == nil then _G.thread_gpu = (...).gpu or false end return (function(...) " .. source .. "\nend)((...).input)",
+			queue = {},
+		},
+		META
+	)
 	lanes[self] = true
 	return self
+end
+
+-- a queue of the gpu for a thread, if the game has one and there is one left. lua_compute.lua uses it
+local function share_gpu()
+	local render = import.loaded["goluwa/render/render.lua"]
+
+	if RENDER_NOOP or not render or not render.IsInitialized() then return end
+
+	return render.GetDevice():Share()
 end
 
 -- not for those who chose to have no threads
@@ -88,8 +103,9 @@ function META:Update()
 
 	if self.queue[1] then
 		self.pool = self.pool or threads.new_pool(self.source, 1)
+		self.gpu = self.gpu or share_gpu()
 		self.running = table.remove(self.queue, 1)
-		self.pool:submit(1, self.running.input)
+		self.pool:submit(1, {input = self.running.input, gpu = self.gpu})
 	else
 		busy[self] = nil
 	end
@@ -105,6 +121,11 @@ function META:Shutdown()
 
 	self.pool:shutdown()
 	self.pool = nil
+
+	if self.gpu then
+		import.loaded["goluwa/render/render.lua"].GetDevice():Unshare(self.gpu)
+		self.gpu = nil
+	end
 end
 
 event.AddListener("Update", "thread_lane", function()
@@ -120,11 +141,17 @@ event.AddListener("Update", "thread_lane", function()
 	end
 end)
 
-event.AddListener("ShutDown", "thread_lane", function()
-	for lane in pairs(lanes) do
-		lane.queue = {}
-		lane:Shutdown()
-	end
-end)
+-- before the gpu that they use is gone
+event.AddListener(
+	"ShutDown",
+	"thread_lane",
+	function()
+		for lane in pairs(lanes) do
+			lane.queue = {}
+			lane:Shutdown()
+		end
+	end,
+	{priority = 100}
+)
 
 return thread_lane

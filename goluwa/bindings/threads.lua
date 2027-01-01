@@ -263,6 +263,13 @@ if ffi.os == "Windows" then
 		ffi.C.Sleep(ms)
 	end
 
+	ffi.cdef("int SwitchToThread(void);")
+
+	-- lets another thread run, if there is one that waits
+	function threads.yield()
+		kernel32.SwitchToThread()
+	end
+
 	ffi.cdef[[
 		void InitializeSRWLock(void *lock);
 		void AcquireSRWLockExclusive(void *lock);
@@ -374,6 +381,13 @@ else
 
 	function threads.sleep(ms)
 		ffi.C.usleep(ms * 1000)
+	end
+
+	ffi.cdef("int sched_yield(void);")
+
+	-- lets another thread run, if there is one that waits
+	function threads.yield()
+		ffi.C.sched_yield()
 	end
 
 	ffi.cdef[[
@@ -1046,6 +1060,9 @@ do
 				most = collectgarbage("count") + 128 * 1024
 			end
 		end
+
+		-- what has to be closed before the state is
+		if _G.on_thread_exit then _G.on_thread_exit() end
 
 		return thread_id
 	]=]

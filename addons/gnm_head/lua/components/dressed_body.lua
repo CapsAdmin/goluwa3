@@ -342,7 +342,14 @@ end
 -- the same for whoever sees the rows of the clothes
 function META:PrepareLiveClothes()
 	if RENDER_3D and self.worn and self.model and live_clothes.IsAvailable() then
-		self:GetLiveClothes():Prepare(self.worn.parts)
+		local parts = table.shallow_copy(self.worn.parts)
+		parts.garments = {}
+
+		for slot, garment in pairs(self.worn.worn) do
+			parts.garments[slot] = {base = files.GetGarmentName(garment), data = files.GetGarment(garment)}
+		end
+
+		self:GetLiveClothes():Prepare(parts)
 	end
 end
 

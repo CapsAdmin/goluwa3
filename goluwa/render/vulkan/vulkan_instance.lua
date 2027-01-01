@@ -196,6 +196,19 @@ function VulkanInstance.New(surface_handle, display_handle, pipeline_cache_direc
 	return self
 end
 
+-- the device of the game on another thread, see Device:Share. There is only compute
+function VulkanInstance.Adopt(shared, pipeline_cache_directory)
+	local self = VulkanInstance:CreateObject({})
+	self.device = Device.Adopt(shared)
+	self.physical_device = self.device.physical_device
+	self.graphics_queue_family = shared.family
+	self.device.pipeline_cache = PipelineCache.New(self.device, pipeline_cache_directory)
+	self.command_pool = CommandPool.New(self.device, shared.family)
+	self.command_pool.compute_only = true
+	self.queue = self.device.queue
+	return self
+end
+
 function VulkanInstance:CreateBuffer(config)
 	local byte_size = config.byte_size
 	assert(
