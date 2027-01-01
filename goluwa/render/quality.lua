@@ -53,7 +53,9 @@ quality.PRESETS = {
 		screen_space_shadow_steps = 8,
 		light_occlusion_soft = false,
 		ambient_occlusion_samples = 16,
-		fog_froxel_tile = 12,
+		-- with a grid this coarse the volume costs hardly more than fog by distance alone, and has shafts and clouds
+		fog_froxel_tile = 24,
+		fog_froxel_slices = 32,
 		cloud_layer_steps = 50,
 		r_pass_mirage = false,
 		r_pass_mirage_shimmer = false,
@@ -73,6 +75,7 @@ quality.STARTUP_SETTINGS = {
 	"r_visibility_buffer",
 	"r_rich_materials",
 	"r_cluster_stream_pool_megabytes",
+	"fog_froxel_slices",
 }
 local DISCRETE_GPU = 2
 local INTEGRATED_GPU = 1

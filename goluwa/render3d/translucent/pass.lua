@@ -21,6 +21,7 @@ local medium_common = import("goluwa/render3d/media/medium_common.lua")
 local scene_hits = import("goluwa/render3d/raytraced/scene_hits.lua")
 local ibl = import("goluwa/render3d/lighting/ibl.lua")
 local froxel_fog = import("goluwa/render3d/media/froxel_fog.lua")
+local depth_fog = import("goluwa/render3d/media/depth_fog.lua")
 local froxel_lights = import("goluwa/render3d/media/froxel_lights.lua")
 local media_reference = import("goluwa/render3d/media/media_reference.lua")
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
@@ -132,7 +133,13 @@ local SHADE_GLSL = [[
 					float transmittance = t.transmittance;
 					float3 fog_transmittance = float3(1.0);
 					// the halo and the droplet spread are fog in front too: the composite added them under this surface, so what covers the screen there must bring their share back
-					float3 fog_scattered = lighting_data.fog != 0 ? get_volumetric_fog(screen_uv, distance(world_pos, lighting_data.camera_position.xyz), fog_transmittance) + froxel_halo(screen_uv) + froxel_droplet(screen_uv) : float3(0.0);
+					float3 fog_scattered = float3(0.0);
+
+					if (lighting_data.fog == 1) {
+						fog_scattered = get_volumetric_fog(screen_uv, distance(world_pos, lighting_data.camera_position.xyz), fog_transmittance) + froxel_halo(screen_uv) + froxel_droplet(screen_uv);
+					} else if (lighting_data.fog == 2) {
+						fog_scattered = get_depth_fog(lighting_data.camera_position.xyz, world_pos - lighting_data.camera_position.xyz, false, fog_transmittance);
+					}
 
 					if (t.unlit) {
 						o.additive = min(t.additive_emission * fog_transmittance, float3(65504.0)) * transmittance;
@@ -651,7 +658,7 @@ local function get_lighting_glsl()
 				float get_fog_sun_visibility(float3 world_pos, float3 sun_dir) {
 					return calculateShadow(world_pos, sun_dir, sun_dir) * get_cloud_shadow(world_pos);
 				}
-			]] .. froxel_fog.GetGLSL("lighting_data") .. froxel_fog.GetHaloGLSL("lighting_data") .. [[
+			]] .. froxel_fog.GetGLSL("lighting_data") .. froxel_fog.GetHaloGLSL("lighting_data") .. depth_fog.GetGLSL() .. [[
 
 				float3 get_gi_irradiance(float2 screen_uv, float3 world_pos, float3 facing_N, float3 V, bool use_probes, out float sky_visibility) {
 					float3 irradiance;
@@ -913,7 +920,11 @@ table.insert(
 			block.hit_max_distance = scene_hits.max_distance:Get()
 			block.hit_fog = scene_hits.fog:Get() and 1 or 0
 			block.frame_index = render3d.GetTemporalFrame()
-			block.fog = render3d.IsPassEnabled("volumetric_fog") and 1 or 0
+			block.fog = render3d.IsPassEnabled("volumetric_fog") and
+				1 or
+				render3d.IsPassEnabled("depth_fog") and
+				2 or
+				0
 			froxel_fog.WriteHaloBlock(
 				self,
 				block,

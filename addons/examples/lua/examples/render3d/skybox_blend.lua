@@ -177,14 +177,17 @@ local function set_as_is(enabled)
 			blend = atmosphere.GetSkyboxBlend(),
 			match = atmosphere.GetSkyboxMatch(),
 			fog = pvars.Get("r_pass_volumetric_fog"),
+			depth_fog = pvars.Get("r_pass_depth_fog"),
 		}
 		atmosphere.SetSkyboxBlend(1)
 		atmosphere.SetSkyboxMatch(0)
 		pvars.SetSession("r_pass_volumetric_fog", false)
+		pvars.SetSession("r_pass_depth_fog", false)
 	else
 		atmosphere.SetSkyboxBlend(state.restore.blend)
 		atmosphere.SetSkyboxMatch(state.restore.match)
 		pvars.SetSession("r_pass_volumetric_fog", state.restore.fog)
+		pvars.SetSession("r_pass_depth_fog", state.restore.depth_fog)
 		state.restore = nil
 	end
 end
