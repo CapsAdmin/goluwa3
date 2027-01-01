@@ -231,6 +231,7 @@ for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 		passes,
 		{
 			Name = "ocean_fft_rows_" .. cascade_index,
+			NeedsWater = true,
 			ComputePass = true,
 			LocalSize = {x = 128, y = 1, z = 1},
 			StorageImages = {
@@ -353,6 +354,7 @@ for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 		passes,
 		{
 			Name = "ocean_fft_columns_" .. cascade_index,
+			NeedsWater = true,
 			ComputePass = true,
 			LocalSize = {x = 128, y = 1, z = 1},
 			StorageImages = {
@@ -435,7 +437,9 @@ for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 end
 
 local function are_ripples_needed()
-	return pvars.Get("r_water_ripples") or water.HasVolumes()
+	return water.HasVolumes() or
+		render3d.IsOceanEnabled() and
+		pvars.Get("r_water_ripples")
 end
 
 -- the unit ripple textures (water.RIPPLE_CASCADES): each holds two octaves as the real and imaginary parts of one
