@@ -107,6 +107,9 @@ What was slow there and is not on an NVIDIA card:
 - Too many live values. Low occupancy, low ALU use and far more memory writes than the targets need mean that registers go through memory. Code behind a branch that is never taken counts too, so take it out of the shader (`lighting/rare_tiles.lua`) or out of the loop.
 - `discard`. The GPU shades only what ends up visible, unless the shader holds a discard, taken or not (`SOLID` in `gbuffer/shader_features.lua`).
 - Starting a large shader for every pixel to return at once: 4 ms at 1600x900. Dispatch tiles indirectly.
+- `maxDrawCount`. KosmicKrisp walks every command an indirect count draw may have, about 13 ns each: 4 ms per frame in bistro before `scene/draw_limits.lua`.
+
+Measure a large glTF scene only once its cluster hierarchies are built (no row of `draw.GetClusterReport()` says "waiting", 10 to 30 s for bistro). Until then everything is drawn at full detail.
 
 # Game speed
 

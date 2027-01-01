@@ -621,7 +621,8 @@ function ShadowMap:CullScene(cascade_index)
 		render3d.GetCamera():GetPosition(),
 		options and options.min_caster_extent,
 		options and options.light_view,
-		self.skip_flags
+		self.skip_flags,
+		cascade
 	)
 end
 
@@ -642,7 +643,9 @@ function ShadowMap:DrawScene(cascade_index)
 		20,
 		buffers.draw_groups_address,
 		buffers.counts,
-		buffers.command_capacity,
+		cascade.draw_limits and
+			cascade.draw_limits:Get(0, buffers.command_capacity) or
+			buffers.command_capacity,
 		changes
 	)
 end
@@ -1684,7 +1687,11 @@ end
 
 -- the direction a face looks in
 function ShadowMap.GetFaceDirection(face)
-	return Quat.SetVecMul(Vec3(), Quat():SetAngles(POINT_SHADOW_FACE_ANGLES[face]), orientation.FORWARD_VECTOR)
+	return Quat.SetVecMul(
+		Vec3(),
+		Quat():SetAngles(POINT_SHADOW_FACE_ANGLES[face]),
+		orientation.FORWARD_VECTOR
+	)
 end
 
 function ShadowMap:Invalidate()
@@ -1852,7 +1859,8 @@ function ShadowMap:PrepareFrameUpdate()
 	-- of a point light, the faces that are needed
 	local update_mask = self.face_mask or
 		self.role == "cascades" and
-		build_shadow_cascade_update_mask(self) or
+		build_shadow_cascade_update_mask(self)
+		or
 		nil
 	self:UpdateMatrices(update_mask)
 	event.Call("PrimeAllShadowMaterials", self)

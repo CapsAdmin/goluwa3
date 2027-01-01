@@ -138,6 +138,7 @@ Height shells (`HeightShell`, `Polygon3D:AddHeightShell()` before upload) let re
 - Hi-Z mips are floor sized, so the reduce folds the remainder into the last texel and the cull maps uv to texels with `uv * base_size / 2^mip`, clamped; otherwise large near boxes get culled.
 - The Hi-Z is the depth of the frame before. After a jump of the camera (`is_other_view` in `gpu_culling.lua`) it is not used, or what the old view hid is missing for one frame, which the path tracer then averages in as sky.
 - The main view writes world and previous world matrices per instance for velocity. Anything that moves relative to what draws beside it must be written for the frame it is drawn.
+- On Apple the most an indirect draw may have comes from counts read back 4 frames ago (`scene/draw_limits.lua`), as KosmicKrisp spends time on every possible command, used or not. A draw past its limit is missing, so the full room comes back when the scene changes or the camera went 2 m or 10 degrees from where the count was taken. Other cards always have the full room.
 - Tests: `test/tests/render3d/culling.lua`, `scene_cull.lua`, `instancing.lua`, `batch_table.lua`.
 
 ## Scene view, model preview

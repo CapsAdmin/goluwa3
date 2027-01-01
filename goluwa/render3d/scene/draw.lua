@@ -170,6 +170,7 @@ local stream_space = 0
 local stream_shadow_space = 0
 local stream_offset = 0
 local stream_groups = {}
+draw.limits = import("goluwa/render3d/scene/draw_limits.lua")
 draw.group_serial = 0
 local group_changes = {log = {}, size = CHANGE_LOG_SIZE}
 
@@ -2778,6 +2779,16 @@ function draw.Cull(
 		}
 		frame_state.counts[kind] = count
 		frame_state.group_counts[kind] = group_count
+
+		if draw.limits.IsActive() then
+			buffers.limits = buffers.limits or draw.limits.New(GROUPS, "scene_draw.counts_read_back")
+			buffers.limits:Update(
+				draw.group_serial + cluster_serial,
+				camera_position,
+				render3d.GetCamera():GetRotation():GetForward()
+			)
+			buffers.limits:Record(cmd, buffers.counts)
+		end
 	end
 
 	if streaming then copy_stream_demand(cmd) end
@@ -2964,7 +2975,14 @@ do
 
 					pipeline:UploadConstants()
 					cmd:SetCullMode(sided == 0 and orientation.CULL_MODE or "none")
-					cmd:DrawIndexedIndirectCount(buffers.commands, set * group_size, buffers.counts, set * 4, count, COMMAND_SIZE)
+					cmd:DrawIndexedIndirectCount(
+						buffers.commands,
+						set * group_size,
+						buffers.counts,
+						set * 4,
+						buffers.limits and buffers.limits:Get(set, count) or count,
+						COMMAND_SIZE
+					)
 				end
 			end
 		end
@@ -3385,7 +3403,16 @@ local function retire_shadow_buffers(buffers)
 end
 
 -- skip_flags leaves out instances with any of these flags (instances.FLAG_MOVING for maps of what shelters)
-function draw.CullShadow(cmd, buffers, planes, camera_position, min_caster_extent, light_view, skip_flags)
+function draw.CullShadow(
+	cmd,
+	buffers,
+	planes,
+	camera_position,
+	min_caster_extent,
+	light_view,
+	skip_flags,
+	cascade
+)
 	local tlas_table, data_table = instances.GetTables()
 	local count = #rows
 	local snapshot = get_shadow_snapshot()
@@ -3512,7 +3539,7 @@ function draw.CullShadow(cmd, buffers, planes, camera_position, min_caster_exten
 	end
 
 	cmd:PipelineBarrier{
-		srcStage = {"compute", "draw_indirect", "vertex_shader"},
+		srcStage = {"compute", "draw_indirect", "vertex_shader", "transfer"},
 		dstStage = {"transfer", "compute"},
 		memoryBarrier = true,
 	}
@@ -3573,6 +3600,18 @@ function draw.CullShadow(cmd, buffers, planes, camera_position, min_caster_exten
 		memoryBarrier = true,
 	}
 	buffers.group_count = group_count
+
+	-- a map that is not redrawn every frame has no recent count and keeps the full room
+	if cascade and draw.limits.IsActive() then
+		cascade.draw_limits = cascade.draw_limits or draw.limits.New(1, "scene_draw.shadow_counts_read_back")
+		cascade.draw_limits:Update(
+			draw.group_serial + cluster_serial,
+			camera_position,
+			import("goluwa/render3d/render3d.lua").GetCamera():GetRotation():GetForward()
+		)
+		cascade.draw_limits:Record(cmd, buffers.counts)
+	end
+
 	return count
 end
 
