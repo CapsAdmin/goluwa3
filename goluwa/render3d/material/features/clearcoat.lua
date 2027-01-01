@@ -1,5 +1,6 @@
 return {
 	name = "clearcoat",
+	rich = true,
 	category = "Clearcoat",
 	params = {
 		{

@@ -1,5 +1,6 @@
 return {
 	name = "specular_tint",
+	rich = true,
 	category = "Specular Tint",
 	params = {
 		{name = "SpecularTint", default = 0.0, getter = "get_specular_tint"},

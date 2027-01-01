@@ -15,7 +15,7 @@ Meshes have their own bottom level acceleration structure, instances point at th
 - `draw.lua`: the main view and shadow cull and draw (below). `visibility.lua` estimates which drawn rows are visible by tracing from the camera.
 - Related: `deformed_copies.lua` (wind bent BLAS copies, see [foliage.md](foliage.md)), `opacity_micromaps.lua` ([vulkan-raytrace.md](vulkan-raytrace.md)), `cluster_rt.lua` ([cluster-lod.md](cluster-lod.md)), `tessellation.lua` ([tessellation.md](tessellation.md)), `software_raster.lua` ([render3d-pipeline.md](render3d-pipeline.md)).
 
-Visuals with `InSceneBVH = false` are drawn but not traced; `RaysOnly` visuals are traced but not drawn; `ViewHidden` visuals are traced and cast shadows but are not drawn in the gbuffer (a first person head). Without ray queries nothing is built and shaders use stubs; `GOLUWA_NO_RAY_TRACING=1` tests this.
+Visuals with `InSceneBVH = false` are drawn but not traced; `RaysOnly` visuals are traced but not drawn; `ViewHidden` visuals are traced and cast shadows but are not drawn in the gbuffer (a first person head). Without ray queries nothing is built and shaders use stubs; `GOLUWA_PVARS="r_ray_tracing=0"` tests this.
 
 ## Drawing from the store
 

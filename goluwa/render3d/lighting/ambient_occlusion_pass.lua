@@ -9,6 +9,10 @@ local post_source = import("goluwa/render3d/core/post_source.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
 local compute_helpers = import("goluwa/render3d/core/compute_helpers.lua")
 local screen_reconstruct = import("goluwa/render3d/core/screen_reconstruct.lua")
+local hit = import("goluwa/render3d/scene/hit.lua")
+-- the brightest that a sample can be, 1 is white on the screen. Without rays this is all that bounces, and the few samples that find a
+-- lamp at night would be dots on the walls next to it
+local BOUNCE_MAX_EXPOSED = hit.IsSupported() and "1e9" or ("%.5f"):format(4 / post_source.PRE_EXPOSURE_HEADROOM)
 local RAY_COUNT = 32
 local SAMPLE_COUNT = ambient_occlusion.GetSamples()
 local SAMPLE_SKEW = 3.5
@@ -196,7 +200,7 @@ return RenderPass.RegisterPass{
 				float3 bitangent = cos(tangent_angle) * bitangent_0 - sin(tangent_angle) * tangent_0;
 
 				float history_scale = get_pre_exposure() / get_previous_pre_exposure();
-				float bounce_max = BOUNCE_MAX_LUMINANCE * get_pre_exposure();
+				float bounce_max = min(BOUNCE_MAX_LUMINANCE * get_pre_exposure(), ]] .. BOUNCE_MAX_EXPOSED .. [[);
 				float2 history_texel = 1.0 / float2(screen_size);
 				float3 total_bounce = float3(0.0);
 				uint ray_bits = 0u;

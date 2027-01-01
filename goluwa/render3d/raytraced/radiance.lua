@@ -5,7 +5,6 @@ local directional_shadows = import("goluwa/render3d/shadows/directional_shadows.
 local bridge = import("goluwa/render3d/scene/bridge.lua")
 local objects = import("goluwa/objects/objects.lua")
 local materials = import("goluwa/render3d/scene/materials.lua")
-local quality = import("goluwa/render3d/core/quality.lua")
 local event = import("goluwa/event.lua")
 local radiance = {}
 pvars.StartGroup("Lighting", "ReSTIR GI", {store = false, prefix = "radiance_"})
@@ -35,17 +34,13 @@ end
 
 event.AddListener("AntiAliasingModeChanged", "radiance_height", recreate_framebuffers)
 
-event.AddListener("RenderQualityChanged", "radiance_height", function()
-	if radiance.height:Get() == -1 then recreate_framebuffers() end
-end)
-
 radiance.height = pvars.Setup2{
 	key = "radiance_height",
-	default = -1,
+	default = 720,
 	integer = true,
-	help = "the most rows the gi reservoirs are kept, resampled and denoised at, whatever the window size: the gi runs at the render size divided by the smallest whole number that fits, so a gi pixel stands for a block of 1x1, 2x2, 3x3... screen pixels. -1 follows r_quality (high 720, medium 540, low 360). below full a gi pixel stands for one of the screen pixels under it and loses its history where those pixels are different surfaces (foliage). radiance_rays sets how many of them trace. with r_aa dlss_rr the gi runs at the render size",
+	min = 1,
+	help = "the most rows the gi reservoirs are kept, resampled and denoised at, whatever the window size: the gi runs at the render size divided by the smallest whole number that fits, so a gi pixel stands for a block of 1x1, 2x2, 3x3... screen pixels. below full a gi pixel stands for one of the screen pixels under it and loses its history where those pixels are different surfaces (foliage). radiance_rays sets how many of them trace. with r_aa dlss_rr the gi runs at the render size",
 	callback = function(value)
-		assert(value == -1 or value > 0, "radiance_height must be -1 or more than 0")
 		recreate_framebuffers()
 	end,
 }
@@ -450,8 +445,7 @@ function radiance.GetRayShare()
 end
 
 function radiance.GetHeightCap()
-	local height = radiance.height:Get()
-	return height == -1 and quality.Get().gi_height or height
+	return radiance.height:Get()
 end
 
 function radiance.GetScale()

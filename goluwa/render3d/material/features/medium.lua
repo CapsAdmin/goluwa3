@@ -1,6 +1,7 @@
 local medium_common = import("goluwa/render3d/media/medium_common.lua")
 return {
 	name = "medium",
+	rich = true,
 	category = "Medium",
 	params = {
 		{
@@ -191,7 +192,7 @@ return {
 			float inside_distance = min(distance(lighting_data.camera_position.xyz, s.world_pos), MEDIUM_VIEW_DEPTH_CAP);
 			float3 transmit = medium_transmittance(s.medium_extinction, s.medium_scattering, s.medium_g, inside_distance);
 			float medium_sky_visibility;
-			float3 medium = s.medium_deep * get_gi_irradiance(s.N, medium_sky_visibility);
+			float3 medium = s.medium_deep * get_gi_irradiance(s.world_pos, s.N, medium_sky_visibility);
 			compose_color = lerp(medium, compose_color, transmit);
 		}
 	]],

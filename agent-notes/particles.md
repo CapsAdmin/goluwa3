@@ -57,7 +57,7 @@ A gpu emitter has a `Shader` (default `glow`) and `ShaderParams`. `goluwa/render
 
 - A block layout table must nest sub layouts as an element; `unpack(...)` in the middle of a table constructor only yields one value (Lua semantics).
 - A pass that reads a storage buffer from the vertex stage by address needs barriers by hand: compute to vertex after the dispatch, vertex to compute before it (see `particles_simulate`'s `OnDraw`).
-- Systems that depend on ray queries must still work with `GOLUWA_NO_RAY_TRACING=1`.
+- Systems that depend on ray queries must still work with `GOLUWA_PVARS="r_ray_tracing=0"`.
 - `after_aa = true` draws a system after TAA (see [vfx.md](vfx.md), Effects after TAA).
 
 ## Feathers and leaves

@@ -1,5 +1,6 @@
 return {
 	name = "reactive",
+	rich = true,
 	category = "Emission",
 	params = {
 		{name = "Reactive", default = 0.0, getter = "get_reactive"},

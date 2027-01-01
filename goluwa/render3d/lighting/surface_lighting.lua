@@ -16,6 +16,8 @@ local surface_features = import("goluwa/render3d/gbuffer/surface_features.lua")
 local scene_instances = import("goluwa/render3d/scene/instances.lua")
 local scene_hit = import("goluwa/render3d/scene/hit.lua")
 local RAY_ESCAPE = 0.1
+-- without rays, the share of a lamp's light that also reaches what is in its shadow, for all that bounces
+local LAMP_BOUNCE = 0.03
 local medium_common = import("goluwa/render3d/media/medium_common.lua")
 local media = import("goluwa/render3d/media/media.lua")
 local pvars = import("goluwa/cli/pvars.lua")
@@ -254,6 +256,9 @@ end
 
 function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 	local light_limit_select, light_limit_skip = light_limit_glsl(block_name, light_limit)
+	local lamp_bounce = ray_queries and
+		"" or
+		"if (type == 1 || type == 3) diffuse += s.albedo * diffuse_view * unshadowed_radiance * " .. ("%.5f"):format(LAMP_BOUNCE / math.pi) .. ";"
 	return "#define SURFACE_RAY_SHADOWS " .. (
 			(
 				ray_queries and
@@ -590,6 +595,7 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 
 				if (brightest * get_exposure() < LIGHT_MIN_SCREEN_RADIANCE) continue;
 
+				]] .. lamp_bounce .. [[
 				if ((dot(s.N, L) <= 0.0 || dot(s.vertex_N, L) <= 0.0) && !(]] .. surface_features.GetLitFromBehindExpressionGLSL() .. [[)) continue;
 				float scatter_floor = 0.0;
 				]] .. surface_features.GetDirectFloorGLSL() .. [[

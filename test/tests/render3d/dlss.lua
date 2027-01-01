@@ -39,5 +39,5 @@ T.Test3D("Graphics render3d ray reconstruction runs the gi per pixel at the gi h
 	T(render3d.GetInternalRenderSize().y)["=="](render.GetRenderImageSize().y)
 	T(radiance.GetScale())["<"](1)
 	event.RemoveListener("AntiAliasingModeChanged", "dlss_test")
-	pvars.SetSession("radiance_height", -1)
+	pvars.SetSession("radiance_height", 720)
 end)

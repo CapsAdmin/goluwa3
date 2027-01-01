@@ -18,7 +18,6 @@ local precipitation = import("goluwa/render3d/weather/precipitation.lua")
 local runoff = import("goluwa/render3d/weather/runoff.lua")
 import("goluwa/render3d/weather/wind_debug.lua")
 local clouds = import("goluwa/render3d/sky/clouds.lua")
-local quality = import("goluwa/render3d/core/quality.lua")
 local conditions = import("goluwa/conditions.lua")
 local weather = {}
 local SHADOW_CUTOFF_TRANSMITTANCE = 1e-5
@@ -593,6 +592,18 @@ commands.Add("envmap=string|nil,number|nil", function(path, intensity)
 	weather.SetEnvironmentMap(path)
 end)
 
+pvars.StartGroup("Lighting", "Shadows", {store = false})
+local shadow_scale = pvars.Setup2{
+	key = "r_shadow_scale",
+	default = 1,
+	min = 0.0625,
+	max = 1,
+	help = "scales the width and height of the shadow maps of the sun",
+	callback = function(_, init)
+		if weather.light and not init then weather.BuildSunShadows() end
+	end,
+}
+pvars.EndGroup()
 local SUN_SHADOW_DEFAULTS = {
 	cascades = {
 		enabled = true,
@@ -675,7 +686,7 @@ function weather.BuildSunShadows()
 	weather.shadow_maps = {}
 	local cascades = weather.sun_shadow.cascades
 	local exact = weather.sun_shadow.exact
-	local scale = quality.Get().shadow_size_scale
+	local scale = shadow_scale:Get()
 	local config = {mode = "sun", light = weather.light}
 
 	if cascades.enabled then
@@ -730,10 +741,6 @@ end
 
 event.AddListener("ViewScaleChanged", "weather_sun_shadows", function()
 	apply_sun_shadow()
-end)
-
-event.AddListener("RenderQualityChanged", "weather_sun_shadows", function()
-	if weather.light then weather.BuildSunShadows() end
 end)
 
 function weather.Initialize()

@@ -1,5 +1,13 @@
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
+local pvars = import("goluwa/cli/pvars.lua")
 local surface_features = {}
+pvars.StartGroup("Rendering", "Materials", {store = false})
+local rich_materials = pvars.Setup2{
+	key = "r_rich_materials",
+	default = true,
+	help = "draw what only some materials have: light in skin, hair, eyes and wax, clearcoat, sheen, second highlights, layers of water or ice, fine detail and folds in cloth. off they are as if their materials had none of it, which takes 16 of the 52 bytes a pixel of the gbuffer has and leaves fewer shaders to compile. read when the engine starts",
+}
+pvars.EndGroup()
 surface_features.default_list = {
 	import("goluwa/render3d/material/features/core.lua"),
 	import("goluwa/render3d/material/features/specular.lua"),
@@ -38,7 +46,8 @@ surface_features.default_list = {
 	import("goluwa/render3d/material/features/scatter.lua"),
 }
 
-function surface_features.New(source_list)
+-- without rich, the features that only some materials have stay at their defaults and out of the gbuffer
+function surface_features.New(source_list, rich)
 	local self = {}
 	local list = {}
 
@@ -47,6 +56,20 @@ function surface_features.New(source_list)
 	end
 
 	self.list = list
+
+	if rich == false then
+		for _, feature in ipairs(list) do
+			if feature.rich then
+				feature.plain = true
+				feature.material_init = nil
+
+				for _, field in ipairs(feature.fields or {}) do
+					field.constant = true
+					field.material = nil
+				end
+			end
+		end
+	end
 
 	for _, feature in ipairs(list) do
 		local generated = {
@@ -321,7 +344,7 @@ function surface_features.New(source_list)
 	return self
 end
 
-local default = surface_features.New(surface_features.default_list)
+local default = surface_features.New(surface_features.default_list, rich_materials:Get())
 
 for key, value in pairs(default) do
 	surface_features[key] = value

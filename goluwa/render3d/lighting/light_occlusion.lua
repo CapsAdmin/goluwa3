@@ -12,6 +12,10 @@ local rt = import("goluwa/render3d/scene/rt.lua")
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local system = import("goluwa/system.lua")
 local orientation = import("goluwa/render3d/core/orientation.lua")
+local event = import("goluwa/event.lua")
+local Entity = import("goluwa/entities/entity.lua")
+local ShadowMap = import("goluwa/render3d/shadows/map.lua")
+local Vec2 = import("goluwa/structs/vec2.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local light_occlusion = {}
@@ -21,7 +25,7 @@ local enabled = pvars.Setup2{
 	key = "light_occlusion",
 	default = true,
 	friendly = "enabled",
-	help = "trace per light occlusion maps against the scene bvh",
+	help = "shadows of point and spot lights, a map of the distances around each. traced where there is ray tracing, otherwise drawn, one light at a time",
 }
 local oct_size = pvars.Setup2{
 	key = "light_occlusion_size",
@@ -204,6 +208,8 @@ local FRAME_GLSL = glsl_common.GetOctahedralGLSL() .. [[
 local state = {}
 local stamps = {}
 local frame_at_z = {}
+-- where the lights that are being traced were when they were chosen
+local origin_at_z = {}
 local move_frame = {}
 local geom_stale = {}
 local slot_at_z = {}
@@ -305,6 +311,45 @@ local function process_geometry_change(lights)
 	end
 end
 
+-- without rays, a shadow map of the six faces around one light at a time, which takes some frames to draw, and from which
+-- its map is then made the same way
+local raster = {SIZE = 256, MAX_FRAMES = 60}
+
+local function get_raster_map()
+	if raster.map then return raster.map end
+
+	raster.caster = Entity.New{Name = "light_occlusion_caster", transform = {}}
+	-- it stays when the world is cleared
+	raster.caster:UnParent()
+	raster.map = ShadowMap.New{
+		mode = "point",
+		light = raster.caster,
+		size = Vec2() + raster.SIZE,
+		near_plane = 0.05,
+		role = "lamps",
+	}
+	raster.map:SetUpdatePolicy{shadow_update_mode = "on_move", skip_flags = instances.FLAG_LIGHT_BODY}
+	raster.face_directions = {}
+
+	for face = 1, 6 do
+		raster.face_directions[face] = ShadowMap.GetFaceDirection(face)
+	end
+
+	return raster.map
+end
+
+local RASTER_TRACE_GLSL = [[
+	struct scene_trace_hit {
+		float distance;
+	};
+
+	bool scene_trace(float3 origin, float3 dir, float t_min, float t_max, out scene_trace_hit hit) {
+		float stored = CUBEMAP(oct_data.distance_cube).SampleLevel(float3(-dir.x, dir.y, dir.z), 0.0).r;
+		hit.distance = stored * t_max;
+		return stored < 1.0;
+	}
+]]
+
 local function build_trace_pipeline()
 	return EasyPipelineCompute.New{
 		Name = "light_occlusion_trace",
@@ -330,33 +375,27 @@ local function build_trace_pipeline()
 					{"frames", "uint64_t"},
 					{"slot_at_z", "int", LIGHT_OCCL_MAX_TRACES_PER_FRAME},
 					{"oct_size", "int"},
+					{"distance_cube", "int"},
 				},
 				Write = function(self, block)
-					local lights = render3d.GetLights()
-
 					for i = 0, LIGHT_OCCL_MAX_TRACES_PER_FRAME - 1 do
-						local slot = slot_at_z[i + 1] or 0
-						local light = lights[slot + 1]
-						block.slot_at_z[i] = slot
+						local origin = origin_at_z[i + 1]
+						block.slot_at_z[i] = slot_at_z[i + 1] or 0
 						local frame = frame_at_z[i + 1]
 
 						for j = 0, 3 do
 							block.map_frames[i][j] = frame and frame[j + 1] or 0
 						end
 
-						if is_occlusion_light(light) then
-							light.Owner.transform:GetWorldPosition():CopyToFloatPointer(block.trace_positions[i])
-							block.trace_positions[i][3] = light:GetEffectiveRange()
-						else
-							block.trace_positions[i][0] = 0
-							block.trace_positions[i][1] = 0
-							block.trace_positions[i][2] = 0
-							block.trace_positions[i][3] = 0
-						end
+						block.trace_positions[i][0] = origin and origin.x or 0
+						block.trace_positions[i][1] = origin and origin.y or 0
+						block.trace_positions[i][2] = origin and origin.z or 0
+						block.trace_positions[i][3] = origin and origin.range or 0
 					end
 
 					block.frames = light_occlusion.frame_buffer:GetDeviceAddress()
 					block.oct_size = get_map_size()
+					block.distance_cube = raster.map and self:GetCubeMapTextureIndex(raster.map:GetDepthTexture()) or -1
 					return block
 				end,
 			},
@@ -376,10 +415,14 @@ local function build_trace_pipeline()
 			]] .. (
 					hit.IsSupported() and
 					hit.GetTraceGLSL("light_occlusion_scene", instances.MASK_LIGHT_BODY) or
-					hit.GetStubTraceGLSL()
+					RASTER_TRACE_GLSL
 				) .. [[
 
-			static const int LIGHT_OCCL_SUBS = ]] .. subs:Get() .. [[;
+			static const int LIGHT_OCCL_SUBS = ]] .. (
+					hit.IsSupported() and
+					subs:Get() or
+					math.max(subs:Get(), 2)
+				) .. [[;
 
 			void main() {
 				int2 p = int2(thread_id.xy);
@@ -744,13 +787,8 @@ end
 
 light_occlusion.last_dispatches = 0
 
-function light_occlusion.Draw(cmd)
-	light_occlusion.last_dispatches = 0
-
-	if not (hit.IsSupported() and enabled:Get()) then return end
-
-	local tlas = rt.GetTLAS(cmd)
-	local lights = render3d.GetLights()
+-- the lights whose maps are missing or old, those without one and near the camera first, then the oldest
+local function choose_lights(lights)
 	local frame = system.GetFrameNumber()
 	process_geometry_change(lights)
 	local dirty_count = 0
@@ -837,15 +875,131 @@ function light_occlusion.Draw(cmd)
 		end
 	end
 
-	if dirty_count == 0 then return end
+	if not hit.IsSupported() then dirty_count = math.min(dirty_count, 1) end
 
 	for i = 1, dirty_count do
+		local light = lights[chosen_light[i]]
+		local pos = light.Owner.transform:GetWorldPosition()
 		slot_at_z[i] = chosen_light[i] - 1
-		local axis, cover = get_cone(lights[chosen_light[i]])
+		local axis, cover = get_cone(light)
 		frame_at_z[i] = axis and
 			{axis.x, axis.y, axis.z, math.tan(math.rad(cover) / 2), cover} or
 			{0, 0, 1, 0}
+		origin_at_z[i] = {
+			light = light,
+			x = pos.x,
+			y = pos.y,
+			z = pos.z,
+			range = light:GetEffectiveRange(),
+			stamp = stamps[chosen_light[i]],
+		}
 	end
+
+	return dirty_count
+end
+
+-- the faces of the shadow map that the map of a light reads
+local function get_faces(frame)
+	if frame[4] <= 0 then return nil end
+
+	local nx, ny, nz, scale = frame[1], frame[2], frame[3], frame[4]
+	-- as light_map_get_frame
+	local side = nz >= 0 and 1 or -1
+	local a = -1 / (side + nz)
+	local b = nx * ny * a
+	local rx, ry, rz = 1 + side * nx * nx * a, side * b, -side * nx
+	local ux, uy, uz = b, side + ny * ny * a, -ny
+	local faces = {false, false, false, false, false, false}
+
+	for y = -5, 5 do
+		for x = -5, 5 do
+			local px, py = x / 5 * 1.05 * scale, y / 5 * 1.05 * scale
+			local r = px * px + py * py
+			local dx = rx * 2 * px + ux * 2 * py + nx * (1 - r)
+			local dy = ry * 2 * px + uy * 2 * py + ny * (1 - r)
+			local dz = rz * 2 * px + uz * 2 * py + nz * (1 - r)
+			local best, best_dot = 1, -math.huge
+
+			for face, direction in ipairs(raster.face_directions) do
+				local dot = direction.x * dx + direction.y * dy + direction.z * dz
+
+				if dot > best_dot then best, best_dot = face, dot end
+			end
+
+			faces[best] = true
+		end
+	end
+
+	return faces
+end
+
+-- picks the next light and has its faces drawn with the other shadow maps
+function light_occlusion.UpdateRaster()
+	if not render3d.pipelines or hit.IsSupported() then return end
+
+	local origin = raster.origin
+	local lights = render3d.GetLights()
+
+	if origin then
+		if
+			enabled:Get() and
+			lights[slot_at_z[1] + 1] == origin.light and
+			system.GetFrameNumber() - raster.began < raster.MAX_FRAMES
+		then
+			return
+		end
+
+		raster.origin = nil
+		raster.map:SetEnabled(false)
+	end
+
+	if not enabled:Get() or render3d.AreLightsOverridden() then return end
+
+	if choose_lights(lights) == 0 then return end
+
+	local map = get_raster_map()
+	origin = origin_at_z[1]
+	raster.caster.transform:SetPosition(Vec3(origin.x, origin.y, origin.z))
+	map.far_plane = origin.range
+	map:SetFaces(get_faces(frame_at_z[1]))
+	map:SetEnabled(true)
+	raster.origin = origin
+	raster.began = system.GetFrameNumber()
+end
+
+function light_occlusion.Draw(cmd)
+	light_occlusion.last_dispatches = 0
+
+	if not enabled:Get() then return end
+
+	local lights = render3d.GetLights()
+	local frame = system.GetFrameNumber()
+	local tlas
+	local dirty_count
+
+	if hit.IsSupported() then
+		tlas = rt.GetTLAS(cmd)
+		dirty_count = choose_lights(lights)
+	else
+		local map = raster.map
+
+		if
+			not raster.origin or
+			map.needs_completion or
+			(
+				map.last_update_frame or
+				-1
+			) < raster.began
+		then
+			return
+		end
+
+		dirty_count = 1
+		map:SetEnabled(false)
+		raster.origin = nil
+	end
+
+	if dirty_count == 0 then return end
 
 	ensure_resources()
 	local pipeline = light_occlusion.trace_pipeline
@@ -867,8 +1021,12 @@ function light_occlusion.Draw(cmd)
 		0,
 		light_occlusion.mip_views[0]
 	)
-	pipeline:UpdateDescriptorSet("acceleration_structure_khr", slot, BINDING_TLAS, 0, tlas)
-	hit.Bind(pipeline, slot, BINDING_HIT)
+
+	if tlas then
+		pipeline:UpdateDescriptorSet("acceleration_structure_khr", slot, BINDING_TLAS, 0, tlas)
+		hit.Bind(pipeline, slot, BINDING_HIT)
+	end
+
 	pipeline:UploadConstants()
 	local size = get_map_size()
 	light_occlusion.last_dispatches = dirty_count
@@ -1004,15 +1162,14 @@ function light_occlusion.Draw(cmd)
 
 	for i = 1, dirty_count do
 		local light_index = slot_at_z[i] + 1
-		local light = lights[light_index]
-		local pos = light.Owner.transform:GetWorldPosition()
+		local origin = origin_at_z[i]
 		state[light_index] = {
-			light = light,
-			x = pos.x,
-			y = pos.y,
-			z = pos.z,
-			range = light:GetEffectiveRange(),
-			stamp_dispatched = stamps[light_index],
+			light = origin.light,
+			x = origin.x,
+			y = origin.y,
+			z = origin.z,
+			range = origin.range,
+			stamp_dispatched = origin.stamp,
 			frame = frame,
 			axis_x = frame_at_z[i][1],
 			axis_y = frame_at_z[i][2],
@@ -1021,6 +1178,8 @@ function light_occlusion.Draw(cmd)
 		}
 	end
 end
+
+event.AddListener("Update", "light_occlusion_raster", light_occlusion.UpdateRaster)
 
 function light_occlusion.Reset()
 	for k in pairs(state) do
@@ -1122,7 +1281,7 @@ function light_occlusion.WriteOcclusionBlock(block)
 end
 
 function light_occlusion.GetMapLayer(index, light)
-	if not (enabled:Get() and hit.IsSupported()) then return -1 end
+	if not enabled:Get() then return -1 end
 
 	local info = state[index + 1]
 	return info and info.light == light and index or -1

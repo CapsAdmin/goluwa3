@@ -102,6 +102,9 @@ function VulkanInstance.New(surface_handle, display_handle, pipeline_cache_direc
 		error(error_msg)
 	end
 
+	-- threads that share a device import this file too, and have no settings
+	local quality = import("goluwa/render/quality.lua")
+	quality.Initialize(self.physical_device)
 	local props = self.physical_device:GetProperties()
 	local device_name = ffi.string(props.deviceName)
 	self.graphics_queue_family = self.physical_device:FindGraphicsQueueFamily(self.surface)
@@ -150,7 +153,8 @@ function VulkanInstance.New(surface_handle, display_handle, pipeline_cache_direc
 		self.physical_device,
 		device_extensions,
 		self.graphics_queue_family,
-		self.compute_queue_family
+		self.compute_queue_family,
+		quality.ray_tracing:Get()
 	)
 	self.device.pipeline_cache = PipelineCache.New(self.device, pipeline_cache_directory)
 	self.command_pool = CommandPool.New(self.device, self.graphics_queue_family)

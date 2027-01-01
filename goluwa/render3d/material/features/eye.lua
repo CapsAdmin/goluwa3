@@ -3,6 +3,7 @@
 -- hairs, has the place on the iris
 return {
 	name = "eye",
+	rich = true,
 	fields = {
 		-- 0 for what is no eye, and then from a bit more than that on the white to 1 on the iris
 		{

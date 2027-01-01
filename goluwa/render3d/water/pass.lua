@@ -1084,6 +1084,7 @@ list.insert(
 					{"rough_rays", "int"},
 					{"reflection_planar", "int"},
 					{"last_frame_tex", "int"},
+					{"last_distance_tex", "int"},
 					{"direct_diffuse_tex", "int"},
 					{"prev_view", "mat4"},
 					{"prev_projection", "mat4"},
@@ -1168,6 +1169,9 @@ list.insert(
 						render3d.IsPassEnabled("volumetric_fog") and
 						self:GetTextureIndex(post_source.GetRawSceneSourceTexture()) or
 						-1
+					block.last_distance_tex = self:GetTextureIndex(
+						render3d.pipelines.water:GetFramebuffer((system.GetFrameNumber() + 1) % 2 + 1):GetAttachment("water_distance")
+					)
 					local prev_view = render3d.GetPreviousViewMatrix() or render3d.GetCamera():BuildViewMatrix()
 					local prev_projection = render3d.GetPreviousProjectionMatrix() or
 						render3d.GetCamera():BuildProjectionMatrix()
@@ -2372,6 +2376,9 @@ if (w.volume >= 0) {
 				float2 prev_uv = prev_clip.xy / prev_clip.w * 0.5 + 0.5;
 
 				if (!screen_refraction_on_screen(prev_uv)) return get_scene_color(uv);
+
+				// with water in front of it, a reflection would feed on itself and end up black or white
+				if (TEXTURE(water_data.last_distance_tex).SampleLevel(prev_uv, 0.0).b >= 0.0) return get_scene_color(uv);
 
 				return sample_texture(TEXTURE(water_data.last_frame_tex), prev_uv).rgb / get_previous_pre_exposure();
 			}

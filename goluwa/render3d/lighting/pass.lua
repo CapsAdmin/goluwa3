@@ -21,7 +21,6 @@ local fluid_volumes = import("goluwa/render3d/media/fluid_volumes.lua")
 local fluid_volume_passes = import("goluwa/render3d/media/fluid_volume_passes.lua")
 local post_source = import("goluwa/render3d/core/post_source.lua")
 local pvars = import("goluwa/cli/pvars.lua")
-local quality = import("goluwa/render3d/core/quality.lua")
 local air_grid = import("goluwa/render3d/media/air_grid.lua")
 local BINDING_LIGHT_GRID = 5
 local SCENE_BINDINGS = {scene = 6, hit = 30, materials = 8}
@@ -227,10 +226,10 @@ local uniform_buffers = {
 			block.background[1] = background and background.g or 0
 			block.background[2] = background and background.b or 0
 			block.background[3] = background and 1 or 0
-			block.screen_shadows = screen_shadows:Get() and quality.Get().screen_shadow_step_scale > 0 and 1 or 0
+			block.screen_shadows = screen_shadows:Get() and 1 or 0
 			block.screen_shadows_debug = screen_shadows_debug:Get() and 1 or 0
 			block.screen_shadow_length = screen_shadow_length:Get() * render3d.GetViewScale()
-			block.screen_shadow_steps = math.max(math.floor(screen_shadow_steps:Get() * quality.Get().screen_shadow_step_scale), 2)
+			block.screen_shadow_steps = screen_shadow_steps:Get()
 			block.thin_specular = thin_specular:Get()
 			block.rough_sky = rough_sky:Get()
 			block.gi_per_pixel = gi.IsPerPixel() and 1 or 0
@@ -452,8 +451,16 @@ return RenderPass.RegisterPass{
 				return blend_probe_reflections(global_reflection, R, roughness, world_pos) * specular_occlusion;
 			}
 
-			float3 get_gi_irradiance(float3 N, out float sky_visibility) {
+			float3 get_gi_irradiance(float3 P, float3 N, out float sky_visibility) {
 				if (lighting_data.gi_screen_tex < 0) {
+					if (sky_occlusion_available()) {
+						float weight;
+						float4 sky = gi_sample_irradiance(P, N, N, weight);
+						// a place half below a roof mirrors more of the roof than of the sky
+						sky_visibility = smoothstep(0.25, 1.0, sky.a);
+						return sky.rgb;
+					}
+
 					sky_visibility = 1.0;
 					return sample_environment_irradiance(lighting_data.env_irradiance_tex, N);
 				}
@@ -573,7 +580,7 @@ return RenderPass.RegisterPass{
 			float3 get_indirect_light(in Surface s)
 			{
 				float sky_visibility;
-				float3 irradiance = get_gi_irradiance(s.N, sky_visibility);
+				float3 irradiance = get_gi_irradiance(s.world_pos, s.N, sky_visibility);
 				float3 reflection_gi = irradiance;
 
 				if (lighting_data.gi_screen_specular_tex >= 0) reflection_gi = gi_screen_specular_sample(in_uv, s.N, in_view_depth, gbuffer_reflection_roughness(in_pixel)).rgb / get_pre_exposure();
@@ -721,7 +728,7 @@ return RenderPass.RegisterPass{
 
 				if (lighting_data.gi_debug != 0) {
 					float debug_sky_visibility;
-					color = get_gi_irradiance(N, debug_sky_visibility);
+					color = get_gi_irradiance(world_pos, N, debug_sky_visibility);
 				}
 
 				if (lighting_data.reflection_debug != 0) {

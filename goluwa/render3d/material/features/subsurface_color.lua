@@ -1,6 +1,7 @@
 local Color = import("goluwa/structs/color.lua")
 return {
 	name = "subsurface_color",
+	rich = true,
 	category = "Subsurface",
 	block = "own",
 	params = {

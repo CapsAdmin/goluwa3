@@ -1,5 +1,6 @@
 return {
 	name = "subsurface",
+	rich = true,
 	category = "Subsurface",
 	params = {
 		{name = "Subsurface", default = 0.0, min = 0, max = 1, slider = true},

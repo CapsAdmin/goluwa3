@@ -68,7 +68,7 @@ local VkPhysicalDeviceComputeShaderDerivativesFeaturesBox = ffi.typeof("$[1]", v
 local VkPhysicalDeviceShaderDemoteToHelperInvocationFeaturesBox = ffi.typeof("$[1]", vulkan.vk.VkPhysicalDeviceShaderDemoteToHelperInvocationFeatures)
 local VkDeviceBox = ffi.typeof("$[1]", vulkan.vk.VkDevice)
 
-function Device.New(physical_device, extensions, graphicsQueueFamily, computeQueueFamily)
+function Device.New(physical_device, extensions, graphicsQueueFamily, computeQueueFamily, allow_ray_tracing)
 	local available_extensions = physical_device:GetAvailableDeviceExtensions()
 	local finalExtensions = {}
 
@@ -533,9 +533,8 @@ function Device.New(physical_device, extensions, graphicsQueueFamily, computeQue
 		pNextChain = demoteFeatures
 	end
 
-	local no_ray_tracing = os.getenv("GOLUWA_NO_RAY_TRACING") == "1"
 	local emulate_ray_query = os.getenv("GOLUWA_RAY_QUERY_EMULATE")
-	local has_ray_tracing = not no_ray_tracing and
+	local has_ray_tracing = allow_ray_tracing and
 		emulate_ray_query ~= "1" and
 		table.has_value(available_extensions, "VK_KHR_ray_tracing_pipeline")
 	local ray_tracing_supported = false
@@ -640,7 +639,7 @@ function Device.New(physical_device, extensions, graphicsQueueFamily, computeQue
 	end
 
 	local ray_query_emulated = not ray_tracing_supported and
-		not no_ray_tracing and
+		allow_ray_tracing and
 		(
 			emulate_ray_query == "1" or
 			emulate_ray_query == "auto"

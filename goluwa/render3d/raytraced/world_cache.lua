@@ -4,7 +4,6 @@ local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local system = import("goluwa/system.lua")
 local commands = import("goluwa/cli/commands.lua")
-local quality = import("goluwa/render3d/core/quality.lua")
 local glsl_common = import("goluwa/render3d/core/glsl_common.lua")
 local world_cache = {}
 world_cache.ENTRY_WORDS = 26
@@ -14,11 +13,11 @@ world_cache.LIST_HEADER_WORDS = 10
 pvars.StartGroup("Lighting", "World cache", {store = false, prefix = "world_cache_"})
 world_cache.size = pvars.Setup2{
 	key = "world_cache_size",
-	default = -1,
+	default = 20,
 	integer = true,
-	min = -1,
+	min = 10,
 	max = 24,
-	help = "the cache holds two to this power cells of 88 bytes each, -1 follows r_quality. cells that nothing has read for a few seconds are freed",
+	help = "the cache holds two to this power cells of 88 bytes each. cells that nothing has read for a few seconds are freed",
 }
 world_cache.cell = pvars.Setup2{
 	key = "world_cache_cell",
@@ -34,10 +33,10 @@ world_cache.distance = pvars.Setup2{
 }
 world_cache.budget = pvars.Setup2{
 	key = "world_cache_budget",
-	default = -1,
+	default = 65536,
 	integer = true,
-	min = -1,
-	help = "cells that take a new sample each frame, -1 follows r_quality. with more cells in use than this each is updated every few frames. a sample costs one bounce ray and up to three shadow rays",
+	min = 64,
+	help = "cells that take a new sample each frame. with more cells in use than this each is updated every few frames. a sample costs one bounce ray and up to three shadow rays",
 }
 world_cache.history = pvars.Setup2{
 	key = "world_cache_history",
@@ -66,19 +65,11 @@ pvars.EndGroup()
 local state = {}
 
 function world_cache.GetSizeLog2()
-	local size = world_cache.size:Get()
-
-	if size >= 0 then return math.max(size, 10) end
-
-	return quality.Get().world_cache_size
+	return world_cache.size:Get()
 end
 
 function world_cache.GetBudget()
-	local budget = world_cache.budget:Get()
-
-	if budget >= 0 then return math.max(budget, 64) end
-
-	return quality.Get().world_cache_budget
+	return world_cache.budget:Get()
 end
 
 function world_cache.IsSupported()

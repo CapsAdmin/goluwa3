@@ -9,6 +9,8 @@ local mode = "luadata"
 pvars.vars = pvars.vars or {}
 pvars.infos = pvars.infos or {}
 pvars.session = pvars.session or {}
+pvars.preset_defaults = pvars.preset_defaults or {}
+pvars.preset_keys = pvars.preset_keys or {}
 local env_overrides = {}
 
 for key, value in (os.getenv("GOLUWA_PVARS") or ""):gmatch("(%S+)=(%S+)") do
@@ -80,6 +82,9 @@ local function write_file()
 
 		if session ~= nil then
 			if session ~= false then vars[key] = session end
+		elseif info and pvars.preset_keys[key] and val == info.default then
+			-- a default of a preset in the file would look like a choice once the preset is another
+			vars[key] = nil
 		elseif not info or info.store then
 			vars[key] = val
 		end
@@ -187,6 +192,11 @@ function pvars.Setup2(info)
 	end
 
 	info.type = info.type or typex(info.default)
+	info.own_default = info.default
+
+	if pvars.preset_defaults[info.key] ~= nil then
+		info.default = pvars.preset_defaults[info.key]
+	end
 
 	if info.store == nil then info.store = true end
 
@@ -352,6 +362,39 @@ end
 
 function pvars.SetSession(key, val)
 	set(key, val, true)
+end
+
+-- settings a preset may give another default, which are only saved when they are not at it
+function pvars.MarkPresetKey(key)
+	pvars.preset_keys[key] = true
+end
+
+-- what these settings default to from now on, all others default to their own. Those at their default follow, those set
+-- to something else stay
+function pvars.SetPresetDefaults(values)
+	pvars.preset_defaults = values
+
+	for key in pairs(pvars.preset_keys) do
+		local info = pvars.infos[key]
+
+		if info then
+			local default = values[key]
+
+			if default == nil then default = info.own_default end
+
+			local old = pvars.Get(key)
+			local follows = old == info.default and pvars.session[key] == nil
+			info.default = default
+
+			if follows and default ~= old then
+				load(key, default)
+
+				if info.callback then callstack.pcall(info.callback, pvars.vars[key]) end
+
+				event.Call("PersistentVariableChanged", key, pvars.vars[key], old)
+			end
+		end
+	end
 end
 
 do

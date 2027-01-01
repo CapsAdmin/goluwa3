@@ -285,7 +285,7 @@ do
 		for _, feature in ipairs(surface_features.list) do
 			local group = shader_features.GetParamGroup(feature.name)
 
-			if group and bit.band(bits, group.bit) == 0 then
+			if group and not feature.plain and bit.band(bits, group.bit) == 0 then
 				for _, param in ipairs(feature.params) do
 					local getter = "Get" .. param.name
 

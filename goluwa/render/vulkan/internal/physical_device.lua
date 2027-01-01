@@ -87,6 +87,24 @@ function PhysicalDevice:FindMemoryType(typeFilter, properties)
 	error("failed to find suitable memory type!")
 end
 
+-- bytes of the largest heap of the gpu's own memory
+function PhysicalDevice:GetDeviceLocalMemory()
+	local properties = vulkan.vk.VkPhysicalDeviceMemoryProperties()
+	vulkan.lib.vkGetPhysicalDeviceMemoryProperties(self.ptr[0], properties)
+	local device_local = vulkan.vk.e.VkMemoryHeapFlagBits({"device_local"})
+	local size = 0
+
+	for i = 0, properties.memoryHeapCount - 1 do
+		local heap = properties.memoryHeaps[i]
+
+		if bit.band(tonumber(heap.flags), device_local) ~= 0 then
+			size = math.max(size, tonumber(heap.size))
+		end
+	end
+
+	return size
+end
+
 function PhysicalDevice:FindFastHostMemoryType(typeFilter, min_heap_size)
 	local memProperties = vulkan.vk.VkPhysicalDeviceMemoryProperties()
 	vulkan.lib.vkGetPhysicalDeviceMemoryProperties(self.ptr[0], memProperties)

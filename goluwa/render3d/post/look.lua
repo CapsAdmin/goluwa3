@@ -165,7 +165,48 @@ local function get_bound_step(name)
 end
 
 -- the settings the renderer gets from the chain and what is overridden on top of it
-local function apply_engine()
+-- what r_look_effects leaves out, by the cost of it
+local LEFT_OUT = {
+	all = {},
+	cheap = {
+		motion_blur = true,
+		dof = true,
+		lens_flare = true,
+		star_rays = true,
+		chromatic_defocus = true,
+		afterimage = true,
+	},
+	none = {
+		motion_blur = true,
+		dof = true,
+		lens_flare = true,
+		star_rays = true,
+		chromatic_defocus = true,
+		afterimage = true,
+		bloom = true,
+		local_adaptation = true,
+		lens = true,
+		night_vision = true,
+		retina_noise = true,
+	},
+}
+local effects
+local apply_engine
+pvars.StartGroup("Post", "Look", {store = false})
+effects = pvars.Setup2{
+	key = "r_look_effects",
+	default = "all",
+	enums = {"all", "cheap", "none"},
+	help = "which of the renderer's own steps of the look are drawn. cheap leaves out motion blur, depth of field, flares, star rays and the slow parts of the eye, none also bloom, local adaptation, the lens and night vision. exposure, colors and the filters added to the look stay",
+	callback = function(_, init)
+		if steps and not init then apply_engine() end
+	end,
+}
+pvars.EndGroup()
+
+function apply_engine()
+	local left_out = LEFT_OUT[effects:Get()]
+
 	for _, filter in ipairs(filters.GetEngine()) do
 		local params
 		local bound = get_bound_step(filter.Name)
@@ -178,7 +219,7 @@ local function apply_engine()
 
 		local override = overrides[filter.Name]
 
-		if override == false then
+		if override == false or left_out[filter.Name] then
 			params = nil
 		elseif override then
 			params = params and table.shallow_copy(params) or filters.GetDefaults(filter.Name)

@@ -4,6 +4,7 @@
 -- faces. DiffuseTransmission is how much of the light from behind goes through the fibers
 return {
 	name = "strand",
+	rich = true,
 	category = "Strand",
 	params = {
 		{name = "Strand", default = 0.0, getter = "get_strand"},

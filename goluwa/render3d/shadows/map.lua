@@ -1669,7 +1669,22 @@ end
 function ShadowMap:SetUpdatePolicy(policy)
 	self.policy = policy or {}
 	self.static_queue = self.policy.static_only and scene_bridge.CreateDirtyQueue(false, true) or nil
-	self.skip_flags = self.policy.static_only and scene_instances.FLAG_MOVING or 0
+	self.skip_flags = self.policy.skip_flags or
+		self.policy.static_only and
+		scene_instances.FLAG_MOVING or
+		0
+end
+
+-- the faces of a point light to draw, by index, after which the map starts anew
+function ShadowMap:SetFaces(faces)
+	self.face_mask = faces
+	self.needs_completion = false
+	self:Invalidate()
+end
+
+-- the direction a face looks in
+function ShadowMap.GetFaceDirection(face)
+	return Quat.SetVecMul(Vec3(), Quat():SetAngles(POINT_SHADOW_FACE_ANGLES[face]), orientation.FORWARD_VECTOR)
 end
 
 function ShadowMap:Invalidate()
@@ -1694,7 +1709,7 @@ local shadows = pvars.Setup2{
 pvars.EndGroup()
 
 function ShadowMap:IsEnabled()
-	return self.enabled and (self.role == "runoff" or shadows:Get())
+	return self.enabled and (self.role ~= "cascades" or shadows:Get())
 end
 
 function ShadowMap:SetEnabled(enabled)
@@ -1777,7 +1792,17 @@ function ShadowMap:PrepareFrameUpdate()
 	if mode == "on_move" then
 		if geometry_changed_for(self, transform) then self.geometry_dirty = true end
 
-		restart = self.geometry_dirty
+		local frame = system.GetFrameNumber()
+
+		-- maps are submitted before what the frame uploads, so what changed is only there a frame later
+		if self.geometry_dirty then
+			self.redraw_frame = frame + 2
+		elseif self.redraw_frame and frame >= self.redraw_frame and not self.needs_completion then
+			self.redraw_frame = nil
+			restart = true
+		end
+
+		restart = restart or self.geometry_dirty
 
 		if transform then
 			restart = restart or
@@ -1824,7 +1849,11 @@ function ShadowMap:PrepareFrameUpdate()
 	end
 
 	self.scene_world_aabb = get_shadow_scene_world_aabb()
-	local update_mask = self.role == "cascades" and build_shadow_cascade_update_mask(self) or nil
+	-- of a point light, the faces that are needed
+	local update_mask = self.face_mask or
+		self.role == "cascades" and
+		build_shadow_cascade_update_mask(self) or
+		nil
 	self:UpdateMatrices(update_mask)
 	event.Call("PrimeAllShadowMaterials", self)
 	local start_index = self.next_cascade
@@ -1848,7 +1877,7 @@ function ShadowMap:PrepareFrameUpdate()
 	return eligible_indices
 end
 
-function ShadowMap:FinishFrameUpdate(complete, rendered, rendered_cascades)
+function ShadowMap:FinishFrameUpdate(complete, rendered, last_cascade)
 	if rendered then
 		self.last_update_frame = system.GetFrameNumber()
 		self.needs_completion = not complete
@@ -1861,7 +1890,7 @@ function ShadowMap:FinishFrameUpdate(complete, rendered, rendered_cascades)
 				self.last_rotation = self.light.transform:GetWorldRotation()
 			end
 		else
-			self.next_cascade = self.next_cascade + (rendered_cascades or 0)
+			self.next_cascade = last_cascade and last_cascade + 1 or self.next_cascade
 		end
 	end
 end
@@ -1939,7 +1968,7 @@ local function update_all_shadow_maps(dt)
 
 			if p.next > 1 and p.next <= #p.eligible then p.map:CloseBatch() end
 
-			p.map:FinishFrameUpdate(p.next > #p.eligible, any_rendered, p.next - 1)
+			p.map:FinishFrameUpdate(p.next > #p.eligible, any_rendered, p.eligible[p.next - 1])
 		end
 
 		shadow_passes_used = MAX_SHADOW_PASSES_PER_FRAME - remaining

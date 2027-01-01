@@ -1,5 +1,6 @@
 return {
 	name = "diffuse_roughness",
+	rich = true,
 	category = "Diffuse",
 	params = {
 		{

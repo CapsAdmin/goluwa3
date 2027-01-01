@@ -1,7 +1,6 @@
 local objects = import("goluwa/objects/objects.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local event = import("goluwa/event.lua")
-local quality = import("goluwa/render3d/core/quality.lua")
 local RenderPass = objects.CreateTemplate("render3d_pass")
 RenderPass:GetSet("Name", "")
 RenderPass:GetSet("Group", "")
@@ -34,11 +33,7 @@ function RenderPass:ShouldDraw()
 end
 
 function RenderPass:IsSwitchedOn()
-	return (
-			not self.enabled_var or
-			self.enabled_var:Get()
-		) and
-		not quality.Get().disabled_passes[self.Name]
+	return not self.enabled_var or self.enabled_var:Get()
 end
 
 function RenderPass:IsActive()

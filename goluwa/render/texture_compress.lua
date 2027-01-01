@@ -8,12 +8,15 @@ local texture_compress = {}
 local float_array = ffi.typeof("float[?]")
 local KINDS = {linear = 0, srgb = 1, normal = 2}
 local GROUP_SIZE = 64
-local declarations = [[
+-- phones take at most 65535 groups a side, a 2048 texture has one more: what does not fit a row goes on in the next
+local ROW_GROUPS = 32768
+local ROW = "\t#define ROW " .. ROW_GROUPS * GROUP_SIZE .. "u\n"
+local declarations = ROW .. [[
 	[vk::binding(0, 0)] RWStructuredBuffer<float4, Std430DataLayout> source;
 	[vk::binding(1, 0)] RWStructuredBuffer<uint, Std430DataLayout> dest;
 	[vk::binding(2, 0)] RWStructuredBuffer<uint, Std430DataLayout> params;
 ]]
-local float_declarations = [[
+local float_declarations = ROW .. [[
 	[vk::binding(0, 0)] RWStructuredBuffer<float4, Std430DataLayout> source;
 	[vk::binding(1, 0)] RWStructuredBuffer<float4, Std430DataLayout> dest;
 	[vk::binding(2, 0)] RWStructuredBuffer<uint, Std430DataLayout> params;
@@ -580,7 +583,7 @@ local bc7_code = [[
 	}
 
 	void main() {
-		uint id = thread_id.x;
+		uint id = thread_id.y * ROW + thread_id.x;
 		uint blocks_x = params[2];
 		uint blocks_y = params[3];
 
@@ -627,7 +630,7 @@ local downsample_code = [[
 		uint dst_height = params[3];
 		uint kind = params[4];
 		uint wrap = params[5];
-		uint id = thread_id.x;
+		uint id = thread_id.y * ROW + thread_id.x;
 
 		if (id >= dst_width * dst_height) return;
 
@@ -701,6 +704,11 @@ local function create_buffer(size, mode)
 	}
 end
 
+local function dispatch(pipeline, cmd, thread_count, set_index)
+	local groups = math.ceil(thread_count / GROUP_SIZE)
+	pipeline.pipeline:Dispatch(cmd, math.min(groups, ROW_GROUPS), math.ceil(groups / ROW_GROUPS), 1, set_index)
+end
+
 local function record(cmd, pipeline, set_index, source, dest, params, thread_count)
 	local param_buffer = create_buffer(#params * 4)
 	local mapped = ffi.cast("uint32_t*", param_buffer:Map())
@@ -712,7 +720,7 @@ local function record(cmd, pipeline, set_index, source, dest, params, thread_cou
 	pipeline:UpdateDescriptorSet("storage_buffer", set_index, 0, 0, source, source:GetSize())
 	pipeline:UpdateDescriptorSet("storage_buffer", set_index, 1, 0, dest, dest:GetSize())
 	pipeline:UpdateDescriptorSet("storage_buffer", set_index, 2, 0, param_buffer, param_buffer:GetSize())
-	pipeline.pipeline:Dispatch(cmd, math.ceil(thread_count / GROUP_SIZE), 1, 1, set_index)
+	dispatch(pipeline, cmd, thread_count, set_index)
 	cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
 	return param_buffer
 end
@@ -736,7 +744,7 @@ local function get_encoder(format)
 			declarations,
 			block_common .. single_channel_code .. [[
 				void main() {
-					uint id = thread_id.x;
+					uint id = thread_id.y * ROW + thread_id.x;
 					uint blocks_x = params[2];
 
 					if (id >= blocks_x * params[3]) return;
@@ -769,7 +777,7 @@ local function get_encoder(format)
 		declarations,
 		block_common .. single_channel_code .. [[
 			void main() {
-				uint id = thread_id.x;
+				uint id = thread_id.y * ROW + thread_id.x;
 				uint blocks_x = params[2];
 
 				if (id >= blocks_x * params[3]) return;
@@ -940,7 +948,7 @@ end
 
 local MAX_SOURCES = 8
 local EDIT_PARAM_COUNT = 16
-local edit_header = [[
+local edit_header = ROW .. [[
 	[vk::binding(0, 0)] RWStructuredBuffer<float4, Std430DataLayout> dest;
 	[vk::binding(1, 0)] RWStructuredBuffer<float, Std430DataLayout> edit_params;
 ]] .. "\t#define EDIT_PARAM_COUNT " .. EDIT_PARAM_COUNT .. "\n"
@@ -981,7 +989,7 @@ end
 local edit_main = [[
 	void main() {
 		int2 size = int2(edit_params[EDIT_PARAM_COUNT], edit_params[EDIT_PARAM_COUNT + 1]);
-		uint id = thread_id.x;
+		uint id = thread_id.y * ROW + thread_id.x;
 
 		if (id >= uint(size.x * size.y)) return;
 
@@ -1076,7 +1084,7 @@ function texture_compress.Recompress(config)
 		pipeline:BindSampledImage(cmd, 1, "source_" .. (i - 1), source_textures[i] or source_textures[1])
 	end
 
-	pipeline.pipeline:Dispatch(cmd, math.ceil(width * height / GROUP_SIZE), 1, 1, 1)
+	dispatch(pipeline, cmd, width * height, 1)
 	cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
 	local result = encode_chain(dest, width, height, config, cmd)
 	param_buffer:Remove()

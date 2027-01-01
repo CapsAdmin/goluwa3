@@ -6,6 +6,7 @@ local store = import("goluwa/render3d/scene/store.lua")
 local accel = import("goluwa/render3d/scene/accel.lua")
 local meshes = import("goluwa/render3d/scene/meshes.lua")
 local instances = import("goluwa/render3d/scene/instances.lua")
+local render = import("goluwa/render/render.lua")
 local rt = {}
 local frame_state = {frame = -1, prepared = -1}
 
@@ -19,19 +20,28 @@ function rt.PrepareScene(cmd)
 	event.Call("PreSceneBuild", cmd)
 end
 
-local function update_ready()
-	if not rt.readied and instances.GetCount() > 0 and meshes.GetPendingCount() == 0 then
-		rt.readied = true
-		event.Call("RTSceneReady")
+local function mark_ready()
+	if rt.readied or instances.GetCount() == 0 or meshes.GetPendingCount() > 0 then
+		return
 	end
+
+	rt.readied = true
+	event.Call("RTSceneReady")
 end
 
--- instead of GetTLAS where there is no ray tracing
-function rt.PrepareUntracedScene(cmd)
+-- once per frame before anything is drawn. Without ray tracing there is nothing to trace, but the tables that drawing
+-- reads are still kept and the scene still gets ready
+function rt.Update(cmd)
+	if render.GetDevice().acceleration_structure_supported then
+		rt.GetTLAS(cmd)
+		return
+	end
+
 	rt.PrepareScene(cmd)
-	-- builds nothing there, only drops the meshes that are queued for it
+	store.Update()
+	meshes.Update()
 	meshes.Build(cmd)
-	update_ready()
+	mark_ready()
 end
 
 function rt.GetTLAS(cmd)
@@ -48,7 +58,7 @@ function rt.GetTLAS(cmd)
 	frame_state.tlas = instances.Build(cmd) or accel.GetPlaceholderTLAS(cmd)
 	gpu_timing.EndScope(cmd, "rt_build")
 	accel.MarkTLASUsed()
-	update_ready()
+	mark_ready()
 	return frame_state.tlas
 end
 

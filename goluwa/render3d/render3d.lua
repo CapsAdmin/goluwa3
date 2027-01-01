@@ -425,6 +425,7 @@ local default_pass_paths = {
 	"goluwa/render3d/media/air_grid_pass.lua",
 	"goluwa/render3d/surfaces/surface_cache_pass.lua",
 	"goluwa/render3d/weather/runoff_pass.lua",
+	"goluwa/render3d/lighting/sky_occlusion_pass.lua",
 	"goluwa/render3d/gbuffer/pass.lua",
 	"goluwa/render3d/sky/aurora_pass.lua",
 	"goluwa/render3d/sky/clouds_pass.lua",
@@ -1413,12 +1414,7 @@ function render3d.Initialize(config)
 		local view_projection = camera:BuildViewMatrix() * camera:BuildUnjitteredProjectionMatrix()
 		cluster_lod.SetView(view_projection, camera:GetPosition(), render.GetRenderImageSize().y)
 
-		if render.GetDevice().acceleration_structure_supported then
-			scene_rt.GetTLAS(render.GetCommandBuffer())
-		else
-			scene_rt.PrepareUntracedScene(render.GetCommandBuffer())
-		end
-
+		scene_rt.Update(render.GetCommandBuffer())
 		import("goluwa/render3d/lighting/scene_lights.lua").Update(render.GetCommandBuffer())
 
 		if not (render3d.camera_stack and #render3d.camera_stack > 1) then

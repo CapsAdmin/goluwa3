@@ -2,14 +2,13 @@ local render = import("goluwa/render/render.lua")
 local Texture = import("goluwa/render/texture.lua")
 local blur = import("goluwa/render/blur.lua")
 local screen_reconstruct = import("goluwa/render3d/core/screen_reconstruct.lua")
-local quality = import("goluwa/render3d/core/quality.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local froxel_fog = {}
 pvars.StartGroup("Environment", "Fog", {store = false, prefix = "fog_"})
 froxel_fog.tile = pvars.Setup2{
 	key = "fog_froxel_tile",
-	default = 0,
-	help = "render pixels per froxel column, 0 takes the quality preset (froxel_tile) and keeps the grid within 480x270",
+	default = 6,
+	help = "render pixels per froxel column, the fewer the finer the fog. the grid stays within 480x270, which is all that 0 goes by",
 	callback = function(value)
 		assert(value >= 0, "fog_froxel_tile must not be negative")
 	end,
@@ -49,9 +48,7 @@ function froxel_fog.EnsureResources()
 	local size = render.GetRenderImageSize()
 	local tile = froxel_fog.tile:Get()
 
-	if tile == 0 then
-		tile = math.max(quality.Get().froxel_tile, size.x / froxel_fog.MAX_WIDTH, size.y / froxel_fog.MAX_HEIGHT)
-	end
+	tile = math.max(tile, size.x / froxel_fog.MAX_WIDTH, size.y / froxel_fog.MAX_HEIGHT)
 
 	local width = math.ceil(size.x / tile)
 	local height = math.ceil(size.y / tile)

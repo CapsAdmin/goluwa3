@@ -26,7 +26,14 @@ end
 -- the guaranteed minimum of vulkan's maxColorAttachments
 local MAX_TARGETS = 8
 gbuffer_layout.DEPTH_FORMAT = "d32_sfloat"
-gbuffer_layout.fields = surface_features.GetFields()
+gbuffer_layout.fields = {}
+-- what has the same value everywhere and is not stored
+gbuffer_layout.constants = {}
+
+for _, field in ipairs(surface_features.GetFields()) do
+	table.insert(field.constant and gbuffer_layout.constants or gbuffer_layout.fields, field)
+end
+
 local ALBEDO_TARGET = {
 	texture = "albedo",
 	format = "r8g8b8a8_unorm",
@@ -233,6 +240,17 @@ do
 		end
 	end
 
+	for _, field in ipairs(gbuffer_layout.constants) do
+		table.insert(lines, string.format("void set_%s(float v) {}", field.name))
+
+		if field.encode then
+			table.insert(
+				lines,
+				string.format("float gbuffer_encode_%s(float v) { return %s; }", field.name, field.encode)
+			)
+		end
+	end
+
 	for _, target in ipairs(gbuffer_layout.targets) do
 		for _, channel in ipairs(target.channels) do
 			if channel.packed then
@@ -373,6 +391,13 @@ do
 				)
 			)
 		end
+	end
+
+	for _, field in ipairs(gbuffer_layout.constants) do
+		table.insert(
+			decoders,
+			string.format("float gbuffer_%s(COORD c) { return %s; }", field.accessor or field.name, field.default)
+		)
 	end
 
 	table.insert(decoders, surface_features.GetDecodersGLSL())

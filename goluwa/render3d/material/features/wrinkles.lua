@@ -1,6 +1,7 @@
 -- folds in cloth where its vertices say that it is pressed together, see material/wrinkles.lua
 return {
 	name = "wrinkles",
+	rich = true,
 	category = "Wrinkles",
 	params = {
 		{name = "WrinkleSlopeTexture", kind = "texture", type = "render_texture"},

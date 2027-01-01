@@ -1,6 +1,7 @@
 local Vec2 = import("goluwa/structs/vec2.lua")
 return {
 	name = "micro_detail",
+	rich = true,
 	category = "Micro Detail",
 	block = "own",
 	params = {

@@ -62,6 +62,8 @@ instances.FLAG_CLUSTERED = 1024
 instances.FLAG_APPROXIMATE = 2048
 -- moved within the settle time, or a creature (animated, or a character and what it carries): it does not shelter
 instances.FLAG_MOVING = 4096
+-- part of a lamp, which does not stand in the way of its light
+instances.FLAG_LIGHT_BODY = 8192
 local produced_ranges = {}
 local UPDATE_LOCAL_SIZE = 64
 local tlas_table, data_table, part_table, seen_table
@@ -466,6 +468,7 @@ function instances.GetMaterialFlags(material)
 
 	if material:GetIgnoredByLightOcclusion() then
 		mask = bit.bor(mask, instances.MASK_LIGHT_BODY)
+		flags = flags + instances.FLAG_LIGHT_BODY
 	end
 
 	if material:GetDoubleSided() then

@@ -1,5 +1,6 @@
 return {
 	name = "sky_window",
+	rich = true,
 	category = "Emission",
 	params = {
 		{name = "SkyWindow", default = 0.0, getter = "get_sky_window"},

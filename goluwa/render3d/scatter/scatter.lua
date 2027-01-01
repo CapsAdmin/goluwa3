@@ -66,6 +66,11 @@ local billboard_scale = pvars.Setup2{
 	default = 0.75,
 	help = "scales the distances of the scatter prototypes that have a billboard: where the model gives way to it, and how far it reaches (4 times this, as a share of max_distance)",
 }
+local distance_scale = pvars.Setup2{
+	key = "r_scatter_distance",
+	default = 1,
+	help = "scales how far everything scattered reaches, and the distance from which it thins out. what was placed by hand stays",
+}
 pvars.EndGroup()
 local MAX_PROTOTYPES = ScatterSet.MAX_PROTOTYPES
 local LAYER_RULES = {
@@ -1285,11 +1290,13 @@ local BufferCopy = ffi.typeof("$[1]", vk.VkBufferCopy)
 local demand_copy = BufferCopy()
 
 local function get_reach(proto)
-	if proto.placed or not (billboards_enabled:Get() and proto.billboard_part) then
-		return 1
+	if proto.placed then return 1 end
+
+	if not (billboards_enabled:Get() and proto.billboard_part) then
+		return distance_scale:Get()
 	end
 
-	return billboard_scale:Get() / scatter.BILLBOARD_REACH_UNIT
+	return distance_scale:Get() * billboard_scale:Get() / scatter.BILLBOARD_REACH_UNIT
 end
 
 local function get_switch(proto)

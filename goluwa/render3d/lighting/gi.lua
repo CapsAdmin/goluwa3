@@ -13,6 +13,7 @@ local air_grid = import("goluwa/render3d/media/air_grid.lua")
 local world_cache = import("goluwa/render3d/raytraced/world_cache.lua")
 local air_cache = import("goluwa/render3d/raytraced/air_cache.lua")
 local radiance = import("goluwa/render3d/raytraced/radiance.lua")
+local sky_occlusion = import("goluwa/render3d/lighting/sky_occlusion.lua")
 local gi = {}
 
 function gi.IsPerPixel()
@@ -186,6 +187,7 @@ function gi.GetBlockLayout()
 		air_grid.GetBlockLayout(),
 		world_cache.GetBlockLayout(),
 		air_cache.GetBlockLayout(),
+		sky_occlusion.GetBlockLayout(),
 		-- imported here: caustics needs the render device, and this module loads before it exists
 		import("goluwa/render3d/raytraced/caustics.lua").hit_block,
 	}
@@ -229,6 +231,7 @@ function gi.WriteBlock(self, block)
 	air_grid.WriteBlock(block)
 	world_cache.WriteBlock(block)
 	air_cache.WriteBlock(block)
+	sky_occlusion.WriteBlock(block)
 	return block
 end
 
@@ -288,18 +291,24 @@ function gi.GetCommonGLSL()
 			return false;
 			#endif
 		}
-	]] .. air_cache.GetSampleGLSL() .. [[
+	]] .. air_cache.GetSampleGLSL() .. sky_occlusion.GetGLSL() .. [[
 
 		bool gi_available() {
-			return air_cache_available();
+			return sky_occlusion_available() || air_cache_available();
 		}
 
 		bool gi_in_volume(float3 P) {
-			return air_cache_covers(P);
+			return sky_occlusion_available() || air_cache_covers(P);
 		}
 
 		// the light a face at P looking along L takes from the air around it, over pi, and how open the sky is to it; weight 0 where the air cache has no cell
 		float4 gi_sample_irradiance(float3 P, float3 N, float3 L, out float weight) {
+			if (sky_occlusion_available()) {
+				float visibility = sky_occlusion_visibility(P, N);
+				weight = 1.0;
+				return float4(sky_occlusion_light(sample_environment_irradiance(gi_data.env_irradiance_tex, L), gi_fog_ambient(), visibility), visibility);
+			}
+
 			float4 air;
 			weight = air_cache_irradiance(P + N * 0.05 * gi_data.view_scale, L, air) ? 1.0 : 0.0;
 			return air;
@@ -317,6 +326,12 @@ function gi.GetMediumGLSL()
 			float sky_visibility;
 			weight = 0.0;
 			local = float3(0.0);
+
+			if (sky_occlusion_available()) {
+				sky_visibility = sky_occlusion_visibility(P, float3(0.0));
+				weight = 1.0;
+				return float4(sky_occlusion_light(gi_fog_ambient(), gi_fog_ambient(), sky_visibility) * 3.14159265359, sky_visibility);
+			}
 
 			if (!air_cache_sample(P, surfaces, sky, sky_visibility, toward)) return float4(0.0);
 

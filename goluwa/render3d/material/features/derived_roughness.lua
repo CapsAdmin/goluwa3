@@ -1,5 +1,6 @@
 return {
 	name = "derived_roughness",
+	rich = true,
 	category = "Derived Roughness",
 	params = {
 		{
