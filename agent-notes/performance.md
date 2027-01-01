@@ -115,6 +115,7 @@ Cold start: `rm -rf storage/cache/shaders storage/cache/vulkan_pipeline_cache`. 
 - Threaded model decoders: `model_loader.AddThreadedDecoder(id, {Gather, job, Finish})`. `Gather` and `Finish` run on the main thread (workers have no vfs mounts), `job` on a worker. Meshes made this way are packed until `GetVertices()`. `model_loader.Preload(paths)` starts jobs ahead of the loads that consume them. See animation-and-source.md "Threaded codecs" for `thread_pool`.
 - `goluwa/loading_mode.lua` raises the GC pause and makes the JIT compile later, from launch until the first frames are through and during each scene load. Code that loads runs only a few times, so compiling it eagerly costs more than it gains.
 - A load ends with a full collection, whose time follows the number of live objects. Keep what a level has thousands of packed in cdata or strings until it is read: convex hulls do (`convex_hull.Deserialize`), as do the vertices of meshes.
+- When comparing two checkouts that share `storage`, run all of one before the other. Cached procedural models are keyed by the source that makes them (the list in `goluwa/render3d/procedural/library.lua`), so taking turns rebuilds them on every start, and so does the first start after editing one of those files: 2 to 6 s in the first frame.
 
 ## Device lost
 

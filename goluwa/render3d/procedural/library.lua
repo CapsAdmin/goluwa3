@@ -391,11 +391,16 @@ function library.New(namespace, module)
 	-- data is a string or a blob, see model_file.Read. wait is called now and then if there is one, and can let the game go on
 	local function read_model(data, key, wait)
 		-- one from another thread is as new as this
-		if type(data) == "string" and not model_file.IsCompatible(data) then
-			return nil
+		local is_compatible, header, header_length = true
+
+		if type(data) == "string" then
+			is_compatible, header, header_length = model_file.IsCompatible(data)
 		end
 
-		local header, reader = model_file.Read(data)
+		if not is_compatible then return nil end
+
+		local reader
+		header, reader = model_file.Read(data, header, header_length)
 
 		if not is_current(header.extra, key) then return nil end
 

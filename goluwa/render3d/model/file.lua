@@ -393,14 +393,18 @@ function model_file.ReadFileHeader(path)
 	end
 end
 
+-- returns the header and its length for Read too, large ones take a while to decode
 function model_file.IsCompatible(data)
-	local header = read_header(data)
-	return header.version == VERSION and header.vertex_stride == vertex_layout.Stride
+	local header, header_length = read_header(data)
+	return header.version == VERSION and header.vertex_stride == vertex_layout.Stride,
+	header,
+	header_length
 end
 
 -- data is a string, or a blob of another thread as {ptr, len}, which has to stay until all is read
-function model_file.Read(data)
-	local header, header_length = read_header(data)
+function model_file.Read(data, header, header_length)
+	if not header then header, header_length = read_header(data) end
+
 	assert(
 		header.version == VERSION,
 		"unsupported model file version " .. tostring(header.version)
