@@ -323,104 +323,96 @@ do
 end
 
 do
-	local read_n_bytes = function(str, pos, n)
-		pos = pos or 1
-		return pos + n, string.byte(str, pos, pos + n - 1)
+	local ffi = require("ffi")
+	local bit = require("bit")
+	local band, bor, bxor, bnot, rol, lshift, rshift, tobit = bit.band, bit.bor, bit.bxor, bit.bnot, bit.rol, bit.lshift, bit.rshift, bit.tobit
+	local words = ffi.new("int32_t[80]")
+	local tail = ffi.new("uint8_t[128]")
+	local digest = ffi.new("uint8_t[20]")
+	local ByteArray = ffi.typeof("const uint8_t *")
+
+	local function add_block(bytes, at, h0, h1, h2, h3, h4)
+		for i = 0, 15 do
+			local o = at + i * 4
+			words[i] = bor(
+				lshift(bytes[o], 24),
+				lshift(bytes[o + 1], 16),
+				lshift(bytes[o + 2], 8),
+				bytes[o + 3]
+			)
+		end
+
+		for i = 16, 79 do
+			words[i] = rol(bxor(words[i - 3], words[i - 8], words[i - 14], words[i - 16]), 1)
+		end
+
+		local a, b, c, d, e = h0, h1, h2, h3, h4
+
+		for i = 0, 19 do
+			a, b, c, d, e = tobit(rol(a, 5) + bor(band(b, c), band(bnot(b), d)) + e + 0x5A827999 + words[i]),
+			a,
+			rol(b, 30),
+			c,
+			d
+		end
+
+		for i = 20, 39 do
+			a, b, c, d, e = tobit(rol(a, 5) + bxor(b, c, d) + e + 0x6ED9EBA1 + words[i]), a, rol(b, 30), c, d
+		end
+
+		for i = 40, 59 do
+			a, b, c, d, e = tobit(rol(a, 5) + bor(band(b, c), band(b, d), band(c, d)) + e + 0x8F1BBCDC + words[i]),
+			a,
+			rol(b, 30),
+			c,
+			d
+		end
+
+		for i = 60, 79 do
+			a, b, c, d, e = tobit(rol(a, 5) + bxor(b, c, d) + e + 0xCA62C1D6 + words[i]), a, rol(b, 30), c, d
+		end
+
+		return tobit(h0 + a), tobit(h1 + b), tobit(h2 + c), tobit(h3 + d), tobit(h4 + e)
 	end
-	local write_int32 = function(v)
-		return string.char(
-			bit.band(bit.rshift(v, 24), 0xFF),
-			bit.band(bit.rshift(v, 16), 0xFF),
-			bit.band(bit.rshift(v, 8), 0xFF),
-			bit.band(v, 0xFF)
-		)
-	end
-	local read_int32 = function(str, pos)
-		local new_pos, a, b, c, d = read_n_bytes(str, pos, 4)
-		return new_pos, bit.lshift(a, 24) + bit.lshift(b, 16) + bit.lshift(c, 8) + d
+
+	local function put_int32(to, at, value)
+		to[at] = rshift(value, 24)
+		to[at + 1] = band(rshift(value, 16), 0xFF)
+		to[at + 2] = band(rshift(value, 8), 0xFF)
+		to[at + 3] = band(value, 0xFF)
 	end
 
 	function crypto.SHA1(msg)
-		local h0 = 0x67452301
-		local h1 = 0xEFCDAB89
-		local h2 = 0x98BADCFE
-		local h3 = 0x10325476
-		local h4 = 0xC3D2E1F0
-		local bits = #msg * 8
-		msg = msg .. string.char(0x80)
-		local bytes = #msg + 8
-		local fill_bytes = 64 - (bytes % 64)
+		local h0, h1, h2, h3, h4 = tobit(0x67452301),
+		tobit(0xEFCDAB89),
+		tobit(0x98BADCFE),
+		tobit(0x10325476),
+		tobit(0xC3D2E1F0)
+		local bytes = ffi.cast(ByteArray, msg)
+		local rest = #msg % 64
+		local whole = #msg - rest
 
-		if fill_bytes ~= 64 then msg = msg .. string.rep(string.char(0), fill_bytes) end
-
-		local high = math.floor(bits / 2 ^ 32)
-		local low = bits - high * 2 ^ 32
-		msg = msg .. write_int32(high) .. write_int32(low)
-		assert(#msg % 64 == 0, #msg % 64)
-
-		for j = 1, #msg, 64 do
-			local chunk = msg:sub(j, j + 63)
-			assert(#chunk == 64, #chunk)
-			local words = {}
-			local next = 1
-			local word
-
-			repeat
-				next, word = read_int32(chunk, next)
-				list.insert(words, word)			
-			until next > 64
-
-			assert(#words == 16)
-
-			for i = 17, 80 do
-				words[i] = bit.bxor(words[i - 3], words[i - 8], words[i - 14], words[i - 16])
-				words[i] = bit.rol(words[i], 1)
-			end
-
-			local a = h0
-			local b = h1
-			local c = h2
-			local d = h3
-			local e = h4
-
-			for i = 1, 80 do
-				local k, f
-
-				if i > 0 and i < 21 then
-					f = bit.bor(bit.band(b, c), bit.band(bit.bnot(b), d))
-					k = 0x5A827999
-				elseif i > 20 and i < 41 then
-					f = bit.bxor(b, c, d)
-					k = 0x6ED9EBA1
-				elseif i > 40 and i < 61 then
-					f = bit.bor(bit.band(b, c), bit.band(b, d), bit.band(c, d))
-					k = 0x8F1BBCDC
-				elseif i > 60 and i < 81 then
-					f = bit.bxor(b, c, d)
-					k = 0xCA62C1D6
-				end
-
-				local temp = bit.rol(a, 5) + f + e + k + words[i]
-				e = d
-				d = c
-				c = bit.rol(b, 30)
-				b = a
-				a = temp
-			end
-
-			h0 = h0 + a
-			h1 = h1 + b
-			h2 = h2 + c
-			h3 = h3 + d
-			h4 = h4 + e
+		for at = 0, whole - 64, 64 do
+			h0, h1, h2, h3, h4 = add_block(bytes, at, h0, h1, h2, h3, h4)
 		end
 
-		h0 = bit.band(h0, 0xffffffff)
-		h1 = bit.band(h1, 0xffffffff)
-		h2 = bit.band(h2, 0xffffffff)
-		h3 = bit.band(h3, 0xffffffff)
-		h4 = bit.band(h4, 0xffffffff)
-		return write_int32(h0) .. write_int32(h1) .. write_int32(h2) .. write_int32(h3) .. write_int32(h4)
+		local tail_size = rest < 56 and 64 or 128
+		ffi.fill(tail, tail_size)
+		ffi.copy(tail, bytes + whole, rest)
+		tail[rest] = 0x80
+		put_int32(tail, tail_size - 8, math.floor(#msg / 2 ^ 29))
+		put_int32(tail, tail_size - 4, tobit(#msg * 8))
+
+		for at = 0, tail_size - 64, 64 do
+			h0, h1, h2, h3, h4 = add_block(tail, at, h0, h1, h2, h3, h4)
+		end
+
+		put_int32(digest, 0, h0)
+		put_int32(digest, 4, h1)
+		put_int32(digest, 8, h2)
+		put_int32(digest, 12, h3)
+		put_int32(digest, 16, h4)
+		return ffi.string(digest, 20)
 	end
 end
 
