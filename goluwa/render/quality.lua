@@ -8,6 +8,7 @@ quality.PRESETS = {
 		r_ray_tracing = false,
 		r_visibility_buffer = false,
 		r_rich_materials = false,
+		r_cluster_lod_error = 12,
 		r_cluster_stream_pool_megabytes = 384,
 		r_max_texture_size = 1024,
 		r_android_height = 720,
