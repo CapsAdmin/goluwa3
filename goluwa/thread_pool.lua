@@ -82,20 +82,36 @@ function thread_pool.GetMaxThreads()
 	return pvars.Get("r_codec_threads")
 end
 
+local function take_finished(pool, slot)
+	local job = thread_pool.inflight[slot]
+	thread_pool.inflight[slot] = nil
+	thread_pool.inflight_count = thread_pool.inflight_count - 1
+
+	if job.background then
+		thread_pool.background_inflight = thread_pool.background_inflight - 1
+	end
+
+	local meta, err, blob = pool:take_result(slot)
+	finish(job, meta, err, blob)
+end
+
 function thread_pool.Shutdown()
 	local pool = thread_pool.pool
 	-- a callback below can run another job, as a compiled shader does for its pipeline, which nothing would finish anymore
 	thread_pool.shutting_down = true
+	local cancelled = {}
 
 	if pool then
-		-- a running job cannot be cancelled and may own memory the caller is about to free, let it finish
-		for thread_id = 1, pool.num_threads do
-			local job = thread_pool.inflight[thread_id]
+		for _, slot in ipairs(pool:cancel()) do
+			cancelled[#cancelled + 1] = thread_pool.inflight[slot]
+			thread_pool.inflight[slot] = nil
+			thread_pool.inflight_count = thread_pool.inflight_count - 1
+		end
 
-			if job then
-				local meta, err, blob = pool:wait(thread_id)
-				finish(job, meta, err, blob)
-			end
+		-- a running job cannot be cancelled and may own memory the caller is about to free, let it finish
+		while thread_pool.inflight_count > 0 do
+			pool:wait()
+			take_finished(pool, pool:poll())
 		end
 
 		pool:shutdown()
@@ -103,11 +119,15 @@ function thread_pool.Shutdown()
 	end
 
 	for i = thread_pool.queue_head, thread_pool.queue_tail do
-		finish(thread_pool.queue[i], nil, SHUT_DOWN_ERROR, nil)
+		cancelled[#cancelled + 1] = thread_pool.queue[i]
 	end
 
 	for i = thread_pool.background_head, thread_pool.background_tail do
-		finish(thread_pool.background[i], nil, SHUT_DOWN_ERROR, nil)
+		cancelled[#cancelled + 1] = thread_pool.background[i]
+	end
+
+	for _, job in ipairs(cancelled) do
+		finish(job, nil, SHUT_DOWN_ERROR, nil)
 	end
 
 	thread_pool.inflight = {}
@@ -164,70 +184,52 @@ local function run_inline(job)
 	end
 end
 
+local function submit_queued(pool)
+	while pool:has_room() do
+		local job = pop_job(pool)
+
+		if not job then break end
+
+		local slot = pool:submit({source = job.source, input = job.input}, job.urgent)
+		thread_pool.inflight[slot] = job
+		thread_pool.inflight_count = thread_pool.inflight_count + 1
+	end
+end
+
 function thread_pool.Update()
 	local pool = thread_pool.pool
 
 	if not pool then return end
 
-	-- not with pairs, a callback can run another job, which adds to the table
-	for thread_id = 1, pool.num_threads do
-		local job = thread_pool.inflight[thread_id]
+	submit_queued(pool)
+	local was_updating = thread_pool.updating
+	thread_pool.updating = true
 
-		if job and pool:is_done(thread_id) then
-			thread_pool.inflight[thread_id] = nil
-			thread_pool.inflight_count = thread_pool.inflight_count - 1
+	while true do
+		local slot = pool:poll()
 
-			if job.background then
-				thread_pool.background_inflight = thread_pool.background_inflight - 1
-			end
+		if not slot then break end
 
-			local meta, err, blob = pool:wait(thread_id)
-			finish(job, meta, err, blob)
-		end
+		take_finished(pool, slot)
 	end
 
-	while has_queued() do
-		local thread_id
-
-		for i = 1, pool.num_threads do
-			if not pool:is_busy(i) and pool:is_spawned(i) then
-				thread_id = i
-
-				break
-			end
-		end
-
-		if not thread_id then
-			for i = 1, pool.num_threads do
-				if not pool:is_busy(i) then
-					thread_id = i
-
-					break
-				end
-			end
-		end
-
-		if not thread_id then break end
-
-		local job = pop_job(pool)
-
-		if not job then break end
-
-		pool:submit(thread_id, {source = job.source, input = job.input})
-		thread_pool.inflight[thread_id] = job
-		thread_pool.inflight_count = thread_pool.inflight_count + 1
-	end
+	thread_pool.updating = was_updating
+	submit_queued(pool)
 end
-
--- kept out of the JIT: a trace that starts in the loop looking for a free thread goes on, after the break, to
--- index tables with a copy of the loop variable. LuaJIT then takes the loop's stop value from a stack slot the
--- loop no longer owns to decide the array bounds check, and the stores in submit write outside their tables
-jit.off(thread_pool.Update)
 
 -- urgent jobs go before everything queued
 function thread_pool.Run(source, input, size, urgent, background)
 	assert(type(source) == "string", "thread_pool.Run requires a job source string")
-	local job = setmetatable({source = source, input = input, background = background, done = false}, job_meta)
+	local job = setmetatable(
+		{
+			source = source,
+			input = input,
+			urgent = urgent,
+			background = background,
+			done = false,
+		},
+		job_meta
+	)
 
 	if thread_pool.shutting_down then
 		finish(job, nil, SHUT_DOWN_ERROR, nil)
@@ -245,7 +247,7 @@ function thread_pool.Run(source, input, size, urgent, background)
 	local pool = thread_pool.pool
 
 	if not pool then
-		pool = threads.new_pool(dispatcher, math.min(max_threads, MAX_THREADS))
+		pool = threads.new_queue(dispatcher, math.min(max_threads, MAX_THREADS))
 		thread_pool.pool = pool
 	end
 
@@ -260,7 +262,13 @@ function thread_pool.Run(source, input, size, urgent, background)
 		thread_pool.queue[thread_pool.queue_tail] = job
 	end
 
-	thread_pool.Update()
+	-- a callback that runs the next job does not go on with the callbacks of other jobs
+	if thread_pool.updating then
+		submit_queued(pool)
+	else
+		thread_pool.Update()
+	end
+
 	return job
 end
 
@@ -285,24 +293,14 @@ function job_meta:OnDone(callback)
 end
 
 function job_meta:Await()
-	if not self.done then
-		if tasks.GetActiveTask() then
-			while not self.done do
-				thread_pool.Update()
+	if not tasks.GetActiveTask() then return self:Block() end
 
-				if self.done then break end
+	while not self.done do
+		thread_pool.Update()
 
-				tasks.Wait()
-			end
-		else
-			while not self.done do
-				thread_pool.Update()
+		if self.done then break end
 
-				if self.done then break end
-
-				threads.sleep(1)
-			end
-		end
+		tasks.Wait()
 	end
 
 	if self.err then error(self.err, 0) end
@@ -316,7 +314,7 @@ function job_meta:Block()
 
 		if self.done then break end
 
-		threads.sleep(1)
+		thread_pool.pool:wait()
 	end
 
 	if self.err then error(self.err, 0) end

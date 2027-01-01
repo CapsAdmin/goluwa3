@@ -136,13 +136,7 @@ scenario("thread_pool fills 8 workers and drains a longer queue", function()
 			T(jobs[i]:Await().id)["=="](i)
 		end
 
-		local spawned = 0
-
-		for i = 1, 8 do
-			if thread_pool.pool:is_spawned(i) then spawned = spawned + 1 end
-		end
-
-		T(spawned)["=="](8)
+		T(thread_pool.pool:get_spawned_count())["=="](8)
 	end)
 end)
 

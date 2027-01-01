@@ -979,6 +979,296 @@ do
 end
 
 do
+	local function on_error(err)
+		return debug.traceback(tostring(err), 2)
+	end
+
+	local function decode_and_run(worker_func, slot)
+		return worker_func(threads.pointer_decode(slot.work_data, slot.work_data_len))
+	end
+
+	-- on a worker: runs the serialized work of a slot and leaves its serialized result there
+	function threads.run_work(worker_func, slot)
+		local ok, result, blob = xpcall(decode_and_run, on_error, worker_func, slot)
+		local payload
+
+		if ok then
+			payload = {ok = true, result = result}
+		else
+			payload = {ok = false, err = result}
+			blob = nil
+		end
+
+		local blob_len
+
+		if type(blob) == "string" then
+			blob_len = #blob
+		elseif blob ~= nil then
+			blob_len = ffi.sizeof(blob)
+		end
+
+		slot.result_data, slot.result_data_len = threads.pointer_encode_owned(payload, blob, blob_len)
+	end
+
+	-- in kb, how much there can be until the next collection
+	local most = 128 * 1024
+
+	-- jobs allocate mostly through big ffi buffers and strings, which never trigger a collector step. What is still in use after one
+	-- does not count, or a thread that keeps a lot would do nothing else
+	function threads.collect_worker()
+		if collectgarbage("count") > most then
+			collectgarbage()
+			most = collectgarbage("count") + 128 * 1024
+		end
+	end
+end
+
+local take_result
+
+do
+	local uint8_ptr_t = ffi.typeof("uint8_t *")
+
+	-- returns what the work of a slot returned, nil and the error, and the blob if there is one
+	function take_result(slot)
+		local owner = ffi.cast(uint8_ptr_t, slot.result_data)
+		local len = tonumber(slot.result_data_len)
+		slot.result_data = nil
+		slot.result_data_len = 0
+		local buf = buffer.new()
+		buf:set(owner, len)
+		local payload = buf:decode()
+		local blob_ptr, blob_len = buf:ref()
+		local blob
+
+		if blob_len > 0 then
+			blob = {
+				ptr = blob_ptr,
+				len = tonumber(blob_len),
+				owner = ffi.gc(owner, ffi.C.free),
+				malloced = true,
+			}
+		else
+			ffi.C.free(owner)
+		end
+
+		if payload.ok then return payload.result, nil, blob end
+
+		return nil, payload.err
+	end
+end
+
+do
+	local QUEUE_SIZE = 64
+	local queue_meta = {}
+	queue_meta.__index = queue_meta
+	local queue_control_t = ffi.typeof(
+		[[
+		struct {
+			$ mutex;
+			$ work;
+			$ done;
+			int should_exit;
+			const char *worker_source;
+			size_t worker_source_len;
+			// positions that only grow (or shrink at the front), the slots are at these modulo the size
+			uint32_t first;
+			uint32_t next;
+			uint32_t finished_next;
+			uint8_t queued[$];
+			uint8_t finished[$];
+			struct {
+				const char *work_data;
+				size_t work_data_len;
+				char *result_data;
+				size_t result_data_len;
+			} slots[$];
+		}
+	]],
+		threads.mutex_t,
+		threads.condition_t,
+		threads.condition_t,
+		QUEUE_SIZE,
+		QUEUE_SIZE,
+		QUEUE_SIZE
+	)
+	threads.queue_control_ptr_t = ffi.typeof("$*", queue_control_t)
+	threads.QUEUE_SIZE = QUEUE_SIZE
+	local queue_worker = [=[
+		local shared_ptr = ...
+		local ffi = require("ffi")
+		local threads = import("goluwa/bindings/threads.lua")
+		local control = ffi.cast(threads.queue_control_ptr_t, shared_ptr)
+		local worker_func = assert(load(ffi.string(control.worker_source, control.worker_source_len)))
+		local SIZE = threads.QUEUE_SIZE
+
+		while true do
+			threads.lock_mutex(control.mutex)
+
+			while control.first == control.next and control.should_exit == 0 do
+				threads.wait_condition(control.work, control.mutex)
+			end
+
+			if control.should_exit == 1 then
+				-- wakes the next worker, each one does
+				threads.signal_condition(control.work)
+				threads.unlock_mutex(control.mutex)
+
+				break
+			end
+
+			local index = control.queued[control.first % SIZE]
+			control.first = control.first + 1
+			threads.unlock_mutex(control.mutex)
+			threads.run_work(worker_func, control.slots[index])
+			threads.lock_mutex(control.mutex)
+			control.finished[control.finished_next % SIZE] = index
+			control.finished_next = control.finished_next + 1
+			threads.signal_condition(control.done)
+			threads.unlock_mutex(control.mutex)
+			threads.collect_worker()
+		end
+
+		-- what has to be closed before the state is
+		if _G.on_thread_exit then _G.on_thread_exit() end
+	]=]
+
+	-- workers that take their work from one queue, so none is idle while there is any
+	function threads.new_queue(worker_source, num_threads)
+		local self = setmetatable({}, queue_meta)
+		self.num_threads = num_threads
+		self.worker_source = worker_source
+		self.thread_objects = {}
+		self.work_buffers = {}
+		self.free_slots = {}
+		self.taken = 0
+		self.control = queue_control_t()
+		self.control.worker_source = worker_source
+		self.control.worker_source_len = #worker_source
+		self.control.first = 2 ^ 31
+		self.control.next = 2 ^ 31
+		threads.init_mutex(self.control.mutex)
+		threads.init_condition(self.control.work)
+		threads.init_condition(self.control.done)
+
+		for i = 1, QUEUE_SIZE do
+			self.free_slots[i] = QUEUE_SIZE - i
+		end
+
+		return self
+	end
+
+	function queue_meta:get_spawned_count()
+		return #self.thread_objects
+	end
+
+	function queue_meta:has_room()
+		return self.free_slots[1] ~= nil
+	end
+
+	-- returns the slot the work is in until its result is taken
+	function queue_meta:submit(work, at_front)
+		local control = self.control
+		local slot = table.remove(self.free_slots)
+		local buf, pointer, length = threads.pointer_encode(work)
+		self.work_buffers[slot] = buf
+		control.slots[slot].work_data = pointer
+		control.slots[slot].work_data_len = length
+		threads.lock_mutex(control.mutex)
+
+		if at_front then
+			control.first = control.first - 1
+			control.queued[control.first % QUEUE_SIZE] = slot
+		else
+			control.queued[control.next % QUEUE_SIZE] = slot
+			control.next = control.next + 1
+		end
+
+		threads.signal_condition(control.work)
+		threads.unlock_mutex(control.mutex)
+		local spawned = #self.thread_objects
+
+		if spawned < self.num_threads and spawned < QUEUE_SIZE - #self.free_slots then
+			local thread = threads.new(queue_worker)
+			thread:run(control, true)
+			self.thread_objects[spawned + 1] = thread
+		end
+
+		return slot
+	end
+
+	-- the slot of some work that is done, nil when there is none
+	function queue_meta:poll()
+		local control = self.control
+
+		if self.taken == control.finished_next then return nil end
+
+		threads.lock_mutex(control.mutex)
+		local slot = control.finished[self.taken % QUEUE_SIZE]
+		threads.unlock_mutex(control.mutex)
+		self.taken = (self.taken + 1) % 2 ^ 32
+		return slot
+	end
+
+	-- until some work is done. There has to be some
+	function queue_meta:wait()
+		local control = self.control
+		threads.lock_mutex(control.mutex)
+
+		while self.taken == control.finished_next do
+			threads.wait_condition(control.done, control.mutex)
+		end
+
+		threads.unlock_mutex(control.mutex)
+	end
+
+	function queue_meta:take_result(slot)
+		self.work_buffers[slot] = nil
+		self.free_slots[#self.free_slots + 1] = slot
+		return take_result(self.control.slots[slot])
+	end
+
+	-- takes back what no worker has started, returns the slots
+	function queue_meta:cancel()
+		local control = self.control
+		local slots = {}
+		threads.lock_mutex(control.mutex)
+
+		while control.first ~= control.next do
+			slots[#slots + 1] = control.queued[control.first % QUEUE_SIZE]
+			control.first = control.first + 1
+		end
+
+		threads.unlock_mutex(control.mutex)
+
+		for _, slot in ipairs(slots) do
+			self.work_buffers[slot] = nil
+			self.free_slots[#self.free_slots + 1] = slot
+		end
+
+		return slots
+	end
+
+	-- all work has to be taken or cancelled before
+	function queue_meta:shutdown()
+		local control = self.control
+		threads.lock_mutex(control.mutex)
+		control.should_exit = 1
+		threads.signal_condition(control.work)
+		threads.unlock_mutex(control.mutex)
+
+		for _, thread in ipairs(self.thread_objects) do
+			thread:join()
+			thread:close()
+		end
+
+		self.thread_objects = {}
+		threads.destroy_condition(control.done)
+		threads.destroy_condition(control.work)
+		threads.destroy_mutex(control.mutex)
+	end
+end
+
+do
 	local pool_meta = {}
 	pool_meta.__index = pool_meta
 	local thread_control_t = ffi.typeof(
@@ -1000,7 +1290,6 @@ do
 	threads.thread_control_t = thread_control_t
 	threads.thread_control_ptr_t = ffi.typeof("$*", thread_control_t)
 	local thread_control_array_t = ffi.typeof("$[?]", thread_control_t)
-	local uint8_ptr_t = ffi.typeof("uint8_t *")
 	local persistent_worker = [=[
 		local shared_ptr = ...
 		local ffi = require("ffi")
@@ -1009,53 +1298,14 @@ do
 		local thread_id = control.thread_id
 		local worker_func = assert(load(ffi.string(control.worker_source, control.worker_source_len)))
 
-		local function run_work()
-			local work = threads.pointer_decode(control.work_data, control.work_data_len)
-			return worker_func(work)
-		end
-
-		local function on_error(err)
-			return debug.traceback(tostring(err), 2)
-		end
-
-		-- in kb, how much there can be until the next collection
-		local most = 128 * 1024
-
 		while true do
 			threads.wait_pool_work(control)
 
 			if control.should_exit == 1 then break end
 
-			local ok, result, blob = xpcall(run_work, on_error)
-			local payload
-
-			if ok then
-				payload = {ok = true, result = result}
-			else
-				payload = {ok = false, err = result}
-				blob = nil
-			end
-
-			local blob_len
-
-			if type(blob) == "string" then
-				blob_len = #blob
-			elseif blob ~= nil then
-				blob_len = ffi.sizeof(blob)
-			end
-
-			local result_ptr, result_len = threads.pointer_encode_owned(payload, blob, blob_len)
-			control.result_data = result_ptr
-			control.result_data_len = result_len
+			threads.run_work(worker_func, control)
 			threads.signal_pool_done(control)
-			payload, result, blob = nil, nil, nil
-
-			-- jobs allocate mostly through big ffi buffers and strings, which never trigger a collector step. What is still in use after one
-			-- does not count, or a thread that keeps a lot would do nothing else
-			if collectgarbage("count") > most then
-				collectgarbage()
-				most = collectgarbage("count") + 128 * 1024
-			end
+			threads.collect_worker()
 		end
 
 		-- what has to be closed before the state is
@@ -1107,10 +1357,6 @@ do
 		self.thread_objects[thread_id] = thread
 	end
 
-	function pool_meta:is_spawned(thread_id)
-		return self.thread_objects[thread_id] ~= nil
-	end
-
 	function pool_meta:is_busy(thread_id)
 		return self.busy[thread_id] == true
 	end
@@ -1141,31 +1387,7 @@ do
 		wait_pool_done(self.control[idx])
 		self.busy[thread_id] = false
 		self.work_buffers[thread_id] = nil
-		local ctrl = self.control[idx]
-		local owner = ffi.cast(uint8_ptr_t, ctrl.result_data)
-		local len = tonumber(ctrl.result_data_len)
-		ctrl.result_data = nil
-		ctrl.result_data_len = 0
-		local buf = buffer.new()
-		buf:set(owner, len)
-		local payload = buf:decode()
-		local blob_ptr, blob_len = buf:ref()
-		local blob
-
-		if blob_len > 0 then
-			blob = {
-				ptr = blob_ptr,
-				len = tonumber(blob_len),
-				owner = ffi.gc(owner, ffi.C.free),
-				malloced = true,
-			}
-		else
-			ffi.C.free(owner)
-		end
-
-		if payload.ok then return payload.result, nil, blob end
-
-		return nil, payload.err
+		return take_result(self.control[idx])
 	end
 
 	-- the collector counts a result buffer as a pointer, not the megabytes behind it, so a load that decodes
