@@ -391,7 +391,8 @@ local function get_material(gltf_data, materials, index)
 	return material
 end
 
-local function build_mesh_primitives(gltf_data, mesh_index, materials, options)
+-- mirrored is for nodes whose world matrix mirrors, which turns the winding around once more
+local function build_mesh_primitives(gltf_data, mesh_index, materials, options, mirrored)
 	local primitives = {}
 	local raw_mesh = gltf_data.raw.meshes[mesh_index]
 
@@ -451,12 +452,15 @@ local function build_mesh_primitives(gltf_data, mesh_index, materials, options)
 		end
 
 		local index_data = ffi.new(index_type .. "[?]", index_count)
+		local second, third = 2, 1
+
+		if mirrored then second, third = 1, 2 end
 
 		for k = 0, index_count - 3, 3 do
 			if source then
-				index_data[k], index_data[k + 1], index_data[k + 2] = source[k], source[k + 2], source[k + 1]
+				index_data[k], index_data[k + 1], index_data[k + 2] = source[k], source[k + second], source[k + third]
 			else
-				index_data[k], index_data[k + 1], index_data[k + 2] = k, k + 2, k + 1
+				index_data[k], index_data[k + 1], index_data[k + 2] = k, k + second, k + third
 			end
 		end
 
@@ -482,7 +486,18 @@ local function build_mesh_primitives(gltf_data, mesh_index, materials, options)
 	return primitives
 end
 
-local function spawn_gpu_instanced_primitives(node_entity, node, primitives, mesh_name)
+local function is_mirrored(transform)
+	local m = transform:GetWorldMatrix()
+	return m.m00 * (
+			m.m11 * m.m22 - m.m12 * m.m21
+		) - m.m01 * (
+			m.m10 * m.m22 - m.m12 * m.m20
+		) + m.m02 * (
+			m.m10 * m.m21 - m.m11 * m.m20
+		) < 0
+end
+
+local function spawn_gpu_instanced_primitives(node_entity, node, get_primitives, mesh_name)
 	local instancing = node.gpu_instancing
 	local count = (
 			instancing.translation and
@@ -522,7 +537,7 @@ local function spawn_gpu_instanced_primitives(node_entity, node, primitives, mes
 
 		local visual = instance_entity:AddComponent("visual")
 
-		for prim_index, primitive in ipairs(primitives) do
+		for prim_index, primitive in ipairs(get_primitives(is_mirrored(transform))) do
 			visual:CreatePrimitiveEntity(
 				primitive.polygon3d,
 				primitive.material,
@@ -665,22 +680,26 @@ function gltf_scene_loader.Load(path, options)
 		if node.mesh ~= nil and reachable[node_index - 1] then
 			local mesh_index = node.mesh + 1
 			local mesh = gltf_data.meshes[mesh_index]
-			local primitives = mesh_primitives[mesh_index]
 
-			if not primitives then
-				primitives = build_mesh_primitives(gltf_data, mesh_index, materials, options)
-				mesh_primitives[mesh_index] = primitives
-				tasks.Wait()
+			local function get_primitives(mirrored)
+				local key = mirrored and -mesh_index or mesh_index
+
+				if not mesh_primitives[key] then
+					mesh_primitives[key] = build_mesh_primitives(gltf_data, mesh_index, materials, options, mirrored)
+					tasks.Wait()
+				end
+
+				return mesh_primitives[key]
 			end
 
 			local entity = node_to_entity[node_index]
 
 			if node.gpu_instancing then
-				spawn_gpu_instanced_primitives(entity, node, primitives, mesh.name or "mesh")
+				spawn_gpu_instanced_primitives(entity, node, get_primitives, mesh.name or "mesh")
 			else
 				local visual = entity:AddComponent("visual")
 
-				for prim_index, primitive in ipairs(primitives) do
+				for prim_index, primitive in ipairs(get_primitives(is_mirrored(entity.transform))) do
 					visual:CreatePrimitiveEntity(
 						primitive.polygon3d,
 						primitive.material,
