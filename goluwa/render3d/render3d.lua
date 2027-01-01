@@ -58,7 +58,7 @@ wireframe = pvars.Setup2{
 }
 pvars.EndGroup()
 
-local function create_pipeline(config, internal_resolution)
+local function create_pipeline(config, resolution)
 	local pre_render = config.PreRender
 	local post_draw = config.PostDraw
 	local draw_in_prerender = config.DrawInPrerender
@@ -102,7 +102,7 @@ local function create_pipeline(config, internal_resolution)
 	pipeline.present_texture = present_texture
 	pipeline.queue = queue
 	pipeline.compute_input = compute_input
-	pipeline.internal_resolution = internal_resolution == true
+	pipeline.resolution = resolution
 	pipeline.visibility = visibility
 	pipeline.visibility_bits = visibility_bits
 	pipeline.needs_water = needs_water == true
@@ -442,6 +442,7 @@ local default_pass_paths = {
 	"goluwa/render3d/water/pass.lua",
 	"goluwa/render3d/media/volumetric_fog_pass.lua",
 	"goluwa/render3d/media/depth_fog_pass.lua",
+	"goluwa/render3d/media/depth_fog_pass.lua",
 	"goluwa/render3d/media/mirage_pass.lua",
 	"goluwa/render3d/media/camera_medium_pass.lua",
 	"goluwa/render3d/aa/dlss_layers_pass.lua",
@@ -598,6 +599,15 @@ local upscale_height = pvars.Setup2{
 		assert(value == -1 or value > 0, "r_upscale_height must be -1 or more than 0")
 	end,
 }
+local upscale_output_height = pvars.Setup2{
+	key = "r_upscale_output_height",
+	default = -1,
+	integer = true,
+	help = "the height in pixels taa upscales the 3d scene to, which the effects after it and the tonemapper also run at. the picture is stretched from there to the window, softer but cheaper: what these cost goes by their pixels. -1, or a height at or above the window's, is the window's size",
+	callback = function(value)
+		assert(value == -1 or value > 0, "r_upscale_output_height must be -1 or more than 0")
+	end,
+}
 pvars.EndGroup()
 
 do
@@ -640,6 +650,30 @@ do
 		end
 
 		if height == -1 or height >= size.y then return size end
+
+		local width = math.max(1, math.floor(size.x * height / size.y + 0.5))
+
+		if cached.x ~= width or cached.y ~= height then cached = Vec2(width, height) end
+
+		return cached
+	end
+end
+
+do
+	local cached = Vec2(0, 0)
+
+	-- what taa and everything after it run at, up to the last copy to the window
+	function render3d.GetUpscaledSize()
+		local size = render.GetRenderImageSize()
+		local height = upscale_output_height:Get()
+
+		if height == -1 or height >= size.y or render3d.GetAntiAliasingMode() ~= "taa" then
+			return size
+		end
+
+		height = math.max(height, render3d.GetInternalRenderSize().y)
+
+		if height >= size.y then return size end
 
 		local width = math.max(1, math.floor(size.x * height / size.y + 0.5))
 
@@ -864,18 +898,16 @@ local function fill_pipeline_bundle(bundle)
 					}
 				end
 
-				local internal_resolution = not config.FramebufferSize and
-					(
-						config.Resolution == "internal" or
-						config.Resolution == nil and
-						not output_pass_names[pass_name]
-					)
+				local resolution
 
-				if internal_resolution then
-					config.FramebufferSize = render3d.GetInternalRenderSize
+				if not config.FramebufferSize then
+					resolution = config.Resolution or output_pass_names[pass_name] and "upscaled" or "internal"
+					config.FramebufferSize = resolution == "upscaled" and
+						render3d.GetUpscaledSize or
+						render3d.GetInternalRenderSize
 				end
 
-				local pipeline = create_pipeline(config, internal_resolution)
+				local pipeline = create_pipeline(config, resolution)
 				bundle.pipelines_i[#bundle.pipelines_i + 1] = pipeline
 				bundle.pipelines[name] = pipeline
 				bundle.passes[pass_name] = pass
@@ -1074,15 +1106,32 @@ function render3d.RebuildPipelineBundle(bundle)
 	adopt_whole_bundle(bundle, build_whole_bundle(bundle))
 end
 
+-- as text, to compare by
+local function get_resolution_size(resolution)
+	local size = resolution == "upscaled" and
+		render3d.GetUpscaledSize() or
+		render3d.GetInternalRenderSize()
+	return size.x .. "x" .. size.y
+end
+
+local function recreate_framebuffers(bundle, resolution)
+	for _, pipeline in ipairs(bundle.pipelines_i) do
+		if pipeline.resolution == resolution and pipeline.framebuffers then
+			pipeline:RecreateFramebuffers()
+		end
+	end
+end
+
 function render3d.RebuildPipelineBundleAsync(bundle)
 	local fresh = build_whole_bundle(bundle)
-	local size = render3d.GetInternalRenderSize()
 	pending_rebuilds[#pending_rebuilds + 1] = {
 		bundle = bundle,
 		fresh = fresh,
 		whole = true,
-		width = size.x,
-		height = size.y,
+		sizes = {
+			internal = get_resolution_size("internal"),
+			upscaled = get_resolution_size("upscaled"),
+		},
 	}
 end
 
@@ -1197,13 +1246,10 @@ do
 
 				if entry.whole and render3d.bundles[bundle] then
 					adopt_whole_bundle(bundle, fresh)
-					local size = render3d.GetInternalRenderSize()
 
-					if size.x ~= entry.width or size.y ~= entry.height then
-						for _, pipeline in ipairs(bundle.pipelines_i) do
-							if pipeline.internal_resolution and pipeline.framebuffers then
-								pipeline:RecreateFramebuffers()
-							end
+					for resolution, old_size in pairs(entry.sizes) do
+						if old_size ~= get_resolution_size(resolution) then
+							recreate_framebuffers(bundle, resolution)
 						end
 					end
 				elseif render3d.bundles[bundle] then
@@ -1270,27 +1316,31 @@ function render3d.RemovePipelineBundle(bundle)
 end
 
 do
-	local last_width, last_height = 0, 0
+	local last = {}
 
-	function render3d.UpdateInternalRenderSize()
-		local size = render3d.GetInternalRenderSize()
+	local function update(resolution)
+		local size = get_resolution_size(resolution)
 
-		if size.x == last_width and size.y == last_height then return end
+		if size == last[resolution] then return false end
 
-		local first = last_width == 0
-		last_width, last_height = size.x, size.y
+		local first = not last[resolution]
+		last[resolution] = size
 
-		if first then return end
+		if first then return false end
 
 		for bundle in pairs(render3d.bundles) do
-			for _, pipeline in ipairs(bundle.pipelines_i) do
-				if pipeline.internal_resolution and pipeline.framebuffers then
-					pipeline:RecreateFramebuffers()
-				end
-			end
+			recreate_framebuffers(bundle, resolution)
 		end
 
-		event.Call("Render3DInternalSizeChanged", size)
+		return true
+	end
+
+	function render3d.UpdateInternalRenderSize()
+		update("upscaled")
+
+		if update("internal") then
+			event.Call("Render3DInternalSizeChanged", render3d.GetInternalRenderSize())
+		end
 	end
 end
 
@@ -1414,7 +1464,6 @@ function render3d.Initialize(config)
 		local camera = render3d.GetCamera()
 		local view_projection = camera:BuildViewMatrix() * camera:BuildUnjitteredProjectionMatrix()
 		cluster_lod.SetView(view_projection, camera:GetPosition(), render.GetRenderImageSize().y)
-
 		scene_rt.Update(render.GetCommandBuffer())
 		import("goluwa/render3d/lighting/scene_lights.lua").Update(render.GetCommandBuffer())
 

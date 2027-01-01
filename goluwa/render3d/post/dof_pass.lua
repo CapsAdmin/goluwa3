@@ -1,7 +1,6 @@
 local engine = import("goluwa/render3d/post/filters/engine.lua")
 local filters = import("goluwa/render3d/post/filters.lua")
 local system = import("goluwa/system.lua")
-local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
 local post_source = import("goluwa/render3d/core/post_source.lua")
@@ -73,7 +72,7 @@ return {
 					block.depth_tex = self:GetTextureIndex(gbuffer_layout.GetDepthTexture())
 					exposure_model.WriteCameraBlock(block)
 					local focus = update_focus()
-					local size = render.GetRenderImageSize()
+					local size = render3d.GetUpscaledSize()
 					local built = lens.GetBuilt()
 					local sensor_height = built and 2 * lens.GetFrameHalfHeight(built, size.x, size.y) or SENSOR_HEIGHT_MM
 					local focal_mm = sensor_height / 2 / math.tan(render3d.GetCamera():GetFOV() / 2)

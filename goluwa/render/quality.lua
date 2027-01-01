@@ -13,6 +13,7 @@ quality.PRESETS = {
 		r_android_height = 720,
 		-- upscaled over time, which looks better than more pixels without that for the same cost
 		r_upscale_height = 360,
+		r_upscale_output_height = 720,
 		r_look_effects = "none",
 		r_shadow_scale = 0.25,
 		screen_space_shadows = false,
@@ -48,6 +49,7 @@ quality.PRESETS = {
 		r_max_texture_size = 2048,
 		r_android_height = 720,
 		r_upscale_height = 540,
+		r_upscale_output_height = 810,
 		r_look_effects = "cheap",
 		r_shadow_scale = 0.5,
 		screen_space_shadow_steps = 8,
@@ -131,7 +133,11 @@ quality.preset = pvars.Setup2{
 		quality.Apply()
 
 		if quality.IsRestartNeeded() then
-			logn("r_quality ", value, ": restart for all of it, ray tracing and materials are still as they were")
+			logn(
+				"r_quality ",
+				value,
+				": restart for all of it, ray tracing and materials are still as they were"
+			)
 		end
 	end,
 }

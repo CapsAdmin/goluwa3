@@ -1,7 +1,6 @@
 local Vec2 = import("goluwa/structs/vec2.lua")
 local RenderPass = import("goluwa/render3d/core/render_pass.lua")
 local system = import("goluwa/system.lua")
-local render = import("goluwa/render/render.lua")
 local render3d = import("goluwa/render3d/render3d.lua")
 local gbuffer_layout = import("goluwa/render3d/gbuffer/layout.lua")
 local post_source = import("goluwa/render3d/core/post_source.lua")
@@ -26,8 +25,8 @@ end
 
 local ZERO = Vec2(0, 0)
 
-local function get_jitter_phase_count(input, viewport)
-	return math.ceil(8 * (viewport.w / input.x) ^ 2)
+local function get_jitter_phase_count(input)
+	return math.ceil(8 * (render3d.GetUpscaledSize().x / input.x) ^ 2)
 end
 
 local frame_state = {
@@ -110,7 +109,7 @@ return RenderPass.RegisterPass{
 
 				local input = render3d.GetRenderSize()
 				local viewport = camera:GetViewport()
-				local i = system.GetFrameNumber() % get_jitter_phase_count(input, viewport) + 1
+				local i = system.GetFrameNumber() % get_jitter_phase_count(input) + 1
 				camera:SetJitter(
 					Vec2(
 						(halton(i, 2) - 0.5) * viewport.w / input.x,
@@ -152,7 +151,7 @@ return RenderPass.RegisterPass{
 						block.medium_tex = render3d.IsPassEnabled("volumetric_fog") and
 							self:GetTextureIndex(render3d.pipelines.volumetric_fog:GetFramebuffer():GetAttachment("medium")) or
 							-1
-						local size = render.GetRenderImageSize()
+						local size = render3d.GetUpscaledSize()
 						local input = render3d.GetRenderSize()
 						local state = frame_state
 						state.history_valid = (
@@ -543,7 +542,7 @@ return RenderPass.RegisterPass{
 						{"history_valid", "int"},
 					},
 					Write = function(self, block)
-						block.jitter_phase_count = get_jitter_phase_count(render3d.GetRenderSize(), render3d.GetCamera():GetViewport())
+						block.jitter_phase_count = get_jitter_phase_count(render3d.GetRenderSize())
 						write_jitter_delta(block)
 						block.source_tex = self:GetTextureIndex(render3d.GetSceneColor("taa"))
 						block.history_tex = self:GetTextureIndex(attachment("taa", true, "color"))
