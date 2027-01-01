@@ -22,6 +22,7 @@ thread_pool.background = {}
 thread_pool.background_head = 1
 thread_pool.background_tail = 0
 thread_pool.background_inflight = 0
+thread_pool.background_held = false
 local dispatcher = [[
 	local work = ...
 	_G.thread_pool_job = true
@@ -144,7 +145,10 @@ end
 
 local function has_queued()
 	return thread_pool.queue_head <= thread_pool.queue_tail or
-		thread_pool.background_head <= thread_pool.background_tail
+		(
+			not thread_pool.background_held and
+			thread_pool.background_head <= thread_pool.background_tail
+		)
 end
 
 local function pop_job(pool)
@@ -156,6 +160,7 @@ local function pop_job(pool)
 	end
 
 	if
+		not thread_pool.background_held and
 		thread_pool.background_head <= thread_pool.background_tail and
 		thread_pool.background_inflight < math.max(1, pool.num_threads - FOREGROUND_THREADS)
 	then
@@ -275,6 +280,11 @@ end
 -- for work nothing waits for: runs once nothing else is queued, and leaves some workers free
 function thread_pool.RunInBackground(source, input, size)
 	return thread_pool.Run(source, input, size, false, true)
+end
+
+-- while something loads its jobs come in bursts, and would find the workers taken by background jobs, which run for up to seconds
+function thread_pool.HoldBackground(hold)
+	thread_pool.background_held = hold
 end
 
 function job_meta:IsDone()
