@@ -2,6 +2,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 local Entity = import("goluwa/entities/entity.lua")
 local commands = import("goluwa/cli/commands.lua")
+local weather = import("goluwa/render3d/weather/weather.lua")
 local studio = import("lua/studio/studio.lua")
 local shell = import("lua/examples/render3d/fog_scenes/shell.lua")
 import("lua/examples/photo_studio/presets.lua")
@@ -13,6 +14,8 @@ local WIDTH, HEIGHT, DEPTH, WALL = 12, 5, 12, 0.3
 local room = Entity.New{Name = "photo studio room", Parent = Entity.World}
 room:AddComponent("transform")
 _G.photo_studio = room
+-- it is night outside: without ray tracing nothing keeps the light of the sky out of the room
+weather.SetTime(1791640800)
 local floor, wall = shell.Matte(0.12), shell.Matte(0.25)
 shell.Box(
 	room,

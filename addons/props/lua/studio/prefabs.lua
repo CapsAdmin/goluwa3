@@ -2,6 +2,7 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
 local prefab = import("goluwa/entities/prefab.lua")
 local render3d = RENDER_3D and import("goluwa/render3d/render3d.lua")
+local render = RENDER_3D and import("goluwa/render/render.lua")
 import("lua/props/props.lua")
 local GENERATORS = "models/props/generators/"
 local MATERIALS = "materials/props/"
@@ -143,6 +144,47 @@ local function glow_inputs(inputs, node, area)
 	} do
 		inputs[#inputs + 1] = input
 	end
+end
+
+-- what glows only lights something up through traced rays. Without them a plain light in front of what glows stands in for
+-- it, with the same brightness straight ahead as the face has
+local function with_stand_in(inputs, entities, node, distance)
+	if not render or render.GetDevice().ray_query_supported then return entities end
+
+	local OUTER = 75
+	entities[#entities + 1] = record(
+		"stand_in",
+		node,
+		{
+			transform = {Position = Vec3(0, 0, -distance)},
+			light_spot = {InnerCone = 0, OuterCone = OUTER},
+		}
+	)
+
+	for _, input in ipairs{
+		derived(
+			"Stand-in lumens",
+			"number",
+			("input.Flux * %f"):format(1 - math.cos(math.rad(OUTER))),
+			{property("stand_in", "light_spot", "Lumen")}
+		),
+		derived(
+			"Stand-in color",
+			"color",
+			"input.Hue",
+			{property("stand_in", "light_spot", "Color")}
+		),
+		derived(
+			"Stand-in radius",
+			"number",
+			"sqrt(input.Area / pi)",
+			{property("stand_in", "light_spot", "SourceRadius")}
+		),
+	} do
+		inputs[#inputs + 1] = input
+	end
+
+	return entities
 end
 
 local function add_inputs(inputs, more)
@@ -330,24 +372,29 @@ do
 		"Softbox",
 		1,
 		inputs,
-		{
-			root(),
-			stand,
-			boom,
-			record("head", "root", {model = {ModelPath = GENERATORS .. "light_head.lua"}}),
-			record("shell", "head", {model = {ModelPath = GENERATORS .. "softbox_shell.lua"}}),
-			record(
-				"front",
-				"head",
-				{
-					model = {
-						ModelPath = GENERATORS .. "softbox_front.lua",
-						MaterialOverridePath = MATERIALS .. "studio_diffuser.lua",
-					},
-				}
-			),
-			record("grid", "head", {model = {ModelPath = GENERATORS .. "softbox_grid.lua"}}),
-		}
+		with_stand_in(
+			inputs,
+			{
+				root(),
+				stand,
+				boom,
+				record("head", "root", {model = {ModelPath = GENERATORS .. "light_head.lua"}}),
+				record("shell", "head", {model = {ModelPath = GENERATORS .. "softbox_shell.lua"}}),
+				record(
+					"front",
+					"head",
+					{
+						model = {
+							ModelPath = GENERATORS .. "softbox_front.lua",
+							MaterialOverridePath = MATERIALS .. "studio_diffuser.lua",
+						},
+					}
+				),
+				record("grid", "head", {model = {ModelPath = GENERATORS .. "softbox_grid.lua"}}),
+			},
+			"front",
+			0.05
+		)
 	)
 end
 
@@ -524,14 +571,19 @@ do
 		"Umbrella",
 		4,
 		inputs,
-		{
-			root(),
-			stand,
-			boom,
-			part("head", "root", "light_head"),
-			part("umbrella", "head", "umbrella", nil, Vec3(0, 0, -0.42)),
-			diffuser("glow", "head", "umbrella_glow", Vec3(0, 0, -0.42)),
-		}
+		with_stand_in(
+			inputs,
+			{
+				root(),
+				stand,
+				boom,
+				part("head", "root", "light_head"),
+				part("umbrella", "head", "umbrella", nil, Vec3(0, 0, -0.42)),
+				diffuser("glow", "head", "umbrella_glow", Vec3(0, 0, -0.42)),
+			},
+			"glow",
+			0.35
+		)
 	)
 end
 
@@ -569,14 +621,19 @@ do
 		"Ring light",
 		5,
 		inputs,
-		{
-			root(),
-			stand,
-			boom,
-			record("head", "root", {}),
-			diffuser("ring", "head", "light_ring", Vec3(0, 0, -0.02)),
-			part("back", "head", "ring_back"),
-		}
+		with_stand_in(
+			inputs,
+			{
+				root(),
+				stand,
+				boom,
+				record("head", "root", {}),
+				diffuser("ring", "head", "light_ring", Vec3(0, 0, -0.02)),
+				part("back", "head", "ring_back"),
+			},
+			"ring",
+			0.03
+		)
 	)
 end
 
@@ -602,13 +659,18 @@ do
 		"Tube light",
 		6,
 		inputs,
-		{
-			root(),
-			stand,
-			boom,
-			record("head", "root", {}),
-			diffuser("tube", "head", "light_tube", Vec3(0, 0, -0.05)),
-		}
+		with_stand_in(
+			inputs,
+			{
+				root(),
+				stand,
+				boom,
+				record("head", "root", {}),
+				diffuser("tube", "head", "light_tube", Vec3(0, 0, -0.05)),
+			},
+			"tube",
+			0.05
+		)
 	)
 end
 
@@ -663,12 +725,17 @@ do
 		"Diffusion frame",
 		7,
 		inputs,
-		{
-			root(),
-			part("frame", "root", "panel_frame"),
-			diffuser("sheet", "frame", "softbox_front", Vec3(0, 0, -0.005)),
-			shape("back", "frame", "box", nil, {Color = Color(0.7, 0.7, 0.7, 1), Roughness = 0.9}),
-		}
+		with_stand_in(
+			inputs,
+			{
+				root(),
+				part("frame", "root", "panel_frame"),
+				diffuser("sheet", "frame", "softbox_front", Vec3(0, 0, -0.005)),
+				shape("back", "frame", "box", nil, {Color = Color(0.7, 0.7, 0.7, 1), Roughness = 0.9}),
+			},
+			"sheet",
+			0.03
+		)
 	)
 end
 
