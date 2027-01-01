@@ -5,6 +5,7 @@
 return {
 	name = "strand",
 	rich = true,
+	presence = "strand",
 	category = "Strand",
 	params = {
 		{name = "Strand", default = 0.0, getter = "get_strand"},

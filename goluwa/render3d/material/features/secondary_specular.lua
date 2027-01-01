@@ -1,6 +1,7 @@
 return {
 	name = "secondary_specular",
 	rich = true,
+	presence = "secondary_specular",
 	category = "Secondary Specular",
 	params = {
 		{name = "SecondarySpecular", default = 0.0, getter = "get_secondary_specular"},

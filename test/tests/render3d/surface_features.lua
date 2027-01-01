@@ -290,3 +290,18 @@ T.Test("a material moving a param of a grouped feature asks for that group's var
 	)["=="](true)
 	T(has(glsl, "#define transmission_model " .. record .. ".m_transmission_model"))["=="](true)
 end)
+
+T.Test("surface features rare surfaces are found and removed by their presence", function()
+	local list = {
+		{name = "a", rich = true, presence = "a_amount"},
+		{name = "b"},
+		{name = "c", presence = "c_slot"},
+	}
+	local registry = surface_features.New(list)
+	T(registry.HasRareFeatures())["=="](true)
+	T(registry.GetRareExpressionGLSL())["=="]("s.a_amount > 0.0 || s.c_slot > 0.0")
+	T(registry.GetRemoveRareGLSL())["=="]("s.a_amount = 0.0;\ns.c_slot = 0.0;")
+	T(surface_features.New(list, false).GetRareExpressionGLSL())["=="]("s.c_slot > 0.0")
+	T(surface_features.New{{name = "b"}}.HasRareFeatures())["=="](false)
+	T(surface_features.New{{name = "b"}}.GetRareExpressionGLSL())["=="]("false")
+end)

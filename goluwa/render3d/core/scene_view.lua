@@ -21,7 +21,9 @@ local presets = {
 			ambient_occlusion_temporal = true,
 			ambient_occlusion_blur = true,
 			lighting_direct = true,
+			lighting_direct_rare = true,
 			lighting = true,
+			lighting_rare = true,
 		},
 		context = {
 			lights = {},

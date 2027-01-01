@@ -54,6 +54,7 @@ surface_lighting.block = {
 	render3d.camera_block,
 	{"lights", "uint64_t"},
 	{"light_count", "int"},
+	{"sun_lights", "int", 2},
 	{"shadows", scene_lights.BuildShadowsBlockLayout()},
 	{"env_tex", "int"},
 	{"brdf_lut_tex", "int"},
@@ -98,10 +99,26 @@ surface_lighting.block = {
 	post_source.pre_exposure_block,
 }
 
+-- the indices of the first two suns, -1 without
+local function get_sun_lights(lights)
+	local first = -1
+
+	for i, light in ipairs(lights) do
+		if light.Type == "light_sun" then
+			if first >= 0 then return first, i - 1 end
+
+			first = i - 1
+		end
+	end
+
+	return first, -1
+end
+
 function surface_lighting.WriteBlock(self, block)
 	local lights = render3d.GetLights()
 	block.lights = scene_lights.GetAddress(lights, self)
 	block.light_count = #lights
+	block.sun_lights[0], block.sun_lights[1] = get_sun_lights(lights)
 	scene_lights.WriteShadowBlock(self, block.shadows, lights)
 	block.env_tex = self:GetTextureIndex(render3d.GetEnvironmentTexture())
 	block.brdf_lut_tex = self:GetTextureIndex(
@@ -254,12 +271,83 @@ local function light_limit_glsl(block_name, light_limit)
 	return select, skip
 end
 
+-- how much of each sun arrives, before the loop over the lights instead of in it: what is alive at the same time in there
+-- is more than the registers of an Apple gpu hold, and the rest goes through memory. Leaves sun_shadow (the shadow, the
+-- softness and the texel of the map) and sun_light_tint (the air and the fluids on the way)
+local function get_sun_arrival_glsl(block_name)
+	local source = [[
+			float3 sun_shadow[2];
+			float3 sun_light_tint[2];
+
+			[unroll]
+			for (int k = 0; k < 2; k++) {
+				sun_shadow[k] = float3(1.0, 0.0, 0.0);
+				sun_light_tint[k] = float3(0.0);
+				int i = $B.sun_lights[k];
+
+				if (i < 0) continue;
+
+				lights_t light = scene_light($B.lights, i);
+				int type = 0;
+				float3 L;
+				float attenuation = 1.0;
+
+				if (!get_light_vector_and_attenuation(light, s.world_pos, L, attenuation)) continue;
+
+				float3 tint = get_ground_fog_sun_transmittance(get_atmosphere_camera_origin(s.world_pos), L) * get_sun_transmittance_from_origin(s.world_pos, L);
+				sun_light_tint[k] = tint;
+				float3 unshadowed_radiance = light.color.rgb * light.color.a * attenuation * tint;
+
+				if (max(max(unshadowed_radiance.r, unshadowed_radiance.g), unshadowed_radiance.b) <= 0.0) continue;
+				if ((dot(s.N, L) <= 0.0 || dot(s.vertex_N, L) <= 0.0) && !($LIT_FROM_BEHIND)) continue;
+
+				float3 surface_pos = s.world_pos;
+				float3 shadow_N = dot(s.geometric_N, L) > 0.0 ? s.geometric_N : normalize(s.geometric_N + L);
+				shadow_fade_depth = 0.0;
+				$DIRECT_SHADOW
+				float shadow_factor = 1.0;
+
+				if (i == $B.shadows.directional_shadow_light_index && $B.shadows.shadow_map_indices[0] >= 0) shadow_factor = calculateShadow(s.world_pos, shadow_N, L);
+
+				if (shadow_factor > 0.0) shadow_factor *= get_cloud_shadow(s.world_pos);
+
+				#ifdef AIR_GRID_GLSL
+				// the sun reached through a wall the air grid sealed, a crack between meshes the shadow map lets it through
+				if (shadow_factor > 0.0 && air_grid_ray_crosses_wall(s.world_pos, shadow_N, s.V, distance(s.world_pos, $B.camera_position), L, 1e5)) shadow_factor = 0.0;
+				#endif
+
+				#ifdef FLUID_SHADOWS
+				if (shadow_factor > 0.0) sun_light_tint[k] *= fluid_sun_transmittance(s.world_pos, L, -1, -1);
+				#endif
+
+				sun_shadow[k] = float3(shadow_factor, shadow_fade_depth, shadow_texel_world_size);
+				s.world_pos = surface_pos;
+			}
+	]]
+	return (
+		source:gsub(
+			"%$([%u_]+)",
+			{
+				B = block_name,
+				LIT_FROM_BEHIND = surface_features.GetLitFromBehindExpressionGLSL(),
+				DIRECT_SHADOW = surface_features.GetDirectShadowGLSL(),
+			}
+		)
+	)
+end
+
 function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 	local light_limit_select, light_limit_skip = light_limit_glsl(block_name, light_limit)
 	local lamp_bounce = ray_queries and
 		"" or
-		"if (type == 1 || type == 3) diffuse += s.albedo * diffuse_view * unshadowed_radiance * " .. ("%.5f"):format(LAMP_BOUNCE / math.pi) .. ";"
-	return "#define SURFACE_RAY_SHADOWS " .. (
+		"if (type == 1 || type == 3) diffuse += s.albedo * diffuse_view * unshadowed_radiance * " .. (
+			"%.5f"
+		):format(LAMP_BOUNCE / math.pi) .. ";"
+	return (
+			ray_queries and
+			"" or
+			"#define SUN_ARRIVAL_FIRST\n"
+		) .. "#define SURFACE_RAY_SHADOWS " .. (
 			(
 				ray_queries and
 				ray_shadows:Get()
@@ -562,6 +650,11 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 		{
 			float3 diffuse = float3(0.0);
 			specular = float3(0.0);
+			]] .. (
+			ray_queries and
+			"" or
+			get_sun_arrival_glsl(block_name)
+		) .. [[
 			float4 direct_lut = sample_texture(TEXTURE(]] .. block_name .. [[.brdf_lut_tex), float2(s.NdotV, s.perceptual_roughness));
 			float2 direct_env_brdf = direct_lut.rg;
 			float3 energy_compensation = GGXEnergyCompensation(s.F0, direct_env_brdf);
@@ -587,7 +680,12 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 				float3 unshadowed_radiance = light.color.rgb * light.color.a * attenuation;
 				]] .. light_limit_skip .. [[
 
-				if (type == 0) unshadowed_radiance *= get_ground_fog_sun_transmittance(get_atmosphere_camera_origin(s.world_pos), L) * get_sun_transmittance_from_origin(s.world_pos, L);
+				]] .. (
+			ray_queries and
+			"if (type == 0) unshadowed_radiance *= get_ground_fog_sun_transmittance(get_atmosphere_camera_origin(s.world_pos), L) * get_sun_transmittance_from_origin(s.world_pos, L);" or
+			"bool second_sun = i == " .. block_name .. ".sun_lights[1];\n\t\t\t\tif (type == 0) unshadowed_radiance *= second_sun ? sun_light_tint[1] : sun_light_tint[0];"
+		) .. [[
+
 
 				float lobe_alpha_min = s.roughness_alpha;
 				]] .. surface_features.GetDirectPeakGLSL() .. [[
@@ -619,6 +717,9 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 
 				if (type == 0 && shadow_factor > 0.0) shadow_factor *= get_cloud_shadow(s.world_pos);
 				#else
+				]] .. (
+			ray_queries and
+			[[
 				if (
 					i == ]] .. block_name .. [[.shadows.directional_shadow_light_index &&
 					]] .. block_name .. [[.shadows.shadow_map_indices[0] >= 0 &&
@@ -635,7 +736,15 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 
 				if (type == 0) {
 					if (shadow_factor > 0.0) shadow_factor *= get_cloud_shadow(s.world_pos);
-				} else if (
+				} else ]] or
+			[[
+				if (type == 0) {
+					float3 arrived = second_sun ? sun_shadow[1] : sun_shadow[0];
+					shadow_factor = arrived.x;
+					shadow_fade_depth = arrived.y;
+					shadow_texel_world_size = arrived.z;
+				} else ]]
+		) .. [[if (
 					i == ]] .. block_name .. [[.shadows.local_directional_shadow_light_index &&
 					]] .. block_name .. [[.shadows.local_directional_shadow_map_index >= 0 &&
 					type == 2
@@ -662,7 +771,7 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 				}
 				#endif
 
-				#ifdef AIR_GRID_GLSL
+				#if defined(AIR_GRID_GLSL) && !defined(SUN_ARRIVAL_FIRST)
 				// the sun reached through a wall the air grid sealed, a crack between meshes the shadow map and rays let it through
 				if (type == 0 && shadow_factor > 0.0 && air_grid_ray_crosses_wall(s.world_pos, shadow_N, s.V, distance(s.world_pos, ]] .. block_name .. [[.camera_position), L, 1e5)) shadow_factor = 0.0;
 				#endif
@@ -694,7 +803,9 @@ function surface_lighting.GetGLSL(block_name, ray_queries, light_limit)
 				float3 radiance = unshadowed_radiance * shadow_factor;
 
 				#ifdef FLUID_SHADOWS
+				#ifndef SUN_ARRIVAL_FIRST
 				if (type == 0 && shadow_factor > 0.0) radiance *= fluid_sun_transmittance(s.world_pos, L, -1, -1);
+				#endif
 				if (type != 0 && shadow_factor > 0.0) radiance *= fluid_local_light_transmittance(s.world_pos, light.position.xyz, i);
 				#endif
 

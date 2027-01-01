@@ -22,7 +22,9 @@ local fluid_volume_passes = import("goluwa/render3d/media/fluid_volume_passes.lu
 local post_source = import("goluwa/render3d/core/post_source.lua")
 local pvars = import("goluwa/cli/pvars.lua")
 local air_grid = import("goluwa/render3d/media/air_grid.lua")
+local rare_tiles = import("goluwa/render3d/lighting/rare_tiles.lua")
 local BINDING_LIGHT_GRID = 5
+local BINDING_RARE_TILES = 17
 local SCENE_BINDINGS = {scene = 6, hit = 30, materials = 8}
 local SCREEN_SHADOW_MAX_STEPS = 64
 local SCREEN_SHADOW_STRIDE = 1.5
@@ -288,55 +290,29 @@ local function bind_lights(self, cmd, desc)
 	end
 end
 
-return RenderPass.RegisterPass{
-	Name = "lighting",
-	Group = "lighting",
-	Requires = {"gbuffer"},
-	After = {"gbuffer"},
-	SceneColorFramebuffer = function()
-		if not render3d.IsPassEnabled("lighting") then
-			return render3d.pipelines.lighting_albedo:GetFramebuffer(1)
-		end
+-- Few surfaces are hair, eyes, cloth with sheen or media, but what each of them does with every light is half of the
+-- shader, and the registers it takes are taken from every pixel: more than an Apple gpu has, which then goes through
+-- memory. So there these surfaces have a pass of their own, and both passes leave the pixels of the other alone
+local SPLIT_RARE_SURFACES = not optical_rays.RAY_QUERY and surface_features.HasRareFeatures()
 
-		return render3d.pipelines.lighting:GetFramebuffer(1)
-	end,
-	Pipelines = {
-		{
-			Name = "lighting_direct",
-			ComputePass = true,
-			ColorFormat = {
-				{"r16g16b16a16_sfloat", {"direct_diffuse", "rgba"}},
-				{"r16g16b16a16_sfloat", {"direct_specular", "rgba"}},
-			},
-			FramebufferCount = 1,
-			StorageImages = {
-				{
-					Name = "out_direct_diffuse",
-					Format = "rgba16f",
-					Access = "writeonly",
-					Attachment = "direct_diffuse",
-					DstStage = "compute",
-				},
-				{
-					Name = "out_direct_specular",
-					Format = "rgba16f",
-					Access = "writeonly",
-					Attachment = "direct_specular",
-					DstStage = "compute",
-				},
-			},
-			StorageBuffers = storage_buffers,
-			DescriptorSets = descriptor_sets,
-			OnPreDraw = function(self, cmd, frame, desc)
-				if not render3d.AreLightsOverridden() then light_occlusion.Draw(cmd) end
+local function get_rare_surfaces_glsl(rare, mark)
+	if not SPLIT_RARE_SURFACES then return "" end
 
-				bind_lights(self, cmd, desc)
-			end,
-			SampledImages = sampled_images,
-			UniformBuffers = uniform_buffers,
-			CustomDeclarations = [[
-			]] .. light_declarations,
-			Shader = compute_helpers.GetScreenHelpersGLSL() .. [[
+	local expression = surface_features.GetRareExpressionGLSL()
+
+	if rare then
+		return "{ Surface s = surface; if (!(" .. expression .. ")) return; }"
+	end
+
+	return "{ Surface s = surface; if (" .. expression .. ") { " .. (
+			mark and
+			"mark_rare_tile(pos, size); " or
+			""
+		) .. "return; } " .. surface_features.GetRemoveRareGLSL() .. " surface = s; }"
+end
+
+local function get_direct_shader(rare)
+	return compute_helpers.GetScreenHelpersGLSL() .. [[
 			static float2 in_uv;
 			static int2 in_pixel;
 			static float in_view_depth;
@@ -344,7 +320,11 @@ return RenderPass.RegisterPass{
 			]] .. gbuffer_layout.GetDecodeGLSL("lighting_data") .. surface_weather.GetRainSurfaceGLSL("lighting_data") .. screen_shadow_glsl .. light_glsl .. surface_features.GetDecodeFunctionGLSL() .. screen_reconstruct.GetWorldPosGLSL("lighting_data") .. screen_reconstruct.GetWorldPosFromUVGLSL("lighting_data", {function_name = "get_world_pos_at"}) .. screen_reconstruct.GetGeometricNormalGLSL("lighting_data") .. [[
 
 			void main() {
-				int2 pos = get_screen_pos();
+				int2 pos = ]] .. (
+			rare and
+			"get_rare_tile_pos(int2(thread_id.xy))" or
+			"get_screen_pos()"
+		) .. [[;
 				int2 size = image_size(out_direct_diffuse);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
@@ -352,10 +332,10 @@ return RenderPass.RegisterPass{
 				in_uv = get_screen_uv(pos, size);
 				in_pixel = pos;
 				]] .. (
-					optical_rays.RAY_QUERY and
-					"ray_shadow_pixel = pos;" or
-					""
-				) .. [[
+			optical_rays.RAY_QUERY and
+			"ray_shadow_pixel = pos;" or
+			""
+		) .. [[
 
 				float depth = gbuffer_depth(in_uv);
 
@@ -373,6 +353,7 @@ return RenderPass.RegisterPass{
 				surface.geometric_N = get_geometric_normal(int2(in_uv * float2(texture_size(TEXTURE(lighting_data.depth_tex), 0))), world_pos, depth, V);
 				surface.vertex_N = normalize(gbuffer_geometric_normal(int2(in_uv * float2(texture_size(TEXTURE(lighting_data.depth_tex), 0)))));
 				decode_surface_features(surface, in_uv, size);
+				]] .. get_rare_surfaces_glsl(rare, true) .. [[
 				finish_surface_features(surface);
 				float3 direct_specular;
 				float3 direct_diffuse = get_direct_light(surface, direct_specular);
@@ -380,56 +361,26 @@ return RenderPass.RegisterPass{
 				// alpha: the direct diffuse light without the albedo, which the next frame's gi weighs emitters against
 				out_direct_specular[pos] = float4(min(direct_specular * get_pre_exposure(), float3(65504.0)), min(luminance(direct_diffuse) / max(luminance(surface.albedo), 0.04) * get_pre_exposure(), 65504.0));
 			}
-		]],
-		},
-		{
-			Name = "lighting",
-			ComputePass = true,
-			ColorFormat = {
-				{"r16g16b16a16_sfloat", {"color", "rgba"}},
-				{"r16g16b16a16_sfloat", {"subsurface_diffuse", "rgba"}},
-			},
-			FramebufferCount = 1,
-			StorageImages = {
-				{
-					Name = "out_color",
-					Format = "rgba16f",
-					Access = "writeonly",
-					Attachment = "color",
-					DstStage = "fragment",
-				},
-				{
-					Name = "out_subsurface_diffuse",
-					Format = "rgba16f",
-					Access = "writeonly",
-					Attachment = "subsurface_diffuse",
-					DstStage = "compute",
-				},
-			},
-			StorageBuffers = storage_buffers,
-			DescriptorSets = descriptor_sets,
-			OnPreDraw = function(self, cmd, frame, desc)
-				bind_lights(self, cmd, desc)
-			end,
-			SampledImages = sampled_images,
-			UniformBuffers = uniform_buffers,
-			CustomDeclarations = [[
-			]] .. light_declarations,
-			Shader = compute_helpers.GetScreenHelpersGLSL() .. [[
+		]]
+end
+
+local function get_lighting_shader(rare)
+	return compute_helpers.GetScreenHelpersGLSL() .. [[
+			static int2 in_pixel;
+
 			float2 get_compute_uv() {
-				return get_screen_uv(get_screen_pos(), image_size(out_color));
+				return get_screen_uv(in_pixel, image_size(out_color));
 			}
 
 			static float2 in_uv;
-			static int2 in_pixel;
 			static float in_view_depth;
 
 			static float4 subsurface_diffuse_out = float4(0.0);
 			static float3 indirect_diffuse_light = float3(0.0);
 
 			void set_color(float4 value) {
-				out_color[get_screen_pos()] = value;
-				out_subsurface_diffuse[get_screen_pos()] = subsurface_diffuse_out;
+				out_color[in_pixel] = value;
+				out_subsurface_diffuse[in_pixel] = subsurface_diffuse_out;
 			}
 
 			]] .. gbuffer_layout.GetDecodeGLSL("lighting_data") .. surface_features.GetReflectionRoughnessGLSL() .. surface_weather.GetRainSurfaceGLSL("lighting_data") .. screen_shadow_glsl .. light_glsl .. [[
@@ -495,8 +446,8 @@ return RenderPass.RegisterPass{
 			}
 
 			static const float BACKGROUND_HEADROOM = ]] .. (
-					"%.1f"
-				):format(post_source.PRE_EXPOSURE_HEADROOM) .. [[;
+			"%.1f"
+		):format(post_source.PRE_EXPOSURE_HEADROOM) .. [[;
 
 			float3 get_sky() {
 				float3 sky_dir = get_sky_dir(in_uv);
@@ -511,16 +462,16 @@ return RenderPass.RegisterPass{
 				}
 
 				]] .. atmosphere.GetGLSLMainCode(
-					"sky_dir",
-					"sun_dir",
-					"lighting_data.camera_position.xyz",
-					{
-						clouds = "lighting_data.sky_clouds != 0",
-						air = "lighting_data.sky_air != 0",
-						dir_dx = "sky_dir_dx",
-						dir_dy = "sky_dir_dy",
-					}
-				) .. [[
+			"sky_dir",
+			"sun_dir",
+			"lighting_data.camera_position.xyz",
+			{
+				clouds = "lighting_data.sky_clouds != 0",
+				air = "lighting_data.sky_air != 0",
+				dir_dx = "sky_dir_dx",
+				dir_dy = "sky_dir_dy",
+			}
+		) .. [[
 
 				return max(sky_color_output, float3(0.0));
 			}
@@ -645,12 +596,16 @@ return RenderPass.RegisterPass{
 			}
 
 			void main() {
-				int2 pos = get_screen_pos();
+				int2 pos = ]] .. (
+			rare and
+			"get_rare_tile_pos(int2(thread_id.xy))" or
+			"get_screen_pos()"
+		) .. [[;
 				int2 size = image_size(out_color);
 
 				if (!is_screen_pos_in_bounds(pos, size)) return;
-				in_uv = get_compute_uv();
 				in_pixel = pos;
+				in_uv = get_compute_uv();
 
 				float depth = gbuffer_depth(in_uv);
 
@@ -687,6 +642,7 @@ return RenderPass.RegisterPass{
 				surface.N = N;
 				surface.geometric_N = geometric_N;
 				decode_surface_features(surface, in_uv, size);
+				]] .. get_rare_surfaces_glsl(rare) .. [[
 				finish_surface_features(surface);
 
 				float4 direct_diffuse_term = fetch_texel(TEXTURE(lighting_data.direct_diffuse_tex), pos, 0);
@@ -737,40 +693,134 @@ return RenderPass.RegisterPass{
 
 				set_color(float4(min(color * get_pre_exposure(), float3(65504.0)), alpha));
 			}
-		]],
+		]]
+end
+
+local function get_direct_framebuffer()
+	return render3d.pipelines.lighting_direct:GetFramebuffer(1)
+end
+
+local tiled_storage_buffers = table.copy(storage_buffers)
+local tiled_declarations = light_declarations
+
+if SPLIT_RARE_SURFACES then
+	table.insert(tiled_storage_buffers, {binding_index = BINDING_RARE_TILES})
+	tiled_declarations = tiled_declarations .. rare_tiles.GetGLSL(BINDING_RARE_TILES)
+end
+
+local pipelines = {
+	{
+		Name = "lighting_direct",
+		ComputePass = true,
+		ColorFormat = {
+			{"r16g16b16a16_sfloat", {"direct_diffuse", "rgba"}},
+			{"r16g16b16a16_sfloat", {"direct_specular", "rgba"}},
 		},
-		{
-			Name = "lighting_albedo",
-			Fallback = true,
-			ComputePass = true,
-			ColorFormat = {
-				{"r16g16b16a16_sfloat", {"color", "rgba"}},
+		FramebufferCount = 1,
+		StorageImages = {
+			{
+				Name = "out_direct_diffuse",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "direct_diffuse",
+				-- also for the pass of the rare surfaces to write it again
+				DstStage = SPLIT_RARE_SURFACES and "all_commands" or "compute",
 			},
-			FramebufferCount = 1,
-			StorageImages = {
-				{
-					Name = "out_color",
-					Format = "rgba16f",
-					Access = "writeonly",
-					Attachment = "color",
-					DstStage = "fragment",
+			{
+				Name = "out_direct_specular",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "direct_specular",
+				-- also for the pass of the rare surfaces to write it again
+				DstStage = SPLIT_RARE_SURFACES and "all_commands" or "compute",
+			},
+		},
+		StorageBuffers = tiled_storage_buffers,
+		DescriptorSets = descriptor_sets,
+		OnPreDraw = function(self, cmd, frame, desc)
+			if not render3d.AreLightsOverridden() then light_occlusion.Draw(cmd) end
+
+			bind_lights(self, cmd, desc)
+
+			if SPLIT_RARE_SURFACES then
+				local size = get_direct_framebuffer()
+				rare_tiles.Clear(cmd, size.width, size.height)
+				rare_tiles.Bind(self, desc, BINDING_RARE_TILES)
+			end
+		end,
+		SampledImages = sampled_images,
+		UniformBuffers = uniform_buffers,
+		CustomDeclarations = [[
+			]] .. tiled_declarations,
+		Shader = get_direct_shader(false),
+	},
+	{
+		Name = "lighting",
+		ComputePass = true,
+		ColorFormat = {
+			{"r16g16b16a16_sfloat", {"color", "rgba"}},
+			{"r16g16b16a16_sfloat", {"subsurface_diffuse", "rgba"}},
+		},
+		FramebufferCount = 1,
+		StorageImages = {
+			{
+				Name = "out_color",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "color",
+				DstStage = "fragment",
+			},
+			{
+				Name = "out_subsurface_diffuse",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "subsurface_diffuse",
+				DstStage = "compute",
+			},
+		},
+		StorageBuffers = storage_buffers,
+		DescriptorSets = descriptor_sets,
+		OnPreDraw = function(self, cmd, frame, desc)
+			bind_lights(self, cmd, desc)
+		end,
+		SampledImages = sampled_images,
+		UniformBuffers = uniform_buffers,
+		CustomDeclarations = [[
+			]] .. light_declarations,
+		Shader = get_lighting_shader(false),
+	},
+	{
+		Name = "lighting_albedo",
+		Fallback = true,
+		ComputePass = true,
+		ColorFormat = {
+			{"r16g16b16a16_sfloat", {"color", "rgba"}},
+		},
+		FramebufferCount = 1,
+		StorageImages = {
+			{
+				Name = "out_color",
+				Format = "rgba16f",
+				Access = "writeonly",
+				Attachment = "color",
+				DstStage = "fragment",
+			},
+		},
+		UniformBuffers = {
+			{
+				Name = "fallback_data",
+				Block = {
+					gbuffer_layout.block,
+					post_source.pre_exposure_block,
+					{"unexposed_scale", "float"},
 				},
+				Write = function(self, block)
+					block.unexposed_scale = post_source.UNEXPOSED_SDR_WHITE
+					return block
+				end,
 			},
-			UniformBuffers = {
-				{
-					Name = "fallback_data",
-					Block = {
-						gbuffer_layout.block,
-						post_source.pre_exposure_block,
-						{"unexposed_scale", "float"},
-					},
-					Write = function(self, block)
-						block.unexposed_scale = post_source.UNEXPOSED_SDR_WHITE
-						return block
-					end,
-				},
-			},
-			Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("fallback_data") .. post_source.GetPreExposureGLSL("fallback_data") .. [[
+		},
+		Shader = compute_helpers.GetScreenHelpersGLSL() .. gbuffer_layout.GetDecodeGLSL("fallback_data") .. post_source.GetPreExposureGLSL("fallback_data") .. [[
 			void main() {
 				int2 pos = get_screen_pos();
 				int2 size = image_size(out_color);
@@ -791,6 +841,66 @@ return RenderPass.RegisterPass{
 				out_color[pos] = float4(min(color, float3(65504.0)), alpha);
 			}
 		]],
-		},
 	},
+}
+
+if SPLIT_RARE_SURFACES then
+	-- draws into what the pass of the other surfaces drew into
+	local function insert_rare_pipeline(index, shader)
+		local config = pipelines[index]
+		local storage_images = {}
+
+		for i, image in ipairs(config.StorageImages) do
+			storage_images[i] = {
+				Name = image.Name,
+				Format = image.Format,
+				Access = image.Access,
+				GetTexture = function()
+					return render3d.pipelines[config.Name]:GetFramebuffer(1):GetAttachment(image.Attachment)
+				end,
+				DstStage = image.DstStage,
+			}
+		end
+
+		table.insert(
+			pipelines,
+			index + 1,
+			{
+				Name = config.Name .. "_rare",
+				ComputePass = true,
+				StorageImages = storage_images,
+				StorageBuffers = tiled_storage_buffers,
+				OnPreDraw = function(self, cmd, frame, desc)
+					bind_lights(self, cmd, desc)
+					rare_tiles.Bind(self, desc, BINDING_RARE_TILES)
+					rare_tiles.Finish(cmd)
+				end,
+				OnDraw = function(self, cmd, fb, frame, desc)
+					rare_tiles.Dispatch(self, cmd, desc)
+				end,
+				SampledImages = sampled_images,
+				UniformBuffers = uniform_buffers,
+				CustomDeclarations = tiled_declarations,
+				Shader = shader,
+			}
+		)
+	end
+
+	insert_rare_pipeline(2, get_lighting_shader(true))
+	insert_rare_pipeline(1, get_direct_shader(true))
+end
+
+return RenderPass.RegisterPass{
+	Name = "lighting",
+	Group = "lighting",
+	Requires = {"gbuffer"},
+	After = {"gbuffer"},
+	SceneColorFramebuffer = function()
+		if not render3d.IsPassEnabled("lighting") then
+			return render3d.pipelines.lighting_albedo:GetFramebuffer(1)
+		end
+
+		return render3d.pipelines.lighting:GetFramebuffer(1)
+	end,
+	Pipelines = pipelines,
 }

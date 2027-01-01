@@ -257,6 +257,45 @@ function surface_features.New(source_list, rich)
 		return #out > 0 and table.concat(out, " || ") or "false"
 	end
 
+	-- a feature names the member that is 0 where a surface has nothing of it as its presence, when few surfaces have it and
+	-- its code for every light is long. Without any the expression is false
+	local function get_presences()
+		local out = {}
+
+		for _, feature in ipairs(list) do
+			if feature.presence and not feature.plain then
+				out[#out + 1] = feature.presence
+			end
+		end
+
+		return out
+	end
+
+	function self.HasRareFeatures()
+		return #get_presences() > 0
+	end
+
+	function self.GetRareExpressionGLSL()
+		local out = get_presences()
+
+		for i, member in ipairs(out) do
+			out[i] = "s." .. member .. " > 0.0"
+		end
+
+		return #out > 0 and table.concat(out, " || ") or "false"
+	end
+
+	-- what the compiler then knows to be 0 takes the code of these features out of a shader
+	function self.GetRemoveRareGLSL()
+		local out = get_presences()
+
+		for i, member in ipairs(out) do
+			out[i] = "s." .. member .. " = 0.0;"
+		end
+
+		return table.concat(out, "\n")
+	end
+
 	function self.GetIndirectLayerGLSL()
 		return join("indirect_layer")
 	end

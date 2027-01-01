@@ -2,6 +2,7 @@ local medium_common = import("goluwa/render3d/media/medium_common.lua")
 return {
 	name = "medium",
 	rich = true,
+	presence = "medium_slot",
 	category = "Medium",
 	params = {
 		{

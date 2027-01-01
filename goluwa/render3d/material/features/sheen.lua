@@ -1,6 +1,7 @@
 return {
 	name = "sheen",
 	rich = true,
+	presence = "sheen",
 	category = "Sheen",
 	params = {
 		{name = "Sheen", default = 0.0, getter = "get_sheen"},
