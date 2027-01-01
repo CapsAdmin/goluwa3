@@ -2,7 +2,7 @@ local ffi = require("ffi")
 local VertexBuffer = import("goluwa/render/vertex_buffer.lua")
 local vertex_layout = import("goluwa/render3d/gbuffer/vertex_layout.lua")
 local vertex_extras = {}
-local TIERS = {65536, 262144, 1048576}
+local TIERS = {1024, 8192, 65536, 262144, 1048576}
 local ATTRIBUTES = vertex_layout.GetAttributes(vertex_layout.EXTRAS_BINDING, "extras")
 local defaults = {}
 
@@ -21,10 +21,14 @@ function vertex_extras.GetShared(value, vertex_count)
 			local shared = defaults[key]
 
 			if not shared then
-				local data = ffi.new("uint8_t[?]", tier * vertex_layout.ExtrasStride)
+				local size = tier * vertex_layout.ExtrasStride
+				local filled = vertex_layout.ExtrasStride
+				local data = ffi.new("uint8_t[?]", size)
+				ffi.copy(data, value, filled)
 
-				for i = 0, tier - 1 do
-					ffi.copy(data + i * vertex_layout.ExtrasStride, value, vertex_layout.ExtrasStride)
+				while filled < size do
+					ffi.copy(data + filled, data, math.min(filled, size - filled))
+					filled = filled * 2
 				end
 
 				shared = vertex_extras.New(data, "shared vertex extras " .. tier, "owned")

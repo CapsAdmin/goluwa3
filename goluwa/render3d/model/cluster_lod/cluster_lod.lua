@@ -14,6 +14,9 @@ local cluster_lod = {}
 local RecordPointer = ffi.typeof("$ *", format.ClusterRecord)
 local JOB = [=[
 	local input = ...
+	local cast = require("ffi").cast
+	input.vertices = cast("const uint8_t *", input.vertices)
+	input.indices = cast("const uint8_t *", input.indices)
 	return import("goluwa/render3d/model/cluster_lod/build.lua").Build(input)
 ]=]
 pvars.StartGroup("Rendering", "Cluster LOD", {store = false})
@@ -342,22 +345,21 @@ end
 local function start_job(polygon3d, grow_pieces)
 	local packed = polygon3d.packed
 	local index_size = ffi.sizeof(packed.indices) / packed.index_count
-	local vertices = ffi.string(packed.vertices, packed.vertex_count * vertex_layout.Stride)
-	local indices = ffi.string(packed.indices, packed.index_count * index_size)
+	-- the job reads them in place, state.packed keeps them until it is done
 	local state = {ready = false, packed = packed}
 	states[polygon3d] = state
 	local weak = setmetatable({polygon3d}, {__mode = "v"})
 	state.job = thread_pool.RunInBackground(
 		JOB,
 		{
-			vertices = vertices,
+			vertices = tonumber(ffi.cast("uintptr_t", packed.vertices)),
 			vertex_count = packed.vertex_count,
-			indices = indices,
+			indices = tonumber(ffi.cast("uintptr_t", packed.indices)),
 			index_count = packed.index_count,
 			index_size = index_size,
 			grow_pieces = grow_pieces,
 		},
-		#vertices + #indices
+		packed.vertex_count * vertex_layout.Stride + packed.index_count * index_size
 	)
 
 	state.job:OnDone(function(job)

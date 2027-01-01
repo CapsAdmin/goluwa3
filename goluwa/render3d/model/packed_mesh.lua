@@ -37,9 +37,13 @@ function packed_mesh.PackPolygon(builder, polygon)
 	return packed_mesh.PackArrays(builder, vertices, vertex_count, array, index_count, index_size)
 end
 
+-- a pointer doesn't keep what it points to
+local vertex_owners = setmetatable({}, {__mode = "k"})
+
+-- the vertices stay where they are in the blob, and may be written to
 function packed_mesh.Unpack(info, blob_table)
-	local vertices = VertexType(info.vertex_count)
-	ffi.copy(vertices, blob_table.ptr + info.vertex_offset, info.vertex_count * VERTEX_BYTES)
+	local vertices = ffi.cast(vertex_math.VertexPointer, blob_table.ptr + info.vertex_offset)
+	vertex_owners[vertices] = blob_table.owner
 	local indices = index_types[info.index_size](math.max(info.index_count, 1))
 
 	if info.index_count > 0 then

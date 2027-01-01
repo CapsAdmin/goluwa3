@@ -296,7 +296,9 @@ local function build_mesh(
 	local function create_extras()
 		if shared then return shared, vertex_layout.EXTRAS_BINDING, false end
 
-		return vertex_extras.New(extras, nil, mode), vertex_layout.EXTRAS_BINDING, true
+		return vertex_extras.New(extras, nil, mode or "owned"),
+		vertex_layout.EXTRAS_BINDING,
+		true
 	end
 
 	if dedupe then

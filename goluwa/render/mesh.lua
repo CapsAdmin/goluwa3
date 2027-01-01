@@ -222,6 +222,7 @@ function Mesh:SetExtras(vertex_buffer, binding, owned)
 	self.extras_owned = owned
 end
 
+-- keeps the vertices, which may not change anymore
 function Mesh.NewDeduped(
 	vertex_attributes,
 	vertices,
@@ -247,7 +248,7 @@ function Mesh.NewDeduped(
 		end
 	end
 
-	local self = Mesh.New(vertex_attributes, vertices, indices, index_type, index_count, name)
+	local self = Mesh.New(vertex_attributes, vertices, indices, index_type, index_count, name, "owned")
 
 	if create_extras then self:SetExtras(create_extras()) end
 
