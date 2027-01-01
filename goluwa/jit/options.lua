@@ -141,7 +141,8 @@ function jit_options.SetOptimized()
 			abc = true,
 			sink = true,
 			fuse = true,
-			fma = true,
+			-- only does something on arm64 and the like, where the same code then gives another result once it is compiled
+			fma = false,
 		}
 	)
 end
