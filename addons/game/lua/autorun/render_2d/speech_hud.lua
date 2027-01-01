@@ -12,7 +12,7 @@ local GAP = 0.027
 event.AddListener("DrawHUD", "speech_hud", function()
 	local player = players.GetLocal()
 
-	if dialog.IsActive() or third_person.IsHudHidden() or not player:IsValid() then
+	if dialog.IsActive() or third_person.IsHudHidden() or not player then
 		return
 	end
 

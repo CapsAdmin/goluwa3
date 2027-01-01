@@ -1655,6 +1655,31 @@ local composite_pass = {
 		froxel_fog.BindVolume(self, desc)
 	end,
 }
+local pipelines = {
+	depth_pass,
+	gi_pass,
+	scatter_pass,
+	temporal_pass,
+	integrate_pass,
+	halo_pyramid_pass,
+	halo_resolve_pass,
+	droplet_pyramid_pass,
+	droplet_resolve_pass,
+	fluid_volume_passes.view,
+	composite_pass,
+}
+
+if froxel_lights.IsSupported() then
+	for i, pass in ipairs{
+		froxel_lights.pass,
+		froxel_lights.filter_pass,
+		froxel_lights.spread_pass,
+		media_reference.pass,
+	} do
+		table.insert(pipelines, 2 + i, pass)
+	end
+end
+
 return RenderPass.RegisterPass{
 	Name = "volumetric_fog",
 	Group = "volumetrics",
@@ -1663,21 +1688,5 @@ return RenderPass.RegisterPass{
 			render3d.pipelines.volumetric_fog:GetFramebuffer() or
 			nil
 	end,
-	Pipelines = {
-		depth_pass,
-		gi_pass,
-		froxel_lights.pass,
-		froxel_lights.filter_pass,
-		froxel_lights.spread_pass,
-		media_reference.pass,
-		scatter_pass,
-		temporal_pass,
-		integrate_pass,
-		halo_pyramid_pass,
-		halo_resolve_pass,
-		droplet_pyramid_pass,
-		droplet_resolve_pass,
-		fluid_volume_passes.view,
-		composite_pass,
-	},
+	Pipelines = pipelines,
 }

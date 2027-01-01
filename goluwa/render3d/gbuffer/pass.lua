@@ -283,8 +283,12 @@ struct PrismInstanceData_t { float4x4 worlds[]; }; typealias PrismInstanceData =
 	return pass
 end
 
+-- Metal on M2 (KosmicKrisp) writes garbage for cut out surfaces when a shader goes on after a discard, so a discarded
+-- fragment leaves it right away. Elsewhere it goes on, as its neighbours use it for their derivatives
+local LEAVE_AFTER_DISCARD = jit.os == "OSX" and "\n\t\t#define LEAVE_AFTER_DISCARD\n" or ""
+
 local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visibility_ids, layered_program)
-	return [[
+	return LEAVE_AFTER_DISCARD .. [[
 		struct SSDMData {
 			float2 uv;
 			float height;
@@ -856,7 +860,13 @@ local function build_ssdm_fragment_shader(write_depth, prism, tessellated, visib
 			}
 
 			alpha = max(alpha, snow_clump);
+			#ifdef LEAVE_AFTER_DISCARD
+			bool was_helper = IsHelperLane();
+			#endif
 			compute_translucency_and_discard(alpha);
+			#ifdef LEAVE_AFTER_DISCARD
+			if (IsHelperLane() && !was_helper) return;
+			#endif
 			surface_snow_force = snow_clump;
 
 			// the snow volume's mesh carries its cascade in its second uv and how packed it is in that one's fraction; the

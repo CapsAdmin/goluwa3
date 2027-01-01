@@ -29,7 +29,7 @@ function Surface.New(instance, surface_handle, display_handle)
 		assert(surface_handle ~= nil, "surface_handle cannot be nil")
 		info = vulkan.vk.s.MetalSurfaceCreateInfoEXT{
 			flags = 0,
-			pLayer = ffi.cast("const void*", surface_handle),
+			pLayer = ffi.cast("void*", surface_handle),
 		}
 		vkCreateSurface = instance:GetExtension("vkCreateMetalSurfaceEXT")
 	elseif jit.os == "Windows" then

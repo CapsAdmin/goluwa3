@@ -1416,7 +1416,7 @@ function render3d.Initialize(config)
 		if render.GetDevice().acceleration_structure_supported then
 			scene_rt.GetTLAS(render.GetCommandBuffer())
 		else
-			scene_rt.PrepareScene(render.GetCommandBuffer())
+			scene_rt.PrepareUntracedScene(render.GetCommandBuffer())
 		end
 
 		import("goluwa/render3d/lighting/scene_lights.lua").Update(render.GetCommandBuffer())

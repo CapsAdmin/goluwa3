@@ -35,7 +35,7 @@ function post_source.GetDebugTexture()
 		return render3d.pipelines.gbuffer_inspect:GetFramebuffer():GetAttachment("color")
 	end
 
-	if render3d.HasPass("emitters_debug") and pvars.Get("r_debug_emitters") ~= "off" then
+	if render3d.pipelines.emitters_debug and pvars.Get("r_debug_emitters") ~= "off" then
 		return render3d.pipelines.emitters_debug:GetFramebuffer():GetAttachment("color")
 	end
 

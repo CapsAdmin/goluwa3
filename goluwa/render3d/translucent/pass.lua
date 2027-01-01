@@ -33,6 +33,7 @@ local scene_draw = import("goluwa/render3d/scene/draw.lua")
 local air_grid = import("goluwa/render3d/media/air_grid.lua")
 local fragments = import("goluwa/render3d/translucent/fragments.lua")
 local strand_passes = import("goluwa/render3d/strands/passes.lua")
+local strands = import("goluwa/render3d/strands/strands.lua")
 local surface_features = import("goluwa/render3d/gbuffer/surface_features.lua")
 local surface_weather = import("goluwa/render3d/weather/surface_weather.lua")
 local BINDING_LIGHT_GRID = 20
@@ -1451,7 +1452,7 @@ local passes = {
 	},
 }
 
-do
+if strands.IsSupported() then
 	-- hairs are behind everything translucent
 	local built = strand_passes.BuildPasses{
 		UniformBuffers = {surface_uniform_buffers[1], surface_uniform_buffers[#surface_uniform_buffers]},

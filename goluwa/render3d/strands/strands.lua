@@ -416,8 +416,14 @@ function strands.Get(polygon3d)
 	return polygon3d.Strands or polygon3d.SkinSource and polygon3d.SkinSource.Strands
 end
 
+-- a pixel keeps its nearest hairs with 64 bit atomics that return the old value, which apple gpus lack. The cards are drawn there
+function strands.IsSupported()
+	return render.GetDevice().buffer_int64_atomics_supported
+end
+
 function strands.IsAvailable()
 	return strands.enabled:Get() and
+		strands.IsSupported() and
 		import("goluwa/render3d/render3d.lua").IsPassEnabled("translucent")
 end
 

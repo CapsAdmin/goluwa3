@@ -426,6 +426,7 @@ do
 		fragment_shader = shader_text.ReplaceWord(fragment_shader, "frag_position", "visibility_frag_coord")
 		fragment_shader = shader_text.ReplaceWord(fragment_shader, "front_facing", "visibility_front_facing")
 		fragment_shader = shader_text.Replace(fragment_shader, "discard", "discard%s*;", "{}")
+		fragment_shader = fragment_shader:gsub("#define LEAVE_AFTER_DISCARD", "")
 		table.insert(lines, fragment_shader)
 
 		if animated and kinds[kind].merge_second_bin then

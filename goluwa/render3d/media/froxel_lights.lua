@@ -150,8 +150,12 @@ function froxel_lights.GetEmitterCount()
 	return scene_emitters.GetActiveCount()
 end
 
+function froxel_lights.IsSupported()
+	return render.GetDevice().ray_query_supported
+end
+
 function froxel_lights.IsActive()
-	return froxel_lights.enabled:Get() and render.GetDevice().ray_query_supported
+	return froxel_lights.enabled:Get() and froxel_lights.IsSupported()
 end
 
 function froxel_lights.HasHalo()

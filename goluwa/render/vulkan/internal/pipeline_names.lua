@@ -1,5 +1,6 @@
 local ffi = require("ffi")
 local fs = import("goluwa/filesystem/fs.lua")
+local process = import("goluwa/bindings/process.lua")
 local pipeline_names = {}
 local enabled = os.getenv("GOLUWA_DUMP_SHADERS") == "1"
 local directory = "./storage/shader_source/pipelines/"
@@ -10,9 +11,7 @@ function pipeline_names.Register(kind, handle, name)
 
 	if not file then
 		fs.create_directory_recursive(directory)
-		local stat = assert(io.open("/proc/self/stat"))
-		local pid = stat:read("*n")
-		stat:close()
+		local pid = process.get_current().pid
 		file = assert(io.open(directory .. pid .. ".tsv", "w"))
 	end
 

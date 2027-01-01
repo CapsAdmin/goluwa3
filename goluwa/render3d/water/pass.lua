@@ -1573,6 +1573,7 @@ list.insert(
 				return hit_t;
 			}
 
+			#ifdef SCENE_HITS
 			// the sea as a mesh in the scene: where a ray first meets it, from either side, or -1. Only that instance is
 			// looked at, whatever else the mask lets through
 			float trace_water_mesh(float3 ray_dir, float3 camera_origin, float limit, bool from_below, out float3 hit_pos) {
@@ -1625,6 +1626,18 @@ list.insert(
 
 				return query.CommittedStatus() == COMMITTED_NOTHING ? -1.0 : query.CommittedRayT();
 			}
+
+			#else
+			// water_data.mesh_instance is always -1 without ray queries
+			float trace_water_mesh(float3 ray_dir, float3 camera_origin, float limit, bool from_below, out float3 hit_pos) {
+				hit_pos = float3(0.0);
+				return -1.0;
+			}
+
+			float trace_water_exit(float3 ray_dir, float3 origin, float limit) {
+				return -1.0;
+			}
+			#endif
 
 			float height_map_tracing(float3 ray_dir, float plane_t, float3 camera_origin, float scene_limit, out float3 hit_pos) {
 				if (water_data.mesh_instance >= 0) {

@@ -19,6 +19,21 @@ function rt.PrepareScene(cmd)
 	event.Call("PreSceneBuild", cmd)
 end
 
+local function update_ready()
+	if not rt.readied and instances.GetCount() > 0 and meshes.GetPendingCount() == 0 then
+		rt.readied = true
+		event.Call("RTSceneReady")
+	end
+end
+
+-- instead of GetTLAS where there is no ray tracing
+function rt.PrepareUntracedScene(cmd)
+	rt.PrepareScene(cmd)
+	-- builds nothing there, only drops the meshes that are queued for it
+	meshes.Build(cmd)
+	update_ready()
+end
+
 function rt.GetTLAS(cmd)
 	local frame = system.GetFrameNumber()
 
@@ -33,12 +48,7 @@ function rt.GetTLAS(cmd)
 	frame_state.tlas = instances.Build(cmd) or accel.GetPlaceholderTLAS(cmd)
 	gpu_timing.EndScope(cmd, "rt_build")
 	accel.MarkTLASUsed()
-
-	if not rt.readied and instances.GetCount() > 0 and meshes.GetPendingCount() == 0 then
-		rt.readied = true
-		event.Call("RTSceneReady")
-	end
-
+	update_ready()
 	return frame_state.tlas
 end
 

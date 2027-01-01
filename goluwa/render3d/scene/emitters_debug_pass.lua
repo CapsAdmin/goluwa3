@@ -21,6 +21,11 @@ local view = pvars.Setup2{
 	help = "shows the emitters as the light tree sees them, traced from the camera. emission: each emitter triangle in the light it is sampled with (its power over its area, the whole triangle's average), other surfaces grey. clusters: each emitter triangle colored by the group the tree takes as one source from where the camera stands (fog_lights_emitter_clusters)",
 }
 pvars.EndGroup()
+
+if not scene_hits.RAY_QUERY then
+	return RenderPass.RegisterPass{Name = "emitters_debug", Pipelines = {}}
+end
+
 return RenderPass.RegisterPass{
 	Name = "emitters_debug",
 	ShouldDraw = function()
