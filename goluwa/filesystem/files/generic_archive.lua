@@ -160,6 +160,12 @@ function CONTEXT:GetFileTree(path_info)
 	return tree, relative, archive_path
 end
 
+function CONTEXT:CanContain(root, folder)
+	if never then return nil end
+
+	return self:IsFolder{full_path = root .. folder} or false
+end
+
 function CONTEXT:IsFile(path_info)
 	local tree, relative, archive_path = self:GetFileTree(path_info)
 

@@ -48,7 +48,7 @@ do
 	vfs.call_cache = cache
 end
 
-function CONTEXT:CanContain(root, segment)
+function CONTEXT:CanContain(root, folder)
 	return true
 end
 

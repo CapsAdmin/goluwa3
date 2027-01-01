@@ -104,23 +104,32 @@ do
 		translate_cache_count = 0
 	end
 
-	-- translations skip mounts that lack the path's first folder, so they only hold while no folder appears
-	local function can_contain(context, root, segment)
-		local segments = folder_cache[root]
+	-- translations skip mounts that lack the folder the path is in, so they only hold while no folder appears
+	local function can_contain(context, root, folder)
+		local folders = folder_cache[root]
 
-		if not segments then
-			segments = {}
-			folder_cache[root] = segments
+		if not folders then
+			folders = {}
+			folder_cache[root] = folders
 		end
 
-		local exists = segments[segment]
+		local exists = folders[folder]
 
 		if exists == nil then
-			exists = context:CanContain(root, segment)
-			segments[segment] = exists
+			local parent = folder:match("^(.*/)[^/]+/$")
+
+			-- most mounts have none of the path, which its first folder tells for all that are in it
+			if parent and not can_contain(context, root, parent) then
+				exists = false
+			else
+				exists = context:CanContain(root, folder)
+			end
+
+			folders[folder] = exists
 		end
 
-		return exists
+		-- nil is an archive that can't tell right now
+		return exists ~= false
 	end
 
 	local function store_translation(is_folder, path, out)
@@ -163,7 +172,7 @@ do
 		if path_info.relative then
 			local full_path = path_info.full_path
 			local filesystems2 = vfs.filesystems2
-			local segment = full_path:match("^[^/]+/")
+			local folder = full_path:match("^(.*/)[^/]+/?$")
 
 			for _, mount_info in ipairs(vfs.mounted_paths) do
 				local mount_where = mount_info.where
@@ -191,11 +200,11 @@ do
 					end
 
 					if tail then
-						local tail_segment = tail == full_path and segment or tail:match("^[^/]+/")
+						local tail_folder = tail == full_path and folder or tail:match("^(.*/)[^/]+/?$")
 
 						if
-							not tail_segment or
-							can_contain(filesystems2[filesystem], mount_where.full_path, tail_segment)
+							not tail_folder or
+							can_contain(filesystems2[filesystem], mount_where.full_path, tail_folder)
 						then
 							where = {
 								filesystem = filesystem,
@@ -401,6 +410,10 @@ end
 function vfs.Open(path, mode, sub_mode)
 	mode = mode or "read"
 	local errors = {}
+
+	-- the folder may have been made by another thread or process since
+	if mode ~= "read" then vfs.ClearTranslateCache() end
+
 	local paths = vfs.TranslatePath(path)
 
 	if #paths == 0 then list.insert(errors, path .. " does not exist") end

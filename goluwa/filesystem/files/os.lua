@@ -53,8 +53,8 @@ function CONTEXT:GetFilesRecursive(path_info, callback, virtual_path, filter)
 	end
 end
 
-function CONTEXT:CanContain(root, segment)
-	return fs.get_type(root .. segment) == "directory"
+function CONTEXT:CanContain(root, folder)
+	return fs.get_type(root .. folder) == "directory"
 end
 
 function CONTEXT:IsFile(path_info)
