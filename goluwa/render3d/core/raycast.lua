@@ -1344,26 +1344,73 @@ do
 		return false
 	end
 
+	local boxes, box_room = ffi.new("double[?]", 6 * 64), 64
+
 	local function gather_unskinned(model, models)
-		if model.Visible and model.Raycast and has_unskinned(model) then
-			models[#models + 1] = model
+		if not (model.Visible and model.Raycast and has_unskinned(model)) then return end
+
+		local bounds = model:GetWorldAABB()
+		local index = #models
+
+		if index == box_room then
+			local wider = ffi.new("double[?]", 6 * box_room * 2)
+			ffi.copy(wider, boxes, 6 * box_room * 8)
+			boxes, box_room = wider, box_room * 2
 		end
+
+		models[index + 1] = model
+		index = index * 6
+		boxes[index], boxes[index + 1], boxes[index + 2] = bounds.min_x, bounds.min_y, bounds.min_z
+		boxes[index + 3], boxes[index + 4], boxes[index + 5] = bounds.max_x, bounds.max_y, bounds.max_z
 	end
 
 	-- fills models with what CastClosestUnskinned could hit inside the box, for many short rays next to each other:
-	-- cast them with CastClosestUnskinnedFrom
+	-- cast them with CastClosestUnskinnedFrom before anything else is gathered
 	function raycast.GatherUnskinned(box, models)
 		table.clear(models)
 		Visual.Library.VisitBox(box, gather_unskinned, models)
 	end
 
-	local gathered = {}
+	local ray = create_scratch_ray()
+	ray.SkipSkinned = true
 
 	function raycast.CastClosestUnskinnedFrom(models, origin, direction, max_distance)
-		gathered.dynamic_models = models
-		local ray = create_ray(origin, direction, max_distance)
-		ray.SkipSkinned = true
-		return find_closest_hit_in_source(gathered, ray)
+		local length = math.sqrt(direction.x * direction.x + direction.y * direction.y + direction.z * direction.z)
+		local dx, dy, dz = direction.x / length, direction.y / length, direction.z / length
+		local ox, oy, oz = origin.x, origin.y, origin.z
+		local ex, ey, ez = ox + dx * max_distance, oy + dy * max_distance, oz + dz * max_distance
+		local min_x, min_y, min_z = math.min(ox, ex), math.min(oy, ey), math.min(oz, ez)
+		local max_x, max_y, max_z = math.max(ox, ex), math.max(oy, ey), math.max(oz, ez)
+		ray.origin.x, ray.origin.y, ray.origin.z = ox, oy, oz
+		ray.direction.x, ray.direction.y, ray.direction.z = dx, dy, dz
+		ray.inv_direction.x = BVH.GetInverse(dx)
+		ray.inv_direction.y = BVH.GetInverse(dy)
+		ray.inv_direction.z = BVH.GetInverse(dz)
+		ray.max_distance = max_distance
+		local closest_hit
+		local closest_distance = max_distance
+
+		for i = 1, #models do
+			local box = (i - 1) * 6
+
+			if
+				boxes[box] <= max_x and
+				boxes[box + 3] >= min_x and
+				boxes[box + 1] <= max_y and
+				boxes[box + 4] >= min_y and
+				boxes[box + 2] <= max_z and
+				boxes[box + 5] >= min_z
+			then
+				local hit = test_model_closest(ray, models[i], nil, nil, nil, nil, nil, nil, nil, closest_distance, false)
+
+				if hit and hit.distance < closest_distance then
+					closest_hit = hit
+					closest_distance = hit.distance
+				end
+			end
+		end
+
+		return closest_hit
 	end
 end
 
