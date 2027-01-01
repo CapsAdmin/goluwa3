@@ -264,7 +264,7 @@ local function start_saving_pipeline_manifest()
 		end
 
 		saved_time = time
-		pipeline_manifest.Save()
+		pipeline_manifest.SaveInBackground()
 	end)
 end
 

@@ -2,6 +2,7 @@ local fs = import("goluwa/filesystem/fs.lua")
 local codec = import("goluwa/codec.lua")
 local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
+local thread_pool = import("goluwa/thread_pool.lua")
 local pipeline_manifest = {}
 pipeline_manifest.entries = pipeline_manifest.entries or {}
 pipeline_manifest.session = pipeline_manifest.session or {}
@@ -52,27 +53,52 @@ function pipeline_manifest.Encode(seconds)
 	return true
 end
 
-function pipeline_manifest.Save()
-	if not dirty or not path then return end
+do
+	local WRITE_JOB = [[
+		local temp_path, path, data = (...):match("^([^\n]*)\n([^\n]*)\n(.*)$")
+		local file = assert(io.open(temp_path, "wb"))
+		assert(file:write(data))
+		file:close()
 
-	pipeline_manifest.Encode(math.huge)
-	dirty = false
-	local lines = {}
+		if temp_path ~= path then assert(os.rename(temp_path, path)) end
 
-	for _, text in pairs(encoded) do
-		lines[#lines + 1] = text
+		return true
+	]]
+	local write_job
+
+	local function get_input()
+		pipeline_manifest.Encode(math.huge)
+		dirty = false
+		local lines = {}
+
+		for _, text in pairs(encoded) do
+			lines[#lines + 1] = text
+		end
+
+		local temp_path = jit.os == "Windows" and
+			path or
+			path .. "." .. tostring(system.GetTimeNS()):strip_suffix("ULL") .. ".tmp"
+		return temp_path .. "\n" .. path .. "\n" .. table.concat(lines, "\n")
 	end
 
-	local data = table.concat(lines, "\n")
-
-	if jit.os == "Windows" then
-		assert(fs.write_file(path, data))
-		return
+	local function on_written(job)
+		if job.err then dirty = true end
 	end
 
-	local temp_path = path .. "." .. tostring(system.GetTimeNS()):strip_suffix("ULL") .. ".tmp"
-	assert(fs.write_file(temp_path, data))
-	assert(os.rename(temp_path, path))
+	-- replacing a file waits for the disk, for hundreds of milliseconds while it is busy with a level
+	function pipeline_manifest.SaveInBackground()
+		if not dirty or not path or write_job and not write_job:IsDone() then return end
+
+		write_job = thread_pool.Run(WRITE_JOB, get_input(), math.huge):OnDone(on_written)
+	end
+
+	function pipeline_manifest.Save()
+		if write_job and not write_job:IsDone() then
+			pcall(write_job.Block, write_job)
+		end
+
+		if dirty and path then load(WRITE_JOB)(get_input()) end
+	end
 end
 
 function pipeline_manifest.Record(kind, name, shaders, milliseconds)
