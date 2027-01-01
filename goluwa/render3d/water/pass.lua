@@ -434,6 +434,10 @@ for cascade_index, fft_cascade in ipairs(water.FFT_CASCADES) do
 	)
 end
 
+local function are_ripples_needed()
+	return pvars.Get("r_water_ripples") or water.HasVolumes()
+end
+
 -- the unit ripple textures (water.RIPPLE_CASCADES): each holds two octaves as the real and imaginary parts of one
 -- inverse transform, so six fields give both octaves' heights, slopes and second derivatives
 for cascade_index, ripple_cascade in ipairs(water.RIPPLE_CASCADES) do
@@ -484,6 +488,7 @@ for cascade_index, ripple_cascade in ipairs(water.RIPPLE_CASCADES) do
 		passes,
 		{
 			Name = "ripple_fft_rows_" .. cascade_index,
+			IsEnabled = are_ripples_needed,
 			ComputePass = true,
 			LocalSize = {x = 128, y = 1, z = 1},
 			StorageImages = row_images,
@@ -595,6 +600,7 @@ for cascade_index, ripple_cascade in ipairs(water.RIPPLE_CASCADES) do
 		passes,
 		{
 			Name = "ripple_fft_columns_" .. cascade_index,
+			IsEnabled = are_ripples_needed,
 			ComputePass = true,
 			LocalSize = {x = 128, y = 1, z = 1},
 			StorageImages = column_images,
