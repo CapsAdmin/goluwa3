@@ -62,6 +62,7 @@ function Framebuffer.New(config)
 			image = {
 				usage = color_image_usage,
 				samples = samples,
+				pooled = config.pooled,
 			},
 			sampler = {
 				min_filter = config.min_filter or "linear",

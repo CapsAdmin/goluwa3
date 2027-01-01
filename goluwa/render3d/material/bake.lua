@@ -367,6 +367,7 @@ function material_bake.Render(material, width, height, skip_normal_estimate)
 			"r8_unorm",
 		},
 		clear_colors = {{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}},
+		pooled = true,
 		wrap_s = "repeat",
 		wrap_t = "repeat",
 		attachment_names = pipeline.attachment_index_of_name,

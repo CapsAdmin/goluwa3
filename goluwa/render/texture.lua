@@ -693,6 +693,8 @@ function Texture.New(config)
 				array_layers = image_config.array_layers or file_cubemap and 6,
 				initial_layout = image_config.initial_layout,
 				flags = flags,
+				-- shared memory is not zeroed, so only for what is written as a whole
+				pooled = image_config.pooled or buffer_data ~= nil and not config.image,
 			}
 		end
 

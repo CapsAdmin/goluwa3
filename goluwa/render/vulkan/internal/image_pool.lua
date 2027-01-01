@@ -1,5 +1,5 @@
 local Memory = import("goluwa/render/vulkan/internal/memory.lua")
--- memory for images that come and go while the game runs (streamed textures). the driver takes about a millisecond to
+-- memory for textures, which come and go while the game runs and by the thousand while a map loads. the driver takes about a millisecond to
 -- allocate or free, so they share blocks that stay around, except for blocks that are empty while another one is too
 local image_pool = {}
 -- room for three 4096x4096 textures of a byte per pixel with their mips, at 64 MiB only two fit
@@ -80,13 +80,13 @@ function image_pool.Allocate(device, type_index, size, alignment)
 			{
 				size = BLOCK_SIZE,
 				type_index = type_index,
-				label = "streamed images",
+				label = "pooled images",
 			}
 		),
 		free = {{offset = 0, size = BLOCK_SIZE}},
 		used = 0,
 	}
-	block.memory:SetDebugName("streamed images memory")
+	block.memory:SetDebugName("pooled images memory")
 	pool[#pool + 1] = block
 	return take(block, 1, 0, size)
 end
