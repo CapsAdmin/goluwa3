@@ -250,10 +250,8 @@ local function apply_properties(object, properties, what, skip_equal)
 	if not properties then return end
 
 	local infos = objects.GetStorableVariables(object)
-	local known = {}
 
 	for _, info in ipairs(infos) do
-		known[info.var_name] = true
 		local value = properties[info.var_name]
 
 		if
@@ -268,7 +266,9 @@ local function apply_properties(object, properties, what, skip_equal)
 	end
 
 	for var_name in pairs(properties) do
-		if not known[var_name] then
+		local info = objects.GetPropertyInfo(object, var_name)
+
+		if not info or not info.storable then
 			wlog("scene: unknown property %s on %s", var_name, what)
 		end
 	end
