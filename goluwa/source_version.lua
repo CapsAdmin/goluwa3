@@ -15,11 +15,18 @@ local function get_file(path)
 			path
 		)
 		local imports = {}
+		local start = text:find("import(\"lua/", 1, true)
 
-		for imported in text:gmatch("import%(\"(lua/[^\"]+)\"%)") do
-			local namespace, file = imported:match("^lua/([^/]+)/([^/]+)%.lua$")
+		while start do
+			local imported = text:match("^import%(\"(lua/[^\"]+)\"%)", start)
 
-			if not namespace or namespace ~= file then imports[#imports + 1] = imported end
+			if imported then
+				local namespace, file = imported:match("^lua/([^/]+)/([^/]+)%.lua$")
+
+				if not namespace or namespace ~= file then imports[#imports + 1] = imported end
+			end
+
+			start = text:find("import(\"lua/", start + 1, true)
 		end
 
 		files[path] = {crc = crypto.CRC32(text), imports = imports}
