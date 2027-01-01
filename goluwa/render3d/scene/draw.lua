@@ -420,7 +420,7 @@ function draw.GetMaterialBits(material)
 	return bits
 end
 
-local function get_set(material, overlay)
+local function get_set(material, overlay, fades)
 	local bits = draw.GetMaterialBits(material)
 
 	if overlay then bits = bits + shader_features.OVERLAYS end
@@ -443,6 +443,17 @@ local function get_set(material, overlay)
 		variant = draw.GetVariant(draw.SHAPE_PLAIN, bits, program)
 	end
 
+	-- a tile based gpu shades only what ends up visible, but not through a shader that may discard. The visibility buffer
+	-- shades every pixel once by itself
+	if
+		not variant and
+		not fades and
+		not visibility.enabled and
+		is_software_rasterizable(material)
+	then
+		bits = bits + shader_features.SOLID
+	end
+
 	variant = variant or
 		draw.GetVariant(material:MarchesRelief() and draw.SHAPE_RELIEF or draw.SHAPE_PLAIN, bits)
 	return (material:GetRasterBothFaces() and 1 or 0) + 2 * variant, variant
@@ -459,7 +470,7 @@ end
 function draw.SetRow(id, mesh, material, polygon3d, drawn, translucent, mesh_row, force)
 	ensure_slot_tables()
 	local slot = slot_of[id]
-	local set, variant = get_set(material, overlay_ids[id])
+	local set, variant = get_set(material, overlay_ids[id], instances.HasLevels(id))
 	drawn = drawn or nil
 	translucent = translucent or nil
 	height_shell_ids[id] = polygon3d and polygon3d.shell_grid and true or nil
@@ -2046,7 +2057,7 @@ function draw.CreateStream(config)
 			part.mesh.vertex_buffer:GetVertexCount() <= 2 ^ visibility.VERTEX_INDEX_BITS,
 			"stream meshes are limited to " .. 2 ^ visibility.VERTEX_INDEX_BITS .. " vertices"
 		)
-		local set, variant = get_set(part.material)
+		local set, variant = get_set(part.material, nil, true)
 		local stream_part = {
 			mesh = part.mesh,
 			material = part.material,
@@ -2110,7 +2121,7 @@ end
 local function refresh_stream_sets()
 	for _, stream in pairs(streams) do
 		for _, part in ipairs(stream.parts) do
-			local set, variant = get_set(part.material)
+			local set, variant = get_set(part.material, nil, true)
 			local cluster, mesh, mesh_row = get_stream_part_cluster(part)
 
 			if set ~= part.set or cluster ~= part.cluster or mesh ~= part.mesh then
@@ -2895,9 +2906,18 @@ do
 		local count = frame_state.group_counts[kind] + (kind == 0 and CLUSTER_COMMANDS or 0)
 		local drawn = frame_state.drawn[kind]
 
-		for variant = 0, VARIANTS - 1 do
+		-- solid surfaces first, so what they hide is rejected before the shader that decides what is cut away runs for it
+		for i = 0, VARIANTS * 2 - 1 do
+			local variant = i % VARIANTS
+
 			if
 				drawn[variant] and
+				(
+					bit.band(draw.GetVariantBits(variant), shader_features.SOLID) ~= 0
+				) == (
+					i < VARIANTS
+				)
+				and
 				(
 					displaced == nil or
 					(

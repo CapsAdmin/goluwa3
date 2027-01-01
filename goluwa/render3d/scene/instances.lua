@@ -306,6 +306,10 @@ function instances.SetLOD(id, level, last, near, far)
 	instances.structure_version = instances.structure_version + 1
 end
 
+function instances.HasLevels(id)
+	return bit.rshift(data_table:Get()[id].mask_lod, 16) ~= 0
+end
+
 function instances.Remove(id)
 	if id < part_table.capacity then part_table:Get()[id] = 0 end
 

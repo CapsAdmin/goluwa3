@@ -30,6 +30,7 @@ local atmosphere = import("goluwa/render3d/sky/atmosphere.lua")
 local gbuffer_inspect = import("goluwa/render3d/gbuffer/inspect.lua")
 local scene_draw = import("goluwa/render3d/scene/draw.lua")
 local shader_features = import("goluwa/render3d/gbuffer/shader_features.lua")
+local shader_text = import("goluwa/render/shader_text.lua")
 local visibility = import("goluwa/render3d/gbuffer/visibility.lua")
 local software_raster = import("goluwa/render3d/scene/software_raster.lua")
 local camera_block = geometry_block.New("gbuffer_data", {
@@ -45,6 +46,51 @@ local camera_block = geometry_block.New("gbuffer_data", {
 end)
 
 local function build_base_pass(fragment_shader, enable_vertex_animation, program_source, bits)
+	local fragment_source = model_pipeline.BuildPBRSurfaceGlsl("gbuffer_data", true, "gbuffer_data", program_source) .. runoff.GetGLSL("gbuffer_data") .. surface_weather.GetGLSL("gbuffer_data") .. nearshore_world.GetSurfaceGLSL("gbuffer_data") .. surface_grime.GetGLSL("gbuffer_data") .. surface_cache.GetGLSL("gbuffer_data", "grime_noise2") .. grime_cache.GetGLSL() .. surface_conditions.GetGLSL("gbuffer_data") .. surface_overlays.GetGLSL("gbuffer_data") .. gbuffer_layout.GetEncodeGLSL() .. skin_layers.GetGLSL() .. skin_detail.GetGLSL() .. wrinkles.GetGLSL() .. [[
+
+			float3 get_screen_velocity(float3 world_pos, float3 prev_world_pos) {
+				float4 clip = mul(float4(world_pos, 1.0), mul(gbuffer_data.view, gbuffer_data.projection));
+				float4 prev_view_pos = mul(float4(prev_world_pos, 1.0), gbuffer_data.prev_view);
+				float4 prev_clip = mul(prev_view_pos, gbuffer_data.prev_projection);
+
+				if (clip.w <= 0.0001 || prev_clip.w <= 0.0001) {
+					return float3(0.0, 0.0, -prev_view_pos.z);
+				}
+
+				float2 uv = (clip.xy / clip.w) * 0.5;
+				float2 prev_uv = (prev_clip.xy / prev_clip.w) * 0.5;
+				return float3(uv - prev_uv, -prev_view_pos.z);
+			}
+
+			void discard_lod_fade() {
+				float fade = in_lod_fade;
+				float t = frac(52.9829189 * frac(dot(frag_position.xy, float2(0.06711056, 0.00583715))));
+
+				if (Billboard) {
+					float facing = abs(dot(normalize(in_normal), normalize(gbuffer_data.camera_position.xyz - in_position)));
+					float own = facing * facing;
+					float visible = smoothstep(0.35, 0.7, own / max(own, 0.5 * (1.0 - own)));
+
+					if (t >= visible) discard;
+				}
+
+				if (abs(fade) < 0.0001) return;
+
+				if (fade > 0.0 ? t >= 1.0 - fade : t < -fade) discard;
+			}
+
+			void write_velocity(float3 world_pos, float3 prev_world_pos) {
+				float3 motion = get_screen_velocity(world_pos, prev_world_pos);
+				set_velocity(motion.xy);
+				set_prev_view_depth(motion.z);
+			}
+
+	]] .. fragment_shader
+
+	if bit.band(bits, shader_features.SOLID) ~= 0 then
+		fragment_source = shader_text.Replace(fragment_source, "discard", "discard%s*;", "{}"):gsub("#define LEAVE_AFTER_DISCARD", "")
+	end
+
 	local uniform_buffers = model_pipeline.GetPBRUniformBuffers()
 	table.insert(uniform_buffers, 1, camera_block)
 	return {
@@ -92,46 +138,7 @@ local function build_base_pass(fragment_shader, enable_vertex_animation, program
 		Fragment = {
 			UniformBuffers = uniform_buffers,
 			CustomDeclarations = shader_features.GetDefines(bits),
-			Shader = model_pipeline.BuildPBRSurfaceGlsl("gbuffer_data", true, "gbuffer_data", program_source) .. runoff.GetGLSL("gbuffer_data") .. surface_weather.GetGLSL("gbuffer_data") .. nearshore_world.GetSurfaceGLSL("gbuffer_data") .. surface_grime.GetGLSL("gbuffer_data") .. surface_cache.GetGLSL("gbuffer_data", "grime_noise2") .. grime_cache.GetGLSL() .. surface_conditions.GetGLSL("gbuffer_data") .. surface_overlays.GetGLSL("gbuffer_data") .. gbuffer_layout.GetEncodeGLSL() .. skin_layers.GetGLSL() .. skin_detail.GetGLSL() .. wrinkles.GetGLSL() .. [[
-
-					float3 get_screen_velocity(float3 world_pos, float3 prev_world_pos) {
-						float4 clip = mul(float4(world_pos, 1.0), mul(gbuffer_data.view, gbuffer_data.projection));
-						float4 prev_view_pos = mul(float4(prev_world_pos, 1.0), gbuffer_data.prev_view);
-						float4 prev_clip = mul(prev_view_pos, gbuffer_data.prev_projection);
-
-						if (clip.w <= 0.0001 || prev_clip.w <= 0.0001) {
-							return float3(0.0, 0.0, -prev_view_pos.z);
-						}
-
-						float2 uv = (clip.xy / clip.w) * 0.5;
-						float2 prev_uv = (prev_clip.xy / prev_clip.w) * 0.5;
-						return float3(uv - prev_uv, -prev_view_pos.z);
-					}
-
-					void discard_lod_fade() {
-						float fade = in_lod_fade;
-						float t = frac(52.9829189 * frac(dot(frag_position.xy, float2(0.06711056, 0.00583715))));
-
-						if (Billboard) {
-							float facing = abs(dot(normalize(in_normal), normalize(gbuffer_data.camera_position.xyz - in_position)));
-							float own = facing * facing;
-							float visible = smoothstep(0.35, 0.7, own / max(own, 0.5 * (1.0 - own)));
-
-							if (t >= visible) discard;
-						}
-
-						if (abs(fade) < 0.0001) return;
-
-						if (fade > 0.0 ? t >= 1.0 - fade : t < -fade) discard;
-					}
-
-					void write_velocity(float3 world_pos, float3 prev_world_pos) {
-						float3 motion = get_screen_velocity(world_pos, prev_world_pos);
-						set_velocity(motion.xy);
-						set_prev_view_depth(motion.z);
-					}
-
-			]] .. fragment_shader,
+			Shader = fragment_source,
 		},
 		DepthClamp = false,
 		Discard = false,
@@ -1061,6 +1068,8 @@ do
 
 	if visibility.enabled then
 		list.insert(prewarm, scene_draw.GetVariant(scene_draw.SHAPE_IDS, 0))
+	else
+		list.insert(prewarm, scene_draw.GetVariant(scene_draw.SHAPE_PLAIN, shader_features.SOLID))
 	end
 
 	render3d.RegisterPipelineVariants(

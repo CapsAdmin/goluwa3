@@ -4,6 +4,8 @@ shader_features.list = {
 	{name = "overlays", define = "SURFACE_OVERLAYS"},
 	{name = "conditions", define = "SURFACE_CONDITIONS"},
 	{name = "refraction", define = "SURFACE_REFRACTION"},
+	-- nothing of the surface is ever cut away, so its shader has no discard
+	{name = "solid", define = "SURFACE_SOLID"},
 }
 -- each uncommon surface feature is a param group of its own, so a variant only compiles the features its
 -- materials move a param of; draw.lua interns the combinations in use, so adding a group costs nothing up front

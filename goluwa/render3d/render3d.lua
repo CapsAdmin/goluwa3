@@ -1569,7 +1569,7 @@ local function get_material_upload_key(material)
 	return material.upload_cache_key or material
 end
 
-local CLASSIC_GBUFFER_FEATURES = shader_features.ALL - shader_features.OVERLAYS - shader_features.REFRACTION
+local CLASSIC_GBUFFER_FEATURES = shader_features.ALL - shader_features.OVERLAYS - shader_features.REFRACTION - shader_features.SOLID
 
 function render3d.UploadGBufferConstants()
 	local material = render3d.GetMaterial()
