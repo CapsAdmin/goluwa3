@@ -72,7 +72,10 @@ local HELPERS = [[
 		h = (h & 0xffffu) * 24631u + (h >> 16) * 12889u + 40503u;
 		h ^= h >> 11;
 		h = (h & 0xffffu) * 31153u + (h >> 16) * 6701u;
-		return float((h ^ (h >> 15)) & 0xffffu) / 65535.0;
+		// the low 16 bits of h ^ (h >> 15). Apple's metal compiler loses the mask in
+		// (h ^ (h >> 15)) & 0xffff when the top bit of h is set, in most ways of writing
+		// it, so the high bits are shifted out instead
+		return float(((h << 16) ^ (h << 1)) >> 16) / 65535.0;
 	}
 
 	float noise(float3 p) {
