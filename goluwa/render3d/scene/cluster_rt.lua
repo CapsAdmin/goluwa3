@@ -180,6 +180,56 @@ local function collect_retired()
 	retired = keep
 end
 
+local index_triangles, find_triangle
+
+do
+	local DoubleArray = ffi.typeof("double[?]")
+	local IndexArray = ffi.typeof("uint32_t[?]")
+
+	-- where a triangle with these corners in any order is, or the free slot where it would go
+	local function find_slot(map, a, b, c)
+		local lo, hi = math.min(a, b, c), math.max(a, b, c)
+		local middle = a + b + c - lo - hi
+		local key = (lo * 262144 + middle) * 262144 + hi + 1
+		local keys, mask = map.keys, map.mask
+		local slot = bit.band(bit.bxor(lo * 73856093, middle * 19349663, hi * 83492791), mask)
+
+		while keys[slot] ~= 0 and keys[slot] ~= key do
+			slot = bit.band(slot + 1, mask)
+		end
+
+		return slot, key
+	end
+
+	function index_triangles(indices, triangle_count)
+		local capacity = 16
+
+		while capacity < triangle_count * 2 do
+			capacity = capacity * 2
+		end
+
+		local map = {
+			keys = DoubleArray(capacity),
+			triangles = IndexArray(capacity),
+			mask = capacity - 1,
+		}
+
+		for t = 0, triangle_count - 1 do
+			local slot, key = find_slot(map, indices[t * 3], indices[t * 3 + 1], indices[t * 3 + 2])
+			map.keys[slot] = key
+			map.triangles[slot] = t
+		end
+
+		return map
+	end
+
+	function find_triangle(map, a, b, c)
+		local slot = find_slot(map, a, b, c)
+
+		if map.keys[slot] ~= 0 then return map.triangles[slot] end
+	end
+end
+
 local function bake(polygon3d, state, records, indices, pool_first)
 	local packed = state.packed
 	local vertices = state.vertices
@@ -198,15 +248,7 @@ local function bake(polygon3d, state, records, indices, pool_first)
 	local local_indices = ffi.new("uint8_t[?]", reference_capacity)
 	-- each cluster triangle's triangle in the mesh, for its opacity micromap entry; a simplified one has none
 	local triangle_ids = ffi.new("uint32_t[?]", reference_capacity / 3)
-	local original = {}
-	local source_indices = packed.indices
-
-	for t = 0, packed.index_count / 3 - 1 do
-		local a, b, c = source_indices[t * 3], source_indices[t * 3 + 1], source_indices[t * 3 + 2]
-		local lo, hi = math.min(a, b, c), math.max(a, b, c)
-		original[(lo * 262144 + (a + b + c - lo - hi)) * 262144 + hi] = t
-	end
-
+	local original = index_triangles(packed.indices, packed.index_count / 3)
 	local slot_stamps = ffi.new("int32_t[?]", state.vertex_count)
 	local slot_indices = ffi.new("uint8_t[?]", state.vertex_count)
 	local sub_cluster_ids, sub_triangle_counts, sub_vertex_counts = {}, {}, {}
@@ -265,8 +307,7 @@ local function bake(polygon3d, state, records, indices, pool_first)
 
 				if c >= source_count then c = extra_sources[c - source_count] end
 
-				local lo, hi = math.min(a, b, c), math.max(a, b, c)
-				triangle_ids[index_at / 3] = original[(lo * 262144 + (a + b + c - lo - hi)) * 262144 + hi] or 0xFFFFFFFD
+				triangle_ids[index_at / 3] = find_triangle(original, a, b, c) or 0xFFFFFFFD
 
 				for k = 0, 2 do
 					local index = indices[at + k]
