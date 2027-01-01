@@ -183,7 +183,6 @@ local function prepare(cmd)
 			end
 
 			object.wetness = wetness
-
 			-- the shader fades the last tenth of them
 			local count = source:GetCountOf(share * 1.1)
 			row.entry.transform:GetWorldMatrix():CopyToFloatPointer(object.world)
@@ -338,7 +337,7 @@ local COMMON_GLSL = [[
 	static const int STRAND_LAYERS = ]] .. LAYERS .. [[;
 	static const int STRAND_TILE = ]] .. TILE .. [[;
 	static const uint STRAND_NO_BLOCK = 0x80000000u;
-	static const uint64_t STRAND_EMPTY = 0xFFFFFFFFFFFFFFFFul;
+	static const uint64_t STRAND_EMPTY = 0xFFFFFFFFFFFFFFFFull;
 	// of what has been covered so far, as -log(1 - cover)
 	static const float STRAND_COVER_STEPS = 65536.0;
 

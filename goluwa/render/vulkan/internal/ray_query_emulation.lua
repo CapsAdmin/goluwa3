@@ -50,7 +50,7 @@ ray_query_emulation.TRIANGLE_GLSL = [[
 		if (kind == 1u) return rq_uint_ref(indices + uint64_t(i) * 4ul).v;
 
 		uint64_t address = indices + uint64_t(i) * 2ul;
-		uint word = rq_uint_ref(address & ~3ul).v;
+		uint word = rq_uint_ref(address & ~3ull).v;
 		return (address & 2ul) != 0ul ? word >> 16u : word & 0xFFFFu;
 	}
 
@@ -299,7 +299,8 @@ bool rq_triangle(rq_query q, uint primitive, float t_far, out float t, out float
 
 	float hit_t = (u * q.shear.z * a[kz] + v * q.shear.z * b[kz] + w * q.shear.z * c[kz]) / det;
 
-	if (!(hit_t >= q.tmin && hit_t <= t_far)) return false;
+	// both ends are exclusive for triangles, a ray that starts on one does not hit it
+	if (!(hit_t > q.tmin && hit_t < t_far)) return false;
 
 	t = hit_t;
 	barycentrics = float2(v, w) / det;

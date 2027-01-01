@@ -152,7 +152,7 @@ local function build_pipeline(radius, mask, bits_key)
 			groupshared uint s_a[D * D * 2];
 			groupshared uint s_b[D * D * 2];
 
-			static const uint64_t ROW_MASK = D == 64 ? ~0ul : ((1ul << uint64_t(D)) - 1ul);
+			static const uint64_t ROW_MASK = D == 64 ? ~0ull : ((1ull << uint64_t(D)) - 1ull);
 
 			uint64_t row_a(int r) { return packUint2x32(uint2(s_a[r * 2], s_a[r * 2 + 1])); }
 			uint64_t row_b(int r) { return packUint2x32(uint2(s_b[r * 2], s_b[r * 2 + 1])); }
@@ -163,7 +163,7 @@ local function build_pipeline(radius, mask, bits_key)
 			void grow_x(bool grow) {
 				for (int r = int(workgroup_thread_index); r < D * D; r += 256) {
 					uint64_t v = row_a(r);
-					set_b(r, grow ? (v | (v << 1) | (v >> 1)) : (v & ((v << 1) | 1ul) & ((v >> 1) | (1ul << uint64_t(D - 1)))));
+					set_b(r, grow ? (v | (v << 1) | (v >> 1)) : (v & ((v << 1) | 1ull) & ((v >> 1) | (1ull << uint64_t(D - 1)))));
 				}
 			}
 
@@ -171,8 +171,8 @@ local function build_pipeline(radius, mask, bits_key)
 				for (int r = int(workgroup_thread_index); r < D * D; r += 256) {
 					int y = r % D;
 					uint64_t v = row_b(r);
-					uint64_t lo = y > 0 ? row_b(r - 1) : (grow ? 0ul : ~0ul);
-					uint64_t hi = y < D - 1 ? row_b(r + 1) : (grow ? 0ul : ~0ul);
+					uint64_t lo = y > 0 ? row_b(r - 1) : (grow ? 0ull : ~0ull);
+					uint64_t hi = y < D - 1 ? row_b(r + 1) : (grow ? 0ull : ~0ull);
 					set_a(r, grow ? (v | lo | hi) : (v & lo & hi));
 				}
 			}
@@ -181,8 +181,8 @@ local function build_pipeline(radius, mask, bits_key)
 				for (int r = int(workgroup_thread_index); r < D * D; r += 256) {
 					int z = r / D;
 					uint64_t v = row_a(r);
-					uint64_t lo = z > 0 ? row_a(r - D) : (grow ? 0ul : ~0ul);
-					uint64_t hi = z < D - 1 ? row_a(r + D) : (grow ? 0ul : ~0ul);
+					uint64_t lo = z > 0 ? row_a(r - D) : (grow ? 0ull : ~0ull);
+					uint64_t hi = z < D - 1 ? row_a(r + D) : (grow ? 0ull : ~0ull);
 					set_b(r, grow ? (v | lo | hi) : (v & lo & hi));
 				}
 			}
@@ -366,7 +366,7 @@ local function build_field_pipeline()
 
 						if (any_solid(world * 2)) {
 							v = SOLID;
-						} else if (compute.coarse != 0ul && (any((h == int3(0))) || any((h == int3(N - 1))))) {
+						} else if (compute.coarse != 0ull && (any((h == int3(0))) || any((h == int3(N - 1))))) {
 							// the border has no neighbours outside, it starts from the coarser level's distance
 							int3 ch = (world >> 1) - int3(compute.coarse_x, compute.coarse_y, compute.coarse_z);
 
@@ -957,7 +957,7 @@ function air_grid.GetGLSL(block_name)
 		#define AIR_GRID_FAR 254
 
 		bool air_grid_available() {
-			return $B.air_grid_bits != 0ul;
+			return $B.air_grid_bits != 0ull;
 		}
 
 		float air_grid_cell_size(int level) {
