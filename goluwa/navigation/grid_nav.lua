@@ -1,11 +1,17 @@
-local physics = import("goluwa/physics.lua")
-local system = import("goluwa/system.lua")
+-- loaded in the physics state too, where search_worker.lua runs the searches of npcs
+local physics = PHYSICS_STATE and
+	import("goluwa/physics/worker.lua").physics or
+	import("goluwa/physics.lua")
+local search_queue = not PHYSICS_STATE and import("goluwa/navigation/search_queue.lua")
+local get_time = import("goluwa/bindings/time.lua")
 local RigidBody = import("goluwa/physics/rigid_body.lua")
 local AABB = import("goluwa/structs/aabb.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local grid_nav = {}
 grid_nav.__index = grid_nav
 grid_nav.CacheLifetime = 60
+-- what is walked on and around by its real shape, and kept: everything that cannot move
+grid_nav.LevelOptions = {IgnoreRigidBodies = false, IgnoreMovableBodies = true}
 local MIN_NORMAL_Y = 0.7
 local DIRS_X = {1, -1, 0, 0, 1, 1, -1, -1}
 local DIRS_Z = {0, 0, 1, -1, 1, -1, 1, -1}
@@ -13,20 +19,19 @@ local OPPOSITE = {2, 1, 4, 3, 8, 7, 6, 5}
 local DIAGONAL = 1.4142
 local CLIMB_COST = 0.5
 local SMOOTH_LOOKAHEAD = 12
+local OBSTACLE_CHUNK = 8
 local DOWN = Vec3(0, -1, 0)
 local ground_delta = Vec3(0, -1, 0)
 local sweep_from, sweep_delta = Vec3(), Vec3()
 local ground_from = Vec3()
 local body_bounds = AABB(0, 0, 0, 0, 0, 0)
 local shared = {}
--- what every search together may spend on one physics step, in slices so many searches share it
-grid_nav.StepBudget = 0.004
-grid_nav.SearchSlice = 0.001
-local budget_step, budget_left = -1, 0
 
 function grid_nav.New(radius, height, step, drop)
 	return setmetatable(
 		{
+			kind = "grid",
+			agent = {radius, height, step, drop},
 			cell = 0.5,
 			radius = radius,
 			height = height,
@@ -35,8 +40,8 @@ function grid_nav.New(radius, height, step, drop)
 			max_nodes = 3000,
 			ground = {},
 			edges = {},
-			built = system.GetElapsedTime(),
-			world_version = RigidBody.WorldGeometryVersion,
+			built = get_time(),
+			static_version = RigidBody.StaticVersion,
 		},
 		grid_nav
 	)
@@ -58,10 +63,6 @@ function grid_nav.GetAll()
 	return shared
 end
 
-function grid_nav.IsObstacle(body)
-	return true
-end
-
 function grid_nav.InvalidateAll()
 	for _, nav in pairs(shared) do
 		nav:Invalidate()
@@ -70,7 +71,7 @@ end
 
 function grid_nav.FindGround(x, y, z, distance)
 	ground_from.x, ground_from.y, ground_from.z = x, y, z
-	local hit = physics.RayCast(ground_from, DOWN, distance)
+	local hit = physics.RayCast(ground_from, DOWN, distance, nil, nil, grid_nav.LevelOptions)
 
 	if hit and hit.normal.y >= MIN_NORMAL_Y then return y - hit.distance end
 end
@@ -78,8 +79,8 @@ end
 function grid_nav:Invalidate()
 	self.ground = {}
 	self.edges = {}
-	self.built = system.GetElapsedTime()
-	self.world_version = RigidBody.WorldGeometryVersion
+	self.built = get_time()
+	self.static_version = RigidBody.StaticVersion
 end
 
 local function column_key(ix, iz)
@@ -104,7 +105,7 @@ function grid_nav:GetGround(ix, iz, from_y)
 
 	ground_from.x, ground_from.y, ground_from.z = ix * self.cell, from_y + self.step, iz * self.cell
 	ground_delta.y = -(self.step + self.drop)
-	local hit = physics.Sweep(ground_from, ground_delta, 0)
+	local hit = physics.Sweep(ground_from, ground_delta, 0, nil, nil, grid_nav.LevelOptions)
 
 	if not hit or hit.distance <= 0 or hit.normal.y < MIN_NORMAL_Y then
 		self.ground[key] = false
@@ -130,23 +131,28 @@ end
 function grid_nav:WorldEdgeClear(x0, y0, z0, x1, y1, z1)
 	sweep_from.x, sweep_from.y, sweep_from.z = x0, math.max(y0, y1) + self.step + self.radius, z0
 	sweep_delta.x, sweep_delta.y, sweep_delta.z = x1 - x0, 0, z1 - z0
-	return not physics.Sweep(sweep_from, sweep_delta, self.radius)
+	return not physics.Sweep(sweep_from, sweep_delta, self.radius, nil, nil, grid_nav.LevelOptions)
 end
 
 local nearby_bodies = {}
+local chunk_bounds = AABB(0, 0, 0, 0, 0, 0)
 
-function grid_nav:CollectObstacles(from, ignore_entity)
+-- the boxes of the movable bodies that can block a step from anywhere in the chunk of a point
+function grid_nav:CollectObstacles(cx, cy, cz, ignore_entity)
 	local list, count = {}, 0
 	local radius = self.radius
+	local reach = self.cell * DIAGONAL + radius
+	local x, y, z = cx * OBSTACLE_CHUNK, cy * OBSTACLE_CHUNK, cz * OBSTACLE_CHUNK
+	chunk_bounds.min_x, chunk_bounds.min_y, chunk_bounds.min_z = x - reach, y - self.drop, z - reach
+	chunk_bounds.max_x, chunk_bounds.max_z = x + OBSTACLE_CHUNK + reach, z + OBSTACLE_CHUNK + reach
+	chunk_bounds.max_y = y + OBSTACLE_CHUNK + self.step + self.height
 
-	for _, body in ipairs(
-		physics.QueryBodiesInRadius(from, (self.max_nodes + 1) * self.cell + radius, nearby_bodies)
-	) do
+	for _, body in ipairs(physics.QueryBodies(chunk_bounds, nearby_bodies)) do
 		if
-			body.WorldGeometry ~= true and
+			body.MotionType ~= "static" and
 			body.CollisionEnabled and
 			body.Owner ~= ignore_entity and
-			grid_nav.IsObstacle(body)
+			body.NavObstacle
 		then
 			body:GetBroadphaseAABB(nil, nil, body_bounds)
 
@@ -162,6 +168,22 @@ function grid_nav:CollectObstacles(from, ignore_entity)
 				}
 			end
 		end
+	end
+
+	return list
+end
+
+-- a search collects them where it gets to
+function grid_nav:GetObstacles(search, x, y, z)
+	local cx, cy, cz = math.floor(x / OBSTACLE_CHUNK),
+	math.floor(y / OBSTACLE_CHUNK),
+	math.floor(z / OBSTACLE_CHUNK)
+	local key = column_key(cx, cz) * 512 + cy % 512
+	local list = search.obstacles[key]
+
+	if not list then
+		list = self:CollectObstacles(cx, cy, cz, search.ignore_entity)
+		search.obstacles[key] = list
 	end
 
 	return list
@@ -208,7 +230,7 @@ function grid_nav:ObstacleBlocks(obstacles, x0, y0, z0, x1, y1, z1)
 	return false
 end
 
-function grid_nav:EdgeClear(obstacles, ax, ay, az, bx, by, bz, key)
+function grid_nav:EdgeClear(search, ax, ay, az, bx, by, bz, key)
 	local clear = key and self.edges[key]
 
 	if clear == nil then
@@ -217,7 +239,8 @@ function grid_nav:EdgeClear(obstacles, ax, ay, az, bx, by, bz, key)
 		if key then self.edges[key] = clear end
 	end
 
-	return clear and not self:ObstacleBlocks(obstacles, ax, ay, az, bx, by, bz)
+	return clear and
+		not self:ObstacleBlocks(self:GetObstacles(search, ax, ay, az), ax, ay, az, bx, by, bz)
 end
 
 local function heap_push(heap, f, id)
@@ -274,8 +297,8 @@ end
 
 function grid_nav:BeginSearch(from, to, ignore_entity, blocked)
 	if
-		RigidBody.WorldGeometryVersion ~= self.world_version or
-		system.GetElapsedTime() - self.built > grid_nav.CacheLifetime
+		RigidBody.StaticVersion ~= self.static_version or
+		get_time() - self.built > grid_nav.CacheLifetime
 	then
 		self:Invalidate()
 	end
@@ -295,7 +318,8 @@ function grid_nav:BeginSearch(from, to, ignore_entity, blocked)
 		expanded = 0,
 		seconds = 0,
 		blocked = blocked,
-		obstacles = self:CollectObstacles(from, ignore_entity),
+		ignore_entity = ignore_entity,
+		obstacles = {},
 		best = start,
 		best_h = heuristic({gx = gx, gz = gz, nav = self}, sx, sz),
 	}
@@ -319,7 +343,7 @@ function grid_nav:Reparent(search, node)
 
 				if
 					self:EdgeClear(
-						search.obstacles,
+						search,
 						other.ix * cell,
 						other.y,
 						other.iz * cell,
@@ -346,7 +370,7 @@ function grid_nav:Reparent(search, node)
 	end
 end
 
-function grid_nav:Smooth(path, obstacles)
+function grid_nav:Smooth(path, search)
 	local points = path.points
 	local out = {points[1]}
 	local count = #points
@@ -368,7 +392,7 @@ function grid_nav:Smooth(path, obstacles)
 				local ix, iz = self:GetColumn(x1, z1)
 				local next_y = self:GetGround(ix, iz, y)
 
-				if not next_y or not self:EdgeClear(obstacles, x0, y, z0, x1, next_y, z1) then
+				if not next_y or not self:EdgeClear(search, x0, y, z0, x1, next_y, z1) then
 					ok = false
 
 					break
@@ -391,15 +415,17 @@ end
 
 function grid_nav:Step(search, seconds)
 	local cell = self.cell
-	local started = os.clock()
+	local started, stepped = get_time(), false
 	local open, nodes, blocked = search.open, search.nodes, search.blocked
 
 	while #open > 0 and search.expanded < self.max_nodes do
-		if os.clock() - started > seconds then
-			search.seconds = search.seconds + os.clock() - started
+		-- at least one node, so that the shortest slice still gets on
+		if stepped and get_time() - started > seconds then
+			search.seconds = search.seconds + get_time() - started
 			return false
 		end
 
+		stepped = true
 		local node = nodes[heap_pop(open)[2]]
 
 		if node.closed or node.g == math.huge then goto continue end
@@ -409,7 +435,7 @@ function grid_nav:Step(search, seconds)
 		if parent and not node.checked then
 			if
 				not self:EdgeClear(
-					search.obstacles,
+					search,
 					parent.ix * cell,
 					parent.y,
 					parent.iz * cell,
@@ -494,34 +520,22 @@ function grid_nav:Step(search, seconds)
 		expanded = search.expanded,
 		length = goal.g,
 	}
-	self:Smooth(path, search.obstacles)
+	self:Smooth(path, search)
 
 	if path.complete then
 		local last = path.points[#path.points]
 		last.x, last.z = search.goal.x, search.goal.z
 	end
 
-	search.seconds = search.seconds + os.clock() - started
+	search.seconds = search.seconds + get_time() - started
 	path.seconds = search.seconds
 	search.path = path
 	return true
 end
 
--- steps a search within what is left of this physics step's budget, at most slice seconds (SearchSlice by default,
--- more for one stepped less often): true once it is done
-function grid_nav:StepWithinBudget(search, slice)
-	local step = physics.instance.StepIndex
-
-	if step ~= budget_step then
-		budget_step, budget_left = step, grid_nav.StepBudget
-	end
-
-	if budget_left <= 0 then return false end
-
-	local started = os.clock()
-	local done = self:Step(search, math.min(slice or grid_nav.SearchSlice, budget_left))
-	budget_left = budget_left - (os.clock() - started)
-	return done
+-- see search_queue.lua
+function grid_nav:QueueSearch(owner, from, to, ignore_entity, blocked)
+	return search_queue.Begin(owner, self, from, to, ignore_entity, blocked)
 end
 
 function grid_nav:FindPath(from, to, ignore_entity, blocked)

@@ -581,6 +581,7 @@ function META:Build()
 				AngularDamping = PART_ANGULAR_DAMPING,
 				CollisionGroup = usercmd.RAGDOLL_PART_COLLISION_GROUP,
 				CollisionMask = 0,
+				NavObstacle = false,
 			},
 			ragdoll_part = {Group = definition.Name, Multiplier = definition.Multiplier},
 		}

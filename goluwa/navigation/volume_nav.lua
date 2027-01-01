@@ -1,6 +1,8 @@
-local physics = import("goluwa/physics.lua")
+local physics = PHYSICS_STATE and
+	import("goluwa/physics/worker.lua").physics or
+	import("goluwa/physics.lua")
 local fluid = import("goluwa/physics/fluid.lua")
-local system = import("goluwa/system.lua")
+local get_time = import("goluwa/bindings/time.lua")
 local RigidBody = import("goluwa/physics/rigid_body.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local grid_nav = import("goluwa/navigation/grid_nav.lua")
@@ -8,12 +10,12 @@ local grid_nav = import("goluwa/navigation/grid_nav.lua")
 -- at least MIN_CELL, or bigger when asked) of which a search only looks at those it reaches. A cube is in the agent's medium when its
 -- middle is: "air" above any water, "water" under the surface, both by the agent's radius. Steps between the middles
 -- are swept with the agent's radius when a search first takes them (lazily: a step found blocked looks for another
--- way into its cube from those already reached), the answers kept until the world geometry changes or CacheLifetime
--- passes. Only world geometry is swept, as GridNav probes it. The path found is pulled tight with sweeps
+-- way into its cube from those already reached), the answers kept until a static body changes or CacheLifetime
+-- passes. Only static bodies are swept, as GridNav probes them. The path found is pulled tight with sweeps
 local volume_nav = {}
 volume_nav.__index = volume_nav
 volume_nav.CacheLifetime = 60
-volume_nav.StepWithinBudget = grid_nav.StepWithinBudget
+volume_nav.QueueSearch = grid_nav.QueueSearch
 local MIN_CELL = 1
 local HEURISTIC_WEIGHT = 1.5
 local OFFSET = 4096
@@ -43,14 +45,16 @@ end
 function volume_nav.New(radius, medium, cell)
 	return setmetatable(
 		{
+			kind = "volume",
+			agent = {radius, medium, cell},
 			radius = radius,
 			medium = medium,
 			cell = math.max(MIN_CELL, radius * 2, cell or 0),
 			max_nodes = 3000,
 			inside = {},
 			edges = {},
-			built = system.GetElapsedTime(),
-			world_version = RigidBody.WorldGeometryVersion,
+			built = get_time(),
+			static_version = RigidBody.StaticVersion,
 		},
 		volume_nav
 	)
@@ -72,8 +76,8 @@ end
 function volume_nav:Invalidate()
 	self.inside = {}
 	self.edges = {}
-	self.built = system.GetElapsedTime()
-	self.world_version = RigidBody.WorldGeometryVersion
+	self.built = get_time()
+	self.static_version = RigidBody.StaticVersion
 end
 
 -- whether a point is in the medium, margin inside it
@@ -108,7 +112,7 @@ end
 local function swept_clear(radius, x0, y0, z0, x1, y1, z1)
 	sweep_from.x, sweep_from.y, sweep_from.z = x0, y0, z0
 	sweep_delta.x, sweep_delta.y, sweep_delta.z = x1 - x0, y1 - y0, z1 - z0
-	return not physics.Sweep(sweep_from, sweep_delta, radius)
+	return not physics.Sweep(sweep_from, sweep_delta, radius, nil, nil, grid_nav.LevelOptions)
 end
 
 -- a straight way between two points: nothing in it and its middle in the medium
@@ -207,8 +211,8 @@ end
 
 function volume_nav:BeginSearch(from, to)
 	if
-		RigidBody.WorldGeometryVersion ~= self.world_version or
-		system.GetElapsedTime() - self.built > volume_nav.CacheLifetime
+		RigidBody.StaticVersion ~= self.static_version or
+		get_time() - self.built > volume_nav.CacheLifetime
 	then
 		self:Invalidate()
 	end
@@ -293,16 +297,18 @@ end
 
 function volume_nav:Step(search, seconds)
 	local cell = self.cell
-	local started = os.clock()
+	local started, stepped = get_time(), false
 	local open, nodes = search.open, search.nodes
 	local gx, gy, gz = search.gx, search.gy, search.gz
 
 	while #open > 0 and search.expanded < self.max_nodes do
-		if os.clock() - started > seconds then
-			search.seconds = search.seconds + os.clock() - started
+		-- at least one node, so that the shortest slice still gets on
+		if stepped and get_time() - started > seconds then
+			search.seconds = search.seconds + get_time() - started
 			return false
 		end
 
+		stepped = true
 		local node = nodes[heap_pop(open)[2]]
 
 		if node.closed or node.g == math.huge then goto continue end
@@ -389,7 +395,7 @@ function volume_nav:Step(search, seconds)
 		expanded = search.expanded,
 		length = goal.g,
 	}
-	search.seconds = search.seconds + os.clock() - started
+	search.seconds = search.seconds + get_time() - started
 	search.path.seconds = search.seconds
 	return true
 end

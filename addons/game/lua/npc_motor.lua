@@ -22,8 +22,6 @@ local WAYPOINT_REACH = 0.6
 -- how far the spot it makes for may move before it finds a new route
 local REROUTE_DISTANCE = 1
 local ROUTE_PARTIALS = 3
--- a kinematic npc steps its search once a think, not once a physics step like a character
-local ROUTE_SLICE = 0.004
 local COARSE_CELL = 4
 npc_motor.MinGroundNormalY = 0.6
 npc_motor.Motors = {}
@@ -114,7 +112,7 @@ end
 
 local function begin_route(agent, definition, tx, ty, tz, fine)
 	agent.route = nil
-	agent.route_search = get_nav(agent, definition, fine):BeginSearch(Vec3(agent.x, agent.y, agent.z), Vec3(tx, ty, tz), agent.Owner)
+	agent.route_search = get_nav(agent, definition, fine):QueueSearch(agent, Vec3(agent.x, agent.y, agent.z), Vec3(tx, ty, tz), agent.Owner)
 	agent.route_fine = fine
 end
 
@@ -143,10 +141,11 @@ local function follow_route(agent, definition, tx, ty, tz, distance)
 	local search = agent.route_search
 
 	if search then
-		if not search.nav:StepWithinBudget(search, ROUTE_SLICE) then return end
+		local path = search.path
+
+		if not path then return end
 
 		agent.route_search = nil
-		local path = search.path
 
 		if not path.complete and agent.motor.Medium and not agent.route_fine then
 			begin_route(agent, definition, tx, ty, tz, true)

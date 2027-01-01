@@ -33,6 +33,7 @@ local chunks = {}
 local BOOT = [[
 	local config = require("string.buffer").decode(...)
 	require("goluwa.global_environment")
+	PHYSICS_STATE = true
 	return import("goluwa/physics/worker.lua").Start(config)
 ]]
 
@@ -209,7 +210,12 @@ function remote.Submit()
 end
 
 function remote.Request(op, ...)
-	remote.Sync()
+	if job_running then
+		control.wanted = 1
+		remote.Sync()
+		control.wanted = 0
+	end
+
 	send_dirty_poses()
 	remote.Send(op, ...)
 	local pointer, length = queue:ref()

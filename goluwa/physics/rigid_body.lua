@@ -40,6 +40,8 @@ RigidBody:GetSet("Sky", false)
 RigidBody:GetSet("GroundedSettling", true)
 RigidBody:GetSet("CollisionGroup", 1, {validate = "integer"})
 RigidBody:GetSet("CollideWorldOnly", false)
+-- paths go round it while it can move
+RigidBody:GetSet("NavObstacle", true)
 RigidBody:GetSet("CenterOffset", nil)
 RigidBody:GetSet("CollisionMask", -1, {validate = "integer"})
 RigidBody:GetSet("CCD", false)
@@ -611,7 +613,6 @@ function RigidBody:GetShapeType()
 end
 
 RigidBody.WorldGeometryBodies = {}
-RigidBody.WorldGeometryVersion = 0
 
 local function remove_world_geometry_body(body)
 	local bodies = RigidBody.WorldGeometryBodies
@@ -619,7 +620,6 @@ local function remove_world_geometry_body(body)
 	for i = 1, #bodies do
 		if bodies[i] == body then
 			table.remove(bodies, i)
-			RigidBody.WorldGeometryVersion = RigidBody.WorldGeometryVersion + 1
 			return
 		end
 	end
@@ -631,7 +631,6 @@ function RigidBody:OnWorldGeometryChanged()
 	if self.WorldGeometry == true then
 		local bodies = RigidBody.WorldGeometryBodies
 		bodies[#bodies + 1] = self
-		RigidBody.WorldGeometryVersion = RigidBody.WorldGeometryVersion + 1
 	end
 end
 

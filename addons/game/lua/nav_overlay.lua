@@ -8,7 +8,7 @@ local Matrix44 = import("goluwa/structs/matrix44.lua")
 local Vec2 = import("goluwa/structs/vec2.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Color = import("goluwa/structs/color.lua")
-local GridNav = import("goluwa/navigation/grid_nav.lua")
+local physics = import("goluwa/physics.lua")
 local AIController = import("lua/components/ai_controller.lua")
 local drives = import("lua/npc_drives.lua")
 local nav_overlay = {}
@@ -16,6 +16,8 @@ nav_overlay.Enabled = false
 nav_overlay.MaxCells = 60000
 nav_overlay.RebuildInterval = 0.5
 local LIFT = 0.04
+-- what the searches of npcs probed is in the physics state
+local GROUND_SOURCE = "return import(\"goluwa/navigation/search_worker.lua\").GetGround(...)"
 local UP = Vec3(0, 1, 0)
 local identity = Matrix44():Identity()
 local material = debug_draw.GetMaterial{
@@ -123,45 +125,25 @@ local polygons = {}
 local counts = {}
 local next_rebuild = 0
 
-local function count_ground(nav)
-	local n = 0
-
-	for _ in pairs(nav.ground) do
-		n = n + 1
-	end
-
-	return n
-end
-
-local function build(nav)
+local function build(cell, cells)
 	local poly = Polygon3D.New()
-	local half = nav.cell * 0.45
-	local cells = 0
+	local half = cell * 0.45
 
-	for key, y in pairs(nav.ground) do
-		if y then
-			local column = math.floor(key / 512)
-			local ix = math.floor(column / 16384) - 8192
-			local iz = column % 16384 - 8192
-			local x, z = ix * nav.cell, iz * nav.cell
-			y = y + LIFT
-			local a = {pos = Vec3(x - half, y, z - half), uv = Vec2(0, 0), normal = UP}
-			local b = {pos = Vec3(x + half, y, z - half), uv = Vec2(1, 0), normal = UP}
-			local c = {pos = Vec3(x + half, y, z + half), uv = Vec2(1, 1), normal = UP}
-			local d = {pos = Vec3(x - half, y, z + half), uv = Vec2(0, 1), normal = UP}
-			poly:AddVertex(a)
-			poly:AddVertex(c)
-			poly:AddVertex(b)
-			poly:AddVertex(a)
-			poly:AddVertex(d)
-			poly:AddVertex(c)
-			cells = cells + 1
-
-			if cells >= nav_overlay.MaxCells then break end
-		end
+	for i = 1, #cells, 3 do
+		local x, y, z = cells[i], cells[i + 1] + LIFT, cells[i + 2]
+		local a = {pos = Vec3(x - half, y, z - half), uv = Vec2(0, 0), normal = UP}
+		local b = {pos = Vec3(x + half, y, z - half), uv = Vec2(1, 0), normal = UP}
+		local c = {pos = Vec3(x + half, y, z + half), uv = Vec2(1, 1), normal = UP}
+		local d = {pos = Vec3(x - half, y, z + half), uv = Vec2(0, 1), normal = UP}
+		poly:AddVertex(a)
+		poly:AddVertex(c)
+		poly:AddVertex(b)
+		poly:AddVertex(a)
+		poly:AddVertex(d)
+		poly:AddVertex(c)
 	end
 
-	if cells == 0 then return nil end
+	if not cells[1] then return nil end
 
 	poly:Upload()
 	return poly
@@ -184,13 +166,9 @@ event.AddListener("Draw3DForwardOverlay", "nav_overlay", function()
 	if now >= next_rebuild then
 		next_rebuild = now + nav_overlay.RebuildInterval
 
-		for key, nav in pairs(GridNav.GetAll()) do
-			local count = count_ground(nav)
-
-			if counts[key] ~= count then
-				counts[key] = count
-				polygons[key] = build(nav) or nil
-			end
+		for key, ground in pairs(physics.ExecInWorker(GROUND_SOURCE, counts, nav_overlay.MaxCells)) do
+			counts[key] = ground.count
+			polygons[key] = build(ground.cell, ground.cells)
 		end
 	end
 

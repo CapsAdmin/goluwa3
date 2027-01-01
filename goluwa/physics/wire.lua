@@ -35,6 +35,7 @@ wire.ThreadControl = ffi.typeof(
 		$ channel;
 		volatile int32_t pending;
 		volatile int32_t started;
+		volatile int32_t wanted;
 		double job_time;
 	}
 ]],

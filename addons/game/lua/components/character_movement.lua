@@ -409,7 +409,7 @@ end
 function META:Initialize()
 	self.Owner:EnsureComponent("transform")
 	self.Owner:EnsureComponent("rigid_body")
-	assert(self.Owner.rigid_body)
+	self.Owner.rigid_body:SetNavObstacle(false)
 	self.crouch_alpha = self:IsCrouching() and 1 or 0
 	self.distance = 0
 	self.drive_target = Vec3()

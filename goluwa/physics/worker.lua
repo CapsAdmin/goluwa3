@@ -20,6 +20,9 @@ local AABB = import("goluwa/structs/aabb.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local worker = {}
+-- seconds of a job spent on what can be put off, which says nothing about how long the steps take
+worker.SpareTime = 0
+local control
 local physics
 local bodies = {}
 local constraints = {}
@@ -740,12 +743,15 @@ do
 		output:encode(handles)
 	end
 
+	function worker.QueryBodies(aabb, out)
+		table.clear(out)
+		return sweep_candidates.CollectRigidBodyCandidates(physics, aabb, nil, nil, QUERY_OPTIONS, out)
+	end
+
 	function handlers.query_bodies()
 		query_aabb.min_x, query_aabb.min_y, query_aabb.min_z = input:decode(), input:decode(), input:decode()
 		query_aabb.max_x, query_aabb.max_y, query_aabb.max_z = input:decode(), input:decode(), input:decode()
-		table.clear(query_out)
-		sweep_candidates.CollectRigidBodyCandidates(physics, query_aabb, nil, nil, QUERY_OPTIONS, query_out)
-		reply_bodies(query_out)
+		reply_bodies(worker.QueryBodies(query_aabb, query_out))
 	end
 
 	function handlers.collect_ray_candidates()
@@ -834,7 +840,7 @@ local function dispatch(pointer, reply_buffer)
 end
 
 local function thread_main(pointer)
-	local control = ffi.cast(wire.ThreadControlPointer, pointer)
+	control = ffi.cast(wire.ThreadControlPointer, pointer)
 	threads.lock_mutex(control.mutex)
 	control.started = 1
 	threads.signal_condition(control.done)
@@ -847,8 +853,9 @@ local function thread_main(pointer)
 		if control.pending == wire.STOP_THREAD then break end
 
 		local start = get_time()
+		worker.SpareTime = 0
 		dispatch(control.channel, job_output)
-		control.job_time = get_time() - start
+		control.job_time = get_time() - start - worker.SpareTime
 		control.pending = 0
 		threads.signal_condition(control.done)
 	end
@@ -859,6 +866,11 @@ end
 
 -- the main state enters this state while the thread waits on the condition, which must not be a C call from a trace
 jit.off(thread_main)
+
+-- whether the main state waits to get in, for long work in a job that can stop and go on in the next one
+function worker.IsWanted()
+	return control ~= nil and control.wanted ~= 0
+end
 
 function worker.Start(config)
 	config = wire.Unpack(config)
@@ -873,6 +885,7 @@ function worker.Start(config)
 	physics.UpdateRigidBodies = function(dt)
 		return world_step.UpdateRigidBodies(physics, dt)
 	end
+	physics.QueryBodies = worker.QueryBodies
 	worker.physics = physics
 	worker.bodies = bodies
 	worker.PackHit = pack_hit

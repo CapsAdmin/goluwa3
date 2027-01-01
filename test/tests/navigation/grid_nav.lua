@@ -4,14 +4,14 @@ local GridNav = import("goluwa/navigation/grid_nav.lua")
 local BoxShape = import("goluwa/physics/shapes/box.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 
-local function create_box(x1, y1, z1, x2, y2, z2, world)
+local function create_box(x1, y1, z1, x2, y2, z2, world, motion)
 	return Entity.New{
 		transform = {
 			Position = Vec3((x1 + x2) / 2, (y1 + y2) / 2, (z1 + z2) / 2),
 			Scale = Vec3(x2 - x1, y2 - y1, z2 - z1),
 		},
 		rigid_body = {
-			MotionType = "static",
+			MotionType = motion or "static",
 			WorldGeometry = world,
 			Shape = BoxShape.New(Vec3(1, 1, 1)),
 		},
@@ -50,9 +50,21 @@ T.TestPhysics("grid nav goes around a wall in the world", function()
 	T(path.length < 20)["=="](true)
 end)
 
-T.TestPhysics("grid nav goes around a rigid body that is not world geometry and forgets it when it is gone", function()
+T.TestPhysics("grid nav walks over static bodies and knows when one is gone", function()
+	create_box(0, -1, 0, 4, 0, 4, true)
+	local bridge = create_box(4, -1, 1, 20, 0, 3, false)
+	create_box(20, -1, 0, 24, 0, 4, true)
+	local nav = create_nav()
+	local path = nav:FindPath(Vec3(2, 0, 2), Vec3(22, 0, 2))
+	T(path.complete)["=="](true)
+	T(math.abs(path.length - 20) < 1)["=="](true)
+	bridge:Remove()
+	T(nav:FindPath(Vec3(2, 0, 2), Vec3(22, 0, 2)).complete)["=="](false)
+end)
+
+T.TestPhysics("grid nav goes around a body that can move and forgets it when it is gone", function()
 	create_box(-20, -1, -20, 20, 0, 20, true)
-	local wall = create_box(4.8, 0, -4, 5.2, 2, 4, false)
+	local wall = create_box(4.8, 0, -4, 5.2, 2, 4, false, "kinematic")
 	local nav = create_nav()
 	local blocked = nav:FindPath(Vec3(0, 0, 0), Vec3(10, 0, 0))
 	T(blocked.complete)["=="](true)

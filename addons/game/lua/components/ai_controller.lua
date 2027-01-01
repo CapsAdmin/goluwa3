@@ -182,11 +182,6 @@ local SEEK_MOVED = 0.5
 local GOAL_OPTIONS = {radius = 0}
 META.FreeForAll = FREE_FOR_ALL
 
-function GridNav.IsObstacle(body)
-	local owner = body.Owner
-	return not owner.ragdoll_part and not owner.character_movement
-end
-
 function META:Initialize()
 	-- an npc in a prefab is added while its entity is being built and initialized once more when the build ends
 	if self.initialized then return end
@@ -700,10 +695,6 @@ function META:GetNav()
 	)
 end
 
-function META:StepSearch()
-	return self:GetNav():StepWithinBudget(self.search)
-end
-
 function META:BeginSearch(position)
 	local blocked = self.blocked
 
@@ -711,7 +702,7 @@ function META:BeginSearch(position)
 		if expires <= self.time then blocked[key] = nil end
 	end
 
-	self.search = self:GetNav():BeginSearch(position, self.goal, self.Owner, blocked)
+	self.search = self:GetNav():QueueSearch(self, position, self.goal, self.Owner, blocked)
 end
 
 function META:FinishSearch()
@@ -794,7 +785,7 @@ function META:Think(dt, position)
 	if not self.path then
 		if not self.search then self:BeginSearch(position) end
 
-		if not self:StepSearch() then return end
+		if not self.search.path then return end
 
 		self:FinishSearch()
 	end

@@ -144,18 +144,21 @@ T.TestPhysics("npc paths ignore the hitboxes and bodies of characters but not ot
 	local nav = import("goluwa/navigation/grid_nav.lua").Get(0.3, 1.4, 0.35, 1.2)
 	local entity = create_npc(Vec3(0, 0.05, 0))
 	run(1)
-	local count = #nav:CollectObstacles(Vec3(0, 0, 0))
+	T(#nav:CollectObstacles(0, 0, 0))["=="](0)
 	Entity.New{
-		transform = {Position = Vec3(5, 1, 0), Scale = Vec3(1, 2, 1)},
-		rigid_body = {MotionType = "static", Shape = BoxShape.New(Vec3(1, 1, 1))},
-		ragdoll_part = {},
+		transform = {Position = Vec3(4, 1, 2), Scale = Vec3(1, 2, 1)},
+		rigid_body = {
+			MotionType = "kinematic",
+			NavObstacle = false,
+			Shape = BoxShape.New(Vec3(1, 1, 1)),
+		},
 	}
-	T(#nav:CollectObstacles(Vec3(0, 0, 0)))["=="](count)
+	T(#nav:CollectObstacles(0, 0, 0))["=="](0)
 	Entity.New{
-		transform = {Position = Vec3(8, 1, 0), Scale = Vec3(1, 2, 1)},
-		rigid_body = {MotionType = "static", Shape = BoxShape.New(Vec3(1, 1, 1))},
+		transform = {Position = Vec3(4, 1, 6), Scale = Vec3(1, 2, 1)},
+		rigid_body = {MotionType = "kinematic", Shape = BoxShape.New(Vec3(1, 1, 1))},
 	}
-	T(#nav:CollectObstacles(Vec3(0, 0, 0)))["=="](count + 1)
+	T(#nav:CollectObstacles(0, 0, 0))["=="](1)
 end)
 
 T.TestPhysics("a friendly npc follows whoever uses it until it is used again", function()

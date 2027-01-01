@@ -46,6 +46,13 @@ META:GetSet("ShapeModelConfig", nil, {type = "table", callback = "LoadShapeModel
 -- map placed props whose model has no collision get none instead of the default box, which would start them stuck in what they were placed on
 META:GetSet("RequireShapeModel", false, {callback = "OnRequireShapeModelChanged"})
 META:EndStorable()
+-- goes up when a static body is added, removed, moved or changes shape, for what keeps answers about them (navigation)
+RigidBody.StaticVersion = 0
+
+local function mark_static_changed()
+	RigidBody.StaticVersion = RigidBody.StaticVersion + 1
+end
+
 -- fields the mirror wrote that the physics state has not received yet; a job that finishes before it does must not overwrite them
 local WRITTEN_POSITION = 1
 local WRITTEN_ROTATION = 2
@@ -164,6 +171,7 @@ end
 function META:Initialize()
 	RigidBody.Initialize(self)
 	self.TransformDirty = false
+	self.WasStatic = self.MotionType == "static"
 
 	if self.Owner.transform then self:ApplyPose(self:GetTransformPose()) end
 
@@ -192,7 +200,11 @@ function META:OnRemove()
 	self.Handle = nil
 	self:UpdateMovable(true)
 
-	if self.MotionType ~= "static" then RigidBody.OnActivityChanged(self) end
+	if self.MotionType == "static" then
+		mark_static_changed()
+	else
+		RigidBody.OnActivityChanged(self)
+	end
 
 	if self.WorldGeometry then
 		self.WorldGeometry = false
@@ -212,6 +224,13 @@ function META:OnMotionTypeChanged()
 	end
 
 	RigidBody.OnMotionTypeChanged(self)
+	local static = self.MotionType == "static"
+
+	if static ~= self.WasStatic then
+		self.WasStatic = static
+		mark_static_changed()
+	end
+
 	event.Call("RigidBodyMotionTypeChanged", self)
 end
 
@@ -240,6 +259,8 @@ function META:OnGeometryChanged()
 end
 
 function META:MarkTransformDirty()
+	if self.MotionType == "static" then mark_static_changed() end
+
 	if self.TransformDirty or self.WritingTransform or not self.Handle then
 		return
 	end

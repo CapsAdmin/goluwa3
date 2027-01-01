@@ -41,6 +41,10 @@ local function should_skip_rigid_body(body, ignore_entity, filter_fn, options)
 		return true
 	end
 
+	if options and options.IgnoreMovableBodies and body.MotionType ~= "static" then
+		return true
+	end
+
 	if is_masked_out(body, options) then return true end
 
 	if filter_fn and not filter_fn(owner, body) then return true end

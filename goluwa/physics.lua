@@ -635,6 +635,13 @@ local function get_step_ticks(instance)
 end
 
 -- the steps the last frame owes beyond the one it queued, one by one like run_owed_ticks but without waiting for a slow one: it goes on running next to the frame, and QueueSteps or the next frame takes it
+local catching_up = false
+
+-- whether the step that is being queued is one the frame waits for
+function physics.IsCatchingUp()
+	return catching_up
+end
+
 local function run_late_ticks(instance)
 	-- a slow step that is done within a frame is better off queued at the end of this one, which knows all the time it has to cover
 	if has_slow_steps(instance) and remote.GetJobTime() < instance.FrameTime then
@@ -646,7 +653,9 @@ local function run_late_ticks(instance)
 	local waited = 0
 
 	while instance.FrameAccumulator >= fixed_dt do
+		catching_up = true
 		run_tick(instance, instance.QueuedGameTime, get_step_ticks(instance))
+		catching_up = false
 		submit_job()
 
 		if physics.HasFixedTicks() then
