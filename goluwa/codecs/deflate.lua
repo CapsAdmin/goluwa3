@@ -1102,21 +1102,28 @@ do
 	local CODE_LENGTH_ORDER = {[0] = 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15}
 	local length_symbol = uint8_array(259)
 	local distance_symbol = uint8_array(512)
+	-- a loop over the symbols with one over the lengths of each inside of it is miscompiled by luajit on arm64 now and
+	-- then: only the first length of each symbol is set, and everything that is encoded is broken
+	local symbol = 0
 
-	for symbol = 0, 28 do
-		for length = LEN_BASE[symbol], LEN_BASE[symbol] + lshift(1, LEN_EXTRA[symbol]) - 1 do
-			if length <= 258 then length_symbol[length] = symbol end
+	for length = 3, 258 do
+		while symbol < 28 and LEN_BASE[symbol + 1] <= length do
+			symbol = symbol + 1
 		end
+
+		length_symbol[length] = symbol
 	end
 
-	for symbol = 0, 29 do
-		for distance = DIST_BASE[symbol], DIST_BASE[symbol] + lshift(1, DIST_EXTRA[symbol]) - 1 do
-			if distance <= 256 then
-				distance_symbol[distance - 1] = symbol
-			else
-				distance_symbol[256 + rshift(distance - 1, 7)] = symbol
-			end
+	symbol = 0
+
+	for distance = 1, WINDOW_SIZE do
+		while symbol < 29 and DIST_BASE[symbol + 1] <= distance do
+			symbol = symbol + 1
 		end
+
+		distance_symbol[distance <= 256 and
+		distance - 1 or
+		256 + rshift(distance - 1, 7)] = symbol
 	end
 
 	local head = int32_array(HASH_SIZE)
