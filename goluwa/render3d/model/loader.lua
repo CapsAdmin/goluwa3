@@ -85,6 +85,7 @@ model_loader.model_loads = load_cache.Create(model_loader.model_cache, 0.004)
 local threaded_decoders = {}
 local preloaded = {}
 local preload_queue = {}
+local preload_collision = {}
 local preload_head = 1
 local preload_in_flight = 0
 local PRELOAD_WINDOW = 48
@@ -97,21 +98,55 @@ local function pump_preload()
 		local decoder = threaded_decoders[callback]
 
 		if decoder and not preloaded[path] and not model_loader.model_cache[path] then
-			local input, size = decoder.Gather(path, path)
-			preloaded[path] = {input = input, size = size, job = thread_pool.Run(decoder.job, input, size)}
+			local input = decoder.Gather(path, path, preload_collision[path])
+			-- never on this thread, however small
+			preloaded[path] = {input = input, job = thread_pool.Run(decoder.job, input, math.huge)}
 			preload_in_flight = preload_in_flight + 1
 		end
 	end
 end
 
--- Starts the worker jobs of threaded decoders for paths (readable through the vfs) that are about to be loaded,
--- at most PRELOAD_WINDOW unconsumed at a time. A load that never comes keeps its slot.
-function model_loader.Preload(paths)
+-- the models that the entities of a scene load, in the order they are spawned, and a set of those with a body
+function model_loader.GetScenePaths(scene_data)
+	local paths, collision, seen = {}, {}, {}
+
+	local function add(path)
+		if not path or path == "" or seen[path] then return end
+
+		seen[path] = true
+		paths[#paths + 1] = path
+	end
+
+	for _, record in ipairs(scene_data.entities) do
+		local components = record.components
+
+		if components then
+			add(components.visual and components.visual.ModelPath)
+			local shape_path = components.rigid_body and components.rigid_body.ShapeModelPath
+
+			if shape_path then
+				add(shape_path)
+				collision[shape_path] = true
+			end
+		end
+	end
+
+	return paths, collision
+end
+
+-- Starts the worker jobs of threaded decoders for paths (readable through the vfs) that are about to be loaded, in
+-- that order, at most PRELOAD_WINDOW unconsumed at a time. A load that never comes keeps its slot until the next call.
+-- collision has the paths whose physics will be needed, for the others it is decoded when something asks for it
+function model_loader.Preload(paths, collision)
+	preloaded = {}
+	preload_in_flight = 0
 	preload_queue = paths
+	preload_collision = collision or {}
 	preload_head = 1
 	pump_preload()
 end
 
+-- Gather(path, full_path, collision) returns the input of the job and its size. Finish makes the model of what the job returns
 function model_loader.AddThreadedDecoder(id, decoder, ext)
 	local function callback(
 		path,
@@ -123,13 +158,14 @@ function model_loader.AddThreadedDecoder(id, decoder, ext)
 		skins_callback
 	)
 		local entry = preloaded[path]
-		local input, size, job
+		local input, job
 
 		if entry then
 			preloaded[path] = nil
 			preload_in_flight = preload_in_flight - 1
-			input, size, job = entry.input, entry.size, entry.job
+			input, job = entry.input, entry.job
 		else
+			local size
 			input, size = decoder.Gather(path, full_path)
 			job = thread_pool.Run(decoder.job, input, size)
 		end
@@ -301,11 +337,19 @@ function model_loader.LoadModel(path, callback, callback2, on_fail, config)
 				loads:Finish(path, out)
 			end
 
-			vfs.Prefetch(full_path, function()
+			local function start()
 				utility.PushTimeWarning()
 				thread:Start()
 				utility.PopTimeWarning("decoding " .. path, 0.5)
-			end)
+			end
+
+			local decoder = threaded_decoders[decode_callback]
+
+			if decoder and decoder.job_reads_files then
+				start()
+			else
+				vfs.Prefetch(full_path, start)
+			end
 		else
 			fail_model_load(loads, path, "unknown format " .. path)
 		end

@@ -8,6 +8,7 @@ local packed_mesh = import("goluwa/render3d/model/packed_mesh.lua")
 local vertex_math = import("goluwa/render3d/gbuffer/vertex_math.lua")
 local vegetation_pivots = import("goluwa/render3d/scatter/vegetation_pivots.lua")
 local blob = import("goluwa/codecs/internal/blob.lua")
+local file_source = import("goluwa/filesystem/file_source.lua")
 local Material = import("goluwa/render3d/material/material.lua")
 local Polygon3D = import("goluwa/render3d/model/polygon_3d.lua")
 local Texture = import("goluwa/render/texture.lua")
@@ -1028,13 +1029,13 @@ function cgf.LoadMaterial(model_path, material_name, subset_material_id, resolve
 	return material
 end
 
-cgf.Decoder = {}
+cgf.Decoder = {job_reads_files = true}
 cgf.Decoder.job = [=[
 	local input = ...
 	return import("lua/crysis_loader/cgf.lua").PackModel(input)
 ]=]
 
-function cgf.Decoder.Gather(path, full_path)
+function cgf.Decoder.Gather(path, full_path, collision)
 	local file, err = vfs.Open(full_path)
 
 	if not file then
@@ -1042,12 +1043,13 @@ function cgf.Decoder.Gather(path, full_path)
 	end
 
 	local input = {
-		data = file:ReadAll(),
+		source = file_source.Get(full_path),
 		model_path = file.path_used or full_path,
 		meshes = render.IsInitialized(),
+		collision = collision,
 	}
 	file:Close()
-	local size = #input.data
+	local size = input.source.size
 
 	if input.meshes then
 		local base = input.model_path:gsub("%.[cC][gG][fF]$", "")
@@ -1058,17 +1060,74 @@ function cgf.Decoder.Gather(path, full_path)
 
 			if not lod_path then break end
 
-			input.lods[level] = assert(vfs.Read(lod_path))
-			size = size + #input.lods[level]
+			input.lods[level] = file_source.Get(lod_path)
+			size = size + input.lods[level].size
 		end
 	end
 
 	return input, size
 end
 
+-- physics children as plain data, for other threads
+local function pack_physics(children)
+	local out = {}
+
+	for i, child in ipairs(children) do
+		local position = child.Position and {child.Position.x, child.Position.y, child.Position.z}
+
+		if child.ConvexHull then
+			out[i] = {position = position, hull = convex_hull.Serialize(child.ConvexHull)}
+		elseif child.Shape then
+			out[i] = {position = position, radius = child.Shape:GetRadius()}
+		else
+			local vertices = {}
+
+			for j, vertex in ipairs(child.Polygon3D.Vertices) do
+				vertices[j * 3 - 2], vertices[j * 3 - 1], vertices[j * 3] = vertex.pos.x, vertex.pos.y, vertex.pos.z
+			end
+
+			out[i] = {vertices = vertices, indices = child.Polygon3D.indices}
+		end
+	end
+
+	return out
+end
+
+local function unpack_physics(children)
+	local out = {}
+
+	for i, child in ipairs(children) do
+		local position = child.position and Vec3(child.position[1], child.position[2], child.position[3])
+
+		if child.hull then
+			out[i] = {ConvexHull = convex_hull.Deserialize(child.hull), Position = position}
+		elseif child.radius then
+			out[i] = {Shape = SphereShape.New(child.radius), Position = position}
+		else
+			local polygon = Polygon3D.New()
+
+			for j = 1, #child.vertices, 3 do
+				polygon.Vertices[#polygon.Vertices + 1] = {pos = Vec3(child.vertices[j], child.vertices[j + 1], child.vertices[j + 2])}
+			end
+
+			polygon.indices = child.indices
+			polygon:BuildBoundingBox()
+			out[i] = {Polygon3D = polygon}
+		end
+	end
+
+	return out
+end
+
 function cgf.PackModel(input)
-	local entries, _, has_physics, bad_normal_nodes = cgf.ExtractStaticMeshData(cgf.OpenData(input.data), true, not input.meshes)
+	local data = file_source.Read(input.source)
+	local entries, _, has_physics, bad_normal_nodes = cgf.ExtractStaticMeshData(cgf.OpenData(data), true, not input.meshes)
 	local meta = {has_physics = has_physics}
+
+	if has_physics and input.collision then
+		local _, children = cgf.ExtractStaticMeshData(cgf.OpenData(data), false, true)
+		meta.physics = pack_physics(children)
+	end
 
 	if bad_normal_nodes[1] then
 		wlog(
@@ -1087,8 +1146,8 @@ function cgf.PackModel(input)
 	end
 
 	if not has_lod_nodes then
-		for level, data in ipairs(input.lods) do
-			local ok, lod_entries = pcall(cgf.ExtractStaticMeshData, cgf.OpenData(data), true)
+		for level, source in ipairs(input.lods) do
+			local ok, lod_entries = pcall(cgf.ExtractStaticMeshData, cgf.OpenData(file_source.Read(source)), true)
 
 			if not ok then error(lod_entries, 0) end
 
@@ -1147,11 +1206,6 @@ function cgf.PackModel(input)
 	return meta, builder:Finish()
 end
 
-function cgf.ExtractPhysics(data)
-	local _, physics = cgf.ExtractStaticMeshData(cgf.OpenData(data), false, true)
-	return physics
-end
-
 function cgf.Decoder.Finish(
 	path,
 	full_path,
@@ -1169,14 +1223,20 @@ function cgf.Decoder.Finish(
 	end
 
 	if meta.has_physics then
-		local data = input.data
 		physics_callback(
 			setmetatable(
 				{},
 				{
 					__index = function(physics, key)
 						setmetatable(physics, nil)
-						physics.children = cgf.ExtractPhysics(data)
+
+						if meta.physics then
+							physics.children = unpack_physics(meta.physics)
+						else
+							local file = cgf.OpenData(file_source.Read(input.source))
+							physics.children = select(2, cgf.ExtractStaticMeshData(file, false, true))
+						end
+
 						return physics[key]
 					end,
 				}
