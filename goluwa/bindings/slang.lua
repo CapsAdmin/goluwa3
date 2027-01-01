@@ -69,6 +69,14 @@ function mod.Initialize(slang_lib)
 		blob_box = ffi.new("SlangBlob *[1]")
 	end
 
+	lib = slang_lib
+	global_session = nil
+	mod.identity = "slang " .. ffi.string(lib.spGetBuildTagString())
+	mod.initialized = true
+end
+
+-- takes a tenth of a second, and nothing is compiled when all shaders are cached
+local function create_session()
 	local desc = ffi.new([[struct {
 		uint32_t structure_size;
 		uint32_t api_version;
@@ -80,14 +88,11 @@ function mod.Initialize(slang_lib)
 	desc.min_language_version = 2025
 	local session_box = ffi.new("SlangGlobalSession *[1]")
 	assert(
-		slang_lib.slang_createGlobalSession2(desc, session_box) >= 0,
+		lib.slang_createGlobalSession2(desc, session_box) >= 0,
 		"slang_createGlobalSession2 failed"
 	)
-	lib = slang_lib
 	global_session = session_box[0]
 	spirv_profile = lib.spFindProfile(global_session, "spirv_1_6")
-	mod.identity = "slang " .. ffi.string(lib.spGetBuildTagString())
-	mod.initialized = true
 end
 
 -- the first error of a compile error message: the file named by a `#line n file` directive (or the shader), its line and the message
@@ -143,6 +148,9 @@ end
 function mod.compile(source, shader_type, capabilities)
 	assert(mod.initialized, "slang is not initialized")
 	local stage = assert(stages[shader_type], "unknown shader type " .. tostring(shader_type))
+
+	if not global_session then create_session() end
+
 	local request = lib.spCreateCompileRequest(global_session)
 	local target = lib.spAddCodeGenTarget(request, SLANG_SPIRV)
 	lib.spSetTargetProfile(request, target, spirv_profile)

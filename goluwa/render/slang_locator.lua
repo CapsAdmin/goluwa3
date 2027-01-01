@@ -24,6 +24,16 @@ function locator.GetDirectory()
 	return vfs.GetStorageDirectory("root") .. "storage/bin/libslang/"
 end
 
+-- a library that passed the smoke test is not tested again until the file changes
+local function get_tested_path(library_path)
+	local attributes = fs.get_attributes(library_path)
+
+	if not attributes then return end
+
+	return locator.GetDirectory() .. "tested",
+	library_path .. "\n" .. tostring(attributes.size) .. "\n" .. tostring(attributes.last_modified)
+end
+
 local function try_load(library_path)
 	local ok, lib = pcall(ffi.load, library_path)
 
@@ -33,6 +43,13 @@ local function try_load(library_path)
 
 	if not ok then return nil, "could not initialize slang: " .. tostring(err) end
 
+	local tested_path, tested = get_tested_path(library_path)
+
+	if tested_path and fs.read_file(tested_path) == tested then
+		slang.library_path = library_path
+		return true
+	end
+
 	local ok, data, size = pcall(slang.compile, SMOKE_SOURCE, "compute")
 
 	if not ok then return nil, "smoke test failed to compile: " .. tostring(data) end
@@ -40,6 +57,8 @@ local function try_load(library_path)
 	if size < 20 or ffi.cast("const uint32_t *", data)[0] ~= SPIRV_MAGIC then
 		return nil, "smoke test produced invalid SPIR-V"
 	end
+
+	if tested_path then fs.write_file(tested_path, tested) end
 
 	slang.library_path = library_path
 	return true
