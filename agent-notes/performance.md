@@ -57,6 +57,11 @@ Freeze time-driven effects (`system.SetElapsedTime` from a high priority Update 
 - A full `collectgarbage()` walks the whole heap; on a big level (gigabytes of Lua heap) one costs seconds, so code that can run during play must not call it.
 - During scene load `r_loading_gc_pause` (`goluwa/render3d/core/startup_ready.lua`) raises the GC pause. When the load ends the garbage is collected, in one go with `load_maps_at_once` (the default, the load itself follows it too) and otherwise in slices of 0.1 s per frame with the collector stopped in between, and the pause is restored before that cycle ends: a new pause only applies when a cycle ends.
 - Worker jobs nothing waits for go through `thread_pool.RunInBackground`. The cluster LOD builds of a big level are about a second each and keep the workers busy for a minute after the load, in the normal queue every model and texture asked for in that time waits behind them.
+- Background jobs are held while a map loads (`loading_mode.Begin`, `thread_pool.HoldBackground`), as the load waits for the same workers.
+- Loaders with threaded decoders call `model_loader.Preload(model_loader.GetScenePaths(scene_data))` before spawning, so models decode on all workers instead of one at a time as the spawning reaches them.
+- Workers read and inflate files themselves through `goluwa/filesystem/file_source.lua` (`Get` on the main thread, `Read` on any), so file contents don't pass through the Lua heap of the main thread. Textures read only the mips that are used (`mips_job` of a codec).
+- The sampling profiler counts CPU time: time the main thread waits for workers or the GPU is a gap before the next sample, not samples.
+- A `hotexit` above 255 never compiles side traces (the exit counter is a byte).
 - `table.clear` costs as much as the most the table ever held. For a list that can get huge once and is emptied often, make a new table.
 - Memory the collector cannot see piles up: `malloc`ed blobs wrapped in `ffi.gc` count as one pointer, and worker states allocate through big ffi buffers that do not trigger collector steps. Free decoded images once uploaded (`codec.ReleaseBlob(img)`). Check with `mallinfo2` and `/proc/self/smaps_rollup`.
 - `Polygon3D:GetVertices()` unpacks a packed (threaded decoder) mesh permanently; code that only needs positions uses `GetVertexCount`/`GetVertexPosition`.
