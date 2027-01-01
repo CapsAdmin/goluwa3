@@ -9,6 +9,7 @@ local format = import("goluwa/render3d/model/cluster_lod/format.lua")
 local IndexBuffer = import("goluwa/render/index_buffer.lua")
 local commands = import("goluwa/cli/commands.lua")
 local event = import("goluwa/event.lua")
+local readiness = import("goluwa/readiness.lua")
 local source_version = import("goluwa/source_version.lua")
 local cluster_lod = {}
 local RecordPointer = ffi.typeof("$ *", format.ClusterRecord)
@@ -419,26 +420,41 @@ function cluster_lod.Request(polygon3d, grow_pieces)
 	return start_job(polygon3d, grow_pieces)
 end
 
-event.AddListener("Update", "cluster_lod_stored", function()
-	if not stored_queue[1] then return end
+do
+	-- finishing one can take tens of milliseconds and a person has dozens, until then a mesh is drawn whole
+	local TIME = 0.003
 
-	local queue = stored_queue
-	stored_queue = {}
+	event.AddListener("Update", "cluster_lod_stored", function()
+		if not stored_queue[1] then return end
 
-	for _, entry in ipairs(queue) do
-		local stored = entry.polygon3d.ClusterHierarchy
-		finish(
-			entry.polygon3d,
-			entry.state,
-			stored.meta,
-			{
-				ptr = ffi.cast("const uint8_t *", stored.data),
-				len = #stored.data,
-				owner = stored.data,
-			}
-		)
-	end
-end)
+		local stop = system.GetTime() + TIME
+		local done = 0
+
+		repeat
+			done = done + 1
+			local entry = stored_queue[done]
+			local stored = entry.polygon3d.ClusterHierarchy
+			finish(
+				entry.polygon3d,
+				entry.state,
+				stored.meta,
+				{
+					ptr = ffi.cast("const uint8_t *", stored.data),
+					len = #stored.data,
+					owner = stored.data,
+				}
+			)		
+		until done == #stored_queue or system.GetTime() > stop
+
+		for i = 1, #stored_queue do
+			stored_queue[i] = stored_queue[i + done]
+		end
+	end)
+
+	readiness.AddSource("stored clusters", function()
+		return stored_queue[1] ~= nil
+	end)
+end
 
 function cluster_lod.GetStats()
 	local stats = {
