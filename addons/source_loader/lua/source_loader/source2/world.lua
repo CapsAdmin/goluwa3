@@ -7,6 +7,7 @@ local steam = import("goluwa/steam/steam.lua")
 local Quat = import("goluwa/structs/quat.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local units = import("goluwa/static_world/units.lua")
+local model_loader = import("goluwa/render3d/model/loader.lua")
 local resource = import("lua/source_loader/source2/resource.lua")
 local entity_lump = import("lua/source_loader/source2/entity_lump.lua")
 local material = import("lua/source_loader/source2/material.lua")
@@ -641,19 +642,10 @@ function world.Load(name, info)
 			startup.Begin("source 2 translate")
 			local scene_data = world.Translate(name, sky_path)
 			startup.End("source 2 translate")
-			local model_paths, seen = {}, {}
-
-			for _, record in ipairs(scene_data.entities) do
-				local visual = record.components and record.components.visual
-				local model_path = visual and visual.ModelPath
-
-				if model_path and not seen[model_path] then
-					seen[model_path] = true
-					model_paths[#model_paths + 1] = model_path
-				end
-			end
-
-			import("goluwa/render3d/model/loader.lua").Preload(model_paths)
+			local paths, collision = model_loader.GetScenePaths(scene_data)
+			-- takes the longest of all
+			table.insert(paths, 1, "maps/" .. name .. "/world_physics.vphys_c")
+			model_loader.Preload(paths, collision)
 			scene.Deserialize(scene_data, Entity.World, {yield_every = 128, skip_unavailable = not RENDER_3D})
 		end)
 		scene.EndSpawning()

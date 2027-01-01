@@ -105,7 +105,17 @@ T.Test("source 2 world physics", function()
 
 	steam.MountSourceGame(info)
 	vfs.Mount(info.vdf_directory .. "maps/a2_pistol.vpk/")
-	local children, body = import("lua/source_loader/source2/vphys.lua").Load("maps/a2_pistol/world_physics.vphys_c")
+	local physics
+
+	import("goluwa/render3d/model/loader.lua").LoadModel("maps/a2_pistol/world_physics.vphys_c", function(model)
+		physics = model.physics
+	end)
+
+	T.WaitUntil(function()
+		return physics
+	end)
+
+	local children, body = physics.children, physics.body
 	T(#children > 1000)["=="](true)
 	T(body.Friction > 0.5 and body.Friction <= 1)["=="](true)
 	T(body.FrictionCombineMode)["=="]("multiply")

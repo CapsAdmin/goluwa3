@@ -90,6 +90,18 @@ local preload_head = 1
 local preload_in_flight = 0
 local PRELOAD_WINDOW = 48
 
+local function run_decoder(decoder, input, size)
+	local job = thread_pool.Run(decoder.job, input, size)
+
+	if decoder.Continue then
+		job:OnDone(function(job)
+			if not job.err then decoder.Continue(input, job.meta) end
+		end)
+	end
+
+	return job
+end
+
 local function pump_preload()
 	while preload_in_flight < PRELOAD_WINDOW and preload_head <= #preload_queue do
 		local path = preload_queue[preload_head]
@@ -98,9 +110,9 @@ local function pump_preload()
 		local decoder = threaded_decoders[callback]
 
 		if decoder and not preloaded[path] and not model_loader.model_cache[path] then
-			local input = decoder.Gather(path, path, preload_collision[path])
+			local input, _, kept = decoder.Gather(path, path, preload_collision[path])
 			-- never on this thread, however small
-			preloaded[path] = {input = input, job = thread_pool.Run(decoder.job, input, math.huge)}
+			preloaded[path] = {input = kept or input, job = run_decoder(decoder, input, math.huge)}
 			preload_in_flight = preload_in_flight + 1
 		end
 	end
@@ -146,7 +158,9 @@ function model_loader.Preload(paths, collision)
 	pump_preload()
 end
 
--- Gather(path, full_path, collision) returns the input of the job and its size. Finish makes the model of what the job returns
+-- Gather(path, full_path, collision) returns the input of the job, its size, and what Finish gets in place of that input if it is not the
+-- same. Finish makes the model of what the job returns. Continue gets that too, as soon as the job is done, to start further jobs
+-- that Finish waits for
 function model_loader.AddThreadedDecoder(id, decoder, ext)
 	local function callback(
 		path,
@@ -165,9 +179,10 @@ function model_loader.AddThreadedDecoder(id, decoder, ext)
 			preload_in_flight = preload_in_flight - 1
 			input, job = entry.input, entry.job
 		else
-			local size
-			input, size = decoder.Gather(path, full_path)
-			job = thread_pool.Run(decoder.job, input, size)
+			local size, kept
+			input, size, kept = decoder.Gather(path, full_path)
+			job = run_decoder(decoder, input, size)
+			input = kept or input
 		end
 
 		pump_preload()

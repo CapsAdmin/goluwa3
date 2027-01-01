@@ -11,6 +11,8 @@ local Vec3 = import("goluwa/structs/vec3.lua")
 local resource = import("lua/source_loader/source2/resource.lua")
 local animation = import("lua/source_loader/source2/animation.lua")
 local vphys = import("lua/source_loader/source2/vphys.lua")
+local mesh_pack = import("lua/source_loader/source2/mesh_pack.lua")
+local file_source = import("goluwa/filesystem/file_source.lua")
 local s2_material = import("lua/source_loader/source2/material.lua")
 local morph = import("lua/source_loader/source2/morph.lua")
 local flex_rules = import("goluwa/render3d/animation/flex_rules.lua")
@@ -19,6 +21,13 @@ local f32_ptr_t = ffi.typeof("const float *")
 local DECAL_LIFT = 0.03
 local job = [=[
 	local input = ...
+	local file_source = import("goluwa/filesystem/file_source.lua")
+	input.model = input.model and file_source.Read(input.model)
+
+	for i, source in ipairs(input.meshes) do
+		input.meshes[i] = file_source.Read(source)
+	end
+
 	return import("lua/source_loader/source2/mesh_pack.lua").PackModel(input)
 ]=]
 local MAX_CACHED_FRAMES = 64
@@ -239,31 +248,21 @@ local function finish(
 	skeleton_callback,
 	bounds_callback
 )
-	local physics_refs = input.physics_refs or {}
-
-	if meta.physics_block ~= nil or #physics_refs > 0 then
+	if
+		meta.physics_block ~= nil or
+		(
+			input.physics_sources and
+			input.physics_sources[1]
+		)
+	then
 		physics_callback(
 			setmetatable(
 				{},
 				{
 					__index = function(physics, key)
 						setmetatable(physics, nil)
-						physics.children = {}
-						local body = vphys.NewBody()
-
-						if meta.physics_block ~= nil then
-							local res = resource.Parse(input.model)
-							local ok, block_data = pcall(resource.ReadKV3, res, meta.physics_block)
-
-							if ok then vphys.Append(physics.children, block_data, body) end
-						end
-
-						for _, ref in ipairs(physics_refs) do
-							vphys.Append(physics.children, resource.ReadKV3(resource.Load(vfs, ref .. "_c")), body)
-						end
-
-						if body.weight > 0 then physics.body = vphys.GetBodyProperties(body) end
-
+						local unpacked = vphys.Unpack(meta.physics or mesh_pack.PackPhysics(input, meta.physics_block))
+						physics.children, physics.body = unpacked.children, unpacked.body
 						return physics[key]
 					end,
 				}
@@ -373,10 +372,11 @@ local function finish(
 	end
 end
 
-local mdl_decoder = {job = job}
+local mdl_decoder = {job = job, job_reads_files = true}
 
-function mdl_decoder.Gather(path, full_path)
-	local res = resource.Load(vfs, full_path)
+function mdl_decoder.Gather(path, full_path, collision)
+	local source = file_source.Get(full_path)
+	local res = resource.Parse(file_source.Read(source))
 	local ok, data = pcall(resource.ReadKV3, res)
 	local external = 0
 	local masks = {}
@@ -404,14 +404,19 @@ function mdl_decoder.Gather(path, full_path)
 
 	local input = {
 		path = path,
-		model = res.data,
+		model = source,
 		masks = masks,
 		external = external,
-		physics_refs = data.m_refPhysicsData,
+		collision = collision,
+		physics_sources = {},
 		meshes = {},
 		morph_atlases = {},
 	}
 	local size = #res.data
+
+	for i, ref in ipairs(data.m_refPhysicsData or {}) do
+		input.physics_sources[i] = file_source.Get(ref .. "_c")
+	end
 
 	for _, embedded in ipairs(res.blocks.CTRL and resource.ReadKV3(res, "CTRL").embedded_meshes or {}) do
 		-- the names of some end in a path without a texture, for a mesh that has shapes but none that move anything
@@ -425,12 +430,13 @@ function mdl_decoder.Gather(path, full_path)
 
 	for i, mesh in ipairs(data.m_refMeshes) do
 		if bit.band(masks[i] or 1, 1) ~= 0 then
-			input.meshes[#input.meshes + 1] = assert(vfs.Read(mesh .. "_c"))
-			size = size + #input.meshes[#input.meshes]
+			local mesh_source = file_source.Get(mesh .. "_c")
+			input.meshes[#input.meshes + 1] = mesh_source
+			size = size + mesh_source.size
 		end
 	end
 
-	return input, size
+	return input, size, {model = res.data, physics_sources = input.physics_sources}
 end
 
 function mdl_decoder.Finish(
@@ -456,11 +462,11 @@ function mdl_decoder.Finish(
 	)
 end
 
-local mesh_decoder = {job = job}
+local mesh_decoder = {job = job, job_reads_files = true}
 
 function mesh_decoder.Gather(path, full_path)
-	local data = assert(vfs.Read(full_path))
-	return {path = path, meshes = {data}}, #data
+	local source = file_source.Get(full_path)
+	return {path = path, meshes = {source}}, source.size
 end
 
 mesh_decoder.Finish = mdl_decoder.Finish

@@ -1,6 +1,5 @@
 local ffi = require("ffi")
-local vfs = import("goluwa/vfs.lua")
-local tasks = import("goluwa/tasks.lua")
+local file_source = import("goluwa/filesystem/file_source.lua")
 local Vec3 = import("goluwa/structs/vec3.lua")
 local MeshShape = import("goluwa/physics/shapes/mesh.lua")
 local SphereShape = import("goluwa/physics/shapes/sphere.lua")
@@ -14,6 +13,8 @@ local SCALE = units.meters
 local CHUNK_SIZE = 6
 local f32_ptr_t = ffi.typeof("const float *")
 local i32_ptr_t = ffi.typeof("const int32_t *")
+local f64_ptr_t = ffi.typeof("const double *")
+local f64_array_t = ffi.typeof("double[?]")
 local DIRECTIONS = {}
 
 for x = -1, 1 do
@@ -86,149 +87,56 @@ local function add_mesh(children, mesh, pose)
 			chunks[key] = chunk
 		end
 
-		for _, source_index in ipairs{a, b, c} do
+		for corner = 0, 2 do
+			local source_index = triangles[t * 3 + corner]
 			local index = chunk.remap[source_index]
+			local out = chunk.vertices
 
 			if not index then
-				index = #chunk.vertices
+				index = #out / 3
 				chunk.remap[source_index] = index
-				chunk.vertices[index + 1] = to_engine(
+				local point = to_engine(
 					vertices[source_index * 3],
 					vertices[source_index * 3 + 1],
 					vertices[source_index * 3 + 2],
 					pose
 				)
+				out[#out + 1] = point.x
+				out[#out + 1] = point.y
+				out[#out + 1] = point.z
 			end
 
 			chunk.indices[#chunk.indices + 1] = index
 		end
-
-		if t % 20000 == 0 then tasks.Wait() end
 	end
 
 	for _, chunk in pairs(chunks) do
-		children[#children + 1] = {Shape = MeshShape.New{Vertices = chunk.vertices, indices = chunk.indices}}
+		children[#children + 1] = {
+			vertices = ffi.string(f64_array_t(#chunk.vertices, chunk.vertices), #chunk.vertices * 8),
+			indices = chunk.indices,
+		}
 	end
 end
 
-local capsule_hulls = {}
-local HULL_JOB = [=[
-	local convex_hull = import("goluwa/physics/convex_hull.lua")
-	local out = {}
-
-	for i, flat in ipairs(...) do
-		local vertices = {}
-
-		for j = 1, #flat, 3 do
-			vertices[#vertices + 1] = {pos = {x = flat[j], y = flat[j + 1], z = flat[j + 2]}}
-		end
-
-		local child = convex_hull.FromPolygon3D({Vertices = vertices})
-		out[i] = child and
-			{
-				hull = convex_hull.Serialize(child.ConvexHull),
-				position = {child.Position.x, child.Position.y, child.Position.z},
-			} or
-			false
-	end
-
-	return out
-]=]
-
-local function build_hulls(children, hulls, slots)
-	local batch_count = math.min(#hulls, math.max(1, thread_pool.GetMaxThreads()) * 2)
-	local batch_size = math.ceil(#hulls / batch_count)
-	local jobs = {}
-
-	for first = 1, #hulls, batch_size do
-		local batch, bytes = {}, 0
-
-		for i = first, math.min(first + batch_size - 1, #hulls) do
-			batch[#batch + 1] = hulls[i]
-			bytes = bytes + #hulls[i] * 8
-		end
-
-		jobs[#jobs + 1] = {first = first, job = thread_pool.Run(HULL_JOB, batch, bytes)}
-	end
-
-	for _, entry in ipairs(jobs) do
-		for i, built in ipairs((entry.job:Await())) do
-			children[slots[entry.first + i - 1]] = built and
-				{
-					ConvexHull = convex_hull.Deserialize(built.hull),
-					Position = Vec3(built.position[1], built.position[2], built.position[3]),
-				} or
-				false
-		end
-	end
-
-	local count = 0
-
-	for i = 1, #children do
-		if children[i] then
-			count = count + 1
-			children[count] = children[i]
-		end
-	end
-
-	for i = #children, count + 1, -1 do
-		children[i] = nil
-	end
+local function add_surface(packed, hashes, index, weight)
+	packed.surfaces[#packed.surfaces + 1] = {hashes[index + 1], weight}
 end
 
-function vphys.NewBody()
-	return {
-		mass = 0,
-		linear_damping = 0,
-		angular_damping = 0,
-		weight = 0,
-		friction = 0,
-		elasticity = 0,
-		density = 0,
-	}
+-- Any thread can pack physics data to plain data. Of its hulls it only has the points until they are built
+function vphys.NewPacked()
+	return {children = {}, surfaces = {}, mass = 0, linear_damping = 0, angular_damping = 0}
 end
 
-local function add_surface(body, hashes, index, weight)
-	local surface = surface_properties.GetByHash(hashes[index + 1])
-	body.weight = body.weight + weight
-	body.friction = body.friction + surface.friction * weight
-	body.elasticity = body.elasticity + surface.elasticity * weight
-	body.density = body.density + surface.density * weight
-end
-
--- the engine has one material per body, so the surfaces of all shapes are averaged by triangle (a hull counts as one)
-function vphys.GetBodyProperties(body)
-	local properties = {
-		Friction = body.friction / body.weight,
-		Restitution = body.elasticity / body.weight,
-		FrictionCombineMode = "multiply",
-		RestitutionCombineMode = "multiply",
-	}
-
-	if body.mass == 0 then
-		properties.Density = body.density / body.weight
-	else
-		properties.Mass = body.mass
-		properties.AutomaticMass = false
-		properties.LinearDamping = body.linear_damping / body.mass
-		properties.AirLinearDamping = properties.LinearDamping
-		properties.AngularDamping = body.angular_damping / body.mass
-		properties.AirAngularDamping = properties.AngularDamping
-	end
-
-	return properties
-end
-
-function vphys.Append(children, data, body)
+function vphys.Pack(packed, data)
+	local children = packed.children
 	local hashes = data.m_surfacePropertyHashes
-	local hulls, slots = {}, {}
 
 	for part_index, part in ipairs(data.m_parts) do
 		local shape = part.m_rnShape
 		local pose = get_part_pose(data, part_index)
-		body.mass = body.mass + part.m_flMass
-		body.linear_damping = body.linear_damping + part.m_flLinearDamping * part.m_flMass
-		body.angular_damping = body.angular_damping + part.m_flAngularDamping * part.m_flMass
+		packed.mass = packed.mass + part.m_flMass
+		packed.linear_damping = packed.linear_damping + part.m_flLinearDamping * part.m_flMass
+		packed.angular_damping = packed.angular_damping + part.m_flAngularDamping * part.m_flMass
 
 		for _, mesh in ipairs(shape.m_meshes) do
 			add_mesh(children, mesh.m_Mesh, pose)
@@ -242,77 +150,235 @@ function vphys.Append(children, data, body)
 				end
 
 				for index, count in pairs(counts) do
-					add_surface(body, hashes, index, count)
+					add_surface(packed, hashes, index, count)
 				end
 			else
-				add_surface(body, hashes, mesh.m_nSurfacePropertyIndex, #mesh.m_Mesh.m_Triangles / 12)
+				add_surface(packed, hashes, mesh.m_nSurfacePropertyIndex, #mesh.m_Mesh.m_Triangles / 12)
 			end
 		end
 
 		for _, hull in ipairs(shape.m_hulls) do
-			add_surface(body, hashes, hull.m_nSurfacePropertyIndex, 1)
-			local flat = {}
+			add_surface(packed, hashes, hull.m_nSurfacePropertyIndex, 1)
+			local points = {}
 
 			for _, v in ipairs(hull.m_Hull.m_Vertices) do
 				local point = to_engine(v[1], v[2], v[3], pose)
-				flat[#flat + 1] = point.x
-				flat[#flat + 1] = point.y
-				flat[#flat + 1] = point.z
+				points[#points + 1] = point.x
+				points[#points + 1] = point.y
+				points[#points + 1] = point.z
 			end
 
-			hulls[#hulls + 1] = flat
-			children[#children + 1] = false
-			slots[#hulls] = #children
+			children[#children + 1] = {points = points}
 		end
 
 		for _, sphere in ipairs(shape.m_spheres) do
-			add_surface(body, hashes, sphere.m_nSurfacePropertyIndex, 1)
+			add_surface(packed, hashes, sphere.m_nSurfacePropertyIndex, 1)
 			local c = sphere.m_Sphere.m_vCenter
+			local center = to_engine(c[1], c[2], c[3], pose)
 			children[#children + 1] = {
-				Shape = SphereShape.New(sphere.m_Sphere.m_flRadius * SCALE),
-				Position = to_engine(c[1], c[2], c[3], pose),
+				radius = sphere.m_Sphere.m_flRadius * SCALE,
+				center = {center.x, center.y, center.z},
 			}
 		end
 
 		for _, capsule in ipairs(shape.m_capsules) do
-			add_surface(body, hashes, capsule.m_nSurfacePropertyIndex, 1)
+			add_surface(packed, hashes, capsule.m_nSurfacePropertyIndex, 1)
 			local a, b = capsule.m_Capsule.m_vCenter[1], capsule.m_Capsule.m_vCenter[2]
-			local radius = capsule.m_Capsule.m_flRadius * SCALE
 			local from, to = to_engine(a[1], a[2], a[3], pose), to_engine(b[1], b[2], b[3], pose)
-			local half = (to - from) * 0.5
-			local key = string.format("%.4f:%.4f:%.4f:%.4f", half.x, half.y, half.z, radius)
-			local cached = capsule_hulls[key]
-
-			if not cached then
-				local vertices = {}
-
-				for _, end_point in ipairs{half, half * -1} do
-					for _, direction in ipairs(DIRECTIONS) do
-						vertices[#vertices + 1] = {pos = end_point + direction * radius}
-					end
-				end
-
-				cached = convex_hull.FromPolygon3D({Vertices = vertices})
-				capsule_hulls[key] = cached
-			end
-
-			if cached.ConvexHull then
-				children[#children + 1] = {ConvexHull = cached.ConvexHull, Position = cached.Position + (from + to) * 0.5}
-			end
+			children[#children + 1] = {
+				radius = capsule.m_Capsule.m_flRadius * SCALE,
+				from = {from.x, from.y, from.z},
+				to = {to.x, to.y, to.z},
+			}
 		end
 	end
 
-	if hulls[1] then build_hulls(children, hulls, slots) end
+	return packed
 end
 
-function vphys.FromData(data)
-	local children, body = {}, vphys.NewBody()
-	vphys.Append(children, data, body)
-	return children, body.weight > 0 and vphys.GetBodyProperties(body) or nil
+local function get_unbuilt_hulls(packed)
+	local hulls = {}
+
+	for _, child in ipairs(packed.children) do
+		if child.points then hulls[#hulls + 1] = child end
+	end
+
+	return hulls
 end
 
-function vphys.Load(path)
-	return vphys.FromData(resource.ReadKV3(resource.Load(vfs, path)))
+-- hull and center stay nil for points that are flat
+function vphys.BuildHulls(hulls)
+	for _, child in ipairs(hulls) do
+		local vertices = {}
+		local points = child.points
+
+		for i = 1, #points, 3 do
+			vertices[#vertices + 1] = {pos = {x = points[i], y = points[i + 1], z = points[i + 2]}}
+		end
+
+		child.points = nil
+		local built = convex_hull.FromPolygon3D({Vertices = vertices})
+
+		if built then
+			child.hull = convex_hull.Serialize(built.ConvexHull)
+			child.center = {built.Position.x, built.Position.y, built.Position.z}
+		end
+	end
+
+	return hulls
+end
+
+function vphys.PackBuilt(list)
+	local packed = vphys.NewPacked()
+
+	for _, data in ipairs(list) do
+		vphys.Pack(packed, data)
+	end
+
+	vphys.BuildHulls(get_unbuilt_hulls(packed))
+	return packed
+end
+
+-- the engine has one material per body, so the surfaces of all shapes are averaged by triangle (a hull counts as one)
+local function get_body_properties(packed)
+	local weight, friction, elasticity, density = 0, 0, 0, 0
+
+	for _, entry in ipairs(packed.surfaces) do
+		local surface = surface_properties.GetByHash(entry[1])
+		weight = weight + entry[2]
+		friction = friction + surface.friction * entry[2]
+		elasticity = elasticity + surface.elasticity * entry[2]
+		density = density + surface.density * entry[2]
+	end
+
+	if weight == 0 then return nil end
+
+	local properties = {
+		Friction = friction / weight,
+		Restitution = elasticity / weight,
+		FrictionCombineMode = "multiply",
+		RestitutionCombineMode = "multiply",
+	}
+
+	if packed.mass == 0 then
+		properties.Density = density / weight
+	else
+		properties.Mass = packed.mass
+		properties.AutomaticMass = false
+		properties.LinearDamping = packed.linear_damping / packed.mass
+		properties.AirLinearDamping = properties.LinearDamping
+		properties.AngularDamping = packed.angular_damping / packed.mass
+		properties.AirAngularDamping = properties.AngularDamping
+	end
+
+	return properties
+end
+
+local capsule_hulls = {}
+
+local function get_capsule(half, radius)
+	local key = string.format("%.4f:%.4f:%.4f:%.4f", half.x, half.y, half.z, radius)
+	local cached = capsule_hulls[key]
+
+	if not cached then
+		local vertices = {}
+
+		for _, end_point in ipairs{half, half * -1} do
+			for _, direction in ipairs(DIRECTIONS) do
+				vertices[#vertices + 1] = {pos = end_point + direction * radius}
+			end
+		end
+
+		cached = convex_hull.FromPolygon3D({Vertices = vertices})
+		capsule_hulls[key] = cached
+	end
+
+	return cached
+end
+
+-- what a model has as physics
+function vphys.Unpack(packed)
+	local children = {}
+
+	for _, child in ipairs(packed.children) do
+		if child.vertices then
+			local numbers = ffi.cast(f64_ptr_t, child.vertices)
+			local vertices = {}
+
+			for i = 1, #child.vertices / 24 do
+				vertices[i] = Vec3(numbers[i * 3 - 3], numbers[i * 3 - 2], numbers[i * 3 - 1])
+			end
+
+			children[#children + 1] = {Shape = MeshShape.New{Vertices = vertices, indices = child.indices}}
+		elseif child.hull then
+			children[#children + 1] = {
+				ConvexHull = convex_hull.Deserialize(child.hull),
+				Position = Vec3(unpack(child.center)),
+			}
+		elseif child.from then
+			local from, to = Vec3(unpack(child.from)), Vec3(unpack(child.to))
+			local capsule = get_capsule((to - from) * 0.5, child.radius)
+
+			if capsule.ConvexHull then
+				children[#children + 1] = {
+					ConvexHull = capsule.ConvexHull,
+					Position = capsule.Position + (from + to) * 0.5,
+				}
+			end
+		elseif child.radius then
+			children[#children + 1] = {Shape = SphereShape.New(child.radius), Position = Vec3(unpack(child.center))}
+		end
+	end
+
+	return {children = children, body = get_body_properties(packed)}
+end
+
+do
+	local HULL_JOB = [=[return import("lua/source_loader/source2/vphys.lua").BuildHulls(...)]=]
+	local decoder = {
+		job_reads_files = true,
+		job = [=[
+			local vphys = import("lua/source_loader/source2/vphys.lua")
+			local resource = import("lua/source_loader/source2/resource.lua")
+			local str = import("goluwa/filesystem/file_source.lua").Read(...)
+			return vphys.Pack(vphys.NewPacked(), resource.ReadKV3(resource.Parse(str)))
+		]=],
+	}
+	vphys.Decoder = decoder
+
+	function decoder.Gather(path, full_path)
+		local source = file_source.Get(full_path)
+		return source, source.size
+	end
+
+	-- the world has too many hulls for one worker
+	function decoder.Continue(source, packed)
+		local hulls = get_unbuilt_hulls(packed)
+		local batch_size = math.ceil(#hulls / (math.max(1, thread_pool.GetMaxThreads()) * 2))
+		packed.batches = {}
+
+		for first = 1, #hulls, batch_size do
+			local batch, bytes = {}, 0
+
+			for i = first, math.min(first + batch_size - 1, #hulls) do
+				batch[#batch + 1] = hulls[i]
+				bytes = bytes + #hulls[i].points * 8
+			end
+
+			packed.batches[#packed.batches + 1] = {hulls = batch, job = thread_pool.Run(HULL_JOB, batch, bytes, true)}
+		end
+	end
+
+	function decoder.Finish(path, full_path, source, packed, blob_table, mesh_callback, physics_callback)
+		for _, batch in ipairs(packed.batches) do
+			for i, built in ipairs((batch.job:Await())) do
+				local child = batch.hulls[i]
+				child.points, child.hull, child.center = nil, built.hull, built.center
+			end
+		end
+
+		physics_callback(vphys.Unpack(packed))
+	end
 end
 
 return vphys

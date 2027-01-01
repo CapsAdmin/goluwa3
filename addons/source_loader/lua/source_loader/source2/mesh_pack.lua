@@ -3,6 +3,7 @@ local bit = require("bit")
 local packed_mesh = import("goluwa/render3d/model/packed_mesh.lua")
 local vertex_math = import("goluwa/render3d/gbuffer/vertex_math.lua")
 local blob = import("goluwa/codecs/internal/blob.lua")
+local file_source = import("goluwa/filesystem/file_source.lua")
 local resource = import("lua/source_loader/source2/resource.lua")
 local vbib = import("lua/source_loader/source2/vbib.lua")
 local animation = import("lua/source_loader/source2/animation.lua")
@@ -257,6 +258,22 @@ function mesh_pack.PackMeshes(builder, entries, data, buffers, name, bone_map, s
 	end
 end
 
+function mesh_pack.PackPhysics(input, physics_block)
+	local list = {}
+
+	if physics_block then
+		local ok, data = pcall(resource.ReadKV3, resource.Parse(input.model), physics_block)
+
+		if ok then list[1] = data end
+	end
+
+	for _, source in ipairs(input.physics_sources or {}) do
+		list[#list + 1] = resource.ReadKV3(resource.Parse(file_source.Read(source)))
+	end
+
+	return import("lua/source_loader/source2/vphys.lua").PackBuilt(list)
+end
+
 function mesh_pack.PackModel(input)
 	local builder = blob.New()
 	local entries = {}
@@ -279,6 +296,10 @@ function mesh_pack.PackModel(input)
 
 		if control and control.embedded_physics then
 			meta.physics_block = control.embedded_physics.phys_data_block
+		end
+
+		if input.collision then
+			meta.physics = mesh_pack.PackPhysics(input, meta.physics_block)
 		end
 
 		local model_data
