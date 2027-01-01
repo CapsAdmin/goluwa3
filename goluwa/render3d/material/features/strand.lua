@@ -106,6 +106,7 @@ return {
 	]],
 	surface_decode = [[
 		s.strand_T = float3(0.0, 1.0, 0.0);
+		s.strand_depth = -1.0;
 
 		if (s.strand > 0.0) {
 			float3 strand_N = gbuffer_normal(uv);
