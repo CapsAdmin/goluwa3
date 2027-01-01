@@ -828,7 +828,12 @@ do
 			instance_count = used
 		end
 
-		instances.tlas = accel.BuildTLAS(cmd, instance_buffer, instance_count)
+		instances.tlas = accel.BuildTLAS(
+			cmd,
+			instance_buffer,
+			instance_count,
+			import("goluwa/render3d/render3d.lua").GetCamera():GetPosition()
+		)
 		return instances.tlas
 	end
 end
