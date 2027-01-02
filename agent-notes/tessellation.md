@@ -38,6 +38,6 @@ A material with a height map and `HeightTessellate` (or every height mapped mate
 ## Shadows
 
 - Shadows are recorded in `PreFrame`, before this frame's `PreDraw`, so the shadow cull reads the previous frame's jobs, worlds and batch table and writes its own indirect args and patch lists. `PreDraw`'s first barrier also orders the earlier shadow submission's reads before it rewrites them.
-- The shadow cull is the main cull with the light's matrix for the frustum test (`args[8]`) and the camera's for the edge rates, so the shadow holds the surface the camera sees; separate rates would put the shadow surface off the visible one (acne, leaks). Decal jobs and software raster are skipped.
+- The shadow cull is the main cull with the light's matrix for the frustum test (`args[8]`) and the camera's for the edge rates, so the shadow holds the surface the camera sees; separate rates would put the shadow surface off the visible one (acne, leaks). An edge wholly behind the camera gets the rate of one as far away in front of it, and a triangle wholly past the receivers' far plane is dropped: near terrain at the full rate outside the view was nearly all of this pass. Decal jobs and software raster are skipped.
 - Decals are tessellated; they are biased toward the eye like parallax decals since the variant does not write fragment depth, and their height fades with albedo alpha.
 - Not tessellated: double sided, transparent and vertex animated materials, height shells, skinned polygons and LOD chains.

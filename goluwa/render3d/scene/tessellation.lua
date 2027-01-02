@@ -618,7 +618,7 @@ local function get_compute_pipelines()
 
 					if (off_grid == 3) return;
 
-					int outside_x0 = 0, outside_x1 = 0, outside_y0 = 0, outside_y1 = 0, behind = 0;
+					int outside_x0 = 0, outside_x1 = 0, outside_y0 = 0, outside_y1 = 0, behind = 0, past_receivers = 0;
 					float2 ndc_lo = float2(1e30);
 					float2 ndc_hi = float2(-1e30);
 					float min_w = 1e30;
@@ -635,9 +635,10 @@ local function get_compute_pipelines()
 						outside_y0 += c.y < -c.w ? 1 : 0;
 						outside_y1 += c.y > c.w ? 1 : 0;
 						behind += c.w <= 0.0 ? 1 : 0;
+						past_receivers += shadow && c.z > c.w ? 1 : 0;
 					}
 
-					if (outside_x0 == 6 || outside_x1 == 6 || outside_y0 == 6 || outside_y1 == 6 || behind == 6) return;
+					if (outside_x0 == 6 || outside_x1 == 6 || outside_y0 == 6 || outside_y1 == 6 || behind == 6 || past_receivers == 6) return;
 
 					uint rate[3];
 
@@ -654,12 +655,24 @@ local function get_compute_pipelines()
 						float4 ca = tess_clip(world, position[ia] + dir[ia] * (0.5 * height_scale * scale[ia]));
 						float4 cb = tess_clip(world, position[ib] + dir[ib] * (0.5 * height_scale * scale[ib]));
 						uint log_rate = uint(TESS_MAX_LOG);
+						float3 world_a = mul(float4(position[ia], 1.0), world).xyz;
+						float3 world_b = mul(float4(position[ib], 1.0), world).xyz;
+						float edge_length = distance(world_a, world_b);
+						float pixels = -1.0;
+						float pixels_per_meter = 0.0;
 
 						if (ca.w > 0.01 && cb.w > 0.01) {
-							float pixels = length((ca.xy / ca.w - cb.xy / cb.w) * 0.5 * compute.resolution);
-							float relief_pixels = height_scale * max(scale[ia], scale[ib]) * compute.focal / min(ca.w, cb.w);
-							log_rate = tess_edge_rate(distance((mul(float4(position[ia], 1.0), world)).xyz, (mul(float4(position[ib], 1.0), world)).xyz), pixels, relief_pixels, job.uv_size * min(scale[ia], scale[ib]), job.texel, compute.error, TESS_MAX_LOG);
+							pixels = length((ca.xy / ca.w - cb.xy / cb.w) * 0.5 * compute.resolution);
+							pixels_per_meter = compute.focal / min(ca.w, cb.w);
+						} else if (shadow && ca.w <= 0.01 && cb.w <= 0.01) {
+							// what casts from behind the camera is not seen itself, so it only has to be as fine as it would be from as far away in front
+							float3 along = world_b - world_a;
+							float nearest = clamp(dot(compute.camera_position - world_a, along) / max(dot(along, along), 1e-12), 0.0, 1.0);
+							pixels_per_meter = compute.focal / max(distance(compute.camera_position, world_a + along * nearest), 0.01);
+							pixels = edge_length * pixels_per_meter;
 						}
+
+						if (pixels >= 0.0) log_rate = tess_edge_rate(edge_length, pixels, height_scale * max(scale[ia], scale[ib]) * pixels_per_meter, job.uv_size * min(scale[ia], scale[ib]), job.texel, compute.error, TESS_MAX_LOG);
 
 						rate[e] = log_rate;
 					}
