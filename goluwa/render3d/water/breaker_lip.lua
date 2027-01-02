@@ -7,6 +7,8 @@ local EasyPipelineCompute = import("goluwa/render/easy_pipeline_compute.lua")
 local breaker_lip = {}
 -- strips across the shore, as many as the simulation has cells along it at most, and fronts remembered in each
 local STRIPS = 768
+-- and cells along a strip
+local MOST_CELLS = 2048
 local FRONTS = 3
 breaker_lip.FRONTS = FRONTS
 local BYTES = STRIPS * FRONTS * 16
@@ -72,7 +74,7 @@ local function create()
 	-- then how long it has been out of sight
 	find = EasyPipelineCompute.New{
 		Name = "breaker_find",
-		LocalSize = {x = 8, y = 1, z = 1},
+		LocalSize = {x = 64, y = 1, z = 1},
 		Block = {
 			{"state", "uint64_t"},
 			{"bed", "uint64_t"},
@@ -99,11 +101,22 @@ local function create()
 			end,
 		},
 		Shader = TYPES .. [[
-			// the water level, or far below where the sand is all but bare
-			float level_at(int x, int y) {
-				int i = clamp(y, 0, compute.size - 1) * compute.size + x;
-				float h = Cells(compute.state).c[i].x;
-				return h > 0.02 ? Floats(compute.bed).f[i] + h - compute.sea_level : -100.0;
+			// the water level along the strip, or far below where the sand is all but bare. a group reads its strip together: the search
+			// is one thread's, which would wait for every cell in turn
+			groupshared float strip_level[]] .. MOST_CELLS .. [[];
+
+			void read_strip(int x) {
+				for (int y = int(workgroup_thread_index); y < compute.size; y += 64) {
+					int i = y * compute.size + x;
+					float h = Cells(compute.state).c[i].x;
+					strip_level[y] = h > 0.02 ? Floats(compute.bed).f[i] + h - compute.sea_level : -100.0;
+				}
+
+				GroupMemoryBarrierWithGroupSync();
+			}
+
+			float level_at(int y) {
+				return strip_level[clamp(y, 0, compute.size - 1)];
 			}
 
 			// how far a front of this height gets in a step
@@ -112,17 +125,21 @@ local function create()
 			}
 
 			// how far the water drops within a metre towards the shore
-			float drop_at(int x, int y) {
+			float drop_at(int y) {
 				int reach = max(int(0.5 / compute.cell), 1);
-				float behind = level_at(x, y - reach);
-				float ahead = level_at(x, y + reach);
+				float behind = level_at(y - reach);
+				float ahead = level_at(y + reach);
 				return behind > -50.0 && ahead > -50.0 ? behind - ahead : 0.0;
 			}
 
 			void main() {
-				int x = int(thread_id.x);
+				int x = int(workgroup_id.x);
 
-				if (x >= compute.size || x >= STRIPS) return;
+				if (x >= compute.size) return;
+
+				read_strip(x);
+
+				if (workgroup_thread_index != 0u) return;
 
 				// what can be seen this time: a front that is followed is held on to with far less than it takes to start one
 				float4 seen[SEEN];
@@ -138,23 +155,23 @@ local function create()
 				float apart = 4.0;
 				int near = int(2.5 / compute.cell);
 				int margin = int(14.0 / compute.cell);
-				float last = drop_at(x, margin - 1);
-				float drop = drop_at(x, margin);
+				float last = drop_at(margin - 1);
+				float drop = drop_at(margin);
 
 				for (int y = margin; y < compute.size - near * 2; y++) {
-					float next = drop_at(x, y + 1);
+					float next = drop_at(y + 1);
 
 					if (drop > 0.08 && drop >= last && drop > next) {
 						// back up to where the top of the face levels off
 						int crest = y;
 
-						for (int i = 0; i < near && level_at(x, crest - 1) - level_at(x, crest) > 0.025; i++) crest--;
+						for (int i = 0; i < near && level_at(crest - 1) - level_at(crest) > 0.025; i++) crest--;
 
-						float top = level_at(x, crest);
+						float top = level_at(crest);
 						float foot = top;
 
 						for (int i = 1; i <= near * 2; i++) {
-							float level = level_at(x, y + i);
+							float level = level_at(y + i);
 							if (level > -50.0) foot = min(foot, level);
 						}
 
@@ -427,6 +444,7 @@ end
 function breaker_lip.Update(cmd, sim)
 	if not find then create() end
 
+	assert(sim.size <= MOST_CELLS, "the breakers are not looked for in a patch of more cells")
 	input.sim = sim
 	input.dt = math.clamp(sim.time - (last_time or sim.time), 0, 0.1)
 	input.moved_along, input.moved_shore = 0, 0
@@ -457,7 +475,7 @@ function breaker_lip.Update(cmd, sim)
 	local slot = render.GetCurrentFrame() or 1
 	current = 3 - current
 	cmd:PipelineBarrier{srcStage = "all_commands", dstStage = "compute", memoryBarrier = true}
-	find:Dispatch(cmd, STRIPS / 8, 1, 1, slot)
+	find:Dispatch(cmd, STRIPS, 1, 1, slot)
 	barrier(cmd)
 	join:Dispatch(cmd, STRIPS / 8, 1, 1, slot)
 	barrier(cmd)
