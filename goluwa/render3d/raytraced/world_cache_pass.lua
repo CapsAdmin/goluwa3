@@ -126,6 +126,7 @@ local function pass_compact()
 			if state.clear then
 				cmd:FillBuffer(state.cells, 0, state.cells:GetSize(), 0)
 				cmd:FillBuffer(state.list, 0, world_cache.LIST_HEADER_WORDS * 4, 0)
+				cmd:PipelineBarrier{srcStage = "transfer", dstStage = "transfer", memoryBarrier = true}
 				state.clear = false
 				state.ready = false
 				state.cleared_serial = render.frame_serial
