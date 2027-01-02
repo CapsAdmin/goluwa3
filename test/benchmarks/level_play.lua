@@ -4,7 +4,7 @@
 -- Every frame is 1/30 s of the game however long it took, so each run has the same amount of game in it, but not the same
 -- fight: models and shaders finish on threads. Compare several runs, and the hits and deaths along with the times.
 -- PLAY_LEVEL (island or hotel), PLAY_LINES (rows rendered before upscaling, 64 leaves the cpu alone), PLAY_FRAMES (frames of a
--- phase), PLAY_SEED, PLAY_TOP (rows) and PLAY_PHASES (names with commas, all by default) are read from the environment.
+-- phase), PLAY_SEED, PLAY_TOP (rows of listeners, and of gpu passes when all lines are rendered) and PLAY_PHASES (names with commas, all by default) are read from the environment.
 -- With the jit.log fork (local_stuff/LuaJIT-Profiler/src/luajit) PLAY_JITLOG=path logs the phases in PLAY_LOG_PHASES
 local event = import("goluwa/event.lua")
 local system = import("goluwa/system.lua")
@@ -380,6 +380,8 @@ local function start_sample()
 		heap = collectgarbage("count"),
 	}
 
+	if not LINES then gpu_timing.BeginCapture() end
+
 	each_listener(function(_, data)
 		data.cpu_time, data.cpu_calls, data.cpu_before = 0, 0, 0
 	end)
@@ -503,6 +505,14 @@ local function finish_phase()
 
 	for i = 1, math.min(TOP, #rows) do
 		logf("[PLAY]         %6.2f ms  %s\n", rows[i].time, rows[i].name)
+	end
+
+	if not LINES then
+		local groups = gpu_timing.EndCapture().groups
+
+		for i = 1, math.min(TOP, #groups) do
+			logf("[PLAY]         %6.2f ms  gpu %s\n", groups[i].ms, groups[i].label)
+		end
 	end
 
 	results:Add(name .. "/p50_ms", median, median * 0.04, "ms")
