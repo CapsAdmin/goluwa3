@@ -341,6 +341,14 @@ local function update_spread_grid()
 			spread[key]:SetDebugName("froxel lights spread " .. key)
 		end
 
+		-- whether any cell held light, a word for each of the two textures
+		spread.lit = spread.lit or
+			render.CreateBuffer{
+				byte_size = 8,
+				buffer_usage = {"storage_buffer", "shader_device_address", "transfer_dst"},
+				memory_property = {"device_local"},
+				label = "froxel lights spread lit",
+			}
 		spread.size = size
 		spread.frames = 0
 		spread.grid = nil
@@ -383,6 +391,8 @@ local function uniform(get_emitter_count)
 			{"spread_directions", "int"},
 			{"spread_size", "int"},
 			{"spread_history", "int"},
+			{"spread_lit", "uint64_t"},
+			{"spread_lit_index", "int"},
 			{"spread_grid", "vec4"},
 			{"spread_prev_grid", "vec4"},
 			{"unjittered_inv_projection", "mat4"},
@@ -411,6 +421,8 @@ local function uniform(get_emitter_count)
 			block.spread_size = spread.size or 1
 			-- the volumes alternate between two textures, valid once both were written
 			block.spread_history = (spread.frames or 0) >= 2 and render3d.ShouldUseLastFrameHistory() and 1 or 0
+			block.spread_lit = spread.lit and spread.lit:GetDeviceAddress() or 0
+			block.spread_lit_index = system.GetFrameNumber() % 2
 			local grid = spread.grid or Vec4(0, 0, 0, 1)
 			local prev = spread.prev_grid or grid
 			block.spread_grid[0], block.spread_grid[1], block.spread_grid[2], block.spread_grid[3] = grid.x, grid.y, grid.z, grid.w
@@ -1612,6 +1624,9 @@ froxel_lights.spread_pass = {
 		pre_draw(self, cmd, frame, desc)
 	end,
 	OnDraw = function(self, cmd, fb, frame, desc)
+		cmd:PipelineBarrier{srcStage = "compute", dstStage = "transfer", memoryBarrier = true}
+		cmd:FillBuffer(spread.lit, system.GetFrameNumber() % 2 * 4, 4, 0)
+		cmd:PipelineBarrier{srcStage = "transfer", dstStage = "compute", memoryBarrier = true}
 		self:UploadConstants()
 		self.pipeline:DispatchForSize(cmd, spread.size, spread.size, spread.size, desc, self.dynamic_offsets)
 		spread.frames = spread.frames + 1
@@ -1626,6 +1641,8 @@ froxel_lights.spread_pass = {
 	end,
 	CustomDeclarations = DECLARATIONS,
 	Shader = COMMON_GLSL .. FROXEL_GLSL .. [[
+		struct SpreadLit_t { uint w[]; }; typealias SpreadLit = Ptr<SpreadLit_t>;
+
 		// the fog's scattering and extinction per meter at p
 		void spread_medium(float3 p, out float scatter, out float extinction) {
 			float3 fog_s;
@@ -1667,18 +1684,27 @@ froxel_lights.spread_pass = {
 			float2 uv0 = float2(z0 * n + c.x, c.y) / size;
 			float2 uv1 = float2(z1 * n + c.x, c.y) / size;
 			float t = clamp(c.z - 0.5 - z0, 0.0, 1.0);
-			float4 field_open;
+			float4 field_open = lerp(field_history.SampleLevel(uv0, 0.0), field_history.SampleLevel(uv1, 0.0), t);
+			single = lerp(single_history.SampleLevel(uv0, 0.0), single_history.SampleLevel(uv1, 0.0), t);
+			// the memory these lookups read is what the pass takes its time for: where none of the cells holds light there is nothing for walls to part and no direction
+			bool lit = dot(single.rgb, single.rgb) + dot(field_open.rgb, field_open.rgb) > 0.0;
+			float4 toward0 = float4(0.0);
+			float4 toward1 = float4(0.0);
 
-			if (spread_walls_clear(walls_pos_history.SampleLevel(uv0, 0.0).xyz, walls_pos_history.SampleLevel(uv1, 0.0).xyz, walls_neg_history.SampleLevel(uv0, 0.0).xyz, walls_neg_history.SampleLevel(uv1, 0.0).xyz)) {
-				field_open = lerp(field_history.SampleLevel(uv0, 0.0), field_history.SampleLevel(uv1, 0.0), t);
-				single = lerp(single_history.SampleLevel(uv0, 0.0), single_history.SampleLevel(uv1, 0.0), t);
+			if (lit) {
+				toward0 = toward_history.SampleLevel(uv0, 0.0);
+				toward1 = toward_history.SampleLevel(uv1, 0.0);
+			}
+
+			if (lit && spread_walls_clear(toward0, toward1)) {
 				single_toward = lerp(single_toward_history.SampleLevel(uv0, 0.0).xyz, single_toward_history.SampleLevel(uv1, 0.0).xyz, t);
-				toward = lerp(toward_history.SampleLevel(uv0, 0.0).xyz, toward_history.SampleLevel(uv1, 0.0).xyz, t);
-			} else {
+				toward = lerp(toward0.xyz, toward1.xyz, t);
+			} else if (lit) {
 				// a wall runs between the cells around the point: each counts only if it reaches the point
 				float3 base = floor(c - 0.5);
 				float3 f = c - 0.5 - base;
 				field_open = float4(0.0);
+				single = float4(0.0);
 
 				for (int i = 0; i < 8; i++) {
 					float3 corner = float3(float(i & 1), float((i >> 1) & 1), float(i >> 2));
@@ -1805,7 +1831,10 @@ froxel_lights.spread_pass = {
 			// where the gathered light comes from, summed by its luminance: light spreading out from a lamp keeps flowing away from it, and the fog's forward phase sends far more of it on than sideways
 			float3 toward = float3(0.0);
 
-			for (int shell = 0; shell < froxel_lights_data.spread_shells; shell++) {
+			// nothing to gather where no cell held light last frame
+			int shells = history && SpreadLit(froxel_lights_data.spread_lit).w[1 - froxel_lights_data.spread_lit_index] != 0u ? froxel_lights_data.spread_shells : 0;
+
+			for (int shell = 0; shell < shells; shell++) {
 				float outer = inner * 2.0;
 
 				for (int i = 0; i < froxel_lights_data.spread_directions; i++) {
@@ -1820,7 +1849,7 @@ froxel_lights.spread_pass = {
 					float3 toward_y;
 					float open_y;
 
-					if (!history || !spread_sample(prev_grid, y, single_y, single_toward_y, field_y, toward_y, open_y)) continue;
+					if (!spread_sample(prev_grid, y, single_y, single_toward_y, field_y, toward_y, open_y)) continue;
 
 					// dark fog gathers nothing, whatever stands in between
 					if (!(dot(single_y.rgb, single_y.rgb) + dot(field_y, field_y) > 0.0)) continue;
@@ -1853,10 +1882,14 @@ froxel_lights.spread_pass = {
 			}
 
 			// how far the first surface is from the centre along each axis, in cells: what a lookup between cells leaves this one out by
-			out_walls_pos[texel] = float4(scene_hit_distance(x, float3(1.0, 0.0, 0.0), grid.w), scene_hit_distance(x, float3(0.0, 1.0, 0.0), grid.w), scene_hit_distance(x, float3(0.0, 0.0, 1.0), grid.w), 0.0) / grid.w;
-			out_walls_neg[texel] = float4(scene_hit_distance(x, float3(-1.0, 0.0, 0.0), grid.w), scene_hit_distance(x, float3(0.0, -1.0, 0.0), grid.w), scene_hit_distance(x, float3(0.0, 0.0, -1.0), grid.w), 0.0) / grid.w;
+			float3 walls_pos = float3(scene_hit_distance(x, float3(1.0, 0.0, 0.0), grid.w), scene_hit_distance(x, float3(0.0, 1.0, 0.0), grid.w), scene_hit_distance(x, float3(0.0, 0.0, 1.0), grid.w)) / grid.w;
+			float3 walls_neg = float3(scene_hit_distance(x, float3(-1.0, 0.0, 0.0), grid.w), scene_hit_distance(x, float3(0.0, -1.0, 0.0), grid.w), scene_hit_distance(x, float3(0.0, 0.0, -1.0), grid.w)) / grid.w;
+			out_walls_pos[texel] = float4(walls_pos, 0.0);
+			out_walls_neg[texel] = float4(walls_neg, 0.0);
+			if (dot(field, field) + dot(single, single) > 0.0) SpreadLit(froxel_lights_data.spread_lit).w[froxel_lights_data.spread_lit_index] = 1u;
+
 			out_field[texel] = float4(min(field, float3(65000.0)) * open, open);
-			out_toward[texel] = float4(clamp(toward, float3(-65000.0), float3(65000.0)) * open, 0.0);
+			out_toward[texel] = float4(clamp(toward, float3(-65000.0), float3(65000.0)) * open, spread_no_walls(walls_pos, walls_neg));
 			out_single[texel] = float4(min(single, float3(65000.0)) * open, frames);
 			out_single_toward[texel] = float4(clamp(single_toward, float3(-65000.0), float3(65000.0)) * open, 0.0);
 		}

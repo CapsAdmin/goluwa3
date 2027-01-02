@@ -43,9 +43,14 @@ end
 froxel_media_light.SPREAD_WALLS_GLSL = [[
 		#ifndef SPREAD_WALLS_GLSL
 		#define SPREAD_WALLS_GLSL
+		// kept beside the direction of a cell's light, so a lookup in the open does without the distances: 1 with no wall near the cell
+		float spread_no_walls(float3 pos, float3 neg) {
+			return min(min(pos.x, min(pos.y, pos.z)), min(neg.x, min(neg.y, neg.z))) > 0.999 ? 1.0 : 0.0;
+		}
+
 		// no wall near any of the cells the samples blend
-		bool spread_walls_clear(float3 pos0, float3 pos1, float3 neg0, float3 neg1) {
-			return min(min(min(pos0.x, pos0.y), pos0.z), min(min(pos1.x, pos1.y), pos1.z)) > 0.999 && min(min(min(neg0.x, neg0.y), neg0.z), min(min(neg1.x, neg1.y), neg1.z)) > 0.999;
+		bool spread_walls_clear(float4 toward0, float4 toward1) {
+			return min(toward0.a, toward1.a) > 0.999;
 		}
 
 		// whether a cell reaches a point offset from its centre by this much, in cells: along each axis its first surface that way lies further than the point
@@ -186,10 +191,12 @@ function froxel_media_light.GetGLSL(block)
 			float t = clamp(c.z - 0.5 - z0, 0.0, 1.0);
 			// stored times how open each cell is (outside the scene's surfaces), its alpha
 			float4 field;
+			float4 toward0 = TEXTURE(@B.spread_toward_tex).SampleLevel(uv0, 0.0);
+			float4 toward1 = TEXTURE(@B.spread_toward_tex).SampleLevel(uv1, 0.0);
 
-			if (spread_walls_clear(TEXTURE(@B.spread_walls_pos_tex).SampleLevel(uv0, 0.0).xyz, TEXTURE(@B.spread_walls_pos_tex).SampleLevel(uv1, 0.0).xyz, TEXTURE(@B.spread_walls_neg_tex).SampleLevel(uv0, 0.0).xyz, TEXTURE(@B.spread_walls_neg_tex).SampleLevel(uv1, 0.0).xyz)) {
+			if (spread_walls_clear(toward0, toward1)) {
 				field = lerp(TEXTURE(@B.spread_tex).SampleLevel(uv0, 0.0), TEXTURE(@B.spread_tex).SampleLevel(uv1, 0.0), t);
-				toward = lerp(TEXTURE(@B.spread_toward_tex).SampleLevel(uv0, 0.0).xyz, TEXTURE(@B.spread_toward_tex).SampleLevel(uv1, 0.0).xyz, t);
+				toward = lerp(toward0.xyz, toward1.xyz, t);
 			} else {
 				// a wall runs between the cells around the point: each counts only if it reaches the point
 				float3 base = floor(c - 0.5);
