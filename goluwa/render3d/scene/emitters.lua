@@ -31,6 +31,8 @@ local HEADER_WORDS = 8
 local EMITTER_WORDS = 8
 local NODE_WORDS = 28
 local LOCAL_SIZE = 256
+-- more than the tree can have
+local LEVELS = 32
 local BINDING_MATERIALS = 6
 local BINDING_NODES = 7
 local list = {count = 0, version = -1}
@@ -166,6 +168,8 @@ do
 		key_base = 0,
 		instance_base = 0,
 		instance_span = 0,
+		dirty_base = 0,
+		rebuild = 0,
 		level = 0,
 		sort_k = 0,
 		sort_j = 0,
@@ -184,6 +188,7 @@ do
 			#define EMITTER_NODE_WORDS ]] .. NODE_WORDS .. [[u
 			#define EMITTER_DOUBLE_SIDED 0x80000000u
 			#define EMITTER_PI 3.14159265359
+			#define EMITTER_LEVELS ]] .. LEVELS .. [[u
 
 			struct emitter_source {
 				uint first;
@@ -252,6 +257,29 @@ do
 				node_vectors[at + 6u] = asuint(float4(spread_off.z, axis_power));
 			}
 
+			// the nodes of each level whose children changed: four words a level, the size of its dispatch and how many nodes it has listed, then a mark per node that it is listed already, then the lists, each where its level's nodes would lie
+			uint level_dispatch(uint level) {
+				return uint(compute.dirty_base) + 4u * level;
+			}
+
+			uint node_mark(uint node) {
+				return uint(compute.dirty_base) + 4u * EMITTER_LEVELS + node;
+			}
+
+			uint listed_node(uint i) {
+				return node_mark(uint(compute.leaf_count)) + i;
+			}
+
+			void list_node(uint node) {
+				if (node == 0u || atomic_or(words[node_mark(node)], 1u) != 0u) return;
+
+				uint level = firstbithigh(node);
+				uint slot = atomic_add(words[level_dispatch(level) + 3u], 1u);
+				words[listed_node((1u << level) + slot)] = node;
+
+				if (slot % ]] .. LOCAL_SIZE .. [[u == 0u) atomic_max(words[level_dispatch(level)], slot / ]] .. LOCAL_SIZE .. [[u + 1u);
+			}
+
 			uint morton_bits(uint v) {
 				v = (v * 0x00010001u) & 0xFF0000FFu;
 				v = (v * 0x00000101u) & 0x0F00F00Fu;
@@ -288,6 +316,8 @@ do
 					{"key_base", "int"},
 					{"instance_base", "int"},
 					{"instance_span", "int"},
+					{"dirty_base", "int"},
+					{"rebuild", "int"},
 					{"level", "int"},
 					{"sort_k", "int"},
 					{"sort_j", "int"},
@@ -412,6 +442,20 @@ do
 				}
 			]]
 			),
+			reset = create(
+				"scene_emitter_reset",
+				[[
+				void main() {
+					if (thread_id.x >= EMITTER_LEVELS) return;
+
+					uint at = level_dispatch(thread_id.x);
+					words[at] = 0u;
+					words[at + 1u] = 1u;
+					words[at + 2u] = 1u;
+					words[at + 3u] = 0u;
+				}
+			]]
+			),
 			leaves = create(
 				"scene_emitter_leaves",
 				[[
@@ -432,6 +476,9 @@ do
 					uint node = uint(compute.leaf_count) + j;
 
 					if (t >= uint(compute.triangle_count)) {
+						if (compute.rebuild == 0) return;
+
+						list_node(node >> 1u);
 						write_node(node, float3(0.0), float3(0.0), 0.0, float3(0.0, 0.0, 1.0), 1.0, 0u, 0.0, float3(0.0), float3(0.0), float3(0.0), float3(0.0), float3(0.0));
 						return;
 					}
@@ -453,18 +500,33 @@ do
 					}
 
 					uint at = EMITTER_HEADER / 4u + t * (EMITTER_WORDS / 4u);
+					uint4 last_record = node_vectors[at];
+					float4 last_middle = asfloat(node_vectors[at + 1u]);
 					// how far the triangle moved and how much its power changed since the last build, read from what that build left here: a fresh or reordered list reads as a change once
 					float3 middle = tri.v0 + (tri.e1 + tri.e2) / 3.0;
-					float moved = length(middle - asfloat(node_vectors[at + 1u].xyz));
-					float power_change = power - asfloat(node_vectors[at].w);
+					float moved = length(middle - last_middle.xyz);
+					float power_change = power - asfloat(last_record.w);
 
 					if (isnan(power_change) || isinf(power_change)) power_change = power;
-					node_vectors[at] = uint4(source.instance, (t - source.first) | source.flags, node, asuint(power));
-					node_vectors[at + 1u] = asuint(float4(middle, moved < 1e30 ? moved : 1e30));
 					float3 a = tri.v0 + tri.e1;
 					float3 b = tri.v0 + tri.e2;
+					float3 lo = min(tri.v0, min(a, b));
+					float3 hi = max(tri.v0, max(a, b));
+					uint node_start = node_at(node);
+
+					// most leaves stay as they were built, and so does every node above them
+					if (
+						compute.rebuild == 0 && moved == 0.0 && last_middle.w == 0.0 &&
+						all(node_vectors[node_start] == asuint(float4(lo, power))) &&
+						all(node_vectors[node_start + 1u] == asuint(float4(hi, dot(-tri.normal, tri.v0)))) &&
+						all(node_vectors[node_start + 3u] == asuint(float4(power_change, color_power)))
+					) return;
+
+					list_node(node >> 1u);
+					node_vectors[at] = uint4(source.instance, (t - source.first) | source.flags, node, asuint(power));
+					node_vectors[at + 1u] = asuint(float4(middle, moved < 1e30 ? moved : 1e30));
 					// cross(e1, e2) points into the mesh, the light leaves the other side; a leaf keeps its plane offset where nodes keep the cone angle
-					write_node(node, min(tri.v0, min(a, b)), max(tri.v0, max(a, b)), power, -tri.normal, dot(-tri.normal, tri.v0), t | (source.flags & EMITTER_DOUBLE_SIDED), power_change, color_power, power > 0.0 && (source.flags & EMITTER_DOUBLE_SIDED) == 0u ? -tri.normal * power : float3(0.0), power > 0.0 ? tri.normal * tri.normal * power : float3(0.0), power > 0.0 ? tri.normal.xxy * tri.normal.yzz * power : float3(0.0), power > 0.0 ? abs(tri.normal) * power : float3(0.0));
+					write_node(node, lo, hi, power, -tri.normal, dot(-tri.normal, tri.v0), t | (source.flags & EMITTER_DOUBLE_SIDED), power_change, color_power, power > 0.0 && (source.flags & EMITTER_DOUBLE_SIDED) == 0u ? -tri.normal * power : float3(0.0), power > 0.0 ? tri.normal * tri.normal * power : float3(0.0), power > 0.0 ? tri.normal.xxy * tri.normal.yzz * power : float3(0.0), power > 0.0 ? abs(tri.normal) * power : float3(0.0));
 				}
 			]],
 				ray_materials.GetMaterialDeclarationsGLSL(BINDING_MATERIALS) .. glsl_common.GetLuminanceGLSL() .. render3d.GetEmissiveGLSL() .. ray_materials.GetMaterialGLSL() .. [[
@@ -490,11 +552,11 @@ do
 				"scene_emitter_level",
 				[[
 				void main() {
-					uint first = 1u << uint(compute.level);
-					uint node = first + thread_id.x;
+					if (thread_id.x >= words[level_dispatch(uint(compute.level)) + 3u]) return;
 
-					if (node >= first * 2u) return;
-
+					uint node = words[listed_node((1u << uint(compute.level)) + thread_id.x)];
+					words[node_mark(node)] = 0u;
+					list_node(node >> 1u);
 					uint at_a = node_at(node * 2u);
 					uint at_b = node_at(node * 2u + 1u);
 					float4 lo_power_a = asfloat(node_vectors[at_a]);
@@ -617,6 +679,25 @@ do
 		cmd:PipelineBarrier{srcStage = "compute", dstStage = "compute", memoryBarrier = true}
 	end
 
+	local function dispatch_level(cmd, slot, buffers, level)
+		local pipeline = pipelines.level
+		constants.level = level
+		bind(pipeline, slot, buffers)
+		pipeline:UploadConstants()
+		cmd:PipelineBarrier{
+			srcStage = "compute",
+			dstStage = {"compute", "draw_indirect"},
+			memoryBarrier = true,
+		}
+		pipeline.pipeline:DispatchIndirect(
+			cmd,
+			words_buffer,
+			(constants.dirty_base + 4 * level) * 4,
+			slot,
+			pipeline.dynamic_offsets
+		)
+	end
+
 	function emitters.Build(cmd, include_additive)
 		local frame = system.GetFrameNumber()
 		local emitter_list = emitters.Get(include_additive)
@@ -639,14 +720,15 @@ do
 		local node_base = HEADER_WORDS + count * EMITTER_WORDS
 		local key_base = node_base + 2 * leaf_count * NODE_WORDS
 		local instance_base = key_base + 2 * leaf_count + 6 + 6 * emitter_list.source_count
-		local needed = (instance_base + emitter_list.instance_span) * 4
+		local dirty_base = instance_base + emitter_list.instance_span
+		local needed = (dirty_base + 4 * LEVELS + 2 * leaf_count) * 4
 
 		if not words_buffer or words_buffer:GetSize() < needed then
 			if words_buffer then words_buffer:Remove() end
 
 			words_buffer = render.CreateBuffer{
 				byte_size = math.ceil(needed * 1.5),
-				buffer_usage = {"storage_buffer", "transfer_src", "transfer_dst"},
+				buffer_usage = {"storage_buffer", "indirect_buffer", "transfer_src", "transfer_dst"},
 				memory_property = {"device_local"},
 				label = "scene_emitters",
 			}
@@ -684,6 +766,8 @@ do
 		constants.key_base = key_base
 		constants.instance_base = instance_base
 		constants.instance_span = emitter_list.instance_span
+		constants.dirty_base = dirty_base
+		constants.rebuild = 0
 		local slot = (
 				(
 					render.GetCurrentFrame() or
@@ -697,6 +781,7 @@ do
 				"host",
 				"transfer",
 				"compute",
+				"draw_indirect",
 				"acceleration_structure_build_khr",
 				"ray_tracing_shader_khr",
 			},
@@ -707,7 +792,8 @@ do
 		if sorted_version ~= emitter_list.sources_version or sorted_buffer ~= words_buffer then
 			sorted_version = emitter_list.sources_version
 			sorted_buffer = words_buffer
-			cmd:FillBuffer(words_buffer, instance_base * 4, emitter_list.instance_span * 4, 0)
+			constants.rebuild = 1
+			cmd:FillBuffer(words_buffer, instance_base * 4, needed - instance_base * 4, 0)
 			cmd:PipelineBarrier{srcStage = "transfer", dstStage = "compute", memoryBarrier = true}
 			dispatch(cmd, slot, buffers, "instances", emitter_list.source_count)
 			dispatch(cmd, slot, buffers, "bounds", 1)
@@ -729,13 +815,11 @@ do
 			end
 		end
 
+		dispatch(cmd, slot, buffers, "reset", LEVELS)
 		dispatch(cmd, slot, buffers, "leaves", leaf_count)
-		local level = math.floor(math.log(leaf_count) / math.log(2) + 0.5) - 1
 
-		while level >= 0 do
-			constants.level = level
-			dispatch(cmd, slot, buffers, "level", 2 ^ level)
-			level = level - 1
+		for level = math.floor(math.log(leaf_count) / math.log(2) + 0.5) - 1, 0, -1 do
+			dispatch_level(cmd, slot, buffers, level)
 		end
 
 		cmd:PipelineBarrier{
